@@ -10,7 +10,7 @@ import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { createRevisionsDefault, documentOf, restoreReportOf, snapshotFields, statusOf, withoutDropped, type RevisionsConfig, type RevisionsDefault } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import { COPY_OR_NULL, COPY_SCHEMA, EXPECTED_QUERY, MARK, PAGE, SAVE_QUERY, applyCopyStep, dropCopyStep, keepLiveStep, listCopiesStep, markCopiesStep, readCopyStep, saveCopyStep } from "./copies.steps.ts";
+import { ABSORB_QUERY, COPY_SCHEMA, EXPECTED_QUERY, FLAGGED, KEEP_QUERY, MARK, PAGE, READ_COPY, READ_QUERY, SAVE_QUERY, applyCopyStep, dropCopyStep, keepLiveStep, listCopiesStep, markCopiesStep, readCopyStep, saveCopyStep } from "./copies.steps.ts";
 import { workingCopyProblems } from "./copies.attach.ts";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { missingWriteCompanions, type MissingWriteCompanion, type WritePipelines } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
@@ -319,11 +319,11 @@ export default defineModule({
     }),
     readCopy: (arg: string) => ({
       effect: "read" as const,
-      summary: `The working copy of one ${parseStepArgument(arg).target} document and locale, or null; says whether the caller saved into it and names no one else`,
+      summary: `The working copy of one ${parseStepArgument(arg).target} document and locale, or null; says whether the caller saved into it and names no one else. With base=true it adds base, the content the copy started from, or null when that revision is pruned`,
       reads: ["params.id", "identity?"],
       writes: ["result"],
-      query: LOCALE_QUERY,
-      output: COPY_OR_NULL,
+      query: READ_QUERY,
+      output: READ_COPY,
       errors: { 400: "missing id" },
       atomicSafe: true,
     }),
@@ -336,21 +336,33 @@ export default defineModule({
       errors: { 400: "missing id or expectedUpdatedAt", 404: `no working copy of this ${parseStepArgument(arg).target}`, 409: "stale (details.reason \"stale\", with the current copy, or with pageChanged and the snapshot the copy began from) or sameActor" },
       atomicSafe: true,
     }),
-    dropCopy: (arg: string) => ({
-      effect: "write" as const,
-      summary: `Delete the working copy of one ${parseStepArgument(arg).target} document and locale: the state applyCopy put on the context, else the state expectedUpdatedAt names, else whichever is stored; with absorb only a write that carries a field other than the status drops it`,
-      reads: ["params.id", "payload", "identity?", "appliedCopy?"],
-      writes: [],
-      query: EXPECTED_QUERY,
-      errors: { 400: "missing id", 409: "the copy was saved again since it was read" },
-      atomicSafe: true,
-    }),
+    dropCopy: (arg: string) =>
+      parseStepArgument(arg).raw.absorb === "true"
+        ? {
+            effect: "write" as const,
+            summary: `Behind a write of one ${parseStepArgument(arg).target} document: delete its working copy of the locale only when the write carries a field other than the status and copyUpdatedAt names the stored state of the copy, and add _workingCopy: true to the result while a copy exists`,
+            reads: ["params.id", "payload", "result?"],
+            writes: ["result?"],
+            query: ABSORB_QUERY,
+            extendsOutput: FLAGGED,
+            errors: { 400: "missing id or a malformed version" },
+            atomicSafe: true,
+          }
+        : {
+            effect: "write" as const,
+            summary: `Delete the working copy of one ${parseStepArgument(arg).target} document and locale: the state applyCopy put on the context, else the state expectedUpdatedAt names, else whichever is stored`,
+            reads: ["params.id", "payload", "identity?", "appliedCopy?"],
+            writes: [],
+            query: EXPECTED_QUERY,
+            errors: { 400: "missing id", 409: "the copy was saved again since it was read" },
+            atomicSafe: true,
+          },
     keepLive: (arg: string) => ({
       effect: "read" as const,
       summary: `Refuse a write of ${parseStepArgument(arg).target} to a locale whose stored status is live, unless it sets the status alone to a value that is not live; with origin=import it lets the write pass, and a copy left behind then meets the conflict check when it is applied`,
       reads: ["params.id", "payload"],
       writes: [],
-      query: LOCALE_QUERY,
+      query: KEEP_QUERY,
       errors: { 409: "details.reason \"workingCopy\": the locale is live" },
       atomicSafe: true,
     }),

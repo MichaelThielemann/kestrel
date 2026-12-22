@@ -10,7 +10,8 @@ import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
-import { ok } from "@michaelthielemann/kestrel/result";
+import { err, ok } from "@michaelthielemann/kestrel/result";
+import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 import type { RunResult } from "@michaelthielemann/kestrel/runner";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
@@ -222,34 +223,156 @@ describe("revisions/default working copies: apply and drop", () => {
     expect((await discard(Number(copy.updatedAt))).status).toBe(200);
     expect((await read(wired, "alice", id)).result).toBeNull();
   });
+});
 
-  type Write = { query?: Record<string, unknown>; body?: Record<string, unknown>; payload?: Record<string, unknown> };
-  async function absorbAfter(write: Write): Promise<{ status: number; kept: boolean }> {
-    const wired = await wire();
-    const { id, updatedAt } = await seed(wired, { title: "Live", status: "draft" });
-    await save(wired, "alice", id, updatedAt, { title: "Draft", status: "draft" });
-    const run = await wired.run(["revisions.dropCopy:pages?absorb=true"], { params: { id }, ...write });
-    return { status: run.status, kept: (await read(wired, "alice", id)).result !== null };
+describe("revisions/default working copies: absorb", () => {
+  const steps = ["revisions.keepLive:pages", "content.update:pages", "revisions.dropCopy:pages?absorb=true"];
+  const group = { atomic: steps };
+
+  async function offline(db = createFakePersistence()): Promise<{ wired: Wired; id: string; copyAt: number }> {
+    const wired = await wire({ workingCopies: ["pages"] }, db);
+    const { id, updatedAt } = await seed(wired, { title: "Stored", status: "draft" });
+    const copy = record((await save(wired, "alice", id, updatedAt, { title: "Draft", status: "draft" })).result);
+    return { wired, id, copyAt: Number(copy.updatedAt) };
   }
 
-  it.each(["published", "draft"])("keeps the copy when a write sets the status alone to %s", async (status) => {
-    expect(await absorbAfter({ body: { status }, payload: { status } })).toEqual({ status: 200, kept: true });
+  const write = (wired: Wired, id: string, fields: Record<string, unknown>, named?: unknown, pipeline: Array<string | { atomic: string[] }> = [group, "revisions.record:pages"], locale = "de"): Promise<RunResult> => {
+    const query = { locale, ...(named === undefined ? {} : { copyUpdatedAt: named }) };
+    return wired.run(pipeline, { params: { id }, query, body: fields, payload: { ...query, ...fields } });
+  };
+  const kept = async (wired: Wired, id: string): Promise<boolean> => (await read(wired, "alice", id)).result !== null;
+  const title = async (wired: Wired, id: string): Promise<unknown> => {
+    const found = await wired.content.get("pages", id, { locale: "de", fallback: false });
+    return found.ok ? found.value?.title : undefined;
+  };
+
+  it("drops the copy a content write names in its stored version, and keeps the name of it out of the document and the revision", async () => {
+    const { wired, id, copyAt } = await offline();
+    const saved = await write(wired, id, { title: "Loaded" }, String(copyAt));
+    expect(saved.status).toBe(200);
+    expect(record(saved.result)).not.toHaveProperty("_workingCopy");
+    expect(await kept(wired, id)).toBe(false);
+    const found = await wired.content.get("pages", id, { locale: "de", fallback: false });
+    expect(found.ok && found.value).not.toHaveProperty("copyUpdatedAt");
+    const revisions = await wired.revisions.list("pages", id, "de");
+    const head = revisions.ok ? revisions.value.items[0] : undefined;
+    const revision = await wired.revisions.read("pages", id, head?.id ?? "");
+    expect(revision.ok && revision.value?.snapshot).toMatchObject({ title: "Loaded" });
+    expect(revision.ok && revision.value?.snapshot).not.toHaveProperty("copyUpdatedAt");
   });
 
-  it("keeps the copy on a status-only write that names the locale and expectedUpdatedAt", async () => {
-    const query = { locale: "de", expectedUpdatedAt: 1 };
-    expect(await absorbAfter({ query, body: { status: "published" }, payload: { ...query, status: "published" } })).toEqual({ status: 200, kept: true });
-    expect(await absorbAfter({ body: { status: "published", locale: "de" }, payload: { status: "published", locale: "de" } })).toEqual({ status: 200, kept: true });
+  it("saves the entry and keeps a copy that was saved again after the named version", async () => {
+    const { wired, id, copyAt } = await offline();
+    await save(wired, "bob", id, copyAt, { title: "Newer", status: "draft" });
+    const saved = await write(wired, id, { title: "Loaded" }, copyAt);
+    expect(saved.status).toBe(200);
+    expect(saved.result).toMatchObject({ title: "Loaded", _workingCopy: true });
+    expect(record((await read(wired, "alice", id)).result).snapshot).toMatchObject({ title: "Newer" });
   });
 
-  it("keeps the copy when the status comes by the query or by the payload alone", async () => {
-    const query = { locale: "de", status: "published" };
-    expect(await absorbAfter({ query, payload: query })).toEqual({ status: 200, kept: true });
-    expect(await absorbAfter({ payload: { status: "published" } })).toEqual({ status: 200, kept: true });
+  it.each([{ title: "Saved" }, { title: "Saved", status: "published" }, {}])("keeps the copy on a write that names no version: %o", async (fields) => {
+    const { wired, id } = await offline();
+    const saved = await write(wired, id, fields);
+    expect(saved.status).toBe(200);
+    expect(saved.result).toMatchObject({ _workingCopy: true });
+    expect(await kept(wired, id)).toBe(true);
   });
 
-  it.each([{ title: "Saved" }, { title: "Saved", status: "published" }])("drops the copy when the write carries content: %o", async (fields) => {
-    expect(await absorbAfter({ query: { locale: "de" }, body: fields, payload: { locale: "de", ...fields } })).toEqual({ status: 200, kept: false });
+  it.each(["published", "draft"])("keeps the copy when a write sets the status alone to %s, also with the version named", async (status) => {
+    for (const named of [false, true]) {
+      const { wired, id, copyAt } = await offline();
+      const saved = await write(wired, id, { status }, named ? copyAt : undefined);
+      expect(saved.status).toBe(200);
+      expect(saved.result).toMatchObject({ _workingCopy: true });
+      expect(await kept(wired, id)).toBe(true);
+    }
+  });
+
+  it("keeps the copy when the status comes by the query", async () => {
+    const { wired, id, copyAt } = await offline();
+    const query = { locale: "de", status: "published", copyUpdatedAt: copyAt };
+    const run = await wired.run(["revisions.dropCopy:pages?absorb=true"], { params: { id }, query, body: {}, payload: query });
+    expect(run.status).toBe(200);
+    expect(await kept(wired, id)).toBe(true);
+  });
+
+  it("says nothing of a copy where none ever existed", async () => {
+    const wired = await wire();
+    const { id } = await seed(wired, { title: "Stored", status: "draft" });
+    for (const fields of [{ title: "Saved" }, { status: "published" }]) {
+      const saved = await write(wired, id, { ...fields }, undefined, [group]);
+      expect(saved.status).toBe(200);
+      expect(record(saved.result)).not.toHaveProperty("_workingCopy");
+    }
+  });
+
+  it("drops and marks the copy of the written locale only", async () => {
+    const { wired, id, copyAt } = await offline();
+    expect((await write(wired, id, { title: "English", status: "draft" }, undefined, [{ atomic: ["content.update:pages"] }], "en")).status).toBe(200);
+    const found = await wired.content.get("pages", id, { locale: "en", fallback: false });
+    const english = await wired.run(["test.as", "revisions.saveCopy:pages"], { params: { id, as: "alice" }, query: { locale: "en", expectedUpdatedAt: found.ok ? found.value?.updatedAt : 0 }, body: { title: "English draft" }, payload: { locale: "en", title: "English draft" } });
+    expect(english.status).toBe(200);
+    const wrong = await write(wired, id, { title: "Loaded" }, copyAt, [group], "en");
+    expect(wrong.result).toMatchObject({ _workingCopy: true });
+    const saved = await write(wired, id, { title: "Loaded" }, record(english.result).updatedAt, [group], "en");
+    expect(record(saved.result)).not.toHaveProperty("_workingCopy");
+    expect(await kept(wired, id)).toBe(true);
+    expect((await wired.run(["revisions.readCopy:pages"], { params: { id }, query: { locale: "en" } })).result).toBeNull();
+  });
+
+  it.each(["abc", "-1", "1.5", ""])("refuses the version %j before anything is written, with and without an atomic group", async (named) => {
+    for (const pipeline of [[group], steps]) {
+      const { wired, id } = await offline();
+      const refused = await write(wired, id, { title: "Loaded" }, named, pipeline);
+      expect(refused.status).toBe(400);
+      expect(await title(wired, id)).toBe("Stored");
+      expect(await kept(wired, id)).toBe(true);
+    }
+  });
+
+  it("rolls the content write back when the copy cannot be dropped", async () => {
+    const db = createFakePersistence();
+    const remove = db.deleteMany.bind(db);
+    db.deleteMany = async (collection, filter) => (collection === COPIES ? err(failure("TRANSIENT", "storage is down")) : remove(collection, filter));
+    const { wired, id, copyAt } = await offline(db);
+    const failed = await write(wired, id, { title: "Loaded" }, copyAt);
+    expect(failed.status).toBe(503);
+    expect(await title(wired, id)).toBe("Stored");
+    expect(await kept(wired, id)).toBe(true);
+  });
+});
+
+describe("revisions/default working copies: the base of a copy", () => {
+  const readBase = (wired: Wired, id: string, base: unknown): Promise<RunResult> => wired.run(["revisions.readCopy:pages"], { params: { id }, query: { locale: "de", base } });
+
+  async function copied(): Promise<{ wired: Wired; id: string }> {
+    const wired = await wire();
+    const { id, updatedAt } = await seed(wired);
+    await save(wired, "alice", id, updatedAt, { title: "Draft", status: "published" });
+    expect((await wired.content.update("pages", id, { title: "Elsewhere" }, { locale: "de" })).ok).toBe(true);
+    return { wired, id };
+  }
+
+  it("answers the content the copy started from, to a run without any right to the history", async () => {
+    const { wired, id } = await copied();
+    const found = record((await readBase(wired, id, "true")).result);
+    expect(found.base).toEqual({ title: "Live", status: "published", state: null });
+    expect(found.snapshot).toMatchObject({ title: "Draft" });
+  });
+
+  it("answers a null base when the revision is pruned", async () => {
+    const { wired, id } = await copied();
+    await wired.db.deleteMany(ENTRIES, {});
+    expect(record((await readBase(wired, id, "true")).result).base).toBeNull();
+  });
+
+  it("leaves the base out unless it is asked for, and answers null where there is no copy", async () => {
+    const { wired, id } = await copied();
+    expect(record((await readBase(wired, id, "false")).result)).not.toHaveProperty("base");
+    expect(record((await read(wired, "alice", id)).result)).not.toHaveProperty("base");
+    const other = await seed(wired);
+    expect((await readBase(wired, other.id, "true")).result).toBeNull();
+    expect((await readBase(wired, id, "yes")).status).toBe(400);
   });
 });
 

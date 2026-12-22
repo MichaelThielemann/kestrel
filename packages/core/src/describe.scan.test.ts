@@ -193,6 +193,12 @@ function contextReads(handler: ts.Node, helpers: Map<string, ts.Node>): { keys: 
   return { keys, passedTo };
 }
 
+function entryBranches(node: ts.Node | undefined): Array<ts.Node | undefined> {
+  if (node && ts.isArrowFunction(node) && !ts.isBlock(node.body)) return entryBranches(node.body);
+  if (node && ts.isParenthesizedExpression(node)) return entryBranches(node.expression);
+  return node && ts.isConditionalExpression(node) ? [...entryBranches(node.whenTrue), ...entryBranches(node.whenFalse)] : [node];
+}
+
 function declaredReads(entry: ts.Node | undefined): Set<string> {
   const roots = new Set<string>();
   const visit = (node: ts.Node): void => {
@@ -200,8 +206,10 @@ function declaredReads(entry: ts.Node | undefined): Set<string> {
     if (ts.isTemplateExpression(node) && node.head.text !== "") roots.add(writeRoot(node.head.text));
     ts.forEachChild(node, visit);
   };
-  const reads = objectProperties(entry).get("reads");
-  if (reads !== undefined) visit(reads);
+  for (const branch of entryBranches(entry)) {
+    const reads = objectProperties(branch).get("reads");
+    if (reads !== undefined) visit(reads);
+  }
   return roots;
 }
 
@@ -438,6 +446,16 @@ export default defineModule({
 });
 `;
     expect(undeclaredReads(scanSource("conditional.ts", text).facts.get("create")!)).toEqual([]);
+  });
+
+  it("counts a key declared by either entry of a conditional description as declared", () => {
+    const text = `export default defineModule({
+  name: "a/b",
+  steps: () => ({ create: async (ctx: Context) => ok({ ...ctx, result: [ctx.identity, ctx.token] }) }),
+  describe: () => ({ create: (arg) => (arg ? { summary: "one", reads: ["identity?"], writes: [] } : { summary: "other", reads: [], writes: [] }) }),
+});
+`;
+    expect(undeclaredReads(scanSource("entries.ts", text).facts.get("create")!)).toEqual(["token"]);
   });
 
   it("reports a module.ts it cannot resolve as unscanned", () => {

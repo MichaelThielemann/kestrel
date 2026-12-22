@@ -2,6 +2,7 @@ import { isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/err
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import type { ContentDocument, ContentError } from "@michaelthielemann/kestrel-contracts/content";
+import type { RevisionsError } from "@michaelthielemann/kestrel-contracts/revisions";
 import { first, stepFactory, type Step } from "@michaelthielemann/kestrel/context";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import type { Copies } from "./copies.ts";
@@ -21,23 +22,30 @@ declare global {
 export const LOCALE_QUERY: Record<string, JsonSchema> = { locale: { type: "string" } };
 export const EXPECTED_QUERY: Record<string, JsonSchema> = { ...LOCALE_QUERY, expectedUpdatedAt: { type: "integer", minimum: 0, description: "updatedAt of the working copy as read, or of the document when it has none; a different stored value answers 409" } };
 export const SAVE_QUERY: Record<string, JsonSchema> = { ...EXPECTED_QUERY, rebaseOnto: { type: "integer", minimum: 0, description: "updatedAt of the document the working copy was merged against; moves the base of the copy to that state, and a document that changed again answers 409" } };
+const COPY_VERSION: JsonSchema = { type: "integer", minimum: 0, description: "updatedAt of the working copy the written content was loaded from; only that stored state is dropped" };
+/** `keepLive` declares the version too, so that a malformed one is refused before the write behind it. */
+export const KEEP_QUERY: Record<string, JsonSchema> = { ...LOCALE_QUERY, copyUpdatedAt: COPY_VERSION };
+export const ABSORB_QUERY: Record<string, JsonSchema> = { ...EXPECTED_QUERY, copyUpdatedAt: COPY_VERSION };
+export const READ_QUERY: Record<string, JsonSchema> = { ...LOCALE_QUERY, base: { type: "boolean", description: "also answer the content the working copy started from" } };
+const COPY_PROPERTIES: Record<string, JsonSchema> = {
+  collection: { type: "string" },
+  documentId: { type: "string" },
+  locale: { type: "string" },
+  snapshot: { type: "object" },
+  bytes: { type: "number" },
+  updatedAt: { type: "number" },
+  baseUpdatedAt: { type: "number" },
+  baseRevisionId: { type: ["string", "null"] },
+  mine: { type: "boolean" },
+};
 export const COPY_SCHEMA: JsonSchema = {
   type: "object",
-  properties: {
-    collection: { type: "string" },
-    documentId: { type: "string" },
-    locale: { type: "string" },
-    snapshot: { type: "object" },
-    bytes: { type: "number" },
-    updatedAt: { type: "number" },
-    baseUpdatedAt: { type: "number" },
-    baseRevisionId: { type: ["string", "null"] },
-    mine: { type: "boolean" },
-  },
+  properties: COPY_PROPERTIES,
   required: ["collection", "documentId", "locale", "snapshot", "bytes", "updatedAt", "baseUpdatedAt", "baseRevisionId", "mine"],
 };
 export const COPY_OR_NULL: JsonSchema = { ...COPY_SCHEMA, type: ["object", "null"] };
-const FLAGGED: JsonSchema = { type: "object", properties: { _workingCopy: { type: "boolean" } }, required: [] };
+export const READ_COPY: JsonSchema = { ...COPY_OR_NULL, properties: { ...COPY_PROPERTIES, base: { type: ["object", "null"] } } };
+export const FLAGGED: JsonSchema = { type: "object", properties: { _workingCopy: { type: "boolean" } }, required: [] };
 export const MARK: JsonSchema = { type: "object", properties: { items: { type: "array", items: FLAGGED } }, required: [] };
 export const PAGE: JsonSchema = { type: "object", properties: { items: { type: "array", items: { ...FLAGGED, required: ["_workingCopy"] } }, total: { type: "number" } }, required: ["items", "total"] };
 
@@ -89,6 +97,12 @@ function statusOnly(revisions: Instance, fields: Record<string, unknown>): boole
 
 function carriesContent(revisions: Instance, fields: Record<string, unknown>): boolean {
   return Object.keys(fields).some((key) => key !== revisions.config.statusField);
+}
+
+async function baseOf(revisions: Instance, collection: string, id: string, revisionId: string | null): Promise<Result<Record<string, unknown> | null, RevisionsError>> {
+  if (revisionId === null) return ok(null);
+  const base = await revisions.read(collection, id, revisionId);
+  return isErr(base) ? base : ok(base.value?.snapshot ?? null);
 }
 
 async function stored(revisions: Instance, collection: string, id: string, locale: string): Promise<Result<ContentDocument | null, ContentError>> {
@@ -144,7 +158,10 @@ export function readCopyStep(revisions: Instance) {
     if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
     const copy = await copies.read(collection, ctx.params.id, localeFrom(ctx.params.locale, ctx.payload.locale, revisions.defaultLocale), ctx.identity?.id ?? null);
     if (isErr(copy)) return ctx.fail(copy.error);
-    return ok({ ...ctx, result: copy.value });
+    if (copy.value === null || String(ctx.query.base) !== "true") return ok({ ...ctx, result: copy.value });
+    const base = await baseOf(revisions, collection, ctx.params.id, copy.value.baseRevisionId);
+    if (isErr(base)) return ctx.fail(base.error);
+    return ok({ ...ctx, result: { ...copy.value, base: base.value } });
   });
 }
 
@@ -171,9 +188,9 @@ export function applyCopyStep(revisions: Instance) {
       const page = await stored(revisions, collection, id, where);
       if (isErr(page)) return ctx.fail(page.error);
       if (page.value !== null && page.value.updatedAt !== copy.value.baseUpdatedAt) {
-        const base = copy.value.baseRevisionId === null ? null : await revisions.read(collection, id, copy.value.baseRevisionId);
-        if (base !== null && isErr(base)) return ctx.fail(base.error);
-        return ctx.fail("CONFLICT", "revisions/default: the page changed since the working copy was started", { reason: "stale", pageChanged: true, updatedAt: page.value.updatedAt, base: base?.value?.snapshot ?? null });
+        const base = await baseOf(revisions, collection, id, copy.value.baseRevisionId);
+        if (isErr(base)) return ctx.fail(base.error);
+        return ctx.fail("CONFLICT", "revisions/default: the page changed since the working copy was started", { reason: "stale", pageChanged: true, updatedAt: page.value.updatedAt, base: base.value });
       }
       const fields: Record<string, unknown> = { ...copy.value.snapshot, ...(where === NO_LOCALE ? {} : { locale: where }) };
       return ok({ ...ctx, body: fields, payload: fields, query: { ...ctx.query, expectedUpdatedAt: copy.value.baseUpdatedAt }, appliedCopy: { updatedAt: copy.value.updatedAt } });
@@ -191,10 +208,15 @@ export function dropCopyStep(revisions: Instance) {
       if (!id) return ctx.fail("VALIDATION", "missing id");
       const where = localeFrom(ctx.params.locale, ctx.payload.locale, revisions.defaultLocale);
       if (flags.absorb === "true") {
-        if (!carriesContent(revisions, payloadFields(ctx.payload, ctx.query, ctx.body))) return ok(ctx);
-        const dropped = await copies.drop(collection, id, where);
-        if (isErr(dropped)) return ctx.fail(dropped.error);
-        return ok(ctx);
+        const version = expectedFrom(ctx.query.copyUpdatedAt);
+        if (version === "invalid") return ctx.fail("VALIDATION", "revisions/default: copyUpdatedAt must be the updatedAt of the working copy that was loaded, a non-negative integer");
+        if (version.value !== undefined && carriesContent(revisions, payloadFields(ctx.payload, ctx.query, ctx.body))) {
+          const dropped = await copies.drop(collection, id, where, version.value);
+          if (isErr(dropped)) return ctx.fail(dropped.error);
+        }
+        const left = await copies.pending(collection, where, [id]);
+        if (isErr(left)) return ctx.fail(left.error);
+        return ok(left.value.has(id) && isRecord(ctx.result) ? { ...ctx, result: { ...ctx.result, _workingCopy: true } } : ctx);
       }
       const expected = expectedFrom(ctx.query.expectedUpdatedAt);
       if (expected === "invalid") return ctx.fail("VALIDATION", "revisions/default: expectedUpdatedAt must be the updatedAt of the working copy as read, a non-negative integer");

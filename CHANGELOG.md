@@ -524,7 +524,9 @@ section and later are checked against the rule reference.
   base of a copy to the page it was merged against, so a copy whose page changed can be applied after the merge. `keepLive` refuses, with
   `details.reason: "workingCopy"`, a write to a live locale unless it sets the status alone to a value that is not live;
   with `?origin=import` it lets the write pass. `dropCopy?absorb=true`, behind the update of an offline page, deletes
-  the copy only when the write carries a field other than the status; a write of the status alone keeps it. A booted pipeline that runs `content.update` or `content.set` of a
+  the copy only when the write carries a field other than the status and the query parameter `copyUpdatedAt` names the
+  stored state of the copy; otherwise the entry is saved, the copy stays and the answer carries `_workingCopy: true`.
+  `readCopy?base=true` adds `base`, the content the copy started from, or `null` once pruned. A booted pipeline that runs `content.update` or `content.set` of a
   listed collection without `keepLive` in front of it, in the same atomic group, stops the boot unless it applies a copy.
   A copy names nobody: `readCopy` says only whether the caller saved into it, and the table keeps the id of the last
   person who saved, for that and for the clean-up when an account is deleted, and the ids of all of them only where

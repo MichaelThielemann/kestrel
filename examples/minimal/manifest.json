@@ -16606,7 +16606,7 @@
       "factory": true,
       "description": {
         "effect": "read",
-        "summary": "The working copy of one <arg> document and locale, or null; says whether the caller saved into it and names no one else",
+        "summary": "The working copy of one <arg> document and locale, or null; says whether the caller saved into it and names no one else. With base=true it adds base, the content the copy started from, or null when that revision is pruned",
         "reads": [
           "params.id",
           "identity?"
@@ -16617,6 +16617,10 @@
         "query": {
           "locale": {
             "type": "string"
+          },
+          "base": {
+            "type": "boolean",
+            "description": "also answer the content the working copy started from"
           }
         },
         "output": {
@@ -16654,6 +16658,12 @@
             },
             "mine": {
               "type": "boolean"
+            },
+            "base": {
+              "type": [
+                "object",
+                "null"
+              ]
             }
           },
           "required": [
@@ -16715,7 +16725,7 @@
       "factory": true,
       "description": {
         "effect": "write",
-        "summary": "Delete the working copy of one <arg> document and locale: the state applyCopy put on the context, else the state expectedUpdatedAt names, else whichever is stored; with absorb only a write that carries a field other than the status drops it",
+        "summary": "Delete the working copy of one <arg> document and locale: the state applyCopy put on the context, else the state expectedUpdatedAt names, else whichever is stored",
         "reads": [
           "params.id",
           "payload",
@@ -16755,6 +16765,11 @@
         "query": {
           "locale": {
             "type": "string"
+          },
+          "copyUpdatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "updatedAt of the working copy the written content was loaded from; only that stored state is dropped"
           }
         },
         "errors": {
