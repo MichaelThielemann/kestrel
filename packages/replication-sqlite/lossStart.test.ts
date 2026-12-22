@@ -73,9 +73,14 @@ function rows(file: string): unknown {
   }
 }
 
-async function serving() {
+async function serving(options: { symlinked?: boolean } = {}) {
   const dir = folder();
   const file = join(dir, "live.db");
+  const target = options.symlinked === true ? join(dir, "target.db") : file;
+  if (target !== file) {
+    new DatabaseSync(target).close();
+    symlinkSync(target, file);
+  }
   const memory = memoryBlobs();
   const first = await started(file, memory.blobs);
   const app = new DatabaseSync(file);
@@ -89,15 +94,15 @@ async function serving() {
   expectOk(await first.instance.sync());
   add(20);
   const lose = () => {
-    rmSync(`${file}-wal`);
-    rmSync(`${file}-shm`);
+    rmSync(`${target}-wal`);
+    rmSync(`${target}-shm`);
   };
   const killedNow = () => {
     const other = folder();
     for (const name of readdirSync(dir)) if (!name.includes("instance") && !name.includes("-shm")) copyFileSync(join(dir, name), join(other, name));
     return join(other, "live.db");
   };
-  return { dir, file, add, lose, killedNow, ...memory, ...first };
+  return { dir, file, target, add, lose, killedNow, ...memory, ...first };
 }
 
 async function until(done: () => boolean): Promise<void> {
@@ -126,6 +131,21 @@ describe.skipIf(process.platform === "win32")("replication/sqlite starting after
     expect(previous(run.file)).toHaveLength(1);
     expect(log.some((message) => message.includes("kept the database file"))).toBe(true);
     expect(existsSync(`${run.file}.lost`)).toBe(false);
+  });
+
+  it("watches the files a symlinked database file leads to, and restores behind the link", async () => {
+    const run = await serving({ symlinked: true });
+    run.lose();
+    await until(() => {
+      const health = run.instance.health();
+      return !health.ok && health.restartRequired;
+    });
+    await run.stop();
+    const next = await started(run.file, run.blobs);
+    await next.stop();
+    expect(lstatSync(run.file).isSymbolicLink()).toBe(true);
+    expect(rows(run.target)).toBe(70);
+    expect(readdirSync(run.dir).filter((name) => /^target\.db\.previous-[0-9TZ]+$/.test(name))).toHaveLength(1);
   });
 
   it("restores the sealed generation when the process was killed right after the seal", async () => {
