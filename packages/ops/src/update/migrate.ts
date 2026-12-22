@@ -182,6 +182,8 @@ export async function migrateCopy(ctx: UpdateContext, input: MigrateInput): Prom
   copyFileSync(outFile, afterStorage);
   await record("storage-migrations", "done", { modules: storage.map((m) => ({ module: m.module, state: m.state, applied: m.migrations.filter((r) => r.state === "applied").map((r) => r.id) })) });
 
+  await input.checkStorageCopy?.(outFile);
+
   await record("content-migrations", "started", { expected: input.plan.content });
   const content = await runContentMigrations(ctx, { database: outFile, blobsDir: ctx.workspace.path("local-blobs"), expected: input.plan.content });
   settle(outFile);

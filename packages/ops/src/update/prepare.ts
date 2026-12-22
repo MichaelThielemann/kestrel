@@ -180,8 +180,7 @@ async function rehearse(ctx: UpdateContext, plan: UpdatePlan, copy: string, opti
     }
   };
   checks.push(await timed("migrate", () => rehearseStorage(ctx, plan, database, store)).catch((cause: unknown): RehearsalCheck => ({ name: "storage-migrations", ok: false, detail: messageOf(cause) })));
-  const checked = ctx.checkDatabase === undefined ? null : await timed("database-check", () => rehearseDatabase(ctx, database)).catch((cause: unknown): RehearsalCheck => ({ name: "database-check", ok: false, detail: messageOf(cause) }));
-  if (checked !== null) checks.push(checked);
+  checks.push(await timed("database-check", () => rehearseDatabase(ctx, database)).catch((cause: unknown): RehearsalCheck => ({ name: "database-check", ok: false, detail: messageOf(cause) })));
   if (plan.content.length > 0) {
     const blobsDir = ctx.workspace.path("rehearsal-blobs");
     mkdirSync(blobsDir, { recursive: true });

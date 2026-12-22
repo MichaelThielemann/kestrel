@@ -231,10 +231,12 @@ describe("source", () => {
 
   it("spawns no external binary besides the configured app command, ps for a local app's start time, credential commands and the configured local start of a release", () => {
     const spawning = productionSources().filter((f) => readFileSync(join(SRC, f), "utf8").includes('from "node:child_process"'));
-    expect(spawning.sort()).toEqual(["credentials.ts", "target.ts", "update/contentMigrations.ts"]);
+    expect(spawning.sort()).toEqual(["credentials.ts", "target.ts", "update/contentMigrations.ts", "update/releaseCheck.ts"]);
     const calls = (file: string): string[] => [...readFileSync(join(SRC, file), "utf8").matchAll(/\b(spawn|execFileSync|execFile|exec|execSync|spawnSync|fork)\(([^,]+),/g)].map((m) => `${m[1] ?? ""}(${m[2] ?? ""})`);
     expect(calls("target.ts")).toEqual(['execFileSync("ps")', "spawn(file)"]);
     expect(calls("update/contentMigrations.ts")).toEqual(["spawn(executable(command)"]);
+    expect(calls("update/releaseCheck.ts")).toEqual(["execFile(process.execPath)"]);
+    expect(readFileSync(join(SRC, "update", "releaseCheck.ts"), "utf8")).not.toMatch(/process\.env(?!\.PATH)/);
     expect(readFileSync(join(SRC, "update", "contentMigrations.ts"), "utf8")).not.toMatch(/process\.env(?!\.PATH)/);
   });
 });

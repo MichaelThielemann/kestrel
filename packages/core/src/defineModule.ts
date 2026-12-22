@@ -202,6 +202,8 @@ export interface ModuleWarningInput {
   /**
    * Set when the instance is safe to start with the condition but not safe to deploy over production data: tooling that
    * checks a copy of a database, such as `kestrel check --db` and the update assistant, treats the warning as an error.
+   * An operator accepts such a warning by its module, its `check` and its `message`, so the text must be the same on
+   * every start for the same condition: it must not carry a value that changes with the data, such as a count or a time.
    */
   stopsDeploy?: true;
 }

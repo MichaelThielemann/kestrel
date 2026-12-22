@@ -150,6 +150,8 @@ export interface RehearsalCheck {
   ok: boolean;
   detail: string;
   counts?: Record<string, number>;
+  /** For `database-check`: the findings the operator accepted, which the gate of a deploy takes over. */
+  accepted?: DatabaseProblem[];
 }
 
 /** What `prepare` measured while it ran the update on a copy. */
@@ -274,6 +276,8 @@ export interface MigrateInput {
   plan: UpdatePlan;
   /** A working file the migrated copy is written to. */
   outFile: string;
+  /** Called with the copy after its storage migrations and before its content migrations; a rejection ends the migration. */
+  checkStorageCopy?: (file: string) => Promise<void>;
 }
 
 /** What the migration of the cutover copy did. */
@@ -376,8 +380,8 @@ export interface UpdateContext extends OpsContext {
   update: UpdateSettings;
   release: ReleaseFacts;
   host: HostFacts;
-  /** Checks a copy of the database; absent when the run was not started by a command line that can load the project. */
-  checkDatabase?: DatabaseCheck;
+  /** Checks a copy of the database; null when neither the command line nor the release can load the project, which makes the gate and the rehearsal refuse. */
+  checkDatabase: DatabaseCheck | null;
   run: { id: string };
   steps: UpdateSteps;
 }

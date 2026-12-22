@@ -361,6 +361,7 @@ export class CloudFoundryRun {
       stateRoot: join(this.root, "state"),
       poll: { delayMs: 20, attempts: 150 },
       readyTimeoutMs: 10_000,
+      checkDatabase: async () => ({ problems: [], refusal: null }),
       project: { versions: versionsOf(release, join(this.root, "releases", release.version)), lockfileSha256: null },
       ...(options.host === undefined ? {} : { host: options.host }),
       ...(options.steps === undefined ? {} : { updateSteps: options.steps }),
@@ -390,6 +391,7 @@ export class CloudFoundryRun {
       stateRoot: join(this.root, "state"),
       poll: { delayMs: 20, attempts: 150 },
       readyTimeoutMs: 10_000,
+      checkDatabase: async () => ({ problems: [], refusal: null }),
       ...(options.clock === undefined ? {} : { clock: options.clock }),
     });
     const start = stdout.lastIndexOf('{\n  "schema"');

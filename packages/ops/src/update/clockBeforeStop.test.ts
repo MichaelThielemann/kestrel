@@ -30,7 +30,7 @@ afterEach(async () => {
 async function receiptFor(ctx: UpdateContext): Promise<void> {
   const plan: UpdatePlan = { versions: { from: null, to: versionSet(ctx.release.versions) }, storage: [], content: [], questions: [] };
   const hash = planHash(plan);
-  const receipt: UpdateReceipt = { schema: "kestrel-ops/update-receipt@1", env: "prod", runId: "prep01", createdAt: 1, tool: ctx.tool, versions: plan.versions, planHash: hash, plan, rehearsal: { ok: true, checks: [], timings: {}, peakRssBytes: null, fullMedia: false } };
+  const receipt: UpdateReceipt = { schema: "kestrel-ops/update-receipt@1", env: "prod", runId: "prep01", createdAt: 1, tool: ctx.tool, versions: plan.versions, planHash: hash, plan, rehearsal: { ok: true, checks: [{ name: "database-check", ok: true, detail: "no problem found", accepted: [] }], timings: {}, peakRssBytes: null, fullMedia: false } };
   await ctx.backups.put(LOCATION + updateKeys.receipt("prod", hash, "prep01"), jsonBytes(receipt));
 }
 

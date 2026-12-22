@@ -1,5 +1,7 @@
-import { writeFileSync } from "node:fs";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ok } from "@michaelthielemann/kestrel-contracts/errors";
 import type { ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { OpsError } from "../errors.ts";
 import { LOCATION } from "../harness.fixture.ts";
@@ -11,8 +13,7 @@ import { readUpdateRun } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
 import { planHash, versionSet } from "./plan.ts";
 import { prepare } from "./prepare.ts";
-import { problemKey } from "./databaseCheck.ts";
-import { UPDATE_EXIT, type DatabaseCheck, type DatabaseCheckResult, type DatabaseProblem, type MigrateInput, type MigrateResult, type RollbackReason, type RollbackResult, type UpdateContext, type UpdatePlan, type UpdateReceipt, type UpdateRun, type UpdateSteps } from "./types.ts";
+import { UPDATE_EXIT, type DatabaseCheck, type DatabaseCheckResult, type DatabaseProblem, type MigrateInput, type MigrateResult, type RollbackReason, type RehearsalCheck, type RollbackResult, type UpdateContext, type UpdatePlan, type UpdateReceipt, type UpdateRun, type UpdateSteps } from "./types.ts";
 import type * as Storages from "./storages.ts";
 
 const storages = vi.hoisted(() => ({ list: [] as ModuleStorage[] }));
@@ -25,6 +26,7 @@ afterEach(async () => {
 
 const PROBLEM: DatabaseProblem = { module: "probe/module", check: "probe-check", message: "a stored thing is not declared any more" };
 const FOUND: DatabaseCheckResult = { problems: [PROBLEM], refusal: null };
+const CLEAN_CHECK: RehearsalCheck = { name: "database-check", ok: true, detail: "no problem found", accepted: [] };
 const CLEAN: DatabaseCheckResult = { problems: [], refusal: null };
 
 interface Fakes {
@@ -43,22 +45,28 @@ function fakes(): Fakes {
       const data = await ctx.backups.get(LOCATION + keys.db(input.cutoverBackup));
       if (data === null) throw new Error("no cutover database");
       writeFileSync(input.outFile, data);
+      await input.checkStorageCopy?.(input.outFile);
       return { sha256: sha256File(input.outFile), storage: [], content: [], changedTables: [] };
     }),
   };
 }
 
-async function scenario(checkDatabase: DatabaseCheck | undefined, answers: Record<string, string> = {}) {
+async function scenario(checkDatabase: DatabaseCheck | undefined, answers: Record<string, string> = {}, receiptChecks: RehearsalCheck[] = [CLEAN_CHECK], storage: UpdatePlan["storage"] = []) {
   const h = createUpdateHarness();
   harnesses.push(h);
+  if (storage.length > 0) {
+    const scope = join(h.releaseDir, "node_modules", "@michaelthielemann");
+    mkdirSync(scope, { recursive: true });
+    symlinkSync(resolve(dirname(new URL(import.meta.url).pathname), "..", "..", "..", "persistence-sqlite"), join(scope, "kestrel-persistence-sqlite"));
+  }
   await h.target.start();
   await h.target.app?.seed();
   const steps = fakes();
   const retire = vi.fn(async () => ({ droplets: [], revisions: [], savedDroplet: null, kept: [], leftovers: [] }));
-  const ctx = await h.context({ answers: { "unsealed-stop": "accept", ...answers }, steps: { rollback: steps.rollback, migrateCopy: steps.migrateCopy, retire }, ...(checkDatabase === undefined ? {} : { checkDatabase }) });
-  const plan: UpdatePlan = { versions: { from: null, to: versionSet(ctx.release.versions) }, storage: [], content: [], questions: [] };
+  const ctx = await h.context({ answers: { "unsealed-stop": "accept", ...answers }, steps: { rollback: steps.rollback, migrateCopy: steps.migrateCopy, retire }, checkDatabase: checkDatabase ?? null });
+  const plan: UpdatePlan = { versions: { from: null, to: versionSet(ctx.release.versions) }, storage, content: [], questions: [] };
   const hash = planHash(plan);
-  const receipt: UpdateReceipt = { schema: "kestrel-ops/update-receipt@1", env: "prod", runId: "prep01", createdAt: 1, tool: ctx.tool, versions: plan.versions, planHash: hash, plan, rehearsal: { ok: true, checks: [], timings: {}, peakRssBytes: null, fullMedia: false } };
+  const receipt: UpdateReceipt = { schema: "kestrel-ops/update-receipt@1", env: "prod", runId: "prep01", createdAt: 1, tool: ctx.tool, versions: plan.versions, planHash: hash, plan, rehearsal: { ok: true, checks: receiptChecks, timings: {}, peakRssBytes: null, fullMedia: false } };
   await ctx.backups.put(LOCATION + updateKeys.receipt("prod", hash, "prep01"), jsonBytes(receipt));
   return { h, ctx, steps };
 }
@@ -82,8 +90,8 @@ describe("the check of the stored data at the gate and after the stop", { timeou
     expect(outcome.exitCode).toBe(0);
     expect(check).toHaveBeenCalledTimes(2);
     const run = await readUpdateRun(s.ctx, s.ctx.run.id);
-    expect(run.records.find((r) => r.step === "gate" && r.state === "done")?.data.databaseCheck).toMatchObject({ checked: true, accepted: [problemKey(PROBLEM)] });
-    expect(run.records.find((r) => r.step === "database-check" && r.state === "done")?.data).toMatchObject({ checked: true, accepted: [problemKey(PROBLEM)] });
+    expect(run.records.find((r) => r.step === "gate" && r.state === "done")?.data.databaseCheck).toMatchObject({ problems: [PROBLEM], accepted: [PROBLEM] });
+    expect(run.records.find((r) => r.step === "database-check" && r.state === "done")?.data).toMatchObject({ problems: [PROBLEM], accepted: [PROBLEM] });
   });
 
   it("rolls back automatically when the cutover copy shows a problem the gate did not accept", async () => {
@@ -108,18 +116,66 @@ describe("the check of the stored data at the gate and after the stop", { timeou
     expect(s.h.target.actions).toEqual(["start"]);
   });
 
-  it("warns and deploys as before without a check of a database copy", async () => {
+  it("takes the findings the receipt accepted without asking again, and records them as module, check and text", async () => {
+    const check = vi.fn<DatabaseCheck>(async () => FOUND);
+    const s = await scenario(check, {}, [{ ...CLEAN_CHECK, accepted: [PROBLEM] }]);
+    const outcome = await deploy(s.ctx);
+    expect(outcome.exitCode, outcome.message).toBe(0);
+    const run = await readUpdateRun(s.ctx, s.ctx.run.id);
+    expect(run.records.find((r) => r.step === "gate" && r.state === "done")?.data.databaseCheck).toEqual({ problems: [PROBLEM], accepted: [PROBLEM] });
+  });
+
+  it("refuses a receipt that holds no passed database-check before anything changed", async () => {
+    const s = await scenario(async () => CLEAN, {}, []);
+    const outcome = await deploy(s.ctx);
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.message).toContain("database-check");
+    expect(s.h.target.actions).toEqual(["start"]);
+  });
+
+  it("refuses at the gate without a check of a database copy, before anything changed", async () => {
     const s = await scenario(undefined);
     const outcome = await deploy(s.ctx);
-    expect(outcome.exitCode).toBe(0);
-    expect(s.h.output.warn.join("\n")).toContain("kestrel check --db");
+    expect(outcome.exitCode).toBe(2);
+    expect(outcome.state).toBe("untouched");
+    expect(outcome.message).toContain("cannot check the stored data");
+    expect(s.h.target.actions).toEqual(["start"]);
+  });
+});
+
+describe("the check of the stored data with storage migrations pending", { timeout: 30_000 }, () => {
+  const PENDING: UpdatePlan["storage"] = [{ module: "media/default", id: "media-default:key-layout", kind: "auto", blobWrites: true, pending: 2, introducedIn: "6.0.0", stored: null }];
+  beforeEach(() => {
+    storages.list = [{ module: "media/default", version: "6.0.0", convertsFrom: "5.0.0", migrations: [{ id: "media-default:key-layout", introducedIn: "6.0.0", kind: "auto", blobWrites: true, summary: "moves originals", detect: async () => ok({ pending: 2, sample: [] }), plan: async () => ok({ counts: {}, notes: [] }), apply: async () => ok({ counts: {}, notes: [] }) }] }];
+  });
+  afterEach(() => {
+    storages.list = [];
+  });
+
+  it("checks the storage-migrated copy after the stop as its own step, and not the cutover copy at the gate", async () => {
+    const check = vi.fn<DatabaseCheck>(async () => FOUND);
+    const s = await scenario(check, {}, [{ ...CLEAN_CHECK, accepted: [PROBLEM] }], PENDING);
+    const outcome = await deploy(s.ctx);
+    expect(outcome.exitCode, outcome.message).toBe(0);
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(check.mock.calls[0]?.[0]).toBe(s.ctx.workspace.path("migrated.db"));
     const run = await readUpdateRun(s.ctx, s.ctx.run.id);
-    expect(run.records.find((r) => r.step === "database-check" && r.state === "done")?.data).toMatchObject({ checked: false });
+    const steps = run.records.filter((r) => r.phase === "deploy").map((r) => `${r.step}:${r.state}`);
+    expect(steps.slice(steps.indexOf("migrate:started"), steps.indexOf("migrate:done"))).toEqual(["migrate:started", "database-check:started", "database-check:done"]);
+  });
+
+  it("rolls back automatically when the storage-migrated copy shows a finding the receipt did not accept", async () => {
+    const check = vi.fn<DatabaseCheck>(async () => FOUND);
+    const s = await scenario(check, {}, [CLEAN_CHECK], PENDING);
+    const outcome = await deploy(s.ctx);
+    expect(outcome.exitCode).toBe(UPDATE_EXIT.rolledBack);
+    expect(outcome.message).toContain("database-check");
+    expect(s.steps.rollback.mock.calls[0]?.[2]).toMatchObject({ kind: "automatic" });
   });
 });
 
 describe("the check of the stored data in prepare", { timeout: 30_000 }, () => {
-  async function prepared(checkDatabase: DatabaseCheck, answers: Record<string, string> = {}) {
+  async function prepared(checkDatabase: DatabaseCheck | null, answers: Record<string, string> = {}) {
     const h = createUpdateHarness();
     harnesses.push(h);
     await h.target.start();
@@ -148,6 +204,13 @@ describe("the check of the stored data in prepare", { timeout: 30_000 }, () => {
     const { h, ctx } = await prepared(async () => ({ problems: [], refusal: "refused" }));
     const error = await prepare(ctx, { fullMedia: false }).then(() => null, (cause: unknown) => cause);
     expect(error instanceof Error ? error.message : "").toContain("database-check: the release refuses to start");
+    expect(await receipts(h)).toEqual([]);
+  });
+
+  it("writes no receipt without a check of a database copy", async () => {
+    const { h, ctx } = await prepared(null);
+    const error = await prepare(ctx, { fullMedia: false }).then(() => null, (cause: unknown) => cause);
+    expect(error instanceof Error ? error.message : "").toContain("cannot check the stored data");
     expect(await receipts(h)).toEqual([]);
   });
 });

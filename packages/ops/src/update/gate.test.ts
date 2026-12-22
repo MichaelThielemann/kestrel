@@ -33,7 +33,7 @@ const pending: UpdatePlan["storage"] = [{ module: "media/default", id: "media-de
 
 async function writeReceipt(ctx: UpdateContext, of: UpdatePlan, runId = "prep01", createdAt = 1): Promise<UpdateReceipt> {
   const hash = planHash(of);
-  const receipt: UpdateReceipt = { schema: "kestrel-ops/update-receipt@1", env: "prod", runId, createdAt, tool: ctx.tool, versions: of.versions, planHash: hash, plan: of, rehearsal: { ok: true, checks: [], timings: {}, peakRssBytes: null, fullMedia: false } };
+  const receipt: UpdateReceipt = { schema: "kestrel-ops/update-receipt@1", env: "prod", runId, createdAt, tool: ctx.tool, versions: of.versions, planHash: hash, plan: of, rehearsal: { ok: true, checks: [{ name: "database-check", ok: true, detail: "no problem found", accepted: [] }], timings: {}, peakRssBytes: null, fullMedia: false } };
   await ctx.backups.put(LOCATION + updateKeys.receipt("prod", hash, runId), jsonBytes(receipt));
   return receipt;
 }

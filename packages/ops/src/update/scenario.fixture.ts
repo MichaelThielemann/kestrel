@@ -140,7 +140,7 @@ async function runSteps(ctx: UpdateContext, scenario: Scenario, run: UpdateRun |
       await ctx.journal.record("cutover-backup", "done", { ...deploy, backupId: cutover });
     },
     "database-check": async () => {
-      await ctx.journal.record("database-check", "done", { ...deploy, checked: false });
+      await ctx.journal.record("database-check", "done", { ...deploy, problems: [], accepted: [] });
     },
     migrate: async () => {
       if (cutover === null) throw new Error("no cutover backup to migrate");

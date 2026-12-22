@@ -52,7 +52,7 @@ describe("a deploy interrupted after the stop", { timeout: 60_000 }, () => {
     await h.target.app?.seed();
     const plan: UpdatePlan = { versions: { from: null, to: versionSet(RELEASE) }, storage: [], content: [], questions: [] };
     const hash = planHash(plan);
-    const receipt: UpdateReceipt = { schema: "kestrel-ops/update-receipt@1", env: "prod", runId: "prep01", createdAt: 1, tool: { name: "@michaelthielemann/kestrel-ops", version: "0.0.0-test" }, versions: plan.versions, planHash: hash, plan, rehearsal: { ok: true, checks: [], timings: {}, peakRssBytes: null, fullMedia: false } };
+    const receipt: UpdateReceipt = { schema: "kestrel-ops/update-receipt@1", env: "prod", runId: "prep01", createdAt: 1, tool: { name: "@michaelthielemann/kestrel-ops", version: "0.0.0-test" }, versions: plan.versions, planHash: hash, plan, rehearsal: { ok: true, checks: [{ name: "database-check", ok: true, detail: "no problem found", accepted: [] }], timings: {}, peakRssBytes: null, fullMedia: false } };
     await h.store.put(LOCATION + updateKeys.receipt("prod", hash, "prep01"), jsonBytes(receipt));
     const answers = join(h.root, "answers.json");
     writeFileSync(answers, JSON.stringify({ "unsealed-stop": "accept" }));
@@ -71,6 +71,7 @@ describe("a deploy interrupted after the stop", { timeout: 60_000 }, () => {
       stateRoot: join(h.root, "state"),
       poll: { delayMs: 5, attempts: 200 },
       project: { versions: RELEASE, lockfileSha256: null },
+      checkDatabase: async () => ({ problems: [], refusal: null }),
       signals,
     });
     expect(code).toBe(1);

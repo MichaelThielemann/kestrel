@@ -196,6 +196,22 @@ describe("content/default: the stored content model", () => {
       }
     });
 
+    it("words every finding the same for the same condition however much data is stored", async () => {
+      const messages = async (documents: number): Promise<string[]> => {
+        const [first, second] = [createFakePersistence(), createFakePersistence()];
+        for (const db of [first, second]) {
+          await start(db, withTeaser);
+          for (let i = 0; i < documents; i += 1) expectOk(await db.createOne("article", { id: String(i), title: "a", teaser: "x" }));
+        }
+        const uncopied = await start(first, renamedModel, renames);
+        const removed = await start(second, types({ title: "text" }));
+        return [...uncopied.modelFindings, ...removed.modelFindings].map((f) => f.message);
+      };
+      const few = await messages(1);
+      expect(few.length).toBe(2);
+      expect(await messages(7)).toEqual(few);
+    });
+
     it("reports it also when the old field was never filled and names dropped as the way out", async () => {
       const db = createFakePersistence();
       await start(db, withTeaser);

@@ -96,7 +96,7 @@ interface Scenario {
 async function receiptFor(ctx: UpdateContext, storage: UpdatePlan["storage"] = []): Promise<void> {
   const plan: UpdatePlan = { versions: { from: null, to: versionSet(ctx.release.versions) }, storage, content: [], questions: [] };
   const hash = planHash(plan);
-  const receipt: UpdateReceipt = { schema: "kestrel-ops/update-receipt@1", env: "prod", runId: "prep01", createdAt: 1, tool: ctx.tool, versions: plan.versions, planHash: hash, plan, rehearsal: { ok: true, checks: [], timings: {}, peakRssBytes: null, fullMedia: false } };
+  const receipt: UpdateReceipt = { schema: "kestrel-ops/update-receipt@1", env: "prod", runId: "prep01", createdAt: 1, tool: ctx.tool, versions: plan.versions, planHash: hash, plan, rehearsal: { ok: true, checks: [{ name: "database-check", ok: true, detail: "no problem found", accepted: [] }], timings: {}, peakRssBytes: null, fullMedia: false } };
   await ctx.backups.put(LOCATION + updateKeys.receipt("prod", hash, "prep01"), jsonBytes(receipt));
 }
 
@@ -730,7 +730,7 @@ describe("continuing an interrupted deploy", { timeout: 30_000 }, () => {
     await receiptFor(ctx, pending);
     await expect(deploy(ctx)).rejects.toBeInstanceOf(Interrupted);
     const run = await readUpdateRun(ctx, ctx.run.id);
-    expect(run.lastDone).toEqual({ phase: "deploy", step: "database-check" });
+    expect(run.lastDone).toEqual({ phase: "deploy", step: "cutover-backup" });
     if (real !== undefined) steps.migrateCopy.mockImplementation(real);
     const resumed = await h.context({ run, answers: ANSWERS, steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy } });
     const outcome = await continueDeploy(resumed, run);

@@ -12,7 +12,7 @@ import { checkReadableSite, majorOf, MAX_SKEW_MS, promote, refuseRuntimeBefore6,
 import { appClock, checkClockForPromotion, isClockRefusal, type ServerClock } from "../serverTime.ts";
 import { sha256, sha256File } from "../sqlite.ts";
 import { releaseUpdatePin } from "./cleanup.ts";
-import { checkAtCutover, checkAtGate } from "./databaseCheck.ts";
+import { checkAtCutover, checkAtGate, gateAccepted } from "./databaseCheck.ts";
 import { checkGate } from "./gate.ts";
 import { continueJournal, listUpdateRuns, readUpdateRun } from "./journal.ts";
 import { UPDATE_PIN_PREFIX, updateKeys } from "./layout.ts";
@@ -132,7 +132,7 @@ export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
     await checkClockForPromotion(ctx);
     const plan = withReceiptVersions(planned, gate.receipt);
     refuseRuntimeBefore6(runtimeOf(plan.versions.from));
-    const databaseCheck = await checkAtGate(ctx, ctx.workspace.path("plan.db"), plan);
+    const databaseCheck = await checkAtGate(ctx, ctx.workspace.path("plan.db"), plan, gate.receipt);
     if (gate.accepts !== null) await acceptImplicitly(ctx, gate.accepts);
     await record(ctx, "gate", "done", { receipt: gate.receipt === null ? null : `${gate.planHash}/${gate.receipt.runId}`, versions: plan.versions, planHash: gate.planHash, ordinary: gate.ordinary, pin: pinsCutover(plan), releaseContent: releaseContentMigrations(ctx), configuration: gate.configuration, databaseCheck });
 
@@ -221,15 +221,19 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
       const start = await cutoverDatabase(ctx, cutover, ctx.workspace.path("cutover.db"));
       const plan = flow.plan ?? (await computePlan(ctx, planCopy(ctx, start.file)));
       flow.plan = plan;
-      step = "database-check";
-      await record(ctx, "database-check", "started", { cutoverBackup: cutover });
-      const verdict = await checkAtCutover(ctx, await readUpdateRun(ctx, ctx.run.id), start.file, plan);
-      await record(ctx, "database-check", "done", { ...verdict });
-      step = "migrate";
+      const accepted = gateAccepted((await readUpdateRun(ctx, ctx.run.id)).records.find((r) => r.phase === "deploy" && r.step === "gate" && r.state === "done")?.data);
+      const checkCopyAt = async (file: string): Promise<void> => {
+        step = "database-check";
+        const open = (await readUpdateRun(ctx, ctx.run.id)).records.filter((r) => r.phase === "deploy" && r.step === "database-check").at(-1)?.state === "started";
+        if (!open) await record(ctx, "database-check", "started", { cutoverBackup: cutover });
+        await record(ctx, "database-check", "done", { ...(await checkAtCutover(ctx, accepted, file)) });
+        step = "migrate";
+      };
+      if (plan.storage.length === 0) await checkCopyAt(start.file);
       await record(ctx, "migrate", "started", { cutoverBackup: cutover });
       let database = start.file;
       if (plan.storage.length > 0 || plan.content.length > 0) {
-        const migrated = await ctx.steps.migrateCopy(ctx, { cutoverBackup: cutover, plan, outFile: ctx.workspace.path("migrated.db") });
+        const migrated = await ctx.steps.migrateCopy(ctx, { cutoverBackup: cutover, plan, outFile: ctx.workspace.path("migrated.db"), ...(plan.storage.length > 0 ? { checkStorageCopy: checkCopyAt } : {}) });
         database = ctx.workspace.path("migrated.db");
         await record(ctx, "migrate", "done", { migrated: true, sha256: migrated.sha256, storage: migrated.storage.map((m) => m.module), content: migrated.content, changedTables: migrated.changedTables });
       } else await record(ctx, "migrate", "done", { migrated: false });

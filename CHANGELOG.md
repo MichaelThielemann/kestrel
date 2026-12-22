@@ -27,6 +27,15 @@ section and later are checked against the rule reference.
   trash takes it. A content model that has a type of that name fails the config check; rename the type, and move its
   stored documents to the new collection, before the update.
   Upgrade rule: none, by hand
+- `ops`: `kestrel update prepare` and `kestrel update deploy` start the release on a copy of the stored data and refuse
+  what a module marks as stopping a deploy, such as a content field the model stored and the config no longer
+  declares. A CI deploy with `--yes` can now end at the gate (exit 1), or after the stop roll back (exit 3), where it
+  went through before: `--yes` never answers the question `database-check`. Name the finding in the `--answers` file
+  (`{ "database-check": "accept" }`) at `update prepare`, whose receipt the deploy takes over, or acknowledge it in the
+  config (`renames` or `dropped` of `content/default`). `run.mjs` of a bundle uses the release's own `kestrel`
+  command line under the release root; a release without `@michaelthielemann/kestrel-cli` installed is refused with
+  exit 2.
+  Upgrade rule: none, by hand
 - `content-default`: the type name `content_model` is reserved, because the persistence collection that records the
   content model takes it. A content model that has a type of that name fails the config check; rename the type, and
   move its stored documents to the new collection, before the update.
@@ -479,10 +488,6 @@ section and later are checked against the rule reference.
 - `core`: `ModuleWarning.stopsDeploy` marks a boot warning that is safe to start with but not to deploy. `kestrel check
   --db <file>` starts the project on a copy of a SQLite database, reports these warnings as errors under
   `db.problems`, and exits with `2` for a file that is no database or a project without `persistence-sqlite`.
-- `ops`: `kestrel update prepare` and the gate of `kestrel update deploy` start the release on a copy of the data and
-  ask the question `database-check` about each warning that stops a deploy, which `--yes` does not answer; the deploy
-  checks the cutover copy again in the journal step `database-check`, and a problem the gate did not accept rolls back
-  automatically.
 - `revisions-default`: working copies for live pages. With `workingCopies: ["pages"]` in the module config, an edit to a
   locale whose status is live is stored in the table `revisions_working_copies` instead of changing the page, and a
   person with the right to publish applies it later. The steps `revisions.saveCopy`, `readCopy`, `applyCopy`,
