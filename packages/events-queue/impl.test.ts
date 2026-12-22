@@ -784,11 +784,11 @@ describe("events/queue admin", () => {
     await queue.tick();
     expect((await rows()).map((r) => r.state)).toEqual(["dead", "dead", "done"]);
     const [a] = await rows();
-    expect(expectOk(await queue.retryDead(a!.id))).toEqual({ retried: 1 });
-    expect(expectOk(await queue.retryDead(a!.id))).toEqual({ retried: 0 });
-    expect(expectOk(await queue.retryDead("missing"))).toEqual({ retried: 0 });
+    expect(expectOk(await queue.retryDead(a!.id))).toEqual({ retried: 1, skipped: 0 });
+    expect(expectOk(await queue.retryDead(a!.id))).toEqual({ retried: 0, skipped: 0 });
+    expect(expectOk(await queue.retryDead("missing"))).toEqual({ retried: 0, skipped: 0 });
     expect((await rows())[0]).toMatchObject({ state: "pending", attempts: 0, error: null, availableAt: clock.t });
-    expect(expectOk(await queue.retryDead("all"))).toEqual({ retried: 1 });
+    expect(expectOk(await queue.retryDead("all"))).toEqual({ retried: 1, skipped: 0 });
     expect((await rows()).map((r) => r.state)).toEqual(["pending", "pending", "done"]);
     expect(expectOk(await queue.purgeDone())).toEqual({ removed: 0 });
     clock.t += 2 * 24 * 3600 * 1000;
@@ -818,7 +818,7 @@ describe("events/queue admin", () => {
     expect(expectOk(await queue.deliveryStatus())).toMatchObject({ dead: 1 });
 
     const [row] = await rows();
-    expect(expectOk(await queue.retryDead(row!.id))).toEqual({ retried: 1 });
+    expect(expectOk(await queue.retryDead(row!.id))).toEqual({ retried: 1, skipped: 0 });
     expect(expectOk(await queue.deliveryStatus())).toMatchObject({ dead: 0 });
   });
 
@@ -891,7 +891,7 @@ describe("events/queue abandon and listRunning", () => {
 
     run.open();
     await relaying;
-    expect(expectOk(await queue.retryDead(row!.id))).toEqual({ retried: 1 });
+    expect(expectOk(await queue.retryDead(row!.id))).toEqual({ retried: 1, skipped: 0 });
     expect((await rows())[0]).toMatchObject({ state: "pending" });
   });
 
@@ -909,11 +909,11 @@ describe("events/queue abandon and listRunning", () => {
     const [live, idle] = await rows();
     expectOk(await queue.abandon(live!.id));
     expectOk(await queue.abandon(idle!.id));
-    expect(expectOk(await queue.retryDead("all"))).toEqual({ retried: 1 });
+    expect(expectOk(await queue.retryDead("all"))).toEqual({ retried: 1, skipped: 1 });
     expect((await rows()).map((r) => r.state)).toEqual(["dead", "pending"]);
     run.open();
     await relaying;
-    expect(expectOk(await queue.retryDead("all"))).toEqual({ retried: 1 });
+    expect(expectOk(await queue.retryDead("all"))).toEqual({ retried: 1, skipped: 0 });
   });
 
   it("moves a pending row to dead and frees its coalesceKey for the next event", async () => {
@@ -1696,7 +1696,7 @@ describe("events/queue lanes: an orphan lane's rows are never stranded", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(runs).toBe(0);
 
-    expect(expectOk(await queue.retryDead("all"))).toEqual({ retried: 1 });
+    expect(expectOk(await queue.retryDead("all"))).toEqual({ retried: 1, skipped: 0 });
     await new Promise((r) => setTimeout(r, 40));
     expect(runs).toBe(1);
     await queue.stopWorker();

@@ -927,7 +927,8 @@ no other process uses, a process reclaims those rows as it starts instead of aft
 reports other processes may open it, such as `persistence-sqlite` with `allowConcurrentProcesses: true`, fails the
 boot with it. `events.abandon` moves a `pending` or
 `running` row, such as one whose run hangs, to the dead-letter state; a run of it that still ends
-leaves it there. With `runTimeoutSeconds`, a run of this process that has gone on that long counts a
+leaves it there. While that run goes on in the process that started it, `events.retryDead:one` refuses the row
+with a 409 `RUN_ALIVE` and `events.retryDead:all` leaves it dead and counts it in `skipped`, so the delivery never runs twice at once. With `runTimeoutSeconds`, a run of this process that has gone on that long counts a
 failed attempt and `events.readQueueStatus` reports its lane, or the main loop, as `blocked` until the
 run ends; the run is not cut off. **No ordering is guaranteed between
 the pipelines subscribed to one event:** each is its own row, claimed and retried independently.

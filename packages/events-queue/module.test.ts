@@ -184,7 +184,7 @@ describe("events/queue module steps via runPipeline", () => {
     expect(await run(["events.retryDead:one"], {}, instance)).toMatchObject({ status: 400 });
     expect(await run(["events.retryDead:one"], { params: { id: "nope" } }, instance)).toMatchObject({ status: 404, code: "NOT_FOUND" });
     expect((await run(["events.retryDead:one"], { params: { id: dead[0]!.id } }, instance)).result).toEqual({ retried: 1 });
-    expect((await run(["events.retryDead:all"], {}, instance)).result).toEqual({ retried: 1 });
+    expect((await run(["events.retryDead:all"], {}, instance)).result).toEqual({ retried: 1, skipped: 0 });
     expect((await run(["events.readQueueStatus"], {}, instance)).result).toMatchObject({ pending: 2, dead: 0 });
   });
 
@@ -232,7 +232,7 @@ describe("events/queue module steps via runPipeline", () => {
     expect((await run(["events.abandon"], { params: { id } }, instance)).result).toEqual({ abandoned: 1 });
 
     expect(await run(["events.retryDead:one"], { params: { id } }, instance)).toMatchObject({ status: 409, code: "RUN_ALIVE", retryable: false });
-    expect((await run(["events.retryDead:all"], {}, instance)).result).toEqual({ retried: 0 });
+    expect((await run(["events.retryDead:all"], {}, instance)).result).toEqual({ retried: 0, skipped: 1 });
     open();
     await ticking;
     expect((await run(["events.retryDead:one"], { params: { id } }, instance)).result).toEqual({ retried: 1 });

@@ -36,7 +36,7 @@ process with `lockedAt`, `lockedBy`, `startedAt` and `attempts`, oldest lock fir
 `abandoned by an administrator` (404 for any other row), from where `events.retryDead:one` can
 requeue it; a run of that row that is still going ends without changing it. While that run goes on
 in the process that started it, `events.retryDead:one` refuses the row with a 409 `RUN_ALIVE`
-(`details.reason` `run-alive`) and `events.retryDead:all` leaves it dead, so the delivery never runs
+(`details.reason` `run-alive`) and `events.retryDead:all` leaves it dead and counts it in `skipped`, so the delivery never runs
 twice at once; after the run has ended the row can be requeued. Delivery is therefore
 at least once
 per pipeline; a listener pipeline must be idempotent. `ctx.trigger.deliveryId` is the id of the row
@@ -230,7 +230,7 @@ them a head start the other processes' lanes never would.
 | `events.readQueueStatus` | Queue counters per state, the oldest pending event, the worker state of this process, and pending/running/oldestPendingAt per configured lane; blocked names a run of this process past runTimeoutSeconds that holds up the main loop or a lane | – | `result` | – | { pending: number, running: number, dead: number, done24h: number, oldestPendingAt: number \| null, worker: object, lanes: object, … } | – | beside | yes |
 | `events.readDeliveryStatus` | Dead-letter rows of the queue across every process: deliveries that used up maxAttempts and wait for events.retryDead | – | `result` | – | { dead: integer, scope: "store" \| "process", since: number \| null, lastDeadAt: number \| null, … } | 503 the queue could not be read | portable | yes |
 | `events.listDead` | Dead-letter events, most recently failed first | – | `result` | ?limit: integer | { items: object[], … } | – | beside | yes |
-| `events.retryDead:<arg>` | Requeue every dead-letter event | – | `result` | – | { retried: number, … } | – | beside | yes |
+| `events.retryDead:<arg>` | Requeue every dead-letter event except those whose abandoned run is still going in this process; skipped counts those | – | `result` | – | { retried: number, skipped: number, … } | – | beside | yes |
 | `events.listRunning` | Events a worker claimed and has not finished, across every process, oldest lock first; startedAt is null while the run has not started | – | `result` | ?limit: integer | { items: object[], … } | – | beside | yes |
 | `events.abandon` | Move the pending or running event named by params.id to the dead-letter state, where events.retryDead can requeue it | `params.id` | `result` | – | { abandoned: number, … } | 400 missing id; 404 no pending or running event with that id | beside | yes |
 | `events.purgeDone` | Delete delivered events older than retentionDays | – | `result` | – | { removed: number, … } | – | beside | yes |

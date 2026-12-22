@@ -855,7 +855,8 @@ section and later are checked against the rule reference.
 
 - `events-queue`: `events.retryDead:one` refuses a row whose abandoned run is still going in this process, with a 409
   `RUN_ALIVE` (`details.reason` `run-alive`), instead of starting the same delivery a second time beside it;
-  `events.retryDead:all` leaves such a row dead and requeues the others. Once the run has ended the row can be
+  `events.retryDead:all` leaves such a row dead, requeues the others and answers `{ retried, skipped }`, `skipped` being the
+  number of rows it left out. Once the run has ended the row can be
   requeued. `EventsQueue.retryDead()` answers the same refusal as an `Err`.
 - `content-default`: two first saves of a single type at the same moment no longer store two documents. A single
   that `content.set` stores first gets an id derived from the type's name, so the second save finds the first and
