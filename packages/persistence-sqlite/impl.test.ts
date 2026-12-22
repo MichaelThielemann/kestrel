@@ -272,6 +272,17 @@ describe("persistence/sqlite: schema drift on an existing table", () => {
     expect(expectOk(await db.findOne("docs", { id: "1" }))).toEqual({ id: "1", summary: null, title: "a" });
   });
 
+  it("does not report a retired column but still reports other orphans", async () => {
+    const { logger, warnings } = warningRecorder();
+    const db = createPersistenceSqlite({ file: ":memory:" }, { logger });
+    expectOk(await db.ensureCollection("docs", { teaser: "string", legacy: "string", title: "string" }));
+    expectOk(await db.createOne("docs", { id: "1", teaser: "x", legacy: "y", title: "a" }));
+
+    expectOk(await db.ensureCollection("docs", { title: "string" }, { retiredFields: ["teaser"] }));
+
+    expect(warnings.map((w) => w.data)).toEqual([{ collection: "docs", column: "legacy", values: 1 }]);
+  });
+
   it("stays silent when the schema is unchanged, for all four field types", async () => {
     const { logger, warnings } = warningRecorder();
     const schema = { s: "string", n: "number", b: "boolean", j: "json" } as const;

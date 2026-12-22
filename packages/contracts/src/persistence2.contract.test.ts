@@ -316,6 +316,25 @@ export function persistenceContractTests(make: () => Promise<Persistence>) {
       });
     });
 
+    describe("retired fields", () => {
+      it("keeps the values of a field the caller gave up and returns them when it is declared again", async () => {
+        expectOk(await db.ensureCollection("legacy", { title: "string", teaser: "string" }));
+        expectOk(await db.createOne("legacy", { id: "1", title: "a", teaser: "kept" }));
+        expectOk(await db.ensureCollection("legacy", { title: "string" }, { retiredFields: ["teaser"] }));
+        expect(expectOk(await db.findOne("legacy", { id: "1" }))).toMatchObject({ id: "1", title: "a" });
+        expectOk(await db.ensureCollection("legacy", { title: "string", teaser: "string" }));
+        expect(expectOk(await db.findOne("legacy", { id: "1" }))).toEqual({ id: "1", title: "a", teaser: "kept" });
+      });
+
+      it("ignores a retired name without a stored field", async () => {
+        expectOk(await db.ensureCollection("fresh", { title: "string" }, { retiredFields: ["never_stored"] }));
+      });
+
+      it("throws a wiring error for a retired name that is also in the schema", async () => {
+        await expect(db.ensureCollection("clash", { title: "string" }, { retiredFields: ["title"] })).rejects.toThrow(/"title"/);
+      });
+    });
+
     it("treats names that Object.prototype defines as unknown fields", async () => {
       expectOk(await seed());
       const sort: Record<string, "asc" | "desc"> = { ["constructor"]: "asc" as const };

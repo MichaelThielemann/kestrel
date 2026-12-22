@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { AtomicOutcome, AtomicScopeInfo, AtomicVerdict } from "@michaelthielemann/kestrel/atomic";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { err, failure, ok, type Result } from "../errors.ts";
-import { checkedIndexes, fieldDefinition } from "../helpers/persistence.ts";
+import { checkedIndexes, checkedRetiredFields, fieldDefinition } from "../helpers/persistence.ts";
 import type { CollectionOptions, Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError, Schema } from "../persistence2.ts";
 
 type Row = Record<string, unknown>;
@@ -363,6 +363,7 @@ export function createFakePersistence(): FakePersistence {
         if (injectedError) return err(injectedError);
         if ("id" in schema) throw new Error(`fakePersistence: "id" is implicit and must not be declared in the schema of "${name}"`);
         checkedIndexes("fakePersistence", name, schema, options?.indexes);
+        checkedRetiredFields("fakePersistence", name, schema, options?.retiredFields);
         const definitions = Object.fromEntries(Object.entries(schema).map(([field, raw]) => [field, clone(fieldDefinition(raw))]));
         const existing = collections.get(name);
         for (const [field, { type, unique }] of Object.entries(definitions)) {

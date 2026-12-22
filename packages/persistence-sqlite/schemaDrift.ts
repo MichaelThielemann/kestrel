@@ -54,7 +54,7 @@ function quoteExisting(identifier: string): string {
 /**
  * Compares an existing table with the schema `ensureCollection` was given and logs what it will not repair:
  * a column whose stored type differs from the declared one, and a column outside the schema that still holds
- * values. Nothing is changed and nothing fails; `string` and `json` share the `TEXT` type and cannot be told apart.
+ * values, unless the caller listed it as retired. Nothing is changed and nothing fails; `string` and `json` share the `TEXT` type and cannot be told apart.
  */
 export function warnSchemaDrift(
   db: DatabaseSync,
@@ -64,6 +64,7 @@ export function warnSchemaDrift(
   definitions: Record<string, FieldDefinition>,
   existing: TableColumn[],
   columnType: Record<FieldType, string>,
+  retired: ReadonlySet<string> = new Set(),
 ): void {
   const stored = new Map(existing.map((column) => [column.name, column.type]));
   for (const [field, { type }] of Object.entries(definitions)) {
@@ -78,7 +79,7 @@ export function warnSchemaDrift(
     });
   }
 
-  const orphans = existing.map((column) => column.name).filter((name) => name !== "id" && !(name in definitions));
+  const orphans = existing.map((column) => column.name).filter((name) => name !== "id" && !(name in definitions) && !retired.has(name));
   if (orphans.length === 0) return;
   const counts = boundaryCast<Record<string, number>>(
     db.prepare(`SELECT ${orphans.map((name, i) => `COUNT(${quoteExisting(name)}) AS "c${i}"`).join(", ")} FROM ${table}`).get(),

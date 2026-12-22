@@ -39,6 +39,12 @@ export interface CollectionOptions {
    * error (`throw`); two identical lists are one index.
    */
   indexes?: readonly IndexDeclaration[];
+  /**
+   * Fields outside `schema` that the caller has given up. The provider keeps their stored values and does not report
+   * them as unexpected; declaring one in `schema` again makes the values readable again. A name that is also in
+   * `schema` is a wiring error (`throw`); a name without a stored field is ignored.
+   */
+  retiredFields?: readonly string[];
 }
 
 export type PersistenceError = KestrelError<"CONFLICT" | "NOT_FOUND" | "TRANSIENT">;

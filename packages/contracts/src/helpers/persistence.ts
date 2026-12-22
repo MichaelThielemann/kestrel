@@ -27,3 +27,15 @@ export function checkedIndexes(owner: string, collection: string, schema: Schema
   }
   return out;
 }
+
+/**
+ * The retired fields of an `ensureCollection` call as a set. Throws a wiring error, prefixed with `owner`, for a name that
+ * is also in `schema`.
+ */
+export function checkedRetiredFields(owner: string, collection: string, schema: Schema, retired: readonly string[] | undefined): ReadonlySet<string> {
+  const names = new Set(retired ?? []);
+  for (const field of names) {
+    if (Object.hasOwn(schema, field)) throw new Error(`${owner}: field "${field}" of collection "${collection}" is retired and declared in the schema at once`);
+  }
+  return names;
+}

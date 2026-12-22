@@ -104,11 +104,11 @@
       "changedIn": "Unreleased"
     },
     "persistence2.contract.test.ts": {
-      "hash": "c4ef2aa6ccc72048ad9d46fca42adf02ef20188e6a18516272ba09e356c65b72",
+      "hash": "644f7e37f9e0a90d4da0d1e314ee3cf72bb7df7509ec6056e6f7e58e65b2f084",
       "addedIn": "Unreleased"
     },
     "persistence2.ts": {
-      "hash": "df9a2e121a39c29660b69c3f18223f9a138b5daea298671245a5b6aef27956ed",
+      "hash": "cd97c1a189cfd9cc8d29301fe13cb6660c71babba943f77e2f7399f19e94c6cc",
       "addedIn": "Unreleased"
     },
     "query.ts": {

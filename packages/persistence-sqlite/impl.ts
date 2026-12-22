@@ -8,7 +8,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { checkedIndexes, fieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/persistence";
+import { checkedIndexes, checkedRetiredFields, fieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/persistence";
 import type { CollectionOptions, Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 
 import { reconcileIndexes } from "./indexes.ts";
@@ -515,6 +515,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
       return routed(name, () => {
         const table = quote(name, "collection");
         const declared = checkedIndexes("persistence/sqlite", name, schema, options?.indexes);
+        const retired = checkedRetiredFields("persistence/sqlite", name, schema, options?.retiredFields);
         const definitions: Record<string, FieldDefinition> = {};
         for (const [field, raw] of Object.entries(schema)) {
           if (field === "id") throw new Error(`persistence/sqlite: field "id" is implicit in collection "${name}"`);
@@ -532,7 +533,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
           for (const [field, { type }] of Object.entries(definitions)) {
             if (!existingNames.has(field)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${quote(field, "field")} ${COLUMN_TYPE[type]}`);
           }
-          warnSchemaDrift(db, logger, name, table, definitions, existing, COLUMN_TYPE);
+          warnSchemaDrift(db, logger, name, table, definitions, existing, COLUMN_TYPE, retired);
           const indexes = new Set(boundaryCast<Array<{ name: string }>>(db.prepare(`PRAGMA index_list(${table})`).all(), "host").map((i) => i.name));
           for (const [field, { unique }] of Object.entries(definitions)) {
             const index = uniqueIndexName(name, field);
