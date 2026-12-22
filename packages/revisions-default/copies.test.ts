@@ -402,3 +402,25 @@ describe("revisions/default working copies: switched off", () => {
     expect(await db.count(COPIES, {})).toMatchObject({ value: 0 });
   });
 });
+
+describe("revisions/default working copies: step schemas", () => {
+  function undeclared(schema: unknown, path: string): string[] {
+    if (typeof schema !== "object" || schema === null) return [];
+    const record = boundaryCast<Record<string, unknown>>(schema, "json");
+    const found = record.properties !== undefined && record.required === undefined ? [path] : [];
+    return [...found, ...Object.entries(record).flatMap(([key, value]) => undeclared(value, `${path}.${key}`))];
+  }
+
+  it("declares required next to the properties of every output a step adds to a result", async () => {
+    const wired = await wire({ workingCopies: ["pages"] });
+    const steps: Record<string, unknown> = module.describe?.(wired.revisions) ?? {};
+    expect(Object.keys(steps)).toContain("markCopies");
+    const copySteps = ["saveCopy", "readCopy", "applyCopy", "dropCopy", "keepLive", "markCopies", "listCopies"];
+    for (const name of copySteps) {
+      const factory = boundaryCast<(arg: string) => Record<string, unknown>>(steps[name], "json");
+      const described = factory("pages");
+      expect(undeclared(described.output, `${name}.output`)).toEqual([]);
+      expect(undeclared(described.extendsOutput, `${name}.extendsOutput`)).toEqual([]);
+    }
+  });
+});

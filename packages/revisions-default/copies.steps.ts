@@ -36,8 +36,9 @@ export const COPY_SCHEMA: JsonSchema = {
   required: ["collection", "documentId", "locale", "snapshot", "bytes", "updatedAt", "baseUpdatedAt", "baseRevisionId", "mine"],
 };
 export const COPY_OR_NULL: JsonSchema = { ...COPY_SCHEMA, type: ["object", "null"] };
-export const MARK: JsonSchema = { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { _workingCopy: { type: "boolean" } } } } }, required: [] };
-export const PAGE: JsonSchema = { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { _workingCopy: { type: "boolean" } } } }, total: { type: "number" } }, required: ["items", "total"] };
+const FLAGGED: JsonSchema = { type: "object", properties: { _workingCopy: { type: "boolean" } }, required: [] };
+export const MARK: JsonSchema = { type: "object", properties: { items: { type: "array", items: FLAGGED } }, required: [] };
+export const PAGE: JsonSchema = { type: "object", properties: { items: { type: "array", items: { ...FLAGGED, required: ["_workingCopy"] } }, total: { type: "number" } }, required: ["items", "total"] };
 
 function localeFrom(param: string | undefined, payload: unknown, fallback: string): string {
   return param ?? first(payload) ?? fallback;
