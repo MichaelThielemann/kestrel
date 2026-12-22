@@ -6,20 +6,29 @@ import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape
 import "@michaelthielemann/kestrel-contracts/verifiedUser";
 import "@michaelthielemann/kestrel-contracts/transferContext";
 import { actorStepDescriptions, actorSteps } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
-import { sessionCookie, sessionStepDescriptions, sessionSteps } from "@michaelthielemann/kestrel-contracts/helpers/session";
+import { clearedSessionCookie, sessionCookie, sessionStepDescriptions, sessionSteps } from "@michaelthielemann/kestrel-contracts/helpers/session";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type JsonSchema, type ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import { customFailure } from "@michaelthielemann/kestrel/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { storage } from "./storage.ts";
-import { createAuthnMulti, type AuthnMulti, type ImportedUser } from "./impl.ts";
+import { createAuthnMulti, sessionId, type AuthnMulti, type ImportedUser } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 const SESSION_TIMES_SCHEMA: JsonSchema = {
   type: "object",
   properties: { remainingSeconds: { type: "number" }, idleTimeoutSeconds: { type: ["number", "null"] }, idleRemainingSeconds: { type: ["number", "null"] } },
   required: ["remainingSeconds", "idleTimeoutSeconds", "idleRemainingSeconds"],
+};
+
+const SESSION_LIST_SCHEMA: JsonSchema = {
+  type: "array",
+  items: {
+    type: "object",
+    properties: { id: { type: "string" }, createdAt: { type: "number" }, lastSeenAt: { type: ["number", "null"] }, current: { type: "boolean" } },
+    required: ["id", "createdAt", "lastSeenAt", "current"],
+  },
 };
 
 function payloadPath(ctx: Context, path: string): unknown {
@@ -278,6 +287,28 @@ export default defineModule({
       if (isErr(ended)) return ctx.fail(ended.error);
       return ok({ ...ctx, result: { ok: true } });
     },
+    listSessions: async (ctx: Context) => {
+      if (!ctx.identity || !ctx.token) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      const sessions = await authn.listSessions(ctx.identity.id, ctx.token);
+      if (isErr(sessions)) return ctx.fail(sessions.error);
+      return ok({ ...ctx, result: sessions.value });
+    },
+    endSession: async (ctx: Context) => {
+      if (!ctx.identity || !ctx.token) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      const id = ctx.params.id;
+      if (id === undefined) throw new Error("authn.endSession: no params.id (boot's dataflow check already proved this route always provides it)");
+      const current = id === sessionId(ctx.token);
+      const result = await authn.endSession(ctx.identity.id, id);
+      if (isErr(result)) return ctx.fail(result.error);
+      const responseHeaders = current ? { "set-cookie": clearedSessionCookie(authn.sessionCookie) } : undefined;
+      return ok({ ...ctx, ...(responseHeaders ? { responseHeaders } : {}), result: { ok: true, current } });
+    },
+    endOtherSessions: async (ctx: Context) => {
+      if (!ctx.identity || !ctx.token) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      const result = await authn.endOtherSessions(ctx.identity.id, ctx.token);
+      if (isErr(result)) return ctx.fail(result.error);
+      return ok({ ...ctx, result: { ok: true, ended: result.value } });
+    },
     requireRecentAuth: stepFactory((arg: string) => {
       const seconds = windowSeconds(arg);
       return async (ctx: Context) => {
@@ -449,6 +480,30 @@ export default defineModule({
       writes: ["result"],
       output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
       errors: { 400: "the caller's own id" },
+    },
+    listSessions: {
+      effect: "read",
+      summary: "The caller's own live sessions, newest first: when each began, when it last made a request (null without idleTimeoutSeconds) and which one is the caller's; the id is an opaque handle for authn.endSession, never a token",
+      reads: ["identity", "token"],
+      writes: ["result"],
+      output: SESSION_LIST_SCHEMA,
+      errors: { 401: "not authenticated" },
+    },
+    endSession: {
+      effect: "write",
+      summary: "End one of the caller's own sessions, named by params.id; another user's session answers 404 like an unknown one. Ending the caller's current session also removes the session cookie",
+      reads: ["identity", "token", "params.id"],
+      writes: ["responseHeaders?", "result"],
+      output: { type: "object", properties: { ok: { type: "boolean" }, current: { type: "boolean" } }, required: ["ok", "current"] },
+      errors: { 401: "not authenticated", 404: "the caller has no such session" },
+    },
+    endOtherSessions: {
+      effect: "write",
+      summary: "End every session of the caller but the current one, and answer how many it ended",
+      reads: ["identity", "token"],
+      writes: ["result"],
+      output: { type: "object", properties: { ok: { type: "boolean" }, ended: { type: "number" } }, required: ["ok", "ended"] },
+      errors: { 401: "not authenticated" },
     },
     requireRecentAuth: (arg: string) => ({
       effect: "read" as const,

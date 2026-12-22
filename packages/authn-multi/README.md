@@ -163,6 +163,20 @@ ends: a route with the two steps counts as activity like any other request throu
 `authn.requireUser`, and with the background header reads the times without moving the idle clock;
 the step itself moves no clock.
 
+**Own sessions.** Three steps let a user see and end their own sessions; they are this module's own, `authn@1`
+is unchanged. All three sit behind `authn.requireUser` and act on the caller's account only. `authn.listSessions`
+answers the live sessions newest first as `[{ id, createdAt, lastSeenAt, current }]`: `createdAt` is the end of
+the session's fixed lifetime minus `sessionTtlSeconds`, `lastSeenAt` the time of its last request, `null` while
+`idleTimeoutSeconds` is not set, and `current` marks the session that asks. Sessions past their fixed end or idle
+limit are left out. `id` is an opaque handle, a digest of the token that cannot sign in, never the token itself; a
+client uses it only to name a session and need not show it. `authn.endSession` ends the session in `params.id`;
+a handle of another user's session answers 404 exactly like an unknown one. Ending the caller's own current
+session also removes the session cookie and answers `{ ok: true, current: true }`, so a client asks for
+confirmation first. `authn.endOtherSessions` ends every session of the caller but the current one and answers
+`{ ok: true, ended }`. Nothing new is stored: the steps read the session rows as they are, and no device,
+browser or address is recorded. Idle logout is unaffected; listing counts as activity like any request through
+`authn.requireUser`.
+
 Every step returns a `Result`; `authn@1`'s own `login`/`resolve`/`logout` only ever answer
 `Err(TRANSIENT)` (wrong credentials are `Ok(null)`). `createUser`, `setPassword`, `changePassword`,
 `setActive`, `updateUser`, `deleteUser`, `getUser`, `listUsers` and `cleanupSessions` beyond the
@@ -292,6 +306,9 @@ concerns), an e-mail field.
 | `authn.activateUser` | Activate a user | `params.id` | `result` | – | { ok: boolean, … } | 404 user not found | beside | no |
 | `authn.cleanupSessions` | Remove expired sessions | – | `result` | – | { removed: number, … } | – | beside | no |
 | `authn.endSessions` | End every session of the user in params.id, e.g. after its second factor was reset; the caller's own id is refused | `identity?`, `params.id` | `result` | – | { ok: boolean, … } | 400 the caller's own id | beside | no |
+| `authn.listSessions` | The caller's own live sessions, newest first: when each began, when it last made a request (null without idleTimeoutSeconds) and which one is the caller's; the id is an opaque handle for authn.endSession, never a token | `identity`, `token` | `result` | – | object[] | 401 not authenticated | beside | no |
+| `authn.endSession` | End one of the caller's own sessions, named by params.id; another user's session answers 404 like an unknown one. Ending the caller's current session also removes the session cookie | `identity`, `token`, `params.id` | `responseHeaders?`, `result` | – | { ok: boolean, current: boolean, … } | 401 not authenticated; 404 the caller has no such session | beside | no |
+| `authn.endOtherSessions` | End every session of the caller but the current one, and answer how many it ended | `identity`, `token` | `result` | – | { ok: boolean, ended: number, … } | 401 not authenticated | beside | no |
 | `authn.requireRecentAuth:<arg>` | Require that the session's password was checked within the last <arg> seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED | `token` | – | – | – | 401 not authenticated; 403 the last password check is older than the window (`REAUTH_REQUIRED`) | beside | no |
 | `authn.confirmPassword` | Confirm the caller's password; marks the session as freshly authenticated for authn.requireRecentAuth | `token` | `result` | { password: string } | { ok: boolean, … } | 400 the password is missing or wrong; 401 not authenticated | beside | no |
 

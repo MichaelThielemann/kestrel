@@ -1486,6 +1486,9 @@
         "authn.activateUser",
         "authn.cleanupSessions",
         "authn.endSessions",
+        "authn.listSessions",
+        "authn.endSession",
+        "authn.endOtherSessions",
         "authn.requireRecentAuth",
         "authn.confirmPassword"
       ],
@@ -13302,6 +13305,125 @@
         },
         "errors": {
           "400": "the caller's own id"
+        }
+      }
+    },
+    {
+      "name": "authn.listSessions",
+      "module": "authn/multi",
+      "factory": false,
+      "description": {
+        "effect": "read",
+        "summary": "The caller's own live sessions, newest first: when each began, when it last made a request (null without idleTimeoutSeconds) and which one is the caller's; the id is an opaque handle for authn.endSession, never a token",
+        "reads": [
+          "identity",
+          "token"
+        ],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "number"
+              },
+              "lastSeenAt": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "current": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "createdAt",
+              "lastSeenAt",
+              "current"
+            ]
+          }
+        },
+        "errors": {
+          "401": "not authenticated"
+        }
+      }
+    },
+    {
+      "name": "authn.endSession",
+      "module": "authn/multi",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "End one of the caller's own sessions, named by params.id; another user's session answers 404 like an unknown one. Ending the caller's current session also removes the session cookie",
+        "reads": [
+          "identity",
+          "token",
+          "params.id"
+        ],
+        "writes": [
+          "responseHeaders?",
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean"
+            },
+            "current": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "ok",
+            "current"
+          ]
+        },
+        "errors": {
+          "401": "not authenticated",
+          "404": "the caller has no such session"
+        }
+      }
+    },
+    {
+      "name": "authn.endOtherSessions",
+      "module": "authn/multi",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "End every session of the caller but the current one, and answer how many it ended",
+        "reads": [
+          "identity",
+          "token"
+        ],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean"
+            },
+            "ended": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "ok",
+            "ended"
+          ]
+        },
+        "errors": {
+          "401": "not authenticated"
         }
       }
     },

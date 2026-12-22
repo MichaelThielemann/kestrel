@@ -10,6 +10,9 @@ import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferC
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { canonicalName, foldName } from "@michaelthielemann/kestrel-contracts/helpers/user-names";
 import { isNameConflict, pickUser, usernameTaken } from "./names.ts";
+import { ownSessions, sessionId, type OwnSession, type SessionRow } from "./sessions.ts";
+
+export { sessionId, type OwnSession };
 
 export { hashPassword, verifyPassword, verifyPasswordAsync } from "@michaelthielemann/kestrel-contracts/helpers/password";
 
@@ -55,13 +58,6 @@ interface RecoveryRow extends Document {
   appliedAt: number;
 }
 
-interface SessionRow extends Document {
-  userId: string;
-  expiresAt: number;
-  authTime?: number | null;
-  lastSeenAt?: number | null;
-}
-
 /** How long a session has left: until its fixed end, and until its idle limit when one is configured. */
 export interface SessionTimes {
   remainingSeconds: number;
@@ -85,10 +81,6 @@ function parsedDummy(stored: string): ParsedPasswordHash {
 const DUMMY_HASH = parsedDummy(hashPassword(randomBytes(16).toString("hex"), { format: "scrypt" }));
 
 const TOKEN_DIGEST = /^[A-Za-z0-9_-]{43}$/;
-
-function sessionId(token: string): string {
-  return createHash("sha256").update(token).digest("base64url");
-}
 
 export function tokenFromHeaders(headers: Record<string, string>): string | undefined {
   return requestToken(headers)?.token;
@@ -122,6 +114,12 @@ export interface AuthnMulti extends Authn {
   cleanupSessions(): Promise<Result<number, AuthnMultiError>>;
   /** Ends every session of the user; a user without one is fine. */
   endSessions(userId: string): Promise<Result<void, AuthnMultiError>>;
+  /** The live sessions of the user, newest first, with the one named by `currentToken` marked. */
+  listSessions(userId: string, currentToken: string): Promise<Result<OwnSession[], AuthnMultiError>>;
+  /** Ends the user's live session named by `handle`; `NOT_FOUND` when there is none. */
+  endSession(userId: string, handle: string): Promise<Result<void, AuthnMultiError>>;
+  /** Ends every session of the user but the one named by `currentToken`; answers how many it ended. */
+  endOtherSessions(userId: string, currentToken: string): Promise<Result<number, AuthnMultiError>>;
   /** Whether the session's password was last checked within `maxAgeSeconds`; `false` for an unknown session. */
   recentlyAuthenticated(token: string, maxAgeSeconds: number): Promise<Result<boolean, AuthnMultiError>>;
   /** Checks the password of the session's user and, when it matches, marks the session as authenticated now. */
@@ -354,6 +352,7 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
     if (isErr(deleted)) return err(transientOnly(deleted.error));
     return ok(null);
   };
+  const sessions = ownSessions({ db, now, sessionTtlSeconds: config.sessionTtlSeconds, ended });
   const resolveSession = async (token: string, activity: boolean): Promise<Result<Identity | null, AuthnError>> => {
     const id = sessionId(token);
     const sessionResult = await liveSession(id);
@@ -523,6 +522,9 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       if (isErr(cleared)) return cleared;
       return ok();
     },
+    listSessions: sessions.list,
+    endSession: sessions.end,
+    endOtherSessions: sessions.endOthers,
     async recentlyAuthenticated(token, maxAgeSeconds) {
       const found = await db.findOne<SessionRow>(SESSIONS, { id: sessionId(token) });
       if (isErr(found)) return found;

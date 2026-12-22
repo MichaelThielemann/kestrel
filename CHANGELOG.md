@@ -459,6 +459,10 @@ section and later are checked against the rule reference.
   because their abandoned run is still going; `events.listDead` gives each entry a `reason`, `"abandoned"`, `"crashed"` or
   `"failed"`, which names why the row is dead. `EventsQueue.retryDead()` and `DeadEntry` carry the same fields.
 
+- `authn-multi`: the steps `authn.listSessions`, `authn.endSession` and `authn.endOtherSessions` list the caller's own
+  live sessions (start time, last request time, the current one marked), end one of them by its opaque handle or
+  every other one. Ending the current session also removes the session cookie. A handle of another user's session
+  answers 404. The steps read the stored session rows as they are and record nothing new; `authn@1` is unchanged.
 - `validate-jsonschema`, `core`: a `VALIDATION` answer lists each property a closed schema refuses
   (`additionalProperties: false`) in `details.unknownProperties: [{ path, property }]`, next to `details.problems`: the
   answer of `validate.check` and the answer of a step whose declared `input` or `query` the run does not match.
