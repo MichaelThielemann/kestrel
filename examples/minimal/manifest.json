@@ -17769,7 +17769,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Mark the live, failed and withheld outputs at the paths in result.paths for a re-render, and start it outside the request (adds `_markedPaths: { marked }` to the result)",
+        "summary": "Mark the live, failed and gone outputs at the paths in result.paths for a re-render (redirected ones are the job of delivery.markWithheld:redirected), and start it outside the request (adds `_markedPaths: { marked }` to the result)",
         "reads": [
           "result.paths"
         ],

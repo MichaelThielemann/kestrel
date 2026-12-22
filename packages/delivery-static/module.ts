@@ -347,7 +347,7 @@ export default defineModule({
   describe: () => ({
     markPaths: {
       effect: "write",
-      summary: "Mark the live, failed and withheld outputs at the paths in result.paths for a re-render, and start it outside the request (adds `_markedPaths: { marked }` to the result)",
+      summary: "Mark the live, failed and gone outputs at the paths in result.paths for a re-render (redirected ones are the job of delivery.markWithheld:redirected), and start it outside the request (adds `_markedPaths: { marked }` to the result)",
       reads: ["result.paths"],
       writes: ["result._markedPaths"],
       extendsOutput: { type: "object", properties: { _markedPaths: MARKED }, required: ["_markedPaths"] },

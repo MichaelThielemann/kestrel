@@ -172,6 +172,8 @@ async function bootExample(options: Options): Promise<Example> {
     definePipeline({ name: "staleStatus", steps: ["delivery.readStaleStatus"] }),
     definePipeline({ name: "requeueRedirectCoverage", steps: ["delivery.markWithheld:redirected", "delivery.servedPaths", "redirects.coveredPaths", "delivery.markPaths"] }),
     definePipeline({ name: "requeueGone", steps: ["delivery.markWithheld:gone"] }),
+    definePipeline({ name: "requeueRedirected", steps: ["delivery.markWithheld:redirected"] }),
+    definePipeline({ name: "requeueCoveredPaths", steps: ["delivery.servedPaths", "redirects.coveredPaths", "delivery.markPaths"] }),
     definePipeline({ name: "buildCheck", steps: ["replication.checkRestored", "delivery.checkBuild"] }),
   );
   let triggers = [...configInput.triggers];
@@ -661,3 +663,29 @@ for (const redirectedFiles of ["keep", "remove"] as const) {
     }, 60_000);
   });
 }
+
+describe("minimal example: a rule change over pages that stay redirected, with a queue worker", () => {
+  it("renders each of them once although the worker takes the reason marks before the paths are marked", async () => {
+    const example = await bootExample({ mode: "queue" });
+    try {
+      const { token } = await seed(example);
+      const covered = ["/info", "/alt", "/archiv"];
+      for (const path of covered.slice(1)) await call(example, "createPage", { token, body: { slug: path.slice(1), title: path.slice(1), status: "published" } });
+      await settled(example);
+      await call(example, "setRedirects", { token, body: { rules: covered.map((from) => ({ from, to: "/programm" })) } });
+      await call(example, "requeueRedirectCoverage");
+      await settled(example);
+      expect(await stale(example)).toMatchObject({ withheld: { redirected: covered.length } });
+      const jobs = () => example.runs.filter((run) => run.pipeline === "republishOutput" && run.phase === "start").length;
+      const renders = () => example.reading.calls.filter((path) => covered.includes(path)).length;
+      const before = { jobs: jobs(), renders: renders() };
+      await call(example, "requeueRedirected");
+      await settled(example);
+      await call(example, "requeueCoveredPaths");
+      await settled(example);
+      expect({ jobs: jobs() - before.jobs, renders: renders() - before.renders }).toEqual({ jobs: covered.length, renders: covered.length });
+    } finally {
+      await example.dispose();
+    }
+  }, 60_000);
+});

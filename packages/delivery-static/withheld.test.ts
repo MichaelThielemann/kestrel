@@ -417,10 +417,10 @@ describe("delivery/static: markPaths, markWithheld and servedPaths", () => {
     expect(expectOk(await h.delivery.servedPaths())).toEqual({ paths: ["/live", "/error", "/moved", "/gone", "/untouched"] });
   });
 
-  it("marks the live, failed and withheld outputs at the given paths, and no draft", async () => {
+  it("marks the live, failed and gone outputs at the given paths, no draft and no redirected one", async () => {
     const h = await mixed();
-    expect(expectOk(await h.delivery.markPaths(["/live", "/error", "/moved", "/gone", "/draft", "/nowhere"]))).toEqual({ marked: 4 });
-    expect(await h.marked()).toEqual(["a", "b", "c", "d"]);
+    expect(expectOk(await h.delivery.markPaths(["/live", "/error", "/moved", "/gone", "/draft", "/nowhere"]))).toEqual({ marked: 3 });
+    expect(await h.marked()).toEqual(["a", "b", "d"]);
   });
 
   it("marks every output withheld for the reason and no other", async () => {
