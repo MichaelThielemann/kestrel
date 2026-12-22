@@ -247,8 +247,8 @@ function scanSource(file: string, text: string): Scan {
       contextReads: reads.keys,
       contextPassedTo: reads.passedTo,
       declaredReads: declaredReads(entry),
-      declared: hasKey(entry, "input") || hasKey(entry, "query"),
-      literalInputWithoutAdditionalProperties: literalInputLacksAdditionalProperties(entry),
+      declared: entryBranches(entry).every((branch) => hasKey(branch, "input") || hasKey(branch, "query")),
+      literalInputWithoutAdditionalProperties: entryBranches(entry).some(literalInputLacksAdditionalProperties),
     });
   }
   return { scanned: true, hasSteps: props.has("steps"), facts };
@@ -456,6 +456,19 @@ export default defineModule({
 });
 `;
     expect(undeclaredReads(scanSource("entries.ts", text).facts.get("create")!)).toEqual(["token"]);
+  });
+
+  it("requires a schema from every entry of a conditional description, and a stated additionalProperties from each", () => {
+    const text = (one: string, other: string) => `export default defineModule({
+  name: "a/b",
+  steps: () => ({ create: async (ctx: Context) => ok({ ...ctx, result: ctx.payload.title }) }),
+  describe: () => ({ create: (arg) => (arg ? { reads: ["payload"], writes: [], ${one} } : { reads: ["payload"], writes: [], ${other} }) }),
+});
+`;
+    const facts = (one: string, other: string) => scanSource("entries.ts", text(one, other)).facts.get("create");
+    expect(facts("query: {}", 'input: { type: "object", additionalProperties: false }')).toMatchObject({ declared: true, literalInputWithoutAdditionalProperties: false });
+    expect(facts("query: {}", "summary: 1")?.declared).toBe(false);
+    expect(facts("query: {}", 'input: { type: "object" }')?.literalInputWithoutAdditionalProperties).toBe(true);
   });
 
   it("reports a module.ts it cannot resolve as unscanned", () => {

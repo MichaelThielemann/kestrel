@@ -25,7 +25,7 @@ export const SAVE_QUERY: Record<string, JsonSchema> = { ...EXPECTED_QUERY, rebas
 const COPY_VERSION: JsonSchema = { type: "integer", minimum: 0, description: "updatedAt of the working copy the written content was loaded from; only that stored state is dropped" };
 /** `keepLive` declares the version too, so that a malformed one is refused before the write behind it. */
 export const KEEP_QUERY: Record<string, JsonSchema> = { ...LOCALE_QUERY, copyUpdatedAt: COPY_VERSION };
-export const ABSORB_QUERY: Record<string, JsonSchema> = { ...EXPECTED_QUERY, copyUpdatedAt: COPY_VERSION };
+export const ABSORB_QUERY: Record<string, JsonSchema> = { ...LOCALE_QUERY, copyUpdatedAt: COPY_VERSION };
 export const READ_QUERY: Record<string, JsonSchema> = { ...LOCALE_QUERY, base: { type: "boolean", description: "also answer the content the working copy started from" } };
 const COPY_PROPERTIES: Record<string, JsonSchema> = {
   collection: { type: "string" },
@@ -221,9 +221,10 @@ export function dropCopyStep(revisions: Instance) {
       const expected = expectedFrom(ctx.query.expectedUpdatedAt);
       if (expected === "invalid") return ctx.fail("VALIDATION", "revisions/default: expectedUpdatedAt must be the updatedAt of the working copy as read, a non-negative integer");
       const state = ctx.appliedCopy?.updatedAt ?? expected.value;
+      if (state === undefined) return ctx.fail("VALIDATION", "revisions/default: expectedUpdatedAt must name the updatedAt of the working copy to discard");
       const dropped = await copies.drop(collection, id, where, state);
       if (isErr(dropped)) return ctx.fail(dropped.error);
-      if (state !== undefined && dropped.value === 0) {
+      if (dropped.value === 0) {
         const now = await copies.read(collection, id, where, ctx.identity?.id ?? null);
         if (isErr(now)) return ctx.fail(now.error);
         if (now.value !== null) return ctx.fail("CONFLICT", "revisions/default: the working copy changed since it was read", { reason: "stale", updatedAt: now.value.updatedAt, copy: now.value });

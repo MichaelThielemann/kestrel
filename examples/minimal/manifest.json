@@ -16606,7 +16606,7 @@
       "factory": true,
       "description": {
         "effect": "read",
-        "summary": "The working copy of one <arg> document and locale, or null; says whether the caller saved into it and names no one else. With base=true it adds base, the content the copy started from, or null when that revision is pruned",
+        "summary": "The working copy of one <arg> document and locale, or null; says whether the caller saved into it and names no one else. With base=true it adds base, the content the copy started from, or null when that revision is pruned or was too large to keep its content",
         "reads": [
           "params.id",
           "identity?"
@@ -16725,7 +16725,7 @@
       "factory": true,
       "description": {
         "effect": "write",
-        "summary": "Delete the working copy of one <arg> document and locale: the state applyCopy put on the context, else the state expectedUpdatedAt names, else whichever is stored",
+        "summary": "Delete the working copy of one <arg> document and locale: the state applyCopy put on the context, else the state expectedUpdatedAt names; without either nothing is deleted",
         "reads": [
           "params.id",
           "payload",
@@ -16744,7 +16744,7 @@
           }
         },
         "errors": {
-          "400": "missing id",
+          "400": "missing id, or neither an applied copy nor expectedUpdatedAt",
           "409": "the copy was saved again since it was read"
         },
         "atomicSafe": true

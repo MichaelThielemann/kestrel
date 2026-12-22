@@ -319,7 +319,7 @@ export default defineModule({
     }),
     readCopy: (arg: string) => ({
       effect: "read" as const,
-      summary: `The working copy of one ${parseStepArgument(arg).target} document and locale, or null; says whether the caller saved into it and names no one else. With base=true it adds base, the content the copy started from, or null when that revision is pruned`,
+      summary: `The working copy of one ${parseStepArgument(arg).target} document and locale, or null; says whether the caller saved into it and names no one else. With base=true it adds base, the content the copy started from, or null when that revision is pruned or was too large to keep its content`,
       reads: ["params.id", "identity?"],
       writes: ["result"],
       query: READ_QUERY,
@@ -350,11 +350,11 @@ export default defineModule({
           }
         : {
             effect: "write" as const,
-            summary: `Delete the working copy of one ${parseStepArgument(arg).target} document and locale: the state applyCopy put on the context, else the state expectedUpdatedAt names, else whichever is stored`,
+            summary: `Delete the working copy of one ${parseStepArgument(arg).target} document and locale: the state applyCopy put on the context, else the state expectedUpdatedAt names; without either nothing is deleted`,
             reads: ["params.id", "payload", "identity?", "appliedCopy?"],
             writes: [],
             query: EXPECTED_QUERY,
-            errors: { 400: "missing id", 409: "the copy was saved again since it was read" },
+            errors: { 400: "missing id, or neither an applied copy nor expectedUpdatedAt", 409: "the copy was saved again since it was read" },
             atomicSafe: true,
           },
     keepLive: (arg: string) => ({

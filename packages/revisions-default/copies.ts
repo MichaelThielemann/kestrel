@@ -70,8 +70,8 @@ export interface Copies {
   list(collection: string, locale: string, callerId: string | null, options: { limit?: number; offset?: number }): Promise<Result<CopyPage, RevisionsError>>;
   /** The documents among `documentIds` that have a copy in `locale`. */
   pending(collection: string, locale: string, documentIds: readonly string[]): Promise<Result<Set<string>, RevisionsError>>;
-  /** Deletes the copy; with `updatedAt` only that state of it, answering 0 when the copy was saved again meanwhile. */
-  drop(collection: string, documentId: string, locale: string, updatedAt?: number): Promise<Result<number, RevisionsError>>;
+  /** Deletes the copy only in the state `updatedAt` names, answering 0 when it was saved again meanwhile. */
+  drop(collection: string, documentId: string, locale: string, updatedAt: number): Promise<Result<number, RevisionsError>>;
   dropAll(collection: string, documentId: string, locale?: string): Promise<Result<number, RevisionsError>>;
   reassign(fromId: string, to: RevisionAuthor | null): Promise<Result<number, RevisionsError>>;
   count(): Promise<Result<number, RevisionsError>>;
@@ -182,7 +182,7 @@ export async function createCopies(db: Persistence, maxSnapshotBytes: number, ne
     },
 
     async drop(collection, documentId, locale, updatedAt) {
-      const gone = await db.deleteMany(COPIES, { id: copyKey(collection, documentId, locale), ...(updatedAt === undefined ? {} : { updatedAt }) });
+      const gone = await db.deleteMany(COPIES, { id: copyKey(collection, documentId, locale), updatedAt });
       if (isErr(gone)) return err(storageError(gone.error));
       return ok(gone.value);
     },

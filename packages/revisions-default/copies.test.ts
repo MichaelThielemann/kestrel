@@ -223,6 +223,16 @@ describe("revisions/default working copies: apply and drop", () => {
     expect((await discard(Number(copy.updatedAt))).status).toBe(200);
     expect((await read(wired, "alice", id)).result).toBeNull();
   });
+
+  it.each([{}, { copyUpdatedAt: "current" }])("refuses a discard that names no version in expectedUpdatedAt and deletes nothing: %o", async (extra) => {
+    const wired = await wire();
+    const { id, updatedAt } = await seed(wired);
+    const copy = record((await save(wired, "alice", id, updatedAt, { title: "Draft", status: "published" })).result);
+    const query = { locale: "de", ...("copyUpdatedAt" in extra ? { copyUpdatedAt: copy.updatedAt } : {}) };
+    const refused = await wired.run(["test.as", "revisions.dropCopy:pages"], { params: { id, as: "alice" }, query });
+    expect(refused.status).toBe(400);
+    expect((await read(wired, "alice", id)).result).not.toBeNull();
+  });
 });
 
 describe("revisions/default working copies: absorb", () => {
@@ -330,6 +340,50 @@ describe("revisions/default working copies: absorb", () => {
     }
   });
 
+  it("drops the copy when a save names the entry's state and the copy's", async () => {
+    const { wired, id, copyAt } = await offline();
+    const stored = await wired.content.get("pages", id, { locale: "de", fallback: false });
+    const query = { locale: "de", expectedUpdatedAt: stored.ok ? stored.value?.updatedAt : 0, copyUpdatedAt: copyAt };
+    const saved = await wired.run([group], { params: { id }, query, body: { title: "Loaded" }, payload: { ...query, title: "Loaded" } });
+    expect(saved.status).toBe(200);
+    expect(record(saved.result)).not.toHaveProperty("_workingCopy");
+    expect(await kept(wired, id)).toBe(false);
+  });
+
+  it("keeps the mark of a remaining copy out of the document and the revision", async () => {
+    const { wired, id } = await offline();
+    const saved = await write(wired, id, { title: "Saved" });
+    expect(saved.result).toMatchObject({ _workingCopy: true });
+    const found = await wired.content.get("pages", id, { locale: "de", fallback: false });
+    expect(found.ok && found.value).not.toHaveProperty("_workingCopy");
+    const revisions = await wired.revisions.list("pages", id, "de");
+    const revision = await wired.revisions.read("pages", id, (revisions.ok ? revisions.value.items[0]?.id : undefined) ?? "");
+    expect(revision.ok && revision.value?.snapshot).toMatchObject({ title: "Saved" });
+    expect(revision.ok && revision.value?.snapshot).not.toHaveProperty("_workingCopy");
+  });
+
+  it("keeps the copy when the status is in the payload alone, or comes with expectedUpdatedAt", async () => {
+    const { wired, id, copyAt } = await offline();
+    const dropStep = ["revisions.dropCopy:pages?absorb=true"];
+    const query = { copyUpdatedAt: copyAt, locale: "de" };
+    expect((await wired.run(dropStep, { params: { id }, query, body: {}, payload: { ...query, status: "published" } })).status).toBe(200);
+    expect(await kept(wired, id)).toBe(true);
+    const both = { ...query, expectedUpdatedAt: 1 };
+    expect((await wired.run(dropStep, { params: { id }, query: both, body: { status: "published" }, payload: { ...both, status: "published" } })).status).toBe(200);
+    expect(await kept(wired, id)).toBe(true);
+  });
+
+  it("describes expectedUpdatedAt of an update route as the entry's version and copyUpdatedAt as the copy's", async () => {
+    const wired = await wire();
+    if (!module.describe || !contentModule.describe) throw new Error("both modules describe their steps");
+    const own = module.describe(wired.revisions);
+    const update = contentModule.describe({ ...wired.content, maxLimit: 200 }).update("pages");
+    const merged = Object.assign({}, own.keepLive("pages").query, update.query, own.dropCopy("pages?absorb=true").query);
+    expect(merged.expectedUpdatedAt).toEqual(update.query?.expectedUpdatedAt);
+    expect(merged.copyUpdatedAt).toEqual(own.dropCopy("pages?absorb=true").query?.copyUpdatedAt);
+    expect(merged.copyUpdatedAt).toBeDefined();
+  });
+
   it("rolls the content write back when the copy cannot be dropped", async () => {
     const db = createFakePersistence();
     const remove = db.deleteMany.bind(db);
@@ -363,6 +417,13 @@ describe("revisions/default working copies: the base of a copy", () => {
   it("answers a null base when the revision is pruned", async () => {
     const { wired, id } = await copied();
     await wired.db.deleteMany(ENTRIES, {});
+    expect(record((await readBase(wired, id, "true")).result).base).toBeNull();
+  });
+
+  it("answers a null base when the revision it started from was too large to keep its content", async () => {
+    const wired = await wire({ workingCopies: ["pages"], maxSnapshotBytes: 100 });
+    const { id, updatedAt } = await seed(wired, { title: "x".repeat(200), status: "published" });
+    expect((await save(wired, "alice", id, updatedAt, { title: "Draft", status: "published" })).status).toBe(200);
     expect(record((await readBase(wired, id, "true")).result).base).toBeNull();
   });
 
