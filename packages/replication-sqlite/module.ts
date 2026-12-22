@@ -15,7 +15,7 @@ import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { applyPendingRestore, createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, signingOf, UNSIGNED_RESTORE, unplacedNewerGenerations, REPLICATION_NOTE_CODES, type Config, type GenerationMarker, type ReplicationNoteCode, type ReplicationNote, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
 import { checkSkippedRestore, unacknowledgedRestore } from "./restoreFreshness.ts";
 import { segmentGapError } from "./segmentGap.ts";
-import { databasePath, lossWarning, moveInto } from "./lossNote.ts";
+import { databasePath, lossWarning, moveInto, removeLossNote } from "./lossNote.ts";
 import { readSiteId, siteMarkerKey } from "./siteMarker.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
@@ -204,6 +204,7 @@ async function start(config: Config & { siteId: string }, deps: Deps, lock: Proc
   const options: ReplicationOptions = { logger: deps.logger, kestrelVersion: () => kestrelVersion };
   if (restore !== undefined) options.listedBefore = restore.listedBefore;
   if (restore?.empty === true) options.startNote = emptyStartNote(config.prefix);
+  if (restoredFromMarker || (restore !== undefined && restore.empty !== true)) removeLossNote(config.file);
   const earlierLoss = lossWarning(config.file, config.prefix, config.retentionSeconds);
   if (earlierLoss !== null) {
     logWarn(deps.logger, earlierLoss, { file: config.file });

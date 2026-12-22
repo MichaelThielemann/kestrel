@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -293,6 +293,24 @@ describe.skipIf(process.platform === "win32")("replication/sqlite when another f
     expect(applyPendingRestore(run.file)).toBe(false);
     expect(untouched(run.file)).toEqual({ rows: 500, check: "ok" });
     expect(await run.restored()).toEqual({ rows: run.acknowledged(), check: "ok" });
+  });
+
+  it.skipIf(process.platform !== "linux")("leaves every row to the documented copy by hand while the upload fails", async () => {
+    const run = await replaced({ storeDown: true });
+    await until(() => !run.repl.health().ok);
+    const guide = readFileSync(new URL("../../docs/operations.md", import.meta.url), "utf8");
+    const block = /```sh\n( +ls -l \/proc\/<pid>\/fd\n[\s\S]*?) +```/.exec(guide)?.[1] ?? "exit 9";
+    const link = readdirSync("/proc/self/fd").find((fd) => {
+      try {
+        return readlinkSync(`/proc/self/fd/${fd}`) === `${run.file} (deleted)`;
+      } catch {
+        return false;
+      }
+    });
+    const log = beside(run.file, "detached").find((name) => name.endsWith("-wal")) ?? "";
+    const script = block.replace(/^ +/gm, "").replaceAll("<pid>", String(process.pid)).replaceAll("<n>", String(link)).replaceAll("<db>.detached-<time>-wal", join(run.dir, log)).replaceAll("<db>", run.file);
+    execFileSync("sh", ["-ec", script], { cwd: run.dir, stdio: "pipe" });
+    expect(contentOf(join(run.dir, "rescue.db"))).toEqual({ rows: run.acknowledged(), check: "ok" });
   });
 
   it("leaves that file as it is when the store is down and the process stops", async () => {

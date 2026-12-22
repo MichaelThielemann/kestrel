@@ -165,11 +165,38 @@ describe.skipIf(process.platform === "win32")("replication/sqlite and the note i
     expect(rows(file)).toBe(50);
     expect(next.instance.health().ok).toBe(true);
     expect(next.codes).toContain("earlier-loss");
-    for (const part of [String(generation), "replication.prepareRestore", "retention", `delete ${file}.lost`]) expect(next.note).toContain(part);
+    for (const part of [String(generation), "replication.prepareRestore", "drops everything written since the loss", "any next start, also one after a crash", "retention", `delete ${file}.lost`]) expect(next.note).toContain(part);
     expect(next.log.some((message) => message.includes(String(generation)))).toBe(true);
     await next.stop();
     expect(existsSync(`${file}.lost`)).toBe(true);
     expect(readdirSync(join(file, "..")).filter((name) => name.includes("previous") || name.endsWith(".restore"))).toEqual([]);
+  });
+
+  it("drops the note once a prepared restore was applied, so the advice cannot be followed twice", async () => {
+    const run = await serving();
+    run.lose();
+    await until(askedToRestart(run.instance));
+    const generation = (await run.instance.status()).generation ?? "";
+    const file = run.killedNow();
+    const warned = await restarted(file, run.blobs);
+    expectOk(await warned.instance.prepareRestore({ generation }));
+    await warned.stop();
+    expect(existsSync(`${file}.lost`)).toBe(true);
+    const applied = await restarted(file, run.blobs);
+    expect(rows(file)).toBe(70);
+    expect(existsSync(`${file}.lost`)).toBe(false);
+    expect(applied.codes).not.toContain("earlier-loss");
+  });
+
+  it("drops the note once the missing file was rebuilt from the replica", async () => {
+    const run = await serving();
+    await run.stop();
+    writeFileSync(`${run.file}.lost`, JSON.stringify({ prefix: "replica/", generation: "g", at: "2026-01-01T00:00:00.000Z" }));
+    rmSync(run.file);
+    const next = await restarted(run.file, run.blobs);
+    expect(rows(run.file)).toBe(70);
+    expect(existsSync(`${run.file}.lost`)).toBe(false);
+    expect(next.codes).not.toContain("earlier-loss");
   });
 
   it.each([

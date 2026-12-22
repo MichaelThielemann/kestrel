@@ -202,7 +202,17 @@ copy.
   attempt, such as an unreachable store. Do not restart, redeploy, scale or kill the process; repair the cause and wait,
   the server tries again, waiting longer each time, up to a minute. When shipping cannot succeed, or the reason says
   "This cannot be shipped", copy the data out with the steps under "Rescue a server whose log is deleted" and then stop
-  the server.
+  the server. After the database file itself was replaced, that script exits with 2, since the log was renamed, not
+  deleted. Copy by hand instead: in the list find the entry shown as `<db> (deleted)` and use its number as `<n>`.
+
+  ```sh
+  ls -l /proc/<pid>/fd
+  cat /proc/<pid>/fd/<n> > rescue.db
+  cat <db>.detached-<time>-wal > rescue.db-wal
+  ```
+
+  Check the pair as in step 3 of the rescue. The detached log alone is not enough: it holds only what was not yet
+  copied into the old database file, which now exists only as that open descriptor.
 - **Another file is at `<db>`.** The server moves its own log to `<db>.detached-<time>-wal` and leaves your file alone:
   the next start opens it. The health report names the sealed generation and the moved log. To return to the state the
   server had, call `replication.prepareRestore` with that generation and restart. If the store was unreachable and the
@@ -213,9 +223,15 @@ copy.
 database file and removes the note. If a start finds the note, because the server was killed, the file was replaced or
 the log could not be written back, it opens the database as it is, logs a warning and carries the health note
 `earlier-loss`, with health ok. The note names the generation that may hold later writes. To compare, call
-`replication.prepareRestore` with that generation, which writes `<db>.restore`; look at that file, then restart to put
-it in place of the database, or delete it to keep the database. The retention of the replica removes the generation
+`replication.prepareRestore` with that generation, which writes `<db>.restore`. **Any next start applies that file, a
+start after a crash included, and applying it drops everything written since the loss.** Look at the file at once, then
+restart to put it in place of the database, or delete it to keep the database. Once it was applied, or a missing
+database was rebuilt from the replica, the start removes the note. The retention of the replica removes the generation
 after `retentionSeconds`, so decide before then. Delete `<db>.lost` to dismiss the note.
+
+A program that wrote to the database after the files were removed wrote into files of its own. Where a clean stop
+writes the server's log back over the database file, or a restore takes its place, the outsider's rows are overwritten
+without a message. Take them out of `<db>` before the stop if you need them.
 
 A stop waits for the shipping. It has no deadline of its own, so a store that hangs holds the process until the
 platform kills it, which loses what was not shipped. A server killed within the second before it notices that another
