@@ -17,15 +17,8 @@ export const describeProblem = (problem: DatabaseProblem): string => `${problem.
 const same = (a: DatabaseProblem, b: DatabaseProblem): boolean => a.module === b.module && a.check === b.check && a.message === b.message;
 const contains = (list: readonly DatabaseProblem[], problem: DatabaseProblem): boolean => list.some((item) => same(item, problem));
 
-const NO_CHECK = "this command line cannot check the stored data against what the release declares: the release has no kestrel command line to start it on a copy of the data. Install @michaelthielemann/kestrel-cli in the release, or run the update with kestrel update from the project";
-
-function checker(ctx: UpdateContext): NonNullable<UpdateContext["checkDatabase"]> {
-  if (ctx.checkDatabase === null) throw new OpsError(NO_CHECK, 2, "database-check");
-  return ctx.checkDatabase;
-}
-
 async function checkCopy(ctx: UpdateContext, database: string): Promise<DatabaseCheckResult> {
-  const result = await checker(ctx)(database);
+  const result = await ctx.checkDatabase(database);
   if (result.refusal !== null) throw new OpsError(fixedText`the release refuses to start on a copy of the stored data: ${literal(result.refusal)}`, 1, "database-check");
   return result;
 }
@@ -48,14 +41,13 @@ export function receiptAccepted(receipt: UpdateReceipt): DatabaseProblem[] | nul
  * storage shape yet; the check then runs after the stop on the storage-migrated copy.
  */
 export async function checkAtGate(ctx: UpdateContext, database: string, plan: UpdatePlan, receipt: UpdateReceipt | null): Promise<DatabaseVerdict> {
-  checker(ctx);
   const accepted: DatabaseProblem[] = [];
   if (receipt !== null) {
     const fromReceipt = receiptAccepted(receipt);
     if (fromReceipt === null) throw new OpsError(fixedText`the receipt of update prepare (run ${literal(receipt.runId)}) holds no passed database-check; run update prepare --env ${literal(ctx.envName)} again for this release`, 1, "gate");
     accepted.push(...fromReceipt);
   }
-  if (plan.storage.length > 0) return { problems: [...accepted], accepted };
+  if (plan.storage.length > 0) return { problems: [], accepted };
   const problems = (await checkCopy(ctx, database)).problems.map((problem) => ({ ...problem }));
   const unanswered = problems.filter((problem) => !contains(accepted, problem));
   if (unanswered.length > 0) {
@@ -93,10 +85,8 @@ export function gateAccepted(data: Record<string, unknown> | undefined): Databas
 /**
  * The rehearsal check of `update prepare`: starts the release on the rehearsal copy, which already holds its storage
  * shape, and asks the same question as the gate about each finding. A refusal to start fails the check; so does an
- * unanswered question, and a failed check writes no receipt. Without a check of a database copy the check fails.
- */
+ * unanswered question, and a failed check writes no receipt.  */
 export async function rehearseDatabase(ctx: UpdateContext, database: string): Promise<RehearsalCheck> {
-  if (ctx.checkDatabase === null) return { name: "database-check", ok: false, detail: NO_CHECK };
   const result = await ctx.checkDatabase(database);
   if (result.refusal !== null) return { name: "database-check", ok: false, detail: `the release refuses to start on the migrated copy: ${result.refusal}` };
   const problems = result.problems.map((problem) => ({ ...problem }));

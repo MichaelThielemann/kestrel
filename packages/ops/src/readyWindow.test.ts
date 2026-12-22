@@ -83,7 +83,7 @@ describe("the readiness window of a start", () => {
     };
     const commands: Partial<UpdateCommands> = { deploy: record("deploy"), rollback: record("rollback"), resume: record("resume"), abort: record("abort"), verify: record("verify") };
     for (const sub of ["rollback", "resume", "abort", "verify", "deploy"]) {
-      const code = await runUpdate([sub], { cwd: h.root, env: {}, stdout: () => undefined, stderr: () => undefined, targets: { "fake-update": () => h.target }, stores: () => h.store, stateRoot: join(h.root, "state"), poll: { delayMs: 1, attempts: 20 }, project: { versions: {}, lockfileSha256: null }, updateCommands: commands });
+      const code = await runUpdate([sub], { cwd: h.root, env: {}, stdout: () => undefined, stderr: () => undefined, targets: { "fake-update": () => h.target }, stores: () => h.store, stateRoot: join(h.root, "state"), poll: { delayMs: 1, attempts: 20 }, project: { versions: {}, lockfileSha256: null }, checkDatabase: async () => ({ problems: [], refusal: null }), updateCommands: commands });
       expect(code, sub).toBe(0);
     }
     expect(seen).toEqual({ rollback: 900_000, resume: 900_000, abort: 900_000, verify: 900_000, deploy: 900_000 });

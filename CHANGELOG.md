@@ -27,14 +27,14 @@ section and later are checked against the rule reference.
   trash takes it. A content model that has a type of that name fails the config check; rename the type, and move its
   stored documents to the new collection, before the update.
   Upgrade rule: none, by hand
-- `ops`: `kestrel update prepare` and `kestrel update deploy` start the release on a copy of the stored data and refuse
-  what a module marks as stopping a deploy, such as a content field the model stored and the config no longer
-  declares. A CI deploy with `--yes` can now end at the gate (exit 1), or after the stop roll back (exit 3), where it
-  went through before: `--yes` never answers the question `database-check`. Name the finding in the `--answers` file
-  (`{ "database-check": "accept" }`) at `update prepare`, whose receipt the deploy takes over, or acknowledge it in the
-  config (`renames` or `dropped` of `content/default`). `run.mjs` of a bundle uses the release's own `kestrel`
-  command line under the release root; a release without `@michaelthielemann/kestrel-cli` installed is refused with
-  exit 2.
+- `ops`: `update.localBoot` is required for `kestrel update prepare` and `kestrel update deploy`: without it both refuse
+  with exit 2 naming the setting, where it was needed only for pending content migrations. Both start the release
+  through it on a throw-away copy of the stored data and refuse what a module marks as stopping a deploy, such as a
+  content field the model stored and the config no longer declares. A CI deploy with `--yes` can now end at the gate
+  (exit 1), or after the stop roll back (exit 3), where it went through before: `--yes` never answers the question
+  `database-check`. Name the finding in the `--answers` file (`{ "database-check": "accept" }`) at `update prepare`,
+  whose receipt the deploy takes over, or acknowledge it in the config (`renames` or `dropped` of `content/default`).
+  Set `update.localBoot` as shown in the operations guide.
   Upgrade rule: none, by hand
 - `content-default`: the type name `content_model` is reserved, because the persistence collection that records the
   content model takes it. A content model that has a type of that name fails the config check; rename the type, and
@@ -485,6 +485,7 @@ section and later are checked against the rule reference.
   start, naming the collection and the field; it cannot fire on the first start of 7.0, so it is not breaking.
 - `contracts`: `CollectionOptions.retiredFields` of `persistence@2` lists fields outside the schema that the caller gave
   up; `persistence-sqlite` keeps their values and does not report their columns as unexpected.
+- `core`: `writeBootReport()` and `BOOT_REPORT_ENV` write the module warnings of a boot into the file the variable `KESTREL_BOOT_REPORT` names; `kestrel start` calls it after the boot, and `kestrel update` sets the variable for the local start of the release.
 - `core`: `ModuleWarning.stopsDeploy` marks a boot warning that is safe to start with but not to deploy. `kestrel check
   --db <file>` starts the project on a copy of a SQLite database, reports these warnings as errors under
   `db.problems`, and exits with `2` for a file that is no database or a project without `persistence-sqlite`.

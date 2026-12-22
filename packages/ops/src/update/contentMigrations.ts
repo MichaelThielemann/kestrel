@@ -66,10 +66,10 @@ function executable(command: string, dir: string): string {
 
 const fill = (value: string, places: Readonly<Record<string, string>>): string => value.replace(/\{(database|blobs|port|build)\}/g, (_, name: string) => places[name] ?? "");
 
-async function ready(url: string, deadline: number, exited: () => string | null): Promise<void> {
+async function ready(url: string, deadline: number, exited: () => string | null, element: string): Promise<void> {
   for (;;) {
     const ended = exited();
-    if (ended !== null) throw new OpsError(`the local start of the release ended before it was ready (${ended})`, 1, "content-migrations");
+    if (ended !== null) throw new OpsError(`the local start of the release ended before it was ready (${ended})`, 1, element);
     const status = await fetch(url, { signal: AbortSignal.timeout(2000) }).then(
       async (response) => {
         await response.body?.cancel();
@@ -78,32 +78,37 @@ async function ready(url: string, deadline: number, exited: () => string | null)
       () => null,
     );
     if (status === 200) return;
-    if (Date.now() > deadline) throw new OpsError(`the local start of the release did not answer ${url} with 200 in time`, 1, "content-migrations");
+    if (Date.now() > deadline) throw new OpsError(`the local start of the release did not answer ${url} with 200 in time`, 1, element);
     await new Promise((done) => setTimeout(done, 200));
   }
 }
 
+/** What {@link startLocally} runs the release on. */
+export interface LocalStartInput {
+  database: string;
+  /** A local directory that stands in for the blob store. */
+  blobsDir: string;
+  /** Variables added after `localBoot.env`, for the start only. */
+  extraEnv?: Readonly<Record<string, string>>;
+  /** The journal element a refusal names. */
+  element: string;
+}
+
 /**
- * Applies the release's pending content migrations by starting the release on this machine on `input.database`
- * through `update.localBoot`, with an environment of exactly the host's `localBootEnv` and the `localBoot.env` values
- * (placeholders `{database}`, `{blobs}`, `{port}` and `{build}` filled in, `localBoot.env` winning), never a variable
- * of this process's environment, and stops it once ready. Nothing runs when nothing is pending. `{build}` is a build
- * identity of the local start's own, so the production start renders every output again. Refuses with exit 2 when
- * content migrations are pending and `update.localBoot` is not configured, and with exit 1 when the start applied a
- * migration the plan does not name or did not apply one it names.
+ * Starts the release on this machine through `update.localBoot`, with an environment of exactly the host's
+ * `localBootEnv` and the `localBoot.env` values (placeholders `{database}`, `{blobs}`, `{port}` and `{build}` filled
+ * in, `localBoot.env` winning, `extraEnv` last), never a variable of this process's environment, waits until it
+ * answers its ready path with 200 and stops it. Returns the milliseconds until ready; refuses with exit 1 when the
+ * process ends before it is ready or is not ready in time.
  */
-export async function runContentMigrations(ctx: UpdateContext, input: ContentMigrationInput): Promise<ContentMigrationResult> {
-  const before = new Set(ledgerIds(input.database));
-  const pending = input.expected.filter((id) => !before.has(id));
-  if (pending.length === 0) return { ran: false, applied: [], bootMs: null };
-  const boot = ctx.update.localBoot;
-  if (boot === undefined) throw new OpsError(fixedText`content migrations ${pending.join(", ")} are pending, and update.localBoot of ${literal(ctx.envName)} names no local start of the release to apply them with`, 2, "update.localBoot");
+export async function startLocally(ctx: UpdateContext, boot: NonNullable<UpdateContext["update"]["localBoot"]>, input: LocalStartInput): Promise<number> {
   mkdirSync(input.blobsDir, { recursive: true });
   const dir = resolve(ctx.release.dir, boot.dir);
   const port = await freePort();
   const places = { database: input.database, blobs: input.blobsDir, port: String(port), build: `kestrel-ops-local-${ctx.runId}` };
   const env: Record<string, string> = { ...ctx.host.localBootEnv };
   for (const [name, value] of Object.entries(boot.env)) env[name] = fill(value, places);
+  Object.assign(env, input.extraEnv);
   const [command = "", ...args] = boot.command;
   const started = Date.now();
   const child = spawn(executable(command, dir), args.map((arg) => fill(arg, places)), { cwd: dir, env, stdio: ["ignore", "ignore", "pipe"] });
@@ -123,10 +128,9 @@ export async function runContentMigrations(ctx: UpdateContext, input: ContentMig
       done();
     });
   });
-  let bootMs: number;
   try {
-    await ready(`http://127.0.0.1:${port}${boot.readyPath}`, started + boot.timeoutSeconds * 1000, () => ended);
-    bootMs = Date.now() - started;
+    await ready(`http://127.0.0.1:${port}${boot.readyPath}`, started + boot.timeoutSeconds * 1000, () => ended, input.element);
+    return Date.now() - started;
   } catch (error) {
     const last = ctx.redactor.apply(stderr.trim().split("\n").slice(-3).join(" | "));
     if (last !== "" && error instanceof OpsError) throw new OpsError(`${error.message}; its last output: ${last}`, error.exitCode, error.element);
@@ -139,6 +143,24 @@ export async function runContentMigrations(ctx: UpdateContext, input: ContentMig
       clearTimeout(forced);
     }
   }
+}
+
+/**
+ * Applies the release's pending content migrations by starting the release on this machine on `input.database`
+ * through `update.localBoot`, with an environment of exactly the host's `localBootEnv` and the `localBoot.env` values
+ * (placeholders `{database}`, `{blobs}`, `{port}` and `{build}` filled in, `localBoot.env` winning), never a variable
+ * of this process's environment, and stops it once ready. Nothing runs when nothing is pending. `{build}` is a build
+ * identity of the local start's own, so the production start renders every output again. Refuses with exit 2 when
+ * content migrations are pending and `update.localBoot` is not configured, and with exit 1 when the start applied a
+ * migration the plan does not name or did not apply one it names.
+ */
+export async function runContentMigrations(ctx: UpdateContext, input: ContentMigrationInput): Promise<ContentMigrationResult> {
+  const before = new Set(ledgerIds(input.database));
+  const pending = input.expected.filter((id) => !before.has(id));
+  if (pending.length === 0) return { ran: false, applied: [], bootMs: null };
+  const boot = ctx.update.localBoot;
+  if (boot === undefined) throw new OpsError(fixedText`content migrations ${pending.join(", ")} are pending, and update.localBoot of ${literal(ctx.envName)} names no local start of the release to apply them with`, 2, "update.localBoot");
+  const bootMs = await startLocally(ctx, boot, { database: input.database, blobsDir: input.blobsDir, element: "content-migrations" });
   const after = ledgerIds(input.database).filter((id) => !before.has(id));
   const unplanned = after.filter((id) => !input.expected.includes(id));
   if (unplanned.length > 0) throw new OpsError(`the local start applied content migrations the plan does not name: ${unplanned.join(", ")}`, 1, "content-migrations");

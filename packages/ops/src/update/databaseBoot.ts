@@ -1,0 +1,69 @@
+import { copyFileSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { OpsError } from "../errors.ts";
+import { fixedText, literal } from "../redact.ts";
+import { startLocally } from "./contentMigrations.ts";
+import type { DatabaseCheck, DatabaseCheckResult, DatabaseProblem, UpdateContext } from "./types.ts";
+
+/** The variable that makes a host write the report of its boot into the file it names. */
+export const BOOT_REPORT_ENV = "KESTREL_BOOT_REPORT";
+
+/** The refusal of a command that needs `update.localBoot` and finds none. */
+export function noLocalBoot(envName: string): OpsError {
+  return new OpsError(fixedText`update.localBoot of ${literal(envName)} names no local start of the release, which update prepare and deploy need to check the stored data against what the release declares; set it (command, dir, env, readyPath)`, 2, "update.localBoot");
+}
+
+function problemsOf(report: string): DatabaseProblem[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(report);
+  } catch {
+    return null;
+  }
+  const warnings: unknown = Reflect.get(Object(parsed), "warnings");
+  if (Reflect.get(Object(parsed), "schema") !== 1 || !Array.isArray(warnings)) return null;
+  const out: DatabaseProblem[] = [];
+  for (const warning of warnings) {
+    if (Reflect.get(Object(warning), "stopsDeploy") !== true) continue;
+    const module: unknown = Reflect.get(Object(warning), "module");
+    const check: unknown = Reflect.get(Object(warning), "check");
+    const message: unknown = Reflect.get(Object(warning), "message");
+    if (typeof module !== "string" || typeof check !== "string" || typeof message !== "string") return null;
+    out.push({ module, check, message });
+  }
+  return out;
+}
+
+/**
+ * The check of a database copy by the release itself: starts the release through `update.localBoot` on a throw-away
+ * copy of `database`, with the variable {@link BOOT_REPORT_ENV} naming the file its host writes the warnings of its
+ * boot into, and reads that file once the start is ready. The copy that is promoted is never started. A start that
+ * ends before it is ready, or a release that wrote no report, is the refusal.
+ */
+export function localBootCheck(context: () => UpdateContext): DatabaseCheck {
+  return async (database): Promise<DatabaseCheckResult> => {
+    const ctx = context();
+    const boot = ctx.update.localBoot;
+    if (boot === undefined) throw noLocalBoot(ctx.envName);
+    const dir = ctx.workspace.path("database-check");
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    const copy = join(dir, "db.sqlite");
+    copyFileSync(database, copy);
+    const report = join(dir, "boot-report.json");
+    try {
+      await startLocally(ctx, boot, { database: copy, blobsDir: join(dir, "blobs"), extraEnv: { [BOOT_REPORT_ENV]: report }, element: "database-check" });
+    } catch (error) {
+      if (error instanceof OpsError && error.exitCode === 1) return { problems: [], refusal: error.message };
+      throw error;
+    }
+    let written: string;
+    try {
+      written = readFileSync(report, "utf8");
+    } catch {
+      return { problems: [], refusal: `the release became ready without writing its boot report to the file ${BOOT_REPORT_ENV} names; its host must write the report (kestrel 7 hosts do)` };
+    }
+    const problems = problemsOf(written);
+    return problems === null ? { problems: [], refusal: `the boot report of the release is not a report of schema 1` } : { problems, refusal: null };
+  };
+}

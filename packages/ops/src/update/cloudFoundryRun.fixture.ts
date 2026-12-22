@@ -91,6 +91,8 @@ export interface CommandOptions {
   target?: Record<string, unknown>;
   /** Credentials of the tool, read from environment variables of the command, so its redactor knows them. */
   credentials?: { accessKeyId: string; secretAccessKey: string };
+  /** True runs the command with the check of the stored data `update.localBoot` gives, instead of one that finds nothing. */
+  releaseCheck?: boolean;
   /** False runs the command without `--json`, so stdout holds the lines an operator reads. */
   json?: boolean;
   /** False runs the command without `--yes`. */
@@ -361,7 +363,7 @@ export class CloudFoundryRun {
       stateRoot: join(this.root, "state"),
       poll: { delayMs: 20, attempts: 150 },
       readyTimeoutMs: 10_000,
-      checkDatabase: async () => ({ problems: [], refusal: null }),
+      ...(options.releaseCheck === true ? {} : { checkDatabase: async () => ({ problems: [], refusal: null }) }),
       project: { versions: versionsOf(release, join(this.root, "releases", release.version)), lockfileSha256: null },
       ...(options.host === undefined ? {} : { host: options.host }),
       ...(options.steps === undefined ? {} : { updateSteps: options.steps }),

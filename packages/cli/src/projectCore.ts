@@ -9,7 +9,7 @@ import { cliVersion } from "./usage.ts";
 const CORE = "@michaelthielemann/kestrel";
 
 /** The parts of the project's own `@michaelthielemann/kestrel` the commands use. */
-export type ProjectCore = Pick<typeof Core, "boot" | "checkBoot" | "loadConfig" | "loadModules" | "loadPipelines" | "consoleLogger" | "silentLogger" | "KestrelBootError">;
+export type ProjectCore = Pick<typeof Core, "boot" | "checkBoot" | "loadConfig" | "loadModules" | "loadPipelines" | "consoleLogger" | "silentLogger" | "KestrelBootError"> & Partial<Pick<typeof Core, "writeBootReport">>;
 
 /** The project core's `./load` export, in the shape the upgrade engine's project loader takes. */
 export type ProjectLoad = Pick<typeof CoreLoad, "loadConfig" | "loadModule" | "loadPipelineFile" | "pipelineFiles">;

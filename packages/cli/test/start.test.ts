@@ -37,6 +37,14 @@ describe("kestrel start loads the project's core and nothing else", { timeout: 1
     });
   }
 
+  it("writes the report of its boot into the file KESTREL_BOOT_REPORT names before it answers", async () => {
+    const dir = await minimalCopy();
+    const report = join(dir, "out", "boot-report.json");
+    const result = await startAndStop([], { cwd: dir, env: { KESTREL_BOOT_REPORT: report } });
+    expect(result.started).toBe(true);
+    expect(boundaryCast<{ schema: number; warnings: unknown[] }>(JSON.parse(readFileSync(report, "utf8")), "json")).toEqual({ schema: 1, warnings: [] });
+  });
+
   it("fails a broken boot with exit 1, names the host package that starts the project, and never imports its plugin", async () => {
     const dir = await minimalCopy();
     const trace = loadTrace(dir);

@@ -1,5 +1,8 @@
+import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { keys } from "../layout.ts";
@@ -29,6 +32,27 @@ createServer((req, res) => {
   res.statusCode = req.url === "/ready" ? 200 : 404;
   res.end();
 }).listen(Number(process.env.PORT), "127.0.0.1");
+`;
+
+const PACKAGES = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+const url = (...parts: string[]): string => pathToFileURL(join(PACKAGES, ...parts)).href;
+
+const BUILT_RELEASE = `import { boot, writeBootReport } from ${JSON.stringify(url("core", "src", "index.ts"))};
+import persistence from ${JSON.stringify(url("persistence-sqlite", "module.ts"))};
+import content from ${JSON.stringify(url("content-default", "module.ts"))};
+import { createServer } from "node:http";
+const PERSISTENCE = "@michaelthielemann/kestrel-persistence-sqlite";
+const CONTENT = "@michaelthielemann/kestrel-content-default";
+const config = { modules: [{ use: PERSISTENCE, config: { file: process.env.DB } }, { use: CONTENT, config: { types: { article: { kind: "multi", fields: JSON.parse(process.env.MODEL_FIELDS ?? '{"title":"text"}') } } } }], triggers: [] };
+const kestrel = await boot({ config, modules: { [PERSISTENCE]: persistence, [CONTENT]: content }, pipelines: [] });
+writeBootReport(kestrel.warnings);
+if (process.env.PORT === undefined) await kestrel.stop();
+else {
+  createServer((req, res) => {
+    res.statusCode = req.url === "/ready" ? 200 : 404;
+    res.end();
+  }).listen(Number(process.env.PORT), "127.0.0.1");
+}
 `;
 
 const ids = (run: CommandRun): string => String(run.json.runId);
@@ -285,6 +309,51 @@ export function updateEndToEnd(fresh: () => ScenarioStore): void {
     expect((await s.run(ids(deployed))).state).toBe("verified");
     const titles = boundaryCast<Array<{ title: string }>>(s.liveRows().pages, "host").map((page) => page.title);
     expect(titles.sort()).toEqual(["About (migrated)", "Contact (migrated)", "Home (migrated)"]);
+  });
+
+  scenarioTest("refuses prepare and deploy with exit 2 naming update.localBoot when the environment sets none, before anything is written", async (task) => {
+    const s = await scenario(task, { version: "6.0.0" }, { version: "6.0.1" });
+    for (const command of ["prepare", "deploy"]) {
+      const refused = await s.update([command], { releaseCheck: true });
+      expect(refused.code).toBe(2);
+      expect(`${refused.stderr}${refused.stdout}`).toContain("update.localBoot");
+    }
+    expect(s.cf.actions).toEqual([]);
+  });
+
+  scenarioTest("checks the stored data by starting the built release through update.localBoot on a throw-away copy, and takes what its boot report names into the receipt and the deploy", async (task) => {
+    const s = await scenario(task, { version: "6.0.0" }, { version: "6.0.1" });
+    writeFileSync(join(s.root, "releases", "6.0.1", "server.mjs"), BUILT_RELEASE);
+    const seeded = join(s.root, "seeded.db");
+    execFileSync(process.execPath, [join(s.root, "releases", "6.0.1", "server.mjs")], { env: { DB: seeded, MODEL_FIELDS: '{"title":"text","legacy":"text"}', PATH: process.env.PATH ?? "" }, stdio: "pipe" });
+    const source = new DatabaseSync(seeded, { readOnly: true });
+    const ddl = source.prepare("SELECT sql FROM sqlite_master WHERE tbl_name = 'content_model' AND sql IS NOT NULL").all();
+    for (const row of ddl) s.app?.run(String(Reflect.get(row, "sql")));
+    for (const row of source.prepare("SELECT * FROM content_model").all()) {
+      const columns = Object.keys(row);
+      s.app?.run(`INSERT INTO content_model (${columns.map((c) => `"${c}"`).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`, ...columns.map((c) => {
+        const value: unknown = Reflect.get(row, c);
+        return typeof value === "bigint" ? Number(value) : typeof value === "string" || typeof value === "number" ? value : null;
+      }));
+    }
+    source.close();
+    await s.app?.sync();
+    const update = { localBoot: { command: ["node", "server.mjs"], dir: ".", env: { DB: "{database}", PORT: "{port}" }, readyPath: "/ready", timeoutSeconds: 60 } };
+    const refused = await s.update(["prepare"], { update, releaseCheck: true });
+    expect(refused.code).not.toBe(UPDATE_EXIT.done);
+    expect(`${refused.stderr}${refused.stdout}`).toContain("database-check");
+    expect(`${refused.stderr}${refused.stdout}`).toContain("model-field-removed");
+    const prepared = await s.update(["prepare"], { update, releaseCheck: true, answers: { "database-check": "accept" } });
+    expectOk(prepared);
+    const rehearsal = boundaryCast<{ rehearsal: { checks: Array<{ name: string; accepted?: Array<{ module: string; check: string; message: string }> }> } }>(prepared.json.receipt, "json").rehearsal;
+    const accepted = rehearsal.checks.find((check) => check.name === "database-check")?.accepted ?? [];
+    expect(accepted.map((finding) => [finding.module, finding.check])).toEqual([["content/default", "model-field-removed"]]);
+    const deployed = await s.update(["deploy"], { update, releaseCheck: true });
+    expectOk(deployed);
+    const run = await s.run(ids(deployed));
+    expect(run.records.find((r) => r.step === "gate" && r.state === "done")?.data.databaseCheck).toMatchObject({ accepted });
+    expect(run.records.some((r) => r.step === "database-check" && r.state === "done")).toBe(true);
+    expect(JSON.stringify(s.liveRows().content_model)).toContain("legacy");
   });
 
   scenarioTest("resumes a deploy killed right after the promotion: it swaps, starts and verifies the new release", async (task) => {

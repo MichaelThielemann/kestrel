@@ -51,7 +51,7 @@ function fakes(): Fakes {
   };
 }
 
-async function scenario(checkDatabase: DatabaseCheck | undefined, answers: Record<string, string> = {}, receiptChecks: RehearsalCheck[] = [CLEAN_CHECK], storage: UpdatePlan["storage"] = []) {
+async function scenario(checkDatabase: DatabaseCheck, answers: Record<string, string> = {}, receiptChecks: RehearsalCheck[] = [CLEAN_CHECK], storage: UpdatePlan["storage"] = []) {
   const h = createUpdateHarness();
   harnesses.push(h);
   if (storage.length > 0) {
@@ -63,7 +63,7 @@ async function scenario(checkDatabase: DatabaseCheck | undefined, answers: Recor
   await h.target.app?.seed();
   const steps = fakes();
   const retire = vi.fn(async () => ({ droplets: [], revisions: [], savedDroplet: null, kept: [], leftovers: [] }));
-  const ctx = await h.context({ answers: { "unsealed-stop": "accept", ...answers }, steps: { rollback: steps.rollback, migrateCopy: steps.migrateCopy, retire }, checkDatabase: checkDatabase ?? null });
+  const ctx = await h.context({ answers: { "unsealed-stop": "accept", ...answers }, steps: { rollback: steps.rollback, migrateCopy: steps.migrateCopy, retire }, checkDatabase });
   const plan: UpdatePlan = { versions: { from: null, to: versionSet(ctx.release.versions) }, storage, content: [], questions: [] };
   const hash = planHash(plan);
   const receipt: UpdateReceipt = { schema: "kestrel-ops/update-receipt@1", env: "prod", runId: "prep01", createdAt: 1, tool: ctx.tool, versions: plan.versions, planHash: hash, plan, rehearsal: { ok: true, checks: receiptChecks, timings: {}, peakRssBytes: null, fullMedia: false } };
@@ -132,15 +132,6 @@ describe("the check of the stored data at the gate and after the stop", { timeou
     expect(outcome.message).toContain("database-check");
     expect(s.h.target.actions).toEqual(["start"]);
   });
-
-  it("refuses at the gate without a check of a database copy, before anything changed", async () => {
-    const s = await scenario(undefined);
-    const outcome = await deploy(s.ctx);
-    expect(outcome.exitCode).toBe(2);
-    expect(outcome.state).toBe("untouched");
-    expect(outcome.message).toContain("cannot check the stored data");
-    expect(s.h.target.actions).toEqual(["start"]);
-  });
 });
 
 describe("the check of the stored data with storage migrations pending", { timeout: 30_000 }, () => {
@@ -175,7 +166,7 @@ describe("the check of the stored data with storage migrations pending", { timeo
 });
 
 describe("the check of the stored data in prepare", { timeout: 30_000 }, () => {
-  async function prepared(checkDatabase: DatabaseCheck | null, answers: Record<string, string> = {}) {
+  async function prepared(checkDatabase: DatabaseCheck, answers: Record<string, string> = {}) {
     const h = createUpdateHarness();
     harnesses.push(h);
     await h.target.start();
@@ -204,13 +195,6 @@ describe("the check of the stored data in prepare", { timeout: 30_000 }, () => {
     const { h, ctx } = await prepared(async () => ({ problems: [], refusal: "refused" }));
     const error = await prepare(ctx, { fullMedia: false }).then(() => null, (cause: unknown) => cause);
     expect(error instanceof Error ? error.message : "").toContain("database-check: the release refuses to start");
-    expect(await receipts(h)).toEqual([]);
-  });
-
-  it("writes no receipt without a check of a database copy", async () => {
-    const { h, ctx } = await prepared(null);
-    const error = await prepare(ctx, { fullMedia: false }).then(() => null, (cause: unknown) => cause);
-    expect(error instanceof Error ? error.message : "").toContain("cannot check the stored data");
     expect(await receipts(h)).toEqual([]);
   });
 });

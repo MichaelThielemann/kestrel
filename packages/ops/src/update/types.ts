@@ -276,8 +276,8 @@ export interface MigrateInput {
   plan: UpdatePlan;
   /** A working file the migrated copy is written to. */
   outFile: string;
-  /** Called with the copy after its storage migrations and before its content migrations; a rejection ends the migration. */
-  checkStorageCopy?: (file: string) => Promise<void>;
+  /** Called with the copy after its storage migrations and before its content migrations; a rejection ends the migration. A plan without storage migrations never calls it. */
+  checkStorageCopy: (file: string) => Promise<void>;
 }
 
 /** What the migration of the cutover copy did. */
@@ -380,8 +380,8 @@ export interface UpdateContext extends OpsContext {
   update: UpdateSettings;
   release: ReleaseFacts;
   host: HostFacts;
-  /** Checks a copy of the database; null when neither the command line nor the release can load the project, which makes the gate and the rehearsal refuse. */
-  checkDatabase: DatabaseCheck | null;
+  /** Checks a copy of the database by starting the release on it. */
+  checkDatabase: DatabaseCheck;
   run: { id: string };
   steps: UpdateSteps;
 }

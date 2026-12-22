@@ -82,6 +82,7 @@ function fakes(): Fakes {
       const data = await ctx.backups.get(LOCATION + keys.db(input.cutoverBackup));
       if (data === null) throw new Error("no cutover database");
       writeFileSync(input.outFile, data);
+      if (input.plan.storage.length > 0) await input.checkStorageCopy(input.outFile);
       return { sha256: sha256File(input.outFile), storage: [], content: [], changedTables: [] };
     }),
   };

@@ -1,0 +1,59 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { BOOT_REPORT_ENV as CORE_ENV } from "@michaelthielemann/kestrel";
+import { localBootCheck, BOOT_REPORT_ENV } from "./databaseBoot.ts";
+import { createUpdateHarness, type UpdateHarness } from "./harness.fixture.ts";
+
+const harnesses: UpdateHarness[] = [];
+afterEach(async () => {
+  for (const h of harnesses.splice(0)) await h.dispose();
+});
+
+const SERVER = (body: string): string => `import { createServer } from "node:http";
+import { writeFileSync } from "node:fs";
+${body}
+createServer((req, res) => { res.statusCode = req.url === "/ready" ? 200 : 404; res.end(); }).listen(Number(process.env.PORT), "127.0.0.1");
+`;
+
+async function check(script: string) {
+  const h = createUpdateHarness({ update: { localBoot: { command: ["node", "server.mjs"], dir: ".", env: { DB: "{database}", PORT: "{port}" }, readyPath: "/ready", timeoutSeconds: 30 } } });
+  harnesses.push(h);
+  mkdirSync(h.releaseDir, { recursive: true });
+  writeFileSync(join(h.releaseDir, "server.mjs"), script);
+  const ctx = await h.context({});
+  const database = ctx.workspace.path("source.db");
+  writeFileSync(database, "not touched");
+  return { run: localBootCheck(() => ctx), database, ctx };
+}
+
+describe("the check of a database copy by the local start of the release", { timeout: 30_000 }, () => {
+  it("uses the variable the core hosts write the report for", () => {
+    expect(BOOT_REPORT_ENV).toBe(CORE_ENV);
+  });
+
+  it("reads the warnings that stop a deploy from the report once the start is ready, and starts a copy", async () => {
+    const report = SERVER(`const report = process.env.${BOOT_REPORT_ENV}; writeFileSync(process.env.DB + ".seen", "yes"); writeFileSync(report, JSON.stringify({ schema: 1, warnings: [{ module: "a/b", check: "c", message: "m", stopsDeploy: true }, { module: "a/b", check: "d", message: "n", stopsDeploy: false }] }));`);
+    const { run, database } = await check(report);
+    expect(await run(database)).toEqual({ problems: [{ module: "a/b", check: "c", message: "m" }], refusal: null });
+  });
+
+  it("refuses when the start ends before it is ready", async () => {
+    const { run, database } = await check(`process.stderr.write("boot failed: no table"); process.exit(1);`);
+    const result = await run(database);
+    expect(result.problems).toEqual([]);
+    expect(result.refusal).toContain("ended before it was ready");
+    expect(result.refusal).toContain("boot failed: no table");
+  });
+
+  it("refuses when the release becomes ready without a report", async () => {
+    const { run, database } = await check(SERVER(""));
+    expect((await run(database)).refusal).toContain("without writing its boot report");
+  });
+
+  it("never starts the file it was given", async () => {
+    const { run, database } = await check(SERVER(`writeFileSync(process.env.DB, "changed"); writeFileSync(process.env.${BOOT_REPORT_ENV}, JSON.stringify({ schema: 1, warnings: [] }));`));
+    await run(database);
+    expect((await import("node:fs")).readFileSync(database, "utf8")).toBe("not touched");
+  });
+});

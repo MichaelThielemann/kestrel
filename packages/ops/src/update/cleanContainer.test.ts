@@ -91,6 +91,7 @@ describe("a deploy job in a clean container", () => {
       storage: { bucket: BUCKET, endpoint: `http://127.0.0.1:${port}`, region: "us-east-1", forcePathStyle: true, requestChecksumCalculation: "WHEN_REQUIRED", credentials: { accessKeyId: secret("clean-container-key"), secretAccessKey: secret("clean-container-secret") } },
       app: { replicaPrefix: "database/", mediaPrefix: "media/", deliveryPrefix: "www/" },
       backups: { prefix: LOCATION },
+      update: { localBoot: { command: ["node", "server.mjs"], dir: ".", env: { DB: "{database}", PORT: "{port}" }, readyPath: "/ready", timeoutSeconds: 30 } },
     };
     writeFileSync(join(project, "kestrel.environments.json"), JSON.stringify({ environments: { prod: environment } }));
     writeBundle(project, project, { secretEnvNames: ["SESSION_SECRET"] });
@@ -139,5 +140,13 @@ describe("a deploy job in a clean container", () => {
     expect(prepared).toMatchObject({ schema: "kestrel-ops/update-prepare@1" });
     const entries = [...bucket.objects.keys()].filter((key) => key.startsWith(`${LOCATION}runs/${String(prepared.runId)}/`));
     for (const step of ["preflight", "plan"]) expect(entries.some((key) => key.endsWith(`-${step}-started.json`)), step).toBe(true);
+
+    const withoutLocalBoot = { ...environment, update: {} };
+    writeFileSync(join(artifact, ".kestrel-ops", "kestrel.environments.json"), JSON.stringify({ environments: { prod: withoutLocalBoot } }));
+    for (const command of ["deploy", "update"]) {
+      const refused = await run(["--disable-warning=ExperimentalWarning", "--import", hook, runner, ...(command === "update" ? ["update", "prepare"] : [command]), "--env", "prod"], env, artifact);
+      expect(refused.code).toBe(2);
+      expect(refused.stderr).toContain("update.localBoot");
+    }
   }, 180_000);
 });

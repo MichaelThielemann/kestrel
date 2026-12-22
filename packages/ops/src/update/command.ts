@@ -18,9 +18,9 @@ import { resume } from "./resume.ts";
 import { rollbackCommand } from "./rollback.ts";
 import { renderStatus, updateStatus } from "./status.ts";
 import { defaultSteps } from "./steps.ts";
-import { releaseDatabaseCheck } from "./releaseCheck.ts";
+import { localBootCheck, noLocalBoot } from "./databaseBoot.ts";
 import { isUpdateTarget } from "./target.ts";
-import type { DatabaseCheck, UpdateContext, UpdateOutcome, UpdatePhase, UpdateRun } from "./types.ts";
+import type { UpdateContext, UpdateOutcome, UpdatePhase, UpdateRun } from "./types.ts";
 import { verifyCommand } from "./verify.ts";
 
 /** The usage text of `kestrel update`; `deploy`, `verify` and `bundle` belong to the pipeline and are not listed. */
@@ -168,14 +168,17 @@ export async function runUpdate(argv: readonly string[], options: RunOptions = {
     const target = base.target;
     if (!isUpdateTarget(target)) throw new OpsError(fixedText`the target adapter ${environment.target.adapter} of ${literal(envName)} cannot run an update: it does not stage, swap and verify a release`, 2, "target");
     const update = updateSettings(environment);
-    const checkDatabase: DatabaseCheck | null = options.checkDatabase ?? releaseDatabaseCheck(resolve(options.releaseRoot ?? root), options.host?.localBootEnv);
+    if ((sub === "prepare" || sub === "deploy") && options.checkDatabase === undefined && update.localBoot === undefined) throw noLocalBoot(envName);
     ctx = {
       ...base,
       target,
       update,
       release: { dir: resolve(options.releaseRoot ?? root, update.release.dir), projectDir: resolve(options.releaseRoot ?? root), versions: releaseVersions(project.versions), lockfileSha256: project.lockfileSha256 },
       host: options.host ?? {},
-      checkDatabase,
+      checkDatabase: options.checkDatabase ?? localBootCheck(() => {
+        if (ctx === null) throw new Error("the update context is not built yet");
+        return ctx;
+      }),
       run: { id: runId },
       steps: { ...defaultSteps(), ...options.updateSteps },
     };

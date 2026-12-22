@@ -61,7 +61,7 @@ export interface RunOptions {
   releaseRoot?: string;
   /** Facts the host project contributes to an update, as `bundle.json` carries them. Default: none. */
   host?: HostFacts;
-  /** Checks a copy of the database by starting the release on it; `update prepare` and `update deploy` ask it about the data before anything changes and after the stop. Default: the check of the release's own `kestrel` command line under `releaseRoot`; without either, both commands refuse. */
+  /** Replaces the check of a copy of the database, which by default starts the release through `update.localBoot`; for tests. */
   checkDatabase?: DatabaseCheck;
   /** Steps of an update that replace the real ones; for tests of one phase. */
   updateSteps?: Partial<UpdateSteps>;

@@ -47,6 +47,7 @@ async function run(h: UpdateHarness, args: string[], extra: Partial<RunOptions> 
     targets: { "fake-update": () => h.target },
     stores: () => h.store,
     stateRoot: join(h.root, "state"),
+    checkDatabase: async () => ({ problems: [], refusal: null }),
     poll: { delayMs: 1, attempts: 20 },
     project: { versions: RELEASE, lockfileSha256: "ab".repeat(32) },
     ...extra,
@@ -243,7 +244,7 @@ describe("kestrel update on the command line", () => {
       updateSteps: { migrateCopy },
       updateCommands: {
         deploy: async (ctx) => {
-          await ctx.steps.migrateCopy(ctx, { cutoverBackup: "x", plan: { versions: { from: null, to: {} }, storage: [], content: [], questions: [] }, outFile: "x" });
+          await ctx.steps.migrateCopy(ctx, { cutoverBackup: "x", plan: { versions: { from: null, to: {} }, storage: [], content: [], questions: [] }, outFile: "x", checkStorageCopy: async () => undefined });
           expect(typeof ctx.steps.verify).toBe("function");
           return outcome(ctx, 0);
         },

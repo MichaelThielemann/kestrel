@@ -233,12 +233,13 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
       await record(ctx, "migrate", "started", { cutoverBackup: cutover });
       let database = start.file;
       if (plan.storage.length > 0 || plan.content.length > 0) {
-        const migrated = await ctx.steps.migrateCopy(ctx, { cutoverBackup: cutover, plan, outFile: ctx.workspace.path("migrated.db"), ...(plan.storage.length > 0 ? { checkStorageCopy: checkCopyAt } : {}) });
+        const migrated = await ctx.steps.migrateCopy(ctx, { cutoverBackup: cutover, plan, outFile: ctx.workspace.path("migrated.db"), checkStorageCopy: checkCopyAt });
         database = ctx.workspace.path("migrated.db");
         await record(ctx, "migrate", "done", { migrated: true, sha256: migrated.sha256, storage: migrated.storage.map((m) => m.module), content: migrated.content, changedTables: migrated.changedTables });
       } else await record(ctx, "migrate", "done", { migrated: false });
 
       step = "promote";
+      if (!(await readUpdateRun(ctx, ctx.run.id)).records.some((r) => r.phase === "deploy" && r.step === "database-check" && r.state === "done")) throw new OpsError("the run holds no database-check that passed, so the migrated copy is not promoted", 1, "promote");
       await record(ctx, "promote", "started");
       if (database === start.file && sha256File(start.file) !== start.sha256) throw new OpsError(fixedText`the database of the cutover backup ${literal(cutover)} changed on disk before its promotion`, 1, "promote");
       const clock = await appClock(ctx);

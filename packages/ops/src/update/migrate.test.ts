@@ -116,16 +116,16 @@ describe("the migration of the cutover copy", () => {
     counterDatabase(database);
     const { ctx, backupId } = await cutoverOf(h, database);
     const outFile = join(work, "migrated.sqlite");
-    const killed = await migrateCopy(ctx, { cutoverBackup: backupId, plan: plan([], ["count-hits"]), outFile }).catch((caught: unknown) => caught);
+    const killed = await migrateCopy(ctx, { cutoverBackup: backupId, plan: plan([], ["count-hits"]), outFile, checkStorageCopy: async () => undefined }).catch((caught: unknown) => caught);
     expect(killed instanceof OpsError ? killed.message : killed).toContain("signal SIGKILL");
     const halfway = allRows(outFile);
     expect(halfway.counters).toEqual([{ id: "hits", n: 1 }]);
     expect(halfway.content_migrations).toEqual([]);
 
-    const resumed = await migrateCopy(ctx, { cutoverBackup: backupId, plan: plan([], ["count-hits"]), outFile });
+    const resumed = await migrateCopy(ctx, { cutoverBackup: backupId, plan: plan([], ["count-hits"]), outFile, checkStorageCopy: async () => undefined });
     expect(resumed.content).toEqual(["count-hits"]);
     const undisturbedFile = join(work, "undisturbed.sqlite");
-    const undisturbed = await migrateCopy(ctx, { cutoverBackup: backupId, plan: plan([], ["count-hits"]), outFile: undisturbedFile });
+    const undisturbed = await migrateCopy(ctx, { cutoverBackup: backupId, plan: plan([], ["count-hits"]), outFile: undisturbedFile, checkStorageCopy: async () => undefined });
     expect(allRows(outFile)).toEqual(allRows(undisturbedFile));
     expect(allRows(outFile).counters).toEqual([{ id: "hits", n: 1 }]);
     expect(resumed.sha256).toBe(undisturbed.sha256);
@@ -155,6 +155,7 @@ describe("the migration of the cutover copy", () => {
         { module: "images/default", id: "images-default:variant-slots", kind: "auto", blobWrites: false, pending: 0, introducedIn: "6.0.0", stored: null },
       ]),
       outFile,
+      checkStorageCopy: async () => undefined,
     });
     expect(result.storage.map((m) => [m.module, m.state])).toEqual([
       ["authn/multi", "migrated"],
@@ -187,7 +188,7 @@ describe("the migration of the cutover copy", () => {
     const { ctx: base, backupId } = await cutoverOf(h, null);
     const ctx: UpdateContext = { ...base, release: { ...base.release, versions } };
     const writes = h.bucket?.writes.length ?? 0;
-    const error = await migrateCopy(ctx, { cutoverBackup: backupId, plan: plan([{ module: "images/default", id: "images-default:variant-slots", kind: "auto", blobWrites: false, pending: 0, introducedIn: "6.0.0", stored: null }]), outFile: join(workDir(), "migrated.sqlite") }).catch((caught: unknown) => caught);
+    const error = await migrateCopy(ctx, { cutoverBackup: backupId, plan: plan([{ module: "images/default", id: "images-default:variant-slots", kind: "auto", blobWrites: false, pending: 0, introducedIn: "6.0.0", stored: null }]), outFile: join(workDir(), "migrated.sqlite"), checkStorageCopy: async () => undefined }).catch((caught: unknown) => caught);
     expect(error instanceof OpsError ? [error.exitCode, error.message] : error).toEqual([1, expect.stringContaining("media-default:id-key-layout")]);
     expect(h.bucket?.writes.slice(writes).filter((w) => !w.key.startsWith("kestrel-backups/"))).toEqual([]);
     for (const secret of ["update", "prepare", "layout"]) ctx.redactor.add(secret);
@@ -201,7 +202,7 @@ describe("the migration of the cutover copy", () => {
     counterDatabase(database);
     const { ctx, backupId } = await cutoverOf(h, database);
     h.bucket?.tamper(`kestrel-backups/backups/${backupId}/db.sqlite`, new Uint8Array([1, 2, 3]));
-    const error = await migrateCopy(ctx, { cutoverBackup: backupId, plan: plan([]), outFile: join(work, "migrated.sqlite") }).catch((caught: unknown) => caught);
+    const error = await migrateCopy(ctx, { cutoverBackup: backupId, plan: plan([]), outFile: join(work, "migrated.sqlite"), checkStorageCopy: async () => undefined }).catch((caught: unknown) => caught);
     expect(error instanceof OpsError ? error.message : error).toContain("differs from its manifest");
   });
 
@@ -230,7 +231,7 @@ export function storage() {
 `,
     );
     const release = { ...ctx.release, versions: { "@michaelthielemann/kestrel-stray": "6.0.0", "@michaelthielemann/kestrel-persistence-sqlite": "6.0.0" } };
-    const error = await migrateCopy({ ...ctx, release }, { cutoverBackup: backupId, plan: plan([]), outFile: join(work, "migrated.sqlite") }).catch((caught: unknown) => caught);
+    const error = await migrateCopy({ ...ctx, release }, { cutoverBackup: backupId, plan: plan([]), outFile: join(work, "migrated.sqlite"), checkStorageCopy: async () => undefined }).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(OpsError);
     expect(error instanceof OpsError ? [error.exitCode, error.message] : error).toEqual([1, expect.stringMatching(/the migration changed .*stray_settings.* although no migration converted it/)]);
   });

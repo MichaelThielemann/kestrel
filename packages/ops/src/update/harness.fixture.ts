@@ -37,8 +37,8 @@ export interface ContextOptions {
   steps?: Partial<UpdateSteps>;
   answers?: Record<string, string>;
   yes?: boolean;
-  /** The check of a database copy; default: one that finds nothing. `null`: none is available. */
-  checkDatabase?: DatabaseCheck | null;
+  /** The check of a database copy; default: one that finds nothing. */
+  checkDatabase?: DatabaseCheck;
 }
 
 /** Lines a context wrote, by stream. */
@@ -125,7 +125,7 @@ export function createUpdateHarness(options: UpdateHarnessOptions = {}): UpdateH
         update: updateSettings(env),
         release: { dir: releaseDir, projectDir: root, versions: toRelease.versions, lockfileSha256: null },
         host: {},
-        checkDatabase: ctxOptions.checkDatabase === undefined ? async () => ({ problems: [], refusal: null }) : ctxOptions.checkDatabase,
+        checkDatabase: ctxOptions.checkDatabase ?? (async () => ({ problems: [], refusal: null })),
         run: { id: run.runId },
         steps: { ...defaultSteps(), ...ctxOptions.steps },
       };
