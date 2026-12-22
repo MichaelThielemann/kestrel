@@ -209,6 +209,7 @@ prefix).
 | `redirects.recordMoves` | none |
 | `redirects.lookup` | none |
 | `redirects.match` | none |
+| `redirects.coveredPaths` | none |
 | `redirects.export` | none |
 | `redirects.render` | none |
 | `redirects.listAuto` | none |

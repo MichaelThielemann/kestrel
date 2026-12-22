@@ -485,6 +485,8 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `redirects-default`: the step `redirects.coveredPaths` answers which of `payload.paths`, or else of `result.paths`,
+  a stored editor rule redirects.
 - `delivery-static`: the step `delivery.markPaths` marks the `live` and `error` outputs at the paths in `result.paths`
   for a re-render, `delivery.markWithheld:redirected` and `delivery.markWithheld:gone` every output withheld for that
   reason, and `delivery.servedPaths` answers the paths of every live, failed and withheld output.

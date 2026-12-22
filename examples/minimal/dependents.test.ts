@@ -66,6 +66,7 @@ function readingRendererModule(state: ReadingRenderer) {
       if (state.failPaths.has(input.path)) return err(renderFailed("template threw"));
       const locale = input.locale ?? "de";
       const page = state.via !== undefined ? await state.via(input.path) : await read("resolvePage", { params: { path: input.path.slice(1) } });
+      if (isRecord(page) && isRecord(page.redirect)) return ok({ kind: "withheld", reason: "redirected", target: String(page.redirect.to) });
       const settings = await read("getSettings", { payload: { locale } });
       const names: string[] = [];
       const lineupIds = isRecord(page) && Array.isArray(page.lineups) ? page.lineups.filter((v): v is string => typeof v === "string") : [];
@@ -109,6 +110,7 @@ interface Options {
   relayPipelines?: string[] | "all";
   pollMs?: number;
   http?: boolean;
+  redirectedFiles?: "keep" | "remove";
 }
 
 interface Example {
@@ -134,7 +136,7 @@ async function bootExample(options: Options): Promise<Example> {
       const fields = boundaryCast<Record<string, string[]>>(config.anonymousFields, "host");
       return { ...m, config: { ...config, anonymous: [...boundaryCast<string[]>(config.anonymous, "host"), "speakers.read", "lineups.read"], anonymousFields: { ...fields, pages: [...(fields.pages ?? []), "lineups"] } } };
     }
-    if (m.use === "@michaelthielemann/kestrel-delivery-static") return { ...m, config: { ...config, dependencies: { render: queue ? "events" : "background", rendererReadsDocument: true, renderTimeoutSeconds: 5, claimTtlSeconds: 30 } } };
+    if (m.use === "@michaelthielemann/kestrel-delivery-static") return { ...m, config: { ...config, dependencies: { render: queue ? "events" : "background", rendererReadsDocument: true, renderTimeoutSeconds: 5, claimTtlSeconds: 30 }, redirectedFiles: options.redirectedFiles ?? "keep" } };
     if (m.use === "@michaelthielemann/kestrel-content-default") {
       const content = boundaryCast<{ types: Record<string, { fields: Record<string, unknown> }> }>(config, "host");
       return {
@@ -168,6 +170,7 @@ async function bootExample(options: Options): Promise<Example> {
     definePipeline({ name: "speakerDependents", steps: ["delivery.markDependents:speakers"] }),
     definePipeline({ name: "lineupDependents", steps: ["delivery.markDependents:lineups"] }),
     definePipeline({ name: "staleStatus", steps: ["delivery.readStaleStatus"] }),
+    definePipeline({ name: "requeueRedirectCoverage", steps: ["delivery.servedPaths", "redirects.coveredPaths", "delivery.markPaths", "delivery.markWithheld:redirected"] }),
     definePipeline({ name: "buildCheck", steps: ["replication.checkRestored", "delivery.checkBuild"] }),
   );
   let triggers = [...configInput.triggers];
@@ -247,6 +250,7 @@ interface StaleStatus {
   failed: number;
   rendering: number;
   unknown: number;
+  withheld: { redirected: number };
   exports: { indexes: { at: number; entries: number; error: string | null } | null };
 }
 
@@ -630,3 +634,28 @@ describe("examples/minimal save response: publishing in its own lane", () => {
     }
   }, 30_000);
 });
+
+for (const redirectedFiles of ["keep", "remove"] as const) {
+  describe(`minimal example: a redirect rule over a published page (${redirectedFiles})`, () => {
+    it("withholds the page once the coverage is requeued, and delivers it again once the rule is gone", async () => {
+      const example = await bootExample({ mode: "direct", redirectedFiles });
+      try {
+        const { token } = await seed(example);
+        await settled(example);
+        expect(page(example, "/info")).toContain("<h1>Info</h1>");
+        await call(example, "setRedirects", { token, body: { rules: [{ from: "/info", to: "/programm" }] } });
+        await call(example, "requeueRedirectCoverage");
+        await settled(example);
+        expect(await stale(example)).toMatchObject({ failed: 0, withheld: { redirected: 1, outputs: [{ path: "/info", reason: "redirected", target: "/programm" }] } });
+        expect(page(example, "/info") === null).toBe(redirectedFiles === "remove");
+        await call(example, "setRedirects", { token, body: { rules: [] } });
+        await call(example, "requeueRedirectCoverage");
+        await settled(example);
+        expect((await stale(example)).withheld).toMatchObject({ redirected: 0 });
+        expect(page(example, "/info")).toContain("<h1>Info</h1>");
+      } finally {
+        await example.dispose();
+      }
+    }, 60_000);
+  });
+}

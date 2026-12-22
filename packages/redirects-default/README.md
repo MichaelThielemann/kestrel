@@ -146,6 +146,10 @@ in the payload that are not a list answer `VALIDATION`; stored ones that are not
 The step checks no permission itself, as no step of this module does: put `authz.require:redirects.read` in front of it,
 the permission that lists the redirect settings.
 
+`redirects.coveredPaths` answers `{ paths }`: those of `payload.paths`, or without it of `result.paths`, that a
+stored editor rule redirects, matched as by `redirects.match`. The limit of 1000 paths applies to `payload.paths` only, so
+a pipeline step before it can hand over any number.
+
 `pattern` in a backtracking regex engine gives the same result, but several wildcards in one segment
 (`/p/*-*-*`) can take time polynomial in the path length on a path that almost matches. An edge that
 matches `pattern` bounds the request path length itself, or matches `from` as described above.
@@ -217,6 +221,7 @@ on every request.
 | `redirects.recordMoves` | Apply site.pathsMoved moves to the automatic-redirect state: per document the highest seq wins, a tie inside one run favours the destination path | `payload` | `result.autoRedirects` | { moves?: object[], … } | { autoRedirects: object, … } | 400 payload.moves is missing or malformed | – | no |
 | `redirects.lookup` | End the pipeline with { redirect: { to, status } } on an editor rule or an automatic redirect (a moved document's old path); pass through otherwise | `params.path` | `result?` | – | – (ends: { redirect: object }) | – | – | no |
 | `redirects.match` | Answer { matches, skippedRules }: per path in payload.paths the editor rule that redirects it, or null; tests the rules in the payload when it carries them, the stored rules otherwise, and applies the reserved paths, the skipped rows and the matching of redirects.lookup | `payload` | `result` | { paths: string[], rules?: object[] } | { matches: object[], skippedRules: object[], … } | 400 payload.paths is missing, not a list of strings or longer than 1000; the rules in the payload are not a list | – | no |
+| `redirects.coveredPaths` | Answer the paths a stored editor rule redirects, out of payload.paths or else out of result.paths, as result.paths; matches as redirects.match does | `payload`, `result.paths?` | `result` | { paths?: string[], … } | { paths: string[], … } | 400 neither payload.paths nor result.paths is a list of strings, or payload.paths is longer than 1000 | – | no |
 | `redirects.export` | Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result) | – | `result.redirects` | – | { redirects: object, … } | – | – | no |
 | `redirects.render` | The compiled redirect list (same content as redirects.json) | – | `result` | – | object[] | – | – | no |
 | `redirects.listAuto` | Effective automatic redirects (a moved document's old path, sorted by from) | – | `result` | – | object[] | – | – | no |

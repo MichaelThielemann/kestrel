@@ -4195,6 +4195,7 @@
         "redirects.recordMoves",
         "redirects.lookup",
         "redirects.match",
+        "redirects.coveredPaths",
         "redirects.export",
         "redirects.render",
         "redirects.listAuto",
@@ -19292,6 +19293,52 @@
         },
         "errors": {
           "400": "payload.paths is missing, not a list of strings or longer than 1000; the rules in the payload are not a list"
+        }
+      }
+    },
+    {
+      "name": "redirects.coveredPaths",
+      "module": "redirects/default",
+      "factory": false,
+      "description": {
+        "effect": "read",
+        "summary": "Answer the paths a stored editor rule redirects, out of payload.paths or else out of result.paths, as result.paths; matches as redirects.match does",
+        "reads": [
+          "payload",
+          "result.paths?"
+        ],
+        "writes": [
+          "result"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000
+            }
+          },
+          "additionalProperties": true
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "paths"
+          ]
+        },
+        "errors": {
+          "400": "neither payload.paths nor result.paths is a list of strings, or payload.paths is longer than 1000"
         }
       }
     },

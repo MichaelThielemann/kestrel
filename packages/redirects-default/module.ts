@@ -101,6 +101,15 @@ export default defineModule({
         return ctx.fail("VALIDATION", `redirects: ${e.message}`, { ...e.toDetails() });
       }
     },
+    coveredPaths: async (ctx: Context) => {
+      const given = ctx.payload.paths;
+      const paths: unknown = given ?? (isRecord(ctx.result) ? ctx.result.paths : undefined);
+      if (!Array.isArray(paths) || !paths.every((path): path is string => typeof path === "string")) return ctx.fail("VALIDATION", "redirects: payload.paths or result.paths must be a list of strings");
+      if (given !== undefined && paths.length > MAX_MATCH_PATHS) return ctx.fail("VALIDATION", `redirects: at most ${MAX_MATCH_PATHS} paths per call, got ${paths.length}`);
+      const matched = await redirects.match(paths);
+      if (isErr(matched)) return ctx.fail(matched.error);
+      return ok({ ...ctx, result: { paths: matched.value.matches.filter((match) => match.rule !== null).map((match) => match.path) } });
+    },
     export: async (ctx: Context) => {
       const previous = isRecord(ctx.result) ? ctx.result : {};
       const exported = await redirects.export();
@@ -167,6 +176,15 @@ export default defineModule({
         required: ["matches", "skippedRules"],
       },
       errors: { 400: "payload.paths is missing, not a list of strings or longer than 1000; the rules in the payload are not a list" },
+    },
+    coveredPaths: {
+      effect: "read",
+      summary: "Answer the paths a stored editor rule redirects, out of payload.paths or else out of result.paths, as result.paths; matches as redirects.match does",
+      reads: ["payload", "result.paths?"],
+      writes: ["result"],
+      input: { type: "object", properties: { paths: { type: "array", items: { type: "string" }, maxItems: MAX_MATCH_PATHS } }, additionalProperties: true },
+      output: { type: "object", properties: { paths: { type: "array", items: { type: "string" } } }, required: ["paths"] },
+      errors: { 400: "neither payload.paths nor result.paths is a list of strings, or payload.paths is longer than 1000" },
     },
     export: {
       effect: "write",

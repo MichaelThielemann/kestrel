@@ -212,6 +212,27 @@ describe("redirects/default module steps", () => {
     for (const body of [{}, { paths: "/a" }, { paths: [1] }]) expect((await run(["redirects.match"], { body }, instance)).status, JSON.stringify(body)).toBe(400);
   });
 
+  it("coveredPaths answers which of result.paths a stored editor rule covers", async () => {
+    const { instance } = await boot(rules);
+    const steps = module.steps!(boundaryCast<Parameters<NonNullable<typeof module.steps>>[0]>(instance, "host"));
+    const many = Array.from({ length: 1500 }, (_, i) => `/blog/${i}`);
+    const context = createContext({ trigger: { kind: "event", name: "t" }, payload: {} });
+    const covered = expectOk(await steps.coveredPaths({ ...context, result: { paths: ["/nope", "/event", ...many, "/admin/x"] } }));
+    expect(covered.result).toEqual({ paths: ["/event", ...many] });
+  });
+
+  it("coveredPaths prefers payload.paths, with the cap of match", async () => {
+    const { instance } = await boot(rules);
+    expect((await run(["redirects.coveredPaths"], { body: { paths: ["/event", "/nope"] } }, instance)).result).toEqual({ paths: ["/event"] });
+    const res = await run(["redirects.coveredPaths"], { body: { paths: Array.from({ length: 1001 }, () => "/event") } }, instance);
+    expect(res).toMatchObject({ status: 400, code: "VALIDATION" });
+  });
+
+  it("coveredPaths refuses a run without paths", async () => {
+    const { instance } = await boot(rules);
+    expect((await run(["redirects.coveredPaths"], { body: {} }, instance)).status).toBe(400);
+  });
+
   it("export writes the compiled list and reports the summary", async () => {
     const { instance } = await boot(rules);
     const res = await run(["redirects.export"], {}, instance);
