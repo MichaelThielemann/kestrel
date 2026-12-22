@@ -73,6 +73,13 @@ export async function bootAudited(
       stuck = true;
       throw new Error(`it did not finish within ${SETUP_WAIT_SECONDS} s`);
     },
+    ...(module.teardown === undefined
+      ? {}
+      : {
+          async teardown(...args: Parameters<NonNullable<ModuleDefinition["teardown"]>>) {
+            if ((await within(Promise.resolve(module.teardown?.(...args)))) === LATE) stuck = true;
+          },
+        }),
   });
   try {
     const needed = audit.module.requires.flatMap((contract) => moduleClosure(listed, contract.name));
@@ -84,6 +91,6 @@ export async function bootAudited(
     if (err instanceof core.KestrelBootError && err.code === "instance-locked") throw err;
     const kestrel = await start(uses, pipelines);
     const noRecordStep = err instanceof core.KestrelBootError && err.code === "unknown-step" && err.reason.includes(`"${RECORD_STEP}"`);
-    return noRecordStep ? { kestrel, cause } : { kestrel, cause, stuck, unavailable: reasonOf(core, err) };
+    return noRecordStep ? { kestrel, cause, stuck } : { kestrel, cause, stuck, unavailable: reasonOf(core, err) };
   }
 }

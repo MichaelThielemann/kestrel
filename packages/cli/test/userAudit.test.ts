@@ -36,7 +36,31 @@ export default {
 };
 `;
 
-function project(label: string, extra: readonly Entry[], persistenceUse = PERSISTENCE_USE): string {
+const HOLD = "new Promise(() => { setInterval(() => {}, 1000); })";
+
+const secondSetupFails = `import persistence from "@michaelthielemann/kestrel-persistence-sqlite";
+let setups = 0;
+export default {
+  ...persistence,
+  setup(config, deps) {
+    setups += 1;
+    if (setups > 1) throw new Error("the database is gone");
+    return persistence.setup(config, deps);
+  },
+};
+`;
+
+const slowMfa = `import mfa from "@michaelthielemann/kestrel-mfa-totp";
+export default {
+  ...mfa,
+  async setup(config, deps) {
+    await new Promise((resolve) => setTimeout(resolve, 11_000));
+    return mfa.setup(config, deps);
+  },
+};
+`;
+
+function project(label: string, extra: readonly Entry[], persistenceUse = PERSISTENCE_USE, mfaUse = "@michaelthielemann/kestrel-mfa-totp"): string {
   const dir = tempDir(label);
   symlinkSync(join(CLI_DIR, "node_modules"), join(dir, "node_modules"), "dir");
   writeFileSync(join(dir, "package.json"), JSON.stringify({ type: "module" }));
@@ -47,10 +71,13 @@ function project(label: string, extra: readonly Entry[], persistenceUse = PERSIS
   writeFileSync(join(dir, "stuck-audit.js"), customAudit(`record: (ctx) => ({ ok: true, value: ctx })`, `\n  teardown: () => new Promise(() => {}),`));
   writeFileSync(join(dir, "slow-persistence.js"), slowPersistence(11_000));
   writeFileSync(join(dir, "hanging-audit.js"), customAudit(`record: (ctx) => ({ ok: true, value: ctx })`, `\n  setup: () => new Promise(() => { setInterval(() => {}, 1000); }),`));
+  writeFileSync(join(dir, "once-persistence.js"), secondSetupFails);
+  writeFileSync(join(dir, "slow-mfa.js"), slowMfa);
+  writeFileSync(join(dir, "stuck-failing-audit.js"), customAudit(`record: (ctx) => ({ ok: true, value: ctx })`, `\n  attach: () => { throw new Error("attach refused"); },\n  teardown: () => ${HOLD},`));
   const modules = [
     { use: persistenceUse, config: { file: "./data/kestrel.db" } },
     { use: AUTHN_USE, config: { identifier: "username", minPasswordLength: 8, sessionTtlSeconds: 3600, bootstrap: { username: "admin", passwordHash: "scrypt$154f59bdfe2d034df7e9e4656a660413$5da171463df807a5e548951ba97f43f10af3b1992559e028c24fce6a65fe3664e410689a9ae565b1ff6b48d22c25a8d3652f06389dcbffd2d406b116148739fd", roles: ["admin"] } } },
-    { use: "@michaelthielemann/kestrel-mfa-totp", config: { secretKey: "ab".repeat(32), requireEnrollmentCode: true } },
+    { use: mfaUse, config: { secretKey: "ab".repeat(32), requireEnrollmentCode: true } },
     ...extra,
   ];
   writeFileSync(join(dir, "kestrel.config.ts"), `export default { modules: ${JSON.stringify(modules)}, triggers: [], http: null };\n`);
@@ -194,6 +221,43 @@ describe("kestrel user audit entry", { timeout: 120_000 }, () => {
       }
     });
   }
+
+  it("ends when the command fails after an audit setup was given up on", async () => {
+    const dir = project("audit-hanging-twice", [{ use: "./hanging-audit.js", config: {} }], "./once-persistence.js");
+    try {
+      const result = await setPassword(dir);
+      expect(result.code).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain("the database is gone");
+    } finally {
+      removeDir(dir);
+    }
+  });
+
+  it("gives up on the teardown of an audit module that stopped the boot", async () => {
+    const dir = project("audit-stuck-boot", [{ use: "./stuck-failing-audit.js", config: {} }]);
+    try {
+      const result = await setPassword(dir);
+      expect(result.code).toBe(0);
+      expect(result.stdout).toBe('password set for "admin"; its sessions are ended\n');
+      expect(result.stderr).toContain("password set, but no audit entry was written: ");
+      expect(result.stderr).toContain("attach refused");
+    } finally {
+      removeDir(dir);
+    }
+  });
+
+  it("waits for a slow second-factor module", async () => {
+    const dir = project("audit-slow-mfa", [audit], PERSISTENCE_USE, "./slow-mfa.js");
+    try {
+      const result = await resetMfa(dir);
+      expect(result.stderr).toBe("");
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain("recorded in the audit log");
+    } finally {
+      removeDir(dir);
+    }
+  });
 
   it("waits for a slow persistence module and records the entry", async () => {
     const dir = project("audit-slow-db", [audit], "./slow-persistence.js");

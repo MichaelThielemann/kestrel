@@ -169,6 +169,10 @@ async function changeAccount(booted: AuditedBoot, contract: Contract<unknown>, a
   return announce(outcome, booted, action.audit, account.id);
 }
 
+function endProcess(code: number): void {
+  process.stdout.write("", () => process.stderr.write("", () => process.exit(code)));
+}
+
 async function askPassword(): Promise<string | { refused: string; exit: 1 }> {
   try {
     const password = await readPassword(process.stdin, process.stderr);
@@ -210,7 +214,7 @@ export async function run(argv: readonly string[]): Promise<number> {
   process.chdir(root);
   try {
     const { code, stuck } = await onAccount(resolved.core, root, name, plan);
-    if (stuck) process.stdout.write("", () => process.stderr.write("", () => process.exit(code)));
+    if (stuck) endProcess(code);
     return code;
   } catch (err) {
     const message = err instanceof resolved.core.KestrelBootError
@@ -218,7 +222,9 @@ export async function run(argv: readonly string[]): Promise<number> {
         ? `${err.reason}; a running server holds this database, so stop the server and run the command again (the lock is never bypassed)`
         : `boot failed in ${err.module}: ${err.reason}`
       : err instanceof Error ? err.message : String(err);
-    return report({ refused: message, exit: 1 });
+    const code = report({ refused: message, exit: 1 });
+    endProcess(code);
+    return code;
   } finally {
     process.chdir(previous);
   }
