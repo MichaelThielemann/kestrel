@@ -11711,6 +11711,7 @@
                               "earlier-loss",
                               "files-check-failed",
                               "restore-prepared",
+                              "restore-rejected",
                               "empty-start",
                               "sync-behind",
                               "other-writer",

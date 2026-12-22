@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { isDatabaseSaved } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
+import { applyPreparedRestore, type PreparedRestoreOutcome } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
@@ -65,6 +66,7 @@ export interface ReplicationOptions {
   onAcknowledged?: () => void;
   /** The note, coded `empty-start`, that the health carries until the instance is closed because the start found nothing to restore. */
   startNote?: string;
+  rejectedRestoreNote?: string;
   /** The note, coded `earlier-loss`, that the health carries because an earlier process lost files of the database. */
   lossNote?: string;
   /**
@@ -283,15 +285,12 @@ export function restoreMarker(file: string): string {
   return `${file}.restore`;
 }
 
-/** Moves a database rebuilt by `prepareRestore` into place; `beforeSwap` runs before the old file is removed, while the restore can still be applied again. */
-export function applyPendingRestore(file: string, beforeSwap: () => void = () => {}): boolean {
-  const restored = restoreMarker(file);
-  removeImage(partFile(restored));
-  if (!existsSync(restored)) return false;
-  beforeSwap();
-  for (const suffix of ["", "-wal", "-shm"]) rmSync(file + suffix, { force: true });
-  renameSync(restored, file);
-  return true;
+/** Moves a database rebuilt by `prepareRestore` into place as `applyPreparedRestore` does and answers whether it did; `beforeSwap` runs before the old file is renamed, while the restore can still be applied again, and `report` gets the outcome. */
+export function applyPendingRestore(file: string, beforeSwap: () => void = () => {}, report: (outcome: PreparedRestoreOutcome) => void = () => {}): boolean {
+  removeImage(partFile(restoreMarker(file)));
+  const result = applyPreparedRestore(file, restoreMarker(file), { beforeSwap });
+  report(result);
+  return result.outcome === "applied";
 }
 
 export { checksumDocument, checksumKey, signingOf, UNSIGNED_RESTORE, verifyChecksum, type ChecksumError, type Signing } from "./checksum.ts";
@@ -1286,6 +1285,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     const unchecked = guard.checkFailure();
     if (unchecked !== null) found.push({ code: "files-check-failed", text: unchecked });
     if (restorePrepared) found.push({ code: "restore-prepared", text: "replication/sqlite: a restore is prepared; restart the process on this disk to apply it (a new instance on an empty disk never sees it)" });
+    if (options.rejectedRestoreNote !== undefined) found.push({ code: "restore-rejected", text: options.rejectedRestoreNote });
     if (options.startNote !== undefined) found.push({ code: "empty-start", text: options.startNote });
     if (options.lossNote !== undefined) found.push({ code: "earlier-loss", text: options.lossNote });
     const behind = syncBehind();

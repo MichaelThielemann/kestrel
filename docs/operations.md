@@ -75,6 +75,16 @@ journals and lock trails of finished runs other than updates after `backups.rete
 when that is not set, or 90 days, unless a remaining backup, a pin or a placement still needs them. On a persistent
 disk the app's restore steps take effect at its next start.
 
+That start checks the prepared file before it moves anything: it has to pass SQLite's `quick_check` and hold a
+table. A file that fails is renamed to `<file>.restore-rejected-<time>`, the app starts on the database it had,
+logs an error and shows a note in its health; with no database to start on, the start is refused with the name
+of the file, until you replace or remove it. The database a restore replaces is kept as
+`<file>.previous-<time>`, with its `-wal` file where it had one, beside the target of the link when `<file>` is a
+symbolic link; the log names it. To go back, stop the app, move `<file>`, `<file>-wal` and `<file>-shm` away and
+rename the previous file to `<file>` and its `-wal` to `<file>-wal`. The newest two previous and two rejected
+files are kept, so allow for up to three times the size of the database next to it, plus the prepared file while
+it waits. You may delete them by hand, a database together with its `-wal`.
+
 A backup from the replica is only as current as the replica. When the sync of a running app stands still, for
 example because a bucket policy refuses writes below the replica prefix, uploads and publishes keep working and
 every scheduled backup is verified, but it holds the state of the last successful sync, and a restart loses what

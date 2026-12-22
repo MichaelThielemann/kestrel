@@ -2,6 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { openDatabaseFile } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
+import { applyPreparedRestore, type PreparedRestoreOutcome } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
@@ -102,22 +103,38 @@ export function restoreMarker(file: string): string {
   return `${file}.restore-marker`;
 }
 
-/** Moves a restore staged by `prepareRestore` into place; `beforeSwap` runs before the old file is removed, while the restore can still be applied again. */
-export async function applyPendingRestore(file: string, beforeSwap: () => void = () => {}): Promise<{ key: string; size: number } | null> {
+async function holdsOtherThanDatabase(file: string): Promise<boolean> {
+  const reader = await openDatabaseFile(file);
+  if (reader === null) return false;
+  try {
+    const head = new Uint8Array(16);
+    const { bytesRead } = await reader.handle.read(head, 0, head.length, 0);
+    return bytesRead > 0 && Buffer.from(head).toString("latin1") !== "SQLite format 3\0";
+  } finally {
+    await reader.release();
+  }
+}
+
+/**
+ * Moves a restore staged by `prepareRestore` into place as `applyPreparedRestore` does; null when
+ * none was applied. A `file` that is no SQLite database takes any non-empty one. `beforeSwap` runs
+ * before the old file is renamed, while the restore can still be applied again, and `report` gets the outcome.
+ */
+export async function applyPendingRestore(file: string, beforeSwap: () => void = () => {}, report: (outcome: PreparedRestoreOutcome) => void = () => {}): Promise<{ key: string; size: number } | null> {
   const marker = restoreMarker(file);
-  if (!(await exists(marker))) return null;
   const pending = pendingRestoreFile(file);
-  if (!(await exists(pending))) {
+  const staged = await exists(pending);
+  if (!staged) applyPreparedRestore(file, pending);
+  if (!staged || !(await exists(marker))) {
     await rm(marker, { force: true });
     return null;
   }
   const key = (await readFile(marker, "utf8")).trim();
   const size = (await stat(pending)).size;
-  beforeSwap();
-  for (const suffix of ["", "-wal", "-shm"]) await rm(file + suffix, { force: true });
-  await rename(pending, file);
+  const result = applyPreparedRestore(file, pending, { beforeSwap, databaseOnly: !(await holdsOtherThanDatabase(file)) });
+  report(result);
   await rm(marker, { force: true });
-  return { key, size };
+  return result.outcome === "applied" ? { key, size } : null;
 }
 
 export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () => number = Date.now, logger: Logger = silentLogger): Backup {

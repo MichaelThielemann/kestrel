@@ -968,6 +968,10 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `replication-sqlite`, `backup-blobstore`: a start that applies a prepared restore checks the file first and
+  keeps the database it replaces as `<file>.previous-<time>` (the newest two) instead of deleting it. A damaged or
+  empty file is set aside as `<file>.restore-rejected-<time>` and the start goes on with the current database, or
+  is refused when there is none. A symlinked database file stays a link.
 - `replication-sqlite`, `backup-blobstore`, `persistence-sqlite`: data loss and crash. The server closed descriptors of
   its own on the database file and its `-shm`, which drops SQLite's locks. On releases 6.0.0 to 6.1.0, another program
   that opens the database of a running server for writing and closes it, such as `sqlite3 <db> ".backup <copy>"`,

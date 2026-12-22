@@ -78,6 +78,13 @@ with an empty disk: the staged file is gone, `restoreOnStart` rebuilds the newes
 no effect. Restore a deployed app there with `kestrel restore --backup <id>` of `kestrel-ops`, from backups taken
 on a schedule (`kestrel backup create --kind scheduled`), or with `kestrel restore --at <time>`, from the replica.
 
+The next start checks `<file>.restore` before it moves anything: it has to pass `quick_check` and hold a table.
+One that fails is renamed to `<file>.restore-rejected-<time>`; the start goes on with the current database, logs
+an error and reports the note `restore-rejected`, and without a current database it is refused, naming the file.
+The replaced database is renamed to `<file>.previous-<time>` with its `-wal`, and a symlinked `<file>` is
+followed to its target. The newest two previous and two rejected files are kept, so the disk needs room for up to
+three databases besides the prepared file.
+
 A snapshot is read asynchronously in chunks of 1 MiB, with the event loop running between them, into one
 buffer of the database's size; no other copy of the database or the WAL is held. Before it reads, the
 snapshot runs a passive checkpoint on the module's second connection: it copies back into the database file
@@ -227,7 +234,7 @@ gives the error of the last failed one. A restart in that state on a fresh disk 
 last successful sync, so alert on the note or on failed runs of the sync pipeline. The note goes once a sync
 succeeds again. Before the second call there is no gap to compare with, and no note.
 
-Each hint has a stable code: `restore-prepared`, `empty-start`, `sync-behind`, `other-writer`, `database-size`,
+Each hint has a stable code: `restore-prepared`, `restore-rejected`, `empty-start`, `sync-behind`, `other-writer`, `database-size`,
 `lock-check-failed`, when the lock is lost `lock-lost`, and `wal-lost`, `earlier-loss` and `files-check-failed` (see
 below). `replication.readStatus` returns them as `notes`, a
 list of `{ code, text }` in the order of the joined `note`; the module exports the codes as `REPLICATION_NOTE_CODES`.

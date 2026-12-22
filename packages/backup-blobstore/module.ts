@@ -25,23 +25,29 @@ export const configSchema = z
   })
   .strict();
 
-type BackupInstance = Backup & { loss: DatabaseLossState; lock: ProcessLock; reportedRestoreAt: () => number | null; logger: Logger };
+type BackupInstance = Backup & { loss: DatabaseLossState; lock: ProcessLock; reportedRestoreAt: () => number | null; logger: Logger; rejected: string | undefined };
 
 const NO_VERSIONS = "backup/blobstore: `restoreOnStart` is on with `versions: 0`, so a `backup.run` that stops between the upload of the backup and of its checksum leaves a backup that the start on an empty disk refuses, and no version exists to repair it from; the boot error names a repair in the store. A `backup.run` from an empty database replaces the only backup. Keep at least one version, whose checksum lets the start check the backup";
 
-async function start(cfg: Config, deps: Deps): Promise<Backup & { reportedRestoreAt: () => number | null }> {
+async function start(cfg: Config, deps: Deps): Promise<Backup & { reportedRestoreAt: () => number | null; rejected: string | undefined }> {
   const blobs = deps.get(BLOBSTORE);
   if (cfg.restoreOnStart && cfg.versions === 0) logWarn(deps.logger, NO_VERSIONS, { file: cfg.file, key: cfg.key });
   const bootStartedAt = deps.bootStartedAt ?? Date.now();
   const record = (): void => markRestoredThisBoot(cfg.file, bootStartedAt, true);
-  const applied = await applyPendingRestore(cfg.file, record);
+  let rejected: string | undefined;
+  const applied = await applyPendingRestore(cfg.file, record, (result) => {
+    if (result.outcome === "applied") deps.logger.info("backup/blobstore: the database replaced by the pending restore was kept", { file: result.file, previous: result.previous });
+    if (result.outcome !== "rejected") return;
+    rejected = `backup/blobstore: the pending restore of ${cfg.file} failed its check (${result.reason}) and was not applied; this start uses ${cfg.file}, and the rejected file is ${result.setAside}`;
+    deps.logger.error(rejected, { file: cfg.file });
+  });
   if (applied) deps.logger.info("backup/blobstore: applied pending restore", { file: cfg.file, key: applied.key, size: applied.size });
   const backup = createBackupBlobstore(cfg, blobs, Date.now, deps.logger);
   if (cfg.restoreOnStart && !applied) {
     if (await exists(cfg.file)) await checkSkippedRestore(cfg, blobs, deps.logger, bootStartedAt);
     else await backup.restoreWhenMissing(record);
   }
-  return { ...backup, reportedRestoreAt: () => reportedRestoreAt(cfg.file) };
+  return { ...backup, reportedRestoreAt: () => reportedRestoreAt(cfg.file), rejected };
 }
 
 export default defineModule({
@@ -63,7 +69,7 @@ export default defineModule({
 
   teardown: (backup) => backup.lock.release(),
 
-  health: (backup) => withoutRestartWhileUnsaved(backup.loss, withLockHealth(backup.lock, { ok: true })),
+  health: (backup) => withoutRestartWhileUnsaved(backup.loss, withLockHealth(backup.lock, backup.rejected === undefined ? { ok: true } : { ok: true, note: backup.rejected })),
 
   steps: (backup) => ({
     checkRestored: async (ctx: Context) => {

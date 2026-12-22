@@ -12,7 +12,7 @@ import { defineModule, type Deps } from "@michaelthielemann/kestrel/defineModule
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { applyPendingRestore, createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, signingOf, UNSIGNED_RESTORE, unplacedNewerGenerations, REPLICATION_NOTE_CODES, type Config, type GenerationMarker, type ReplicationNoteCode, type ReplicationNote, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
+import { applyPendingRestore, restoreMarker, createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, signingOf, UNSIGNED_RESTORE, unplacedNewerGenerations, REPLICATION_NOTE_CODES, type Config, type GenerationMarker, type ReplicationNoteCode, type ReplicationNote, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
 import { checkSkippedRestore, unacknowledgedRestore } from "./restoreFreshness.ts";
 import { segmentGapError } from "./segmentGap.ts";
 import { databasePath, lossWarning, moveInto, removeLossNote } from "./lossNote.ts";
@@ -193,7 +193,13 @@ async function start(config: Config & { siteId: string }, deps: Deps, lock: Proc
   const blobs = deps.get(BLOBSTORE);
   const bootStartedAt = deps.bootStartedAt ?? Date.now();
   await checkSiteMarker(config, blobs, deps.logger);
-  const restoredFromMarker = applyPendingRestore(config.file, () => markRestoredThisBoot(config.file, bootStartedAt, true));
+  let rejected: string | undefined;
+  const restoredFromMarker = applyPendingRestore(config.file, () => markRestoredThisBoot(config.file, bootStartedAt, true), (result) => {
+    if (result.outcome === "applied") deps.logger.info("replication/sqlite: applied the prepared restore", { file: result.file, previous: result.previous });
+    if (result.outcome !== "rejected") return;
+    rejected = `replication/sqlite: the prepared restore ${restoreMarker(config.file)} failed its check (${result.reason}) and was not applied; this start uses ${config.file}, and the rejected file is ${result.setAside}`;
+    deps.logger.error(rejected, { file: config.file });
+  });
   let restore: MissingFileRestore | undefined;
   if (config.restoreOnStart) {
     if (!existsSync(config.file)) restore = await restoreMissingFile(config, blobs, deps.logger, bootStartedAt);
@@ -202,6 +208,7 @@ async function start(config: Config & { siteId: string }, deps: Deps, lock: Proc
   const placed = restore === undefined ? unacknowledgedRestore(config.file) : (restore.placed ?? null);
   let kestrelVersion: string | undefined;
   const options: ReplicationOptions = { logger: deps.logger, kestrelVersion: () => kestrelVersion };
+  if (rejected !== undefined) options.rejectedRestoreNote = rejected;
   if (restore !== undefined) options.listedBefore = restore.listedBefore;
   if (restore?.empty === true) options.startNote = emptyStartNote(config.prefix);
   if (restoredFromMarker || (restore !== undefined && restore.empty !== true)) removeLossNote(config.file);
