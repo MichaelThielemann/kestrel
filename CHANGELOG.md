@@ -482,8 +482,21 @@ section and later are checked against the rule reference.
   address are kept, so without the new setting `redirectedFiles: "remove"` nothing changes at the address on a static
   host.
   Upgrade rule: none, by hand
+- `references-default`: `references.referrers:<target>` answers `{ referrers }` instead of the list, and
+  `references.referrersMany:<target>` `{ referrers: { [id]: Referrer[] } }` instead of the map; with `?deletedBy=`
+  both add `refusals`. In every `Referrer` `fields`, a list, replaces `field`, in these answers, in
+  `details.referrers` of the `CONFLICT` (409) of `references.guard`, and in `referrers()` and `referrersLive()`. A
+  client of `GET /admin/references/to/...` or of the 409 reads `referrers` and `fields`.
+  Upgrade rule: none, by hand
 
 ### Added
+
+- `references-default`: `references.referrers` and `referrersMany` take `?deletedBy=<pipeline>` and then answer
+  `refusals`, one per referring document when that delete pipeline runs `references.guard` for the target.
+- `site-default`: the step `site.refusals:<type>?deletedBy=<pipeline>` adds to those `refusals` the child pages and
+  mounted collections `site.indexPath` of that pipeline refuses over.
+- `contracts`: the helper `helpers/deleteRefusals` with the shape of a refusal, whose `reason` is an open string
+  (`"reference"`, `"child"`, `"mount"`).
 
 - `redirects-default`: the step `redirects.coveredPaths` answers which of `payload.paths`, or else of `result.paths`,
   a stored editor rule redirects.
@@ -967,6 +980,9 @@ section and later are checked against the rule reference.
   first size, so a renderer that told sizes apart by name now gets one call for all of them.
 
 ### Fixed
+
+- `references-default`: a document that refers to a target from several fields keeps all of them in its referrer
+  entry, not only the first, so a mount page that the navigation also links is still reported as a mount.
 
 - `replication-sqlite`, `backup-blobstore`: a start that applies a prepared restore checks the file first and
   keeps the database it replaces as `<file>.previous-<time>` (the newest three) instead of deleting it. A damaged or

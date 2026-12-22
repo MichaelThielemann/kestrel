@@ -10708,7 +10708,7 @@
     "/admin/references/to/media": {
       "get": {
         "operationId": "mediaReferrersMany",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Documents referencing each of up to 200 media ids",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Documents referencing each of up to 200 media ids and what the guard of deleteMedia refuses over",
         "tags": [
           "admin"
         ],
@@ -10717,7 +10717,7 @@
           "authn.requireUser",
           "authz.requireRole",
           "authz.require:pages.manage",
-          "references.referrersMany:media"
+          "references.referrersMany:media?deletedBy=deleteMedia"
         ],
         "parameters": [
           {
@@ -10736,44 +10736,92 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": {
-                    "type": "array",
-                    "items": {
+                  "properties": {
+                    "referrers": {
                       "type": "object",
-                      "properties": {
-                        "type": {
-                          "type": "string"
-                        },
-                        "field": {
-                          "type": "string"
-                        },
-                        "id": {
-                          "type": "string"
-                        },
-                        "via": {
-                          "type": "string",
-                          "enum": [
-                            "field",
-                            "body"
-                          ]
-                        },
-                        "locales": {
-                          "type": "array",
-                          "items": {
-                            "type": "string"
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string"
+                            },
+                            "fields": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "via": {
+                              "type": "string",
+                              "enum": [
+                                "field",
+                                "body"
+                              ]
+                            },
+                            "locales": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language"
+                            }
                           },
-                          "description": "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language"
+                          "required": [
+                            "type",
+                            "fields",
+                            "id",
+                            "via",
+                            "locales"
+                          ]
                         }
-                      },
-                      "required": [
-                        "type",
-                        "field",
-                        "id",
-                        "via",
-                        "locales"
-                      ]
+                      }
+                    },
+                    "refusals": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "reason": {
+                              "type": "string",
+                              "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), or a reason of another step"
+                            },
+                            "step": {
+                              "type": "string",
+                              "description": "the step of the delete pipeline that refuses"
+                            },
+                            "type": {
+                              "type": "string",
+                              "description": "the type of the blocking document; for a mount, the single type that stores the assignment"
+                            },
+                            "id": {
+                              "type": "string",
+                              "description": "the id of the blocking document; absent for a mount"
+                            },
+                            "collection": {
+                              "type": "string",
+                              "description": "the mounted collection; present for a mount only"
+                            }
+                          },
+                          "required": [
+                            "reason",
+                            "step",
+                            "type"
+                          ]
+                        }
+                      }
                     }
-                  }
+                  },
+                  "required": [
+                    "referrers",
+                    "refusals"
+                  ]
                 }
               }
             }
@@ -10847,7 +10895,7 @@
     "/admin/references/to/media/{id}": {
       "get": {
         "operationId": "mediaReferrers",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Documents referencing a media",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Documents referencing a media and what the guard of deleteMedia refuses over",
         "tags": [
           "admin"
         ],
@@ -10856,7 +10904,7 @@
           "authn.requireUser",
           "authz.requireRole",
           "authz.require:pages.manage",
-          "references.referrers:media"
+          "references.referrers:media?deletedBy=deleteMedia"
         ],
         "parameters": [
           {
@@ -10874,42 +10922,87 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "type": {
-                        "type": "string"
-                      },
-                      "field": {
-                        "type": "string"
-                      },
-                      "id": {
-                        "type": "string"
-                      },
-                      "via": {
-                        "type": "string",
-                        "enum": [
-                          "field",
-                          "body"
-                        ]
-                      },
-                      "locales": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
+                  "type": "object",
+                  "properties": {
+                    "referrers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string"
+                          },
+                          "fields": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "via": {
+                            "type": "string",
+                            "enum": [
+                              "field",
+                              "body"
+                            ]
+                          },
+                          "locales": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language"
+                          }
                         },
-                        "description": "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language"
+                        "required": [
+                          "type",
+                          "fields",
+                          "id",
+                          "via",
+                          "locales"
+                        ]
                       }
                     },
-                    "required": [
-                      "type",
-                      "field",
-                      "id",
-                      "via",
-                      "locales"
-                    ]
-                  }
+                    "refusals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "reason": {
+                            "type": "string",
+                            "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), or a reason of another step"
+                          },
+                          "step": {
+                            "type": "string",
+                            "description": "the step of the delete pipeline that refuses"
+                          },
+                          "type": {
+                            "type": "string",
+                            "description": "the type of the blocking document; for a mount, the single type that stores the assignment"
+                          },
+                          "id": {
+                            "type": "string",
+                            "description": "the id of the blocking document; absent for a mount"
+                          },
+                          "collection": {
+                            "type": "string",
+                            "description": "the mounted collection; present for a mount only"
+                          }
+                        },
+                        "required": [
+                          "reason",
+                          "step",
+                          "type"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "referrers",
+                    "refusals"
+                  ]
                 }
               }
             }
@@ -10983,7 +11076,7 @@
     "/admin/references/to/pages": {
       "get": {
         "operationId": "pageReferrersMany",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Documents referencing each of up to 200 pages ids",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Documents referencing each of up to 200 pages ids and what the guard of deletePage refuses over → Add what site.indexPath of deletePage refuses over, a child page or a mounted collection, to result.refusals of the pages referrers; a result without refusals stays without",
         "tags": [
           "admin"
         ],
@@ -10992,7 +11085,8 @@
           "authn.requireUser",
           "authz.requireRole",
           "authz.require:pages.manage",
-          "references.referrersMany:pages"
+          "references.referrersMany:pages?deletedBy=deletePage",
+          "site.refusals:pages?deletedBy=deletePage"
         ],
         "parameters": [
           {
@@ -11011,44 +11105,92 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": {
-                    "type": "array",
-                    "items": {
+                  "properties": {
+                    "referrers": {
                       "type": "object",
-                      "properties": {
-                        "type": {
-                          "type": "string"
-                        },
-                        "field": {
-                          "type": "string"
-                        },
-                        "id": {
-                          "type": "string"
-                        },
-                        "via": {
-                          "type": "string",
-                          "enum": [
-                            "field",
-                            "body"
-                          ]
-                        },
-                        "locales": {
-                          "type": "array",
-                          "items": {
-                            "type": "string"
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string"
+                            },
+                            "fields": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "via": {
+                              "type": "string",
+                              "enum": [
+                                "field",
+                                "body"
+                              ]
+                            },
+                            "locales": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language"
+                            }
                           },
-                          "description": "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language"
+                          "required": [
+                            "type",
+                            "fields",
+                            "id",
+                            "via",
+                            "locales"
+                          ]
                         }
-                      },
-                      "required": [
-                        "type",
-                        "field",
-                        "id",
-                        "via",
-                        "locales"
-                      ]
+                      }
+                    },
+                    "refusals": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "reason": {
+                              "type": "string",
+                              "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), or a reason of another step"
+                            },
+                            "step": {
+                              "type": "string",
+                              "description": "the step of the delete pipeline that refuses"
+                            },
+                            "type": {
+                              "type": "string",
+                              "description": "the type of the blocking document; for a mount, the single type that stores the assignment"
+                            },
+                            "id": {
+                              "type": "string",
+                              "description": "the id of the blocking document; absent for a mount"
+                            },
+                            "collection": {
+                              "type": "string",
+                              "description": "the mounted collection; present for a mount only"
+                            }
+                          },
+                          "required": [
+                            "reason",
+                            "step",
+                            "type"
+                          ]
+                        }
+                      }
                     }
-                  }
+                  },
+                  "required": [
+                    "referrers",
+                    "refusals"
+                  ]
                 }
               }
             }
@@ -11094,7 +11236,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "the store is unavailable",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -11122,7 +11264,7 @@
     "/admin/references/to/pages/{id}": {
       "get": {
         "operationId": "pageReferrers",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Documents referencing a pages",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Documents referencing a pages and what the guard of deletePage refuses over → Add what site.indexPath of deletePage refuses over, a child page or a mounted collection, to result.refusals of the pages referrers; a result without refusals stays without",
         "tags": [
           "admin"
         ],
@@ -11131,7 +11273,8 @@
           "authn.requireUser",
           "authz.requireRole",
           "authz.require:pages.manage",
-          "references.referrers:pages"
+          "references.referrers:pages?deletedBy=deletePage",
+          "site.refusals:pages?deletedBy=deletePage"
         ],
         "parameters": [
           {
@@ -11149,42 +11292,87 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "type": {
-                        "type": "string"
-                      },
-                      "field": {
-                        "type": "string"
-                      },
-                      "id": {
-                        "type": "string"
-                      },
-                      "via": {
-                        "type": "string",
-                        "enum": [
-                          "field",
-                          "body"
-                        ]
-                      },
-                      "locales": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
+                  "type": "object",
+                  "properties": {
+                    "referrers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string"
+                          },
+                          "fields": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "via": {
+                            "type": "string",
+                            "enum": [
+                              "field",
+                              "body"
+                            ]
+                          },
+                          "locales": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language"
+                          }
                         },
-                        "description": "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language"
+                        "required": [
+                          "type",
+                          "fields",
+                          "id",
+                          "via",
+                          "locales"
+                        ]
                       }
                     },
-                    "required": [
-                      "type",
-                      "field",
-                      "id",
-                      "via",
-                      "locales"
-                    ]
-                  }
+                    "refusals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "reason": {
+                            "type": "string",
+                            "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), or a reason of another step"
+                          },
+                          "step": {
+                            "type": "string",
+                            "description": "the step of the delete pipeline that refuses"
+                          },
+                          "type": {
+                            "type": "string",
+                            "description": "the type of the blocking document; for a mount, the single type that stores the assignment"
+                          },
+                          "id": {
+                            "type": "string",
+                            "description": "the id of the blocking document; absent for a mount"
+                          },
+                          "collection": {
+                            "type": "string",
+                            "description": "the mounted collection; present for a mount only"
+                          }
+                        },
+                        "required": [
+                          "reason",
+                          "step",
+                          "type"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "referrers",
+                    "refusals"
+                  ]
                 }
               }
             }
@@ -11230,7 +11418,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "the store is unavailable",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",

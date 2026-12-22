@@ -91,7 +91,7 @@ describe("references/default richtextLinks", () => {
     const { content, db } = linkingSite();
     const refs = await boot(content, db, { richtextLinks: true });
     expectOk(await refs.index("pages", LINKER));
-    expect(expectOk(await refs.referrers("pages", PAGE))).toEqual([{ type: "pages", field: "text", id: LINKER, via: "body", locales: [] }]);
+    expect(expectOk(await refs.referrers("pages", PAGE))).toEqual([{ type: "pages", fields: ["lead", "text"], id: LINKER, via: "body", locales: [] }]);
     expect(expectOk(await db.findMany<IndexEntry>(INDEX, { fromId: LINKER, toId: PAGE })).items.map((row) => `${row.field}/${row.locale}`).sort()).toEqual(["lead/", "text/de", "text/en"]);
     const steps = module.steps!(refs);
     const guarded = expectErr(await steps.guard("pages")(createContext({ trigger: { kind: "http", name: "t" }, params: { id: PAGE } })), "CONFLICT");

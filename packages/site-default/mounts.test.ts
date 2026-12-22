@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { observeReads } from "@michaelthielemann/kestrel/reads";
 import { routedSite } from "./__fixtures__/routed.ts";
+import siteModule from "./module.ts";
+import { createContext } from "@michaelthielemann/kestrel/context";
 import { routeWith } from "./routes.ts";
 
 const MODEL: ContentModel = {
@@ -57,6 +59,29 @@ async function site() {
   const moves = () => routed.emitted.flat().map(({ id, locale, from, to }) => ({ id, locale, from, to }));
   return { ...routed, create, resolve, mount, moves };
 }
+
+describe("site/default: what keeps a page from being removed", () => {
+  it("answers 200 ids with one read of the path rows, naming child pages and mounted collections", async () => {
+    const s = await site();
+    const blog = await s.create("pages", { slug: "blog" });
+    const child = await s.create("pages", { slug: "child", parent: blog });
+    expectOk(await s.mount(blog));
+    const reads = vi.spyOn(s.db, "findMany");
+    const blockers = expectOk(await s.paths.blockersOf("pages", [blog, child, ...Array.from({ length: 198 }, (_, i) => `id-${i}`)]));
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect(blockers.size).toBe(200);
+    expect(blockers.get(blog)).toEqual({ children: [child], mounted: ["posts"] });
+    expect(blockers.get(child)).toEqual({ children: [], mounted: [] });
+  });
+
+  it("leaves a referrer answer without refusals as it is, and fails on a result that is no referrer answer", async () => {
+    const s = await site();
+    const step = siteModule.steps!(s.site).refusals("pages?deletedBy=deletePage");
+    const context = (result: unknown) => ({ ...createContext({ trigger: { kind: "http", name: "t" }, params: { id: "p" } }), result });
+    expect(expectOk(await step(context({ referrers: [] }))).result).toEqual({ referrers: [] });
+    await expect(step(context(undefined))).rejects.toThrow("site/default: site.refusals:pages ran without a referrer answer in result");
+  });
+});
 
 describe("site/default mounted collections", () => {
   it("a collection mounted at a page resolves below that page's path in every locale", async () => {

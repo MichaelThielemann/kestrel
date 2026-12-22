@@ -134,6 +134,7 @@ prefix).
 | `site.resolve` | none |
 | `site.resolveLinks` | none |
 | `site.indexPath` | none |
+| `site.refusals` | none |
 | `site.announcePaths` | none |
 | `site.resumePaths` | none |
 | `site.planRebuild` | none |

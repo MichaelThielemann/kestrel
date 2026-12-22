@@ -5,6 +5,7 @@ import { err, failure, ok, type KestrelError, type Result } from "@michaelthiele
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
+import { blockedRemoval, blockersIn, type PathBlockers } from "./blockers.ts";
 import { defaultLocaleKey, localeKeys, PATHS_MOVED, routesHash, tailOf, type Mounts, type Move, type Route, type RoutesConfig } from "./routes.ts";
 import {
   baseOfRows,
@@ -106,6 +107,8 @@ export interface SitePaths {
   resume(): Promise<Result<{ announced: number; pruned: number }, PathsError>>;
   planRebuild(): Promise<Result<RebuildPlan, PathsError>>;
   applyRebuild(plan: RebuildPlan, runId: string | null): Promise<Result<RebuildReport, PathsError>>;
+  /** The blockers of each of `ids`, from one read of the path rows and mounts. */
+  blockersOf(type: string, ids: readonly string[]): Promise<Result<Map<string, PathBlockers>, PathsError>>;
   preview(type: string, input: { id?: string; locale?: string; slug: string; parent?: string | null }): Promise<Result<PathPreview, PathsError>>;
   /** Re-reads the mount assignment, validates it and moves every document of each type whose mount changed, inside the caller's atomic group. */
   indexMounts(runId: string): Promise<Result<{ moves: Move[] }, PathsError>>;
@@ -538,14 +541,8 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const rowOf = (t: string, docId: string, locale = defaultLocale): DocRow | undefined => current.find((r) => r.type === t && r.docId === docId && r.locale === locale);
     const before = rowOf(type, id);
 
-    if (!fresh) {
-      const children = [...new Set(current.filter((r) => r.type === type && r.parent === id).map((r) => r.docId))];
-      const mountedTypes = type === config.mountTarget ? Object.entries(mounts).filter(([, page]) => page === id).map(([t]) => t) : [];
-      if (children.length > 0 || mountedTypes.length > 0) {
-        const named = [...children.map((c) => `${type}/${c}`), ...mountedTypes.map((t) => `every ${t} (mounted here)`)];
-        throw new Abort(failure("CONFLICT", `${type}/${id} still has subpages or mounted collections: ${named.join(", ")}`, { details: { children: children.map((c) => ({ type, id: c })), mounted: mountedTypes } }));
-      }
-    }
+    const blocked = fresh ? undefined : blockedRemoval(type, id, blockersIn(type, current, mounts, config.mountTarget, [id]).get(id));
+    if (blocked) throw new Abort(blocked);
 
     const parent = fresh?.[0]?.parent ?? null;
     if (fresh && route.parentField !== null && parent !== null) {
@@ -748,6 +745,8 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
       }
       return out;
     },
+
+    blockersOf: (type, ids) => guarded(async () => blockersIn(type, await all<DocRow>(DOCS, { type }), await readMounts(), config.mountTarget, ids)),
 
     index: (type, id, runId, locale) => guarded(() => index(type, id, runId, locale !== undefined && locales.includes(locale) ? locale : defaultLocale)),
 

@@ -277,8 +277,8 @@ describe("references batch wiring", () => {
   });
   it("wires the batch pipelines like the single ones", async () => {
     const pipelines = new Map((await loadPipelines(root, "pipelines")).map((p) => [p.name, pipelineSteps(p.steps)]));
-    expect(pipelines.get("pageReferrersMany")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:pages.manage", "references.referrersMany:pages"]);
-    expect(pipelines.get("mediaReferrersMany")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:pages.manage", "references.referrersMany:media"]);
+    expect(pipelines.get("pageReferrersMany")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:pages.manage", "references.referrersMany:pages?deletedBy=deletePage", "site.refusals:pages?deletedBy=deletePage"]);
+    expect(pipelines.get("mediaReferrersMany")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:pages.manage", "references.referrersMany:media?deletedBy=deleteMedia"]);
   });
 });
 

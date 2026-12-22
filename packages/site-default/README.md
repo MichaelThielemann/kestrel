@@ -193,6 +193,19 @@ when any route has a `liveWhen`, unless it follows `authn.requireUser`. With a f
 target is linked only while it passes the filter's fields that its own type declares, and a routed target also
 only while its own route publishes it. A type that declares none of the filter's fields is not restricted by it.
 
+**What a delete would refuse.** `site.indexPath` refuses to remove a document that has child pages or a
+mounted collection. `site.refusals:<t>?deletedBy=<pipeline>` answers the same without removing: placed after
+`references.referrers:<t>?deletedBy=<pipeline>` or `referrersMany`, it adds to `result.refusals` one
+`{ reason: "child", step: "site.indexPath:<t>", type: <t>, id }` per child and one
+`{ reason: "mount", step: "site.indexPath:<t>", type, collection }` per mounted collection, where `type` is the single
+type that stores the mount assignment. It adds nothing when that pipeline does not run `site.indexPath:<t>`, and
+leaves a result without `refusals` as it is. Boot fails for a pipeline name that does not exist. A referrer
+pipeline of a routed type without this step answers `refusals` that say nothing about children and mounts.
+
+```ts
+["references.referrersMany:pages?deletedBy=deletePage", "site.refusals:pages?deletedBy=deletePage"]
+```
+
 `site.readTree:<t>` lists every document of the mount target type with its parent, label, valid
 paths and per-locale `live` state. `site.attachPaths:<t>?reachable` adds `_paths` to a list or read answer (reachable paths only; without
 `?reachable` every valid path, drafts included). `site.previewPath:<t>` answers, for a payload
@@ -265,6 +278,7 @@ persistence settings:
 | `site.resolve:<arg>` | Resolve a site path to a <arg> document (default locale unprefixed) | `params.path` | `result` | – | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, _locale?: string, _links?: object, … } | 404 no page at this path | – | no |
 | `site.resolveLinks:<arg>` | Replace internal kestrel:<type>:<id> references in the <arg> document with public paths (_links map added) | `result` | `result` | ?locale: string | { _links?: object, … } | – | – | no |
 | `site.indexPath:<arg>` | Recompute the public paths of the saved <arg> (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group | `result.id?`, `params.id?`, `params.locale?`, `payload.locale?` | – | ?locale: string | – | 400 the path is reserved or starts with a locale code, or the written locale is published without a slug of its own; 409 another document holds the path; 503 the store is unavailable | – | yes |
+| `site.refusals:<arg>` | Add what site.indexPath of the pipeline ?deletedBy names refuses over, a child page or a mounted collection, to result.refusals of the <arg> referrers; a result without refusals stays without | `params.id?`, `result.referrers`, `result.refusals?` | `result.refusals?` | – | { … } | 503 the store is unavailable | – | yes |
 | `site.announcePaths` | After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run | – | – | – | – | – | – | no |
 | `site.resumePaths` | Announce path changes a run left unannounced (patches the in-memory path table from the committed rows and raises site.pathsMoved) and prune announced ones older than 7 days | – | `result` | – | { announced: integer, pruned: integer, … } | 503 the store is unavailable | – | no |
 | `site.planRebuild` | Recompute every routed document's paths from content@1 outside any group (adds `rebuild` to the result) | – | `result.rebuild` | – | { rebuild: object, … } | 503 the store is unavailable | – | no |
@@ -277,6 +291,6 @@ persistence settings:
 | `site.omitHiddenBlocks:<arg>` | Leave every hidden block (hidden: true) and its subtree out of the named fields of the <arg> result, one document or each item of a list; everything else passes through | `result` | `result` | – | { … } | – | – | no |
 | `site.attachPaths:<arg>` | Add _paths (locale → path) to the <arg> result, every valid path including drafts | `result` | `result` | – | { _paths: object, … } | – | – | no |
 
-Used by 15 of 142 pipelines in `examples/minimal`.
+Used by 17 of 142 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->

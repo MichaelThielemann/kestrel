@@ -341,7 +341,7 @@ Not every file under `packages/contracts/src/` is a contract plus its test. The 
 - **`links.ts`** declares the frozen `content@1` underpinning (`INTERNAL_REF`, `InternalRef`,
   `LinkTarget`) at the package's top level; **`helpers/links.ts`**'s `collectInternalRefs` is its
   runtime counterpart and may change independently. **`helpers/persistence.owned`,
-  `helpers/mediaType`, `helpers/blocks`, `helpers/content-schema`, `helpers/guards`, `helpers/content-locale`, `helpers/step-argument`, `helpers/json-schema`, `helpers/html-allowlist`, `helpers/instance-lock`, `helpers/process-lock`, `helpers/restore-sidecar`, `helpers/database-file` and `helpers/prepared-restore`**, documented in
+  `helpers/mediaType`, `helpers/blocks`, `helpers/content-schema`, `helpers/guards`, `helpers/content-locale`, `helpers/step-argument`, `helpers/json-schema`, `helpers/html-allowlist`, `helpers/instance-lock`, `helpers/process-lock`, `helpers/restore-sidecar`, `helpers/database-file`, `helpers/prepared-restore` and `helpers/deleteRefusals`**, documented in
   `packages/contracts/README.md`, are pure helpers shared by modules — not contracts either.
 - **Content writes in a booted manifest** (`helpers/content-writes.ts`): `isContentWrite` tells a stored document
   from a read by a `content@1` step's `describe()` (`storesDocument: false` marks a step that writes `result` and may answer
@@ -405,6 +405,10 @@ format; the steps-only module `references-default` takes care of the rest with i
 - `references.unindex:<type>` runs after `content.remove` and removes it from the index.
 - `references.guard:<target>` reads the index before deletion and answers 409 if something still
   refers to the target.
+- `references.referrers:<target>` and `referrersMany` list who refers to an entry. With `?deletedBy=<pipeline>`
+  they also answer `refusals`, what the delete of that pipeline refuses over, and `site.refusals:<type>` adds the
+  child pages and mounted collections `site.indexPath` refuses over. The shape is the helper
+  `helpers/deleteRefusals`, not a contract.
 - `references.scan` marks broken references via cron.
 - `references.report` lists them.
 - `references.rebuild` reindexes every document in place and drops the entries of documents that no

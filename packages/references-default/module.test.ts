@@ -101,7 +101,7 @@ describe("references/default module steps", () => {
     expect(indexed.status).toBe(200);
     const referrers = await run(["references.referrers:media"], { params: { id: "m1" } }, instance);
     expect(referrers.status).toBe(200);
-    expect(referrers.result).toEqual([{ type: "pages", field: "hero", id: page.id, via: "field", locales: [] }]);
+    expect(referrers.result).toEqual({ referrers: [{ type: "pages", fields: ["hero"], id: page.id, via: "field", locales: [] }] });
   });
 
   it("referrersMany reports referrers per id from the query", async () => {
@@ -110,7 +110,7 @@ describe("references/default module steps", () => {
     await run(["test.seed", "references.index:pages"], {}, instance, seed({ id: page.id }));
     const res = await run(["references.referrersMany:media"], { query: { ids: "m1" } }, instance);
     expect(res.status).toBe(200);
-    expect(res.result).toEqual({ m1: [{ type: "pages", field: "hero", id: page.id, via: "field", locales: [] }] });
+    expect(res.result).toEqual({ referrers: { m1: [{ type: "pages", fields: ["hero"], id: page.id, via: "field", locales: [] }] } });
   });
 
   it("guard refuses while referenced; unindex then allows removal", async () => {
@@ -393,5 +393,41 @@ describe("references/default: content writes without an index step", () => {
       }),
     );
     expect(warnings).toEqual([]);
+  });
+});
+
+function attach(instance: unknown, manifest: Manifest): void {
+  module.attach?.(boundaryCast<Parameters<NonNullable<typeof module.attach>>[0]>(instance, "host"), { describe: () => manifest, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }) });
+}
+
+describe("references/default: what a referrer answer refuses", () => {
+  async function referenced() {
+    const booted = await boot();
+    const page = expectOk(await booted.content.create("pages", { title: "A", hero: "m1" }));
+    await run(["test.seed", "references.index:pages"], {}, booted.instance, seed({ id: page.id }));
+    return { ...booted, page };
+  }
+
+  it("lists one refusal per referring document when the named delete pipeline runs the guard", async () => {
+    const { instance, page } = await referenced();
+    attach(instance, writeManifest({ deleteMedia: [["references.guard:media"]] }));
+    const refusals = [{ reason: "reference", step: "references.guard:media", type: "pages", id: page.id }];
+    const single = await run(["references.referrers:media?deletedBy=deleteMedia"], { params: { id: "m1" } }, instance);
+    expect(single.result).toMatchObject({ refusals });
+    const many = await run(["references.referrersMany:media?deletedBy=deleteMedia"], { query: { ids: "m1,unused" } }, instance);
+    expect(many.result).toMatchObject({ refusals: { m1: refusals, unused: [] } });
+  });
+
+  it("refuses nothing when the named delete pipeline runs no guard for the target", async () => {
+    const { instance } = await referenced();
+    attach(instance, writeManifest({ deleteMedia: [["references.guard:pages"]] }));
+    const single = await run(["references.referrers:media?deletedBy=deleteMedia"], { params: { id: "m1" } }, instance);
+    expect(single.result).toMatchObject({ referrers: [{ type: "pages" }], refusals: [] });
+  });
+
+  it("stops the boot when deletedBy names a pipeline that does not exist", async () => {
+    const { instance } = await boot();
+    const manifest = writeManifest({ asks: [["references.referrersMany:media?deletedBy=gone"]] });
+    expect(() => attach(instance, manifest)).toThrow('references/default: pipeline "asks": references.referrersMany:media?deletedBy=gone names the delete pipeline "gone", which does not exist');
   });
 });

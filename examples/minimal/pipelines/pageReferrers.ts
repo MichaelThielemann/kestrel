@@ -2,5 +2,5 @@ import { definePipeline } from "../modules.ts";
 
 export default definePipeline({
   name: "pageReferrers",
-  steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.manage", "references.referrers:pages"],
+  steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.manage", "references.referrers:pages?deletedBy=deletePage", "site.refusals:pages?deletedBy=deletePage"],
 });

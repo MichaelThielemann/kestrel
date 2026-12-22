@@ -95,11 +95,24 @@ entries whose document no longer exists or whose type has no `ref` or `json` fie
 see every referrer while it runs, and a failed run leaves the entries it did not reach as they were.
 Reindexed entries start unchecked (`broken: false`), so `references.report` lists nothing for them until
 the next `references.scan`;
-`references.referrers:<target>` answers "who references `params.id`" (for delete dialogs);
+`references.referrers:<target>` answers "who references `params.id`" (for delete dialogs) with
+`{ referrers: Referrer[], refusals? }`;
 `references.referrersMany:<target>` answers the same question for up to 200 comma-separated
-`payload.ids` at once, `{ [id]: Referrer[] }`. A `Referrer` is `{ type, field, id, via, locales }`; `locales` lists the
-locales under which the document references the target, sorted and unique, and is `[]` when any of its references
-sits in a field that is not localized, since the use then holds in every language.
+`payload.ids` at once, `{ referrers: { [id]: Referrer[] }, refusals?: { [id]: DeleteRefusal[] } }`. A `Referrer` is
+`{ type, fields, id, via, locales }`, one per document and `via`; `fields` lists every field holding such a reference
+and `locales` the locales under which the document references the target, both sorted and unique. `locales`
+is `[]` when any of its references sits in a field that is not localized, since the use then holds in every language.
+
+**What a delete would refuse.** With `?deletedBy=<pipeline>`, as in
+`references.referrers:pages?deletedBy=deletePage`, the answer also carries `refusals`: one
+`{ reason: "reference", step: "references.guard:<target>", type, id }` per referring document when that pipeline
+runs `references.guard:<target>`, and an empty list when it does not, so referrers of an unguarded delete are listed
+without refusing it. Boot fails for a pipeline name that does not exist. Without `deletedBy` there is no
+`refusals`, which means unknown, not allowed. `DeleteRefusal`, its JSON Schema and the manifest lookup are in
+`@michaelthielemann/kestrel-contracts/helpers/deleteRefusals`; `reason` is an open string, and another step may add
+entries with reasons of its own. A guard step of your own is not predicted. The answer is a snapshot that ignores
+permissions, recent password checks and rate limits, and it speaks for the delete of the whole entry, not of one
+translation: the delete itself decides.
 `references.guardAll:<target>` refuses a whole batch when one of `result.ids` is referenced;
 `references.dropReferenced:<target>` lets the batch go on without them instead: it keeps the
 unreferenced ids in `result.ids` and appends `{ id, reason: "referenced" }` per referenced one to
@@ -146,8 +159,8 @@ the error `can` answers. With `reportVerb` set and no module providing `authz@1`
 | `references.index:<arg>` | Index the references of a <arg> document | `result.id` | – | – | – | – | – | yes |
 | `references.unindex:<arg>` | Drop indexed references of a <arg> document | `params.id` | – | – | – | 400 missing id | – | yes |
 | `references.guard:<arg>` | Refuse deletion while <arg> is referenced | `params.id` | – | – | – | 400 missing id; 409 still referenced | – | yes |
-| `references.referrers:<arg>` | Documents referencing a <arg> | `params.id` | `result` | – | object[] | 400 missing id | – | yes |
-| `references.referrersMany:<arg>` | Documents referencing each of up to 200 <arg> ids | – | `result` | ?ids: string | object | 400 missing ids or more than 200 ids | – | yes |
+| `references.referrers:<arg>` | Documents referencing a <arg> | `params.id` | `result` | – | { referrers: object[], … } | 400 missing id | – | yes |
+| `references.referrersMany:<arg>` | Documents referencing each of up to 200 <arg> ids | – | `result` | ?ids: string | { referrers: object, … } | 400 missing ids or more than 200 ids | – | yes |
 | `references.guardAll:<arg>` | Refuse while any of result.ids of <arg> is referenced | `result.ids` | – | – | – | 409 still referenced | – | no |
 | `references.dropReferenced:<arg>` | Keep only the <arg> ids in result.ids that nothing references and add each referenced one to result.skipped as { id, reason: "referenced" }, so a following delete leaves it alone | `result.ids`, `result.skipped?` | `result.ids`, `result.skipped` | – | { ids: string[], skipped: object[], … } | – | – | no |
 | `references.scan` | Re-check every reference | – | `result` | – | { checked: number, broken: number, … } | – | – | no |

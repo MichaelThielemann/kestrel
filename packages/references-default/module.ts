@@ -14,6 +14,8 @@ import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { customFailure } from "@michaelthielemann/kestrel/errors";
 import { createReferencesDefault, MEDIA_TYPE_NOT_ACCEPTED, MEDIA_TYPE_NOT_ACCEPTED_STATUS, readSchemaFile, type IndexEntry, type References, type Referrer, type Refused, type SchemaSource } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { DELETE_REFUSAL_SCHEMA, deletePipelineSteps, type DeletePipelineRuns, type DeleteRefusal } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
+import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { missingWriteCompanions } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
 
 export const configSchema = z
@@ -38,7 +40,39 @@ function refusalReason(refused: Refused): string {
   return `${refused.path.length === 0 ? "" : `${refused.path.join(".")} `}accepts only ${refused.accept.join(", ")}; the chosen file is ${refused.contentType}`;
 }
 
-type Instance = References & { reportAccess?: (identity: Identity, type: string) => Promise<Result<boolean, AuthzError>> };
+type Instance = References & { reportAccess?: (identity: Identity, type: string) => Promise<Result<boolean, AuthzError>>; deletePipelineRuns?: DeletePipelineRuns };
+
+const guardSpec = (target: string): string => `references.guard:${target}`;
+
+function guardRefusals(target: string, referrers: readonly Referrer[]): DeleteRefusal[] {
+  const documents = new Map(referrers.map((r) => [`${r.type}\u0000${r.id}`, r]));
+  return [...documents.values()].map((r) => ({ reason: "reference", step: guardSpec(target), type: r.type, id: r.id }));
+}
+
+function refusalsFor(refs: Instance, deletedBy: string | undefined, target: string): ((referrers: readonly Referrer[]) => DeleteRefusal[]) | undefined {
+  if (deletedBy === undefined) return undefined;
+  const runs = refs.deletePipelineRuns;
+  if (runs === undefined) throw new Error("references/default: deletedBy is read in attach, which has not run");
+  return runs(deletedBy, guardSpec(target)) ? (referrers) => guardRefusals(target, referrers) : () => [];
+}
+
+const REFERRER_SCHEMA = {
+  type: "object",
+  properties: {
+    type: { type: "string" },
+    fields: { type: "array", items: { type: "string" } },
+    id: { type: "string" },
+    via: { type: "string", enum: ["field", "body"] },
+    locales: { type: "array", items: { type: "string" }, description: "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language" },
+  },
+  required: ["type", "fields", "id", "via", "locales"],
+};
+const REFERRERS_SCHEMA = { type: "array", items: REFERRER_SCHEMA };
+const REFUSALS_SCHEMA = { type: "array", items: DELETE_REFUSAL_SCHEMA };
+
+function answerSchema(referrers: Record<string, unknown>, refusals: Record<string, unknown>, asksRefusals: boolean) {
+  return { type: "object", properties: { referrers, ...(asksRefusals ? { refusals } : {}) }, required: asksRefusals ? ["referrers", "refusals"] : ["referrers"] };
+}
 
 async function visibleRows(refs: Instance, identity: Identity | undefined, rows: IndexEntry[]): Promise<Result<IndexEntry[], AuthzError>> {
   const access = refs.reportAccess;
@@ -83,8 +117,10 @@ export default defineModule({
     return Object.assign(refs, { reportAccess: (identity: Identity, type: string) => authz.can(identity, `${type}.${verb}`) });
   },
 
-  attach(_refs, kestrel) {
-    const missing = missingWriteCompanions(kestrel.describe(), "write-without-reference-index", {
+  attach(refs, kestrel) {
+    const manifest = kestrel.describe();
+    refs.deletePipelineRuns = deletePipelineSteps(manifest, "references/default", ["references.referrers", "references.referrersMany"]);
+    const missing = missingWriteCompanions(manifest, "write-without-reference-index", {
       write: { step: "references.index", after: true, consequence: "the reference index keeps the references from before the save until it is rebuilt" },
       remove: { step: "references.unindex", after: false, consequence: "the reference index keeps the references of a deleted document until it is rebuilt" },
       removeTranslation: { step: "references.index", after: true, consequence: "the reference index keeps the references of the removed translation until it is rebuilt" },
@@ -143,28 +179,36 @@ export default defineModule({
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const referrers = await refs.referrers(target, ctx.params.id);
       if (isErr(referrers)) return ctx.fail(referrers.error);
-      if (referrers.value.length > 0) return ctx.fail("CONFLICT", `${target}/${ctx.params.id} is referenced by ${referrers.value.map((r) => `${r.type}/${r.id} (${r.field})`).join(", ")}`, { referrers: referrers.value });
+      if (referrers.value.length > 0) return ctx.fail("CONFLICT", `${target}/${ctx.params.id} is referenced by ${referrers.value.map((r) => `${r.type}/${r.id} (${r.fields.join(", ")})`).join(", ")}`, { referrers: referrers.value });
       return ok(ctx);
     }),
-    referrers: stepFactory((target: string) => async (ctx: Context) => {
-      if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
-      const referrers = await refs.referrers(target, ctx.params.id);
-      if (isErr(referrers)) return ctx.fail(referrers.error);
-      return ok({ ...ctx, result: referrers.value });
-    }),
-    referrersMany: stepFactory((target: string) => async (ctx: Context) => {
-      const rawIds: unknown = ctx.payload.ids;
-      const raw: string[] = Array.isArray(rawIds) ? rawIds.filter((id): id is string => typeof id === "string") : typeof rawIds === "string" ? [rawIds] : [];
-      const ids = [...new Set(raw.flatMap((id) => id.split(",")).map((id) => id.trim()).filter((id) => id !== ""))];
-      if (ids.length === 0) return ctx.fail("VALIDATION", "references: missing ids");
-      if (ids.length > 200) return ctx.fail("VALIDATION", "references: at most 200 ids");
-      const result: Record<string, Referrer[]> = {};
-      for (const id of ids) {
-        const referrers = await refs.referrers(target, id);
+    referrers: stepFactory((arg: string) => {
+      const { target, raw: { deletedBy } } = parseStepArgument(arg);
+      return async (ctx: Context) => {
+        if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+        const referrers = await refs.referrers(target, ctx.params.id);
         if (isErr(referrers)) return ctx.fail(referrers.error);
-        result[id] = referrers.value;
-      }
-      return ok({ ...ctx, result });
+        const refusals = refusalsFor(refs, deletedBy, target);
+        return ok({ ...ctx, result: { referrers: referrers.value, ...(refusals === undefined ? {} : { refusals: refusals(referrers.value) }) } });
+      };
+    }),
+    referrersMany: stepFactory((arg: string) => {
+      const { target, raw: { deletedBy } } = parseStepArgument(arg);
+      return async (ctx: Context) => {
+        const rawIds: unknown = ctx.payload.ids;
+        const raw: string[] = Array.isArray(rawIds) ? rawIds.filter((id): id is string => typeof id === "string") : typeof rawIds === "string" ? [rawIds] : [];
+        const ids = [...new Set(raw.flatMap((id) => id.split(",")).map((id) => id.trim()).filter((id) => id !== ""))];
+        if (ids.length === 0) return ctx.fail("VALIDATION", "references: missing ids");
+        if (ids.length > 200) return ctx.fail("VALIDATION", "references: at most 200 ids");
+        const result: Record<string, Referrer[]> = {};
+        for (const id of ids) {
+          const referrers = await refs.referrers(target, id);
+          if (isErr(referrers)) return ctx.fail(referrers.error);
+          result[id] = referrers.value;
+        }
+        const refusals = refusalsFor(refs, deletedBy, target);
+        return ok({ ...ctx, result: { referrers: result, ...(refusals === undefined ? {} : { refusals: Object.fromEntries(Object.entries(result).map(([id, referrers]) => [id, refusals(referrers)])) }) } });
+      };
     }),
     guardAll: stepFactory((target: string) => async (ctx: Context) => {
       const result = boundaryCast<{ ids?: unknown } | undefined>(ctx.result, "json");
@@ -233,25 +277,31 @@ export default defineModule({
     index: (type: string) => ({ effect: "write" as const, summary: `Index the references of a ${type} document`, reads: ["result.id"], writes: [], atomicSafe: true }),
     unindex: (type: string) => ({ effect: "write" as const, summary: `Drop indexed references of a ${type} document`, reads: ["params.id"], writes: [], errors: { 400: "missing id" }, atomicSafe: true }),
     guard: (target: string) => ({ effect: "read" as const, summary: `Refuse deletion while ${target} is referenced`, reads: ["params.id"], writes: [], errors: { 400: "missing id", 409: "still referenced" }, atomicSafe: true }),
-    referrers: (target: string) => ({
-      effect: "read" as const,
-      summary: `Documents referencing a ${target}`,
-      reads: ["params.id"],
-      writes: ["result"],
-      errors: { 400: "missing id" },
-      output: { type: "array", items: { type: "object", properties: { type: { type: "string" }, field: { type: "string" }, id: { type: "string" }, via: { type: "string", enum: ["field", "body"] }, locales: { type: "array", items: { type: "string" }, description: "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language" } }, required: ["type", "field", "id", "via", "locales"] } },
-      atomicSafe: true,
-    }),
-    referrersMany: (target: string) => ({
-      effect: "read" as const,
-      summary: `Documents referencing each of up to 200 ${target} ids`,
-      reads: [],
-      writes: ["result"],
-      query: { ids: { type: "string" } },
-      output: { type: "object", additionalProperties: { type: "array", items: { type: "object", properties: { type: { type: "string" }, field: { type: "string" }, id: { type: "string" }, via: { type: "string", enum: ["field", "body"] }, locales: { type: "array", items: { type: "string" }, description: "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language" } }, required: ["type", "field", "id", "via", "locales"] } } },
-      errors: { 400: "missing ids or more than 200 ids" },
-      atomicSafe: true,
-    }),
+    referrers: (arg: string) => {
+      const { target, raw } = parseStepArgument(arg);
+      return {
+        effect: "read" as const,
+        summary: `Documents referencing a ${target}${raw.deletedBy === undefined ? "" : ` and what the guard of ${raw.deletedBy} refuses over`}`,
+        reads: ["params.id"],
+        writes: ["result"],
+        errors: { 400: "missing id" },
+        output: answerSchema(REFERRERS_SCHEMA, REFUSALS_SCHEMA, raw.deletedBy !== undefined),
+        atomicSafe: true,
+      };
+    },
+    referrersMany: (arg: string) => {
+      const { target, raw } = parseStepArgument(arg);
+      return {
+        effect: "read" as const,
+        summary: `Documents referencing each of up to 200 ${target} ids${raw.deletedBy === undefined ? "" : ` and what the guard of ${raw.deletedBy} refuses over`}`,
+        reads: [],
+        writes: ["result"],
+        query: { ids: { type: "string" } },
+        output: answerSchema({ type: "object", additionalProperties: REFERRERS_SCHEMA }, { type: "object", additionalProperties: REFUSALS_SCHEMA }, raw.deletedBy !== undefined),
+        errors: { 400: "missing ids or more than 200 ids" },
+        atomicSafe: true,
+      };
+    },
     guardAll: (target: string) => ({ effect: "read" as const, summary: `Refuse while any of result.ids of ${target} is referenced`, reads: ["result.ids"], writes: [], errors: { 409: "still referenced" } }),
     dropReferenced: (target: string) => ({
       effect: "read" as const,

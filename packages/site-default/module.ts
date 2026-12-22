@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CONTENT, type ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
+import { deletePipelineSteps, type DeletePipelineRuns, type DeleteRefusal } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
 import { documentSchema } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
@@ -11,6 +12,7 @@ import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/con
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { createSiteDefault, type SiteDefault } from "./impl.ts";
+import type { PathBlockers } from "./blockers.ts";
 import { createSitePaths, type PathPreview, type RebuildPlan, type SitePaths } from "./paths.ts";
 import type { ImportPathCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { PATHS_MOVED, routesConfig, splitTail, type RoutesConfig } from "./routes.ts";
@@ -70,6 +72,15 @@ function routedPaths(site: SiteDefault, step: string, type?: string): SitePaths 
   return paths;
 }
 
+type Instance = SiteDefault & { deletePipelineRuns?: DeletePipelineRuns };
+
+const indexSpec = (type: string): string => `site.indexPath:${type}`;
+
+function pathRefusals(type: string, mountsType: string, { children, mounted }: PathBlockers): DeleteRefusal[] {
+  const step = indexSpec(type);
+  return [...children.map((id) => ({ reason: "child", step, type, id })), ...mounted.map((collection) => ({ reason: "mount", step, type: mountsType, collection }))];
+}
+
 const PATHS_SCHEMA = { type: "object", additionalProperties: { type: ["string", "null"] }, description: "public path per locale; null where the document is not reachable (site.attachPaths without ?reachable: not valid)" };
 const MOVES_SUMMARY = "patches the in-memory path table from the committed rows and raises site.pathsMoved";
 const CONFLICT_SCHEMA = {
@@ -78,7 +89,7 @@ const CONFLICT_SCHEMA = {
   required: ["path", "locale", "type", "id", "label"],
 };
 
-function describeSite(site: SiteDefault) {
+function describeSite(site: Instance) {
   const model = site.model();
   const typeOf = (arg: string): string => arg.split("?")[0] ?? arg;
   const routed = (arg: string): boolean => site.paths?.route(typeOf(arg)) !== undefined;
@@ -108,6 +119,18 @@ function describeSite(site: SiteDefault) {
         required: [],
       },
     }),
+    refusals: (arg: string) => {
+      const { target: type, raw } = parseStepArgument(arg);
+      return {
+        effect: "read" as const,
+        summary: `Add what site.indexPath of ${raw.deletedBy ?? "the pipeline ?deletedBy names"} refuses over, a child page or a mounted collection, to result.refusals of the ${type} referrers; a result without refusals stays without`,
+        reads: ["params.id?", "result.referrers", "result.refusals?"],
+        writes: ["result.refusals?"],
+        extendsOutput: { type: "object", properties: {}, required: [] },
+        errors: { 503: "the store is unavailable" },
+        atomicSafe: true,
+      };
+    },
     indexPath: (arg: string) => ({
       effect: "write" as const,
       summary: `Recompute the public paths of the saved ${arg} (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group`,
@@ -228,7 +251,7 @@ export default defineModule({
   emits: [PATHS_MOVED],
   configSchema,
 
-  async setup(config, deps): Promise<SiteDefault> {
+  async setup(config, deps): Promise<Instance> {
     const content = deps.get(CONTENT);
     if (Object.keys(config.routes).length === 0) return createSiteDefault(content);
     const db = deps.find(PERSISTENCE);
@@ -251,6 +274,7 @@ export default defineModule({
 
   attach: (site, kestrel) => {
     const manifest = kestrel.describe();
+    site.deletePipelineRuns = deletePipelineSteps(manifest, "site/default", ["site.refusals"]);
     checkHiddenBlockOrder(manifest);
     if (site.paths) checkPathWiring(manifest, site.paths.config);
   },
@@ -288,6 +312,27 @@ export default defineModule({
         const indexed = await paths.index(type, id, ctx.runId, ctx.params.locale ?? first(ctx.payload.locale));
         if (isErr(indexed)) return ctx.fail(indexed.error);
         return ok(ctx);
+      };
+    }),
+    refusals: stepFactory((arg: string) => {
+      const { target: type, raw: { deletedBy } } = parseStepArgument(arg);
+      const paths = routedPaths(site, "site.refusals", type);
+      return async (ctx: Context) => {
+        const result = ctx.result;
+        if (!isRecord(result) || !isRecord(result.referrers) && !Array.isArray(result.referrers)) throw new Error(`site/default: site.refusals:${type} ran without a referrer answer in result`);
+        const refusals = result.refusals;
+        if (deletedBy === undefined || refusals === undefined) return ok(ctx);
+        const runs = site.deletePipelineRuns;
+        if (runs === undefined) throw new Error("site/default: deletedBy is read in attach, which has not run");
+        if (!runs(deletedBy, indexSpec(type))) return ok(ctx);
+        const single = Array.isArray(result.referrers);
+        const ids = single ? (ctx.params.id === undefined ? [] : [ctx.params.id]) : Object.keys(boundaryCast<Record<string, unknown>>(result.referrers, "json"));
+        const blockers = await paths.blockersOf(type, ids);
+        if (isErr(blockers)) return ctx.fail(blockers.error);
+        const mountsType = paths.config.mounts?.type ?? type;
+        const added = (id: string, existing: unknown): unknown[] => [...(Array.isArray(existing) ? boundaryCast<unknown[]>(existing, "json") : []), ...pathRefusals(type, mountsType, blockers.value.get(id) ?? { children: [], mounted: [] })];
+        const merged = single ? added(ids[0] ?? "", refusals) : Object.fromEntries(ids.map((id) => [id, added(id, boundaryCast<Record<string, unknown>>(refusals, "json")[id])]));
+        return ok({ ...ctx, result: { ...result, refusals: merged } });
       };
     }),
     announcePaths: async (ctx: Context) => {
