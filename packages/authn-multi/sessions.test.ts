@@ -107,6 +107,16 @@ describe("authn/multi own sessions", () => {
     for (const pipeline of [listPipeline, endPipeline, endOthersPipeline]) expect((await runPipeline(pipeline, { params: { id: "x" } }, { modules })).status).toBe(401);
   });
 
+  it("never reports a start later than now when the lifetime was shortened after the session began", async () => {
+    const { clock, db, signIn } = await setup();
+    const token = await signIn("bob");
+    const shorter = await createAuthnMulti(configSchema.parse({ minPasswordLength: 8, sessionTtlSeconds: 3600 }), db, () => clock.t);
+    const user = (await shorter.listUsers());
+    const id = user.ok ? (user.value.find((u) => u.username === "bob")?.id ?? "") : "";
+    const listed = await shorter.listSessions(id, token);
+    expect(listed.ok ? listed.value.map((session) => session.createdAt) : []).toEqual([clock.t]);
+  });
+
   it("stores no session field beyond the ones it already had", async () => {
     const { db, signIn } = await setup(900);
     const token = await signIn("bob");

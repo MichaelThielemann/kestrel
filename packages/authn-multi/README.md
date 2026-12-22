@@ -165,8 +165,9 @@ the step itself moves no clock.
 
 **Own sessions.** Three steps let a user see and end their own sessions; they are this module's own, `authn@1`
 is unchanged. All three sit behind `authn.requireUser` and act on the caller's account only. `authn.listSessions`
-answers the live sessions newest first as `[{ id, createdAt, lastSeenAt, current }]`: `createdAt` is the end of
-the session's fixed lifetime minus `sessionTtlSeconds`, `lastSeenAt` the time of its last request, `null` while
+answers the live sessions newest first as `[{ id, createdAt, lastSeenAt, current }]`: `createdAt` is derived, not stored: the end of
+the session's fixed lifetime minus `sessionTtlSeconds`, never later than now, so it shifts for sessions that are
+alive when `sessionTtlSeconds` changes; `lastSeenAt` the time of its last request, `null` while
 `idleTimeoutSeconds` is not set, and `current` marks the session that asks. Sessions past their fixed end or idle
 limit are left out. `id` is an opaque handle, a digest of the token that cannot sign in, never the token itself; a
 client uses it only to name a session and need not show it. `authn.endSession` ends the session in `params.id`;

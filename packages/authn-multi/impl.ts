@@ -11,15 +11,15 @@ import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { canonicalName, foldName } from "@michaelthielemann/kestrel-contracts/helpers/user-names";
 import { isNameConflict, pickUser, usernameTaken } from "./names.ts";
 import { ownSessions, sessionId, type OwnSession, type SessionRow } from "./sessions.ts";
+import { SESSIONS, type AuthnMultiError } from "./shared.ts";
 
-export { sessionId, type OwnSession };
+export { sessionId, SESSIONS, type AuthnMultiError, type OwnSession };
 
 export { hashPassword, verifyPassword, verifyPasswordAsync } from "@michaelthielemann/kestrel-contracts/helpers/password";
 
 export const USERS = "authn_users";
 /** The schema of {@link USERS}; `username` and `usernameKey` are unique. */
 export const USERS_SCHEMA: Schema = { username: { type: "string", unique: true }, usernameKey: { type: "string", unique: true }, passwordHash: "string", roles: "json", active: "boolean", createdAt: "number" };
-export const SESSIONS = "authn_sessions";
 /** One row per applied `recovery` value, keyed by a digest of its name and hash, so a restart with the same value changes nothing. */
 export const RECOVERIES = "authn_recoveries";
 
@@ -68,7 +68,6 @@ export interface SessionTimes {
 /** The least time between two writes of a session's `lastSeenAt`. */
 export const ACTIVITY_WRITE_INTERVAL_MS = 60_000;
 
-export type AuthnMultiError = KestrelError<"VALIDATION" | "CONFLICT" | "NOT_FOUND" | "TRANSIENT" | "LAST_ADMIN">;
 
 export const LAST_ADMIN_STATUS = 409;
 
