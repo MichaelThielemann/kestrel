@@ -88,11 +88,37 @@ stored document can miss; `list:<t>` or
 else is `VALIDATION` (400). `list:<t>?sortable=title,date` restricts `sort` to those fields (fields of the type or the system fields
 `id`, `createdAt`, `updatedAt`, each only when listed): another `sort` is `VALIDATION`, the `sort` query parameter of the described step lists the allowed values
 (`title`, `-title`, …), and a name the type does not have fails the boot with `step-argument`. `sortable` is not a
-filter, and the field names `sortable` and `filter` are reserved (`filter` for a step argument of `content.list`): a model that declares one fails to boot. Without it, any
+filter, and the field names `sortable` and `filter` are reserved: a model that declares one fails to boot. Without it, any
 field of the type sorts. Without `limit`, a page holds at most `defaultLimit` items (config, default
 `maxLimit`, never above it, or setup fails); `total` still counts every match, so a client pages with
 `offset`. The limit applies to the step only: `content@1`'s own `list()` stays unbounded for callers in
 the process. An unknown `?locale=` is `VALIDATION` too, on every step.
+`list:<t>?filter=status,qty,due` lets the request filter the list by those fields (fields of the type except
+`richtext` and `json`, or the system fields `id`, `createdAt` and `updatedAt`, each only when listed):
+`?status=published` and `?status[eq]=published` keep the items that equal the value, `?status[in]=draft,published`
+the items that equal one of them, and `?qty[gte]=5` and `?qty[lte]=5` bound a `number`, `date` or system timestamp
+field (a `date` takes milliseconds or an ISO-8601 date or date-time). A `boolean` takes `eq` only, a text, `slug`,
+`ref` or `enum` field and `id` take `eq` and `in`. One field takes one operator per request, because the store holds
+one condition per field. The step describes each parameter with the schema of its field, so a value of the wrong
+type or an unknown enum option is refused by the schema (`details.problems`), and any other refusal carries
+`details.reason`: `invalid-filter-value` (a value that does not parse, an empty value, an empty `in` list),
+`unsupported-filter-operator` (an operator the field does not take) or `conflicting-filter-operators`
+(two operators for one field), with `details.field`. A parameter for a field the argument does not list is ignored,
+as before. A fixed filter of the same argument (`list:<t>?status=published&filter=qty`) cannot be overridden, and
+naming a field both fixed and filterable, a field that is a request parameter (`limit`, `offset`, `sort`, `locale`,
+`fallback`), a field the type does not have or a `richtext` or `json` field fails the boot with `step-argument`.
+A localized field is filtered on the column of the requested locale (`?title=Apple&locale=en`), without a
+`locale` on the default locale's, and `_translations` of the items narrows like it does for a fixed filter: a locale
+counts only once its own values match. A filter together with `?fallback=true` fails to boot, as a fixed filter does.
+
+The filter is checked against the caller's field grant on the server. A step that applied a filter leaves the names of the
+fields it filtered on, system fields excepted, in `searchedFields` on the context, and `authz.fields` with
+`?shape=list` answers 400 `VALIDATION` with `details.reason` `unreadable-field` and the field to a caller whose grant does not name
+every one of them whole, because a hit or the count would show what the grant withholds. Put `authz.fields:<resource>?shape=list`
+after `content.list` in every pipeline that serves a filterable list to a restricted caller; the allowlist of the
+argument alone does not stop a caller from filtering on a field the grant withholds. A parameter the step did not
+apply as a filter does not reach `searchedFields` and is not refused.
+
 A fixed filter also narrows `_translations`: a locale counts only once its own values satisfy the
 same filter too (`get` through `@michaelthielemann/kestrel-contracts/helpers/content-locale`'s
 `publishedLocale`, `list` through its `narrowListTranslations`, one query per other locale for the

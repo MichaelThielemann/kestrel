@@ -13,8 +13,10 @@ import { KestrelBootError, type KestrelError } from "@michaelthielemann/kestrel/
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import "@michaelthielemann/kestrel-contracts/transferContext";
 import "@michaelthielemann/kestrel-contracts/authn";
+import "@michaelthielemann/kestrel-contracts/searchedFields";
 import { createContentDefault, LOCALE_CODE, SYSTEM_FIELDS, type ContentDefault } from "./impl.ts";
 import { indexConfigProblems } from "./indexes.ts";
+import { filterNames, filterQuery, filterSpec, readFilter, type FilterSpec } from "./list-filter.ts";
 import { checkLiveWhenWiring, liveWhenConfigProblems, type LiveWhenConfig } from "./live-when.ts";
 import { IDS_INPUT, IDS_REFUSAL, ITEM_SCHEMA, PURGED_SCHEMA, SELECTION_SCHEMA, trashStep, trashTranslationStep, listTrashStep, loadTrashStep, requireRestorableStep, dropTrashStep, anonymizeTrashActorStep, selectTrashStep, selectAllTrashStep, selectExpiredTrashStep, purgeTrashStep } from "./trash.steps.ts";
 
@@ -56,7 +58,7 @@ function argumentProblems(model: ContentModel, type: string, raw: Record<string,
   if (definition === undefined) return [`the content model has no type "${type}"`];
   const problems: string[] = [];
   for (const [field, value] of Object.entries(raw)) {
-    if (field === "fallback" || SYSTEM_FIELDS.has(field) || (verb === "list" && field === SORTABLE)) continue;
+    if (field === "fallback" || SYSTEM_FIELDS.has(field) || (verb === "list" && (field === SORTABLE || field === FILTER))) continue;
     const declared = Object.hasOwn(definition.fields, field) ? definition.fields[field] : undefined;
     if (declared === undefined) problems.push(`"${type}" has no field "${field}"`);
     else if (typeof declared !== "string" && declared.type === "enum" && !(declared.options ?? []).includes(value)) problems.push(`"${type}.${field}" has no option "${value}" (${(declared.options ?? []).join(", ")})`);
@@ -81,20 +83,29 @@ function writeArgument(verb: string, arg: string): WriteArgument {
   return { type: target, required: true };
 }
 const SORTABLE = "sortable";
+const FILTER = "filter";
 
 interface ListArgument {
   type: string;
   fixed: Record<string, unknown>;
   sortable?: string[];
+  filterable?: string[];
 }
 
 function listArgument(arg: string): ListArgument {
   const { target, fixed, raw } = parseStepArgument(arg);
-  if (!Object.hasOwn(raw, SORTABLE)) return { type: target, fixed };
-  const { [SORTABLE]: _sortable, ...rest } = fixed;
+  const { [SORTABLE]: _sortable, [FILTER]: _filter, ...rest } = fixed;
   void _sortable;
-  const fields = [...new Set((raw[SORTABLE] ?? "").split(",").map((f) => f.trim()).filter((f) => f !== ""))];
-  return { type: target, fixed: rest, sortable: fields };
+  void _filter;
+  const list: ListArgument = { type: target, fixed: rest };
+  if (Object.hasOwn(raw, SORTABLE)) list.sortable = [...new Set((raw[SORTABLE] ?? "").split(",").map((f) => f.trim()).filter((f) => f !== ""))];
+  if (Object.hasOwn(raw, FILTER)) list.filterable = filterNames(raw[FILTER] ?? "");
+  return list;
+}
+
+function listFilterSpec(model: ContentModel, arg: string): FilterSpec | undefined {
+  const { type, fixed, filterable } = listArgument(arg);
+  return filterable === undefined ? undefined : filterSpec(model, `content.list:${arg}`, type, filterable, Object.keys(fixed));
 }
 
 function assertSortableFields(model: ContentModel, step: string, type: string, fields: readonly string[]): void {
@@ -197,8 +208,8 @@ function listOptions(ctx: Context, maxLimit: number, defaultLimit: number, sorta
   return ok(options);
 }
 
-function assertNoFallbackWithFilter(fallbackFlag: unknown, filter: Record<string, unknown>): void {
-  if (fallbackFlag === true && Object.keys(filter).length > 0) {
+function assertNoFallbackWithFilter(fallbackFlag: unknown, filter: Record<string, unknown>, requestFilter?: FilterSpec): void {
+  if (fallbackFlag === true && (Object.keys(filter).length > 0 || requestFilter !== undefined)) {
     throw new KestrelBootError("content/default", "a fixed filter together with fallback=true is refused; fallback fills a field from any default locale, whatever its status, so a filtered read must not use it — resolve the page through site.resolve instead", "step-argument");
   }
 }
@@ -239,6 +250,10 @@ function describeContent(content: ContentInstance) {
     const { sortable } = listArgument(arg);
     const base: JsonSchema = { type: "string", description: "field name, prefix - for descending" };
     return sortable === undefined ? base : { ...base, enum: sortValues(sortable) };
+  };
+  const filterQueryOf = (arg: string): Record<string, JsonSchema> => {
+    const spec = listFilterSpec(model, arg);
+    return spec === undefined ? {} : filterQuery(spec);
   };
   const canMiss = (arg: string): boolean => {
     const { target: type, fixed } = parseStepArgument(arg);
@@ -301,11 +316,11 @@ function describeContent(content: ContentInstance) {
     list: (arg: string) => ({
       effect: "read" as const,
       summary: `List ${typeOf(arg)}`,
-      reads: [],
-      writes: ["result"],
-      query: { ...localeQuery(), limit: { type: "integer", minimum: 1, maximum: content.maxLimit }, offset: { type: "integer", minimum: 0 }, sort: sortQuery(arg) },
+      reads: listFilterSpec(model, arg) === undefined ? [] : ["searchedFields?"],
+      writes: listFilterSpec(model, arg) === undefined ? ["result"] : ["result", "searchedFields?"],
+      query: { ...localeQuery(), limit: { type: "integer", minimum: 1, maximum: content.maxLimit }, offset: { type: "integer", minimum: 0 }, sort: sortQuery(arg), ...filterQueryOf(arg) },
       output: pageSchema(typeOf(arg)),
-      errors: { 400: "invalid limit, offset, sort or locale" },
+      errors: { 400: listFilterSpec(model, arg) === undefined ? "invalid limit, offset, sort or locale" : "invalid limit, offset, sort, locale or filter value (details.reason invalid-filter-value, unsupported-filter-operator or conflicting-filter-operators)" },
       atomicSafe: true,
     }),
     update: (arg: string) => ({ effect: "write" as const, summary: `Update a ${typeOf(arg)}`, reads: ["params.id"], writes: ["result"], input: writeSchema(typeOf(arg), "update"), query: writeQuery(), requiredQuery: requiredQuery("update", arg), output: docSchema(typeOf(arg)), errors: { 400: `validation failed${missing("update", arg)}`, 404: "not found", 409: STALE }, atomicSafe: true }),
@@ -481,17 +496,26 @@ export default defineModule({
     list: stepFactory(checked(content, "list", (arg: string) => {
       const { type, fixed, sortable } = listArgument(arg);
       if (sortable !== undefined) assertSortableFields(content.model(), `content.list:${arg}`, type, sortable);
-      const { fallback: fallbackFlag, ...filter } = fixed;
-      assertNoFallbackWithFilter(fallbackFlag, filter);
+      const requestFilter = listFilterSpec(content.model(), arg);
+      const { fallback: fallbackFlag, ...fixedFilter } = fixed;
+      assertNoFallbackWithFilter(fallbackFlag, fixedFilter, requestFilter);
       return async (ctx: Context) => {
         const parsed = listOptions(ctx, content.maxLimit, content.defaultLimit, sortable);
         if (isErr(parsed)) return parsed;
+        const requested = requestFilter === undefined ? undefined : readFilter(ctx.payload, requestFilter);
+        if (requested !== undefined && isErr(requested)) {
+          const { reason, field, operator, message } = requested.error;
+          return ctx.fail("VALIDATION", message, { reason, field, operator });
+        }
+        const filter = { ...requested?.value.filter, ...fixedFilter };
         const locale = localeOf(ctx, fixed);
         const page = await content.list(type, filter, { ...parsed.value, ...locale });
         if (isErr(page)) return ctx.fail(page.error);
         const narrowed = await narrowListTranslations(content, type, page.value.items, filter, locale.locale);
         if (isErr(narrowed)) return ctx.fail(narrowed.error);
-        return ok({ ...ctx, result: { items: narrowed.value, total: page.value.total } });
+        const filtered = requested?.value.fields ?? [];
+        const searchedFields = filtered.length === 0 ? undefined : [...new Set([...(ctx.searchedFields ?? []), ...filtered])];
+        return ok({ ...ctx, ...(searchedFields === undefined ? {} : { searchedFields }), result: { items: narrowed.value, total: page.value.total } });
       };
     })),
     update: stepFactory(checked(content, "update", (arg: string) => async (ctx: Context) => {

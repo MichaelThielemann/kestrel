@@ -9,6 +9,8 @@ import { cutAnswer, deepFreeze, FIELD_PATH, parseFieldsArgument, RESOURCE, unsea
 import { createAuthzRoles, DEFAULT_ROLELESS_PIPELINES, type AuthzRoles } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
+const UNREADABLE_FIELD = "unreadable-field";
+
 const READ_PERMISSION = /^[a-z0-9_-]+(\.[a-z0-9_-]+)*\.read$/;
 
 const fieldGrants = z.record(
@@ -96,9 +98,9 @@ export default defineModule({
         if (tree === undefined) return ctx.fail("FORBIDDEN", `no field grant on ${resource} for a caller without an identity or a configured role`);
         if (shape === "list") {
           const field = unsortableField(ctx.payload.sort, tree);
-          if (field !== undefined) return ctx.fail("VALIDATION", `authz.fields:${resource}: cannot sort by "${field}"`);
+          if (field !== undefined) return ctx.fail("VALIDATION", `authz.fields:${resource}: cannot sort by "${field}"`, { reason: UNREADABLE_FIELD, field });
           const searched = unsearchableField(ctx.searchedFields, tree);
-          if (searched !== undefined) return ctx.fail("VALIDATION", `authz.fields:${resource}: cannot search "${searched}"`);
+          if (searched !== undefined) return ctx.fail("VALIDATION", `authz.fields:${resource}: cannot search or filter by "${searched}"`, { reason: UNREADABLE_FIELD, field: searched });
         }
         if (ctx.result === undefined) return ok(ctx);
         return ok({ ...ctx, result: deepFreeze(cutAnswer(ctx.result, shape, tree)) });
@@ -159,7 +161,7 @@ export default defineModule({
         reads: ["identity?", "result?", "payload.sort?", "searchedFields?"],
         writes: ["result?"],
         query: { sort: { type: "string", description: "field name, prefix - for descending" } },
-        errors: { ...errors, 400: "a sort by a field, or a search over a field, the caller's grant does not name whole" },
+        errors: { ...errors, 400: "a sort by a field, or a search or filter over a field, the caller's grant does not name whole" },
         narrows,
       };
     },

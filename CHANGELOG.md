@@ -455,6 +455,19 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `content-default`: the step argument `filter=<field,field>` of `content.list`, for example
+  `content.list:pages?status=published&filter=category,date`. A request may then filter by those fields with
+  `?field=value`, `?field[eq]=value`, `?field[in]=a,b` and, for `number`, `date` and the system timestamps,
+  `?field[gte]=` and `?field[lte]=`; one operator per field. A localized field is filtered on the column of the
+  requested locale. The step describes the parameters, refuses a value or operator that does not fit with
+  `details.reason` (`invalid-filter-value`, `unsupported-filter-operator`, `conflicting-filter-operators`), and leaves
+  the filtered fields in `searchedFields`, so `authz.fields` refuses a filter by a field the caller's grant does not
+  name whole. A fixed filter of the argument cannot be overridden; `filter=` together with `fallback=true` fails to boot.
+  Without the argument the step behaves as before.
+
+- `authz-roles`: the 400 of `authz.fields?shape=list` for a sort, search or filter by a field the grant does not name
+  whole carries `details.reason` `unreadable-field` and `details.field`.
+
 - `events-queue`: `events.retryDead:all` answers `{ retried, skipped }`, `skipped` being the number of dead rows it left out
   because their abandoned run is still going; `events.listDead` gives each entry a `reason`, `"abandoned"`, `"crashed"` or
   `"failed"`, which names why the row is dead. `EventsQueue.retryDead()` and `DeadEntry` carry the same fields.

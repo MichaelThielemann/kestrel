@@ -13242,7 +13242,7 @@
             }
           },
           "400": {
-            "description": "a sort by a field, or a search over a field, the caller's grant does not name whole",
+            "description": "a sort by a field, or a search or filter over a field, the caller's grant does not name whole",
             "content": {
               "application/json": {
                 "schema": {
@@ -18362,7 +18362,7 @@
             }
           },
           "400": {
-            "description": "a sort by a field, or a search over a field, the caller's grant does not name whole",
+            "description": "a sort by a field, or a search or filter over a field, the caller's grant does not name whole",
             "content": {
               "application/json": {
                 "schema": {

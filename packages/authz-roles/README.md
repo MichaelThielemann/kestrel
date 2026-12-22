@@ -113,8 +113,10 @@ resource sorts by anything.
 The same holds for a search: a listing step that searched fields beyond the name leaves their names in
 `searchedFields` on the context (`media.list` does for `texts=true`), and `authz.fields` with
 `?shape=list` answers 400 `VALIDATION` to a caller whose grant does not name every one of them whole,
-because a hit would show what the grant withholds. The step knows no resource or field name; it only
-compares the names with the grant.
+because a hit would show what the grant withholds. `content.list` with `filter=` leaves the fields a request
+filtered on there too, so a filter by a field the grant withholds is refused the same way. The refusal carries
+`details.reason` `unreadable-field` and the `details.field`, for a sort as for a search or filter. The step knows no resource
+or field name; it only compares the names with the grant.
 
 At `attach()` boot fails, one line per problem, when a step that writes anything runs after `authz.fields`; when the
 declared output does not fit the shape parameter (`item` fits any object, `list` an object whose
