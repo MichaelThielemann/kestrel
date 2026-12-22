@@ -16399,7 +16399,7 @@
       "factory": true,
       "description": {
         "effect": "write",
-        "summary": "Store the payload as the working copy of the <arg> document in the locale of the run; the document stays as it is. A stale expectedUpdatedAt, the copy's own or the document's when none exists, answers 409 with the current copy",
+        "summary": "Store the payload as the working copy of the <arg> document in the locale of the run; the document stays as it is. A stale expectedUpdatedAt, the copy's own or the document's when none exists, answers 409 with the current copy. With rebaseOnto, the copy's base moves to the document as it is, once the caller merged against that state",
         "reads": [
           "params.id",
           "payload",
@@ -16420,6 +16420,11 @@
             "type": "integer",
             "minimum": 0,
             "description": "updatedAt of the working copy as read, or of the document when it has none; a different stored value answers 409"
+          },
+          "rebaseOnto": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "updatedAt of the document the working copy was merged against; moves the base of the copy to that state, and a document that changed again answers 409"
           }
         },
         "output": {

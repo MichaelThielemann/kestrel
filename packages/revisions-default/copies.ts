@@ -50,6 +50,11 @@ export interface SaveCopy {
   headRevisionId: string | null;
   /** Whether to remember who saved, which only the four-eyes rule of the apply step needs. */
   trackEditors: boolean;
+  /**
+   * Moves the base of the copy to the document as it is now, after the caller merged the copy against that state. The
+   * value is the `updatedAt` the caller merged against; a document that changed again answers 409 stale.
+   */
+  rebaseOnto?: number;
 }
 
 export interface CopyPage {
@@ -116,7 +121,9 @@ export async function createCopies(db: Persistence, maxSnapshotBytes: number, ne
       if (existing.value !== null) {
         if (existing.value.updatedAt !== request.expectedUpdatedAt) return err(stale(existing.value.updatedAt, viewOf(existing.value, request.actorId)));
         const editors = request.trackEditors && request.actorId !== null ? [...new Set([...(existing.value.editorIds ?? []), request.actorId])] : request.trackEditors ? (existing.value.editorIds ?? []) : null;
-        const updated = await db.updateMany<CopyRow>(COPIES, { id, updatedAt: existing.value.updatedAt }, { snapshot: request.fields, bytes, updatedAt: nextTime(), authorId: request.actorId, editorIds: editors });
+        if (request.rebaseOnto !== undefined && request.rebaseOnto !== request.documentUpdatedAt) return err(stale(request.documentUpdatedAt, viewOf(existing.value, request.actorId)));
+        const rebase = request.rebaseOnto === undefined || request.documentUpdatedAt === null ? {} : { baseUpdatedAt: request.documentUpdatedAt, baseRevisionId: request.headRevisionId };
+        const updated = await db.updateMany<CopyRow>(COPIES, { id, updatedAt: existing.value.updatedAt }, { snapshot: request.fields, bytes, updatedAt: nextTime(), authorId: request.actorId, editorIds: editors, ...rebase });
         if (isErr(updated)) return err(storageError(updated.error));
         const fresh = await find(request.collection, request.documentId, request.locale);
         if (isErr(fresh)) return fresh;
@@ -191,7 +198,7 @@ export async function createCopies(db: Persistence, maxSnapshotBytes: number, ne
       const own = await db.updateMany<CopyRow>(COPIES, { authorId: fromId }, { authorId: to === null ? null : to.id });
       if (isErr(own)) return err(storageError(own.error));
       changed += own.value;
-      const tracked = await db.findMany<CopyRow>(COPIES, {});
+      const tracked = await db.findMany<CopyRow>(COPIES, { editorIds: { ne: null } });
       if (isErr(tracked)) return err(storageError(tracked.error));
       for (const row of tracked.value.items) {
         const editors = row.editorIds ?? [];

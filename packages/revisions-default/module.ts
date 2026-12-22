@@ -10,7 +10,7 @@ import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { createRevisionsDefault, documentOf, restoreReportOf, snapshotFields, statusOf, withoutDropped, type RevisionsConfig, type RevisionsDefault } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import { COPY_OR_NULL, COPY_SCHEMA, EXPECTED_QUERY, MARK, PAGE, applyCopyStep, dropCopyStep, keepLiveStep, listCopiesStep, markCopiesStep, readCopyStep, saveCopyStep } from "./copies.steps.ts";
+import { COPY_OR_NULL, COPY_SCHEMA, EXPECTED_QUERY, MARK, PAGE, SAVE_QUERY, applyCopyStep, dropCopyStep, keepLiveStep, listCopiesStep, markCopiesStep, readCopyStep, saveCopyStep } from "./copies.steps.ts";
 import { workingCopyProblems } from "./copies.attach.ts";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { missingWriteCompanions, type MissingWriteCompanion, type WritePipelines } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
@@ -308,11 +308,11 @@ export default defineModule({
   describe: (revisions) => ({
     saveCopy: (arg: string) => ({
       effect: "write" as const,
-      summary: `Store the payload as the working copy of the ${parseStepArgument(arg).target} document in the locale of the run; the document stays as it is. A stale expectedUpdatedAt, the copy's own or the document's when none exists, answers 409 with the current copy`,
+      summary: `Store the payload as the working copy of the ${parseStepArgument(arg).target} document in the locale of the run; the document stays as it is. A stale expectedUpdatedAt, the copy's own or the document's when none exists, answers 409 with the current copy. With rebaseOnto, the copy's base moves to the document as it is, once the caller merged against that state`,
       reads: ["params.id", "payload", "identity?"],
       writes: ["result"],
       input: { type: "object", additionalProperties: true },
-      query: EXPECTED_QUERY,
+      query: SAVE_QUERY,
       output: COPY_SCHEMA,
       errors: { 400: "missing id or expectedUpdatedAt, or a copy over maxSnapshotBytes (details.reason \"tooLarge\")", 404: "no such document", 409: "stale (details.reason \"stale\")" },
       atomicSafe: true,

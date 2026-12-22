@@ -20,6 +20,7 @@ declare global {
 
 export const LOCALE_QUERY: Record<string, JsonSchema> = { locale: { type: "string" } };
 export const EXPECTED_QUERY: Record<string, JsonSchema> = { ...LOCALE_QUERY, expectedUpdatedAt: { type: "integer", minimum: 0, description: "updatedAt of the working copy as read, or of the document when it has none; a different stored value answers 409" } };
+export const SAVE_QUERY: Record<string, JsonSchema> = { ...EXPECTED_QUERY, rebaseOnto: { type: "integer", minimum: 0, description: "updatedAt of the document the working copy was merged against; moves the base of the copy to that state, and a document that changed again answers 409" } };
 export const COPY_SCHEMA: JsonSchema = {
   type: "object",
   properties: {
@@ -108,6 +109,8 @@ export function saveCopyStep(revisions: Instance) {
       if (!id) return ctx.fail("VALIDATION", "missing id");
       const expected = expectedFrom(ctx.query.expectedUpdatedAt);
       if (expected === "invalid" || expected.value === undefined) return ctx.fail("VALIDATION", "revisions/default: expectedUpdatedAt must be the updatedAt of the working copy or document as read, a non-negative integer");
+      const rebase = expectedFrom(ctx.query.rebaseOnto);
+      if (rebase === "invalid") return ctx.fail("VALIDATION", "revisions/default: rebaseOnto must be the updatedAt of the document merged against, a non-negative integer");
       const where = localeFrom(ctx.params.locale, ctx.payload.locale, revisions.defaultLocale);
       const current = await stored(revisions, collection, id, where);
       if (isErr(current)) return ctx.fail(current.error);
@@ -123,6 +126,7 @@ export function saveCopyStep(revisions: Instance) {
         documentUpdatedAt: current.value === null || typeof current.value.updatedAt !== "number" ? null : current.value.updatedAt,
         headRevisionId: head.value,
         trackEditors: flags.distinctEditor === "true",
+        ...(rebase.value === undefined ? {} : { rebaseOnto: rebase.value }),
       });
       if (isErr(saved)) return ctx.fail(saved.error);
       return ok({ ...ctx, result: saved.value });

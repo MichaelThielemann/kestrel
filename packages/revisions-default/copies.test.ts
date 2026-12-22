@@ -234,6 +234,48 @@ describe("revisions/default working copies: apply and drop", () => {
   });
 });
 
+describe("revisions/default working copies: rebase", () => {
+  const apply = (wired: Wired, as: string, id: string, expectedUpdatedAt: number): Promise<RunResult> =>
+    wired.run(["test.as", "revisions.applyCopy:pages", { atomic: ["content.update:pages", "revisions.dropCopy:pages"] }, "revisions.record:pages"], { params: { id, as }, query: { locale: "de", expectedUpdatedAt } });
+
+  async function changedPage(): Promise<{ wired: Wired; id: string; copyAt: number; pageAt: number }> {
+    const wired = await wire();
+    const { id, updatedAt } = await seed(wired);
+    const copy = record((await save(wired, "alice", id, updatedAt, { title: "Draft", status: "published" })).result);
+    const changed = await wired.content.update("pages", id, { title: "Elsewhere" }, { locale: "de" });
+    expect(changed.ok).toBe(true);
+    const pageAt = Number(record(await wired.content.get("pages", id, { locale: "de", fallback: false }).then((r) => (r.ok ? r.value : null))).updatedAt);
+    return { wired, id, copyAt: Number(copy.updatedAt), pageAt };
+  }
+
+  it("moves the base of a copy to the page it was merged against, so the next apply goes through", async () => {
+    const { wired, id, copyAt, pageAt } = await changedPage();
+    expect((await apply(wired, "bob", id, copyAt)).status).toBe(409);
+    const rebased = await wired.run(["test.as", "revisions.saveCopy:pages"], { params: { id, as: "alice" }, query: { locale: "de", expectedUpdatedAt: copyAt, rebaseOnto: pageAt }, body: { title: "Merged", status: "published" }, payload: { locale: "de", title: "Merged", status: "published" } });
+    expect(rebased.status).toBe(200);
+    const copy = record(rebased.result);
+    expect(copy).toMatchObject({ baseUpdatedAt: pageAt });
+    expect(Number(copy.updatedAt)).toBeGreaterThan(copyAt);
+    expect((await apply(wired, "bob", id, Number(copy.updatedAt))).status).toBe(200);
+  });
+
+  it("keeps the base on an ordinary save and still checks the copy's updatedAt on a rebase", async () => {
+    const { wired, id, copyAt, pageAt } = await changedPage();
+    const plain = record((await save(wired, "alice", id, copyAt, { title: "Again", status: "published" })).result);
+    expect(Number(plain.baseUpdatedAt)).toBeLessThan(pageAt);
+    const late = await wired.run(["test.as", "revisions.saveCopy:pages"], { params: { id, as: "alice" }, query: { locale: "de", expectedUpdatedAt: copyAt, rebaseOnto: pageAt }, body: { title: "Late" }, payload: { locale: "de", title: "Late" } });
+    expect(late.status).toBe(409);
+  });
+
+  it("refuses a rebase onto a page that changed again meanwhile", async () => {
+    const { wired, id, copyAt, pageAt } = await changedPage();
+    await wired.content.update("pages", id, { title: "Elsewhere again" }, { locale: "de" });
+    const refused = await wired.run(["test.as", "revisions.saveCopy:pages"], { params: { id, as: "alice" }, query: { locale: "de", expectedUpdatedAt: copyAt, rebaseOnto: pageAt }, body: { title: "Merged" }, payload: { locale: "de", title: "Merged" } });
+    expect(refused.status).toBe(409);
+    expect(refused.details).toMatchObject({ reason: "stale" });
+  });
+});
+
 describe("revisions/default working copies: removal and reassignment", () => {
   it("drops the copies of a removed document, and of a removed translation only in that locale", async () => {
     const wired = await wire();

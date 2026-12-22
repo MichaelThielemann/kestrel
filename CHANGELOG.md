@@ -467,7 +467,8 @@ section and later are checked against the rule reference.
   `applyCopy` require the `expectedUpdatedAt` of the copy as the caller read it and answer `409` with
   `details: { reason: "stale", updatedAt, copy }` otherwise; `applyCopy` then makes the update behind it require the
   `updatedAt` the copy began from, and with `?distinctEditor=true` refuses, with `details.reason: "sameActor"`, everyone
-  who saved into the copy (`saveCopy?distinctEditor=true` is what remembers them). `keepLive` refuses, with
+  who saved into the copy (`saveCopy?distinctEditor=true` is what remembers them). `saveCopy?rebaseOnto=<updatedAt>` moves the
+  base of a copy to the page it was merged against, so a copy whose page changed can be applied after the merge. `keepLive` refuses, with
   `details.reason: "workingCopy"`, a write to a live locale unless it sets the status alone to a value that is not live;
   with `?origin=import` it lets the write pass. A booted pipeline that runs `content.update` or `content.set` of a
   listed collection without `keepLive` in front of it, in the same atomic group, stops the boot unless it applies a copy.

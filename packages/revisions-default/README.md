@@ -115,6 +115,12 @@ answers `409`; `dropCopy` deletes it, in the apply pipeline inside the atomic gr
 that applies a copy records its revision under the person who applied it, and the copy's editors are not kept
 beyond the copy.
 
+A copy whose page changed after it began (another locale, an import) cannot be applied: the update behind the apply
+answers 409 stale. The caller merges the copy against the page as it is now and saves the result with
+`saveCopy?rebaseOnto=<updatedAt of the page it merged against>`, which keeps the `expectedUpdatedAt` check of the copy
+and moves `baseUpdatedAt` and `baseRevisionId` to that page state; a page that changed again meanwhile answers 409
+stale. An ordinary save never moves the base.
+
 Both `saveCopy` and `applyCopy` take `expectedUpdatedAt`, the copy's `updatedAt` as the caller read it (for a first
 copy, the page's), so a person who approves cannot publish something saved after they looked. A copy names nobody:
 `readCopy` returns `mine`, whether the caller saved into it, and nothing else about who did. The table stores the id
@@ -176,7 +182,7 @@ consumer wires those;
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
-| `revisions.saveCopy:<arg>` | Store the payload as the working copy of the <arg> document in the locale of the run; the document stays as it is. A stale expectedUpdatedAt, the copy's own or the document's when none exists, answers 409 with the current copy | `params.id`, `payload`, `identity?` | `result` | object ?locale: string, expectedUpdatedAt: integer | { collection: string, documentId: string, locale: string, snapshot: object, bytes: number, updatedAt: number, baseUpdatedAt: number, baseRevisionId: string \| null, mine: boolean, … } | 400 missing id or expectedUpdatedAt, or a copy over maxSnapshotBytes (details.reason "tooLarge"); 404 no such document; 409 stale (details.reason "stale") | – | yes |
+| `revisions.saveCopy:<arg>` | Store the payload as the working copy of the <arg> document in the locale of the run; the document stays as it is. A stale expectedUpdatedAt, the copy's own or the document's when none exists, answers 409 with the current copy. With rebaseOnto, the copy's base moves to the document as it is, once the caller merged against that state | `params.id`, `payload`, `identity?` | `result` | object ?locale: string, expectedUpdatedAt: integer, rebaseOnto: integer | { collection: string, documentId: string, locale: string, snapshot: object, bytes: number, updatedAt: number, baseUpdatedAt: number, baseRevisionId: string \| null, mine: boolean, … } | 400 missing id or expectedUpdatedAt, or a copy over maxSnapshotBytes (details.reason "tooLarge"); 404 no such document; 409 stale (details.reason "stale") | – | yes |
 | `revisions.readCopy:<arg>` | The working copy of one <arg> document and locale, or null; says whether the caller saved into it and names no one else | `params.id`, `identity?` | `result` | ?locale: string | object \| null | 400 missing id | – | yes |
 | `revisions.applyCopy:<arg>` | Put the working copy into the body and payload, as restore does, and require the update behind it to find the document as the copy began from it. expectedUpdatedAt must be the copy's updatedAt as the caller read it; with distinctEditor, a person who saved into the copy is refused | `params.id`, `identity?` | `body`, `payload`, `query`, `appliedCopy` | ?locale: string, expectedUpdatedAt: integer | – | 400 missing id or expectedUpdatedAt; 404 no working copy of this <arg>; 409 stale (details.reason "stale", with the current copy) or sameActor | – | yes |
 | `revisions.dropCopy:<arg>` | Delete the working copy of one <arg> document and locale: the state applyCopy put on the context, else the state expectedUpdatedAt names, else whichever is stored; with absorb a save of content (not of the status alone) drops it | `params.id`, `payload`, `identity?`, `appliedCopy?` | – | ?locale: string, expectedUpdatedAt: integer | – | 400 missing id; 409 the copy was saved again since it was read | – | yes |

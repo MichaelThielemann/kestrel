@@ -119,6 +119,15 @@ export function survivingParent(parentId: string | null, kept: ReadonlySet<strin
   return current;
 }
 
+async function countStored(db: Persistence): Promise<Result<number, PersistenceError> | null> {
+  try {
+    return await db.count(COPIES, {});
+  } catch (cause) {
+    if (cause instanceof Error && /unknown collection|no such table/.test(cause.message)) return null;
+    throw cause;
+  }
+}
+
 export async function createRevisionsDefault(config: RevisionsConfig, deps: RevisionsDeps): Promise<RevisionsDefault> {
   const { db, logger } = deps;
   const clock = deps.now ?? Date.now;
@@ -206,8 +215,12 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
   if (config.workingCopies.length > 0) {
     copies = await createCopies(db, config.maxSnapshotBytes, now);
   } else {
-    const stored = await db.count(COPIES, {}).catch(() => null);
-    if (stored !== null && !isErr(stored) && stored.value > 0) {
+    const stored = await countStored(db);
+    if (stored === null) {
+      copies = null;
+    } else if (isErr(stored)) {
+      logWarn(logger, `revisions/default: working copies could not be counted while workingCopies is off: ${stored.error.message}`, { code: stored.error.code });
+    } else if (stored.value > 0) {
       copies = await createCopies(db, config.maxSnapshotBytes, now);
       logWarn(logger, `revisions/default: ${stored.value} working ${stored.value === 1 ? "copy is" : "copies are"} stored but workingCopies is off; they stay until the option returns or their document is removed`, { copies: stored.value });
     }
