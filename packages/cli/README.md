@@ -38,6 +38,7 @@ kestrel restore  --to local <dir> (--backup <id> [--with-media] | --latest | --a
 kestrel update   prepare [--full-media] | accept | rollback | status | resume | abort | cleanup [--dry-run]
                  [--run <id>]
 kestrel user     set-password <name> [--root <dir>]
+kestrel user     reset-mfa <name> [--root <dir>]
 kestrel transfer export --url <server> (--user <name> | --email <address>)
                  (--content <collection>... | --media | --users) [--locale <locale>]... [--omit-hidden-blocks] [--out <file>] [--force]
 kestrel transfer import <file> --url <server> (--user <name> | --email <address>) --mode migration|import
@@ -92,9 +93,19 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   change made without the server shipping it afterwards is lost on the next restore from the replica, so use it
   only where the server process starts next and ships the file. No audit entry is written for the change. The
   account is found by its name or email as stored, ignoring case when that is unambiguous. Exit `0` done, `1`
-  refused or failed, `2` usage or configuration error. A second factor stays as it is. Where the server cannot
-  be stopped, for example on Cloud Foundry, or when the second factor is lost too, use the `recovery` option
-  instead; see "Locked out" in the `authn-multi` README.
+  refused or failed, `2` usage or configuration error. A second factor stays as it is; `user reset-mfa` removes it.
+  Where the server cannot be stopped, for example on Cloud Foundry, use the `recovery` option instead; see
+  "Locked out" in the `authn-multi` README.
+- `user reset-mfa <name>` removes the second factor of an account of a project with `mfa-totp`, for someone who
+  has lost the device and the recovery codes and whom nobody can reset through the server, and ends that account's
+  sessions. It takes `--root`, finds the account, refuses a running server and leaves no audit entry as
+  `user set-password` does, and boots only the user module, `mfa-totp` and what they require. With
+  `requireEnrollmentCode` it prints the one-time enrollment code on standard output: hand it to the account's owner
+  on another channel, who sends it with the password to set up the new factor. It is stored only as a digest and
+  is not shown again; running the command again issues a new one. Such a project also gets a code for an account
+  that never had a factor. Without `requireEnrollmentCode` the account sets up a new factor with its password
+  alone, so set a new password first if the old one may be known; an account without a factor is left unchanged
+  and the command exits `1`. A project without `mfa-totp` exits `2`.
 - `transfer export` and `transfer import` move content, media and users between running servers that
   use `transfer-default`, as an HTTP client of the server at `--url`, which must use https unless it is
   `localhost`. They sign in with an existing account (`--user` or `--email`); the password, and the code of a

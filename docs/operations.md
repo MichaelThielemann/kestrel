@@ -193,7 +193,7 @@ snapshot (`replication.snapshot`), and copy its files only once it is stopped.
 
 **From 7.0 on** the database of a running server may be read from the same machine, as long as the program uses SQLite
 to do it: `sqlite3 <db> ".backup <copy>"`, also with `-readonly`, or `kestrel check --db <db>`, which works on a copy
-of the files. The instance lock refuses a second server on the file and `kestrel user set-password`, unless
+of the files. The instance lock refuses a second server on the file and `kestrel user`, unless
 `allowConcurrentProcesses` is set; it does not see `sqlite3`, scripts or backup tools. Do not write to the database,
 and never delete, move or replace `<db>`, `<db>-wal` or `<db>-shm` while the server runs.
 
@@ -318,8 +318,8 @@ Then start from the replica, which is complete up to the deletion.
 **The disk outlives the process.** Stop the server. Move `<db>`, `<db>-wal` and `<db>-shm` aside and delete
 `<db>.restore` if it exists, copy the checked `rescue.db` to `<db>`, start, and call `replication.snapshot`.
 
-The same holds before any change to the database of a stopped server, such as setting a password with
-`kestrel user set-password`: while `<db>.restore` exists, the next start replaces the file and the change with it. Start
+The same holds before any change to the database of a stopped server, such as setting a password or resetting a
+second factor with `kestrel user`: while `<db>.restore` exists, the next start replaces the file and the change with it. Start
 the server once first, or delete that file if you do not want what it would restore.
 
 **The disk goes with the container.** Place the database into the replica as a new generation, which the next start

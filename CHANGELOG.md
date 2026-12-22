@@ -498,6 +498,8 @@ section and later are checked against the rule reference.
   referrer pipeline that leaves it out.
 - `contracts`: the helper `helpers/deleteRefusals` with the shape of a refusal, whose `reason` is an open string
   (`"reference"`, `"child"`, `"mount"`).
+- `cli`: `kestrel user reset-mfa <name>` removes the second factor of an `mfa-totp` account on a stopped server and ends
+  its sessions; with `requireEnrollmentCode` it prints the enrollment code the next setup needs.
 - `redirects-default`: the step `redirects.coveredPaths` answers which of `payload.paths`, or else of `result.paths`,
   a stored editor rule redirects.
 - `delivery-static`: the step `delivery.markPaths` marks the `live`, `error` and gone outputs at the paths in

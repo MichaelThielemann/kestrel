@@ -77,7 +77,9 @@ it valid, and only its lifetime or a change of its key end it.
 
 **Locked out.** When the only administrator has lost the device and the recovery codes, or the factor is locked
 and the password forgotten, nobody can reset the factor through the product: `mfa.reset` refuses the caller's own
-account. `recovery: { username, passwordHash }` takes the same value as the `recovery` of `authn-multi` and
+account. Where the server can be stopped and its database file is at hand, run `kestrel user reset-mfa <name>`
+from the project root, and `kestrel user set-password <name>` if the password is lost too (both in the CLI
+README). Otherwise use `recovery: { username, passwordHash }`, which takes the same value as the `recovery` of `authn-multi` and
 removes, at the next start, the second factor of the account named `username`, with its lock and its known
 devices. It leaves an empty factor row, so the account sets up a new factor at its next sign-in without an
 enrollment code, also with `requireEnrollmentCode` while another account has a confirmed factor. The account is

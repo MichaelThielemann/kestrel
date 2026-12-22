@@ -90,8 +90,9 @@ account and its id; that line is the only record of the change, there is no audi
 `scrypt$` or `scrypt2$` hash, or a `scrypt2` hash outside the bounds above, stops the start; one that checks no
 password logs a warning and changes nothing. The CLI's
 `kestrel user set-password <name>` sets a password without changing the configuration, but only while the server is
-stopped and its database file is at hand; use `recovery` where the server cannot be stopped, for example on Cloud
-Foundry, where the file lives on the container's disk, and whenever the second factor is lost as well.
+stopped and its database file is at hand, and `kestrel user reset-mfa <name>` resets a lost second factor on the
+same terms; use `recovery` where the server cannot be stopped, for example on Cloud Foundry, where the file lives
+on the container's disk.
 
 **Risks.** `recovery` is a way into any account, so treat the configuration and the environment that feed it like
 the database:

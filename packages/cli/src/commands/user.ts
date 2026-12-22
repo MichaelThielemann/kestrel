@@ -1,24 +1,26 @@
 import { resolve } from "node:path";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { KestrelConfigInput } from "@michaelthielemann/kestrel/defineConfig";
-import type { ModuleDefinition } from "@michaelthielemann/kestrel";
+import type { Kestrel, ModuleDefinition, PipelineDefinition } from "@michaelthielemann/kestrel";
 import { parseStrict } from "../args.ts";
 import { readPassword } from "../password.ts";
 import { importProjectCore, type ProjectCore } from "../projectCore.ts";
 import { COMMAND_USAGE } from "../usage.ts";
 
 const AUTHN_CONTRACT = "authn@1";
+const MFA_MODULE = "mfa/totp";
 
 interface UserAdmin {
   readonly identifier: "username" | "email";
   listUsers(): Promise<UserResult<{ id: string; username: string }[]>>;
   setPassword(id: string, password: string): Promise<UserResult<void>>;
+  endSessions(id: string): Promise<UserResult<void>>;
 }
 
 type UserResult<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } };
 
 function isUserAdmin(value: unknown): value is UserAdmin {
-  return typeof value === "object" && value !== null && typeof Reflect.get(value, "listUsers") === "function" && typeof Reflect.get(value, "setPassword") === "function" && typeof Reflect.get(value, "identifier") === "string";
+  return typeof value === "object" && value !== null && typeof Reflect.get(value, "listUsers") === "function" && typeof Reflect.get(value, "setPassword") === "function" && typeof Reflect.get(value, "endSessions") === "function" && typeof Reflect.get(value, "identifier") === "string";
 }
 
 function fail(message: string): number {
@@ -53,93 +55,144 @@ function authnContract(modules: Readonly<Record<string, ModuleDefinition>>, uses
   return undefined;
 }
 
-async function bootUsers(core: ProjectCore, root: string): Promise<{ users: UserAdmin; stop: () => Promise<unknown> } | { message: string }> {
+type Account = { id: string };
+type Outcome = { done: string } | { refused: string; exit: 1 | 2 };
+
+interface Action {
+  readonly uses: readonly string[];
+  readonly pipelines: readonly PipelineDefinition[];
+  act(kestrel: Kestrel, users: UserAdmin, account: Account, name: string): Promise<Outcome>;
+}
+
+type Plan = (config: KestrelConfigInput, listed: readonly ListedModule[]) => Action | { refused: string; exit: 1 | 2 };
+
+function setPassword(password: string): Plan {
+  return () => ({
+    uses: [],
+    pipelines: [],
+    async act(_kestrel, users, account, name) {
+      const set = await users.setPassword(account.id, password);
+      if (!set.ok) return { refused: `the password was not changed: ${set.error.message}`, exit: 1 };
+      return { done: `password set for "${name}"; its sessions are ended` };
+    },
+  });
+}
+
+async function runStep(kestrel: Kestrel, step: string, id?: string): Promise<{ result: unknown } | { error: string }> {
+  const ran = await kestrel.run(step, { trigger: { kind: "cron", name: "kestrel user" }, ...(id === undefined ? {} : { params: { id } }) });
+  return ran.status === 200 ? { result: ran.result } : { error: ran.error ?? `status ${ran.status}` };
+}
+
+const resetMfa: Plan = (config, listed) => {
+  const factors = listed.find((entry) => entry.module.name === MFA_MODULE);
+  if (factors === undefined) return { refused: `this project has no second-factor module (${MFA_MODULE}); there is nothing to reset`, exit: 2 };
+  const codeRequired = config.modules.find((entry) => entry.use === factors.use)?.config;
+  const needsCode = typeof codeRequired === "object" && codeRequired !== null && Reflect.get(codeRequired, "requireEnrollmentCode") === true;
+  return {
+    uses: [factors.use, ...factors.module.requires.flatMap((contract) => moduleClosure(listed, contract.name))],
+    pipelines: ["mfa.listFactorStates", "mfa.reset", "mfa.forget"].map((step) => ({ name: step, steps: [step] })),
+    async act(kestrel, users, account, name) {
+      const states = await runStep(kestrel, "mfa.listFactorStates");
+      if ("error" in states) return { refused: `could not read the second factors: ${states.error}`, exit: 1 };
+      const state: unknown = typeof states.result === "object" && states.result !== null ? Reflect.get(states.result, account.id) : undefined;
+      const hasFactor = state === "confirmed" || state === "pending";
+      if (!hasFactor && !needsCode) return { refused: `"${name}" has no second factor; nothing changed`, exit: 1 };
+      const ended = await users.endSessions(account.id);
+      if (!ended.ok) return { refused: `nothing changed, the sessions could not be ended: ${ended.error.message}`, exit: 1 };
+      const removed = await runStep(kestrel, needsCode ? "mfa.reset" : "mfa.forget", account.id);
+      if ("error" in removed) return { refused: `the sessions are ended, but the second factor was not reset: ${removed.error}`, exit: 1 };
+      const what = hasFactor ? `removed the second factor of "${name}"; its sessions are ended` : `"${name}" had no second factor; its sessions are ended`;
+      if (!needsCode) {
+        return { done: `${what}\nThe account can set up a new factor with its password alone. Until it has, anyone who knows the password can do so in its place; if the password may be known, set a new one with "kestrel user set-password".` };
+      }
+      const code: unknown = typeof removed.result === "object" && removed.result !== null ? Reflect.get(removed.result, "enrollmentCode") : undefined;
+      if (typeof code !== "string") return { refused: "the second factor was reset, but no enrollment code came back; run the command again", exit: 1 };
+      return { done: `${what}\nenrollment code: ${code}\nHand the code to the account's owner on another channel. Setting up a new factor needs it together with the password, and it is not shown again.` };
+    },
+  };
+};
+
+async function onAccount(core: ProjectCore, root: string, name: string, plan: Plan): Promise<Outcome> {
   const config = await core.loadConfig(resolve(root, "kestrel.config.ts"));
   const modules = await core.loadModules(root, config);
   const listed = config.modules.flatMap((entry) => {
     const module = modules[entry.use];
     return module === undefined ? [] : [{ use: entry.use, module }];
   });
-  const uses = moduleClosure(listed, AUTHN_CONTRACT);
-  const contract = authnContract(modules, uses);
-  if (contract === undefined) return { message: `no module of this project provides ${AUTHN_CONTRACT}` };
-  const subset: KestrelConfigInput = { ...config, modules: config.modules.filter((entry) => uses.includes(entry.use)), triggers: [], http: null };
-  const kestrel = await core.boot({ config: subset, modules, pipelines: [], logger: core.silentLogger, root });
-  const users = kestrel.contracts.get(contract);
-  if (!isUserAdmin(users)) {
+  const authn = moduleClosure(listed, AUTHN_CONTRACT);
+  const contract = authnContract(modules, authn);
+  if (contract === undefined) return { refused: `no module of this project provides ${AUTHN_CONTRACT}`, exit: 2 };
+  const action = plan(config, listed);
+  if ("refused" in action) return action;
+  const uses = new Set([...authn, ...action.uses]);
+  const subset: KestrelConfigInput = { ...config, modules: config.modules.filter((entry) => uses.has(entry.use)), triggers: [], http: null };
+  const kestrel = await core.boot({ config: subset, modules, pipelines: action.pipelines, logger: core.silentLogger, root });
+  try {
+    const users = kestrel.contracts.get(contract);
+    if (!isUserAdmin(users)) return { refused: `the module that provides ${AUTHN_CONTRACT} does not manage users (it has no listUsers, setPassword and endSessions); only authn-multi does`, exit: 2 };
+    const listedUsers = await users.listUsers();
+    if (!listedUsers.ok) return { refused: `could not read the accounts: ${listedUsers.error.message}`, exit: 1 };
+    const folded = listedUsers.value.filter((u) => u.username.normalize("NFC").toLowerCase() === name.normalize("NFC").trim().toLowerCase());
+    const account = listedUsers.value.find((u) => u.username === name) ?? (folded.length === 1 ? folded[0] : undefined);
+    if (account === undefined) return { refused: `no account named "${name}"; accounts are matched on their ${users.identifier}`, exit: 1 };
+    return await action.act(kestrel, users, account, name);
+  } finally {
     await kestrel.stop();
-    return { message: `the module that provides ${AUTHN_CONTRACT} does not manage users (it has no listUsers and setPassword); only authn-multi does` };
   }
-  return { users, stop: () => kestrel.stop() };
+}
+
+async function askPassword(): Promise<string | { refused: string; exit: 1 }> {
+  try {
+    const password = await readPassword(process.stdin, process.stderr);
+    return password ?? { refused: "the two entries differ; nothing changed", exit: 1 };
+  } catch {
+    return { refused: "cancelled", exit: 1 };
+  }
+}
+
+function report(outcome: Outcome): number {
+  if ("refused" in outcome) {
+    process.stderr.write(`kestrel user: ${outcome.refused}\n`);
+    return outcome.exit;
+  }
+  process.stdout.write(`${outcome.done}\n`);
+  return 0;
 }
 
 /**
- * `kestrel user set-password <name>`: sets a new password for an account in the stored users of the project in
- * the current directory (or `--root`) and ends the account's sessions. Boots only the user module and the
- * modules it needs, without triggers; never prints or logs the password. A database file that a running
- * server holds is refused by the module's instance lock; the command never bypasses it.
+ * `kestrel user set-password <name>` sets a new password for an account in the stored users of the project in the
+ * current directory (or `--root`); `kestrel user reset-mfa <name>` removes its second factor and, when
+ * `mfa/totp` has `requireEnrollmentCode`, prints the enrollment code for the next setup. Both end the account's
+ * sessions and boot only the user module, the second-factor module where needed and what those require, without
+ * triggers; a password is never printed or logged. A database file that a running server holds is refused by the
+ * module's instance lock; the command never bypasses it.
  */
 export async function run(argv: readonly string[]): Promise<number> {
   const parsed = parseStrict(argv, { root: "string" }, 2);
   if (!parsed.ok) return fail(parsed.error);
   const [subcommand, name] = parsed.args.positionals;
-  if (subcommand !== "set-password") return fail(subcommand === undefined ? "missing subcommand" : `unknown subcommand "${subcommand}"`);
+  if (subcommand !== "set-password" && subcommand !== "reset-mfa") return fail(subcommand === undefined ? "missing subcommand" : `unknown subcommand "${subcommand}"`);
   if (name === undefined || name === "") return fail("missing the account's name");
   const root = resolve(parsed.args.strings.get("root") ?? ".");
   const resolved = await importProjectCore(root);
-  if (!resolved.ok) {
-    process.stderr.write(`kestrel user: ${resolved.message}\n`);
-    return 2;
-  }
-  let password: string | undefined;
-  try {
-    password = await readPassword(process.stdin, process.stderr);
-  } catch {
-    process.stderr.write("kestrel user: cancelled\n");
-    return 1;
-  }
-  if (password === undefined) {
-    process.stderr.write("kestrel user: the two entries differ; nothing changed\n");
-    return 1;
+  if (!resolved.ok) return report({ refused: resolved.message, exit: 2 });
+  let plan = resetMfa;
+  if (subcommand === "set-password") {
+    const password = await askPassword();
+    if (typeof password !== "string") return report(password);
+    plan = setPassword(password);
   }
   const previous = process.cwd();
   process.chdir(root);
   try {
-    const booted = await bootUsers(resolved.core, root);
-    if ("message" in booted) {
-      process.stderr.write(`kestrel user: ${booted.message}\n`);
-      return 2;
-    }
-    try {
-      const listed = await booted.users.listUsers();
-      if (!listed.ok) {
-        process.stderr.write(`kestrel user: could not read the accounts: ${listed.error.message}\n`);
-        return 1;
-      }
-      const folded = listed.value.filter((u) => u.username.normalize("NFC").toLowerCase() === name.normalize("NFC").trim().toLowerCase());
-      const user = listed.value.find((u) => u.username === name) ?? (folded.length === 1 ? folded[0] : undefined);
-      if (user === undefined) {
-        process.stderr.write(`kestrel user: no account named "${name}"; accounts are matched on their ${booted.users.identifier}\n`);
-        return 1;
-      }
-      const set = await booted.users.setPassword(user.id, password);
-      if (!set.ok) {
-        process.stderr.write(`kestrel user: the password was not changed: ${set.error.message}\n`);
-        return 1;
-      }
-      process.stdout.write(`password set for "${name}"; its sessions are ended\n`);
-      return 0;
-    } finally {
-      await booted.stop();
-    }
+    return report(await onAccount(resolved.core, root, name, plan));
   } catch (err) {
     const message = err instanceof resolved.core.KestrelBootError
       ? err.code === "instance-locked"
         ? `${err.reason}; a running server holds this database, so stop the server and run the command again (the lock is never bypassed)`
         : `boot failed in ${err.module}: ${err.reason}`
       : err instanceof Error ? err.message : String(err);
-    process.stderr.write(`kestrel user: ${message}\n`);
-    return 1;
+    return report({ refused: message, exit: 1 });
   } finally {
     process.chdir(previous);
   }
