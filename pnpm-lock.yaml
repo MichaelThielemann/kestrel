@@ -983,6 +983,9 @@ importers:
       '@michaelthielemann/kestrel-references-default':
         specifier: workspace:*
         version: link:../references-default
+      '@michaelthielemann/kestrel-revisions-default':
+        specifier: workspace:*
+        version: link:../revisions-default
       '@michaelthielemann/kestrel-validate-jsonschema':
         specifier: workspace:*
         version: link:../validate-jsonschema

@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { Manifest } from "@michaelthielemann/kestrel";
-import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
+import contentModule from "@michaelthielemann/kestrel-content-default";
+import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
+import revisionsModule, { configSchema as revisionsConfig, type Instance } from "@michaelthielemann/kestrel-revisions-default";
+import { CONTENT, type ContentModel } from "@michaelthielemann/kestrel-contracts/content";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import type { Contract } from "@michaelthielemann/kestrel/defineContract";
+import type { Deps } from "@michaelthielemann/kestrel/defineModule";
+import { definePipeline, isAtomicGroup, type PipelineEntry } from "@michaelthielemann/kestrel/definePipeline";
+import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { configSchema } from "./config.ts";
 import { compareWithManifest, deriveTransferPipelines, manifestPipelines, moduleOfSteps, type ExportRoute, type TransferRoute } from "./derive.ts";
 
@@ -73,10 +84,32 @@ describe("deriveTransferPipelines", () => {
     expect(of("checkSetSettings")).toContain("content.planImport:settings");
   });
 
-  it("runs revisions.keepLive of an import with origin=import, so the import overwrites a live locale and leaves a working copy pending", () => {
-    const save = [definePipeline({ name: "updatePage", steps: ["authn.requireUser", { atomic: ["workflow.guard:pages", "revisions.keepLive:pages", "content.update:pages?expectedUpdatedAt=required"] }] })];
-    const derived = deriveTransferPipelines(save, [{ pipeline: "importUpdatePage", save: "updatePage", kind: "update", collection: "pages" }], { moduleOf }).pipelines;
-    expect(derived.find((pipeline) => pipeline.name === "importUpdatePage")?.steps).toEqual(["transfer.loadEntry:importUpdatePage", "authn.identifyActor", { atomic: ["workflow.guard:pages?origin=import", "revisions.keepLive:pages?origin=import", "content.update:pages"] }]);
+  const UPDATE_WITH_COPIES = [definePipeline({ name: "updatePage", steps: ["authn.requireUser", { atomic: ["workflow.guard:pages", "revisions.keepLive:pages", "content.update:pages?expectedUpdatedAt=required", "revisions.dropCopy:pages?absorb=true"] }] })];
+  const importUpdate = () => deriveTransferPipelines(UPDATE_WITH_COPIES, [{ pipeline: "importUpdatePage", save: "updatePage", kind: "update", collection: "pages" }], { moduleOf }).pipelines.find((pipeline) => pipeline.name === "importUpdatePage")?.steps;
+
+  it("runs revisions.keepLive of an import with origin=import and leaves revisions.dropCopy out, so an import never deletes a working copy", () => {
+    expect(importUpdate()).toEqual(["transfer.loadEntry:importUpdatePage", "authn.identifyActor", { atomic: ["workflow.guard:pages?origin=import", "revisions.keepLive:pages?origin=import", "content.update:pages"] }]);
+  });
+
+  it.each(["published", "draft"])("writes over a %s page and keeps its working copy", async (status) => {
+    const model: ContentModel = { locales: ["en"], defaultLocale: "en", types: { pages: { kind: "multi", fields: { title: { type: "text" }, status: { type: "text" } } } } };
+    const db = createFakePersistence();
+    const content = await createContentDefault(model, db);
+    const providers = new Map<string, unknown>([[PERSISTENCE.name, db], [CONTENT.name, content]]);
+    const deps: Deps = { get: <T>(contract: Contract<T>) => boundaryCast<T>(providers.get(contract.name), "host"), find: <T>(contract: Contract<T>) => boundaryCast<T | undefined>(providers.get(contract.name), "host"), logger: silentLogger, root: process.cwd(), eventTriggers: [] };
+    const revisions = boundaryCast<Instance>(await revisionsModule.setup(revisionsConfig.parse({ workingCopies: ["pages"] }), deps), "host");
+    const run = (steps: PipelineEntry[], input: Record<string, unknown>) =>
+      runPipeline(definePipeline({ name: "test", steps }), input, { modules: [{ module: revisionsModule, instance: revisions }, { module: contentModule, instance: { ...content, maxLimit: 200 } }], atomicScope: db.scope.bind(db) });
+    const created = await content.create("pages", { title: "Stored", status });
+    if (!created.ok) throw new Error(created.error.message);
+    const { id, updatedAt } = created.value;
+    const edit = { title: "Draft", status };
+    expect((await run(["revisions.saveCopy:pages"], { params: { id }, query: { expectedUpdatedAt: updatedAt }, body: edit, payload: { expectedUpdatedAt: updatedAt, ...edit } })).status).toBe(200);
+    const group = (importUpdate() ?? []).filter(isAtomicGroup).map((entry) => ({ atomic: entry.atomic.filter((spec) => !spec.startsWith("workflow.")) }));
+    expect((await run(group, { params: { id }, body: { title: "Imported" }, payload: { title: "Imported" } })).status).toBe(200);
+    const page = await content.get("pages", id, {});
+    expect(page.ok && page.value?.title).toBe("Imported");
+    expect((await run(["revisions.readCopy:pages"], { params: { id } })).result).toMatchObject({ snapshot: { title: "Draft" } });
   });
 
   it("refuses a route for a content collection named media or users, which the areas of a transfer file own", () => {

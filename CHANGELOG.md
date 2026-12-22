@@ -532,7 +532,8 @@ section and later are checked against the rule reference.
   behaves as before; with copies stored and the option off, boot logs how many there are. A copy over
   `maxSnapshotBytes` is refused with `details.reason: "tooLarge"` and never stored empty.
 - `transfer-default`: an import pipeline runs `revisions.keepLive` of the save pipeline it mirrors with
-  `origin=import`, as it does `workflow.guard`.
+  `origin=import`, as it does `workflow.guard`, and leaves `revisions.dropCopy` out, so an import never deletes a
+  working copy.
 
 - `content-default`: the step argument `filter=<field,field>` of `content.list`, for example
   `content.list:pages?status=published&filter=category,date`. A request may then filter by those fields with

@@ -98,6 +98,8 @@ leaves them as they are, `overwrite` writes over them, `stop` refuses to start w
 previous one has settled; a cycle of optional references is cut and the references are filled in at the end by a
 relink pass. An import is not undone: cancelling stops further entries and keeps what was written. A user account is
 created deactivated and without a usable password, and the importing account itself is never changed.
+An import never deletes a working copy, on a live or an offline page: the derived pipeline leaves
+`revisions.dropCopy` out, and the copy stays to be applied or discarded.
 
 **Importing a file that lacks hidden blocks.** For a collection the manifest marks with `hiddenBlocksOmitted`, the check
 pass reads, through `content@1`, the stored document of every entry whose verdict names one (`existingId`), in the

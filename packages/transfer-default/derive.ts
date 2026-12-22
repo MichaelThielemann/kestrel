@@ -112,7 +112,7 @@ function substitute(spec: string): string | null {
   const name = nameOf(spec);
   if (GUARDED_WRITES.has(name)) return withoutPrecondition(spec);
   if (IDENTIFY.has(name)) return "authn.identifyActor";
-  if (name === "authn.requireRecentAuth") return null;
+  if (name === "authn.requireRecentAuth" || name === "revisions.dropCopy") return null;
   if (name === "content.create") return `content.createWithId${spec.slice(name.length)}`;
   if (name === "media.upload") return `media.uploadWithId${spec.slice(name.length)}`;
   if (name === "authn.createUser") return `authn.importUser${spec.slice(name.length)}`;
@@ -180,7 +180,7 @@ function refuseRequestBound(derived: DerivedTransfer, source: string, steps: rea
  * Derives, from the save and read pipelines a server boots, one import pipeline and one check pipeline per route, one
  * export pipeline per export route, and the event trigger that runs each. An import pipeline is its save pipeline with the entry's origin changed: it starts with
  * `transfer.loadEntry:<pipeline>`, identifies the job's user with `authn.identifyActor` in place of `authn.requireUser`
- * and `authn.identifyUser`, drops `authn.requireRecentAuth`, writes under the fixed id with `content.createWithId`,
+ * and `authn.identifyUser`, drops `authn.requireRecentAuth` and `revisions.dropCopy`, so that an import never deletes a working copy, writes under the fixed id with `content.createWithId`,
  * `media.uploadWithId` and `authn.importUser`, runs `workflow.guard` and `revisions.keepLive` with `origin=import`, drops the argument
  * `expectedUpdatedAt=required` of `content.update`, `content.set` and `content.removeTranslation`, since an import run
  * has read no document, and, for content whose save

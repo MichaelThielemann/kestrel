@@ -137,7 +137,8 @@ except one that applies a copy; creating a document writes no stored locale and 
 is decided once:
 
 - an import (`origin=import`, which `transfer-default` puts on the derived pipeline) passes: it overwrites the
-  locale, a copy left behind meets the stale check when it is applied;
+  locale and never deletes a working copy, on a live or an offline page, because the derived pipeline leaves
+  `revisions.dropCopy` out; the copy meets the stale check when it is applied;
 - restoring from the trash writes only a locale that is not stored, so there is nothing live to protect, and
   `keepLive` lets it through; it refuses it when the locale is stored live, like any write;
 - a transition, scheduled or not, changes the status through `workflow-default` and writes no content, so it needs
