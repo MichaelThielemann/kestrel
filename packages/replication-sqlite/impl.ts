@@ -1,7 +1,7 @@
 import type { ReplicationNote } from "./noteCodes.ts";
 export { readSiteId, siteMarkerKey } from "./siteMarker.ts";
 import { randomBytes } from "node:crypto";
-import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
@@ -10,7 +10,6 @@ import { isDatabaseSaved } from "@michaelthielemann/kestrel-contracts/helpers/da
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
-import { instanceLockFile } from "@michaelthielemann/kestrel/instanceLock";
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { checksumDocument, checksumKey, signingOf, UNSIGNED_RESTORE, type Signing } from "./checksum.ts";
@@ -18,6 +17,7 @@ import { backfillAttempted, guardDatabaseFiles, shipAfterLoss } from "./database
 import { createListingCache } from "./listingCache.ts";
 import { applySegments, readVerified, SEGMENT_TARGET_BYTES, type Checks } from "./segmentReads.ts";
 import { readSnapshot, type WalState } from "./snapshot.ts";
+import { damageOf, databasePath, moveInto, removeLossMarker, setAside, writeLossMarker } from "./startFiles.ts";
 import { COPY_BACK, RESTART } from "./workerScripts.ts";
 import { applySegment, FRAME_HEADER_SIZE, FrameScanner, frameSize, parseWalHeader, WAL_HEADER_SIZE, walHeaderChecksum, type WalChecksum, type WalHeader } from "./wal.ts";
 import { emptyWalHeader } from "./walHeader.ts";
@@ -281,26 +281,26 @@ export function restoreMarker(file: string): string {
   return `${file}.restore`;
 }
 
-function databasePath(file: string): string {
-  const absolute = resolve(file);
-  return instanceLockFile(absolute)?.slice(0, -".instance-lock".length) ?? absolute;
-}
-
-/** Moves a database rebuilt by `prepareRestore` into place; `beforeSwap` runs before the old file is removed, while the restore can still be applied again. */
-export function applyPendingRestore(file: string, beforeSwap: () => void = () => {}): boolean {
+/**
+ * Puts a database rebuilt by `prepareRestore` at the path of `file`; `beforeSwap` runs first, while the restore can
+ * still be applied again. The database at that path stays beside it under another name, the newest three of them.
+ * A staged file that fails `quick_check` gets the name `<file>.restore.damaged` and the database stays.
+ */
+export function applyPendingRestore(file: string, beforeSwap: () => void = () => {}, logger: Logger = silentLogger): boolean {
   const restored = restoreMarker(file);
   removeImage(partFile(restored));
   if (!existsSync(restored)) return false;
+  const damage = damageOf(restored);
+  if (damage !== null) {
+    renameSync(restored, `${restored}.damaged`);
+    logger.error("replication/sqlite: the prepared restore is damaged and is not applied; the database stays as it is", { file: `${restored}.damaged`, error: damage });
+    return false;
+  }
   beforeSwap();
   const target = databasePath(file);
-  for (const suffix of ["", "-wal", "-shm"]) rmSync(target + suffix, { force: true });
-  try {
-    renameSync(restored, target);
-  } catch (e) {
-    if (!(e instanceof Error && "code" in e && e.code === "EXDEV")) throw e;
-    copyFileSync(restored, target);
-    rmSync(restored);
-  }
+  setAside(target, logger);
+  moveInto(restored, target);
+  removeLossMarker(file);
   return true;
 }
 
@@ -698,7 +698,11 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   let orphan: { snapshot: string; origin: string | null } | null = null;
   const onStop = new Set<() => void>();
   const logger = options.logger ?? silentLogger;
-  const guard = guardDatabaseFiles(file, logger);
+  const noteLoss = (foreign: boolean): void => {
+    if (foreign) removeLossMarker(config.file);
+    else writeLossMarker(config.file, { prefix: config.prefix, generation });
+  };
+  const guard = guardDatabaseFiles(file, logger, noteLoss);
   const versionField = (): { kestrelVersion?: string } => {
     const version = options.kestrelVersion?.();
     return version === undefined ? {} : { kestrelVersion: version };
@@ -1223,24 +1227,16 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     return ok(sealedAs);
   };
 
-  const stageSealed = async (seal: Seal & { generation: string }): Promise<Result<void, BlobstoreError>> => {
-    const listed = await listReplica(blobs, config.prefix);
-    if (isErr(listed)) return listed;
-    const shown = new Set(listed.value.points.filter((p) => p.generation === seal.generation && p.kind === "wal").map((p) => segmentSeq(p.key)));
-    if (shown.size < seal.segments) return err(failure("TRANSIENT", "replication/sqlite: the listing does not show every segment of the sealed generation yet"));
-    const restored = await restoreFromBlobs(blobs, config.prefix, { generation: seal.generation }, staged, listed.value.points, listed.value.sizes, { signing });
-    if (isErr(restored)) return err(failure("TRANSIENT", `replication/sqlite: could not stage the sealed generation next to the database: ${restored.error.message}`, { cause: restored.error }));
-    restorePrepared = true;
-    return ok();
-  };
-
-  const loss = shipAfterLoss(guard, file, staged, logger, async () => {
-    if (guard.own.saved) return sealNow();
-    sealedAs = null;
-    const sealed = await sealNow();
-    if (isErr(sealed) || sealed.value === null) return sealed;
-    const kept = await stageSealed(sealed.value);
-    return isErr(kept) ? kept : sealed;
+  const loss = shipAfterLoss(guard, logger, {
+    file: resolve(config.file),
+    retryMs: options.checkIntervalMs ?? 1000,
+    unshippable: () => generation === null,
+    prepared: () => restorePrepared,
+    note: () => noteLoss(guard.foreign()),
+    seal: async () => {
+      if (!guard.own.saved) sealedAs = null;
+      return sealNow();
+    },
   });
 
   let current: { run: { started: boolean }; result: ReturnType<typeof runSync> } | null = null;

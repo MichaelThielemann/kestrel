@@ -189,28 +189,35 @@ and never delete, move or replace `<db>`, `<db>-wal` or `<db>-shm` while the ser
 ### From 7.0 on: the server reports `wal-lost`
 
 A server reports `wal-lost` when `<db>`, `<db>-wal` or `<db>-shm` was removed or replaced under it. It refuses writes
-at once, and reads too when `<db>` itself is gone. It ships the writes the replica lacks out of the log it holds open,
-seals the generation and stages it as `<db>.restore`.
+at once, and reads too when `<db>` itself is gone. It ships the writes the replica lacks out of the log it holds open
+and seals the generation. Kestrel deletes no database file over this, and leaves no log of its own beside a file it
+does not belong to.
 
-- **Health asks for a restart** (`restartRequired`): everything the server wrote is in the replica and in
-  `<db>.restore`. Restart. On a disk that goes with the container the start restores from the replica; on a disk that
-  outlives the process it puts `<db>.restore` in place of `<db>` and removes `-wal` and `-shm`. The note
-  `restore-prepared` and `pendingRestore` of `replication.readStatus` show the staged file. To keep the file that is at
-  `<db>` now, such as one you put there on purpose, delete `<db>.restore` before the restart.
+- **Another file is at `<db>`.** Someone put it there. The server moves its own log to `<db>.detached-<time>-wal`,
+  seals what it had and leaves your file alone: the next start opens it. The health report names the sealed generation
+  and the moved log. To return to the state the server had, call `replication.prepareRestore` with that generation and
+  restart.
+- **The log is gone, or `<db>` with nothing in its place.** The server leaves a note, `<db>.lost`. The next start
+  restores the generation it names and keeps the file that is at `<db>` as `<db>.previous-<time>`, with its logs. While
+  the generation cannot be restored, the start refuses and says why. To go on with the file as it is, which lacks
+  writes, delete `<db>.lost`.
+- **Health asks for a restart** (`restartRequired`): everything the server wrote is in the replica. Restart.
 - **Health is not ok and asks for no restart:** writes are still only in this process. The reason names the last failed
-  attempt, such as an unreachable store or no space to stage the file, which needs room for one more copy of the
-  database. Do not restart, redeploy, scale or kill the process; repair the cause and wait, the server tries again every
-  second. When it cannot succeed, or the reason says that this process has no snapshot in the replica yet, copy the data
-  out with the steps under "Rescue a server whose log is deleted" before anything stops the process. The script there
-  finds a deleted `-wal`; after only the database file was replaced, the files to copy are the ones
-  `ls -l /proc/<pid>/fd` shows as `<db> (deleted)` and `<db>-wal`.
+  attempt, such as an unreachable store. Do not restart, redeploy, scale or kill the process; repair the cause and wait,
+  the server tries again, waiting longer each time, up to a minute. A server that is stopped or killed now loses them.
+  When shipping cannot succeed, or the reason says "This cannot be shipped", copy the data out with the steps under
+  "Rescue a server whose log is deleted" and then stop the server.
+
+The start keeps the newest three `<db>.previous-<time>` files and the newest three detached logs and removes older ones,
+logging each. Delete them sooner once you need none of them; each is as large as the database or the log was.
 
 A stop waits for the shipping. It has no deadline of its own, so a store that hangs holds the process until the
-platform kills it, which loses what was not shipped.
+platform kills it, which loses what was not shipped. A server killed within the second before it notices that another
+file is at `<db>` leaves its log beside that file: delete `<db>-wal` and `<db>-shm` before the next start when you know
+that you replaced the file.
 
 A program that wrote to the database after the files were removed wrote into files of its own. Its rows are not in the
-replica, and where the server's copy of the database takes the place of the file, by a clean stop or by the restore,
-they are gone without a message. Take them out of `<db>` before the restart if you need them.
+replica, and the file they are in is kept as `<db>.previous-<time>` when the next start restores.
 
 ### Is a server affected
 
@@ -278,8 +285,13 @@ Then start from the replica, which is complete up to the deletion.
 
 ### Put the rescued database back
 
-**The disk outlives the process.** Stop the server. Move `<db>`, `<db>-wal` and `<db>-shm` aside, copy the checked
-`rescue.db` to `<db>`, start, and call `replication.snapshot`.
+**The disk outlives the process.** Stop the server. Move `<db>`, `<db>-wal` and `<db>-shm` aside and delete
+`<db>.restore` and `<db>.lost` if they exist, copy the checked `rescue.db` to `<db>`, start, and call
+`replication.snapshot`.
+
+The same holds before any change to the database of a stopped server, such as setting a password with
+`kestrel user set-password`: while `<db>.restore` or `<db>.lost` exists, the next start replaces the file and the change
+with it. Start the server once first, or delete the two files if you do not want what they would restore.
 
 **The disk goes with the container.** Place the database into the replica as a new generation, which the next start
 restores (see "Replica layout" in the replication-sqlite README). Stop the app first and keep it stopped until the

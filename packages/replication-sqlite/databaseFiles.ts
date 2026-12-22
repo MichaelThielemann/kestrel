@@ -1,4 +1,4 @@
-import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readSync, renameSync, statSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { endianness } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -7,6 +7,7 @@ import { databaseLossState, isDatabaseSaved, openDatabaseFile, type DatabaseLoss
 import { failure } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, type Result } from "@michaelthielemann/kestrel/result";
+import { asideName, pruneAside } from "./startFiles.ts";
 
 const SUFFIXES = ["", "-wal", "-shm"];
 const SHM_BACKFILL_ATTEMPTED = 128;
@@ -39,6 +40,8 @@ export interface DatabaseGuard {
   openWal(walFile: string): Promise<WalReader | null>;
   /** Why the last check could not look at the files, or null. */
   checkFailure(): string | null;
+  /** True when the path of the database holds a file this process did not have open. */
+  foreign(): boolean;
   close(): void;
 }
 
@@ -47,9 +50,9 @@ export interface DatabaseGuard {
  * is missing or another file means a connection of this process works on files nobody else sees. It
  * holds a descriptor of the `-wal`, which carries no SQLite locks, so what was committed stays readable.
  */
-export function guardDatabaseFiles(file: string, logger: Logger): DatabaseGuard {
+export function guardDatabaseFiles(file: string, logger: Logger, onLoss: (foreign: boolean) => void = () => {}): DatabaseGuard {
   const state = databaseLossState(file);
-  if (state.savers.size === 0) Object.assign(state, { lost: null, replaced: false, fenced: false });
+  if (state.savers.size === 0) Object.assign(state, { lost: null, replaced: false, detachedLog: null, fenced: false });
   const own = { saved: false };
   state.savers.add(own);
   const fence = new DatabaseSync(file);
@@ -71,29 +74,57 @@ export function guardDatabaseFiles(file: string, logger: Logger): DatabaseGuard 
     }
     return null;
   };
-  const watchReplaced = (): void => {
-    if (state.replaced || !seen.has("")) return;
+  const failedToCheck = (cause: unknown): void => {
+    failed = `replication/sqlite: the database files could not be checked: ${cause instanceof Error ? cause.message : String(cause)}`;
+  };
+  const gone = (): boolean => seen.has("") && identityOf(file) !== seen.get("");
+  const foreign = (): boolean => gone() && identityOf(file) !== undefined;
+  const detach = (): void => {
+    const name = asideName(file, "detached");
+    for (const suffix of SUFFIXES.slice(1)) {
+      if (identityOf(file + suffix) !== seen.get(suffix) || !seen.has(suffix)) continue;
+      renameSync(file + suffix, name + suffix);
+      state.detachedLog = name;
+    }
+    pruneAside(file, "detached", logger);
+  };
+  const report = (): void => {
     try {
-      state.replaced = identityOf(file) !== seen.get("");
+      onLoss(foreign());
     } catch (cause) {
-      failed = `replication/sqlite: the database files could not be checked: ${cause instanceof Error ? cause.message : String(cause)}`;
+      logger.error("replication/sqlite: could not leave a note for the next start; trying again", { file, error: cause instanceof Error ? cause.message : String(cause) });
+    }
+  };
+  let wasForeign = false;
+  const watchDatabase = (first: boolean): void => {
+    try {
+      const another = foreign();
+      if (!state.replaced && gone()) {
+        detach();
+        state.replaced = true;
+        report();
+      } else if (first || another !== wasForeign) report();
+      wasForeign = another;
+    } catch (cause) {
+      failedToCheck(cause);
     }
   };
   const lost = (): boolean => {
-    if (state.lost === null) {
+    const first = state.lost === null;
+    if (first) {
       let found: string | null;
       try {
         found = changed();
         failed = null;
       } catch (cause) {
-        failed = `replication/sqlite: the database files could not be checked: ${cause instanceof Error ? cause.message : String(cause)}`;
+        failedToCheck(cause);
         return false;
       }
       if (found === null) return false;
       state.lost = `replication/sqlite: ${found} while this process had the database open; another program that opened the database, or removed or moved its files, does this`;
       logger.error(`${state.lost}; writes are refused, reads too once the database file itself is gone, and what the replica lacks is shipped from the open log`, { file });
     }
-    watchReplaced();
+    watchDatabase(first);
     if (!state.fenced) {
       try {
         fence.exec("BEGIN IMMEDIATE");
@@ -132,6 +163,7 @@ export function guardDatabaseFiles(file: string, logger: Logger): DatabaseGuard 
       return held();
     },
     checkFailure: () => failed,
+    foreign,
     close() {
       if (fencing) {
         fence.exec("ROLLBACK");
@@ -141,38 +173,66 @@ export function guardDatabaseFiles(file: string, logger: Logger): DatabaseGuard 
       if (walFd !== null) closeSync(walFd);
       walFd = null;
       state.savers.delete(own);
-      if (state.savers.size === 0) Object.assign(state, { lost: null, replaced: false });
+      if (state.savers.size === 0) Object.assign(state, { lost: null, replaced: false, detachedLog: null });
     },
   };
 }
 
-/**
- * What happens after a loss: `seal` ships what the replica lacks and seals the generation. Only once it
- * succeeded is the record of the database `saved`, which lets the health ask for a restart.
- */
-export function shipAfterLoss<T extends { generation: string }>(guard: DatabaseGuard, file: string, staged: string, logger: Logger, seal: () => Promise<Result<T | null, BlobstoreError>>) {
+/** What {@link shipAfterLoss} needs from the replication it serves. */
+export interface LossShipping<T> {
+  /** The database file as configured, for the report. */
+  file: string;
+  /** The delay before the second attempt; it doubles up to a minute. */
+  retryMs: number;
+  /** True while there is no generation to ship into. */
+  unshippable(): boolean;
+  /** True once this process prepared a restore, which the next start applies before anything else. */
+  prepared(): boolean;
+  /** Leaves the note the next start acts on; throws when it cannot. */
+  note(): void;
+  /** Ships what the replica lacks and seals the generation. */
+  seal(): Promise<Result<T | null, BlobstoreError>>;
+}
+
+/** What happens after a loss: the record of the database is `saved`, which lets the health ask for a restart, only once `seal` succeeded. */
+export function shipAfterLoss<T extends { generation: string }>(guard: DatabaseGuard, logger: Logger, shipping: LossShipping<T>) {
   let failed: string | null = null;
   let retrying = false;
+  let delay = 0;
+  let notBefore = 0;
+  let sealedGeneration: string | null = null;
   const report = (): string | null => {
-    if (guard.state.lost === null) return null;
-    if (isDatabaseSaved(guard.state)) return `${guard.state.lost}. Every write of this process is in the replica, the generation is sealed and staged as ${staged}, which the next start on this disk puts in place of the database: restart the process. To keep the file at the database path instead, delete ${staged} first`;
-    if (guard.own.saved) return `${guard.state.lost}. Another replication of this database has not saved what its replica lacks yet, so do not restart the process`;
+    const { lost, detachedLog } = guard.state;
+    if (lost === null) return null;
+    if (isDatabaseSaved(guard.state)) {
+      const state = `generation ${sealedGeneration ?? "none"} of the replica`;
+      if (shipping.prepared()) return `${lost}. Every write of this process is sealed in ${state}. A restore prepared before is applied by the next start instead: delete ${shipping.file}.restore to keep that from happening. Restart the process`;
+      if (!guard.foreign()) return `${lost}. Every write of this process is sealed in ${state}: restart the process. On a disk that outlives it, the next start restores that generation and keeps the file at ${shipping.file} under another name`;
+      const log = detachedLog === null ? "" : `, and the log it wrote to is ${detachedLog}-wal`;
+      return `${lost}. The file at ${shipping.file} is not the one this process wrote; it stays as it is and the next start opens it. What this process had is sealed in ${state}${log}; to return to it, call replication.prepareRestore with that generation and restart. Restart the process`;
+    }
+    if (guard.own.saved) return `${lost}. Another replication of this database has not saved what its replica lacks yet, so do not restart the process`;
+    if (shipping.unshippable()) return `${lost}. This cannot be shipped. Copy the data out now, then stop the server.`;
     const why = failed === null ? "" : ` (last attempt: ${failed})`;
-    return `${guard.state.lost}. Writes the replica lacks are only in this process, so do not restart it; shipping them is retried${why}. See "Opening the database next to a running server" in the operations guide`;
+    return `${lost}. Writes the replica lacks are only in this process, so do not restart it; shipping them is retried${why}. See "Opening the database next to a running server" in the operations guide`;
   };
   const save = async (): Promise<Result<T | null, BlobstoreError>> => {
     let sealed: Result<T | null, BlobstoreError>;
     try {
-      sealed = await seal();
+      shipping.note();
+      sealed = await shipping.seal();
     } catch (cause) {
       sealed = err(failure("TRANSIENT", cause instanceof Error ? cause.message : String(cause), { cause }));
     }
     if (isErr(sealed)) {
-      if (failed !== sealed.error.message) logger.error("replication/sqlite: could not ship the writes the replica lacks; they are only in this process, so do not restart it; trying again", { file, error: sealed.error.message });
+      if (failed !== sealed.error.message) logger.error("replication/sqlite: could not ship the writes the replica lacks; they are only in this process, so do not restart it; trying again", { file: shipping.file, error: sealed.error.message });
       failed = sealed.error.message;
+      delay = Math.min(delay === 0 ? shipping.retryMs : delay * 2, 60_000);
+      notBefore = performance.now() + delay;
       return sealed;
     }
-    if (!guard.own.saved) logger.info("replication/sqlite: shipped and sealed everything this process committed", { file, generation: sealed.value?.generation });
+    sealedGeneration = sealed.value?.generation ?? null;
+    if (!guard.own.saved) logger.info("replication/sqlite: shipped and sealed everything this process committed", { file: shipping.file, generation: sealedGeneration });
     guard.own.saved = true;
     return sealed;
   };
@@ -180,9 +240,9 @@ export function shipAfterLoss<T extends { generation: string }>(guard: DatabaseG
     save,
     report,
     error: (): BlobstoreError => failure("TRANSIENT", report() ?? ""),
-    /** Saves through `queue` unless that is done or under way. */
+    /** Saves through `queue` unless that is done, under way or waiting for its next attempt. */
     retry(queue: (task: typeof save) => Promise<unknown>): void {
-      if (guard.own.saved || retrying) return;
+      if (guard.own.saved || retrying || performance.now() < notBefore) return;
       retrying = true;
       void queue(save).finally(() => {
         retrying = false;

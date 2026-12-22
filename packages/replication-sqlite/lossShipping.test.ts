@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
@@ -256,62 +256,55 @@ describe.skipIf(process.platform === "win32")("replication/sqlite after its data
   });
 });
 
-describe.skipIf(process.platform === "win32")("replication/sqlite before it asks for a restart on a disk that outlives the process", () => {
-  const restartedAfter = async (lose: (file: string) => void) => {
+const beside = (file: string, kind: string): string[] => readdirSync(dirname(file)).filter((name) => name.startsWith(`${basename(file)}.${kind}-`)).sort();
+
+describe.skipIf(process.platform === "win32")("replication/sqlite when another file takes the place of the database", () => {
+  const replaced = async (options: { storeDown?: boolean } = {}) => {
     const run = await running();
     await run.add(20);
     expectOk(await run.repl.sync());
     await run.add(10);
-    lose(run.file);
-    await until(() => askedToRestart(run.repl));
-    expect(run.repl.notes().map((note) => note.code)).toEqual(["wal-lost", "restore-prepared"]);
-    expect((await run.repl.status()).pendingRestore).toBe(restoreMarker(run.file));
-    expectOk(await run.repl.seal());
+    run.state.failing = options.storeDown === true;
+    foreignDatabase(`${run.file}.other`);
+    renameSync(`${run.file}.other`, run.file);
     return run;
   };
+  const untouched = (file: string) => {
+    const db = new DatabaseSync(file);
+    try {
+      return { rows: db.prepare("SELECT count(*) AS n FROM a").get()?.["n"], check: db.prepare("PRAGMA integrity_check").get()?.["integrity_check"] };
+    } finally {
+      db.close();
+    }
+  };
 
-  it("stages the sealed rows, which the next start puts in place of a database file another one was renamed over", async () => {
-    const run = await restartedAfter((file) => {
-      foreignDatabase(`${file}.other`);
-      renameSync(`${file}.other`, file);
-    });
-    run.close();
-    expect(applyPendingRestore(run.file)).toBe(true);
-    expect(contentOf(run.file)).toEqual({ rows: run.acknowledged(), check: "ok" });
-  });
-
-  it("stages them after a lost log too, so a killed process does not go on with the stale file", async () => {
-    const run = await restartedAfter(removeLog);
-    copyFileSync(restoreMarker(run.file), join(run.dir, "staged.db"));
-    expect(contentOf(join(run.dir, "staged.db"))).toEqual({ rows: run.acknowledged(), check: "ok" });
-  });
-
-  it("does not ask for a restart while the staging fails", async () => {
-    const run = await running();
-    await run.add(5);
-    expectOk(await run.repl.sync());
-    mkdirSync(restoreMarker(run.file));
-    removeLog(run.file);
-    await until(() => run.errors.some((message) => message.includes("could not ship")));
-    expect(run.repl.health()).toMatchObject({ ok: false, restartRequired: false });
-    rmSync(restoreMarker(run.file), { recursive: true });
+  it("moves its own log aside, ships what it had and leaves the file for the next start", async () => {
+    const run = await replaced();
     await until(() => askedToRestart(run.repl));
-  });
-
-  it("watches the files a symlinked database file leads to, and swaps the restore in behind the link", async () => {
-    const run = await running({ symlinked: true });
-    await run.add(20);
-    expectOk(await run.repl.sync());
-    await run.add(10);
-    removeLog(join(run.dir, "target.db"));
-    await until(() => askedToRestart(run.repl));
+    expect(existsSync(`${run.file}-wal`)).toBe(false);
+    expect(beside(run.file, "detached").some((name) => name.endsWith("-wal"))).toBe(true);
+    expect(existsSync(restoreMarker(run.file))).toBe(false);
+    const health = run.repl.health();
+    const generation = (await run.repl.status()).generation;
+    expect(!health.ok && health.reason).toContain(generation);
+    expect(!health.ok && health.reason).toContain(".detached-");
     expectOk(await run.repl.seal());
     run.close();
-    expect(applyPendingRestore(run.file)).toBe(true);
-    expect(lstatSync(run.file).isSymbolicLink()).toBe(true);
-    expect(contentOf(join(run.dir, "target.db"))).toEqual({ rows: run.acknowledged(), check: "ok" });
+    expect(applyPendingRestore(run.file)).toBe(false);
+    expect(untouched(run.file)).toEqual({ rows: 500, check: "ok" });
+    expect(await run.restored()).toEqual({ rows: run.acknowledged(), check: "ok" });
   });
 
+  it("leaves that file as it is when the store is down and the process stops", async () => {
+    const run = await replaced({ storeDown: true });
+    await until(() => !run.repl.health().ok);
+    run.close();
+    expect(existsSync(`${run.file}.lost`)).toBe(false);
+    expect(untouched(run.file)).toEqual({ rows: 500, check: "ok" });
+  });
+});
+
+describe.skipIf(process.platform === "win32")("replication/sqlite and what it asks of the next start", () => {
   it("asks for a restart only once every replication of the file has shipped what its replica lacks", async () => {
     const run = await running();
     const second = run.second();
@@ -330,6 +323,34 @@ describe.skipIf(process.platform === "win32")("replication/sqlite before it asks
     const out = join(run.dir, "second.db");
     expectOk(await restoreFromBlobs(second.blobs, "second/", {}, out));
     expect(contentOf(out)).toEqual({ rows: run.acknowledged(), check: "ok" });
+  });
+
+  it("waits longer between attempts while shipping fails", async () => {
+    const run = await running();
+    await run.add(5);
+    expectOk(await run.repl.sync());
+    await run.add(5);
+    run.state.failing = true;
+    let attempts = 0;
+    const put = run.blobs.put.bind(run.blobs);
+    run.blobs.put = async (...args) => {
+      attempts++;
+      return put(...args);
+    };
+    removeLog(run.file);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(attempts).toBeGreaterThan(1);
+    expect(attempts).toBeLessThan(12);
+  });
+
+  it("says that nothing can be shipped without a snapshot", async () => {
+    const run = await running();
+    await run.add(5);
+    removeLog(run.file);
+    await until(() => !run.repl.health().ok);
+    const health = run.repl.health();
+    expect(!health.ok && health.reason).toContain("This cannot be shipped. Copy the data out now, then stop the server.");
+    expect(health).toMatchObject({ restartRequired: false });
   });
 });
 

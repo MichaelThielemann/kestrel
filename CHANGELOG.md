@@ -976,9 +976,12 @@ section and later are checked against the rule reference.
   upgrade, do not open the database next to a running server**, and do not stop or restart a server whose log is already
   deleted before the rescue in the operations guide. The descriptors now stay open (`openDatabaseFile` of `contracts`).
   When the database file, its `-wal` or its `-shm` is removed or replaced under a server, `persistence-sqlite` refuses
-  writes at once, and reads once the database file itself is gone; `replication-sqlite` ships the writes the replica
-  lacks out of the log it holds open, seals the generation, stages it as `<file>.restore` for the next start (note code
-  `wal-lost`), and health asks for a restart only after that succeeded. A database file that is a symlink is followed.
+  writes at once, and reads once the database file itself is gone or replaced; `replication-sqlite` ships the writes the
+  replica lacks out of the log it holds open, seals the generation (note code `wal-lost`), and health asks for a restart
+  only after that succeeded. No database file is deleted: a server moves its log away from a file that took the place of
+  its database, and after a lost log the next start restores the sealed generation and keeps the old file. A restore
+  applied at start, also a prepared one, keeps the file it replaces as `<file>.previous-<time>`, the newest three, and a
+  damaged staged file is not applied. A database file that is a symlink is followed.
   See "Opening the database next to a running server" in the operations guide.
 - `media-default`: the output schema of `media.stripStored` names `pending`, which every answer already carried, so the
   served OpenAPI document and generated clients see the count the start-up warning tells operators to watch.

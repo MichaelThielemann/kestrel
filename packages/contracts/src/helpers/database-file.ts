@@ -102,6 +102,8 @@ export interface DatabaseLossState {
   lost: string | null;
   /** True once the database file itself was removed or replaced, so reads answer with data nobody else sees either. */
   replaced: boolean;
+  /** Where the `-wal` and `-shm` of this process are once the database file beside them is another: their name without that ending, else null. */
+  detachedLog: string | null;
   /** One entry for each part of the process that saves what was committed elsewhere, `saved` once it did. */
   savers: Set<{ saved: boolean }>;
   /** True while one of them holds the write lock of the database. */
@@ -127,7 +129,7 @@ export function databaseLossState(file: string): DatabaseLossState {
   const losses = sharedLosses();
   const known = key === undefined ? undefined : losses.get(key);
   if (known !== undefined) return known;
-  const created: DatabaseLossState = { lost: null, replaced: false, savers: new Set(), fenced: false };
+  const created: DatabaseLossState = { lost: null, replaced: false, detachedLog: null, savers: new Set(), fenced: false };
   if (key !== undefined) losses.set(key, created);
   return created;
 }

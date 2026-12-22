@@ -451,16 +451,28 @@ The module checks on every sync and every second in between that the database fi
 still the ones it started with, following a symlinked `file`, and holds a descriptor of the `-wal`, which carries no
 SQLite locks. Once one of the three was removed or replaced, it logs the error once, holds the database's write lock,
 and `persistence/sqlite` refuses every write on the file at once with `TRANSIENT`, and every read too once the database
-file itself is gone. The module then ships what the replica lacks out of the held log into the current generation,
-writes `sealed.json` and stages that generation as `<file>.restore`, which the next start on this disk puts in place of
-the database. Until that succeeded, `health()` is `ok: false` without `restartRequired`, in this module and in the
-others on the file, since a restart would discard those writes; it tries again every second. With two instances on one
-file, the restart is asked for once each has done so. After it, `health()` asks for the restart.
-`replication.readStatus` carries the notes `wal-lost` and `restore-prepared`, and `sync` and `snapshot` fail with
-`TRANSIENT`. Without a snapshot of this process in the replica yet there is nothing to ship into, and `health()` stays
-without `restartRequired`: copy the data out first. A stop waits for the shipping and has no deadline of its own, so a
-store that hangs holds the process until the platform kills it. A check that fails, such as for a missing permission,
-leaves the note `files-check-failed` and `ok: true`.
+file itself is gone or replaced. The module then ships what the replica lacks out of the held log into the current
+generation and writes `sealed.json`. Until that succeeded, `health()` is `ok: false` without `restartRequired`, in this
+module and in the others on the file, since a restart would discard those writes; it tries again, waiting longer each
+time, up to a minute. With two instances on one file, the restart is asked for once each has done so. After it,
+`health()` asks for the restart. `replication.readStatus` carries the note `wal-lost`, and `sync` and `snapshot` fail
+with `TRANSIENT`.
+
+No database file is deleted over this, and no log of the process stays beside a file it does not belong to:
+
+- **Another file took the place of the database.** The module renames its `-wal` and `-shm` to
+  `<file>.detached-<time>-wal` and `-shm`. The next start opens the file that was put there; the health report names the
+  sealed generation, which `replication.prepareRestore` returns to.
+- **The log or the database file is gone.** The module writes `<file>.lost`, naming the prefix and the generation. The
+  next start restores that generation, sealed or not, keeps the database file it replaces as `<file>.previous-<time>`,
+  and refuses to start while it cannot, until `<file>.lost` is deleted.
+
+A restore prepared by `replication.prepareRestore` is applied before the note and also keeps the file it replaces. A
+staged file that fails `quick_check` is renamed to `<file>.restore.damaged` and not applied. The newest three
+`previous` and `detached` sets are kept. Without a snapshot of this process in the replica yet there is nothing to ship
+into, and `health()` says to copy the data out. A stop waits for the shipping and has no deadline of its own, so a store
+that hangs holds the process until the platform kills it. A check that fails, such as for a missing permission, leaves
+the note `files-check-failed` and `ok: true`.
 
 **Another writer.** Only one process may replicate a database to a prefix. A sync lists the
 replica when its last successful listing is five minutes old or older, notes another writer and removes

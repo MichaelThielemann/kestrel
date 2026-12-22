@@ -122,6 +122,6 @@ describe.skipIf(process.platform === "win32")("replication/sqlite beside another
   });
 
   it("asks for a restart, logs and refuses writes once the WAL was removed under it", () => {
-    expect(serve("wal-removed").report).toEqual({ health: { ok: false, restartRequired: true, namesWal: true }, writeAccepted: false, answeredAtOnce: true, syncOk: false, sealOk: true, notes: ["wal-lost", "restore-prepared"], logged: 1 });
+    expect(serve("wal-removed").report).toEqual({ health: { ok: false, restartRequired: true, namesWal: true }, writeAccepted: false, answeredAtOnce: true, syncOk: false, sealOk: true, notes: ["wal-lost"], logged: 1 });
   });
 });
