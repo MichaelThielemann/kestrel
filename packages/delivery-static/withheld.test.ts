@@ -234,7 +234,7 @@ describe("delivery/static: a withheld address", () => {
     expect(h.blobs.files.get("site/llms.txt")).not.toContain("https://site.example/");
   });
 
-  it("is counted by reason, with the switch position and the first outputs, in the stale status", async () => {
+  it("is counted by reason, with the switch position and the first outputs of each reason, in the stale status", async () => {
     const h = await harness();
     for (let i = 0; i < 25; i++) {
       h.put(`p${String(i).padStart(2, "0")}`, `s${i}`);
@@ -243,11 +243,24 @@ describe("delivery/static: a withheld address", () => {
     }
     const status = expectOk(await h.delivery.readStaleStatus());
     expect(status.withheld).toMatchObject({ redirected: 24, gone: 1, redirectedFiles: "keep" });
-    expect(status.withheld.outputs).toHaveLength(20);
+    expect(status.withheld.outputs).toHaveLength(21);
     expect(status.withheld.outputs[0]).toEqual({ type: "pages", docId: "p00", locale: "", path: "/s0", reason: "gone", filesKept: false });
     expect(status.withheld.outputs[1]).toEqual({ type: "pages", docId: "p01", locale: "", path: "/s1", reason: "redirected", target: "/elsewhere", filesKept: false });
     const removing = await harness({ redirectedFiles: "remove" });
     expect(expectOk(await removing.delivery.readStaleStatus()).withheld).toEqual({ redirected: 0, gone: 0, redirectedFiles: "remove", outputs: [] });
+  });
+
+  it("lists up to 20 outputs of each reason in id order, however many of the other reason come first", async () => {
+    const h = await harness();
+    const ids = Array.from({ length: 47 }, (_, i) => `p${String(i).padStart(2, "0")}`);
+    for (const [i, id] of ids.entries()) {
+      h.put(id, id);
+      h.answers.at.set(`/${id}`, i < 25 ? MOVED : GONE);
+      await h.publish(id);
+    }
+    const { withheld } = expectOk(await h.delivery.readStaleStatus());
+    expect(withheld).toMatchObject({ redirected: 25, gone: 22 });
+    expect(withheld.outputs.map((output) => [output.docId, output.reason])).toEqual([...ids.slice(0, 20).map((id) => [id, "redirected"]), ...ids.slice(25, 45).map((id) => [id, "gone"])]);
   });
 
   it("counts withheld documents in publishAll", async () => {

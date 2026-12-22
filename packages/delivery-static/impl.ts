@@ -230,7 +230,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
         for (const row of rows) {
           if (row.withheld === undefined || row.withheld === null || row.path === null) continue;
           withheld[row.withheld.reason] += 1;
-          if (withheld.outputs.length < WITHHELD_LISTED) withheld.outputs.push({ type: row.type, docId: row.docId, locale: row.locale, path: row.path, ...row.withheld, filesKept: filesKept(row) });
+          if (withheld[row.withheld.reason] <= WITHHELD_LISTED) withheld.outputs.push({ type: row.type, docId: row.docId, locale: row.locale, path: row.path, ...row.withheld, filesKept: filesKept(row) });
         }
         return ok();
       });

@@ -124,7 +124,7 @@ export interface StaleStatus {
   undelivered: { at: number; outputs: UndeliveredCount[] } | null;
   /** The last scan for page outputs no status row owns: when it ran, how many paths it found and the first 20; `null` before the first scan. The scan only reports. */
   orphans: { at: number; count: number; paths: string[] } | null;
-  /** The withheld outputs by reason, the first 20 of them, and what `redirectedFiles` does with the files of a redirected address. */
+  /** The withheld outputs by reason, the first 20 of each reason in id order, and what `redirectedFiles` does with the files of a redirected address. */
   withheld: { redirected: number; gone: number; redirectedFiles: Config["redirectedFiles"]; outputs: WithheldOutput[] };
 }
 

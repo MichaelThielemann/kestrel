@@ -114,7 +114,8 @@ run `delivery.markWithheld:<reason>`, `delivery.servedPaths`, a step that filter
 change is already in the list `servedPaths` reads afterwards, and one that stores later marks its own page.
 
 `delivery.readStaleStatus` answers `withheld: { redirected, gone, redirectedFiles, outputs }`, with `outputs` as the
-first 20 `{ type, docId, locale, path, reason, target, filesKept }` (`target` for `redirected` only).
+first 20 of each reason in id order, as `{ type, docId, locale, path, reason, target, filesKept }` (`target` for
+`redirected` only).
 
 ## Publishing on save
 

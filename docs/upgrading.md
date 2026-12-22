@@ -969,11 +969,11 @@ The files of a redirected address stay as they are by default, so nothing change
 Set `redirectedFiles: "remove"` in the module config when something in front of the files answers the redirect at
 once; the files go with the next render of each page. The files of a gone address are always removed.
 
-Pages that stand as failed at a redirected address from before 7.0 settle with one run of `delivery.retryStale`
-(the retry button for failed pages) once the site's renderer answers them as redirected. The status table gets one
-nullable column, `withheld`. After going back to 6.x, run `delivery.publishAll:<type>` for every delivered type, or
-save each withheld page. A "publish all" wired to `delivery.markAll` does not bring them back: 6.x marks no withheld row and creates none for a
-document that has one.
+Pages that stand as failed at a redirected address from before 7.0 settle with one run of `delivery.retryStale` (the
+retry button for failed pages) once the site's renderer answers them as redirected. The status table gets one nullable
+column, `withheld`. After going back to 6.x, run `delivery.publishAll:<type>` for every delivered type, or save each
+withheld page. A "publish all" wired to `delivery.markAll` does not bring them back: 6.x marks no withheld row and
+creates none for a document that has one.
 
 ## Rule reference
 
