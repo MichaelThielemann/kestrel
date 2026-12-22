@@ -208,7 +208,7 @@ async function boot(): Promise<Kestrel> {
         { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
         { use: "./blobstore.ts", config: {} },
         { use: "@michaelthielemann/kestrel-media-default", config: { locales: ["de", "en"], defaultLocale: "de" } },
-        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["media.*"], reviewer: ["media.read"] }, anonymousFields: { media: ["id", "path", "alt", "textOrigin.alt"] }, fields: { reviewer: { media: ["description"] } } } },
+        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["media.*"], reviewer: ["media.read", "media.list"] }, anonymousFields: { media: ["id", "path", "alt", "textOrigin.alt"] }, fields: { reviewer: { media: ["description"] } } } },
         { use: "./helpers.ts", config: {} },
       ],
       triggers: [],
@@ -253,5 +253,21 @@ describe("media/default text origins through the steps and field grants", () => 
 
     const refused = { locale: "en", alt: "A lake", textOrigin: { alt: { ...SUGGESTED, kind: "human" } } };
     expect((await kestrel.run("updateMedia", { trigger, headers: admin, params: { id }, body: refused, payload: refused })).status).toBe(400);
+  });
+
+  it("refuses a search of the texts to a role whose grant withholds one of them, with the reason and the field, and still searches the file name", async () => {
+    const kestrel = await boot();
+    const admin = { "x-role": "admin" };
+    await kestrel.run("uploadMedia", { trigger, headers: admin, files: [{ field: "file", ...PNG }] });
+    const reviewer = { "x-role": "reviewer" };
+    const search = (headers: Record<string, string>, query: Record<string, string>) => kestrel.run("listMedia", { trigger, headers, query, payload: { ...query, ...(query.texts === undefined ? {} : { texts: true }) } });
+
+    const refused = await search(reviewer, { q: "lake", texts: "true", locale: "en" });
+    expect(refused).toMatchObject({ status: 400, code: "VALIDATION" });
+    expect(refused.details).toMatchObject({ reason: "unreadable-field" })
+    expect(typeof refused.details?.field).toBe("string");
+
+    expect((await search(reviewer, { q: "lake", locale: "en" })).status).toBe(200);
+    expect((await search(admin, { q: "lake", texts: "true", locale: "en" })).status).toBe(200);
   });
 });
