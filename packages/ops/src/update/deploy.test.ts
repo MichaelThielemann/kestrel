@@ -130,7 +130,7 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
     const promoted = records.indexOf("promote:done");
     expect(records.slice(promoted + 1, promoted + 4)).toEqual(["swap:started", "swap:done", "start:started"]);
     const done = run.records.filter((r) => r.phase === "deploy" && r.state === "done" && r.step !== "backup" && r.step !== "run-done").map((r) => r.step);
-    expect(done).toEqual(["gate", "stage", "configuration", "precopy", "stop", "seal", "cutover-backup", "migrate", "promote", "swap", "start", "verify", "retire"]);
+    expect(done).toEqual(["gate", "stage", "configuration", "precopy", "stop", "seal", "cutover-backup", "database-check", "migrate", "promote", "swap", "start", "verify", "retire"]);
     expect(run.records.find((r) => r.step === "gate" && r.state === "done")?.data.receipt).toMatch(/^[0-9a-f]{64}\/prep01$/);
     expect(s.steps.retire).toHaveBeenCalledTimes(1);
     expect(s.steps.retiredStates).toEqual(["verified"]);
@@ -730,7 +730,7 @@ describe("continuing an interrupted deploy", { timeout: 30_000 }, () => {
     await receiptFor(ctx, pending);
     await expect(deploy(ctx)).rejects.toBeInstanceOf(Interrupted);
     const run = await readUpdateRun(ctx, ctx.run.id);
-    expect(run.lastDone).toEqual({ phase: "deploy", step: "cutover-backup" });
+    expect(run.lastDone).toEqual({ phase: "deploy", step: "database-check" });
     if (real !== undefined) steps.migrateCopy.mockImplementation(real);
     const resumed = await h.context({ run, answers: ANSWERS, steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy } });
     const outcome = await continueDeploy(resumed, run);
@@ -756,7 +756,7 @@ describe("continuing a deploy from another process than the one that started it"
     await expect(deploy(ctx)).rejects.toBeInstanceOf(Interrupted);
     if (real !== undefined) steps.migrateCopy.mockImplementation(real);
     const run = await readUpdateRun(ctx, ctx.run.id);
-    expect(run.lastDone).toEqual({ phase: "deploy", step: "cutover-backup" });
+    expect(run.lastDone).toEqual({ phase: "deploy", step: "database-check" });
     return { h, steps, run };
   }
 
@@ -1275,7 +1275,7 @@ describe("the cutover database a deploy without a migration promotes", { timeout
     };
     await expect(deploy(ctx)).rejects.toBeInstanceOf(Interrupted);
     const run = await readUpdateRun(ctx, ctx.run.id);
-    expect(run.lastDone).toEqual({ phase: "deploy", step: "cutover-backup" });
+    expect(run.lastDone).toEqual({ phase: "deploy", step: "database-check" });
     return run;
   }
 

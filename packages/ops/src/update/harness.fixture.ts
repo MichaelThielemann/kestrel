@@ -13,7 +13,7 @@ import { createWorkspace } from "../workspace.ts";
 import { fakeRelease, FakeUpdateTarget, type FakeRelease } from "./fakeUpdateTarget.fixture.ts";
 import { RUN_STEP } from "./journal.ts";
 import { defaultSteps } from "./steps.ts";
-import type { UpdateContext, UpdateRun, UpdateSteps } from "./types.ts";
+import type { DatabaseCheck, UpdateContext, UpdateRun, UpdateSteps } from "./types.ts";
 
 /** Options of {@link createUpdateHarness}. */
 export interface UpdateHarnessOptions {
@@ -37,6 +37,7 @@ export interface ContextOptions {
   steps?: Partial<UpdateSteps>;
   answers?: Record<string, string>;
   yes?: boolean;
+  checkDatabase?: DatabaseCheck;
 }
 
 /** Lines a context wrote, by stream. */
@@ -123,6 +124,7 @@ export function createUpdateHarness(options: UpdateHarnessOptions = {}): UpdateH
         update: updateSettings(env),
         release: { dir: releaseDir, projectDir: root, versions: toRelease.versions, lockfileSha256: null },
         host: {},
+        ...(ctxOptions.checkDatabase === undefined ? {} : { checkDatabase: ctxOptions.checkDatabase }),
         run: { id: run.runId },
         steps: { ...defaultSteps(), ...ctxOptions.steps },
       };

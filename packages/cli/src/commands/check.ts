@@ -1,7 +1,8 @@
-import type { BootProblem, BootWarning, NotChecked } from "@michaelthielemann/kestrel";
+import type { BootProblem, BootWarning, ModuleWarning, NotChecked } from "@michaelthielemann/kestrel";
 import type { HostProblem, LoadIssue } from "@michaelthielemann/kestrel-upgrade/plugin";
 import { describeUnsetEnv, type UnsetEnvRead } from "@michaelthielemann/kestrel-upgrade/project";
 import { parseStrict } from "../args.ts";
+import { isFile } from "../databaseCopy.ts";
 import { inspectProject, type PluginInfo } from "../inspectProject.ts";
 import { COMMAND_USAGE, cliVersion } from "../usage.ts";
 
@@ -11,6 +12,9 @@ export interface UnsetEnvWarning {
   variables: UnsetEnvRead[];
   message: string;
 }
+
+/** A warning that stops a deploy, which `kestrel check --db` reports as an error. */
+export type DatabaseProblem = ModuleWarning & { severity: "error" };
 
 /** `kestrel check --json`, `schema: 1`. */
 export interface CheckReport {
@@ -24,6 +28,19 @@ export interface CheckReport {
   notChecked: NotChecked[];
   host: HostProblem[];
   sandbox: { rewritten: readonly string[]; consented: readonly string[]; outside: readonly string[] };
+  /** Present with `--db`: the database the project was started on and the warnings that stop a deploy, as errors. */
+  db?: { file: string; problems: DatabaseProblem[] };
+}
+
+/** Splits the warnings a module marked `stopsDeploy` from the others. */
+export function splitDeployStoppers<T extends BootWarning | UnsetEnvWarning>(warnings: readonly T[]): { stoppers: DatabaseProblem[]; rest: T[] } {
+  const stoppers: DatabaseProblem[] = [];
+  const rest: T[] = [];
+  for (const warning of warnings) {
+    if (warning.code === "module-warning" && warning.stopsDeploy === true) stoppers.push({ ...warning, severity: "error" });
+    else rest.push(warning);
+  }
+  return { stoppers, rest };
 }
 
 function unsetEnvWarnings(variables: UnsetEnvRead[]): UnsetEnvWarning[] {
@@ -54,6 +71,10 @@ export function renderHuman(report: CheckReport): string {
     lines.push(`error    ${problem.code.padEnd(17)} ${where({ pipeline: problem.pipeline, step: problem.step, module: problem.module ?? problem.owner })}`);
     lines.push(`         ${problem.reason}`);
   }
+  for (const problem of report.db?.problems ?? []) {
+    lines.push(`error    ${problem.check.padEnd(17)} ${where({ module: problem.module, pipeline: problem.pipeline })}`);
+    lines.push(`         ${problem.message}`);
+  }
   for (const problem of report.host) {
     lines.push(`${problem.severity.padEnd(8)} ${problem.code.padEnd(17)} ${where({ pipeline: problem.pipeline, module: problem.module ?? problem.owner, file: problem.file })}`);
     lines.push(`         ${problem.reason}`);
@@ -68,7 +89,7 @@ export function renderHuman(report: CheckReport): string {
     const hint = report.sandbox.outside.includes(item.name) ? `; run with --run-setup ${item.name}` : "";
     lines.push(`skipped  ${item.kind} ${item.name} — ${item.because}${hint}`);
   }
-  const errors = report.issues.length + report.errors.length + report.host.filter((h) => h.severity === "error").length;
+  const errors = report.issues.length + report.errors.length + (report.db?.problems.length ?? 0) + report.host.filter((h) => h.severity === "error").length;
   const warnings = report.warnings.length + report.host.filter((h) => h.severity === "warning").length;
   const notChecked = report.notChecked.length === 0 ? "" : ` · ${report.notChecked.length} not checked`;
   lines.push(`${errors + warnings} problems: ${errors} error${errors === 1 ? "" : "s"}, ${warnings} warning${warnings === 1 ? "" : "s"}${notChecked}`);
@@ -76,7 +97,7 @@ export function renderHuman(report: CheckReport): string {
 }
 
 function exitCode(report: CheckReport, failOn: "error" | "warning"): number {
-  const errors = report.issues.length + report.errors.length + report.host.filter((h) => h.severity === "error").length;
+  const errors = report.issues.length + report.errors.length + (report.db?.problems.length ?? 0) + report.host.filter((h) => h.severity === "error").length;
   if (errors > 0) return 1;
   if (failOn === "warning" && (report.warnings.length > 0 || report.notChecked.length > 0 || report.host.length > 0)) return 1;
   return 0;
@@ -88,13 +109,15 @@ function print(report: CheckReport, json: boolean): void {
 
 /** `kestrel check`: the project's boot check, without starting it. */
 export async function run(argv: readonly string[]): Promise<number> {
-  const parsed = parseStrict(argv, { root: "string", json: "boolean", "fail-on": "string", "run-setup": "repeat", "no-plugins": "boolean" }, 0);
+  const parsed = parseStrict(argv, { root: "string", json: "boolean", "fail-on": "string", "run-setup": "repeat", "no-plugins": "boolean", db: "string" }, 0);
   if (!parsed.ok) return fail(parsed.error);
   const { args } = parsed;
   const failOn = args.strings.get("fail-on") ?? "error";
   if (failOn !== "error" && failOn !== "warning") return fail(`--fail-on takes error or warning, not "${failOn}"`);
   const json = args.booleans.has("json");
-  const result = await inspectProject({ root: args.strings.get("root") ?? ".", runSetup: args.repeated.get("run-setup") ?? [], noPlugins: args.booleans.has("no-plugins") });
+  const db = args.strings.get("db");
+  if (db !== undefined && !isFile(db)) return fail(`--db "${db}" is not a file`);
+  const result = await inspectProject({ root: args.strings.get("root") ?? ".", runSetup: args.repeated.get("run-setup") ?? [], noPlugins: args.booleans.has("no-plugins"), ...(db === undefined ? {} : { db }) });
   const tool = { name: "kestrel" as const, version: cliVersion() };
   if (!result.ok) {
     if (result.kind === "refused") {
@@ -106,8 +129,10 @@ export async function run(argv: readonly string[]): Promise<number> {
     print(report, json);
     return 1;
   }
-  const { prepared, bootCheck, host } = result.value;
+  const { prepared, bootCheck, host, dbRefusal } = result.value;
+  if (dbRefusal !== undefined) return fail(dbRefusal);
   const box = prepared.box;
+  const split = db === undefined ? undefined : splitDeployStoppers([...(bootCheck?.warnings ?? []), ...unsetEnvWarnings(prepared.unsetEnv)]);
   const report: CheckReport = {
     schema: 1,
     tool,
@@ -115,10 +140,11 @@ export async function run(argv: readonly string[]): Promise<number> {
     plugins: prepared.plugins,
     issues: prepared.issues,
     errors: bootCheck?.errors ?? [],
-    warnings: [...(bootCheck?.warnings ?? []), ...unsetEnvWarnings(prepared.unsetEnv)],
+    warnings: split === undefined ? [...(bootCheck?.warnings ?? []), ...unsetEnvWarnings(prepared.unsetEnv)] : split.rest,
     notChecked: bootCheck?.notChecked ?? [],
     host,
     sandbox: { rewritten: box?.rewritten ?? [], consented: box?.consented ?? [], outside: box?.outside ?? [] },
+    ...(db === undefined || split === undefined ? {} : { db: { file: db, problems: split.stoppers } }),
   };
   print(report, json);
   return exitCode(report, failOn);

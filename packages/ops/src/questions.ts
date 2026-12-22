@@ -18,6 +18,7 @@ export const QUESTIONS = {
   "cleanup-delete": { risky: true },
   "other-major": { risky: true },
   "secrets-changed": { risky: true },
+  "database-check": { risky: true },
 } as const;
 
 export type QuestionId = keyof typeof QUESTIONS;

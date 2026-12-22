@@ -8,6 +8,7 @@ import { blobstoreOf, MAX_SKEW_MS, refuseRuntimeBefore6 } from "../replica.ts";
 import { serverClock } from "../serverTime.ts";
 import { integrityCheck, referencedBlobs, sha256 } from "../sqlite.ts";
 import { listMap, type ObjectInfo, type ObjectStore } from "../store.ts";
+import { rehearseDatabase } from "./databaseCheck.ts";
 import { runContentMigrations } from "./contentMigrations.ts";
 import { updateKeys } from "./layout.ts";
 import { UNCHECKED_READINESS, unreachableReadiness } from "./gate.ts";
@@ -179,6 +180,8 @@ async function rehearse(ctx: UpdateContext, plan: UpdatePlan, copy: string, opti
     }
   };
   checks.push(await timed("migrate", () => rehearseStorage(ctx, plan, database, store)).catch((cause: unknown): RehearsalCheck => ({ name: "storage-migrations", ok: false, detail: messageOf(cause) })));
+  const checked = ctx.checkDatabase === undefined ? null : await timed("database-check", () => rehearseDatabase(ctx, database)).catch((cause: unknown): RehearsalCheck => ({ name: "database-check", ok: false, detail: messageOf(cause) }));
+  if (checked !== null) checks.push(checked);
   if (plan.content.length > 0) {
     const blobsDir = ctx.workspace.path("rehearsal-blobs");
     mkdirSync(blobsDir, { recursive: true });

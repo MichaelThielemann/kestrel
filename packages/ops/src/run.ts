@@ -26,7 +26,7 @@ import { status } from "./status.ts";
 import type { ObjectStore } from "./store.ts";
 import { localTarget, type TargetFactory } from "./target.ts";
 import type { UpdateCommands } from "./update/command.ts";
-import type { HostFacts, UpdateSteps } from "./update/types.ts";
+import type { DatabaseCheck, HostFacts, UpdateSteps } from "./update/types.ts";
 import { createWorkspace, stateDir, type Workspace } from "./workspace.ts";
 
 export { runUpdate, UPDATE_USAGE } from "./update/command.ts";
@@ -61,6 +61,8 @@ export interface RunOptions {
   releaseRoot?: string;
   /** Facts the host project contributes to an update, as `bundle.json` carries them. Default: none. */
   host?: HostFacts;
+  /** Checks a copy of the database by starting the release on it; `update prepare` and `update deploy` ask it about the data before anything changes and after the stop. Without it they warn and check nothing. */
+  checkDatabase?: DatabaseCheck;
   /** Steps of an update that replace the real ones; for tests of one phase. */
   updateSteps?: Partial<UpdateSteps>;
   /** Update commands that replace the real ones; for tests of the command line. */

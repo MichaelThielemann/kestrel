@@ -39,7 +39,7 @@ export const PREPARE_STEPS = ["preflight", "plan", "rehearsal", "receipt"] as co
  * serves; `stop` begins the app's downtime and `verify` ends it. `promote`, `swap` and `start` run as one step of the
  * tool without a question between them, and `retire` runs only after `verify` passed.
  */
-export const DEPLOY_STEPS = ["gate", "stage", "configuration", "precopy", "stop", "seal", "cutover-backup", "migrate", "promote", "swap", "start", "verify", "retire"] as const;
+export const DEPLOY_STEPS = ["gate", "stage", "configuration", "precopy", "stop", "seal", "cutover-backup", "database-check", "migrate", "promote", "swap", "start", "verify", "retire"] as const;
 export type DeployStep = (typeof DEPLOY_STEPS)[number];
 
 /** The steps of the migration of the cutover copy (phase `contentMigrations`), in journal order. */
@@ -209,6 +209,22 @@ export interface HostFacts {
   contentMigrations?: readonly string[];
 }
 
+/** A condition a check of a database copy found that stops a deploy: the module that reported it, its stable check name and its text. */
+export interface DatabaseProblem {
+  module: string;
+  check: string;
+  message: string;
+}
+
+/** What starting the release on a copy of the database found: the problems that stop a deploy and, when the start refused, why. */
+export interface DatabaseCheckResult {
+  problems: readonly DatabaseProblem[];
+  refusal: string | null;
+}
+
+/** Checks a copy of the database by starting the release on it; supplied by the command line, which can load the project. */
+export type DatabaseCheck = (database: string) => Promise<DatabaseCheckResult>;
+
 /** Why a rollback runs. `automatic`: a hard failure after the stop. `requested`: `update rollback`. `abort`: `update abort` after the promotion. */
 export type RollbackReason = { kind: "automatic"; failure: string } | { kind: "requested" } | { kind: "abort" };
 
@@ -360,6 +376,8 @@ export interface UpdateContext extends OpsContext {
   update: UpdateSettings;
   release: ReleaseFacts;
   host: HostFacts;
+  /** Checks a copy of the database; absent when the run was not started by a command line that can load the project. */
+  checkDatabase?: DatabaseCheck;
   run: { id: string };
   steps: UpdateSteps;
 }

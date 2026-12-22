@@ -1,0 +1,8 @@
+{
+  "name": "model-check-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@michaelthielemann/kestrel": "*"
+  }
+}

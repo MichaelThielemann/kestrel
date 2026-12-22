@@ -2,10 +2,18 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { hostFacts, type HostFacts } from "../hostFacts.ts";
+import { inspectProject, type Inspection, type PrepareFailure } from "../inspectProject.ts";
+import { splitDeployStoppers } from "./check.ts";
 import { OPS_PACKAGE, runOpsCommand } from "../ops.ts";
 import { COMMAND_USAGE } from "../usage.ts";
 
-type UpdateRunner = (argv: readonly string[], options: { host: HostFacts }) => Promise<number>;
+/** What the update assistant asks of a copy of the data: the problems that stop a deploy and, when the release refused to start on it, why. */
+export interface DatabaseCheckResult {
+  problems: Array<{ module: string; check: string; message: string }>;
+  refusal: string | null;
+}
+
+type UpdateRunner = (argv: readonly string[], options: { host: HostFacts; checkDatabase: (database: string) => Promise<DatabaseCheckResult> }) => Promise<number>;
 
 const isRunner = (value: unknown): value is UpdateRunner => typeof value === "function";
 
@@ -22,6 +30,18 @@ async function projectRunUpdate(root: string): Promise<UpdateRunner | null> {
   }
   return null;
 }
+
+/** What starting the project on a copy of its data found, as the update assistant takes it. */
+export function databaseCheckResult(result: { ok: true; value: Inspection } | PrepareFailure): DatabaseCheckResult {
+  if (!result.ok) return { problems: [], refusal: result.kind === "refused" ? result.message : result.outdated.map((o) => o.message).join("; ") };
+  const { prepared, bootCheck, dbRefusal } = result.value;
+  if (dbRefusal !== undefined) return { problems: [], refusal: dbRefusal };
+  const refused = [...prepared.issues.map((issue) => issue.message), ...(bootCheck?.errors ?? []).map((problem) => `${problem.code}: ${problem.reason}`)];
+  if (refused.length > 0) return { problems: [], refusal: refused.join("; ") };
+  return { problems: splitDeployStoppers(bootCheck?.warnings ?? []).stoppers.map((p) => ({ module: p.module, check: p.check, message: p.message })), refusal: null };
+}
+
+const checkDatabase = (root: string) => async (database: string): Promise<DatabaseCheckResult> => databaseCheckResult(await inspectProject({ root, runSetup: [], noPlugins: false, db: database }));
 
 const PLANNING = new Set(["prepare", "bundle", "deploy", "verify", "resume"]);
 
@@ -43,11 +63,11 @@ export async function run(argv: readonly string[]): Promise<number> {
   const root = process.cwd();
   const runUpdate = await projectRunUpdate(root);
   if (runUpdate === null) return runOpsCommand("update", argv);
-  if (!PLANNING.has(sub)) return runUpdate(argv, { host: {} });
+  if (!PLANNING.has(sub)) return runUpdate(argv, { host: {}, checkDatabase: checkDatabase(root) });
   const facts = await hostFacts(root);
   if (!facts.ok) {
     process.stderr.write(`kestrel update: ${facts.message}\n`);
     return 2;
   }
-  return runUpdate(argv, { host: facts.facts });
+  return runUpdate(argv, { host: facts.facts, checkDatabase: checkDatabase(root) });
 }

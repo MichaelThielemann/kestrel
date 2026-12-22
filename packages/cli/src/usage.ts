@@ -23,7 +23,7 @@ command's options.`;
 
 export const COMMAND_USAGE: Readonly<Record<string, string>> = {
   start: "usage: kestrel [start]\n\nStarts the project in the current directory. Takes no options.",
-  check: "usage: kestrel check [--root <dir>] [--json] [--fail-on error|warning] [--run-setup <use>]... [--no-plugins]",
+  check: "usage: kestrel check [--root <dir>] [--json] [--fail-on error|warning] [--run-setup <use>]... [--no-plugins] [--db <file>]",
   explain: "usage: kestrel explain <pipeline> [--json | --mermaid] [--depth <n>] [--root <dir>] [--run-setup <use>]... [--no-plugins]\n       kestrel explain --event <name> [--json | --mermaid] [--depth <n>] [--root <dir>] [--run-setup <use>]... [--no-plugins]",
   manifest: "usage: kestrel manifest [--json] [--root <dir>] [--run-setup <use>]... [--no-plugins]",
   openapi: "usage: kestrel openapi [--out <file>] [--title <t>] [--version <v>] [--server <url>] [--mount <path>] [--root <dir>] [--run-setup <use>]... [--no-plugins]",

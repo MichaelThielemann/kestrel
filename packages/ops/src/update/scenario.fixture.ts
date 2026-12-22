@@ -139,6 +139,9 @@ async function runSteps(ctx: UpdateContext, scenario: Scenario, run: UpdateRun |
       cutover = (await createBackup(ctx, { kind: "cutover", mode: { kind: "stopped", seal, stoppedAt: stoppedAt ?? ctx.clock() }, pinFor: UPDATE_PIN_PREFIX + ctx.run.id })).id;
       await ctx.journal.record("cutover-backup", "done", { ...deploy, backupId: cutover });
     },
+    "database-check": async () => {
+      await ctx.journal.record("database-check", "done", { ...deploy, checked: false });
+    },
     migrate: async () => {
       if (cutover === null) throw new Error("no cutover backup to migrate");
       await migrateCopy(ctx, cutover, migrated);

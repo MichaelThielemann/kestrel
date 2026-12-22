@@ -8,6 +8,7 @@ import type { HostProblem, LoadedProject, LoadIssue } from "@michaelthielemann/k
 import { loadBackendProject, mergeUnsetEnv, startEnvRecording, type UnsetEnvRead } from "@michaelthielemann/kestrel-upgrade/project";
 import { mergeSandboxEntries, sandboxBootInput, type SandboxResult } from "@michaelthielemann/kestrel-upgrade/sandbox";
 import { createScratchCopy, removeScratchCopy } from "@michaelthielemann/kestrel-upgrade/scratch";
+import { copyDatabase, sandboxedDatabaseFile } from "./databaseCopy.ts";
 import { mixedVersionProblems } from "./mixedVersions.ts";
 import { importProjectCore, isProjectLoad, projectCoreUrl, type ProjectCore } from "./projectCore.ts";
 import { cliVersion } from "./usage.ts";
@@ -16,6 +17,8 @@ export interface ProjectOptions {
   root: string;
   runSetup: readonly string[];
   noPlugins: boolean;
+  /** A database file whose committed content the sandboxed `persistence-sqlite` of the project starts on, as a copy. */
+  db?: string;
 }
 
 export interface PluginInfo {
@@ -182,12 +185,19 @@ export interface Inspection {
   prepared: PreparedProject;
   bootCheck?: BootCheck;
   host: HostProblem[];
+  /** Why `options.db` cannot be used; the boot was not checked then. */
+  dbRefusal?: string;
 }
 
 /** Runs `checkBoot()` of the project's own core on the sandboxed input, then the host plugin's `hostChecks`. */
 export async function inspectProject(options: ProjectOptions): Promise<{ ok: true; value: Inspection } | PrepareFailure> {
   return withProject(options, async (prepared) => {
     if (prepared.project === undefined || prepared.box === undefined) return { prepared: { ...prepared, issues: remapPaths(prepared.issues, prepared.scratchDir, prepared.root) }, host: [] };
+    if (options.db !== undefined) {
+      const target = sandboxedDatabaseFile(prepared.box.input);
+      if (!target.ok) return { prepared, host: [], dbRefusal: target.message };
+      copyDatabase(options.db, target.file);
+    }
     const bootCheck = await prepared.core.checkBoot({ ...prepared.box.input, root: prepared.scratchDir, logger: prepared.core.silentLogger }, { setup: prepared.box.setup });
     const host: HostProblem[] = [];
     const plugin = prepared.plugin?.plugin;

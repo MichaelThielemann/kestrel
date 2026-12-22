@@ -173,6 +173,7 @@ export async function runUpdate(argv: readonly string[], options: RunOptions = {
       update,
       release: { dir: resolve(options.releaseRoot ?? root, update.release.dir), projectDir: resolve(options.releaseRoot ?? root), versions: releaseVersions(project.versions), lockfileSha256: project.lockfileSha256 },
       host: options.host ?? {},
+      ...(options.checkDatabase === undefined ? {} : { checkDatabase: options.checkDatabase }),
       run: { id: runId },
       steps: { ...defaultSteps(), ...options.updateSteps },
     };
