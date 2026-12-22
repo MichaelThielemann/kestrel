@@ -16715,7 +16715,7 @@
       "factory": true,
       "description": {
         "effect": "write",
-        "summary": "Delete the working copy of one <arg> document and locale: the state applyCopy put on the context, else the state expectedUpdatedAt names, else whichever is stored; with absorb a save of content (not of the status alone) drops it",
+        "summary": "Delete the working copy of one <arg> document and locale: the state applyCopy put on the context, else the state expectedUpdatedAt names, else whichever is stored; with absorb only a write that carries a field other than the status drops it",
         "reads": [
           "params.id",
           "payload",

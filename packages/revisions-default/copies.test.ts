@@ -223,15 +223,33 @@ describe("revisions/default working copies: apply and drop", () => {
     expect((await read(wired, "alice", id)).result).toBeNull();
   });
 
-  it("absorbs the copy when an offline page is saved with content, but not when only its status changes", async () => {
+  type Write = { query?: Record<string, unknown>; body?: Record<string, unknown>; payload?: Record<string, unknown> };
+  async function absorbAfter(write: Write): Promise<{ status: number; kept: boolean }> {
     const wired = await wire();
     const { id, updatedAt } = await seed(wired, { title: "Live", status: "draft" });
     await save(wired, "alice", id, updatedAt, { title: "Draft", status: "draft" });
-    const statusOnly = await wired.run(["revisions.dropCopy:pages?absorb=true"], { params: { id }, query: { locale: "de" }, body: { status: "draft" }, payload: { locale: "de", status: "draft" } });
-    expect(statusOnly.status).toBe(200);
-    expect((await read(wired, "alice", id)).result).not.toBeNull();
-    await wired.run(["revisions.dropCopy:pages?absorb=true"], { params: { id }, query: { locale: "de" }, body: { title: "Saved" }, payload: { locale: "de", title: "Saved" } });
-    expect((await read(wired, "alice", id)).result).toBeNull();
+    const run = await wired.run(["revisions.dropCopy:pages?absorb=true"], { params: { id }, ...write });
+    return { status: run.status, kept: (await read(wired, "alice", id)).result !== null };
+  }
+
+  it.each(["published", "draft"])("keeps the copy when a write sets the status alone to %s", async (status) => {
+    expect(await absorbAfter({ body: { status }, payload: { status } })).toEqual({ status: 200, kept: true });
+  });
+
+  it("keeps the copy on a status-only write that names the locale and expectedUpdatedAt", async () => {
+    const query = { locale: "de", expectedUpdatedAt: 1 };
+    expect(await absorbAfter({ query, body: { status: "published" }, payload: { ...query, status: "published" } })).toEqual({ status: 200, kept: true });
+    expect(await absorbAfter({ body: { status: "published", locale: "de" }, payload: { status: "published", locale: "de" } })).toEqual({ status: 200, kept: true });
+  });
+
+  it("keeps the copy when the status comes by the query or by the payload alone", async () => {
+    const query = { locale: "de", status: "published" };
+    expect(await absorbAfter({ query, payload: query })).toEqual({ status: 200, kept: true });
+    expect(await absorbAfter({ payload: { status: "published" } })).toEqual({ status: 200, kept: true });
+  });
+
+  it.each([{ title: "Saved" }, { title: "Saved", status: "published" }])("drops the copy when the write carries content: %o", async (fields) => {
+    expect(await absorbAfter({ query: { locale: "de" }, body: fields, payload: { locale: "de", ...fields } })).toEqual({ status: 200, kept: false });
   });
 });
 

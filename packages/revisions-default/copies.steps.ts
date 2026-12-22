@@ -87,6 +87,10 @@ function statusOnly(revisions: Instance, fields: Record<string, unknown>): boole
   return keys.length === 1 && keys[0] === statusField && typeof value === "string" && !liveStatuses.includes(value);
 }
 
+function carriesContent(revisions: Instance, fields: Record<string, unknown>): boolean {
+  return Object.keys(fields).some((key) => key !== revisions.config.statusField);
+}
+
 async function stored(revisions: Instance, collection: string, id: string, locale: string): Promise<Result<ContentDocument | null, ContentError>> {
   if (revisions.content === undefined) return ok(null);
   return revisions.content.get(collection, id, revisions.defaultLocale === NO_LOCALE ? {} : { locale, fallback: false });
@@ -187,7 +191,7 @@ export function dropCopyStep(revisions: Instance) {
       if (!id) return ctx.fail("VALIDATION", "missing id");
       const where = localeFrom(ctx.params.locale, ctx.payload.locale, revisions.defaultLocale);
       if (flags.absorb === "true") {
-        if (statusOnly(revisions, payloadFields(ctx.payload, ctx.query, ctx.body))) return ok(ctx);
+        if (!carriesContent(revisions, payloadFields(ctx.payload, ctx.query, ctx.body))) return ok(ctx);
         const dropped = await copies.drop(collection, id, where);
         if (isErr(dropped)) return ctx.fail(dropped.error);
         return ok(ctx);

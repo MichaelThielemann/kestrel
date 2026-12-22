@@ -338,7 +338,7 @@ export default defineModule({
     }),
     dropCopy: (arg: string) => ({
       effect: "write" as const,
-      summary: `Delete the working copy of one ${parseStepArgument(arg).target} document and locale: the state applyCopy put on the context, else the state expectedUpdatedAt names, else whichever is stored; with absorb a save of content (not of the status alone) drops it`,
+      summary: `Delete the working copy of one ${parseStepArgument(arg).target} document and locale: the state applyCopy put on the context, else the state expectedUpdatedAt names, else whichever is stored; with absorb only a write that carries a field other than the status drops it`,
       reads: ["params.id", "payload", "identity?", "appliedCopy?"],
       writes: [],
       query: EXPECTED_QUERY,
