@@ -494,6 +494,46 @@ describe("delivery/static: a withheld answer that is already outdated when it is
     expect(await h.row("p1")).toMatchObject({ state: "withheld", staleAttempts: 0 });
   });
 
+  async function coverByRule(h: Awaited<ReturnType<typeof harness>>, path: string) {
+    h.answers.at.set(path, MOVED);
+    const { paths } = expectOk(await h.delivery.servedPaths());
+    expectOk(await h.delivery.markPaths(paths.filter((served) => served === path)));
+    expectOk(await h.delivery.markWithheld("redirected"));
+  }
+
+  it.each([
+    ["first publish", "keep"],
+    ["first publish", "remove"],
+    ["move", "keep"],
+    ["move", "remove"],
+  ] as const)("marks a live page once when a rule covers its new path during the render (%s, %s)", async (kind, redirectedFiles) => {
+    const h = await harness({ redirectedFiles });
+    h.put("p1", "old");
+    if (kind === "move") {
+      await h.publish("p1");
+      h.put("p1", "new");
+    }
+    const path = kind === "move" ? "/new" : "/old";
+    once(h, () => coverByRule(h, path));
+    expect(await h.publish("p1")).toMatchObject({ state: "live", path, stale: true, staleFailed: false });
+    expect(await h.marked()).toEqual(["p1"]);
+    await h.drain();
+    expect(await h.marked()).toEqual([]);
+    expect(await h.row("p1")).toMatchObject({ state: "withheld", path, staleAttempts: 0 });
+    expect(h.pageFiles()).toEqual(redirectedFiles === "keep" ? [`site${path}/index.html`] : []);
+  });
+
+  it("does not mark a live render at the path its row already holds", async () => {
+    const h = await harness();
+    h.put("p1", "old");
+    await h.publish("p1");
+    once(h, async () => {
+      expectOk(await h.delivery.markWithheld("redirected"));
+    });
+    await h.publish("p1");
+    expect(await h.marked()).toEqual([]);
+  });
+
   it("leaves other renders alone, also one whose dependencies are unknown", () => {
     const change = { type: WITHHELD_CHANGE, ids: ["redirected"] };
     const self = { type: "pages", docId: "p1", locale: "" };

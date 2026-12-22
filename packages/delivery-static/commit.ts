@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import type { DeliveryError, Flight, RenderOutcome, StatusRow, Target, Work } from "./types.ts";
-import { DEPENDENCY_SETS, STATUS } from "./constants.ts";
+import { DEPENDENCY_SETS, REMARKABLE, STATUS } from "./constants.ts";
 import { readsOf } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
@@ -110,8 +110,10 @@ export function createCommit(rt: Runtime) {
       const keepsItsMark = work.failure !== null && typeof before?.staleToken === "string";
       let overlaps = false;
       if (target.state !== "draft" && !keepsItsMark) {
+        const listed = before !== null && before.path === target.path && REMARKABLE.includes(before.state);
+        const watched = withheld?.reason ?? (target.state === "live" && !listed ? "redirected" : null);
         const reads = withheld !== null ? [] : set === null ? null : readsOf(work.set);
-        const checked = await rt.changes.overlapped(flight, output, reads, target.state === "live" ? target.path : null, withheld?.reason ?? null);
+        const checked = await rt.changes.overlapped(flight, output, reads, target.state === "live" ? target.path : null, watched);
         if (isErr(checked)) logger.error("delivery/static: could not read the change log, the output is marked again to be safe", { ...output, error: checked.error.message });
         overlaps = isErr(checked) || checked.value;
       }
