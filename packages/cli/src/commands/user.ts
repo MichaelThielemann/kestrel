@@ -3,7 +3,7 @@ import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { KestrelConfigInput } from "@michaelthielemann/kestrel/defineConfig";
 import { effectiveModuleConfig, type Kestrel, type ModuleDefinition, type PipelineDefinition } from "@michaelthielemann/kestrel";
 import { parseStrict } from "../args.ts";
-import { BOOT_WAIT_SECONDS, bootAudited, type AuditedBoot } from "../auditEntry.ts";
+import { bootAudited, type AuditedBoot } from "../auditEntry.ts";
 import { LATE, WAIT_SECONDS, within } from "../bounded.ts";
 import { moduleClosure, type ListedModule } from "../moduleClosure.ts";
 import { readPassword } from "../password.ts";
@@ -146,17 +146,13 @@ async function onAccount(core: ProjectCore, root: string, name: string, plan: Pl
   const action = plan(config, listed);
   if ("refused" in action) return { code: report(action), stuck: false };
   const booted = await bootAudited(core, root, config, modules, listed, new Set([...authn, ...action.uses]), action.pipelines);
-  if (!("kestrel" in booted)) {
-    const refused = `the modules did not start within ${BOOT_WAIT_SECONDS} s, most likely because of the audit module (${booted.audit}); nothing was changed`;
-    return { code: report({ refused, exit: 1 }), stuck: true };
-  }
   const changed = await changeAccount(booted, contract, action, name).then(
     (exit) => ({ exit }),
     (error: unknown) => ({ error }),
   );
   const stopped = await shutDown(booted.kestrel);
   if ("error" in changed) throw changed.error;
-  return { code: changed.exit.code, stuck: changed.exit.stuck || !stopped };
+  return { code: changed.exit.code, stuck: changed.exit.stuck || !stopped || booted.stuck === true };
 }
 
 async function changeAccount(booted: AuditedBoot, contract: Contract<unknown>, action: Action, name: string): Promise<Exit> {

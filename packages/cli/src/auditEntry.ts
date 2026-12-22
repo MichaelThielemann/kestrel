@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Kestrel, PipelineDefinition } from "@michaelthielemann/kestrel";
+import type { Kestrel, ModuleDefinition, PipelineDefinition } from "@michaelthielemann/kestrel";
 import type { KestrelConfigInput } from "@michaelthielemann/kestrel/defineConfig";
 import { stepPrefix } from "@michaelthielemann/kestrel/defineModule";
 import { LATE, within } from "./bounded.ts";
@@ -9,8 +9,7 @@ import type { ProjectCore } from "./projectCore.ts";
 const AUDIT_PREFIX = "audit";
 const RECORD_STEP = `${AUDIT_PREFIX}.record`;
 const THREW = /^pipeline "([^"]+)" step "\1" threw$/;
-/** How long a boot with the audit module may take before the command gives up on it. */
-export const BOOT_WAIT_SECONDS = 10;
+const SETUP_WAIT_SECONDS = 10;
 
 /** The booted project, and how an audit entry can be written in it: a `record` function, the reason why none can, or neither without an audit module. */
 export interface AuditedBoot {
@@ -19,11 +18,8 @@ export interface AuditedBoot {
   readonly unavailable?: string;
   /** What the step of a one-step pipeline named after it threw last, on one line. */
   readonly cause: (step: string) => string | undefined;
-}
-
-/** A boot that never settled; `audit` is the `use` of the audit module that was part of it. */
-export interface HungBoot {
-  readonly audit: string;
+  /** A `setup()` that was given up on may still hold the process open, so it has to be ended. */
+  readonly stuck?: boolean;
 }
 
 function reasonOf(core: ProjectCore, err: unknown): string {
@@ -54,7 +50,7 @@ export async function bootAudited(
   listed: readonly ListedModule[],
   uses: ReadonlySet<string>,
   pipelines: readonly PipelineDefinition[],
-): Promise<AuditedBoot | HungBoot> {
+): Promise<AuditedBoot> {
   const thrown = new Map<string, string>();
   const cause = (step: string): string | undefined => thrown.get(step);
   const logger = {
@@ -64,19 +60,30 @@ export async function bootAudited(
       if (step !== undefined && typeof data?.message === "string") thrown.set(step, data.message.replace(/\s+/g, " "));
     },
   };
-  const start = (wanted: ReadonlySet<string>, run: readonly PipelineDefinition[]): Promise<Kestrel> =>
-    core.boot({ config: { ...config, modules: config.modules.filter((entry) => wanted.has(entry.use)), triggers: [], http: null }, modules, pipelines: run, logger, root });
+  const start = (wanted: ReadonlySet<string>, run: readonly PipelineDefinition[], loaded = modules): Promise<Kestrel> =>
+    core.boot({ config: { ...config, modules: config.modules.filter((entry) => wanted.has(entry.use)), triggers: [], http: null }, modules: loaded, pipelines: run, logger, root });
   const audit = listed.find((entry) => stepPrefix(entry.module.name) === AUDIT_PREFIX);
   if (audit === undefined) return { kestrel: await start(uses, pipelines), cause };
+  let stuck = false;
+  const bounded = (module: ModuleDefinition): ModuleDefinition => ({
+    ...module,
+    async setup(...args: Parameters<ModuleDefinition["setup"]>) {
+      const instance = await within(Promise.resolve(module.setup(...args)), SETUP_WAIT_SECONDS);
+      if (instance !== LATE) return instance;
+      stuck = true;
+      throw new Error(`it did not finish within ${SETUP_WAIT_SECONDS} s`);
+    },
+  });
   try {
     const needed = audit.module.requires.flatMap((contract) => moduleClosure(listed, contract.name));
-    const kestrel = await within(start(new Set([...uses, audit.use, ...needed]), [...pipelines, { name: RECORD_STEP, steps: [RECORD_STEP] }]), BOOT_WAIT_SECONDS);
-    if (kestrel === LATE) return { audit: audit.use };
+    const wanted = new Set([...uses, audit.use, ...needed]);
+    const auditOnly = Object.fromEntries(Object.entries(modules).map(([use, module]) => [use, wanted.has(use) && !uses.has(use) ? bounded(module) : module]));
+    const kestrel = await start(wanted, [...pipelines, { name: RECORD_STEP, steps: [RECORD_STEP] }], auditOnly);
     return kestrel.steps.has(RECORD_STEP) ? { kestrel, cause, record: recorder(kestrel, cause) } : { kestrel, cause };
   } catch (err) {
     if (err instanceof core.KestrelBootError && err.code === "instance-locked") throw err;
     const kestrel = await start(uses, pipelines);
     const noRecordStep = err instanceof core.KestrelBootError && err.code === "unknown-step" && err.reason.includes(`"${RECORD_STEP}"`);
-    return noRecordStep ? { kestrel, cause } : { kestrel, cause, unavailable: reasonOf(core, err) };
+    return noRecordStep ? { kestrel, cause } : { kestrel, cause, stuck, unavailable: reasonOf(core, err) };
   }
 }

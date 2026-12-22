@@ -98,8 +98,9 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   not stop the change: the command says on standard error that no entry was written and why, and still exits `0`.
   It prints the result before it writes the entry, and waits at most 5 seconds for the entry and for the modules
   to shut down. An audit module that cannot be imported, such as a package that is not installed, stops the
-  command with nothing changed. So does one whose setup does not finish: the command gives up after 10 seconds, says
-  so on standard error and exits `1`. An entry that is not confirmed within 5 seconds may still be written. The
+  command with nothing changed. An audit module
+  whose setup takes longer than 10 seconds is skipped: the change is made without an entry, and the command says so on
+  standard error. An entry that is not confirmed within 5 seconds may still be written. The
   account is found by its name or email as stored, ignoring case when that is unambiguous. Exit `0` done, `1`
   refused or failed, `2` usage or configuration error. A second factor stays as it is; `user reset-mfa` removes it.
   Where the server cannot be stopped, for example on Cloud Foundry, use the `recovery` option instead; see
