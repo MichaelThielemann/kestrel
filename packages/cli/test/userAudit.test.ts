@@ -33,8 +33,9 @@ function project(label: string, extra: readonly Entry[]): string {
   writeFileSync(join(dir, "failing-audit.js"), customAudit(`record: (ctx) => ctx.fail("TRANSIENT", "the audit store is full")`));
   writeFileSync(join(dir, "other-audit.js"), customAudit(""));
   writeFileSync(join(dir, "throwing-audit.js"), customAudit(`record: () => { throw new Error("the audit disk is gone"); }`));
-  writeFileSync(join(dir, "silent-audit.js"), customAudit(`record: () => new Promise(() => {})`));
+  writeFileSync(join(dir, "silent-audit.js"), customAudit(`record: () => new Promise(() => { setInterval(() => {}, 1000); })`));
   writeFileSync(join(dir, "stuck-audit.js"), customAudit(`record: (ctx) => ({ ok: true, value: ctx })`, `\n  teardown: () => new Promise(() => {}),`));
+  writeFileSync(join(dir, "hanging-audit.js"), customAudit(`record: (ctx) => ({ ok: true, value: ctx })`, `\n  setup: () => new Promise(() => { setInterval(() => {}, 1000); }),`));
   const modules = [
     { use: PERSISTENCE_USE, config: { file: "./data/kestrel.db" } },
     { use: AUTHN_USE, config: { identifier: "username", minPasswordLength: 8, sessionTtlSeconds: 3600, bootstrap: { username: "admin", passwordHash: "scrypt$154f59bdfe2d034df7e9e4656a660413$5da171463df807a5e548951ba97f43f10af3b1992559e028c24fce6a65fe3664e410689a9ae565b1ff6b48d22c25a8d3652f06389dcbffd2d406b116148739fd", roles: ["admin"] } } },
@@ -146,7 +147,8 @@ describe("kestrel user audit entry", { timeout: 120_000 }, () => {
         expect(result.code).toBe(0);
         expect(result.stdout).toContain("sessions are ended");
         if (command === "reset-mfa") expect(result.stdout).toMatch(/^enrollment code: \S+$/m);
-        expect(result.stderr).toContain(`${done}, but no audit entry was written: the audit module did not answer within 5 s`);
+        expect(result.stderr).toContain(`${done}, but the audit entry was not confirmed within 5 s; it may still have been written`);
+        expect(result.stderr).not.toContain("no audit entry was written");
       } finally {
         removeDir(dir);
       }
@@ -160,6 +162,22 @@ describe("kestrel user audit entry", { timeout: 120_000 }, () => {
         expect(result.stdout).toContain("recorded in the audit log");
         if (command === "reset-mfa") expect(result.stdout).toMatch(/^enrollment code: \S+$/m);
         expect(result.stderr).toContain("the modules did not shut down within 5 s");
+      } finally {
+        removeDir(dir);
+      }
+    });
+  }
+
+  for (const { command, run } of COMMANDS) {
+    it(`${command} stops with nothing changed when the audit module never finishes its setup`, async () => {
+      const dir = project("audit-hanging", [{ use: "./hanging-audit.js", config: {} }]);
+      try {
+        const result = await run(dir);
+        expect(result.code).toBe(1);
+        expect(result.stdout).toBe("");
+        expect(result.stderr).toContain("did not start within 10 s, most likely because of the audit module (./hanging-audit.js); nothing was changed");
+        writeFileSync(join(dir, "hanging-audit.js"), customAudit(""));
+        expect((await run(dir)).code).toBe(0);
       } finally {
         removeDir(dir);
       }

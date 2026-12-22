@@ -218,6 +218,7 @@ describe("kestrel user reset-mfa", { timeout: 120_000 }, () => {
       expect(result.code).toBe(1);
       expect(result.stdout).toBe("");
       expect(result.stderr).toContain("the second factor may already be removed");
+      expect(result.stderr).toContain("no room");
       expect(result.stderr).toContain("run the command again");
     } finally {
       removeDir(dir);
