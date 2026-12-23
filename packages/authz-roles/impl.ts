@@ -4,6 +4,7 @@ import type { AttachContext, Detach, Manifest, PipelineManifest } from "@michael
 import { ok, type Result } from "@michaelthielemann/kestrel/result";
 import { resolveOutputSchema } from "@michaelthielemann/kestrel/schema";
 import { answerShape, declaredPath, fieldTree, isBareList, itemSchemas, parseFieldsArgument, shapeFits, uncoveredMember, type AnswerShape, type FieldTree } from "./fields.ts";
+export { AUTHZ_REASONS, type AuthzReason } from "./reasons.ts";
 
 /** Field paths per resource: which members of an answer a caller keeps. */
 export type FieldGrants = Record<string, string[]>;

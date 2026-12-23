@@ -165,3 +165,13 @@ Not included: ownership/resource checks (the `resource` argument is ignored), ro
 Used by 108 of 145 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->
+
+## Reasons
+
+`AUTHZ_REASONS` lists the values that stand in `details.reason`. A value is never renamed, a minor release may add some,
+and a client treats one it does not know as `unknown`.
+
+| Reason | Situation |
+|---|---|
+| `unreadable-field` | a list is sorted, searched or filtered by a field the caller may not read |
+| `unknown` | the failure names no reason of this list |

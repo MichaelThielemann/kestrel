@@ -828,3 +828,11 @@ describe("authz/roles: a signed-in pipeline without a permission is a boot warni
     await kestrel.stop();
   });
 });
+
+describe("authz/roles module: an unknown role", () => {
+  it("is named in the answer", async () => {
+    const instance = await boot();
+    const res = await runPipeline(definePipeline({ name: "rolesPipeline", steps: ["authz.validateRoles:roles"] }), { body: { roles: ["ghost", "nobody"] } }, { modules: [{ module, instance }] });
+    expect(res.error).toBe(`authz.validateRoles:roles: unknown role name(s) "ghost", "nobody"`);
+  });
+});

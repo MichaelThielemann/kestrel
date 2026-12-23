@@ -8,8 +8,10 @@ import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { cutAnswer, deepFreeze, FIELD_PATH, parseFieldsArgument, RESOURCE, unsearchableField, unsortableField } from "./fields.ts";
 import { createAuthzRoles, DEFAULT_ROLELESS_PIPELINES, type AuthzRoles } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import type { AuthzReason } from "./reasons.ts";
+export { AUTHZ_REASONS, type AuthzReason } from "./reasons.ts";
 
-const UNREADABLE_FIELD = "unreadable-field";
+const UNREADABLE_FIELD = "unreadable-field" satisfies AuthzReason;
 
 const READ_PERMISSION = /^[a-z0-9_-]+(\.[a-z0-9_-]+)*\.read$/;
 
@@ -115,7 +117,7 @@ export default defineModule({
       }
       const known = new Set(authz.listRoles());
       const unknown = raw.filter((role) => !known.has(role));
-      if (unknown.length > 0) return ctx.fail("VALIDATION", `authz.validateRoles:${path}: unknown role name(s)`, { unknown });
+      if (unknown.length > 0) return ctx.fail("VALIDATION", `authz.validateRoles:${path}: unknown role name(s) ${unknown.map((role) => `"${role}"`).join(", ")}`, { unknown });
       return ok(ctx);
     }),
   }),
