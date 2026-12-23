@@ -90,7 +90,7 @@ describe("site/default nested pages: parent rules", () => {
     const b = await s.page({ slug: "b", parent: a });
     const c = await s.page({ slug: "c", parent: b });
     const error = expectErr(await s.content.create("pages", { slug: "d", title: "D", status: "published", parent: c }), "VALIDATION");
-    expect(error.details).toEqual({ fields: [{ field: "parent", message: "the parent chain would be deeper than 3 (maxDepth)", reason: "tooDeep", maxDepth: 3 }] });
+    expect(error.details).toEqual({ fields: [{ field: "parent", message: "the parent chain would be deeper than 3 (maxDepth)", reason: "tooDeep", maxDepth: 3, count: 0 }] });
     expect(await s.resolve("a/b/c/d")).toBeNull();
     expect(expectOk(await s.content.list("pages", {})).total).toBe(3);
   });

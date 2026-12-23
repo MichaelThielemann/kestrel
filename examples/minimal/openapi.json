@@ -10797,7 +10797,7 @@
                           "properties": {
                             "reason": {
                               "type": "string",
-                              "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"homeHasNoChildren\", \"tooDeep\", \"taken\", \"reserved\", \"locale\" and the other parent reasons (for a translation), or a reason of another step"
+                              "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
                             },
                             "step": {
                               "type": "string",
@@ -10995,7 +10995,7 @@
                         "properties": {
                           "reason": {
                             "type": "string",
-                            "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"homeHasNoChildren\", \"tooDeep\", \"taken\", \"reserved\", \"locale\" and the other parent reasons (for a translation), or a reason of another step"
+                            "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
                           },
                           "step": {
                             "type": "string",
@@ -11198,7 +11198,7 @@
                           "properties": {
                             "reason": {
                               "type": "string",
-                              "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"homeHasNoChildren\", \"tooDeep\", \"taken\", \"reserved\", \"locale\" and the other parent reasons (for a translation), or a reason of another step"
+                              "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
                             },
                             "step": {
                               "type": "string",
@@ -11407,7 +11407,7 @@
                         "properties": {
                           "reason": {
                             "type": "string",
-                            "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"homeHasNoChildren\", \"tooDeep\", \"taken\", \"reserved\", \"locale\" and the other parent reasons (for a translation), or a reason of another step"
+                            "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
                           },
                           "step": {
                             "type": "string",
@@ -11462,7 +11462,7 @@
                             "properties": {
                               "reason": {
                                 "type": "string",
-                                "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"homeHasNoChildren\", \"tooDeep\", \"taken\", \"reserved\", \"locale\" and the other parent reasons (for a translation), or a reason of another step"
+                                "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
                               },
                               "step": {
                                 "type": "string",

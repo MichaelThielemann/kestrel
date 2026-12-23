@@ -65,7 +65,7 @@ function guardedByWorkflow(pipeline: PipelineDefinition): PipelineDefinition {
   });
 }
 
-async function bootExample(variant: Variant, dataDir: string, changed: PipelineDefinition[] = [], database = ":memory:", reservedPaths: string[] = []): Promise<Kestrel> {
+async function bootExample(variant: Variant, dataDir: string, changed: PipelineDefinition[] = [], database = ":memory:", reservedPaths: string[] = [], tree = { home: "home", maxDepth: 3 }): Promise<Kestrel> {
   const loaded = await loadConfig(join(root, "kestrel.config.ts"));
   const config: KestrelConfigInput = {
     ...loaded,
@@ -80,7 +80,7 @@ async function bootExample(variant: Variant, dataDir: string, changed: PipelineD
       if (m.use === "@michaelthielemann/kestrel-site-default") {
         const site = boundaryCast<{ routes: { pages: Record<string, unknown> }; reservedPaths: string[] }>(own, "host");
         const pages = { ...site.routes.pages, ...(variant.requireTranslatedFields === false ? { requireTranslatedFields: false } : {}) };
-        return { ...m, config: { ...own, maxDepth: 3, routes: { pages }, reservedPaths: [...site.reservedPaths, ...reservedPaths] } };
+        return { ...m, config: { ...own, maxDepth: tree.maxDepth, routes: { pages: { ...pages, home: tree.home } }, reservedPaths: [...site.reservedPaths, ...reservedPaths] } };
       }
       if (m.use === "@michaelthielemann/kestrel-content-default") {
         const content = boundaryCast<{ types: Record<string, { fields: Record<string, Record<string, unknown>> }> }>(own, "host");
@@ -102,7 +102,8 @@ async function bootExample(variant: Variant, dataDir: string, changed: PipelineD
     if (own !== undefined || !variant.workflow) return own ?? pipeline;
     return pipeline.name === "pageReferrers" ? askingWorkflow(pipeline) : guardedByWorkflow(pipeline);
   });
-  return boot({ config, modules: await loadModules(root, config), pipelines: [...shipped, publish], root, validateOutput: true });
+  const named = [...shipped, publish].map((pipeline) => definePipeline({ name: pipeline.name, steps: pipeline.steps.map((step) => (typeof step === "string" ? step.replace("home=home", `home=${tree.home}`) : step)) }));
+  return boot({ config, modules: await loadModules(root, config), pipelines: named, root, validateOutput: true });
 }
 
 describe.each(variants)("examples/minimal: what the referrer answer refuses for one translation, $name", (variant) => {
@@ -223,24 +224,6 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses for 
     if (missing) expect(refusals).toEqual([{ reason: "ownSlugMissing", step: "site.indexPath:pages", type: "pages", id, locale: "de" }]);
   });
 
-  it("names a parent that has become the home page", async () => {
-    const parent = await page();
-    const child = await page({ parent });
-    await translate(child);
-    await saved("PATCH", `/pages/${parent}`, { locale: "de", slug: "home" });
-    expect(await verdict(child, "en")).toEqual([{ reason: "homeHasNoChildren", step: "site.indexPath:pages", type: "pages", id: child, locale: "en" }]);
-  });
-
-  it("names a parent chain that a move has made too deep", async () => {
-    const top = await page();
-    const middle = await page({ parent: top });
-    const bottom = await page({ parent: middle });
-    await translate(bottom);
-    const elsewhere = await page({ parent: await page() });
-    await saved("PATCH", `/pages/${top}`, { locale: "de", parent: elsewhere });
-    expect(await verdict(bottom, "en")).toEqual([{ reason: "tooDeep", step: "site.indexPath:pages", type: "pages", id: bottom, locale: "en" }]);
-  });
-
   it("says nothing about a translation without a locale asked, or one the page does not have", async () => {
     const id = await page();
     expect(await answerFor(id)).not.toHaveProperty("translation");
@@ -274,6 +257,47 @@ describe("examples/minimal: a translation of a page under a path reserved after 
     const deletion = await call(after, "deletePageTranslation", { headers: again, params: { id, locale: "en" } });
     expect(deletion.status).toBe(400);
     expect(deletion.details).toMatchObject({ fields: [{ reason: "reserved" }] });
+    await after.stop();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+});
+
+describe("examples/minimal: a translation of a page in a tree that already breaks the rules", () => {
+  it("is removed below a page that has the home slug and below a parent chain deeper than maxDepth, as the answer says", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-translations-"));
+    const database = join(dataDir, "content.db");
+    const call = async (kestrel: Kestrel, name: string, input: Record<string, unknown>) => {
+      const result = await kestrel.run(name, { trigger: { kind: "http", name: "test" }, ...input });
+      expect(result.status, `${name}: ${JSON.stringify(result.details)}`).toBe(200);
+      return boundaryCast<{ id: string; token: string; translation?: { refusals: unknown[] } }>(result.result, "json");
+    };
+    const session = async (kestrel: Kestrel) => ({ authorization: `Bearer ${(await call(kestrel, "login", { body: { username: "admin", password: "kestrel-demo" }, payload: { username: "admin", password: "kestrel-demo" } })).token}` });
+    const before = await bootExample(variants[0]!, dataDir, [], database, [], { home: "unused", maxDepth: 16 });
+    const headers = await session(before);
+    const create = async (slug: string, parent: string | null) => {
+      const body = { slug, title: slug, status: "draft", locale: "de", parent };
+      return (await call(before, "createPage", { headers, body, payload: body })).id;
+    };
+    const translated = async (slug: string, parent: string) => {
+      const id = await create(slug, parent);
+      const english = { locale: "en", slug: `${slug}-en`, title: slug, status: "draft" };
+      await call(before, "updatePage", { headers, params: { id }, body: english, payload: english });
+      return id;
+    };
+    const home = await create("home", null);
+    const stuck = [await translated("below-home", home)];
+    const top = await create("top", null);
+    const middle = await create("middle", top);
+    stuck.push(await translated("bottom", await create("low", middle)));
+    await before.stop();
+
+    const after = await bootExample(variants[0]!, dataDir, [], database);
+    const again = await session(after);
+    for (const id of stuck) {
+      const answer = await call(after, "pageReferrers", { headers: again, params: { id }, payload: { locale: "en" }, query: { locale: "en" } });
+      expect(answer.translation?.refusals).toEqual([]);
+      await call(after, "deletePageTranslation", { headers: again, params: { id, locale: "en" } });
+    }
     await after.stop();
     rmSync(dataDir, { recursive: true, force: true });
   });

@@ -1,39 +1,92 @@
-import type { Route } from "./routes.ts";
+import { mountedOn } from "./blockers.ts";
+import type { Mounts, Route } from "./routes.ts";
 import type { DocRow, PathRefusal } from "./table.ts";
 
-/** Why the parent a document would be stored with is refused, under the `reason` of the field error. */
-export interface ParentRefusal {
+/** Why the place a document would be stored at is refused, under the `reason` of the field error. */
+export interface TreeRefusal {
+  /** The part of the save the field error belongs to. */
+  on: "parent" | "slug";
   reason: PathRefusal["reason"];
   message: string;
   values: Omit<PathRefusal, "field" | "message" | "reason">;
 }
 
-export interface ParentCheck {
+export interface TreeCheck {
   type: string;
   id: string;
-  parent: string;
-  /** The document's own slug in the default locale. */
+  /** The parent the document would be stored with. */
+  parent: string | null;
+  /** The slug the document would be stored with in the default locale. */
   ownDefault: string | null;
   route: Route;
   /** The stored path rows. */
   rows: readonly DocRow[];
+  mounts: Mounts;
+  mountTarget: string;
   defaultLocale: string;
   maxDepth: number;
 }
 
-/** The first thing `site.indexPath` has against storing `type/id` below `parent`, `undefined` when nothing. */
-export function parentRefusal({ type, id, parent, ownDefault, route, rows, defaultLocale, maxDepth }: ParentCheck): ParentRefusal | undefined {
-  const rowOf = (docId: string): DocRow | undefined => rows.find((r) => r.type === type && r.docId === docId && r.locale === defaultLocale);
-  const parentRef = { type, id: parent };
-  if (parent === id) return { reason: "ownParent", message: "a page cannot be its own parent", values: {} };
-  const parentRow = rowOf(parent);
-  if (!parentRow) return { reason: "parentMissing", message: "the parent does not exist or has no path", values: { parent: parentRef } };
-  if (parentRow.parent === null && parentRow.tail === "") return { reason: "homeHasNoChildren", message: "the home page cannot have subpages", values: { parent: parentRef } };
-  if (ownDefault !== null && ownDefault === route.home) return { reason: "homeHasNoParent", message: "the home page cannot have a parent", values: {} };
-  let depth = 1;
-  for (let at: string | null = parent; at !== null; at = rowOf(at)?.parent ?? null) {
-    if (at === id) return { reason: "cycle", message: "that parent lies below this page and would make a cycle", values: { parent: parentRef } };
-    if (++depth > maxDepth) return { reason: "tooDeep", message: `the parent chain would be deeper than ${maxDepth} (maxDepth)`, values: { maxDepth } };
+/**
+ * The mounted collection a save would newly leave on a home page, `undefined` when none: a home page that already
+ * holds one keeps it.
+ */
+export function collectionNewlyOnHome(home: { before: boolean; after: boolean }, mounted: { before: readonly string[]; after: readonly string[] }): string | undefined {
+  return home.after ? mounted.after.find((collection) => !home.before || !mounted.before.includes(collection)) : undefined;
+}
+
+/**
+ * The first tree rule that storing `type/id` at this place breaks, `undefined` when nothing. A state the stored
+ * rows already hold is not refused: only a save that newly reaches it, or makes a too deep tree deeper, is.
+ */
+export function treeRefusal({ type, id, parent, ownDefault, route, rows, mounts, mountTarget, defaultLocale, maxDepth }: TreeCheck): TreeRefusal | undefined {
+  const stored = new Map<string, DocRow>();
+  const children = new Map<string, string[]>();
+  for (const row of rows) {
+    if (row.type !== type || row.locale !== defaultLocale) continue;
+    stored.set(row.docId, row);
+    if (row.parent !== null) children.set(row.parent, [...(children.get(row.parent) ?? []), row.docId]);
   }
-  return undefined;
+  const before = stored.get(id);
+  const isHome = (slug: string | null): boolean => route.home !== null && slug === route.home;
+  const home = { before: before !== undefined && isHome(before.own), after: isHome(ownDefault) };
+  const parentChanged = before === undefined || before.parent !== parent;
+
+  const chain = (from: string | null): Set<string> => {
+    const above = new Set<string>();
+    for (let at = from; at !== null && !above.has(at); at = stored.get(at)?.parent ?? null) above.add(at);
+    return above;
+  };
+
+  if (parent !== null) {
+    const parentRef = { type, id: parent };
+    if (parent === id) return { on: "parent", reason: "ownParent", message: "a page cannot be its own parent", values: {} };
+    const parentRow = stored.get(parent);
+    if (!parentRow) return { on: "parent", reason: "parentMissing", message: "the parent does not exist or has no path", values: { parent: parentRef } };
+    if (parentChanged && parentRow.parent === null && parentRow.tail === "") return { on: "parent", reason: "homeHasNoChildren", message: "the home page cannot have subpages", values: { parent: parentRef } };
+    if (home.after && !(home.before && before?.parent !== null)) return { on: "parent", reason: "homeHasNoParent", message: "the home page cannot have a parent", values: {} };
+    if (chain(parent).has(id)) return { on: "parent", reason: "cycle", message: "that parent lies below this page and would make a cycle", values: { parent: parentRef } };
+  }
+
+  if (home.after && !home.before) {
+    const count = children.get(id)?.length ?? 0;
+    if (count > 0) return { on: "slug", reason: "homeHasSubpages", message: `the home page cannot have subpages, and ${count} ${count === 1 ? "page lies" : "pages lie"} directly below this one`, values: { count } };
+  }
+  const mounted = mountedOn(type, id, mounts, mountTarget);
+  const collection = collectionNewlyOnHome(home, { before: mounted, after: mounted });
+  if (collection !== undefined) return { on: "slug", reason: "homeHoldsMount", message: `${collection}: the home page cannot hold a mounted collection`, values: { collection } };
+
+  const depth = chain(parent).size + 1;
+  if (before !== undefined && depth <= chain(before.parent).size + 1) return undefined;
+  let count = 0;
+  const seen = new Set([id]);
+  for (let level = [id], below = depth + 1; level.length > 0; below++) {
+    level = level.flatMap((above) => children.get(above) ?? []).filter((child) => !seen.has(child));
+    for (const child of level) seen.add(child);
+    if (below > maxDepth) count += level.length;
+  }
+  if (depth <= maxDepth && count === 0) return undefined;
+  const pages = `${count} ${count === 1 ? "page" : "pages"} below this one`;
+  const message = depth > maxDepth ? `the parent chain would be deeper than ${maxDepth} (maxDepth)${count === 0 ? "" : `, also for ${pages}`}` : `${pages} would lie deeper than ${maxDepth} (maxDepth)`;
+  return { on: "parent", reason: "tooDeep", message, values: { maxDepth, count } };
 }

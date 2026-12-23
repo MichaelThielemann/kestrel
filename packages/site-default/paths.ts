@@ -6,7 +6,7 @@ import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { blockedRemoval, blockersIn, type PathBlockers } from "./blockers.ts";
-import { parentRefusal } from "./parentRules.ts";
+import { collectionNewlyOnHome, treeRefusal } from "./parentRules.ts";
 import { descendants, liveWithoutSlug, lostRows, needsTranslation, translationBlockers, type TranslationBlockers } from "./translationRemoval.ts";
 import { defaultLocaleKey, localeKeys, PATHS_MOVED, routesHash, tailOf, type Mounts, type Move, type Route, type RoutesConfig } from "./routes.ts";
 import {
@@ -524,10 +524,9 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     if (blocked) throw new Abort(blocked);
 
     const parent = fresh?.[0]?.parent ?? null;
-    if (fresh && route.parentField !== null && parent !== null) {
-      const ownDefault = fresh.find((b) => b.locale === defaultLocale)?.own ?? null;
-      const refused = parentRefusal({ type, id, parent, ownDefault, route, rows: current, defaultLocale, maxDepth: config.maxDepth });
-      if (refused) throw fieldError(route.parentField, refused.message, refused.reason, refused.values);
+    if (fresh) {
+      const refused = treeRefusal({ type, id, parent, ownDefault: fresh.find((b) => b.locale === defaultLocale)?.own ?? null, route, rows: current, mounts, mountTarget: config.mountTarget, defaultLocale, maxDepth: config.maxDepth });
+      if (refused) throw fieldError((refused.on === "parent" ? route.parentField : null) ?? route.slugField, refused.message, refused.reason, refused.values);
     }
 
     if (fresh) await refuseLiveWithoutSlug(type, id, fresh, written, route);
@@ -559,18 +558,19 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
       else if (value !== null && typeof value !== "string") refuse(`${type}: expected a page id or null`, "mountNotAPageId", { collection: type });
     }
     const next = contentMounts(raw);
+    const previous = await readMounts();
     const seen = new Map<string, string>();
     for (const [type, page] of Object.entries(next)) {
       if (page === null) continue;
       const row = current.find((r) => r.type === config.mountTarget && r.docId === page && r.locale === defaultLocale);
+      const home = row?.parent === null && row.tail === "";
       if (!row) refuse(`${type}: the page it is assigned to does not exist`, "mountTargetMissing", { collection: type });
-      else if (row.parent === null && row.tail === "") refuse(`${type}: the home page cannot hold a mounted collection`, "homeHoldsMount", { collection: type });
+      else if (collectionNewlyOnHome({ before: home, after: home }, { before: previous[type] === page ? [type] : [], after: [type] }) !== undefined) refuse(`${type}: the home page cannot hold a mounted collection`, "homeHoldsMount", { collection: type });
       const other = seen.get(page);
       if (other !== undefined) refuse(`one page is assigned to both ${other} and ${type}`, "mountTaken", { collections: [other, type] });
       seen.set(page, type);
     }
     if (problems.length > 0) throw new Abort(failure("VALIDATION", `mounts: ${problems.map((p) => p.message).join("; ")}`, { details: { fields: problems } }));
-    const previous = await readMounts();
     const changedTypes = Object.keys(next).filter((t) => next[t] !== previous[t]);
     if (changedTypes.length === 0) return { moves: [] };
     const bases = baseOfRows(current);
@@ -715,7 +715,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
       return out;
     },
 
-    translationBlockers: (type, id, locale) => guarded(async () => translationBlockers({ content, format, route: routeOf(type), current: await all<DocRow>(DOCS, {}), mounts: await readMounts(), defaultLocale, maxDepth: config.maxDepth }, { type, id, locale })),
+    translationBlockers: (type, id, locale) => guarded(async () => translationBlockers({ content, format, route: routeOf(type), current: await all<DocRow>(DOCS, {}), mounts: await readMounts(), mountTarget: config.mountTarget, defaultLocale, maxDepth: config.maxDepth }, { type, id, locale })),
 
     blockersOf: (type, ids) => guarded(async () => blockersIn(type, await all<DocRow>(DOCS, { type, parent: { in: [...ids] } }), await readMounts(), config.mountTarget, ids)),
 

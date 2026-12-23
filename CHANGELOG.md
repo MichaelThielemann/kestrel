@@ -488,6 +488,12 @@ section and later are checked against the rule reference.
   `details.referrers` of the `CONFLICT` (409) of `references.guard`, and in `referrers()` and `referrersLive()`. A
   client of `GET /admin/references/to/...` or of the 409 reads `referrers` and `fields`.
   Upgrade rule: none, by hand
+- `site-default`: `site.indexPath` refuses three saves it accepted before: giving a page that has subpages the home
+  slug (slug field, `reason: "homeHasSubpages"` with `count`), giving a page that holds a mounted collection the
+  home slug (slug field, `reason: "homeHoldsMount"` with `collection`), and moving a page so that pages below it end
+  up deeper than `maxDepth` (parent field, `reason: "tooDeep"` with `maxDepth` and `count`, the pages below that
+  would be too deep; a `tooDeep` for the saved page alone carries `count: 0`). Existing trees stay as they are.
+  Upgrade rule: none, by hand
 
 ### Added
 
@@ -495,7 +501,7 @@ section and later are checked against the rule reference.
   `workflow.translationRefusals` and `site.translationRefusals`, each with `?deletedBy=<pipeline>`, say in a referrer
   answer asked with `?locale=` what removing that translation is refused for, under `translation`: `lastTranslation`,
   `live`, `publishedBelowLosePath` (per type and locale, with `count` and up to 5 `ids`), `ownSlugMissing`,
-  `translationIncomplete`, the parent reasons (`homeHasNoChildren`, `tooDeep` and the others) and `taken`, `reserved`
+  `translationIncomplete`, the parent reasons (`parentMissing`, `cycle` and the others) and `taken`, `reserved`
   or `locale`. Boot
   warns when a step the answer needs is missing.
 - `content-default`: the `CONFLICT` for removing the last translation carries `details.reason: "lastTranslation"`.
@@ -870,7 +876,7 @@ section and later are checked against the rule reference.
   exported from `@michaelthielemann/kestrel-content-default/impl`.
 - `site-default`: every `VALIDATION` field error of a save that `site.indexPath` refuses carries a stable `reason` code
   and the values its message names, as `taken`, `reserved` and `locale` did: `ownParent`, `parentMissing`,
-  `homeHasNoChildren`, `homeHasNoParent`, `cycle`, `tooDeep`, `parentWithoutSlug` (with `locale` and the nearest
+  `homeHasNoChildren`, `homeHasNoParent`, `homeHasSubpages`, `cycle`, `tooDeep`, `parentWithoutSlug` (with `locale` and the nearest
   `ancestor` page without a slug), `publishedBelowLosePath` (with `affected`), `cascadeTooLarge` (with `cost` and
   `maxCascade`), `ownSlugMissing` and `translationIncomplete` (both with `locale`). The `VALIDATION` field errors of
   `site.indexMounts` carry one as well: `notMountable`, `mountNotAPageId`, `mountTargetMissing` and `homeHoldsMount`
@@ -999,6 +1005,11 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `site-default`: pages in a tree that breaks a rule can be saved again. A home page with subpages, a home page
+  holding a mounted collection, a home page with a parent and pages deeper than a lowered `maxDepth` no longer
+  refuse every save, not even a new title, `site.indexMounts` keeps a mount the home page already holds, and
+  removing a translation is no longer refused over them. Only a save that newly breaks a rule or moves a too deep
+  page further down is refused.
 - `links-default`: `links.report` no longer lists rows of a type the content model no longer declares.
 - `references-default`: a document that refers to a target from several fields keeps all of them in its referrer
   entry, not only the first, so a mount page that the navigation also links is still reported as a mount.

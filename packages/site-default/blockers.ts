@@ -10,6 +10,11 @@ export interface PathBlockers {
   mounted: string[];
 }
 
+/** The collections mounted on `type/id`, which only documents of `mountTarget` hold. */
+export function mountedOn(type: string, id: string, mounts: Mounts, mountTarget: string): string[] {
+  return type === mountTarget ? Object.entries(mounts).filter(([, page]) => page === id).map(([mounted]) => mounted) : [];
+}
+
 /** The blockers of each of `ids`, from the path rows of `type` and the mounts, which only documents of `mountTarget` hold. */
 export function blockersIn(type: string, rows: readonly DocRow[], mounts: Mounts, mountTarget: string, ids: readonly string[]): Map<string, PathBlockers> {
   const children = new Map<string, Set<string>>();
@@ -17,8 +22,7 @@ export function blockersIn(type: string, rows: readonly DocRow[], mounts: Mounts
     if (row.type !== type || row.parent === null) continue;
     children.set(row.parent, (children.get(row.parent) ?? new Set<string>()).add(row.docId));
   }
-  const mountedOn = (id: string): string[] => (type === mountTarget ? Object.entries(mounts).filter(([, page]) => page === id).map(([t]) => t) : []);
-  return new Map(ids.map((id) => [id, { children: [...(children.get(id) ?? [])], mounted: mountedOn(id) }]));
+  return new Map(ids.map((id) => [id, { children: [...(children.get(id) ?? [])], mounted: mountedOn(type, id, mounts, mountTarget) }]));
 }
 
 /** The `CONFLICT` a removal of `type/id` answers, `undefined` when nothing blocks it. */

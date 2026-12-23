@@ -579,6 +579,14 @@ on the slug field. This also hits a save in the default locale when the status i
 locale holds only a slug. Fill the field, remove the slug in that locale, or set `requireTranslatedFields: false` on
 the route to keep the 6.x behaviour. Rows stored in that state before stay as they are.
 
+### Page tree rules
+
+`site.indexPath` additionally refuses a save that gives a page with subpages or a mounted collection the home slug,
+or that moves subpages deeper than `maxDepth`. Trees that already break a rule stay as they are and are still
+served. Their pages can be saved, and they are repaired in any order: rename the home page or move the pages below
+it away, one save at a time. Only a save that makes the tree worse is refused. Nothing has to be changed before
+the update.
+
 ### kestrel-ops
 
 kestrel-ops 7 serves only environments whose app runs a release from 6 on: `update

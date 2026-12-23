@@ -84,6 +84,7 @@ export type PathRefusalCode =
   | "parentMissing"
   | "homeHasNoChildren"
   | "homeHasNoParent"
+  | "homeHasSubpages"
   | "cycle"
   | "tooDeep"
   | "parentWithoutSlug"
@@ -103,7 +104,9 @@ export type PathRefusalCode =
  *
  * - `ownParent`, `homeHasNoParent`: no values.
  * - `parentMissing`, `homeHasNoChildren`, `cycle`: `parent`, the page the save names as parent.
- * - `tooDeep`: `maxDepth`.
+ * - `homeHasSubpages`: `count`, the pages directly below the one that would become the home page.
+ * - `tooDeep`: `maxDepth`, and `count`, the pages below the saved one that would be too deep (`0` when only the
+ *   saved page itself would be).
  * - `parentWithoutSlug`: `locale`, and `ancestor`, the nearest page above that has no slug in that locale (absent when none is found).
  * - `publishedBelowLosePath`: `affected`, the type and locale of each document published below that would lose its path.
  * - `cascadeTooLarge`: `cost`, the paths the save moves, and `maxCascade`.
@@ -119,6 +122,7 @@ export interface PathRefusal {
   parent?: { type: string; id: string };
   ancestor?: { type: string; id: string };
   maxDepth?: number;
+  count?: number;
   affected?: Array<{ type: string; locale: string }>;
   cost?: number;
   maxCascade?: number;

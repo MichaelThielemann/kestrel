@@ -69,9 +69,18 @@ that page; clearing a page's slug or removing its translation while documents be
 locale is a field error naming their type and locale, and so is moving a mounted collection to a page without a slug in
 a locale where its documents are published. A parent that is the page itself or one of its subpages, a chain deeper
 than `maxDepth`, a missing parent and the home page as a parent or with a parent are field errors on
-the parent field; deleting a page that still has subpages is a `CONFLICT` naming them. Renaming or
+the parent field, and a page with subpages or a mounted collection cannot take the home slug (field errors
+on the slug field). Deleting a page that still has subpages is a `CONFLICT` naming them. Renaming or
 re-parenting a page moves every subpage in every locale; a subpage whose new path is taken rejects the
 whole save and names both documents (`details.conflicts[].moving`).
+
+**Trees that already break a rule.** Lowering `maxDepth`, or writing documents past `site.indexPath`, can leave
+stored pages that break these rules. They are served as stored and can be saved: a save is refused only when it
+newly gives a page the home slug, newly puts a page below the home page or gives the home page a parent, newly
+assigns a collection to the home page, or leaves a page deeper than it was with itself or a subpage beyond
+`maxDepth`. So such a tree is repaired one save at a time, in any order. A new page, one restored from the trash
+included, has no earlier place and must keep every rule. A missing parent, a page as its own parent and a cycle
+are refused on every save.
 
 **Mounted collections.** A routed type with `mount: true` lives under a page of the `mountTarget` type:
 `mounts: { type: "settings", field: "mounts" }` names the single type and field holding the assignment
@@ -139,8 +148,9 @@ field error of a save carries a `reason` too, with the values its message names 
 | `parentMissing` | parent | `parent: { type, id }` |
 | `homeHasNoChildren` | parent | `parent: { type, id }`, the home page |
 | `homeHasNoParent` | parent | – |
+| `homeHasSubpages` | slug | `count`, the pages directly below the one that would become the home page |
 | `cycle` | parent | `parent: { type, id }`, the page that lies below this one |
-| `tooDeep` | parent | `maxDepth` |
+| `tooDeep` | parent | `maxDepth`, and `count`, the pages below the saved one that would be too deep (`0` when only the saved page would be) |
 | `parentWithoutSlug` | parent, else slug | `locale`, `ancestor: { type, id }` of the nearest page above without a slug in that locale (absent when none is found) |
 | `publishedBelowLosePath` | parent or slug, or the mounts field | `affected: [{ type, locale }]` |
 | `cascadeTooLarge` | slug, parent or the status field | `cost`, `maxCascade` |
@@ -149,7 +159,7 @@ field error of a save carries a `reason` too, with the values its message names 
 | `notMountable` | mounts field | `collection` |
 | `mountNotAPageId` | mounts field | `collection` |
 | `mountTargetMissing` | mounts field | `collection` |
-| `homeHoldsMount` | mounts field | `collection` |
+| `homeHoldsMount` | mounts field, or slug for the page that would become the home page | `collection` |
 | `mountTaken` | mounts field | `collections: [first, second]`, the two collections assigned to one page |
 
 It writes the changed rows and records
@@ -220,7 +230,7 @@ refuse once the translation is gone, computed without removing it:
 - `translationIncomplete`: the translation of another locale would stay published under its slug without its required
   translated fields, `{ reason, step, type, id, locale }`; only with `requireTranslatedFields`.
 
-- `ownParent`, `parentMissing`, `homeHasNoChildren`, `homeHasNoParent`, `cycle`, `tooDeep`: the parent the document
+- `ownParent`, `parentMissing`, `cycle`: the parent the document
   is stored with is one `site.indexPath` no longer accepts, `{ reason, step, type, id, locale }`.
 - `taken`, `reserved`, `locale`: a path of the document or of one below it cannot be used. One refusal per reason,
   type and locale with `count` and `ids`, as for `publishedBelowLosePath`.

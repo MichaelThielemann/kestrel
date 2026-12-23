@@ -17,7 +17,7 @@ export interface DeleteRefusal {
    * below it) and `"mount"` (a collection mounted on it). For the delete of a translation it is the
    * `details.reason` of that delete: `"lastTranslation"` (`content/default`), `"live"` (`workflow/default`),
    * `"publishedBelowLosePath"`, `"ownSlugMissing"`, `"translationIncomplete"`, the parent reasons such as
-   * `"homeHasNoChildren"` and `"tooDeep"`, and `"taken"`, `"reserved"` and `"locale"` (`site/default`).
+   * `"parentMissing"` and `"cycle"`, and `"taken"`, `"reserved"` and `"locale"` (`site/default`).
    */
   reason: string;
   /** The step of the delete pipeline that refuses, such as `references.guard:pages`. */
@@ -40,7 +40,7 @@ export interface DeleteRefusal {
 export const DELETE_REFUSAL_SCHEMA = {
   type: "object",
   properties: {
-    reason: { type: "string", description: 'why the delete is refused: "reference" (a document refers to the entry), "child" (a page below it), "mount" (a collection mounted on it), "lastTranslation", "live", "publishedBelowLosePath", "ownSlugMissing", "translationIncomplete", "homeHasNoChildren", "tooDeep", "taken", "reserved", "locale" and the other parent reasons (for a translation), or a reason of another step' },
+    reason: { type: "string", description: 'why the delete is refused: "reference" (a document refers to the entry), "child" (a page below it), "mount" (a collection mounted on it), "lastTranslation", "live", "publishedBelowLosePath", "ownSlugMissing", "translationIncomplete", "parentMissing", "cycle" and the other parent reasons, "taken", "reserved", "locale" (for a translation), or a reason of another step' },
     step: { type: "string", description: "the step of the delete pipeline that refuses" },
     type: { type: "string", description: "the type of the blocking document; for a mount, the single type that stores the assignment" },
     id: { type: "string", description: 'the id of the blocking document; absent for a mount and for a refusal that stands for several documents' },

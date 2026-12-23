@@ -336,7 +336,10 @@ the live API never disagree.
 A page with a `parent` lives below it: `/ueber-uns/team`, `/en/about-us/team`; in a language without
 its own slug a segment falls back to the default language's slug. A subpage stays reachable while its
 parent is not published (the parent itself answers 404), so the parent's slug is visible as a segment;
-`parent` is not in the anonymous field grant. Renaming or moving a page moves all its subpages, and
+`parent` is not in the anonymous field grant. A save is refused (`400`, `details.fields[].reason`) when it
+would give a page with subpages or a mounted collection the home slug (`homeHasSubpages`,
+`homeHoldsMount`) or move pages deeper than `maxDepth` (`tooDeep`); the reasons are listed in the
+[`site-default` README](../packages/site-default/README.md). Renaming or moving a page moves all its subpages, and
 each old path redirects.
 The document carries `_paths: { de: "/kontakt", en: "/en/contact" }`: its public path in every
 language, `null` where it is not published or another page holds the path; the language switcher

@@ -5,7 +5,7 @@ import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/hel
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Mounts, Route } from "./routes.ts";
-import { parentRefusal } from "./parentRules.ts";
+import { treeRefusal } from "./parentRules.ts";
 import { baseOfRows, derive, docKey, prefixSource, rowId, type Base, type DocRow, type Formatter } from "./table.ts";
 
 /** The documents of `roots` and every document whose path starts with one of theirs, as `type/id` keys. */
@@ -92,6 +92,7 @@ export interface TranslationRemovalState {
   route: Route;
   current: readonly DocRow[];
   mounts: Mounts;
+  mountTarget: string;
   defaultLocale: string;
   maxDepth: number;
 }
@@ -106,7 +107,7 @@ async function liveAfterRemoval(content: Content, type: string, id: string, loca
 }
 
 /** What `site.indexPath` would refuse once the translation is gone, derived from the stored rows with that slug taken away. */
-export async function translationBlockers({ content, format, route, current, mounts, defaultLocale, maxDepth }: TranslationRemovalState, target: { type: string; id: string; locale: string }): Promise<TranslationBlockers> {
+export async function translationBlockers({ content, format, route, current, mounts, mountTarget, defaultLocale, maxDepth }: TranslationRemovalState, target: { type: string; id: string; locale: string }): Promise<TranslationBlockers> {
   const { type, id, locale } = target;
   const key = docKey(type, id);
   const stored = current.find((r) => r.type === type && r.docId === id && r.locale === locale);
@@ -129,7 +130,7 @@ export async function translationBlockers({ content, format, route, current, mou
   };
   const lost = lostRows(rows, current, moving, { key, locale }).filter((row) => !conflicted.has(row.id)).map((row) => ({ reason: "publishedBelowLosePath", type: row.type, id: row.docId, locale: row.locale }));
   const ownDefault = locale === defaultLocale ? own : (current.find((r) => r.type === type && r.docId === id && r.locale === defaultLocale)?.own ?? null);
-  const refused = route.parentField === null || stored.parent === null ? undefined : parentRefusal({ type, id, parent: stored.parent, ownDefault, route, rows: current, defaultLocale, maxDepth });
+  const refused = treeRefusal({ type, id, parent: route.parentField === null ? null : stored.parent, ownDefault, route, rows: current, mounts, mountTarget, defaultLocale, maxDepth });
   return {
     ownSlugMissing: locale === defaultLocale && liveWithoutSlug({ own, live }),
     translationIncomplete: route.requireTranslatedFields && needsTranslation({ live, own, locale }, defaultLocale),
