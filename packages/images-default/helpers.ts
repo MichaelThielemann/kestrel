@@ -26,6 +26,12 @@ export function publicTypeOf(contentType: string): string {
   return publicFormOf(contentType).contentType;
 }
 
+/** The failure that `what` could not be read, for a contract that knows only `TRANSIENT`; any other code of its cause is a defect and throws. */
+export function unread(error: KestrelError, what: string): KestrelError<"TRANSIENT"> {
+  if (error.code !== "TRANSIENT") throw new Error(`images/default: unexpected store error ${error.code}: ${error.message}`, { cause: error });
+  return failure("TRANSIENT", `images/default: could not read ${what}`, { cause: error });
+}
+
 export function errorMessage(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }

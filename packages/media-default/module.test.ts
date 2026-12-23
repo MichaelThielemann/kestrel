@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, it, expect } from "vitest";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
+import { MEDIA_VIEW } from "@michaelthielemann/kestrel-contracts/media-view";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence, type FakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
@@ -371,9 +372,9 @@ describe("media/default reconcile and syncPublic steps", () => {
 
 describe("media/default provides media@1", () => {
   it("declares the contract, and its instance carries every method of it", async () => {
-    expect(module.provides).toEqual([MEDIA]);
+    expect(module.provides).toEqual([MEDIA, MEDIA_VIEW]);
     const { media } = await make();
-    for (const method of MEDIA.methods) expect(typeof Reflect.get(media, method), method).toBe("function");
+    for (const method of [...MEDIA.methods, ...MEDIA_VIEW.methods]) expect(typeof Reflect.get(media, method), method).toBe("function");
   });
 });
 

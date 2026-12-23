@@ -18,8 +18,10 @@
     "./content.contract.test": "./src/content.contract.test.ts",
     "./events.contract.test": "./src/events.contract.test.ts",
     "./events.steps.contract.test": "./src/events.steps.contract.test.ts",
+    "./images.contract.test": "./src/images.contract.test.ts",
     "./insights2.contract.test": "./src/insights2.contract.test.ts",
     "./media.contract.test": "./src/media.contract.test.ts",
+    "./media-view.contract.test": "./src/media-view.contract.test.ts",
     "./migrations.contract.test": "./src/migrations.contract.test.ts",
     "./persistence2.contract.test": "./src/persistence2.contract.test.ts",
     "./renderer2.contract.test": "./src/renderer2.contract.test.ts",
@@ -64,6 +66,10 @@
         "types": "./dist/events.steps.contract.test.d.ts",
         "default": "./dist/events.steps.contract.test.js"
       },
+      "./images.contract.test": {
+        "types": "./dist/images.contract.test.d.ts",
+        "default": "./dist/images.contract.test.js"
+      },
       "./insights2.contract.test": {
         "types": "./dist/insights2.contract.test.d.ts",
         "default": "./dist/insights2.contract.test.js"
@@ -71,6 +77,10 @@
       "./media.contract.test": {
         "types": "./dist/media.contract.test.d.ts",
         "default": "./dist/media.contract.test.js"
+      },
+      "./media-view.contract.test": {
+        "types": "./dist/media-view.contract.test.d.ts",
+        "default": "./dist/media-view.contract.test.js"
       },
       "./migrations.contract.test": {
         "types": "./dist/migrations.contract.test.d.ts",

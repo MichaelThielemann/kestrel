@@ -255,6 +255,17 @@ type) without `excludeTypes` is a single store count, any other filter counts th
 method notes its reads like `media.get` and `media.list` do: a `document` read per id asked of
 `file`, `files` and `load`, a `type` read per `scan` and `count`.
 
+## Provides `media-view@1`
+
+The instance is also a `media-view@1` provider (`@michaelthielemann/kestrel-contracts/media-view`), the
+read access for a module that shows files to visitors. `viewsOf(ids, { locale })` answers the public
+`path`, `alt`, `title`, `description` and their `textOrigin` in `locale` (the default language when it
+is missing) and `provenance`, each as `media.get` answers it, but of an origin only what a site needs
+for its labelling: the `kind` of a text's and the `origin` of the file's, never `tool`, `model` or `at`.
+Only `ready` items are answered, so unlike with `media@1` a trashed one is left out. With `locales`
+configured, another language is `VALIDATION`, also for an empty list of ids; without `locales` every
+language is accepted. It reads 200 items per store call and notes a `document` read per id asked.
+
 ## Trash
 
 `media.trash` moves items to the trash instead of deleting them. The row gets `status: "trashed"`,
@@ -775,7 +786,7 @@ Not included: image resizing, tags, linking media to content documents.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-media-default` – module `media/default`: provides `media@1`; requires `blobstore@1`, `persistence@2`; optional `authz@1`.
+`@michaelthielemann/kestrel-media-default` – module `media/default`: provides `media@1`, `media-view@1`; requires `blobstore@1`, `persistence@2`; optional `authz@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

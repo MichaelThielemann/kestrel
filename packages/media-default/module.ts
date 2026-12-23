@@ -3,6 +3,7 @@ import type { Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHZ, type AuthzError } from "@michaelthielemann/kestrel-contracts/authz";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
+import { MEDIA_VIEW } from "@michaelthielemann/kestrel-contracts/media-view";
 import "@michaelthielemann/kestrel-contracts/searchedFields";
 import "@michaelthielemann/kestrel-contracts/transferContext";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -212,7 +213,7 @@ function listFolderItemsStep(media: Media): (ctx: Context) => Promise<StepResult
 
 export default defineModule({
   name: "media/default",
-  provides: [MEDIA],
+  provides: [MEDIA, MEDIA_VIEW],
   requires: [BLOBSTORE, PERSISTENCE],
   optional: [AUTHZ],
   configSchema,

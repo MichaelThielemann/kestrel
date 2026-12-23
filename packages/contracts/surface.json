@@ -61,6 +61,14 @@
       "hash": "a630b6060cb2dce800b11d9b853e100cb6245850279003c8383b67203a75cfdc",
       "addedIn": "6.0.1"
     },
+    "images.contract.test.ts": {
+      "hash": "d2ed14225f6c6ceb7f035fff5493fbef8b00c8bbdfa6009416f714cfcedea13a",
+      "addedIn": "Unreleased"
+    },
+    "images.ts": {
+      "hash": "f24cabd96add54d44aa5aca10cbee2298ee793b597284b7c438a136b153c5cf4",
+      "addedIn": "Unreleased"
+    },
     "insights.contract.test.ts": {
       "hash": null,
       "addedIn": "6.0.1",
@@ -86,6 +94,14 @@
     "links.ts": {
       "hash": "0e01ec94a0154a95bee9a9cf4e29931555e0df857f9dfd3ce7f4dfba2aaf8a44",
       "addedIn": "6.0.1"
+    },
+    "media-view.contract.test.ts": {
+      "hash": "0abe6f5af257287991299ef6786df5029661761d32cd4aa872b69eb18f9643f5",
+      "addedIn": "Unreleased"
+    },
+    "media-view.ts": {
+      "hash": "ac693a5c3bf721b79f212a31f2f17b8cf801e570098e12750e404115f1b90ea8",
+      "addedIn": "Unreleased"
     },
     "media.contract.test.ts": {
       "hash": "45cbf22c16db4dffdef23cb29ea9b8b9619632ab40366433420d5269f24c6ac0",

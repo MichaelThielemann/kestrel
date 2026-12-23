@@ -118,11 +118,11 @@ export function createStore(rt: Runtime) {
     return ok(stored);
   }
 
-  async function framingsOf(mediaIds: string[]): Promise<Result<Map<string, FramingView>, KestrelError>> {
+  async function framingsOf(mediaIds: string[], rows?: ReadonlyMap<string, Variant[]>): Promise<Result<Map<string, FramingView>, KestrelError>> {
     const read = await framingRowsOf(mediaIds);
     if (isErr(read)) return read;
     const stored = read.value;
-    const planned = await variantsOf(mediaIds.filter((id) => !stored.has(id)));
+    const planned = rows === undefined ? await variantsOf(mediaIds.filter((id) => !stored.has(id))) : ok(rows);
     if (isErr(planned)) return planned;
     const views = new Map<string, FramingView>();
     for (const id of mediaIds) {
@@ -192,13 +192,11 @@ export function createStore(rt: Runtime) {
     const map = new Map<string, Variant[]>();
     for (const id of mediaIds) map.set(id, []);
     for (let i = 0; i < mediaIds.length; i += 200) {
-      const chunk = mediaIds.slice(i, i + 200);
-      for (let offset = 0; ; offset += PAGE) {
-        const page = await db.findMany<Variant>(VARIANTS, { mediaId: { in: chunk } }, { sort: { id: "asc" }, limit: PAGE, offset });
-        if (isErr(page)) return page;
-        for (const row of page.value.items) map.get(row.mediaId)?.push(row);
-        if (page.value.items.length < PAGE) break;
-      }
+      const read = await eachRow<Variant>(VARIANTS, { mediaId: { in: mediaIds.slice(i, i + 200) } }, async (row) => {
+        map.get(row.mediaId)?.push(row);
+        return ok(undefined);
+      });
+      if (isErr(read)) return read;
     }
     return ok(map);
   }

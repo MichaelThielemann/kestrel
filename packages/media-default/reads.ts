@@ -1,13 +1,19 @@
 import type { LoadedMediaFile, MediaFile } from "@michaelthielemann/kestrel-contracts/media";
+import type { MediaTextOrigin, MediaViewItem } from "@michaelthielemann/kestrel-contracts/media-view";
 import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { err, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { noteRead } from "@michaelthielemann/kestrel/reads";
 import type { Runtime } from "./runtime.ts";
+import type { TextOrigin } from "./textOrigin.ts";
 import type { Media, MediaItem } from "./types.ts";
 import { AVAILABLE, COLLECTION, IDS_CHUNK, MAX_SCAN_LIMIT, MEDIA_READ_TYPE, READY, SCAN_PAGE } from "./constants.ts";
 import { countableByStore, isReady, matchesMediaKind, mediaFileOf, safeFolder, sortItems, transientOnly } from "./helpers.ts";
 import { searchMatches } from "./searchTexts.ts";
 import { publicUrlOf, publishedFileOf } from "./names.ts";
+
+function kindOf(origin: TextOrigin | null): MediaTextOrigin | null {
+  return origin === null ? null : { kind: origin.kind };
+}
 
 export function createReads(rt: Runtime) {
   const { config, db, fallbackLocale } = rt.env;
@@ -113,6 +119,32 @@ export function createReads(rt: Runtime) {
     return ok(unique.flatMap((id) => byId.get(id) ?? []));
   };
 
+  const viewsOf: Media["viewsOf"] = async (ids, options = {}) => {
+    const unique = [...new Set(ids)];
+    for (const id of unique) noteRead({ kind: "document", type: MEDIA_READ_TYPE, id });
+    const key = rt.rows.localeKey(options.locale);
+    if (isErr(key)) return key;
+    const views = new Map<string, MediaViewItem>();
+    for (let i = 0; i < unique.length; i += IDS_CHUNK) {
+      const chunk = unique.slice(i, i + IDS_CHUNK);
+      const page = await db.findMany<Document>(COLLECTION, { id: { in: chunk }, ...READY }, { limit: chunk.length });
+      if (isErr(page)) return err(transientOnly(page.error));
+      for (const row of page.value.items) {
+        const { id, path, alt, title, description, provenance, textOrigin } = toPublicItem(rt.rows.resolveWith(row, key.value));
+        views.set(id, {
+          id,
+          path,
+          alt,
+          title,
+          description,
+          provenance: { origin: provenance.origin },
+          textOrigin: { alt: kindOf(textOrigin.alt), title: kindOf(textOrigin.title), description: kindOf(textOrigin.description) },
+        });
+      }
+    }
+    return ok(unique.flatMap((id) => views.get(id) ?? []));
+  };
+
   const load: Media["load"] = async (id) => {
     noteRead({ kind: "document", type: MEDIA_READ_TYPE, id });
     const row = await rt.rows.availableRow(id);
@@ -182,5 +214,5 @@ export function createReads(rt: Runtime) {
 
   const originalsReplaceable: Media["originalsReplaceable"] = () => config.replaceOriginals === true;
 
-  return { originalsReplaceable, get, list, byIds, read, serveFile, file, files, load, scan, count, toPublicItem, anonymousListAllowed, listLimits };
+  return { originalsReplaceable, get, list, byIds, read, serveFile, file, files, viewsOf, load, scan, count, toPublicItem, anonymousListAllowed, listLimits };
 }

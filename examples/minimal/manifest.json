@@ -7,7 +7,9 @@
     "persistence@2",
     "authz@1",
     "media@1",
+    "media-view@1",
     "events@1",
+    "images@1",
     "authn@1",
     "content@1",
     "site@1",
@@ -483,7 +485,8 @@
       "use": "@michaelthielemann/kestrel-media-default",
       "version": "6.1.0",
       "provides": [
-        "media@1"
+        "media@1",
+        "media-view@1"
       ],
       "requires": [
         "blobstore@1",
@@ -903,7 +906,9 @@
       "name": "images/default",
       "use": "@michaelthielemann/kestrel-images-default",
       "version": "6.1.0",
-      "provides": [],
+      "provides": [
+        "images@1"
+      ],
       "requires": [
         "blobstore@1",
         "persistence@2",

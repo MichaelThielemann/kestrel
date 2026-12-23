@@ -1,7 +1,7 @@
 {
   "name": "@michaelthielemann/kestrel-media-default",
   "version": "6.1.0",
-  "description": "Media uploads: files in blobstore@1, metadata in persistence@2; provides media@1, read access to the ready files.",
+  "description": "Media uploads: files in blobstore@1, metadata in persistence@2; provides media@1, read access to the ready files, and media-view@1, what visitors see of them.",
   "type": "module",
   "license": "Apache-2.0",
   "author": "Michael Thielemann",

@@ -41,11 +41,11 @@ running instance with a login, a content type and a step of your own.
 | `@michaelthielemann/kestrel-events-direct` | Inline event delivery: subscribes event-trigger pipelines to events@1 and runs them within the emitting request. |
 | `@michaelthielemann/kestrel-events-inmemory` | events@1 in process. The bus only; add events-direct or events-queue to deliver event-trigger pipelines. |
 | `@michaelthielemann/kestrel-events-queue` | Outbox event delivery: emit writes one row per subscribed pipeline and returns, an in-process worker runs them with retry, backoff and dead-letter. |
-| `@michaelthielemann/kestrel-images-default` | Steps images.register/generate/sync/resume/prune: image variant size registry, generation on upload, resumable sync; reads media through media@1. |
+| `@michaelthielemann/kestrel-images-default` | Steps images.register/generate/sync/resume/prune: image variant size registry, generation on upload, resumable sync; reads media through media@1, provides images@1. |
 | `@michaelthielemann/kestrel-inbox-default` | Steps inbox.deliver/list/unread/markRead/remove: short messages for one signed-in user, stored as a type and parameters, read and removed by that user alone. |
 | `@michaelthielemann/kestrel-insights` | insights@2: the instance manifest (modules, config schemas, steps, pipelines, triggers) and live per-process run statistics from the core's observer hook. |
 | `@michaelthielemann/kestrel-links-default` | Steps links.extract/check/report/rebuild: finds external URLs in content, checks them periodically and reports broken links. |
-| `@michaelthielemann/kestrel-media-default` | Media uploads: files in blobstore@1, metadata in persistence@2; provides media@1, read access to the ready files. |
+| `@michaelthielemann/kestrel-media-default` | Media uploads: files in blobstore@1, metadata in persistence@2; provides media@1, read access to the ready files, and media-view@1, what visitors see of them. |
 | `@michaelthielemann/kestrel-mfa-totp` | A second factor for any authn@1 module: time-based one-time codes (RFC 6238) with recovery codes, stored via persistence@2. |
 | `@michaelthielemann/kestrel-migrations-default` | migrations@1: applies content migrations once, per document and stored locale, with a ledger. |
 | `@michaelthielemann/kestrel-ops` | Verified backups, restore and replica promotion for a Kestrel instance with SQLite replication and S3-compatible storage. |

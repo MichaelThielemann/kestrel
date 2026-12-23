@@ -624,6 +624,15 @@ section and later are checked against the rule reference.
 - `core`: `runEnd` of a run observer says in `retryable` whether a failed run can succeed without a change.
 - `core`: lines of a throwing observer, `quiesce`, `health` or `teardown` hook carry the causes and the stack, and a run
   refused after `stop()` leaves a line.
+- `contracts`: `media-view@1` (`@michaelthielemann/kestrel-contracts/media-view`), what a visitor may see of files
+  in one language: `viewsOf(ids, { locale? })` answers the public path, the texts, and whether a person or an AI made
+  the file and each text, without the tool and the model; it leaves out a file in the trash. `media-default` provides
+  it. The shared suite is `@michaelthielemann/kestrel-contracts/media-view.contract.test`.
+- `contracts`: `images@1` (`@michaelthielemann/kestrel-contracts/images`), the sizes of pictures: `picturesOf(ids)`
+  answers the focus, the displayed dimensions of the original, and per size its dimensions, format, path and crop; a
+  picture that cannot be read has no sizes and is left out. `images-default` provides it, where it provided no
+  contract before; `images.attach` now lists the sizes by name, where their order differed from picture to picture.
+  The shared suite is `@michaelthielemann/kestrel-contracts/images.contract.test`.
 - `replication-sqlite`, `backup-blobstore`: with both on one database file and both restoring on start,
   `backup-blobstore` set up first now raises the boot warning `restore-order`, since after a lost disk the server would
   start from the backup and not from the replica. When that happens while the replica holds data, the start logs an

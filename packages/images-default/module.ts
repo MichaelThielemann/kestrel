@@ -2,15 +2,16 @@ import { z } from "zod";
 import "@michaelthielemann/kestrel-contracts/authn";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
+import { IMAGES } from "@michaelthielemann/kestrel-contracts/images";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { ownedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.owned";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { binaryResult, first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
-import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import type { FramingView } from "./framed.ts";
-import { parseCrop, type PixelCrop } from "./framing.ts";
+import type { KestrelError } from "@michaelthielemann/kestrel/errors";
+import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { attachedOf } from "./attached.ts";
 import { DEFAULT_LIMIT_INPUT_PIXELS, eligible } from "./generate.ts";
 import { DEFAULT_DECODE_ONCE_MAX_BYTES } from "./session.ts";
 import { DEFAULT_RENDER_CONCURRENCY } from "./slots.ts";
@@ -78,21 +79,33 @@ function resultVersions(ctx: Context): Record<string, number> | undefined {
   return out;
 }
 
-function attachedVariant(images: Images, variant: Variant): { size: string; width: number; height: number; format: string; bytes: number; state: "pending" | "done" | "error" | "failed"; path: string; crop: PixelCrop | null } {
-  const rendered = typeof variant.renderedCrop === "string" ? parseCrop(variant.renderedCrop) : null;
-  return { size: variant.size, width: variant.width, height: variant.height, format: variant.format, bytes: variant.bytes, state: variant.state === "planned" ? "pending" : variant.state, path: images.publicPath(variant.mediaId, variant), crop: rendered };
-}
-
 function runOptions(ctx: Context): RunOptions {
   return { fromRequest: ctx.trigger.kind === "http" };
 }
 
 const ZERO_VARIANT_COUNTS: VariantCounts = { done: 0, pending: 0, error: 0, failed: 0 };
-const UNFRAMED: FramingView = { focus: null, crops: {}, width: null, height: null, ratios: [] };
 
-function framingFields(views: Map<string, FramingView>, id: unknown, isEligible: boolean): { focus: FramingView["focus"]; framing: FramingView } {
-  const view = isEligible && typeof id === "string" ? (views.get(id) ?? UNFRAMED) : UNFRAMED;
-  return { focus: view.focus, framing: view };
+async function attachTo(images: Images, items: ReadonlyArray<Record<string, unknown>>): Promise<Result<Array<Record<string, unknown>>, KestrelError>> {
+  const ids = items.map((item) => item.id).filter((id): id is string => typeof id === "string");
+  const byMedia = await images.variantsOf(ids);
+  if (isErr(byMedia)) return byMedia;
+  const views = await images.framingsOf(ids);
+  if (isErr(views)) return views;
+  const counts = await images.variantCounts(ids);
+  if (isErr(counts)) return counts;
+  const hidden = await images.hidden(ids);
+  if (isErr(hidden)) return hidden;
+  return ok(items.map((item) => {
+    const id = typeof item.id === "string" ? item.id : undefined;
+    const stored = {
+      rows: id === undefined ? [] : (byMedia.value.get(id) ?? []),
+      framing: id === undefined ? undefined : views.value.get(id),
+      hidden: id !== undefined && hidden.value.has(id),
+      eligible: typeof item.contentType !== "string" || eligible(item.contentType),
+    };
+    const variantCounts = (id === undefined ? undefined : counts.value.get(id)) ?? ZERO_VARIANT_COUNTS;
+    return { ...item, ...attachedOf(stored, (row) => images.publicPath(row.mediaId, row)), variantCounts };
+  }));
 }
 
 function framingInput(ctx: Context): Record<string, unknown> {
@@ -123,7 +136,7 @@ export { IMAGE_FAILURE_CODES, type ImageFailureCode };
 
 export default defineModule({
   name: "images/default",
-  provides: [],
+  provides: [IMAGES],
   requires: [BLOBSTORE, PERSISTENCE, MEDIA],
   optional: [EVENTS],
   emits: ["images.variantsChanged"],
@@ -285,43 +298,11 @@ export default defineModule({
 
     attach: async (ctx: Context) => {
       const result = boundaryCast<{ id?: unknown; items?: unknown } | undefined>(ctx.result, "host");
-      if (typeof result?.id === "string") {
-        const byMedia = await images.variantsOf([result.id]);
-        if (isErr(byMedia)) return ctx.fail(byMedia.error);
-        const views = await images.framingsOf([result.id]);
-        if (isErr(views)) return ctx.fail(views.error);
-        const counts = await images.variantCounts([result.id]);
-        if (isErr(counts)) return ctx.fail(counts.error);
-        const hidden = await images.hidden([result.id]);
-        if (isErr(hidden)) return ctx.fail(hidden.error);
-        const rows = hidden.value.has(result.id) ? [] : (byMedia.value.get(result.id) ?? []);
-        const contentType = boundaryCast<{ contentType?: unknown }>(result, "host").contentType;
-        const isEligible = typeof contentType !== "string" || eligible(contentType);
-        const available = !hidden.value.has(result.id) && (!isEligible || (rows.length > 0 && rows.every((v) => v.state !== "planned")));
-        const variants = rows.filter((v) => v.state !== "planned").map((v) => attachedVariant(images, v));
-        return ok({ ...ctx, result: { ...result, available, variants, variantCounts: counts.value.get(result.id) ?? ZERO_VARIANT_COUNTS, ...framingFields(views.value, result.id, isEligible) } });
-      }
-      if (Array.isArray(result?.items)) {
-        const items = boundaryCast<Array<Record<string, unknown>>>(result.items, "host");
-        const ids = items.map((item) => item.id).filter((id): id is string => typeof id === "string");
-        const byMedia = await images.variantsOf(ids);
-        if (isErr(byMedia)) return ctx.fail(byMedia.error);
-        const views = await images.framingsOf(ids);
-        if (isErr(views)) return ctx.fail(views.error);
-        const counts = await images.variantCounts(ids);
-        if (isErr(counts)) return ctx.fail(counts.error);
-        const hidden = await images.hidden(ids);
-        if (isErr(hidden)) return ctx.fail(hidden.error);
-        const withVariants = items.map((item) => {
-          const isHidden = typeof item.id === "string" && hidden.value.has(item.id);
-          const rows = typeof item.id === "string" && !isHidden ? (byMedia.value.get(item.id) ?? []) : [];
-          const itemCounts = typeof item.id === "string" ? (counts.value.get(item.id) ?? ZERO_VARIANT_COUNTS) : ZERO_VARIANT_COUNTS;
-          const isEligible = typeof item.contentType !== "string" || eligible(item.contentType);
-          const available = !isHidden && (!isEligible || (rows.length > 0 && rows.every((v) => v.state !== "planned")));
-          const variants = rows.filter((v) => v.state !== "planned").map((v) => attachedVariant(images, v));
-          return { ...item, available, variants, variantCounts: itemCounts, ...framingFields(views.value, item.id, isEligible) };
-        });
-        return ok({ ...ctx, result: { ...result, items: withVariants } });
+      const single = typeof result?.id === "string";
+      if (single || Array.isArray(result?.items)) {
+        const attached = await attachTo(images, single ? [{ ...result }] : boundaryCast<Array<Record<string, unknown>>>(result?.items, "host"));
+        if (isErr(attached)) return ctx.fail(attached.error);
+        return ok({ ...ctx, result: single ? attached.value[0] : { ...result, items: attached.value } });
       }
       throw new Error("images: attach: no media item(s) in result");
     },

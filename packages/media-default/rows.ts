@@ -3,7 +3,7 @@ import type { MediaFile, MediaFilter } from "@michaelthielemann/kestrel-contract
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import { mediaTypeAllowed } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import type { Document, Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
-import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Runtime } from "./runtime.ts";
 import type { MediaError, MediaItem, RowClaim, Texts } from "./types.ts";
@@ -120,7 +120,7 @@ export function createRows(rt: Runtime) {
     return ok(found);
   };
 
-  const localeKey = (locale: string | undefined): Result<string, MediaError> => {
+  const localeKey = (locale: string | undefined): Result<string, KestrelError<"VALIDATION">> => {
     if (locale === undefined) return ok(fallbackLocale);
     if (config.locales.length > 0 && !config.locales.includes(locale)) return err(failure("VALIDATION", `media/default: unknown locale "${locale}"`));
     return ok(locale);

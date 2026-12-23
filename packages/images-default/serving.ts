@@ -1,13 +1,17 @@
 import { mkdir, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, extname, relative, resolve as resolvePath, sep } from "node:path";
-import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import type { ImageView } from "@michaelthielemann/kestrel-contracts/images";
+import { noteRead, unobserved } from "@michaelthielemann/kestrel/reads";
+import { err, isErr, ok } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
 import type { Images, Variant } from "./types.ts";
-import { fileOf, PAGE, versionToken } from "./helpers.ts";
+import { attachedOf } from "./attached.ts";
+import { eligible } from "./generate.ts";
+import { fileOf, PAGE, unread, versionToken } from "./helpers.ts";
 import { VARIANTS } from "./collections.ts";
 
 export function createServing(rt: Runtime) {
-  const { config, blobs, db } = rt.env;
+  const { config, blobs, db, library } = rt.env;
 
   const read: Images["read"] = async (mediaId, file) => {
     const hidden = await rt.store.isHidden(mediaId);
@@ -80,9 +84,35 @@ export function createServing(rt: Runtime) {
     return renders < 2 ? path : `${path}?v=${versionToken(variant.id, renders)}`;
   };
 
+  const picturesOf: Images["picturesOf"] = async (ids) => {
+    const unique = [...new Set(ids)];
+    for (const id of unique) noteRead({ kind: "document", type: "media", id });
+    const files = await unobserved(() => library.files(unique));
+    if (isErr(files)) return files;
+    const pictures = files.value.filter((file) => eligible(file.contentType)).map((file) => file.id);
+    const hidden = await rt.store.hiddenAmong(pictures);
+    if (isErr(hidden)) return err(unread(hidden.error, "which pictures are hidden"));
+    const rows = await rt.store.variantsOf(pictures);
+    if (isErr(rows)) return err(unread(rows.error, "the sizes of pictures"));
+    const framings = await rt.store.framingsOf(pictures, rows.value);
+    if (isErr(framings)) return err(unread(framings.error, "the focus of pictures"));
+    return ok(pictures.flatMap((id): ImageView[] => {
+      const stored = { rows: rows.value.get(id) ?? [], framing: framings.value.get(id), hidden: hidden.value.has(id), eligible: true };
+      const { variants: attached, focus, framing } = attachedOf(stored, (row) => publicPath(id, row));
+      const variants = attached.filter(({ width, height }) => width > 0 && height > 0);
+      if (variants.length === 0) return [];
+      return [{
+        id,
+        focus,
+        framing: { width: framing.width, height: framing.height },
+        variants: variants.map(({ size, width, height, format, path, crop }) => ({ size, width, height, format, path, crop })),
+      }];
+    }));
+  };
+
   const publicCopyEnabled: Images["publicCopyEnabled"] = () => {
     return config.publicCopy !== undefined;
   };
 
-  return { read, exportTo, publicPath, publicCopyEnabled };
+  return { picturesOf, read, exportTo, publicPath, publicCopyEnabled };
 }

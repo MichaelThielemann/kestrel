@@ -1,6 +1,7 @@
 import type { AttachContext } from "@michaelthielemann/kestrel";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
+import type { ImageVariants } from "@michaelthielemann/kestrel-contracts/images";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
@@ -162,7 +163,7 @@ export interface RunOptions {
   fromRequest?: boolean;
 }
 
-export interface Images {
+export interface Images extends ImageVariants {
   register(sizes: unknown): Promise<Result<SizeRow[], KestrelError>>;
   sizes(): Promise<SizeRow[]>;
   exists(mediaId: string): Promise<Result<boolean, KestrelError>>;

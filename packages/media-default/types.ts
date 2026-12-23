@@ -1,5 +1,6 @@
 import type { Introspection } from "@michaelthielemann/kestrel";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
+import type { MediaView } from "@michaelthielemann/kestrel-contracts/media-view";
 import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { Document, FindOptions } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { KestrelError, Result } from "@michaelthielemann/kestrel-contracts/errors";
@@ -277,7 +278,7 @@ export interface PreparedUpload {
   sent: string;
 }
 
-export interface Media extends MediaFiles {
+export interface Media extends MediaFiles, MediaView {
   /** Stores a file under the `canonicalMediaType` form of its declared type, refusing a type that is not exactly one media type. `svgSanitized` says an SVG's bytes passed `sanitize.svg`; `media.upload` sets it from {@link Media.sanitizesSvg}, never from the request. */
   upload(file: { filename: string; contentType: string; data: Uint8Array }, folder?: string, provenance?: unknown, svgSanitized?: boolean): Promise<Result<Upload, MediaError>>;
   /** `upload` with the item id given, which must be a lower-case UUID, except that `maxPixels` is not checked. The same id with the same folder, name and bytes is the item already there (`created: false`); the id taken otherwise is `CONFLICT` with `details.reason: "exists"`; the folder and name taken under another id stay `CONFLICT` on `location`; an upload under the id still under way is `TRANSIENT`. */

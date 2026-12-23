@@ -29,6 +29,7 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
     serveFile: rt.reads.serveFile,
     file: rt.reads.file,
     files: rt.reads.files,
+    viewsOf: rt.reads.viewsOf,
     load: rt.reads.load,
     scan: rt.reads.scan,
     count: rt.reads.count,

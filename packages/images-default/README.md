@@ -31,6 +31,20 @@ Which types get variants is one rule, `ELIGIBLE` in `generate.ts`: `image/*` exc
 run script). The module evaluates it with `mediaTypeAllowed` and hands the same filter to the
 provider's `scan` and `count`, so both always agree.
 
+## Provides `images@1`
+
+The instance is an `images@1` provider (`@michaelthielemann/kestrel-contracts/images`), the read access for
+a module that shows pictures to visitors. `picturesOf(ids)` answers per picture `focus`, `framing` with the
+`width` and `height` of the displayed original, and `variants[]` with `size`, `width`, `height`, `format`,
+`path` and `crop`, each as `images.attach` answers it, and none of its `bytes`, `state`, `variantCounts` or
+crops per ratio. The sizes come by name, in the step and in the contract. Left out are an id `media@1` does
+not report as ready, a type without variants, a hidden item, and a picture none of whose sizes has bytes at
+its path yet. A size without dimensions is left out as well: those of a picture sharp cannot decode come
+from the media item, and when that has none either, the picture is left out, while `images.attach` goes on
+listing its sizes with `0` and their state. It reads the media, the hidden marks, the rows and the framings
+of 200 ids per store call and notes a `document` read of `media` per id asked. `images.variantsChanged` says
+when an answer may have changed.
+
 ## Paths exist before rendering
 
 A size's path, dimensions and format are decided from the *original* — never from the render — the
@@ -800,7 +814,7 @@ A build that bundles these libraries is subject to those licences when it is pas
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-images-default` – module `images/default`: provides no contract; requires `blobstore@1`, `persistence@2`, `media@1`; optional `events@1`.
+`@michaelthielemann/kestrel-images-default` – module `images/default`: provides `images@1`; requires `blobstore@1`, `persistence@2`, `media@1`; optional `events@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|
