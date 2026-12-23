@@ -1600,6 +1600,10 @@ section and later are checked against the rule reference.
   left out with the new reason `changed-since-check`, with `conflictMode` `overwrite` too, unless the document still holds
   nothing in its language or holds the same values by now. An entry that waits for its references stays `deferred` with that
   reason. Writes of the same import, a retry and a run whose end was lost do not count as a change.
+- `transfer-default`: a language that a stored document holds nothing in is `new` in the check, whether the document is found
+  by the entry's id or by a unique value, and an import fills it with `conflictMode` `skip` too. Under the entry's own id it
+  was `changed`, so `skip` left the translation out. A language that somebody emptied on purpose is filled as well; the check
+  shows it as `new` before anything is written.
 - `core`: the boot error for a step without its argument names the form to write and what the argument is for.
 - `transfer-default`: an import with `conflictMode` `overwrite` writes the translations of a stored document whose own entry
   it leaves out, for broken references or hidden blocks, as the report of the check announced. They were skipped as

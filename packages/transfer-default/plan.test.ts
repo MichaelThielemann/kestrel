@@ -117,6 +117,13 @@ describe("planImport", () => {
     ]);
   });
 
+  it("updates a stored document whose language is still empty, and never empties its references for a cycle", () => {
+    const rows = [page(0, 1, [field(2, "parent")], { existingId: id(1), defer: ["parent"] }), page(1, 2, [field(1, "related")], { defer: ["related"] })];
+    const { decisions } = planImport(rows, ROUTES, { conflictMode: "skip", includeBroken: false });
+    expect([decisions.get(0), decisions.get(1)]).toEqual([{ run: true, route: "importUpdatePage", wave: 4 }, { run: true, route: "importCreatePage", wave: 2, defer: ["related"] }]);
+    expect(planOverwrite(rows, ROUTES).entries.get(0)).toEqual({ action: "write", reason: null, requires: [] });
+  });
+
   it("writes a user's roles and active flag when overwriting, never a new user's flag, and names a missing route", () => {
     const rows: PlanRow[] = [
       { n: 0, area: "users", collection: null, locale: null, sourceId: id(60), check: { status: "changed", existingId: id(61) }, active: false },

@@ -316,7 +316,7 @@ describe("transfer/default importing entries with empty required fields", () => 
     const planned = (await job.report()).map((entry) => entry.overwrite?.action);
     const entries = await job.confirm("overwrite");
     expect(outcomes(entries)).toEqual(["skipped: incomplete", "updated"]);
-    expect(planned).toEqual(["skip", "replace"]);
+    expect(planned).toEqual(["skip", "write"]);
     expect(await job.stored("news", ONE)).toMatchObject({ title: "Voll", status: "published" });
     expect(await job.stored("news", ONE, "en")).toMatchObject({ status: "published" });
   });
@@ -471,7 +471,7 @@ describe("transfer/default importing a type whose completeWhen refuses what its 
     await (await Job.checked(kestrel, { posts: { [ONE]: { de: { title: "Alt", status: "draft" } } } })).confirm();
     const job = await Job.checked(kestrel, { posts: { [ONE]: { de: CLEARED_LIVE, en: LIVE }, [TWO]: { de: LIVE, en: CLEARED_LIVE } } });
     const checked = await job.report();
-    expect(checked.map((entry) => entry.check)).toEqual(["invalid", "changed", "new", "invalid"]);
+    expect(checked.map((entry) => entry.check)).toEqual(["invalid", "new", "new", "invalid"]);
     for (const entry of checked.filter(({ check }) => check === "invalid")) expect(entry.failure?.message).toContain('cannot be "published"');
     expect(outcomes(await job.confirm("overwrite"))).toEqual(["skipped: check-failed", "updated", "created", "skipped: check-failed"]);
     expect(await job.stored("posts", ONE)).toMatchObject({ title: "Alt", status: "draft" });
@@ -514,7 +514,7 @@ describe("transfer/default refusing an entry in the check whose document is stor
   it("imports its other languages and what refers to it, when the save refuses a value before anything reads what is stored", async () => {
     const job = await Job.checked(await storing({ posts: { [TWO]: { de: STORED } } }), { posts: { [TWO]: { de: REFUSED_VALUE, en: { title: "New", status: "draft" } } }, links: LINK });
     const checked = await job.report();
-    expect(checked.map((entry) => entry.check)).toEqual(["invalid", "changed", "new"]);
+    expect(checked.map((entry) => entry.check)).toEqual(["invalid", "new", "new"]);
     expect(checked[0]?.failure?.message).toContain("status");
     expect(outcomes(await job.confirm("overwrite"))).toEqual(["skipped: check-failed", "updated", "created"]);
     expect(await job.stored("posts", TWO)).toMatchObject(STORED);

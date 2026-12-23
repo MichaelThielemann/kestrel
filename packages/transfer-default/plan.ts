@@ -373,7 +373,7 @@ export function planImport(rows: readonly PlanRow[], routes: readonly TransferRo
     if (check.incomplete?.action === "skip") return skip("incomplete");
     if ((check.broken ?? []).length > 0 && !choices.includeBroken) return skip("broken-reference");
     if (check.status === "unchanged") return { run: false, outcome: "unchanged" };
-    if (check.status === "new") return own((route) => ({ run: true, route, wave, ...(check.defer && check.defer.length > 0 ? { defer: check.defer } : {}) }), write, row.collection ?? undefined);
+    if (check.status === "new") return own((route) => ({ run: true, route, wave, ...(check.existingId === undefined && check.defer && check.defer.length > 0 ? { defer: check.defer } : {}) }), check.existingId === undefined ? write : (change ?? write), row.collection ?? undefined);
     if (!overwrite || change === null || check.existingId === undefined) return skip(check.status === "changed" ? "changed" : (check.reason ?? "conflict"));
     if ((check.hiddenBlocks ?? []).length > 0 && choices.removeHiddenBlocks !== true) return skip("hidden-blocks");
     return own((route) => ({ run: true, route, wave, replaces: true }), change, row.collection ?? undefined);

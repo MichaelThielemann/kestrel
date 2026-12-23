@@ -162,7 +162,10 @@ The refusal by `completeWhen` shows only in the report of the import where the s
 the file has it, decides which stored document it is; the other languages are written to the same one and are judged against
 it, also where only the first one names the unique value it was found by. Such a language is `unchanged` or `changed` like any
 other entry, and `new` only when the stored document holds nothing in it and the entry would change no field that all
-languages share. `conflictMode: "skip"` thus never replaces a stored text.
+languages share. That holds for every language, the first one included, whether the document is found by the entry's id or by
+a unique value. `conflictMode: "skip"` thus never replaces a stored text and fills a language that is empty, also one that
+somebody emptied on purpose: the check reports it as `new` with the `targetId` of the document. An entry of a single is never
+`new` over a stored one, since its save replaces all fields.
 Where the unique values of the first language lead to different stored documents and none has the entry's id, nobody can tell
 which one is meant: every language is a `conflict` with reason `unique`, the report names the documents under
 `problems.matches`, nothing is written in any `conflictMode`, and references to the entry are `missing-target`.

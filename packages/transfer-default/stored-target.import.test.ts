@@ -28,9 +28,7 @@ const blobstore = defineModule({
   provides: [BLOBSTORE],
   requires: [],
   configSchema: z.object({}).strict(),
-  async setup() {
-    return createFakeBlobstore();
-  },
+  setup: async () => createFakeBlobstore(),
 });
 
 const eventsSideBySide = defineModule({
@@ -61,9 +59,7 @@ const signIn = defineModule({
   provides: [],
   requires: [],
   configSchema: z.object({}).strict(),
-  async setup() {
-    return {};
-  },
+  setup: async () => ({}),
   steps: () => ({
     as: async (ctx: Context) => ok({ ...ctx, identity: { id: ctx.headers["x-user-id"] ?? "", claims: { roles: ["admin"] } } }),
     before: async (ctx: Context) => {
@@ -175,7 +171,6 @@ const POST = "1b1b1b1b-0000-4000-8000-00000000001b";
 const LINK = "1c1c1c1c-0000-4000-8000-00000000001c";
 
 type Texts = Record<string, Record<string, unknown>>;
-
 type Collections = Record<string, Array<{ id?: string; locales: Texts }>>;
 
 const FIELDS: Record<string, Record<string, unknown>> = {
@@ -199,9 +194,7 @@ interface Checked {
   retry(): Promise<ReportEntry[]>;
 }
 
-async function check(kestrel: Kestrel, post: Texts, mode: string, role?: string): Promise<Checked> {
-  return checkFile(kestrel, withLink(post), mode, role);
-}
+const check = (kestrel: Kestrel, post: Texts, mode: string, role?: string): Promise<Checked> => checkFile(kestrel, withLink(post), mode, role);
 
 async function checkFile(kestrel: Kestrel, collections: Collections, mode = "migration", role = "writer"): Promise<Checked> {
   const seeded = await kestrel.run("seedUser", { trigger: http, body: { username: `pat-${String(Math.random()).slice(2)}`, password: "a long enough password", roles: [role] } });
@@ -227,19 +220,12 @@ async function checkFile(kestrel: Kestrel, collections: Collections, mode = "mig
   await run("stage");
   await run("checkTransfer", { body: { mode } });
   await until("checked");
-  return {
-    report,
-    async confirm(conflictMode) {
-      await run("confirmTransfer", { body: { conflictMode } });
-      await until("finished");
-      return report();
-    },
-    async retry() {
-      await run("retryTransfer");
-      await until("finished");
-      return report();
-    },
+  const finish = async (pipeline: string, input = {}) => {
+    await run(pipeline, input);
+    await until("finished");
+    return report();
   };
+  return { report, confirm: (conflictMode) => finish("confirmTransfer", { body: { conflictMode } }), retry: () => finish("retryTransfer") };
 }
 
 const content = (kestrel: Kestrel) => kestrel.contracts.get(CONTENT);
@@ -353,6 +339,43 @@ describe("transfer/default importing a language of a document that is stored und
     expect(checked[1]?.check).toBe("changed");
     expect(outcomes(written).slice(0, 2)).toEqual(["unchanged", "skipped: changed"]);
     expect((await read(kestrel, id, "en"))?.title).toBeNull();
+  });
+});
+
+describe("transfer/default importing a language of a document that is stored under the same id", () => {
+  const same = async (kestrel: Kestrel, id: string, locales: Texts) => {
+    const job = await checkFile(kestrel, { posts: [{ id, locales }] });
+    const checked = (await job.report()).map((entry) => [entry.check, entry.targetId, entry.overwrite?.action]);
+    return { id, checked, written: outcomes(await job.confirm("skip")) };
+  };
+
+  it.each(["was never translated", "was emptied on purpose"])("calls a language new that %s, and fills it when nothing may be overwritten", async (why) => {
+    const kestrel = await boot();
+    const id = await store(kestrel, why === "was never translated" ? { de: GERMAN } : { de: GERMAN, en: ENGLISH });
+    if (why === "was emptied on purpose") await edit(kestrel, id, "en", { title: null, status: null });
+    const { checked, written } = await same(kestrel, id, { de: GERMAN, en: NEW_ENGLISH });
+    expect(checked).toEqual([["unchanged", id, "unchanged"], ["new", id, "write"]]);
+    expect(written).toEqual(["unchanged", "updated"]);
+    expect(await read(kestrel, id, "en")).toMatchObject(NEW_ENGLISH);
+  });
+
+  it("does so for the first language of the file too", async () => {
+    const kestrel = await boot();
+    const { id } = expectOk(await content(kestrel).create("posts", { ...GERMAN, ...ENGLISH }, { locale: "en" }));
+    const { checked, written } = await same(kestrel, id, { de: GERMAN, en: ENGLISH });
+    expect(checked).toEqual([["new", id, "write"], ["unchanged", id, "unchanged"]]);
+    expect(written).toEqual(["updated", "unchanged"]);
+    expect(await read(kestrel, id, "de")).toMatchObject(GERMAN);
+  });
+
+  it("calls it changed when a field differs that all languages share, and in a single", async () => {
+    const kestrel = await boot();
+    const id = await store(kestrel, { de: GERMAN });
+    const { checked, written } = await same(kestrel, id, { de: GERMAN, en: { ...NEW_ENGLISH, code: 9 } });
+    expect([checked[1], written[1]]).toEqual([["changed", id, "replace"], "skipped: changed"]);
+    expectOk(await content(kestrel).set("settings", { title: "Von Hand", owner: "Ada" }, { locale: "de" }));
+    expect(outcomes(await (await checkFile(kestrel, { settings: [{ locales: { en: { title: "New" } } }] })).confirm("skip"))).toEqual(["skipped: changed"]);
+    expect(expectOk(await content(kestrel).get("settings", undefined, { locale: "de" }))).toMatchObject({ title: "Von Hand", owner: "Ada" });
   });
 });
 
