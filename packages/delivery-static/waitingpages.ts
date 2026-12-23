@@ -3,7 +3,7 @@ import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { MARKABLE, PAGE, STATUS } from "./constants.ts";
 import { nextTurn } from "./encoding.ts";
 import type { IndexCandidate } from "./entries.ts";
-import { keyFor, reservedMatch, transientOnly } from "./helpers.ts";
+import { chunks, keyFor, reservedMatch, transientOnly } from "./helpers.ts";
 import { statusIdOf } from "./keys.ts";
 import { isRemovalMark } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
@@ -11,16 +11,24 @@ import type { DeliveryError, StatusRow } from "./types.ts";
 
 type Visit = (page: IndexCandidate[]) => Promise<Result<void, KestrelError>>;
 
+/**
+ * Visits each published page of `type` that still waits for its first render while its HTML file is stored, at the
+ * address the render would have. It waits while it has no status row or has attempts left, and as long as no page has a
+ * rendered output at all. Pages that are withheld or were unpublished are not among them, nor is one at the address of
+ * another output. Visits nothing once an index export has listed rendered pages only. With `only`, it visits the pages
+ * of one locale, or those of them in `ids`.
+ */
+export type VisitWaiting = (type: string, visit: Visit, only?: { locale: string; ids: readonly string[] | undefined }) => Promise<Result<void, DeliveryError>>;
+
 /** The pages that are online although no status row serves them, as after the delivery state was lost. */
 export interface WaitingPages {
-  /**
-   * Visits each published page of `type` that still waits for its first render while its HTML file is stored, at the
-   * address the render would have. It waits while it has no status row or has attempts left, and as long as no page has a
-   * rendered output at all. Pages that are withheld or were unpublished are not among them, nor is one at the address of
-   * another output. Visits nothing once an index export has listed rendered pages only. With `only`, it visits the pages
-   * of one locale, or those of them in `ids`.
-   */
-  visit(type: string, visit: Visit, only?: { locale: string; ids: readonly string[] | undefined }): Promise<Result<void, DeliveryError>>;
+  /** Starts the walk of one export, which reads the addresses of the rendered pages once. */
+  walk(): VisitWaiting;
+}
+
+interface ServedPages {
+  keys: ReadonlySet<string>;
+  isAnyRendered: boolean;
 }
 
 export function createWaitingPages(rt: Runtime): WaitingPages {
@@ -36,7 +44,7 @@ export function createWaitingPages(rt: Runtime): WaitingPages {
     return ok(stored);
   };
 
-  const servedPages = async (): Promise<Result<{ keys: ReadonlySet<string>; isAnyRendered: boolean }, DeliveryError>> => {
+  const servedPages = async (): Promise<Result<ServedPages, DeliveryError>> => {
     const keys = new Set<string>();
     let isAnyRendered = false;
     const listed = await pagedRows({ state: { in: [...MARKABLE, "withheld"] }, path: { ne: null } }, async (rows) => {
@@ -52,31 +60,32 @@ export function createWaitingPages(rt: Runtime): WaitingPages {
 
   const hasAttemptsLeft = (row: StatusRow): boolean => row.staleToken !== null && !isRemovalMark(row.staleToken) && attemptsOf(row) < dependencies.maxAttempts;
 
-  const visit: WaitingPages["visit"] = async (type, visitPage, only) => {
-    const recovered = await rt.exportfiles.hasRecovered();
-    if (isErr(recovered)) return recovered;
-    if (recovered.value) {
-      stored = undefined;
-      return ok();
-    }
-    const files = await storedPages();
-    const served = await servedPages();
-    if (isErr(served)) return served;
-    const isOnlyFile = (key: string): boolean => !served.value.keys.has(key);
-    if (!isErr(files) && ![...files.value].some(isOnlyFile)) return ok();
-    const waits = (row: StatusRow | undefined): boolean => row === undefined || (row.path === null && row.state !== "withheld" && row.state !== "deleted" && (!served.value.isAnyRendered || hasAttemptsLeft(row)));
-    const rules = siteRules(type);
-    const isSingle = model.types[type]?.kind === "single";
-    const wanted = only?.ids === undefined ? {} : { in: [...only.ids] };
-    const idsAfter = (last: string | undefined): Filter => (last === undefined && only?.ids === undefined ? {} : { id: { ...wanted, ...(last === undefined ? {} : { gt: last }) } });
-    for (const locale of only === undefined ? deliveredLocales : [only.locale]) {
-      const within = locale === "" ? {} : { locale };
-      for (let last: string | undefined; ; ) {
+  const walk: WaitingPages["walk"] = () => {
+    let read: ServedPages | undefined;
+    return async (type, visitPage, only) => {
+      const recovered = await rt.exportfiles.hasRecovered();
+      if (isErr(recovered)) return recovered;
+      if (recovered.value) {
+        stored = undefined;
+        return ok();
+      }
+      const files = await storedPages();
+      const served = read === undefined ? await servedPages() : ok(read);
+      if (isErr(served)) return served;
+      const { keys, isAnyRendered } = (read = served.value);
+      const isOnlyFile = (key: string): boolean => !keys.has(key);
+      if (!isErr(files) && ![...files.value].some(isOnlyFile)) return ok();
+      const waits = (row: StatusRow | undefined): boolean => row === undefined || (row.path === null && row.state !== "withheld" && row.state !== "deleted" && (!isAnyRendered || hasAttemptsLeft(row)));
+      const rules = siteRules(type);
+      const isSingle = model.types[type]?.kind === "single";
+
+      const visitBatch = async (locale: string, id: Filter): Promise<Result<string | undefined, DeliveryError>> => {
         await nextTurn();
-        const page = await content.list(type, { ...rules.filter, ...idsAfter(last) }, { ...within, ...(isSingle ? {} : { sort: { id: "asc" } }), limit: PAGE });
+        const within = locale === "" ? {} : { locale };
+        const page = await content.list(type, { ...rules.filter, ...id }, { ...within, ...(isSingle ? {} : { sort: { id: "asc" } }), limit: PAGE });
         if (isErr(page)) return err(transientOnly(page.error, "content@1"));
         const { items } = page.value;
-        const known = await db.findMany<StatusRow>(STATUS, { type, locale, docId: { in: items.map(({ id }) => id) } }, { limit: PAGE });
+        const known = await db.findMany<StatusRow>(STATUS, { type, locale, docId: { in: items.map((doc) => doc.id) } }, { limit: PAGE });
         if (isErr(known)) return err(dbFailure(known.error));
         const rows = new Map(known.value.items.map((row) => [row.docId, row]));
         const waiting: IndexCandidate[] = [];
@@ -88,12 +97,24 @@ export function createWaitingPages(rt: Runtime): WaitingPages {
         if (waiting.length > 0 && isErr(files)) return files;
         const visited = await visitPage(waiting.filter(({ path }) => !isErr(files) && files.value.has(keyFor(config.prefix, path, "html"))));
         if (isErr(visited)) return err(transientOnly(visited.error, "index export"));
-        last = items.at(-1)?.id;
-        if (items.length < PAGE || last === undefined || isSingle) break;
+        return ok(items.length < PAGE || isSingle ? undefined : items.at(-1)?.id);
+      };
+
+      if (only?.ids !== undefined) {
+        for (const chunk of chunks(only.ids, PAGE)) {
+          const visited = await visitBatch(only.locale, { id: { in: chunk } });
+          if (isErr(visited)) return visited;
+        }
+        return ok();
       }
-    }
-    return ok();
+      for (const locale of only === undefined ? deliveredLocales : [only.locale]) {
+        let last = await visitBatch(locale, {});
+        while (!isErr(last) && last.value !== undefined) last = await visitBatch(locale, { id: { gt: last.value } });
+        if (isErr(last)) return last;
+      }
+      return ok();
+    };
   };
 
-  return { visit };
+  return { walk };
 }

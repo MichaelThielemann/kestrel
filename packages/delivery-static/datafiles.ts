@@ -89,27 +89,25 @@ export function createDatafiles(rt: Runtime): Datafiles {
     content,
     site,
     defaultLocale: model.defaultLocale,
-    delivered: async (type, locale, ids) => {
-      const paths = new Map<string, string>();
-      const add = ({ docId, path }: { docId: string; path: string }): void => {
-        if (reservedMatch(path, config.unlistedPaths) === undefined) paths.set(docId, path);
+    delivered: () => {
+      const visitWaiting = rt.waitingpages.walk();
+      return async (type, locale, ids) => {
+        const paths = new Map<string, string>();
+        const add = ({ docId, path }: { docId: string; path: string }): void => {
+          if (reservedMatch(path, config.unlistedPaths) === undefined) paths.set(docId, path);
+        };
+        const addAll = async (pages: ReadonlyArray<{ docId: string; path: string }>): Promise<Result<void, never>> => {
+          pages.forEach(add);
+          return ok();
+        };
+        const waiting = await unobserved(() => visitWaiting(type, addAll, { locale, ids }));
+        if (isErr(waiting)) return waiting;
+        const listed = await pagedRows({ type, locale, state: { in: MARKABLE }, path: { ne: null }, ...(ids === undefined ? {} : { docId: { in: [...ids] } }) }, (rows) => {
+          for (const { docId, path } of rows) if (path !== null) add({ docId, path });
+          return ok();
+        });
+        return isErr(listed) ? listed : ok(paths);
       };
-      const waiting = await unobserved(() =>
-        rt.waitingpages.visit(
-          type,
-          async (pages) => {
-            pages.forEach(add);
-            return ok();
-          },
-          { locale, ids },
-        ),
-      );
-      if (isErr(waiting)) return waiting;
-      const listed = await pagedRows({ type, locale, state: { in: MARKABLE }, path: { ne: null }, ...(ids === undefined ? {} : { docId: { in: [...ids] } }) }, (rows) => {
-        for (const { docId, path } of rows) if (path !== null) add({ docId, path });
-        return ok();
-      });
-      return isErr(listed) ? listed : ok(paths);
     },
     linkRules: (type) => (Object.hasOwn(config.types, type) ? siteRules(type) : undefined),
     unnamed: (collection, path) => {

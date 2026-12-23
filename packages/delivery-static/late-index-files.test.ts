@@ -712,22 +712,25 @@ describe("index files recorded by an earlier release", () => {
 });
 
 describe("the index files of a site whose pages have no output yet", () => {
-  it("stay as they are while the renderer fails, and are written once it works", async () => {
+  it("name the pages that are still online while the renderer fails, and are complete once it works", async () => {
     const h = await harness();
     await h.page("offen");
     await h.exportAll();
-    const wanted = h.stored();
     const next = await harness({ blobs: h.blobs });
     next.state.down = true;
     const { id } = expectOk(await next.content.create("pages", { slug: "offen", title: "Neuer Titel", text: "Neu", status: "published" }, { locale: "de" }));
     await next.delivery.publish("pages", id);
     expect(await recover(next)).toEqual([INDEXES_STALE, LLMS_STALE, SEARCH_STALE].sort());
-    expect(next.stored()).toEqual(wanted);
-    expect(expectOk(await next.delivery.readStaleStatus()).exports).toMatchObject({ indexes: { skipped: true }, llmsFull: { skipped: true }, search: { skipped: true } });
+    const shown = next.stored();
+    expect(shown["sitemap.xml"]).toContain("<loc>https://example.org/offen</loc>");
+    expect(shown["llms.txt"]).toContain("[Neuer Titel](https://example.org/offen)");
+    expect(shown["llms-full.txt"]).toBeUndefined();
+    expect(shown["llms-full.txt.gz"]).toBeUndefined();
+    expect(expectOk(await next.delivery.readStaleStatus()).exports).toMatchObject({ indexes: { skipped: false }, llmsFull: { skipped: true }, search: { skipped: true } });
     next.advance(HOUR);
     const again = await recover(next);
     expect([LLMS_STALE, SEARCH_STALE].filter((name) => again.includes(name))).toEqual([]);
-    expect(next.stored()).toEqual(wanted);
+    expect(next.stored()).toEqual(shown);
     next.state.down = false;
     expectOk(await next.delivery.publish("pages", id));
     await recover(next);

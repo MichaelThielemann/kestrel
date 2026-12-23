@@ -243,12 +243,10 @@ whole pass. llms-full.txt is encoded to UTF-8, hashed and assembled in pieces of
 larger than that is a piece of its own), with a turn of the event loop between two pieces, so a file of many
 megabytes does not hold the process either.
 
-**Guard.** When published documents exist but no row serves a file yet (before the first render, or after
-every first render failed), sitemap.xml and llms.txt are left as they are, unless the module
-has written them before: then they are written without the pages that are gone. A warning with the code
-`no-page-rendered` names the files that stay. robots.txt
-is still written, with a `Sitemap:` line only when a sitemap.xml from an earlier export is there, and the
-outcome is recorded with `skipped: true`. A site whose every page is `noindex`, or that has nothing published, gets
+**Before the first render.** When published documents exist but none has a file yet (a new site, or one whose first
+renders all failed), the first exports write no llms.txt and no sitemap.xml and remove one that is there. A warning has
+the code `no-page-rendered`, robots.txt is written without a `Sitemap:` line, and the outcome is recorded with
+`skipped: true`. A site whose every page is `noindex`, or that has nothing published, gets
 no sitemap.xml (one found there is removed, since the sitemaps.org schema needs at least one `<url>`), a robots.txt
 without a `Sitemap:` line, and an llms.txt without sections.
 
@@ -257,9 +255,9 @@ of the lost state until each is rendered again. Until then a page also stays lis
 in llms.txt and in the search index, as long as it is published, its HTML file is stored at its address, and its first
 render is still ahead: it has no status row, or it has attempts left. A page that fails `dependencies.maxAttempts`
 times leaves them, unless no page has been rendered at all. A page without a status row waits until a render is asked
-for, so run `delivery.checkBuild` at the start, as the boot pipeline does. llms-full.txt keeps no page that waits: it is
-left as it is until the first page is rendered, and lists rendered pages only from then on. Until that first render
-sitemap.xml, llms.txt and llms-full.txt also keep a page that was withdrawn meanwhile; the search index does not.
+for, so run `delivery.checkBuild` at the start, as the boot pipeline does. A page that was withdrawn meanwhile leaves
+them with the next export, also while no page is rendered. llms-full.txt lists rendered pages only: it is removed until
+the first page is rendered, and each page comes back with its render.
 
 **sitemap.xml** (`application/xml; charset=utf-8`) lists one `<url>` per entry: `<loc>`, `<lastmod>` from the
 document's own `updatedAt` for `live` entries only, and, for a document with more than one listed locale, an
@@ -288,8 +286,8 @@ section per delivered type with `- [<seo.title || title>](<url>): <seo.descripti
 too, the same rule `delivery.publish` applies. Titles and descriptions are escaped so that editor-authored
 text cannot introduce a stray line break or start with a heading marker.
 
-**llms-full.txt** (with `llms.full: true`, which needs `"html"` in `formats`) holds the stored HTML of every
-entry, restricted to `<main>` (matched greedily up to the last `</main>` tag, so a nested `<main>` does not cut
+**llms-full.txt** (with `llms.full: true`, which needs `"html"` in `formats`; removed while no page is rendered) holds
+the stored HTML of every rendered entry, restricted to `<main>` (matched greedily up to the last `</main>` tag, so a nested `<main>` does not cut
 it short), converted with turndown: headings shifted three levels, so a page's own top-level heading becomes
 `####` under its `###` page heading and `##` section heading, and root-relative links and images made
 absolute with the origin of `siteUrl`. Each page's own recorded `html` key is read, falling back to the

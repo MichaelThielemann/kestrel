@@ -4,10 +4,12 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { ContentModel, FieldDefinition } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
+import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
@@ -34,18 +36,20 @@ const itemsIn = (file: Uint8Array | undefined): DataItem[] => boundaryCast<{ ite
 const urlsIn = (file: string): string[] => boundaryCast<SearchIndex>(JSON.parse(file), "json").entries.map(({ url }) => url);
 
 interface Options {
+  db?: Persistence;
   model?: ContentModel;
   config?: Record<string, unknown>;
 }
 
 const instances: Delivery[] = [];
+const databases: Array<{ close(): void }> = [];
 
 afterEach(async () => {
   for (const instance of instances.splice(0)) await instance.close();
+  for (const database of databases.splice(0)) database.close();
 });
 
-async function site({ model = localized, config: more = {} }: Options = {}) {
-  const db = createFakePersistence();
+async function site({ db = createFakePersistence(), model = localized, config: more = {} }: Options = {}) {
   const content = await createContentDefault(model, db);
   const failingRead = { id: "", in: 0 };
   const findOne = db.findOne.bind(db);
@@ -101,6 +105,7 @@ async function site({ model = localized, config: more = {} }: Options = {}) {
     return data === undefined ? undefined : new TextDecoder().decode(name.endsWith(".gz") ? gunzipSync(data) : data);
   };
   const textOf = (name: string): string => new TextDecoder().decode(files.get(`site/${name}`));
+  const full = (): string | undefined => (files.has("site/llms-full.txt") ? textOf("llms-full.txt") : undefined);
   const read = (locale = "de"): SearchIndex => boundaryCast<SearchIndex>(JSON.parse(text(`${locale}.json`) ?? '{"entries":[]}'), "json");
   const first = model.defaultLocale === undefined ? {} : { locale: model.defaultLocale };
   const recover = async (): Promise<string[]> => {
@@ -131,6 +136,8 @@ async function site({ model = localized, config: more = {} }: Options = {}) {
     asked,
     lines,
     text,
+    full,
+    robots: (): string => textOf("robots.txt"),
     sitemap: (): string[] => [...textOf("sitemap.xml").matchAll(/<loc>https:\/\/example\.org(.*?)<\/loc>/g)].map(([, path = ""]) => path),
     llms: (): string[] => [...textOf("llms.txt").matchAll(/\]\(https:\/\/example\.org(.*?)\)/g)].map(([, path = ""]) => path),
     data: (collection: string, locale = "de"): DataItem[] => itemsIn(files.get(`site/_data/${collection}/${locale}.json`)),
@@ -241,24 +248,23 @@ describe("the search index while the published pages wait for their first render
     expect(s.stored()).toEqual(before);
   });
 
-  const SEARCH = "the search entries of the published pages";
-  it.each<[string, Options, string[], string]>([
-    ["every file", {}, [], `; unchanged: sitemap.xml, llms.txt, ${SEARCH}`],
-    ["the lists alone while the search is off", { config: { search: { enabled: false } } }, [], "; unchanged: sitemap.xml, llms.txt"],
-    ["no sitemap.xml that is turned off", { config: { sitemap: false } }, [], `; unchanged: llms.txt, ${SEARCH}`],
-    ["no file that is not stored", {}, ["site/sitemap.xml", "site/llms.txt"], `; unchanged: ${SEARCH}`],
-    ["no search entries when none is stored", {}, ["site/_search/de.json", "site/_search/en.json"], "; unchanged: sitemap.xml, llms.txt"],
-  ])("is named in the log with the cause and a fix: %s", async (_which, options, gone, unchanged) => {
-    const { s } = await twoPages(options);
+  it.each<[string, (s: Site, a: string) => Promise<unknown>, number]>([
+    ["is not logged while their files are listed", async () => {}, 0],
+    ["is logged with the cause and a fix when none is stored at its address", (s, a) => s.save(a, { slug: "neu" }), 1],
+  ])("%s", async (_what, go, warnings) => {
+    const s = await site();
+    const a = await s.page("a");
+    await s.exportAll();
     await s.lose();
-    for (const file of gone) s.files.delete(file);
+    await go(s, a);
     expectOk(await s.now().exportIndexes());
-    expect(s.lines.filter(({ message }) => message.includes("rendered output"))).toEqual([
-      {
-        message: `delivery/static: published pages exist but none has a rendered output yet, so the export listed no pages${unchanged}`,
+    const told = s.lines.filter(({ message }) => message.includes("rendered output"));
+    expect(told).toEqual(
+      Array.from({ length: warnings }, () => ({
+        message: "delivery/static: published pages exist but none has a rendered output yet, so the export listed no pages",
         data: { code: "no-page-rendered", hint: "fix the error the publish status of the pages shows, or run delivery.checkBuild if they were never rendered" },
-      },
-    ]);
+      })),
+    );
   });
 });
 
@@ -334,6 +340,43 @@ describe("a page that goes while the others wait for their first render", () => 
     expectOk(await s.now().exportIndexes());
     expect(s.urls()).toEqual(["/a"]);
     expect(s.text("de.json.gz")).toBe(s.text("de.json"));
+  });
+
+  const lists = async (s: Site): Promise<Record<string, unknown>> => {
+    expectOk(await s.now().exportIndexes());
+    expectOk(await s.now().exportLlmsFull());
+    return { sitemap: s.sitemap(), llms: s.llms(), full: s.full(), line: s.robots().includes("Sitemap:") };
+  };
+  const FULL: Options = { config: { llms: { full: true } } };
+
+  it.each(GOES.filter(([what]) => !what.startsWith("gets another title")))("leaves the lists when it %s, although no page is rendered", async (_what, go) => {
+    const { s, b } = await twoPages(FULL);
+    expect(await lists(s)).toMatchObject({ sitemap: ["/a", "/b"], full: expect.stringContaining("Text b") as unknown });
+    await s.lose();
+    expect(await lists(s)).toEqual({ sitemap: ["/a", "/b"], llms: ["/a", "/b"], full: undefined, line: true });
+    await go(s, b);
+    expect(await lists(s)).toEqual({ sitemap: ["/a"], llms: ["/a"], full: undefined, line: true });
+    expect([...s.files.keys()].filter((key) => key.includes("llms-full"))).toEqual([]);
+  });
+
+  it("leaves the lists although no other page is stored at its address", async () => {
+    const { s, a, b } = await twoPages(FULL);
+    await s.lose();
+    await s.save(a, { slug: "neu" });
+    await s.save(b, { status: "draft" });
+    expect(await lists(s)).toEqual({ sitemap: [], llms: [], full: undefined, line: false });
+    expect([...s.files.keys()].filter((key) => /sitemap|llms/.test(key))).toEqual([]);
+  });
+
+  it("comes back in llms-full.txt with its first render, next to no page that still waits", async () => {
+    const { s, b } = await twoPages(FULL);
+    await s.lose();
+    expect((await lists(s)).full).toBeUndefined();
+    s.state.down = false;
+    await s.publish(b);
+    const { full } = await lists(s);
+    expect(full).toContain("Text b");
+    expect(full).not.toContain("Text a");
   });
 
   it("asks for no search index export, which would write nothing yet", async () => {
@@ -660,6 +703,35 @@ describe("the data files while the published pages wait for their first render",
     await s.recover();
     expect(s.asked.has(DATA_STALE)).toBe(true);
     expect(await dataOf(s)).toEqual({ stored: withoutB, answered: withoutB });
+  });
+
+  it.each<[string, () => Persistence]>([
+    ["the test double", () => createFakePersistence()],
+    [
+      "SQLite",
+      () => {
+        const db = createPersistenceSqlite({ file: ":memory:" });
+        databases.push(db);
+        return db;
+      },
+    ],
+  ])("keep and lose the references to 101 pages on %s", async (_which, open) => {
+    const s = await site({ db: open(), config: { data: DATA } });
+    const ids: string[] = [];
+    for (let i = 0; i < 101; i++) {
+      ids.push(await s.page(`p${i}`));
+      expectOk(await s.content.create("team", { name: `N${i}`, profile: ids[i] ?? "", status: "published" }));
+    }
+    await s.exportAll();
+    expectOk(await s.now().exportData());
+    const before = { pages: s.data("pages"), team: s.data("team") };
+    expect(before.team.filter(({ profile }) => profile !== null)).toHaveLength(101);
+    await s.lose();
+    expect(await dataOf(s)).toEqual({ stored: before, answered: before });
+    await s.save(ids[100] ?? "", { status: "draft" });
+    const { stored } = await dataOf(s);
+    expect(stored.pages).toEqual(before.pages.filter(({ id }) => id !== ids[100]));
+    expect((stored.team ?? []).filter(({ profile }) => profile === null).map(({ name }) => name)).toEqual(["N100"]);
   });
 
   it("have no entry for a page that was never stored", async () => {

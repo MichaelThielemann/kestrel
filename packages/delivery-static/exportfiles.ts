@@ -92,19 +92,22 @@ export function createExportfiles(rt: Runtime) {
       hasLocales: locales.length > 0,
       types: deliveredTypes,
       filterFor,
-      candidates: async (type, visit) => {
-        const waiting = await rt.waitingpages.visit(type, visit);
-        if (isErr(waiting)) return waiting;
-        return pagedRows({ type, state: { in: MARKABLE }, path: { ne: null }, locale: { in: deliveredLocales } }, async (rows) => {
-          const page: IndexCandidate[] = [];
-          for (const row of rows) if (row.path !== null && (row.state === "live" || row.state === "error")) page.push(candidateOf(row, row.path, row.state));
-          const visited = await visit(page);
-          if (isErr(visited)) return err(transientOnly(visited.error, "index export"));
-          return ok();
-        });
+      candidates: () => {
+        const visitWaiting = rt.waitingpages.walk();
+        return async (type, visit) => {
+          const waiting = await visitWaiting(type, visit);
+          if (isErr(waiting)) return waiting;
+          return pagedRows({ type, state: { in: MARKABLE }, path: { ne: null }, locale: { in: deliveredLocales } }, async (rows) => {
+            const page: IndexCandidate[] = [];
+            for (const row of rows) if (row.path !== null && (row.state === "live" || row.state === "error")) page.push(candidateOf(row, row.path, row.state));
+            const visited = await visit(page);
+            if (isErr(visited)) return err(transientOnly(visited.error, "index export"));
+            return ok();
+          });
+        };
       },
       publishedExists: () => rt.orphans.publishedWithoutRow("withheld"),
-      hasWritten: (writes) => hasWritten({ indexes: INDEXES_OUTCOME, llmsFull: LLMS_FULL_OUTCOME, search: SEARCH_OUTCOME }[writes]),
+      hasWritten: (writes) => hasWritten({ indexes: INDEXES_OUTCOME, search: SEARCH_OUTCOME }[writes]),
       records: indexFileRecords(),
       stopping: () => state.stopping,
       interleave: () => rt.scheduler.runDueIndexes(),

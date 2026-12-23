@@ -969,10 +969,10 @@ start without a save: about a second later when the boot pipeline runs `delivery
 `dependencies.render: "background"`, and with `"events"` and only the `delivery.resumeStale` cron at its next run, up to
 five minutes later. With `"events"` and neither of the two it waits for the next save, and boot warns.
 
-While published pages exist but none has a rendered output yet, `sitemap.xml` and `llms.txt` are left as they are, unless
-an earlier export wrote them; then they lose the pages that are gone. With a new database over the same store,
+A new site has neither `sitemap.xml` nor `llms.txt` until a page is rendered. With a new database over the same store,
 `sitemap.xml`, `llms.txt` and the search index files keep each published page whose old file is still online until it is
-rendered again or its render has failed `dependencies.maxAttempts` times.
+rendered again or its render has failed `dependencies.maxAttempts` times, and lose a page that is withdrawn.
+`llms-full.txt` lists rendered pages only and is removed while there is none.
 
 `sitemap.xml`: one `<url>` per page with the absolute `<loc>` (`siteUrl` plus the path, `/` for the
 home page and no trailing slash otherwise), `<lastmod>` from the document's `updatedAt` when the page

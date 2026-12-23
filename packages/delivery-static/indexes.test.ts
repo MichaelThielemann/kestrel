@@ -413,16 +413,18 @@ describe("delivery.exportIndexes", () => {
     expect(expectOk(await h.delivery.readStaleStatus()).exports.indexes).toMatchObject({ entries: 0, error: null, skipped: true });
   });
 
-  it("keeps the Sitemap line while published documents have no rendered output when an earlier sitemap.xml is still there, and with sitemap: false leaves a sitemap.xml and an llms-full.txt it did not write alone", async () => {
+  it("removes a sitemap.xml and an llms.txt it finds while no published document has a file, and with sitemap: false leaves a sitemap.xml and an llms-full.txt it did not write alone", async () => {
     const blobs = memoryBlobs();
-    for (const name of ["sitemap.xml", "llms-full.txt"]) blobs.files.set(`site/${name}`, { text: "old", contentType: "text/plain" });
+    for (const name of ["sitemap.xml", "llms.txt", "llms-full.txt"]) blobs.files.set(`site/${name}`, { text: "old", contentType: "text/plain" });
     const h = await harness({ blobs });
     h.state.down = true;
     await seed(h);
     expectOk(await h.delivery.exportIndexes());
-    expect(h.text("robots.txt")).toBe("User-agent: *\nAllow: /\n\nSitemap: https://example.org/sitemap.xml\n");
-    expect(h.text("sitemap.xml")).toBe("old");
+    expect(h.text("robots.txt")).toBe("User-agent: *\nAllow: /\n");
+    expect(h.text("sitemap.xml")).toBeUndefined();
+    expect(h.text("llms.txt")).toBeUndefined();
     expect(h.text("llms-full.txt")).toBe("old");
+    blobs.files.set("site/sitemap.xml", { text: "old", contentType: "text/plain" });
     const off = await harness({ blobs, config: { sitemap: false } });
     off.state.down = true;
     await seed(off);

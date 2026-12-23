@@ -163,8 +163,8 @@ function isLineOf(entry: IndexEntry, { line, index }: { line: string; index: num
 export interface SearchFiles {
   /** Writes the search index file of every delivered locale from the stored HTML. With `alone` it does not let other due work run between two pages. */
   exportAll(alone?: boolean): Promise<Result<ExportCount, KestrelError>>;
-  /** Takes every page that is not among the entries of `collected` out of the stored files and the kept texts, removes the files `removeLeftovers` does, and answers how many entries stay. */
-  prune(collected: Listing): Promise<Result<{ entries: number }, KestrelError>>;
+  /** Takes every page that is not among the entries of `collected` out of the stored files and the kept texts, removes the files `removeLeftovers` does. */
+  prune(collected: Listing): Promise<Result<void, KestrelError>>;
   /** Removes the recorded files that belong to no delivered locale, and all of them without `enabled`, each only while it holds what an export wrote. */
   removeLeftovers(): Promise<Result<void, KestrelError>>;
   /** Compares the stored files with their records, see {@link createFileComparison}. */
@@ -322,7 +322,7 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     return ok({ entries, seen, files: filesDigest(hashes) });
   };
 
-  const pruneLocale = async (locale: string, listing: Listing, relist: () => Promise<Result<Listing, KestrelError>>): Promise<Result<{ entries: number; behind: boolean; again?: boolean }, KestrelError>> => {
+  const pruneLocale = async (locale: string, listing: Listing, relist: () => Promise<Result<Listing, KestrelError>>): Promise<Result<{ behind: boolean; again?: boolean }, KestrelError>> => {
     const name = searchFileName(locale);
     const record = await files.record(name);
     if (isErr(record)) return record;
@@ -330,7 +330,7 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     if (known !== undefined) {
       const current = new Set(ownersOf(listing.entries, locale).values());
       const owners = ownersIn(known.owners);
-      if (owners.every((owner) => current.has(owner))) return ok({ entries: owners.length, behind: false });
+      if (owners.every((owner) => current.has(owner))) return ok({ behind: false });
     }
     files.release(name);
     const stored = await readStored(name, locale, record.value);
@@ -339,15 +339,15 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
       const discarded = await files.discard(name, record.value);
       if (isErr(discarded)) return discarded;
       if (!discarded.value) files.hold(name, { hash: "", owners: "" }, []);
-      return ok({ entries: 0, behind: false, again: discarded.value });
+      return ok({ behind: false, again: discarded.value });
     }
     const { version, content } = stored.value;
     const lines = content?.lines ?? null;
     const isAttributed = version !== undefined && version.owners.length === (lines ?? []).length * OWNER_CHARS;
-    if (lines === null && listing.waiting > 0 && version?.owners === "") return ok({ entries: 0, behind: false });
+    if (lines === null && listing.waiting > 0 && version?.owners === "") return ok({ behind: false });
     if (lines === null && version === undefined) {
       const copyGone = await files.removeOwnCopy(name, record.value);
-      return isErr(copyGone) ? copyGone : ok({ entries: 0, behind: false });
+      return isErr(copyGone) ? copyGone : ok({ behind: false });
     }
     const kept = ({ entries, waiting }: Listing): Content & { urls: Set<string>; behind: boolean } => {
       const current = new Map(entries.filter((entry) => entry.locale === locale).map((entry) => [entry.path, entry]));
@@ -370,30 +370,30 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
       if (isErr(copied)) return copied;
       if (!isCertain(record.value) || !copied.value) {
         const settled = await put(name, locale, left, record.value);
-        return isErr(settled) ? settled : ok({ entries: lines.length, behind: left.behind, again: settled.value.again });
+        return isErr(settled) ? settled : ok({ behind: left.behind, again: settled.value.again });
       }
       if (version.owners === left.owners) {
         files.hold(name, version, record.value);
-        return ok({ entries: lines.length, behind: false });
+        return ok({ behind: false });
       }
       const attributed = await put(name, locale, left, record.value);
-      return isErr(attributed) ? attributed : ok({ entries: lines.length, behind: left.behind, again: attributed.value.again });
+      return isErr(attributed) ? attributed : ok({ behind: left.behind, again: attributed.value.again });
     }
     const fresh = await relist();
     if (isErr(fresh)) return fresh;
     left = kept(fresh.value);
     const written = await put(name, locale, { ...left, collections: sources.without(left.collections, locale, left.urls, fresh.value) }, record.value);
-    return isErr(written) ? written : ok({ entries: left.lines.length, behind: left.behind, again: written.value.again });
+    return isErr(written) ? written : ok({ behind: left.behind, again: written.value.again });
   };
 
   const isWritten = (name: string): boolean => config.enabled && names.has(name);
 
   const prune: SearchFiles["prune"] = async (collected) => {
-    const pruned = await files.locked(async (): Promise<Result<{ entries: number; behind: boolean }, KestrelError>> => {
+    const pruned = await files.locked(async (): Promise<Result<{ behind: boolean }, KestrelError>> => {
       cache.keepOnly(rowIdsOf(collected.entries));
       const leftovers = await files.removeOthers(isWritten);
       if (isErr(leftovers)) return leftovers;
-      if (!config.enabled) return ok({ entries: 0, behind: false });
+      if (!config.enabled) return ok({ behind: false });
       let fresh: Listing | undefined;
       const relist = async (): Promise<Result<Listing, KestrelError>> => {
         if (fresh === undefined) {
@@ -403,7 +403,6 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
         }
         return ok(fresh);
       };
-      let entries = 0;
       let behind = false;
       for (const locale of deps.locales) {
         let result = await pruneLocale(locale, collected, relist);
@@ -412,15 +411,14 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
           result = await pruneLocale(locale, collected, relist);
         }
         if (isErr(result)) return result;
-        entries += result.value.entries;
         behind ||= result.value.behind || result.value.again === true;
         await nextTurn();
       }
-      return ok({ entries, behind });
+      return ok({ behind });
     });
     if (isErr(pruned)) return pruned;
     if (pruned.value.behind) await deps.onBehind();
-    return ok({ entries: pruned.value.entries });
+    return ok();
   };
 
   const digest: SearchFiles["digest"] = async () => {

@@ -4,7 +4,7 @@ import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { IndexEntry } from "./entries.ts";
 import type { ExportCount, IndexCollection } from "./indexes.ts";
 import { BODY_HEADING_OFFSET, bodyOf, extractMain, htmlToMarkdown, LLMS_FULL_KEY, llmsFullPieces, type LlmsFullPage, type LlmsHeader } from "./llms.ts";
-import { filesDigest, leftAsTheyAre, stoppedFailure, WRITE_ROUNDS, type OwnedFiles } from "./ownedfiles.ts";
+import { filesDigest, stoppedFailure, WRITE_ROUNDS, type OwnedFiles } from "./ownedfiles.ts";
 import { holdsForeignPage } from "./searchfiles.ts";
 
 const LLMS_CACHE_CHARS = 8 * 1024 * 1024;
@@ -19,8 +19,8 @@ export interface LlmsFullDeps {
   collect(): Promise<Result<IndexCollection, KestrelError>>;
   header(): Promise<Result<LlmsHeader, KestrelError>>;
   sections<T>(entries: readonly IndexEntry[], map: (entry: IndexEntry) => T): Array<{ heading: string; items: T[] }>;
-  /** Whether published documents wait for their first render and no export has written the file before. */
-  waitsForRender(): Promise<Result<boolean, KestrelError>>;
+  /** Whether a document is published in a delivered locale; asked while no page is rendered. */
+  publishedExists(): Promise<Result<boolean, KestrelError>>;
   interleave(): Promise<void>;
   stopping(): boolean;
 }
@@ -36,7 +36,7 @@ interface PageBody {
 
 type ReadPage = (entry: IndexEntry) => Promise<Result<PageBody | "missing" | "foreign", KestrelError>>;
 
-/** Writes llms-full.txt from the stored HTML. With `alone` it does not let other due work run between two pages. */
+/** Writes llms-full.txt from the stored HTML of the rendered pages, and removes it while there is none. With `alone` it does not let other due work run between two pages. */
 export function createLlmsFull(deps: LlmsFullDeps): (alone?: boolean) => Promise<Result<ExportCount, KestrelError>> {
   const { blobs, logger, files } = deps;
   const converted = new Map<string, PageBody>();
@@ -95,9 +95,13 @@ export function createLlmsFull(deps: LlmsFullDeps): (alone?: boolean) => Promise
     if (isErr(collected)) return collected;
     const { candidates, seen } = collected.value;
     const entries = collected.value.entries.filter(({ waits }) => waits !== true);
-    const waits = candidates === 0 ? await deps.waitsForRender() : ok(false);
-    if (isErr(waits)) return waits;
-    if (waits.value) return ok({ entries: 0, skipped: true, seen: seen.html, ...leftAsTheyAre(basis.value.length === 0 ? [] : [[LLMS_FULL_KEY, basis.value]]) });
+    if (candidates === 0) {
+      const unrendered = await deps.publishedExists();
+      if (isErr(unrendered)) return unrendered;
+      const discarded = await files.discard(LLMS_FULL_KEY, basis.value);
+      if (isErr(discarded)) return discarded;
+      return ok({ entries: 0, ...(unrendered.value ? { skipped: true } : {}), seen: seen.html, files: filesDigest([]), again: discarded.value });
+    }
     const head = await deps.header();
     if (isErr(head)) return head;
     let missingMain = false;

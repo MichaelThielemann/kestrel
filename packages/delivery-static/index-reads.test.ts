@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content, ContentDocument, ContentError, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
@@ -405,6 +405,7 @@ const largeModel: ContentModel = {
         body: { type: "richtext", localized: true },
       },
     },
+    news: { kind: "multi", fields: { page: { type: "ref", to: "pages" } } },
   },
 };
 
@@ -436,13 +437,13 @@ function counted(db: Persistence): { db: Persistence; calls: () => number; rows:
   return { db: new Proxy(db, handler), calls: () => calls, rows: () => rows };
 }
 
-async function largeSite(pages: number, options: { main?: string; lastWaits?: boolean } = {}) {
+async function largeSite(pages: number, options: { main?: string; lastWaits?: boolean; news?: boolean } = {}) {
   const sqlite = createPersistenceSqlite({ file: ":memory:" });
   databases.push(sqlite);
   const { db, calls, rows: rowCount } = counted(sqlite);
   const content = await createContentDefault(largeModel, db);
   const blobs = memoryBlobs({ readTurn: options.main !== undefined });
-  const config = configSchema.parse({ types: { pages: { home: "home" } }, prefix: "site/", siteUrl: "https://example.org", robots: { policy: "allow" }, ...(options.main === undefined ? {} : { llms: { full: true } }), dependencies: { render: "events" } });
+  const config = configSchema.parse({ types: { pages: { home: "home" } }, prefix: "site/", siteUrl: "https://example.org", robots: { policy: "allow" }, ...(options.main === undefined ? {} : { llms: { full: true } }), ...(options.news === true ? { data: { collections: { news: { liveWhen: {}, fields: ["page"] } } } } : {}), dependencies: { render: "events" } });
   const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer: pageRenderer(new Set()), blobs, db, logger: silentLogger, events: quietEvents });
   instances.push(delivery);
   const body = `<p>${"Ein Absatz mit etwas Text, damit jede Seite ein wenig wiegt. ".repeat(20)}</p>`;
@@ -455,6 +456,7 @@ async function largeSite(pages: number, options: { main?: string; lastWaits?: bo
     published += [de, en].filter((status) => status === "published").length;
     const id = expectOk(await content.create("pages", { slug: `seite-${i}`, title: `Seite ${i}`, status: de, seo: { description: `Beschreibung ${i}` }, body }, { locale: "de" })).id;
     expectOk(await content.update("pages", id, { slug: `page-${i}`, title: `Page ${i}`, status: en, body }, { locale: "en" }));
+    if (options.news === true) expectOk(await content.create("news", { page: id }));
     rows.push(row(id, "de", `/seite-${i}`), row(id, "en", `/en/page-${i}`));
   }
   expectOk(await db.createMany<StatusRow>(STATUS, options.lastWaits === true ? rows.slice(0, -1) : rows));
@@ -519,6 +521,16 @@ describe("index exports over a large site", () => {
     expect(turns.length).toBeGreaterThan(s.candidates / 100);
     expect(Math.max(...between.map((b) => b.calls))).toBeLessThanOrEqual(10);
     expect(Math.max(...between.map((b) => b.rows))).toBeLessThanOrEqual(600);
+  }, 60_000);
+
+  it("reads the addresses of the rendered pages once for each file whose entries refer to many pages, while one page waits", async () => {
+    const s = await largeSite(1100, { lastWaits: true, news: true });
+    const reads = vi.spyOn(s.db, "findMany");
+    expect(expectOk(await s.delivery.exportData())).toEqual({ entries: 2 * 1100 });
+    let addresses = 0;
+    for (const [index, [collection, filter]] of reads.mock.calls.entries()) if (collection === STATUS && !("type" in filter)) addresses += rowsOf(await reads.mock.results[index]?.value);
+    const seenAndFiles = 1 + 2;
+    expect(addresses).toBe(seenAndFiles * (s.candidates - 1));
   }, 60_000);
 
   it("gives the event loop a turn for every few hundred kilobytes while it assembles a large llms-full.txt, and writes the same file", async () => {

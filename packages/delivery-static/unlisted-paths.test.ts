@@ -257,7 +257,7 @@ describe("unlistedPaths", () => {
     for (const collection of ["delivery_publish_status", "delivery_state"]) expectOk(await s.db.deleteMany(collection, {}));
     const next = await s.start(["/intern"]);
     await exportAll(next);
-    expect(s.naming("/intern")).toEqual(["llms-full.txt"]);
+    expect(s.naming("/intern")).toEqual([]);
     const [page] = expectOk(await s.content.list("pages", {}, { locale: "de" })).items;
     expectOk(await next.publish("pages", page?.id ?? ""));
     expectOk(await next.exportIndexes());

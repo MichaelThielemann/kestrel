@@ -21,12 +21,14 @@ const LINK = /kestrel:([a-z][a-z0-9_]*):/g;
 const MASKED = "kestrel\u0000:";
 const NO_DOCUMENT: Filter = { createdAt: { lt: 0 } };
 
+type PathsOf = (type: string, locale: string, ids?: readonly string[]) => Promise<Result<Map<string, string>, KestrelError>>;
+
 export interface DataItemsDeps {
   content: Content;
   site: Site;
   defaultLocale: string | undefined;
-  /** The delivered path per document of a page type in a locale, of all of them or of `ids`; a page that `unlistedPaths` covers is not among them. */
-  delivered(type: string, locale: string, ids?: readonly string[]): Promise<Result<Map<string, string>, KestrelError>>;
+  /** Starts the reading of one file: what it answers finds the delivered path per document of a page type in a locale, of all of them or of `ids`; a page that `unlistedPaths` covers is not among them. */
+  delivered(): PathsOf;
   /** The site rules a link to an entry of `type` resolves under, `undefined` for a type that is not delivered. */
   linkRules(type: string): SiteRules | undefined;
   /** Told once per file about a named json member that held more than a plain value. */
@@ -112,8 +114,8 @@ export function createDataItems(deps: DataItemsDeps): ReadItems {
     return ok(entries);
   };
 
-  const everyEntry = async (plan: CollectionPlan, locale: string): Promise<Result<Entry[], KestrelError>> => {
-    const paths = plan.page ? await deps.delivered(plan.type, locale) : ok(new Map<string, string>());
+  const everyEntry = async (plan: CollectionPlan, locale: string, pathsOf: PathsOf): Promise<Result<Entry[], KestrelError>> => {
+    const paths = plan.page ? await pathsOf(plan.type, locale) : ok(new Map<string, string>());
     if (isErr(paths)) return paths;
     const wanted = [...new Set([...namesOf(plan.fields), ...plan.sort.map(({ name }) => name)])];
     const entries: Entry[] = [];
@@ -130,11 +132,11 @@ export function createDataItems(deps: DataItemsDeps): ReadItems {
     }
   };
 
-  const someEntries = async (plan: CollectionPlan, locale: string, ids: readonly string[], wanted: readonly string[]): Promise<Result<Map<string, Entry>, KestrelError>> => {
+  const someEntries = async (plan: CollectionPlan, locale: string, ids: readonly string[], wanted: readonly string[], pathsOf: PathsOf): Promise<Result<Map<string, Entry>, KestrelError>> => {
     const found = new Map<string, Entry>();
     for (const chunk of chunks(ids, READ_PAGE)) {
       if (deps.stopping()) return err(stoppedFailure());
-      const paths = plan.page ? await deps.delivered(plan.type, locale, chunk) : ok(new Map<string, string>());
+      const paths = plan.page ? await pathsOf(plan.type, locale, chunk) : ok(new Map<string, string>());
       if (isErr(paths)) return paths;
       const page = await list(plan, locale, { id: { in: chunk } });
       if (isErr(page)) return page;
@@ -236,7 +238,8 @@ export function createDataItems(deps: DataItemsDeps): ReadItems {
   };
 
   return async ({ plan }, locale) => {
-    const read = await everyEntry(plan, locale);
+    const pathsOf = deps.delivered();
+    const read = await everyEntry(plan, locale, pathsOf);
     if (isErr(read)) return read;
     const entries = inOrder(plan, locale, read.value);
     await nextTurn();
@@ -244,7 +247,7 @@ export function createDataItems(deps: DataItemsDeps): ReadItems {
     for (const field of plan.fields) {
       if (field.kind !== "relation") continue;
       const ids = [...new Set(entries.map((entry) => entry.values[field.name]).filter((id): id is string => typeof id === "string"))];
-      const targets = await someEntries(field.target, locale, ids, namesOf(field.fields));
+      const targets = await someEntries(field.target, locale, ids, namesOf(field.fields), pathsOf);
       if (isErr(targets)) return targets;
       related.set(field.name, targets.value);
     }
