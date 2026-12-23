@@ -40,6 +40,8 @@ export const INDEXES_OUTCOME = "export:indexes";
 export const LLMS_FULL_OUTCOME = "export:llmsFull";
 export const SEARCH_OUTCOME = "export:search";
 export const SEARCH_FILE = "search-file:";
+/** Followed by the id of an outcome: the options that export last ran with. */
+export const APPLIED_OPTIONS = "applied:";
 export const INDEXES_REQUESTED = "export:indexes:requested";
 export const LOST_RENDER = "lost-render:";
 export const DELIVERED_CONFIG = "delivered-config";

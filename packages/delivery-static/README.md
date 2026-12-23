@@ -177,6 +177,26 @@ check `delivery.publish` applies, so a row that has not caught up with a later d
 page whose merged `seo.noindex` is `true` is left out. URLs are `siteUrl` plus the path; two rows with the
 same URL give one entry, the `live` one first, then the lower row id. Entries are sorted by URL.
 
+**Pages behind a password.** `sitemap.xml` and `llms.txt` name every delivered page, and `llms-full.txt` and the search
+index contain its text. The module has no access rules per page, so a folder that only the web server protects is in
+all of them, readable without the password. List every such folder in `unlistedPaths`:
+
+```ts
+{ unlistedPaths: ["/intern", "/en/staff"] }
+```
+
+The pages at a listed path and everything below it are left out of `sitemap.xml` (also as an `hreflang` alternate),
+`llms.txt`, `llms-full.txt` and the search index, and are delivered as before. An entry is compared by whole segments
+with the path as it is delivered, without a base path of `siteUrl`: `/intern` covers `/intern` and `/intern/gehalt`, not
+`/internet`. A locale prefix is part of the path, so each language needs its own entry. Upper and lower case differ.
+Boot refuses an entry that cannot match, such as `/`, one without a leading or with a trailing slash, with a query, `..`
+or percent-encoding, and says what to write instead.
+
+A changed list takes effect with the first index export after the start, before any waiting re-render and in both
+directions: that run writes all four kinds of files and their `.gz` copies again. The pipeline that runs
+`delivery.checkBuild` at boot asks for it with `delivery.requestIndexes`; without that, the next `delivery.resumeStale`
+does. A turned on `search` and a changed `search.maxTextChars` take effect the same way.
+
 **Reads.** The documents are read in batches of up to 50 per type, with one `content.list` per locale and
 batch; the default locale's published values, which fill an empty field of another locale, come from the
 same batch. An export therefore makes a few reads per 50 documents instead of several per row; a single type
@@ -310,8 +330,8 @@ the document. A draft, a hidden block the renderer did not get, a withheld addre
 therefore never in it. **`seo.noindex` also takes a page out of the site search**, not only out of search engines: a
 page that visitors should find with the site's own search must not be `noindex`, and there is no separate switch. A page
 whose delivered `<head>` has a robots meta with `noindex` or `none` is left out as well, and so is a page whose HTML
-file is missing; both are logged with their path, never with their text. The module has no access rules per page: a page
-that only a server in front of the export protects is in the file like any other unless it is `noindex`.
+file is missing; both are logged with their path, never with their text. A page that only a server in front of the export protects is in the file like any other unless
+`unlistedPaths` names it or it is `noindex`; see "Pages behind a password" above.
 
 **What is left out of a page**: scripts, styles, forms, buttons and the other elements `llms-full.txt` leaves out,
 `<nav>`, every element with a `hidden` attribute, and every element with `data-kestrel-search="off"`. Set that attribute
@@ -363,7 +383,7 @@ both, since only the cut text is held: with 500 characters the 10,000 pages kept
 210 MB during the export; the rest is the HTML that is read.
 
 **Serving the file.** A static host serves it like the pages. The file holds the text of all of them, so protect `/_search/` as strictly as
-the most protected page. Send `Cache-Control: no-cache` for it, so that a withdrawn page does not live on in caches, and
+the most protected page it lists, or leave protected folders out with `unlistedPaths`. Send `Cache-Control: no-cache` for it, so that a withdrawn page does not live on in caches, and
 compress `application/json`. An origin without a static host in front answers it with `delivery.readSearchIndex`:
 
 ```ts
@@ -505,7 +525,7 @@ After each re-render, llms-full.txt and the search index are asked for again (th
 output's path changed or the output started or stopped serving a file; a `live` output that fails and keeps its path
 asks for nothing. `delivery.resumeStale` asks for the index files only when they may be behind: the last index
 export failed, was cut off or never ran; a status row changed, or `delivery.requestIndexes` was called, since that
-export began (with `claimTtlSeconds` of margin); or the pass itself removed status rows or released expired claims,
+export began (with `claimTtlSeconds` of margin); `unlistedPaths` or the `search` option differ from those of the last export; or the pass itself removed status rows or released expired claims,
 in which case it also records the request in `delivery_state`, so a restart before the export does not lose it. This
 repairs a lost or dead-lettered export and removes a deleted page that never got its export, and a pass with nothing
 to do writes nothing and starts no export. It asks for llms-full.txt and for the search index again while the last export of each failed. A changed
@@ -725,6 +745,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `prefixPrimary` | boolean | no | `false` |
 | `fallback` | boolean | no | `true` |
 | `reservedPaths` | array | no | `[]` |
+| `unlistedPaths` | array | no | `[]` |
 | `precompress` | boolean | no | `false` |
 | `redirectedFiles` | enum | no | `"keep"` |
 | `orphanScanSeconds` | integer | no | `86400` |

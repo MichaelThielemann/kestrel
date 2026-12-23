@@ -10,6 +10,7 @@ import { binaryResult, stepFactory, type BinaryResult, type Context } from "@mic
 import { defineModule, type Introspection } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import { unlistedPathProblem } from "./helpers.ts";
 import { createDeliveryStatic, INDEX_FILE_NAMES, INDEXES_STALE, isIndexFileName, LLMS_STALE, normalizeSiteUrl, OUTPUT_STALE, SEARCH_STALE, type Delivery, type MovedPath, type SearchIndexFile, type WithheldReason } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
@@ -35,6 +36,11 @@ const siteUrlSchema = z.string().superRefine((value, ctx) => {
   }
 });
 
+const unlistedPathSchema = z.string().superRefine((value, ctx) => {
+  const problem = unlistedPathProblem(value);
+  if (problem !== null) ctx.addIssue({ code: "custom", message: problem });
+});
+
 export const configSchema = z
   .object({
     types: z.record(
@@ -54,6 +60,10 @@ export const configSchema = z
     prefixPrimary: z.boolean().default(false),
     fallback: z.boolean().default(true),
     reservedPaths: z.array(z.string().regex(/^(\/[A-Za-z0-9._-]+)+$/)).default([]),
+    unlistedPaths: z
+      .array(unlistedPathSchema)
+      .default([])
+      .describe("Paths whose pages, each with everything below it, sitemap.xml, llms.txt, llms-full.txt and the search index leave out; the pages themselves are delivered as before. Those files name or contain every other delivered page, so list each folder here that only the web server protects"),
     precompress: z.boolean().default(false),
     redirectedFiles: z.enum(["keep", "remove"]).default("keep").describe("What happens to the files of the last render once the renderer answers that the address is redirected; the files of a gone address are always removed"),
     orphanScanSeconds: z.number().int().positive().nullable().default(86400),
@@ -82,7 +92,7 @@ export const configSchema = z
       .prefault({}),
     search: z
       .object({
-        enabled: z.boolean().default(false).describe("Writes one search index file per locale, <prefix>_search/<locale>.json, from every delivered page that is not noindex, one that only the web server protects included"),
+        enabled: z.boolean().default(false).describe("Writes one search index file per locale, <prefix>_search/<locale>.json, from every delivered page that is not noindex, one that only the web server protects included unless unlistedPaths names it"),
         maxTextChars: z.number().int().nonnegative().nullable().default(null).describe("The most characters of text a page puts into the search index, cut at a word end; null keeps all of it"),
         warnBytes: z.number().int().positive().default(4_194_304).describe("The uncompressed size of a search index file above which an export logs a warning"),
       })

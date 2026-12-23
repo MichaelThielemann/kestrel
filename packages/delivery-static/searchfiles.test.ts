@@ -946,6 +946,9 @@ describe("when the search index is exported", () => {
   it("the background loop sleeps while a retry is due and an index export waits for its window", async () => {
     const h = await harness({ render: "background", config: { dependencies: { render: "background", indexesDelayMs: 400, backoffSeconds: [60] } } });
     await h.save({ slug: "eins", text: "Eins" });
+    expectOk(await h.delivery.requestIndexes());
+    await until(() => h.urls().length === 1);
+    await h.save({ slug: "zwei", text: "Zwei" });
     h.blobs.failPut.add("site/_search/de.json");
     expectOk(await h.delivery.requestIndexes());
     await until(() => h.lines.some((line) => line.message === "delivery/static: the search index export failed and is retried"));
@@ -960,7 +963,7 @@ describe("when the search index is exported", () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(passes).toBeLessThan(5);
     h.blobs.failPut.clear();
-    await until(() => h.urls().length === 1);
+    await until(() => h.urls().length === 2);
   });
 
   it("answers TRANSIENT once the process is stopping and leaves the file", async () => {

@@ -171,6 +171,8 @@ export interface IndexFilesConfig {
   robots: { policy: RobotsPolicy; extra: string[] } | null;
   llms: LlmsConfig;
   prefix: string;
+  /** Whether the page at a delivered path is left out of every index file. */
+  isUnlisted(path: string): boolean;
   /** Writes a gzip copy `<name>.gz` next to every text index file. */
   precompress?: boolean;
   search: Pick<SearchFilesConfig, "enabled" | "maxTextChars" | "warnBytes">;
@@ -217,8 +219,9 @@ export interface ExportCount {
 
 export interface IndexFiles {
   exportIndexes(): Promise<Result<ExportCount, KestrelError>>;
-  exportLlmsFull(): Promise<Result<ExportCount, KestrelError>>;
-  exportSearchIndex(): Promise<Result<ExportCount, KestrelError>>;
+  /** With `alone` it does not let other due work run between two pages. */
+  exportLlmsFull(alone?: boolean): Promise<Result<ExportCount, KestrelError>>;
+  exportSearchIndex(alone?: boolean): Promise<Result<ExportCount, KestrelError>>;
 }
 
 const REMOVED = "-";
@@ -379,7 +382,8 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
       const visited = await deps.candidates(type, async (page) => {
         if (deps.stopping()) return err(stopped());
         candidates += page.length;
-        return batched ? readInBatches(type, page, entries) : readOneByOne(type, page, entries);
+        const listed = page.filter((candidate) => !config.isUnlisted(candidate.path));
+        return batched ? readInBatches(type, listed, entries) : readOneByOne(type, listed, entries);
       });
       if (isErr(visited)) return visited;
     }
@@ -510,7 +514,7 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     return ok({ entries: entries.length });
   };
 
-  const exportLlmsFull: IndexFiles["exportLlmsFull"] = async () => {
+  const exportLlmsFull: IndexFiles["exportLlmsFull"] = async (alone = false) => {
     if (deps.stopping()) return err(stopped());
     if (!config.llms.full) return ok({ entries: 0 });
     const collected = await collect();
@@ -527,7 +531,7 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     let sizes: Map<string, number> | undefined;
     const pages = new Map<IndexEntry, LlmsFullPage>();
     for (const entry of entries) {
-      await deps.interleave();
+      if (!alone) await deps.interleave();
       if (deps.stopping()) return err(stopped());
       let body = "";
       const known = converted.get(entry.rowId);
@@ -568,5 +572,5 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     return ok({ entries: entries.length });
   };
 
-  return { exportIndexes, exportLlmsFull, exportSearchIndex: () => searchFiles.exportAll() };
+  return { exportIndexes, exportLlmsFull, exportSearchIndex: (alone) => searchFiles.exportAll(alone) };
 }

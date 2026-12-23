@@ -3490,6 +3490,14 @@
               },
               "default": []
             },
+            "unlistedPaths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": [],
+              "description": "Paths whose pages, each with everything below it, sitemap.xml, llms.txt, llms-full.txt and the search index leave out; the pages themselves are delivered as before. Those files name or contain every other delivered page, so list each folder here that only the web server protects"
+            },
             "precompress": {
               "type": "boolean",
               "default": false
@@ -3602,7 +3610,7 @@
                 "enabled": {
                   "type": "boolean",
                   "default": false,
-                  "description": "Writes one search index file per locale, <prefix>_search/<locale>.json, from every delivered page that is not noindex, one that only the web server protects included"
+                  "description": "Writes one search index file per locale, <prefix>_search/<locale>.json, from every delivered page that is not noindex, one that only the web server protects included unless unlistedPaths names it"
                 },
                 "maxTextChars": {
                   "anyOf": [
@@ -3782,6 +3790,17 @@
               "/media",
               "/_search"
             ],
+            "redacted": false,
+            "default": []
+          },
+          {
+            "path": "unlistedPaths",
+            "type": "array",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": [],
             "redacted": false,
             "default": []
           },

@@ -128,8 +128,8 @@ function ownersOf(entries: readonly IndexEntry[], locale: string): Map<string, s
 }
 
 export interface SearchFiles {
-  /** Writes the search index file of every delivered locale from the stored HTML. */
-  exportAll(): Promise<Result<ExportCount, KestrelError>>;
+  /** Writes the search index file of every delivered locale from the stored HTML. With `alone` it does not let other due work run between two pages. */
+  exportAll(alone?: boolean): Promise<Result<ExportCount, KestrelError>>;
   /** Takes every page that `listed` does not have out of the stored files and the kept texts, and removes the file of a locale that is not delivered. */
   prune(listed: readonly IndexEntry[]): Promise<Result<void, KestrelError>>;
   /** Removes the files this module wrote, each only while it holds what was written last. */
@@ -297,7 +297,7 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     return ok(lines.length);
   };
 
-  const exportAll: SearchFiles["exportAll"] = async () => {
+  const exportAll: SearchFiles["exportAll"] = async (alone = false) => {
     if (deps.stopping()) return err(stopped());
     if (!config.enabled) return ok({ entries: 0 });
     const collected = await deps.collect();
@@ -309,7 +309,7 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     }
     const readPage = pageReader();
     for (const entry of collected.value.entries) {
-      await deps.interleave();
+      if (!alone) await deps.interleave();
       if (deps.stopping()) return err(stopped());
       const page = await readPage(entry);
       if (isErr(page)) return page;

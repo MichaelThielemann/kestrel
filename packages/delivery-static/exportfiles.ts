@@ -4,8 +4,8 @@ import { createIndexFiles, type ExportCount, type IndexCandidate } from "./index
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { SearchFileRecord, SearchFileVersion, SearchFilesDeps } from "./searchfiles.ts";
 import type { Delivery, DeliveryError, ExportOutcome, StateRow, StatusRow } from "./types.ts";
-import { INDEXES_OUTCOME, INDEXES_REQUESTED, LLMS_FULL_OUTCOME, MARKABLE, SEARCH_FILE, SEARCH_OUTCOME, STATE, STATUS } from "./constants.ts";
-import { keyFor, transientOnly } from "./helpers.ts";
+import { APPLIED_OPTIONS, INDEXES_OUTCOME, INDEXES_REQUESTED, LLMS_FULL_OUTCOME, MARKABLE, SEARCH_FILE, SEARCH_OUTCOME, STATE, STATUS } from "./constants.ts";
+import { keyFor, reservedMatch, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createExportfiles(rt: Runtime) {
@@ -63,7 +63,7 @@ export function createExportfiles(rt: Runtime) {
   };
 
   const indexFiles = createIndexFiles(
-    { siteUrl, sitemap: config.sitemap, robots, llms: config.llms, search: config.search, prefix: config.prefix, precompress: config.precompress },
+    { siteUrl, sitemap: config.sitemap, robots, llms: config.llms, search: config.search, isUnlisted: (path) => reservedMatch(path, config.unlistedPaths) !== undefined, prefix: config.prefix, precompress: config.precompress },
     {
       content,
       blobs,
@@ -113,17 +113,62 @@ export function createExportfiles(rt: Runtime) {
     }
   };
 
+  const unlisted = [...new Set(config.unlistedPaths)].sort();
+  const exportsWithOptions = [
+    { id: INDEXES_OUTCOME, on: true, options: JSON.stringify({ unlisted }), unrecorded: JSON.stringify({ unlisted: [] }) },
+    { id: LLMS_FULL_OUTCOME, on: config.llms.full, options: JSON.stringify({ unlisted }), unrecorded: JSON.stringify({ unlisted: [] }) },
+    { id: SEARCH_OUTCOME, on: config.search.enabled, options: JSON.stringify({ unlisted, maxTextChars: config.search.maxTextChars }), unrecorded: "" },
+  ].map((entry) => (entry.on ? entry : { ...entry, options: "", unrecorded: "" }));
+  type ExportOptions = (typeof exportsWithOptions)[number];
+  const applied = new Set<string>();
+
+  const isApplied = async ({ id, options, unrecorded }: ExportOptions): Promise<Result<boolean, DeliveryError>> => {
+    if (applied.has(id)) return ok(true);
+    const row = await db.findOne<StateRow>(STATE, { id: `${APPLIED_OPTIONS}${id}` });
+    if (isErr(row)) return err(dbFailure(row.error));
+    if ((row.value?.value ?? unrecorded) !== options) return ok(false);
+    applied.add(id);
+    return ok(true);
+  };
+
+  const recordApplied = async (entry: ExportOptions): Promise<Result<void, DeliveryError>> => {
+    const before = await isApplied(entry);
+    if (isErr(before)) return before;
+    if (before.value) return ok();
+    const written = await writeState(`${APPLIED_OPTIONS}${entry.id}`, entry.options);
+    if (!isErr(written)) applied.add(entry.id);
+    return written;
+  };
+
   const recorded = (id: string, startedAt?: number) => async (outcome: Result<ExportCount, KestrelError>): Promise<Result<{ entries: number }, DeliveryError>> => {
     if (isErr(outcome) && state.stopping) return err(transientOnly(outcome.error, "index export"));
     const entry: ExportOutcome = isErr(outcome) ? { at: now(), entries: 0, error: outcome.error.message, skipped: false } : { at: now(), entries: outcome.value.entries, error: null, skipped: outcome.value.skipped === true };
     logged("could not record the outcome of an export", { id })(await writeState(id, JSON.stringify(startedAt === undefined ? entry : { ...entry, startedAt })));
     if (isErr(outcome)) return err(transientOnly(outcome.error, "index export"));
+    const ran = exportsWithOptions.find((candidate) => candidate.id === id && candidate.on);
+    if (ran !== undefined && outcome.value.skipped !== true) logged("could not record the options of an export, the next index export repeats it", { id })(await recordApplied(ran));
     return ok({ entries: outcome.value.entries });
+  };
+
+  const runWithNewOptions = async (indexesWritten: boolean): Promise<Result<void, DeliveryError>> => {
+    let failed: DeliveryError | null = null;
+    for (const entry of exportsWithOptions) {
+      if (entry.id === INDEXES_OUTCOME) continue;
+      const current = await isApplied(entry);
+      if (!isErr(current) && current.value) continue;
+      if (!isErr(current) && !entry.on && !indexesWritten) continue;
+      const run = (): Promise<Result<ExportCount, KestrelError>> => (entry.id === SEARCH_OUTCOME ? indexFiles.exportSearchIndex(true) : indexFiles.exportLlmsFull(true));
+      const exported: Result<unknown, DeliveryError> = isErr(current) ? current : entry.on ? await recorded(entry.id)(await run()) : await recordApplied(entry);
+      if (isErr(exported)) failed ??= exported.error;
+    }
+    return failed === null ? ok() : err(failed);
   };
 
   const exportIndexesNow: Delivery["exportIndexes"] = async () => {
     const startedAt = now();
-    return recorded(INDEXES_OUTCOME, startedAt)(await indexFiles.exportIndexes());
+    const written = await indexFiles.exportIndexes();
+    const repeated = await runWithNewOptions(!isErr(written));
+    return recorded(INDEXES_OUTCOME, startedAt)(isErr(repeated) && !isErr(written) ? repeated : written);
   };
   const exportLlmsFullNow: Delivery["exportLlmsFull"] = async () => recorded(LLMS_FULL_OUTCOME)(await indexFiles.exportLlmsFull());
 
@@ -143,6 +188,11 @@ export function createExportfiles(rt: Runtime) {
   const recordIndexesRequest = async (): Promise<Result<void, DeliveryError>> => writeState(INDEXES_REQUESTED, "");
 
   const indexesBehind = async (): Promise<Result<boolean, DeliveryError>> => {
+    for (const entry of exportsWithOptions) {
+      const current = await isApplied(entry);
+      if (isErr(current)) return current;
+      if (!current.value) return ok(true);
+    }
     const startedAt = await indexesStartedAt();
     if (isErr(startedAt)) return startedAt;
     if (startedAt.value === null) return ok(true);

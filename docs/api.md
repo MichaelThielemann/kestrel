@@ -932,8 +932,16 @@ path, since a failed render keeps its previous output online (except that a fail
 the document is read; an empty `seo`/title field is filled from the default language only when the
 default language is itself published, the same rule `GET /site/*path` and static delivery apply.
 `seo.noindex === true` excludes the page from `sitemap.xml`, both llms files and the search index (see below), so it is
-not found by the site's own search either. While published
-pages exist but none has a rendered output yet, `sitemap.xml` and `llms.txt` are left as they are.
+not found by the site's own search either.
+
+**These files name or contain every delivered page.** Kestrel knows no access rules per page, so a folder that only the
+web server protects, with a password for example, is listed in `sitemap.xml` and `llms.txt` with its addresses, titles
+and descriptions, and its full text is in `llms-full.txt` and the search index. Put every such folder into
+`unlistedPaths` of `delivery-static`, for example `["/intern", "/en/staff"]`: its pages are delivered as before, and none
+of these files lists them. An entry covers the path as it is served and everything below it by whole segments, a
+language prefix included. A changed list takes effect shortly after the next start, without a save.
+
+While published pages exist but none has a rendered output yet, `sitemap.xml` and `llms.txt` are left as they are.
 
 `sitemap.xml`: one `<url>` per page with the absolute `<loc>` (`siteUrl` plus the path, `/` for the
 home page and no trailing slash otherwise), `<lastmod>` from the document's `updatedAt` when the page
@@ -969,6 +977,7 @@ the page is included without a body and logged.
 Config (`delivery-static`, everything optional):
 ```ts
 siteUrl: "https://example.org",       // absolute base, a base path is kept; without it: paths, no sitemap
+unlistedPaths: ["/intern"],           // left out of all files below, for folders only the web server protects
 sitemap: true,                        // false: no sitemap.xml, and the one an earlier export wrote is removed
 robots: { policy: "allow", extra: ["Disallow: /preview/"] }, // false: leave robots.txt alone
 llms: {
@@ -1007,7 +1016,7 @@ site search**, not only out of search engines. A page that is unpublished, delet
 `noindex` leaves the files about a second after the save, before any waiting re-render; new and changed text follows
 after the re-renders. `data-kestrel-search="off"` on an element keeps its text out, for blocks that repeat other pages;
 on `<main>` it leaves the address, title and description of the page in the file. **A page that only the web server
-protects, with a password for example, is in the file like any other**, because Kestrel knows no access rules per page.
+protects, with a password for example, is in the file like any other** unless `unlistedPaths` names it (see below).
 `search.maxTextChars` bounds the text per page and is worth setting above about 2,000 pages per language; a file above
 `search.warnBytes` (4 MiB) logs a warning. The outcome of the last export is `exports.search` of
 `delivery.readStaleStatus`. The sizes and the memory it takes are in the delivery-static README, "Search index".
