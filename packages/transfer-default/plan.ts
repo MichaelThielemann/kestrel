@@ -417,7 +417,7 @@ export function planImport(rows: readonly PlanRow[], routes: readonly TransferRo
     const first = primary === undefined ? undefined : decisions.get(primary.n);
     const parentLands = first !== undefined && (first.run || (primary?.check?.existingId !== undefined && first.outcome !== "cancelled"));
     if (!parentLands) {
-      decisions.set(row.n, skip("parent-not-imported"));
+      decisions.set(row.n, skip(row.check?.matches === undefined ? "parent-not-imported" : (row.check.reason ?? "conflict")));
       continue;
     }
     const decision = single ? byStatus(row, "set", "set", 2) : byStatus(row, "update", "update", 2);

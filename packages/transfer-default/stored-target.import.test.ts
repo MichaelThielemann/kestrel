@@ -12,6 +12,7 @@ import authzModule from "@michaelthielemann/kestrel-authz-roles";
 import contentModule from "@michaelthielemann/kestrel-content-default";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT, type ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
+import { EVENTS, type EventHandler, type Events } from "@michaelthielemann/kestrel-contracts/events";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import eventsDirect from "@michaelthielemann/kestrel-events-direct";
@@ -32,6 +33,29 @@ const blobstore = defineModule({
   },
 });
 
+const eventsSideBySide = defineModule({
+  name: "events/side-by-side",
+  provides: [EVENTS],
+  requires: [],
+  configSchema: z.object({}).strict(),
+  async setup(): Promise<Events> {
+    const handlers = new Map<string, EventHandler[]>();
+    return {
+      async emit(name, data) {
+        for (const handler of handlers.get(name) ?? []) void handler(name, data);
+      },
+      on(name, handler) {
+        handlers.set(name, [...(handlers.get(name) ?? []), handler]);
+        return () => undefined;
+      },
+    };
+  },
+});
+
+type Hook = (ctx: Context) => Promise<void>;
+let beforeWrite: Hook | undefined;
+let afterWrite: Hook | undefined;
+
 const signIn = defineModule({
   name: "test/signin",
   provides: [],
@@ -40,8 +64,22 @@ const signIn = defineModule({
   async setup() {
     return {};
   },
-  steps: () => ({ as: async (ctx: Context) => ok({ ...ctx, identity: { id: ctx.headers["x-user-id"] ?? "", claims: { roles: ["admin"] } } }) }),
-  describe: () => ({ as: { summary: "the caller named by the x-user-id header", reads: [], writes: ["identity"] } }),
+  steps: () => ({
+    as: async (ctx: Context) => ok({ ...ctx, identity: { id: ctx.headers["x-user-id"] ?? "", claims: { roles: ["admin"] } } }),
+    before: async (ctx: Context) => {
+      await beforeWrite?.(ctx);
+      return ok(ctx);
+    },
+    after: async (ctx: Context) => {
+      await afterWrite?.(ctx);
+      return ok(ctx);
+    },
+  }),
+  describe: () => ({
+    as: { summary: "the caller named by the x-user-id header", reads: [], writes: ["identity"] },
+    before: { summary: "what happens before the write", reads: [], writes: [] },
+    after: { summary: "what happens after the write", reads: [], writes: [] },
+  }),
 });
 
 const TYPES = {
@@ -55,19 +93,27 @@ const TYPES = {
       body: { type: "json" as const, localized: true },
     },
   },
+  nodes: { kind: "multi" as const, fields: { title: { type: "text" as const, required: true }, next: { type: "ref" as const, to: "nodes" } } },
+  settings: { kind: "single" as const, fields: { title: { type: "text" as const, required: true, localized: true }, owner: "text" as const } },
   links: { kind: "multi" as const, fields: { title: { type: "text" as const, required: true }, post: { type: "ref" as const, to: "posts", required: true } } },
 };
 
 const SIGNED = ["authn.requireUser", "authz.requireRole"];
 const SAVE: PipelineDefinition[] = [
   definePipeline({ name: "createPost", steps: [...SIGNED, "authz.require:posts.write", { atomic: ["content.create:posts", "references.index:posts"] }] }),
-  definePipeline({ name: "updatePost", steps: [...SIGNED, "authz.require:posts.write", { atomic: ["content.update:posts", "references.index:posts"] }] }),
+  definePipeline({ name: "updatePost", steps: [...SIGNED, "authz.require:posts.write", "test.before", { atomic: ["content.update:posts", "references.index:posts"] }, "test.after"] }),
+  definePipeline({ name: "createNode", steps: [...SIGNED, { atomic: ["references.check:nodes", "content.create:nodes", "references.index:nodes"] }, "test.after"] }),
+  definePipeline({ name: "updateNode", steps: [...SIGNED, "test.before", { atomic: ["references.check:nodes", "content.update:nodes", "references.index:nodes"] }] }),
+  definePipeline({ name: "setSettings", steps: [...SIGNED, { atomic: ["content.set:settings"] }] }),
   definePipeline({ name: "createLink", steps: [...SIGNED, { atomic: ["references.check:links", "content.create:links", "references.index:links"] }] }),
 ];
 
 const ROUTES: TransferRoute[] = [
   { pipeline: "importCreatePost", save: "createPost", kind: "create", collection: "posts" },
   { pipeline: "importUpdatePost", save: "updatePost", kind: "update", collection: "posts" },
+  { pipeline: "importCreateNode", save: "createNode", kind: "create", collection: "nodes" },
+  { pipeline: "importUpdateNode", save: "updateNode", kind: "update", collection: "nodes" },
+  { pipeline: "importSetSettings", save: "setSettings", kind: "set", collection: "settings" },
   { pipeline: "importCreateLink", save: "createLink", kind: "create", collection: "links" },
 ];
 
@@ -78,6 +124,7 @@ const TRANSFER: PipelineDefinition[] = [
   definePipeline({ name: "stage", steps: ["test.as", "transfer.stage"] }),
   definePipeline({ name: "checkTransfer", steps: ["test.as", "transfer.check"] }),
   definePipeline({ name: "confirmTransfer", steps: ["test.as", "transfer.confirm"] }),
+  definePipeline({ name: "retryTransfer", steps: ["test.as", "transfer.retry"] }),
   definePipeline({ name: "readJob", steps: ["test.as", "transfer.job"] }),
   definePipeline({ name: "readReport", steps: ["test.as", "transfer.report"] }),
   definePipeline({ name: "advanceTransfers", steps: ["transfer.advance"] }),
@@ -88,29 +135,31 @@ const LOOKUP = { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.
 const booted: Kestrel[] = [];
 
 afterEach(async () => {
+  beforeWrite = undefined;
+  afterWrite = undefined;
   for (const kestrel of booted.splice(0)) await kestrel.stop();
 });
 
-async function boot(): Promise<Kestrel> {
+async function boot({ stuckAfterSeconds = 60, sideBySide = false } = {}): Promise<Kestrel> {
   const derived = deriveTransferPipelines(SAVE, ROUTES, LOOKUP);
   const kestrel = await bootKestrel({
     config: {
       modules: [
         { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
         { use: "./blobstore.ts", config: {} },
-        { use: "@michaelthielemann/kestrel-content-default", config: { locales: ["de", "en"], defaultLocale: "de", types: TYPES } },
-        { use: "@michaelthielemann/kestrel-references-default", config: { targets: { posts: { content: "posts" }, links: { content: "links" } } } },
+        { use: "@michaelthielemann/kestrel-content-default", config: { locales: ["de", "en", "fr"], defaultLocale: "de", types: TYPES } },
+        { use: "@michaelthielemann/kestrel-references-default", config: { targets: { posts: { content: "posts" }, links: { content: "links" }, nodes: { content: "nodes" } } } },
         { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { writer: ["posts.*"], linker: ["links.*"] } } },
         { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
         { use: "./signIn.ts", config: {} },
         { use: "@michaelthielemann/kestrel-events-inmemory", config: {} },
         { use: "@michaelthielemann/kestrel-events-direct", config: {} },
-        { use: "@michaelthielemann/kestrel-transfer-default", config: { routes: ROUTES, stuckAfterSeconds: 60 } },
+        { use: "@michaelthielemann/kestrel-transfer-default", config: { routes: ROUTES, stuckAfterSeconds } },
       ],
       triggers: derived.triggers,
       http: null,
     },
-    modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistenceModule, "./blobstore.ts": blobstore, "@michaelthielemann/kestrel-content-default": contentModule, "@michaelthielemann/kestrel-references-default": referencesModule, "@michaelthielemann/kestrel-authz-roles": authzModule, "@michaelthielemann/kestrel-authn-multi": authnModule, "./signIn.ts": signIn, "@michaelthielemann/kestrel-events-inmemory": eventsInmemory, "@michaelthielemann/kestrel-events-direct": eventsDirect, "@michaelthielemann/kestrel-transfer-default": module },
+    modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistenceModule, "./blobstore.ts": blobstore, "@michaelthielemann/kestrel-content-default": contentModule, "@michaelthielemann/kestrel-references-default": referencesModule, "@michaelthielemann/kestrel-authz-roles": authzModule, "@michaelthielemann/kestrel-authn-multi": authnModule, "./signIn.ts": signIn, "@michaelthielemann/kestrel-events-inmemory": sideBySide ? eventsSideBySide : eventsInmemory, "@michaelthielemann/kestrel-events-direct": eventsDirect, "@michaelthielemann/kestrel-transfer-default": module },
     pipelines: [...SAVE, ...derived.pipelines, ...TRANSFER],
     logger: silentLogger,
   });
@@ -127,25 +176,37 @@ const LINK = "1c1c1c1c-0000-4000-8000-00000000001c";
 
 type Texts = Record<string, Record<string, unknown>>;
 
-function transferFile(post: Texts): Uint8Array {
-  const link = { de: { title: "Link", post: POST } };
-  const areas = {
-    posts: { kind: "multi", locales: ["de", "en"], fields: { title: "text", slug: "slug", code: "number", status: "enum", body: "json" }, count: 1, hiddenBlocksOmitted: ["body"] },
-    links: { kind: "multi", locales: ["de"], fields: { title: "text", post: "ref" }, count: 1 },
-  };
+type Collections = Record<string, Array<{ id?: string; locales: Texts }>>;
+
+const FIELDS: Record<string, Record<string, unknown>> = {
+  posts: { kind: "multi", fields: { title: "text", slug: "slug", code: "number", status: "enum", body: "json" }, hiddenBlocksOmitted: ["body"] },
+  links: { kind: "multi", fields: { title: "text", post: "ref" } },
+  nodes: { kind: "multi", fields: { title: "text", next: "ref" } },
+  settings: { kind: "single", fields: { title: "text", owner: "text" } },
+};
+
+function transferFile(collections: Collections): Uint8Array {
+  const areas = Object.fromEntries(Object.entries(collections).map(([name, documents]) => [name, { ...FIELDS[name], locales: ["de", "en", "fr"], count: documents.length }]));
   const manifest = { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: "2026-12-01T10:00:00.000Z", areas: { content: areas, users: { count: 0 } } };
-  return new TextEncoder().encode(JSON.stringify({ manifest, content: { posts: [{ id: POST, locales: post }], links: [{ id: LINK, locales: link }] }, media: [], users: [] }));
+  return new TextEncoder().encode(JSON.stringify({ manifest, content: collections, media: [], users: [] }));
 }
+
+const withLink = (post: Texts): Collections => ({ posts: [{ id: POST, locales: post }], links: [{ id: LINK, locales: { de: { title: "Link", post: POST } } }] });
 
 interface Checked {
   report(): Promise<ReportEntry[]>;
   confirm(conflictMode: string): Promise<ReportEntry[]>;
+  retry(): Promise<ReportEntry[]>;
 }
 
-async function check(kestrel: Kestrel, post: Texts, mode: string, role = "writer"): Promise<Checked> {
-  const seeded = await kestrel.run("seedUser", { trigger: http, body: { username: "pat", password: "a long enough password", roles: [role] } });
+async function check(kestrel: Kestrel, post: Texts, mode: string, role?: string): Promise<Checked> {
+  return checkFile(kestrel, withLink(post), mode, role);
+}
+
+async function checkFile(kestrel: Kestrel, collections: Collections, mode = "migration", role = "writer"): Promise<Checked> {
+  const seeded = await kestrel.run("seedUser", { trigger: http, body: { username: `pat-${String(Math.random()).slice(2)}`, password: "a long enough password", roles: [role] } });
   const headers = { "x-user-id": String(record(seeded.result).id) };
-  const data = transferFile(post);
+  const data = transferFile(collections);
   const created = await kestrel.run("createUpload", { trigger: http, headers, body: { size: data.length, sha256: createHash("sha256").update(data).digest("hex") } });
   const params = { id: String(record(created.result).id) };
   const run = async (pipeline: string, input: Record<string, unknown> = {}): Promise<Record<string, unknown>> => {
@@ -154,7 +215,7 @@ async function check(kestrel: Kestrel, post: Texts, mode: string, role = "writer
     return record(done.result);
   };
   const until = async (phase: string): Promise<void> => {
-    for (let round = 0; round < 400; round++) {
+    for (let round = 0; round < 1000; round++) {
       await kestrel.run("advanceTransfers", { trigger: { kind: "cron", name: "test" } });
       await new Promise((resolve) => setTimeout(resolve, 2));
       if ((await run("readJob")).phase === phase) return;
@@ -173,6 +234,11 @@ async function check(kestrel: Kestrel, post: Texts, mode: string, role = "writer
       await until("finished");
       return report();
     },
+    async retry() {
+      await run("retryTransfer");
+      await until("finished");
+      return report();
+    },
   };
 }
 
@@ -180,9 +246,11 @@ const content = (kestrel: Kestrel) => kestrel.contracts.get(CONTENT);
 
 async function store(kestrel: Kestrel, texts: Texts): Promise<string> {
   const { id } = expectOk(await content(kestrel).create("posts", texts.de ?? {}, { locale: "de" }));
-  if (texts.en !== undefined) expectOk(await content(kestrel).update("posts", id, texts.en, { locale: "en" }));
+  if (texts.en !== undefined) await edit(kestrel, id, "en", texts.en);
   return id;
 }
+
+const edit = async (kestrel: Kestrel, id: string, locale: string, fields: Record<string, unknown>, type = "posts"): Promise<unknown> => expectOk(await content(kestrel).update(type, id, fields, { locale }));
 
 const read = async (kestrel: Kestrel, id: string, locale: string): Promise<ContentDocument | null> => expectOk(await content(kestrel).get("posts", id, { locale }));
 
@@ -200,7 +268,7 @@ const FIRST = {
   unchanged: { title: "Alt", slug: "alt", status: "published" },
 };
 const MODES = ["migration", "import"];
-const CASES = MODES.flatMap((mode) => (["refused", "changed", "conflict", "unchanged"] as const).map((first) => [first, mode] as const));
+const CASES = MODES.flatMap((mode) => (["refused", "changed", "unchanged"] as const).map((first) => [first, mode] as const));
 
 describe("transfer/default importing a language of a document that is stored under another id", () => {
   it.each(CASES)("leaves every stored text alone when nothing may be overwritten, the first language %s, mode %s", async (first, mode) => {
@@ -234,9 +302,24 @@ describe("transfer/default importing a language of a document that is stored und
     const job = await check(kestrel, { de: FIRST[first], en: NEW_ENGLISH }, mode);
     expect((await job.report())[1]?.overwrite?.action).toBe(second === "stored" ? "replace" : "write");
     const written = outcomes(await job.confirm("overwrite"));
-    expect(written.slice(0, 2)).toEqual({ refused: ["skipped: check-failed", "updated"], changed: ["updated", "updated"], conflict: ["failed", "skipped: parent-not-imported"], unchanged: ["unchanged", "updated"] }[first]);
+    expect(written.slice(0, 2)).toEqual({ refused: ["skipped: check-failed", "updated"], changed: ["updated", "updated"], unchanged: ["unchanged", "updated"] }[first]);
     expect(await read(kestrel, id, "de")).toMatchObject(first === "changed" ? { ...GERMAN, title: "Neu" } : GERMAN);
-    expect((await read(kestrel, id, "en"))?.title).toBe(first === "conflict" ? (second === "stored" ? "Old English" : null) : "New English");
+    expect((await read(kestrel, id, "en"))?.title).toBe("New English");
+  });
+
+  const AMBIGUOUS = MODES.flatMap((mode) => ["skip", "overwrite"].flatMap((conflictMode) => ["stored", "empty"].map((second) => [mode, conflictMode, second] as const)));
+  it.each(AMBIGUOUS)("writes no language where two documents match the first one, and names both, mode %s, %s, the second language %s", async (mode, conflictMode, second) => {
+    const kestrel = await boot();
+    const other = await store(kestrel, { de: OTHER });
+    const id = await store(kestrel, second === "stored" ? { de: GERMAN, en: ENGLISH } : { de: GERMAN });
+    const texts = () => Promise.all([id, other].flatMap((one) => ["de", "en"].map((locale) => read(kestrel, one, locale))));
+    const before = await texts();
+    const job = await check(kestrel, { de: FIRST.conflict, en: NEW_ENGLISH }, mode);
+    const checked = await job.report();
+    const written = await job.confirm(conflictMode);
+    expect(await texts()).toEqual(before);
+    expect(outcomes(written)).toEqual(["skipped: unique", "skipped: unique", "skipped: missing-target"]);
+    expect(checked.slice(0, 2).map((entry) => [entry.check, entry.problems.matches, entry.overwrite?.action])).toEqual([["conflict", [id, other], "skip"], ["conflict", [id, other], "skip"]]);
   });
 
   it("calls a language unchanged that is stored there with the same values", async () => {

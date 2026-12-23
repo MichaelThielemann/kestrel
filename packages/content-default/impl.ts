@@ -365,7 +365,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     }
     const others = [...byUnique.values()].filter((doc) => doc.id !== byId.value?.id);
     if (byId.value) return ok({ stored: byId.value, clash: others.length > 0 });
-    return ok({ stored: others[0] ?? null, clash: others.length > 1 });
+    return ok(others.length > 1 ? { stored: null, clash: true } : { stored: others[0] ?? null, clash: false });
   };
 
   const planImport: ImportWrites["planImport"] = async (typeName, id, data, options) => {
@@ -378,13 +378,13 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     const match = await matchingDocument(typeName, id, fields, locale.value);
     if (isErr(match)) return match;
     const { stored, clash } = match.value;
+    if (clash) return ok({ status: "conflict", ...(stored === null ? {} : { existingId: stored.id }), reason: "unique" });
     const completes = (before: Document | null) => (options?.completes === true ? assertComplete(typeName, { ...(typeOf(typeName).kind === "single" ? {} : before), ...toRow(typeName, fields, locale.value) }, locale.value) : ok());
     if (stored === null) {
       const first = options?.creates === true ? validate(typeName, data, "draft", options) : validation;
       const complete = completes(null);
       return !first.ok ? fieldFailure(typeName, first.errors) : isErr(complete) ? complete : ok({ status: "new" });
     }
-    if (clash) return ok({ status: "conflict", existingId: stored.id, reason: "unique" });
     const current: Record<string, unknown> = fromRow(typeName, stored, locale.value);
     const same = Object.keys(fields).every((field) => deepEqual(fields[field] ?? null, current[field] ?? null));
     if (same) return ok({ status: "unchanged", existingId: stored.id });

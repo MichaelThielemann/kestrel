@@ -180,7 +180,7 @@ export const REPORT: JsonSchema = {
           attempts: { type: "integer" },
           failure: { type: ["object", "null"], properties: { code: { type: "string" }, reason: { type: "string" }, step: { type: "string" }, message: { type: "string" }, fields: {} }, required: ["code"] },
           notes: { type: "array", items: { type: "object", properties: { reason: { type: "string" }, document: { type: "string" }, locale: { type: "string" }, field: { type: "string" }, value: { type: "string" }, written: { type: "string" } }, required: ["reason", "document"] } },
-          problems: { type: "object", properties: { missing: MISSING, broken: MISSING, cycle: { type: "array", items: { type: "string" } }, defer: { type: "array", items: { type: "string" } }, path: { type: "object" }, hiddenBlocks: HIDDEN_BLOCKS, incomplete: INCOMPLETE }, required: [] },
+          problems: { type: "object", properties: { matches: { type: "array", items: { type: "string" }, description: "The ids of the stored documents an entry matches when its unique values lead to different ones: it is a conflict in every language, and nothing is written" }, missing: MISSING, broken: MISSING, cycle: { type: "array", items: { type: "string" } }, defer: { type: "array", items: { type: "string" } }, path: { type: "object" }, hiddenBlocks: HIDDEN_BLOCKS, incomplete: INCOMPLETE }, required: [] },
           overwrite: OVERWRITE_PLAN,
         },
         required: ["entry", "area", "collection", "locale", "sourceId", "targetId", "label", "check", "outcome", "reason", "passes", "attempts", "failure", "notes", "problems", "overwrite"],

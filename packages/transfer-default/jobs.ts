@@ -9,8 +9,7 @@ import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
-import type { ImportGaps } from "@michaelthielemann/kestrel-contracts/importGaps";
-import type { FoundRef, ImportCheck, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
+import type { FoundRef, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { TransferConfig } from "./config.ts";
 import { checkPipelineOf, CONTENT_KINDS, scheduledEvent, type RouteKind, type TransferRoute } from "./derive.ts";
 import { documentOf, dropSettledNotes, eventData, givenUp, isStored, LANDED, withLines } from "./entryRun.ts";
@@ -18,9 +17,10 @@ import { failureLine } from "./failureLine.ts";
 import { omittedFields, storedHiddenBlocks } from "./hidden-blocks.ts";
 import { holdSharedOffline, INCOMPLETE, refusedGaps } from "./incomplete.ts";
 import { completeChecks, outsideRefs, planImport, planOverwrite, summarize, targetKey, type Decision, type OverwritePlan } from "./plan.ts";
+import { createRecorder } from "./record.ts";
 import { judgedRows } from "./rejudge.ts";
 import { compactRows, incomingData, requestOf, storedIdOf, storedKeys, type LoadedEntry } from "./rows.ts";
-import { ENTRIES, JOBS, UNSCHEDULED, type EntryCheck, type EntryFailure, type EntryRow, type EntryState, type JobRow, type Outcome, type Pass, type Phase } from "./store.ts";
+import { ENTRIES, JOBS, UNSCHEDULED, type EntryFailure, type EntryRow, type EntryState, type JobRow, type Outcome, type Pass, type Phase } from "./store.ts";
 import { failedEntries } from "./failed-event.ts";
 
 /** What the scheduler needs besides its config. */
@@ -527,13 +527,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       void recording.finally(() => pending.delete(recording));
     },
 
-    /** Writes the verdict of the check steps on the entry the run `runId` holds. */
-    async recordCheck(runId: string, found: { check?: ImportCheck | undefined; refs?: FoundRef[] | undefined; gaps?: ImportGaps | undefined }): Promise<Result<void, KestrelError>> {
-      const verdict: EntryCheck = { ...(found.check ?? { status: "new" }), refs: found.refs ?? [], ...(found.gaps === undefined ? {} : { incomplete: found.gaps }) };
-      const updated = await db.updateMany<EntryRow>(ENTRIES, { runId, state: "running", pass: "check" }, { check: verdict, updatedAt: now() });
-      if (isErr(updated)) return updated;
-      return updated.value === 1 ? ok(undefined) : err(failure("CONFLICT", "transfer/default: the run holds no entry of a check pass"));
-    },
+    ...createRecorder(deps),
 
     /** Loads the entry an event of this module names, claims it for the run and returns what the run's context gets; `null` ends the run at once. */
     async load(routeName: string, trigger: Trigger, data: Record<string, unknown>, runId: string): Promise<Result<LoadedEntry | { skipped: string }, KestrelError>> {

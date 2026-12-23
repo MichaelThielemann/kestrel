@@ -165,6 +165,8 @@ export interface MissingRef {
 export interface EntryCheck {
   status: ImportCheckStatus | "invalid";
   existingId?: string;
+  /** For a `conflict` in which no verdict can tell the document that is meant: the ids of all that match. */
+  matches?: string[];
   reason?: string;
   path?: ImportPathCheck;
   refs?: FoundRef[];

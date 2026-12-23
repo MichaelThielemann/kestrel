@@ -155,6 +155,22 @@ export async function storedKeys(deps: { content?: Content; media?: MediaFiles }
   return ok(stored);
 }
 
+/** The ids of the stored documents that hold the text or number of a content entry in one of the collection's unique fields. */
+export async function uniqueMatches(content: Pick<Content, "model" | "list">, { collection, locale, data }: Pick<EntryRow, "collection" | "locale" | "data">): Promise<Result<string[], KestrelError>> {
+  if (collection === null) return ok([]);
+  const { locales, types } = content.model();
+  const at = locale !== null && locales?.includes(locale) === true ? { locale } : {};
+  const matches = new Set<string>();
+  for (const [field, raw] of Object.entries(types[collection]?.fields ?? {})) {
+    const value = data[field];
+    if (contentFieldDefinition(raw).unique !== true || (typeof value !== "string" && typeof value !== "number")) continue;
+    const found = await content.list(collection, { [field]: value }, { limit: 1, ...at });
+    if (isErr(found) && causedOutsideEntry(found.error)) return found;
+    if (!isErr(found) && found.value.items[0] !== undefined) matches.add(found.value.items[0].id);
+  }
+  return ok([...matches]);
+}
+
 /**
  * The id of the stored document or medium that an entry refused by the check stands for: the one under its target id, for
  * a document else the one that holds the same text or number in a unique field, as `content.planImport` matches it.
@@ -173,16 +189,6 @@ export async function storedIdOf(deps: { content?: Content; media?: MediaFiles }
   if (isErr(own) && causedOutsideEntry(own.error)) return own;
   if (!isErr(own) && own.value !== null) return ok(own.value.id);
   if (status === 401 || status === 403) return ok(undefined);
-  const { locales, types } = deps.content.model();
-  const at = row.locale !== null && locales?.includes(row.locale) === true ? { locale: row.locale } : {};
-  const matches = new Set<string>();
-  for (const [field, raw] of Object.entries(types[collection]?.fields ?? {})) {
-    const value = row.data[field];
-    if (contentFieldDefinition(raw).unique !== true || (typeof value !== "string" && typeof value !== "number")) continue;
-    const found = await deps.content.list(collection, { [field]: value }, { limit: 1, ...at });
-    if (isErr(found) && causedOutsideEntry(found.error)) return found;
-    if (!isErr(found) && found.value.items[0] !== undefined) matches.add(found.value.items[0].id);
-  }
-  const [only] = matches;
-  return ok(matches.size === 1 ? only : undefined);
+  const matches = await uniqueMatches(deps.content, row);
+  return isErr(matches) ? matches : ok(matches.value.length === 1 ? matches.value[0] : undefined);
 }

@@ -166,6 +166,13 @@ describe("content.planImport", () => {
     expect(await plan(instance, "notes", second, NOTE)).toEqual({ status: "conflict", existingId: second, reason: "unique" });
   });
 
+  it("names no document when two unique values lead to different ones and neither has the id", async () => {
+    const { instance } = await boot({ codes: { kind: "multi", fields: { slug: { type: "slug", unique: true }, code: { type: "number", unique: true } } } });
+    await instance.imports.createWithId("codes", randomUUID(), { slug: "one", code: 1 });
+    await instance.imports.createWithId("codes", randomUUID(), { slug: "two", code: 2 });
+    expect(await plan(instance, "codes", randomUUID(), { slug: "one", code: 2 })).toEqual({ status: "conflict", reason: "unique" });
+  });
+
   it("compares a single type with its one stored document", async () => {
     const { instance } = await boot();
     expect(await plan(instance, "settings", undefined, { title: "Site" })).toEqual({ status: "new" });

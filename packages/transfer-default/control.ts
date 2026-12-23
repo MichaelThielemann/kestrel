@@ -30,7 +30,7 @@ export interface ReportEntry {
   failure: EntryFailure | null;
   /** What the steps of the entry's runs did not take from the file, e.g. a workflow state they did not keep. */
   notes: TransferReportLine[];
-  problems: Pick<EntryCheck, "missing" | "broken" | "cycle" | "defer" | "path" | "hiddenBlocks" | "incomplete">;
+  problems: Pick<EntryCheck, "matches" | "missing" | "broken" | "cycle" | "defer" | "path" | "hiddenBlocks" | "incomplete">;
   /** After the check pass of an import: what an import with `conflictMode` `overwrite` does with the entry; `null` before it and for an export. */
   overwrite: OverwritePlan | null;
 }
@@ -152,6 +152,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       const items = page.value.items.map((row): ReportEntry => {
         const check = row.check;
         const problems: ReportEntry["problems"] = {};
+        if (check?.matches) problems.matches = check.matches;
         if (check?.missing) problems.missing = check.missing;
         if (check?.broken) problems.broken = check.broken;
         if (check?.cycle) problems.cycle = check.cycle;

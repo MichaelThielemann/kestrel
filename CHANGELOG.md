@@ -1591,6 +1591,10 @@ section and later are checked against the rule reference.
   other languages with nothing, called them `new`, and the import wrote them over the stored texts, which could also take a
   page offline. With `overwrite` their hidden blocks were removed without `removeHiddenBlocks`. Every language is now judged
   against the document it is written to.
+- `transfer-default`, `content-default`: where the unique values of an entry lead to different stored documents, the import
+  no longer picks the first one and writes the other languages into it. Every language is a `conflict`, nothing is written in
+  any `conflictMode`, and `transfer.report` names the documents under `problems.matches`. `content.planImport` answers such
+  a conflict without `existingId`.
 - `core`: the boot error for a step without its argument names the form to write and what the argument is for.
 - `transfer-default`: an import with `conflictMode` `overwrite` writes the translations of a stored document whose own entry
   it leaves out, for broken references or hidden blocks, as the report of the check announced. They were skipped as
