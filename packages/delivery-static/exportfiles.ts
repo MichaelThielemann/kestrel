@@ -48,7 +48,7 @@ interface OwnExport {
 }
 
 export function createExportfiles(rt: Runtime) {
-  const { config, content, blobs, db, logger, now, model, locales, siteUrl, robots, deliveredTypes, deliveredLocales, claimTtlMs, searchCollections, state } = rt.env;
+  const { config, content, blobs, db, logger, now, dependencies, model, locales, siteUrl, robots, deliveredTypes, deliveredLocales, claimTtlMs, searchCollections, state } = rt.env;
   const { siteRules, dbFailure, pagedRows, logged, recordingThrow, writeState, fileRecords, indexFileRecords } = rt.base;
 
   const filterFor = (type: string): Filter => siteRules(type).filter;
@@ -149,6 +149,11 @@ export function createExportfiles(rt: Runtime) {
     return ok(recovered);
   };
 
+  const awaitsFirstRender = async (): Promise<boolean> => {
+    const waiting = await db.count(STATUS, { type: { in: deliveredTypes }, state: { in: ["draft", "error"] }, path: null, pendingRemoval: null, staleToken: { ne: null }, staleAttempts: { lt: dependencies.maxAttempts } });
+    return isErr(waiting) || waiting.value > 0;
+  };
+
   const readOutcome = async (id: string): Promise<Result<ExportOutcome | null, DeliveryError>> => {
     const read = await readRecorded(id);
     if (isErr(read) || read.value === null) return isErr(read) ? read : ok(null);
@@ -195,9 +200,10 @@ export function createExportfiles(rt: Runtime) {
     const entry: ExportOutcome = isErr(outcome) ? failedOutcome(now(), outcome.error) : { at: now(), entries: outcome.value.entries, error: null, skipped: outcome.value.skipped === true };
     const { seen, files, waiting = false } = isErr(outcome) ? {} : outcome.value;
     const wrote = entry.error === null && !entry.skipped;
-    const last = wrote && !waiting ? ok(null) : await readRecorded(id);
+    const isComplete = wrote && !waiting && (id !== INDEXES_OUTCOME || recovered || !(await awaitsFirstRender()));
+    const last = isComplete ? ok(null) : await readRecorded(id);
     const before = isErr(last) ? null : last.value;
-    logged("could not record the outcome of an export", { id })(await writeState(id, JSON.stringify({ ...entry, ...began, seen, files, wrote: wrote || before?.wrote === true, recovered: (wrote && !waiting) || before?.recovered === true })));
+    logged("could not record the outcome of an export", { id })(await writeState(id, JSON.stringify({ ...entry, ...began, seen, files, wrote: wrote || before?.wrote === true, recovered: isComplete || before?.recovered === true })));
     return isErr(outcome) ? err(transientOnly(outcome.error, "index export")) : ok({ entries: outcome.value.entries });
   };
 
@@ -277,7 +283,9 @@ export function createExportfiles(rt: Runtime) {
   const changedPages = async (open: ReadonlyArray<{ id: string; last: RecordedOutcome; seen: (pages: SeenPages) => string }>, rowsRemoved: boolean): Promise<Result<string[], DeliveryError>> => {
     if (open.length === 0) return ok([]);
     const at = now();
-    if (!rowsRemoved) {
+    const settled = await hasRecovered();
+    if (isErr(settled)) return settled;
+    if (!rowsRemoved && settled.value) {
       const since = Math.min(...open.map(({ id, last }) => Math.max(last.startedAt, verified.get(id)?.seen === last.seen ? (verified.get(id)?.at ?? 0) : 0)));
       const newer = await db.findMany<StatusRow>(STATUS, { updatedAt: { gte: since - claimTtlMs } }, { limit: 1 });
       if (isErr(newer)) return err(dbFailure(newer.error));

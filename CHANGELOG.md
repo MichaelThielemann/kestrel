@@ -1586,11 +1586,13 @@ section and later are checked against the rule reference.
 - `delivery-static`: a page that was withdrawn leaves `sitemap.xml`, `llms.txt` and `llms-full.txt` also while the only
   other published pages wait for their first render, and with a new database over the same store, where these files stayed
   as they were until a page was rendered. `llms-full.txt` lists rendered pages only: while no page is rendered, it is
-  removed, and it comes back with the first one.
+  removed, and it comes back with the first one, so a site with no published page has none instead of one with only a
+  header.
 - `delivery-static`: with a new database over the same store, `sitemap.xml` and `llms.txt` keep every published page that
   is still online with its old file until it is rendered again. Before, they listed only the pages rendered so far, so
-  they shrank to one page with the first render and stayed short while others failed. A page leaves them once its render
-  has failed `dependencies.maxAttempts` times. The warning about an export that lists no pages, because none has a
+  they shrank to one page with the first render and stayed short while others failed. The file can be of any configured
+  format, and it can be copied into the store after the start. A page leaves them once its render has failed
+  `dependencies.maxAttempts` times. The warning about an export that lists no pages, because none has a
   rendered output yet, has the code `no-page-rendered` and a `hint`. A `sitemap.xml` or `llms.txt` found in that state is
   removed.
 - `site-default`: pages in a tree that breaks a rule can be saved again. A home page with subpages, a home page

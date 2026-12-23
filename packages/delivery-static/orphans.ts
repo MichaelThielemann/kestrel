@@ -3,8 +3,8 @@ import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { DeliveryError, StateRow } from "./types.ts";
-import { INDEX_FILE, ORPHANS, ORPHAN_CANDIDATES, ORPHAN_SCAN, ORPHAN_SCAN_PATHS, PAGE, SITE_FILES, STATE, STATUS } from "./constants.ts";
-import { reservedMatch, transientOnly, withheldWithoutFiles } from "./helpers.ts";
+import { ORPHANS, ORPHAN_CANDIDATES, ORPHAN_SCAN, ORPHAN_SCAN_PATHS, PAGE, SITE_FILES, STATE, STATUS } from "./constants.ts";
+import { pageFileOf, reservedMatch, transientOnly, withheldWithoutFiles } from "./helpers.ts";
 import { pendingOf } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
 
@@ -31,15 +31,6 @@ export function createOrphans(rt: Runtime) {
     return ok(false);
   };
 
-  const pageFileOf = (key: string): { path: string; extension: string } | null => {
-    if (!key.startsWith(config.prefix)) return null;
-    const parts = key.slice(config.prefix.length).split("/");
-    const file = parts.pop();
-    const match = file === undefined ? null : INDEX_FILE.exec(file);
-    if (match === null || match[1] === undefined) return null;
-    return { path: `/${parts.join("/")}`, extension: match[1] };
-  };
-
   const otherSitesIn = (keys: Iterable<string>): string[] => {
     const sites: string[] = [];
     for (const key of keys) {
@@ -60,7 +51,7 @@ export function createOrphans(rt: Runtime) {
         for (const key of (pendingOf(row) ?? []).flatMap(({ keys }) => keys)) owned.add(key);
         for (const key of Object.values(row.writtenKeys ?? {})) {
           owned.add(key);
-          const written = pageFileOf(key);
+          const written = pageFileOf(config.prefix, key);
           if (written !== null) extensions.add(written.extension);
         }
         if (row.path === null || withheldWithoutFiles(row)) continue;
@@ -73,7 +64,7 @@ export function createOrphans(rt: Runtime) {
     const otherSites = otherSitesIn(listed.value.map((entry) => entry.key));
     const orphans = new Map<string, string[]>();
     for (const { key } of listed.value) {
-      const file = pageFileOf(key);
+      const file = pageFileOf(config.prefix, key);
       if (file === null || file.path === "/" || !extensions.has(file.extension) || owned.has(key) || uploadedAssets.has(key) || ownedPaths.has(file.path)) continue;
       if (reservedMatch(file.path, config.reservedPaths) !== undefined || reservedMatch(file.path, otherSites) !== undefined) continue;
       orphans.set(file.path, [...(orphans.get(file.path) ?? []), key]);
@@ -237,5 +228,5 @@ export function createOrphans(rt: Runtime) {
     return isErr(recordedDone) ? recordedDone : ok(removed);
   };
 
-  return { publishedWithoutRow, pageFileOf, otherSitesIn, findOrphans, readCandidates, recordOrphansDone, removeOrphans, readScan, scanOrphans };
+  return { publishedWithoutRow, otherSitesIn, findOrphans, readCandidates, recordOrphansDone, removeOrphans, readScan, scanOrphans };
 }

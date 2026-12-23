@@ -4,7 +4,7 @@ import type { ObservedRead } from "@michaelthielemann/kestrel/reads";
 import type { OutputRef } from "./keys.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Change, DeliveryError, ExportOutcome, SetPlan, StatusRow, WithheldReason } from "./types.ts";
-import { PATH_CHANGE, SEQUENCE_WIDTH, WITHHELD_CHANGE } from "./constants.ts";
+import { INDEX_FILE, PATH_CHANGE, SEQUENCE_WIDTH, WITHHELD_CHANGE } from "./constants.ts";
 
 export function isTransientError(error: KestrelError): error is DeliveryError {
   return error.code === "TRANSIENT";
@@ -74,6 +74,14 @@ export function chunks<T>(values: readonly T[], size: number): T[][] {
 export function keyFor(prefix: string, path: string, extension: string): string {
   const dir = path === "/" ? "" : `${path.slice(1)}/`;
   return `${prefix}${dir}index.${extension}`;
+}
+
+/** The address and the extension of a page file that `keyFor` names, or of its gzip copy; `null` for any other key. */
+export function pageFileOf(prefix: string, key: string): { path: string; extension: string } | null {
+  if (!key.startsWith(prefix)) return null;
+  const parts = key.slice(prefix.length).split("/");
+  const extension = INDEX_FILE.exec(parts.pop() ?? "")?.[1];
+  return extension === undefined ? null : { path: `/${parts.join("/")}`, extension };
 }
 
 /** The reserved path `path` equals or lies under, if any. */

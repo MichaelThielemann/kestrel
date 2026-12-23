@@ -81,10 +81,11 @@ async function site({ db = createFakePersistence(), model = localized, config: m
   const written: string[][] = [];
   const redirected = new Set<string>();
   const renderer: Renderer = {
-    formats: () => ["html"],
-    async render({ path, document }) {
+    formats: () => ["html", "pdf"],
+    async render({ path, document, format }) {
       if (redirected.has(path)) return ok({ kind: "withheld", reason: "redirected", target: "/ziel" });
       if (state.down || failing.has(path)) throw new Error("renderer unavailable");
+      if (format === "pdf") return ok({ kind: "rendered", data: `%PDF ${path}`, contentType: "application/pdf", extension: "pdf" });
       return ok({ kind: "rendered", data: `<html><body><main>${typeof document.text === "string" ? document.text : ""}</main></body></html>`, contentType: "text/html", extension: "html" });
     },
   };
@@ -268,6 +269,60 @@ describe("the search index while the published pages wait for their first render
   });
 });
 
+describe("the pages whose files are copied in after the start with a new database", () => {
+  it.each<[string, Options, (key: string) => boolean, string[], string[]]>([
+    ["every file of the site", {}, () => true, [], ["/a", "/b"]],
+    ["the files of every page, whose texts come back with their renders", {}, (key) => key.endsWith("index.html"), [], []],
+    ["the files of one page, whose text comes back with its render", {}, (key) => key === "site/b/index.html", ["/a"], ["/a"]],
+    ["the HTML file of a page that has its PDF file", { config: { formats: ["html", "pdf"] } }, (key) => key === "site/b/index.html", ["/a", "/b"], ["/a", "/b"]],
+  ])("are listed from the next recovery pass on: %s", async (_what, options, isLate, early, searched) => {
+    const { s, a, b } = await twoPages(options);
+    const stored = new Map(s.files);
+    await s.lose();
+    for (const key of [...s.files.keys()].filter(isLate)) s.files.delete(key);
+    expectOk(await s.now().checkBuild("next"));
+    await s.recover();
+    await s.exportAll();
+    expect(s.files.has("site/sitemap.xml") ? s.sitemap() : []).toEqual(early);
+    for (const [key, data] of stored) if (isLate(key)) s.files.set(key, data);
+    await s.recover();
+    expect([s.sitemap(), s.llms(), s.urls()]).toEqual([["/a", "/b"], ["/a", "/b"], searched]);
+    s.state.down = false;
+    for (const id of [a, b]) await s.publish(id);
+    await s.exportAll();
+    expect([s.sitemap(), s.llms(), s.urls()]).toEqual([["/a", "/b"], ["/a", "/b"], ["/a", "/b"]]);
+  });
+});
+
+describe("a page whose file is copied in after another page was rendered", () => {
+  async function late(attempts: number) {
+    const { s, a, b } = await twoPages({ config: { dependencies: { render: "events", maxAttempts: 2, backoffSeconds: [60] } } });
+    const stored = new Map(s.files);
+    await s.lose();
+    for (const key of [...s.files.keys()]) if (key.startsWith("site/b/")) s.files.delete(key);
+    expectOk(await s.now().checkBuild("next"));
+    s.state.down = false;
+    s.failing.add("/b");
+    const render = (docId: string): Promise<unknown> => s.now().republishOutput({ type: "pages", docId, locale: "de" });
+    await render(a);
+    for (let i = 0; i < attempts; i++) await render(b);
+    await s.recover();
+    await s.exportAll();
+    expect(s.sitemap()).toEqual(["/a"]);
+    for (const [key, data] of stored) if (key.startsWith("site/b/")) s.files.set(key, data);
+    await s.recover();
+    return s;
+  }
+
+  it("is listed as long as it has attempts left", async () => {
+    expect((await late(1)).sitemap()).toEqual(["/a", "/b"]);
+  });
+
+  it("is not listed once it has none left", async () => {
+    expect((await late(2)).sitemap()).toEqual(["/a"]);
+  });
+});
+
 describe("a page that goes while the others wait for their first render", () => {
   const unpublish = async (s: Site, id: string): Promise<void> => void expectOk(await s.now().unpublish("pages", id));
   const GOES: Array<[string, (s: Site, id: string) => Promise<void>, string[]?]> = [
@@ -366,6 +421,16 @@ describe("a page that goes while the others wait for their first render", () => 
     await s.save(b, { status: "draft" });
     expect(await lists(s)).toEqual({ sitemap: [], llms: [], full: undefined, line: false });
     expect([...s.files.keys()].filter((key) => /sitemap|llms/.test(key))).toEqual([]);
+  });
+
+  it("leaves the lists of a site without HTML files, where the others stay", async () => {
+    const { s, b } = await twoPages({ config: { formats: ["pdf"], search: { enabled: false } } });
+    await s.lose();
+    expectOk(await s.now().exportIndexes());
+    expect([s.sitemap(), s.llms()]).toEqual([["/a", "/b"], ["/a", "/b"]]);
+    await s.save(b, { status: "draft" });
+    expectOk(await s.now().exportIndexes());
+    expect([s.sitemap(), s.llms()]).toEqual([["/a"], ["/a"]]);
   });
 
   it("comes back in llms-full.txt with its first render, next to no page that still waits", async () => {

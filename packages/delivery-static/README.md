@@ -252,12 +252,14 @@ without a `Sitemap:` line, and an llms.txt without sections.
 
 **After the delivery state was lost**, as with a new database over the same store, the pages stay online with the files
 of the lost state until each is rendered again. Until then a page also stays listed in sitemap.xml, without `<lastmod>`,
-in llms.txt and in the search index, as long as it is published, its HTML file is stored at its address, and its first
-render is still ahead: it has no status row, or it has attempts left. A page that fails `dependencies.maxAttempts`
-times leaves them, unless no page has been rendered at all. A page without a status row waits until a render is asked
-for, so run `delivery.checkBuild` at the start, as the boot pipeline does. A page that was withdrawn meanwhile leaves
-them with the next export, also while no page is rendered. llms-full.txt lists rendered pages only: it is removed until
-the first page is rendered, and each page comes back with its render.
+in llms.txt and in the search index, as long as it is published, a file of one of the configured `formats` is stored at
+its address, and its first render is still ahead: it has no status row, or it has attempts left. A page that fails
+`dependencies.maxAttempts` times leaves them, unless no page has been rendered at all. A page without a status row waits
+until a render is asked for, so run `delivery.checkBuild` at the start, as the boot pipeline does. A page that was
+withdrawn meanwhile leaves them with the next export, also while no page is rendered. llms-full.txt lists rendered pages
+only: it is removed until the first page is rendered, and each page comes back with its render. Files can be copied into
+the store after the start: the next recovery pass finds them and asks for the exports. The search index has the text of
+such a page again after its render, unless its own files are copied in as well.
 
 **sitemap.xml** (`application/xml; charset=utf-8`) lists one `<url>` per entry: `<loc>`, `<lastmod>` from the
 document's own `updatedAt` for `live` entries only, and, for a document with more than one listed locale, an
