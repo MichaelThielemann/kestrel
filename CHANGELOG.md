@@ -1359,6 +1359,12 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `replication-sqlite`: a replica stays right when the disk was full. In 6.0.0 to 6.1.0, a write that failed because the
+  disk was full, and was rolled back, could reach the replica all the same. Later writes were then missing from the
+  replica, and after the next checkpoint it could not be restored at all, while every sync reported success. Segments and
+  snapshots now end at the last frame SQLite committed, and a WAL that does not go on where the replica ends starts a new
+  generation. When the disk was full under 6.x, the replica needs
+  [three steps before the update](docs/upgrading.md#replication-sqlite-a-full-disk-under-6x).
 - `blobstore-filesystem`: calls that run at the same time no longer fail each other. `list` leaves out a file another call
   removes while it reads, and `put` and `move` create a folder again that another `remove` took away as empty, where each
   could end in an error.

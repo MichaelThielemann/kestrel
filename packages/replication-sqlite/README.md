@@ -190,6 +190,13 @@ the check, the first snapshot and a seal wait for it.
 Each of these worker threads keeps the process alive until it ends, like a pending file read: a script that
 awaits `sync()`, `seal()` or `settled()` and has nothing else running gets the answer instead of ending first.
 
+Only frames that SQLite committed leave the process. A commit that fails after its frames were written, which a full
+disk can cause, is rolled back, but its frames stay in the `-wal` file with valid checksums until a later write replaces
+them. So every read of the WAL, for a segment, for what a checkpoint keeps and for a snapshot, ends at the frame count
+in SQLite's WAL index, the `-shm` file. When that count cannot be read, nothing is shipped and the sync or snapshot
+answers `TRANSIENT`. When the WAL does not go on after the last frame in the replica, the same run starts a new
+generation, and the log has one warning with the code `REPLICA_DIVERGED`, the cause and the fix.
+
 If an upload fails after a checkpoint, the frames stay in memory and go out first on the next run;
 a new snapshot supersedes them, as does the snapshot a restarted process takes on its first sync.
 A `replication.sync` called before a running one has started reading returns that run's result;

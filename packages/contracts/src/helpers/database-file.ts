@@ -14,6 +14,7 @@ export interface DatabaseFileReader {
 interface HeldFiles {
   byIdentity: Map<string, Promise<FileHandle>>;
   spare: Set<FileHandle>;
+  readers?: Map<FileHandle, number>;
 }
 
 const HELD_KEY = Symbol.for("kestrel.databaseFiles");
@@ -28,6 +29,8 @@ function sharedHeld(): HeldFiles {
   return created;
 }
 
+const readers = (held.readers ??= new Map());
+
 const identityOf = (stats: { dev: bigint; ino: bigint }): string => `${stats.dev}:${stats.ino}`;
 
 const isMissing = (cause: unknown): boolean => cause instanceof Error && "code" in cause && cause.code === "ENOENT";
@@ -36,16 +39,31 @@ async function isUnlinked(handle: FileHandle): Promise<boolean> {
   return (await handle.stat()).nlink === 0;
 }
 
+function readerOf(handle: FileHandle): DatabaseFileReader {
+  readers.set(handle, (readers.get(handle) ?? 0) + 1);
+  let reading = true;
+  return {
+    handle,
+    release: () => {
+      const left = (readers.get(handle) ?? 0) - 1;
+      if (reading && left > 0) readers.set(handle, left);
+      else if (reading) readers.delete(handle);
+      reading = false;
+      return Promise.resolve();
+    },
+  };
+}
+
 async function closeUnlinked(): Promise<void> {
   for (const [identity, opening] of [...held.byIdentity]) {
     const handle = await opening.catch(() => null);
     if (handle === null || !(await isUnlinked(handle).catch(() => false))) continue;
-    if (held.byIdentity.get(identity) !== opening) continue;
+    if (held.byIdentity.get(identity) !== opening || readers.has(handle)) continue;
     held.byIdentity.delete(identity);
     await handle.close();
   }
   for (const handle of [...held.spare]) {
-    if ((await isUnlinked(handle).catch(() => false)) && held.spare.delete(handle)) await handle.close();
+    if ((await isUnlinked(handle).catch(() => false)) && !readers.has(handle) && held.spare.delete(handle)) await handle.close();
   }
 }
 
@@ -76,7 +94,8 @@ async function heldHandle(path: string): Promise<FileHandle> {
  * on a file as soon as it closes any descriptor of that file, SQLite's locks included, after which
  * another process closing the database deletes the write-ahead log under this one. So every such
  * read has to go through here: one handle per file stays open until the file is unlinked, `release`
- * closes nothing, and a later call closes the handles of unlinked files. A worker thread closes the
+ * closes nothing, and a later call closes the handles of unlinked files that were all given back, so a
+ * reader that keeps its own can read a file that was removed under the process. A worker thread closes the
  * handles it opened when it exits, so call this from the thread that lives as long as the
  * connections. On Windows, which has no such rule and cannot recreate a file while a handle of the
  * deleted one is open, `release` closes the handle. The `-wal` file carries no SQLite locks.
@@ -88,8 +107,7 @@ export async function openDatabaseFile(path: string): Promise<DatabaseFileReader
       return { handle, release: () => handle.close() };
     }
     await closeUnlinked();
-    const handle = await heldHandle(path);
-    return { handle, release: () => Promise.resolve() };
+    return readerOf(await heldHandle(path));
   } catch (cause) {
     if (isMissing(cause)) return null;
     throw cause;

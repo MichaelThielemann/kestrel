@@ -53,9 +53,23 @@ describe("openDatabaseFile", () => {
     renameSync(kept, `${kept}.aside`);
     writeFileSync(`${replaced}.next`, "new");
     renameSync(`${replaced}.next`, replaced);
+    await old.release();
     expect(await textOf(await opened(replaced))).toBe("new");
     expect(old.handle.fd).toBe(-1);
     expect(moved.handle.fd).toBeGreaterThan(0);
+  });
+
+  it.skipIf(process.platform === "win32")("keeps the handle of an unlinked file until every reader gave it back", async () => {
+    const file = databaseFile("gone");
+    const [first, second] = [await opened(file), await opened(file)];
+    rmSync(file);
+    await first.release();
+    await first.release();
+    await openDatabaseFile(file);
+    expect(await textOf(second)).toBe("gone");
+    await second.release();
+    await openDatabaseFile(file);
+    expect(second.handle.fd).toBe(-1);
   });
 
   it("closes the handle on release where closing drops no locks", async () => {

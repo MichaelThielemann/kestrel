@@ -1,18 +1,8 @@
 import { open, type FileHandle } from "node:fs/promises";
 import { openDatabaseFile } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
-import { FRAME_HEADER_SIZE, frameSize, parseFrameHeader, parseWalHeader, WAL_HEADER_SIZE, walChecksum, walHeaderChecksum, type WalChecksum, type WalHeader } from "./wal.ts";
-
-/** A place in the WAL: the header of its lineage, how many frames from its start, and the checksum after the last of them. */
-export interface WalPosition {
-  /** The 32 bytes of the WAL header. */
-  headerBytes: Uint8Array;
-  /** The parsed WAL header. */
-  header: WalHeader;
-  /** How many frames, counted from the start of the WAL. */
-  frame: number;
-  /** The running checksum after the last of those frames. */
-  checksum: WalChecksum;
-}
+import { headOf, sameChecksum, type WalHead, type WalPosition } from "./logTail.ts";
+import { FRAME_HEADER_SIZE, frameSize, parseFrameHeader, WAL_HEADER_SIZE, walChecksum, type WalChecksum } from "./wal.ts";
+import type { CommittedLog } from "./walIndex.ts";
 
 /** The answer of `PRAGMA wal_checkpoint(PASSIVE)`. */
 export interface WalState {
@@ -32,6 +22,8 @@ export interface SnapshotSource {
   walFile: string;
   /** Runs a passive checkpoint on a connection without a transaction, while the module's read transaction holds the WAL. */
   probe(): WalState;
+  /** Reads how far the WAL is committed; null while a writer updates that. */
+  committed(): CommittedLog | null;
   /** The current time; read right after the probe the snapshot is taken at. */
   now(): number;
   /** True once the snapshot is to end without an image. */
@@ -55,13 +47,6 @@ const RETRY_MS = 20;
 
 const u32 = (d: Uint8Array, at: number): number => new DataView(d.buffer, d.byteOffset, d.byteLength).getUint32(at);
 
-function headOf(bytes: Uint8Array | null): Omit<WalPosition, "frame"> | null {
-  if (bytes === null) return null;
-  const header = parseWalHeader(bytes);
-  const checksum = walHeaderChecksum(bytes);
-  return header && checksum ? { headerBytes: bytes.slice(0, WAL_HEADER_SIZE), header, checksum } : null;
-}
-
 function sameBytes(a: Uint8Array | null, b: Uint8Array | null): boolean {
   if (a === null || b === null) return a === b;
   return a.byteLength === b.byteLength && a.every((byte, i) => byte === b[i]);
@@ -82,7 +67,7 @@ async function openExisting(path: string): Promise<FileHandle | null> {
   }
 }
 
-async function frameAt(wal: FileHandle, head: Omit<WalPosition, "frame">, frame: number): Promise<{ commitSize: number; checksum: WalChecksum } | null> {
+async function frameAt(wal: FileHandle, head: WalHead, frame: number): Promise<{ commitSize: number; checksum: WalChecksum } | null> {
   const bytes = await readAt(wal, WAL_HEADER_SIZE + (frame - 1) * frameSize(head.header.pageSize), FRAME_HEADER_SIZE);
   if (bytes === null) return null;
   const info = parseFrameHeader(bytes, 0);
@@ -100,47 +85,17 @@ async function copyFile(db: FileHandle, image: Uint8Array, bytes: number, source
   return "done";
 }
 
-async function lastCommitted(wal: FileHandle, head: Omit<WalPosition, "frame">, source: SnapshotSource): Promise<{ frames: number; commitSize: number; checksum: WalChecksum } | "stopped"> {
-  const { pageSize, magic, salt1, salt2 } = head.header;
-  const size = frameSize(pageSize);
-  const perChunk = Math.max(1, Math.floor(CHUNK_BYTES / size));
-  const chunk = new Uint8Array(perChunk * size);
-  const view = new DataView(chunk.buffer);
-  let running: WalChecksum = head.checksum;
-  let last = { frames: 0, commitSize: 0, checksum: head.checksum };
-  for (let frame = 0; ; ) {
-    const { bytesRead } = await wal.read(chunk, 0, chunk.byteLength, WAL_HEADER_SIZE + frame * size);
-    const whole = Math.floor(bytesRead / size);
-    for (let i = 0; i < whole; i++) {
-      const offset = i * size;
-      const info = parseFrameHeader(chunk, offset);
-      running = walChecksum(magic, chunk.subarray(offset + FRAME_HEADER_SIZE, offset + size), walChecksum(magic, chunk.subarray(offset, offset + 8), running));
-      if (info.salt1 !== salt1 || info.salt2 !== salt2 || running[0] !== view.getUint32(offset + 16) || running[1] !== view.getUint32(offset + 20)) return last;
-      if (info.commitSize > 0) last = { frames: frame + i + 1, commitSize: info.commitSize, checksum: running };
-    }
-    frame += whole;
-    if (whole < perChunk) return last;
-    if (source.stopped()) return "stopped";
-  }
-}
-
-async function readImage(source: SnapshotSource, db: FileHandle, wal: FileHandle | null, attempt: number): Promise<SnapshotRead | "stopped" | "moved"> {
+async function readImage(source: SnapshotSource, db: FileHandle, wal: FileHandle | null, attempt: number): Promise<SnapshotRead | "stopped" | "moved" | "unknown"> {
   const before = wal ? await readAt(wal, 0, WAL_HEADER_SIZE) : null;
   if (source.stopped()) return "stopped";
   const state = source.probe();
-  let at = source.now();
-  const head = headOf(before);
   const probed = state.busy === 0 && state.log >= 0;
   if (!probed && attempt < BUSY_ATTEMPTS) return "moved";
-  let frames = probed ? state.log : 0;
-  let scanned: { commitSize: number; checksum: WalChecksum } | null = null;
-  if (!probed && wal !== null && head !== null) {
-    const end = await lastCommitted(wal, head, source);
-    if (end === "stopped") return "stopped";
-    frames = end.frames;
-    scanned = end;
-    at = source.now();
-  }
+  const committed = source.committed();
+  const at = source.now();
+  if (committed === null) return "unknown";
+  const { frames } = committed;
+  const head = before === null ? null : headOf(before);
   if (frames === 0) {
     if (!sameBytes(before, wal ? await readAt(wal, 0, WAL_HEADER_SIZE) : null)) return "moved";
     const size = (await db.stat()).size;
@@ -152,7 +107,7 @@ async function readImage(source: SnapshotSource, db: FileHandle, wal: FileHandle
   if (wal === null || head === null) return "moved";
   const { pageSize, magic } = head.header;
   const size = frameSize(pageSize);
-  const last = scanned ?? (await frameAt(wal, head, frames));
+  const last = await frameAt(wal, head, frames);
   if (last === null || last.commitSize === 0) return "moved";
   let from = probed ? Math.min(Math.max(state.checkpointed, 0), frames) : 0;
   let base = from > 0 ? await frameAt(wal, head, from) : null;
@@ -195,27 +150,28 @@ async function readImage(source: SnapshotSource, db: FileHandle, wal: FileHandle
     frame += count;
     if (source.stopped()) return "stopped";
   }
-  if (running[0] !== last.checksum[0] || running[1] !== last.checksum[1]) return "moved";
+  if (!sameChecksum(running, last.checksum)) return "moved";
   if (from < frames && !sameBytes(before, await readAt(wal, 0, WAL_HEADER_SIZE))) return "moved";
   return { image, position: { ...head, frame: frames, checksum: last.checksum }, at };
 }
 
 /**
  * Reads a snapshot of the database while the caller's read transaction holds the WAL, without blocking the event
- * loop on more than one chunk of 1 MiB at a time and with one buffer of the image's size. A passive checkpoint
- * tells how many frames the WAL holds and how many of them are copied back into the database file; the image is
+ * loop on more than one chunk of 1 MiB at a time and with one buffer of the image's size. The WAL index tells how
+ * many frames are committed and a passive checkpoint how many of them are copied back into the database file; the image is
  * the database file up to the size after the last copied frame, with the frames after it applied, which is what
  * the whole file with every committed frame applied holds. When another connection still holds the checkpoint lock
- * at the fourth try, the WAL is read twice instead: once to find its last committed frame along the checksum chain,
- * then to apply every frame up to it, from the first, to the whole database file. Answers `"stopped"` once `source.stopped()` is true,
- * and `"unsettled"` when the WAL kept starting over while it was read.
+ * at the fourth try, every committed frame, from the first, is applied to the whole database file instead. Answers `"stopped"` once `source.stopped()` is true,
+ * `"unsettled"` when the WAL kept starting over while it was read, and `"unknown"` when the last try could not read
+ * how far the WAL is committed.
  */
-export async function readSnapshot(source: SnapshotSource): Promise<SnapshotRead | "stopped" | "unsettled"> {
+export async function readSnapshot(source: SnapshotSource): Promise<SnapshotRead | "stopped" | "unsettled" | "unknown"> {
+  let unknown = false;
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     if (source.stopped()) return "stopped";
     const db = await openDatabaseFile(source.file);
     if (db === null) throw new Error(`replication/sqlite: ${source.file} is missing`);
-    let read: SnapshotRead | "stopped" | "moved";
+    let read: SnapshotRead | "stopped" | "moved" | "unknown";
     try {
       const wal = await openExisting(source.walFile);
       try {
@@ -226,8 +182,9 @@ export async function readSnapshot(source: SnapshotSource): Promise<SnapshotRead
     } finally {
       await db.release();
     }
-    if (read !== "moved") return read;
+    if (read !== "moved" && read !== "unknown") return read;
+    unknown = read === "unknown";
     await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
   }
-  return "unsettled";
+  return unknown ? "unknown" : "unsettled";
 }

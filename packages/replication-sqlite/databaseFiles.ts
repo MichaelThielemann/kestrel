@@ -3,10 +3,12 @@ import { open } from "node:fs/promises";
 import { endianness } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import type { BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { databaseLossState, isDatabaseSaved, openDatabaseFile, type DatabaseLossState } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
+import { databaseLossState, isDatabaseSaved, openDatabaseFile, type DatabaseFileReader, type DatabaseLossState } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { errorData, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, type Result } from "@michaelthielemann/kestrel/result";
+import type { WalIndexReader, WalReader } from "./logTail.ts";
+import { parseWalIndex, WAL_INDEX_HEADER_SIZE } from "./walIndex.ts";
 
 const SUFFIXES = ["", "-wal", "-shm"];
 const SHM_BACKFILL_ATTEMPTED = 128;
@@ -14,12 +16,6 @@ const SHM_BACKFILL_ATTEMPTED = 128;
 function identityOf(path: string): string | undefined {
   const stats = statSync(path, { bigint: true, throwIfNoEntry: false });
   return stats === undefined ? undefined : `${stats.dev}:${stats.ino}`;
-}
-
-/** Positional reads of a write-ahead log. */
-export interface WalReader {
-  read(buffer: Uint8Array, offset: number, length: number, position: number): Promise<{ bytesRead: number }>;
-  close(): Promise<void>;
 }
 
 /** What {@link guardDatabaseFiles} answers. */
@@ -37,6 +33,11 @@ export interface DatabaseGuard {
    * guard holds once that path names another file or none. Null when there is no log.
    */
   openWal(walFile: string): Promise<WalReader | null>;
+  /**
+   * Opens the index of that log, the `-shm` file, and keeps it until `close`, so it stays readable once the file is
+   * removed or replaced. Null when that happened before the first call.
+   */
+  openIndex(): Promise<WalIndexReader | null>;
   /** Why the last check could not look at the files, or null. */
   checkFailure(): string | null;
   /** True when the path of the database holds a file this process did not have open. */
@@ -58,6 +59,7 @@ export function guardDatabaseFiles(file: string, logger: Logger, onLoss: () => v
   fence.prepare("SELECT count(*) FROM sqlite_master").get();
   const seen = new Map<string, string>();
   let walFd: number | null = null;
+  let index: DatabaseFileReader | null = null;
   let failed: string | null = null;
   let fencing = false;
   const changed = (): string | null => {
@@ -156,6 +158,18 @@ export function guardDatabaseFiles(file: string, logger: Logger, onLoss: () => v
       }
       return held();
     },
+    async openIndex() {
+      if (index === null) {
+        const opened = await openDatabaseFile(`${file}-shm`);
+        if (opened === null) return null;
+        if (index !== null || lost()) await opened.release();
+        else index = opened;
+      }
+      if (index === null) return null;
+      const { handle } = index;
+      const bytes = new Uint8Array(WAL_INDEX_HEADER_SIZE);
+      return () => (readSync(handle.fd, bytes, 0, bytes.byteLength, 0) === bytes.byteLength ? parseWalIndex(bytes) : null);
+    },
     checkFailure: () => failed,
     foreign,
     close() {
@@ -166,6 +180,8 @@ export function guardDatabaseFiles(file: string, logger: Logger, onLoss: () => v
       fence.close();
       if (walFd !== null) closeSync(walFd);
       walFd = null;
+      void index?.release();
+      index = null;
       state.savers.delete(own);
       if (state.savers.size === 0) Object.assign(state, { lost: null, replaced: false, detachedLog: null });
     },

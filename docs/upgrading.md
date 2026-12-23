@@ -868,6 +868,29 @@ store: download `<key>`, check it with SQLite's `integrity_check`, and write `{"
 `<key>-sha256`. A `backup.run` from an empty database replaces the only backup. Setup warns when `restoreOnStart` is
 on with `versions: 0`.
 
+### replication-sqlite: a full disk under 6.x
+
+Switching to 7.0 restarts the app. Where the next start or `kestrel-ops` works from the replica, such as on a disk that is
+empty at every start, the replica has to be right before that. On 6.0.0 to 6.1.0 it can be wrong once the disk was full:
+a write that failed for that reason is in the replica, the writes after it are missing, and after the next checkpoint
+the replica cannot be restored. Every sync reports success all the while, and neither the health nor the log says so.
+
+When the disk was full since the last start of the app, or a write failed with a disk error, put a right generation into
+the replica while the app still runs. Do not restart it before, and do not open its database with another program.
+
+1. Make room on the disk.
+2. Save something in the app, such as an entry in the admin, and check that it was saved. This write replaces what the
+   failed one left in the write-ahead log.
+3. Call `replication.snapshot`. It answers the name of the new `generation`.
+
+From 6.0, these steps come before everything in [Restores need a checksum](#restores-need-a-checksum), also before a move
+to 6.1.
+
+Then switch. The order matters: a snapshot taken before such a write does not help, because the next sync ships the
+failed write again. When another write fails before the switch, start over at the first step. The generation before the
+new one stays wrong, so do not restore to a point in time between the failure and the snapshot. The three steps work on
+6.0.1 and on 6.1.0.
+
 ### replication-sqlite: `siteId` is required
 
 The config of `replication-sqlite` needs `siteId` from 7.0; a start without it fails with `invalid-module-config`.

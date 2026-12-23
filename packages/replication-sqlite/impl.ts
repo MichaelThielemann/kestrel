@@ -1,7 +1,7 @@
 import type { ReplicationNote } from "./noteCodes.ts";
 export { readSiteId, siteMarkerKey } from "./siteMarker.ts";
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
@@ -17,11 +17,12 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { checksumDocument, checksumKey, signingOf, UNSIGNED_RESTORE, type Signing } from "./checksum.ts";
 import { backfillAttempted, guardDatabaseFiles, shipAfterLoss } from "./databaseFiles.ts";
 import { createListingCache } from "./listingCache.ts";
+import { diverged, findTail, readTail, sameLog, TailReader, UNKNOWN_END, type CommittedTail, type WalPosition } from "./logTail.ts";
 import { applySegments, readVerified, SEGMENT_TARGET_BYTES, type Checks } from "./segmentReads.ts";
 import { readSnapshot, type WalState } from "./snapshot.ts";
 import { databasePath, removeLossNote, writeLossNote } from "./lossNote.ts";
 import { COPY_BACK, RESTART } from "./workerScripts.ts";
-import { applySegment, FRAME_HEADER_SIZE, FrameScanner, frameSize, parseWalHeader, WAL_HEADER_SIZE, walHeaderChecksum, type WalChecksum, type WalHeader } from "./wal.ts";
+import { applySegment, FRAME_HEADER_SIZE, frameSize, WAL_HEADER_SIZE } from "./wal.ts";
 import { emptyWalHeader } from "./walHeader.ts";
 
 export interface Config {
@@ -520,24 +521,6 @@ async function listPoints(blobs: Blobstore, prefix: string): Promise<Result<Poin
   return ok(listing.value.points);
 }
 
-const READ_CHUNK_BYTES = 1024 * 1024;
-
-interface WalCursor {
-  headerBytes: Uint8Array;
-  header: WalHeader;
-  frame: number;
-  checksum: WalChecksum;
-}
-
-type WalHead = Omit<WalCursor, "frame">;
-
-function readHead(bytes: Uint8Array, length: number): WalHead | null {
-  if (length < WAL_HEADER_SIZE) return null;
-  const header = parseWalHeader(bytes);
-  const checksum = walHeaderChecksum(bytes);
-  return header && checksum ? { headerBytes: bytes.slice(0, WAL_HEADER_SIZE), header, checksum } : null;
-}
-
 const isBusy = (e: unknown): boolean => typeof e === "object" && e !== null && "errcode" in e && typeof e.errcode === "number" && (e.errcode & 0xff) === 5;
 
 const CLOSED = failure("TRANSIENT", "replication/sqlite: the replication was closed while it read the snapshot");
@@ -547,8 +530,6 @@ const STOPPING = failure("TRANSIENT", "replication/sqlite: the process is stoppi
 
 const COPY_BACK_ROUNDS = 4;
 const COPY_BACK_BYTES = 8 * 1024 * 1024;
-
-const chunkBytes = (header: WalHeader): number => Math.max(1, Math.floor(READ_CHUNK_BYTES / frameSize(header.pageSize))) * frameSize(header.pageSize);
 
 const RUN = 1;
 const CANCEL = 2;
@@ -661,7 +642,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
 
   let generation: string | null = null;
   let lineage = 0;
-  let cursor: WalCursor | null = null;
+  let cursor: WalPosition | null = null;
   let seq = 0;
   let lastSyncAt: number | null = null;
   let lastSyncFailure: ErrorData | null = null;
@@ -708,37 +689,10 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   };
   const segmentKey = (currentGeneration: string, at: number): string => `${config.prefix}gen/${currentGeneration}/wal/${pad(lineage, 6)}-${pad(seq, 6)}-${stamp(at)}.wal`;
 
-  const continueFrom = (head: WalHead): WalCursor => {
-    if (!cursor || cursor.header.salt1 !== head.header.salt1 || cursor.header.salt2 !== head.header.salt2) {
-      lineage += 1;
-      cursor = { ...head, frame: 0 };
-    }
-    return cursor;
-  };
-
-  const readCommittedSync = (locate: (head: WalHead) => WalCursor): { at: WalCursor; segment: Uint8Array; frames: number; checksum: WalChecksum } | null => {
-    if (guard.lost() || !existsSync(walFile)) return null;
-    const fd = openSync(walFile, "r");
-    try {
-      const headBytes = new Uint8Array(WAL_HEADER_SIZE);
-      const head = readHead(headBytes, readSync(fd, headBytes, 0, WAL_HEADER_SIZE, 0));
-      if (!head) return null;
-      const at = locate(head);
-      const size = frameSize(at.header.pageSize);
-      const chunk = chunkBytes(at.header);
-      const buffer = new Uint8Array(chunk);
-      const scanner = new FrameScanner(at.header, at.checksum);
-      for (let offset = WAL_HEADER_SIZE + at.frame * size; !scanner.stopped; ) {
-        const read = readSync(fd, buffer, 0, chunk, offset);
-        const whole = Math.floor(read / size) * size;
-        scanner.push(buffer.subarray(0, whole));
-        offset += whole;
-        if (read < chunk) break;
-      }
-      return { at, ...scanner.takeSegment(at.headerBytes), checksum: scanner.checksum };
-    } finally {
-      closeSync(fd);
-    }
+  const continueFrom = (at: WalPosition): WalPosition => {
+    if (cursor === null || !sameLog(cursor.header, at.header)) lineage += 1;
+    cursor = at;
+    return at;
   };
 
   const removeOrphan = async (): Promise<Result<void, BlobstoreError>> => {
@@ -815,6 +769,8 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     restarting?.cancel();
     if (settling) await settling;
     if (closed) return ok(null);
+    const index = await guard.openIndex();
+    if (index === null) return err(guard.lost() ? loss.error() : UNKNOWN_END);
     const halted = (): boolean => closed || (stopping && generation !== null);
     reading = true;
     let copyBack: CopyBack | null = null;
@@ -826,9 +782,10 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
         copyBack.start();
         await copyBack.done;
       }
-      const read = await readSnapshot({ file, walFile, probe: walState, now, stopped: halted });
+      const read = await readSnapshot({ file, walFile, probe: walState, committed: index, now, stopped: halted });
       if (guard.lost()) return err(loss.error());
       if (read === "stopped") return ok(null);
+      if (read === "unknown") return err(failure("TRANSIENT", "replication/sqlite: could not read how far the write-ahead log is committed, so no snapshot was taken"));
       if (read === "unsettled") return err(failure("TRANSIENT", "replication/sqlite: the WAL kept starting over while the snapshot read it; the next run tries again"));
       const { image, position, at } = read;
       snapshotOrder = Math.max(at, newestListed + 1, snapshotOrder + 1);
@@ -862,6 +819,15 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     }
   };
 
+  const startOver = async <T>(result: T): Promise<Result<T, BlobstoreError>> => {
+    const error = diverged(cursor);
+    logWarn(logger, error.message, { generation, ...errorData(error) });
+    generation = null;
+    const snap = await takeSnapshot();
+    if (isErr(snap)) return snap;
+    return snap.value === null ? err(CLOSED) : ok(result);
+  };
+
   const shipNewFrames = async (): Promise<Result<{ bytes: number; frames: number }, BlobstoreError>> => {
     const currentGeneration = generation;
     if (currentGeneration === null) return ok({ bytes: 0, frames: 0 });
@@ -870,20 +836,17 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     const handle = await guard.openWal(walFile);
     if (handle === null) return ok({ bytes: 0, frames: 0 });
     try {
-      const headBytes = new Uint8Array(WAL_HEADER_SIZE);
-      const head = readHead(headBytes, (await handle.read(headBytes, 0, WAL_HEADER_SIZE, 0)).bytesRead);
-      if (!head) return ok({ bytes: 0, frames: 0 });
-      let at = continueFrom(head);
-      const size = frameSize(at.header.pageSize);
-      const chunk = chunkBytes(at.header);
-      const buffer = new Uint8Array(chunk);
-      const scanner = new FrameScanner(at.header, at.checksum);
-      let bytes = 0;
-      let frames = 0;
+      const found = await findTail(cursor, await guard.openIndex(), handle);
+      if (isErr(found)) return found;
+      if (found.value === "nothing") return ok({ bytes: 0, frames: 0 });
+      if (found.value === "diverged") return await startOver({ bytes: 0, frames: 0 });
+      let at = continueFrom(found.value.at);
+      const reader = new TailReader(found.value);
+      const shipped = { bytes: 0, frames: 0 };
       const emit = async (): Promise<Result<void, BlobstoreError>> => {
-        if (scanner.committedFrames === 0) return ok();
-        const checksum = scanner.checksum;
-        const taken = scanner.takeSegment(at.headerBytes);
+        if (reader.scanner.committedFrames === 0) return ok();
+        const checksum = reader.scanner.checksum;
+        const taken = reader.scanner.takeSegment(at.headerBytes);
         const key = segmentKey(currentGeneration, now());
         const summed = await putChecksum(key, taken.segment);
         if (isErr(summed)) return summed;
@@ -892,24 +855,19 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
         seq += 1;
         at = { ...at, frame: at.frame + taken.frames, checksum };
         cursor = at;
-        bytes += taken.segment.byteLength;
-        frames += taken.frames;
+        shipped.bytes += taken.segment.byteLength;
+        shipped.frames += taken.frames;
         return ok();
       };
-      for (let offset = WAL_HEADER_SIZE + at.frame * size; !scanner.stopped; ) {
-        const { bytesRead } = await handle.read(buffer, 0, chunk, offset);
-        const whole = Math.floor(bytesRead / size) * size;
-        scanner.push(buffer.subarray(0, whole));
-        offset += whole;
-        if (scanner.committedBytes >= SEGMENT_TARGET_BYTES) {
-          const emitted = await emit();
-          if (isErr(emitted)) return emitted;
-        }
-        if (bytesRead < chunk) break;
+      for (let wanted = reader.next(); wanted !== null; wanted = reader.next()) {
+        reader.add((await handle.read(reader.buffer, 0, wanted.length, wanted.position)).bytesRead);
+        if (reader.scanner.committedBytes < SEGMENT_TARGET_BYTES) continue;
+        const emitted = await emit();
+        if (isErr(emitted)) return emitted;
       }
+      if (!reader.complete()) return await startOver(shipped);
       const emitted = await emit();
-      if (isErr(emitted)) return emitted;
-      return ok({ bytes, frames });
+      return isErr(emitted) ? emitted : ok(shipped);
     } finally {
       await handle.close();
     }
@@ -929,14 +887,15 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     }
   };
 
-  const keepTail = (currentGeneration: string, tail: ReturnType<typeof readCommittedSync>): { bytes: number; frames: number } => {
-    if (!tail) return { bytes: 0, frames: 0 };
+  const keepTail = (currentGeneration: string, tail: CommittedTail | "nothing"): { bytes: number; frames: number } => {
+    if (tail === "nothing") return { bytes: 0, frames: 0 };
+    const at = continueFrom(tail.at);
     if (tail.frames > 0) {
       const key = segmentKey(currentGeneration, now());
       pending.push({ key: checksumKey(key), data: sumOf(key, tail.segment), contentType: "application/json" }, { key, data: tail.segment });
       seq += 1;
     }
-    cursor = { ...tail.at, frame: tail.at.frame + tail.frames, checksum: tail.checksum };
+    cursor = { ...at, frame: at.frame + tail.frames, checksum: tail.checksum };
     return { bytes: tail.frames > 0 ? tail.segment.byteLength : 0, frames: tail.frames };
   };
 
@@ -949,9 +908,11 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   const checkpoint = async (): Promise<Result<{ done: boolean; bytes: number; frames: number }, BlobstoreError>> => {
     const currentGeneration = generation;
     if (currentGeneration === null) return ok({ done: false, bytes: 0, frames: 0 });
+    const index = await guard.openIndex();
+    if (index === null) return guard.lost() ? ok({ done: false, bytes: 0, frames: 0 }) : err(UNKNOWN_END);
     let bytes = 0;
     let frames = 0;
-    const kept = (tail: ReturnType<typeof readCommittedSync>): void => {
+    const kept = (tail: CommittedTail | "nothing"): void => {
       const added = keepTail(currentGeneration, tail);
       bytes += added.bytes;
       frames += added.frames;
@@ -972,13 +933,16 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       try {
         if (stopping) return ended(false);
         const tail = underWriteLock(() => {
-          const read = readCommittedSync(continueFrom);
+          const read = readTail(cursor, index, walFile);
+          if (read === "moved" || read === "diverged") return read;
           release();
           holdRead();
           copyBack.start();
           return read;
         });
         if (tail === "busy") return ended(false);
+        if (tail === "moved") return err(UNKNOWN_END);
+        if (tail === "diverged") return await startOver({ done: false, bytes, frames });
         kept(tail);
         await copyBack.done;
       } finally {
@@ -988,7 +952,8 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     }
     if (stopping) return ended(false);
     const finished = underWriteLock(() => {
-      const tail = readCommittedSync(continueFrom);
+      const tail = readTail(cursor, index, walFile);
+      if (tail === "moved" || tail === "diverged") return tail;
       release();
       try {
         const row = boundaryCast<WalState | undefined>(conn.prepare("PRAGMA wal_checkpoint(PASSIVE)").get(), "host");
@@ -998,6 +963,8 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       }
     });
     if (finished === "busy") return ended(false);
+    if (finished === "moved") return err(UNKNOWN_END);
+    if (finished === "diverged") return startOver({ done: false, bytes, frames });
     kept(finished.tail);
     return ended(finished.done);
   };
