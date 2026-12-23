@@ -1068,13 +1068,28 @@ online:
   step `delivery.readTypeStatus:<type>`, one type at a time; put `authz.require:<type>.manage` before it.
 - **Errors stored by 6.x are not shown.** They can hold the text of the blob store with its keys and accounts, so the
   publish status and the list say `the render failed: cause unknown, because an earlier release recorded it`, and
-  `exports` says the same of an export. Run `delivery.retryStale` once after the update: it repeats the renders whose
-  attempts were used up and records the cause. The next export replaces its own outcome.
+  `exports` says the same of an export. Run `delivery.retryStale` once the last 6.x process has stopped: it repeats the
+  renders whose attempts were used up and records the cause. The next export replaces its own outcome. A 6.x process that
+  still runs beside 7.0 can store such a text on a row 7.0 wrote, where it is shown; the same run replaces it.
 - **`delivery.unpublish` succeeds** when the store refuses a deletion, and the steps after it run. It failed before, with
   503 or, when the store threw, with 500. It still answers 503 when the database fails. A pipeline that has to know reads
   the publish status.
 
 The deletions are repeated on their own, and `delivery.retryStale` repeats them at once.
+
+**A 6.0.x process beside a 7.0 process makes files of withdrawn pages stay public.** `dependencies.claimTtlSeconds` after
+a page was withdrawn or deleted, 6.0.x removes its status row without looking whether 7.0 still has to delete its files. A
+deletion the blob store had refused is then forgotten: the page stays online, and neither its status nor the log names
+it. 6.1.0 keeps these rows. Two versions run side by side, for example in a rolling deploy, only
+
+- with a persistence module of your own over a database several processes share, or
+- with `persistence-sqlite` and `allowConcurrentProcesses: true`; without that option one process holds the file.
+
+In both cases stop the old version before the new one starts.
+
+A 6.x process takes every row whose next attempt is due and leaves the due time of a deleted entry as it is, so it would
+take that row again for ever. 7.0 therefore gives a deleted entry no due time: its deletion is repeated by the recovery
+pass alone, not after `dependencies.backoffSeconds`.
 
 ### delivery-static: going back to 6.x
 
@@ -1083,15 +1098,18 @@ The deletions are repeated on their own, and `delivery.retryStale` repeats them 
   `AccessDenied`, every recovery pass of 6.1.0 stops there, and it reports the page as `draft` although it is online. So,
   on 7.0:
   1. Repair the rights or whatever else makes the blob store refuse deletions.
-  2. Wait `dependencies.claimTtlSeconds` after the last save, then let one recovery pass (`delivery.resumeStale`) run. It
-     also removes the files of a render that ended after its page was withdrawn; `removals` counts them only once the
-     store has refused to delete them.
-  3. Go back only when `delivery.readStaleStatus` answers `removals: 0`. This number holds the refused deletions and those
-     the store has not answered for. `failures.total` need not be 0, since it also counts failed renders, which 6.x
-     repeats itself.
-- **A 6.x process beside a 7.0 process**, as in a rolling deploy, takes every row whose next attempt is due and leaves the
-  due time of a deleted entry as it is, so it would take that row again for ever. 7.0 therefore gives a deleted entry no
-  due time: its deletion is repeated by the recovery pass alone, not after `dependencies.backoffSeconds`.
+  2. Let nobody save or publish from here until 7.0 has stopped.
+  3. Wait `dependencies.claimTtlSeconds`, then let one recovery pass (`delivery.resumeStale`) run. It also removes the
+     files of a render that ended after its page was withdrawn; `removals` counts them only once the store has refused to
+     delete them.
+  4. Go back only when `delivery.readStaleStatus` answers `removals: 0`. This number holds the refused deletions, those
+     the store has not answered for, and the pages of a type or language that was taken out of the delivery. Those go
+     offline only when no other page waits for its render, so let `stale` and `rendering` reach 0 and two more recovery
+     passes run, `dependencies.claimTtlSeconds` apart. 6.0.x never takes them offline.
+
+  `failures.total` need not be 0, since it also counts failed renders. 6.x repeats those that have attempts left. The
+  others stay as they are, as on 7.0: those whose attempts are used up until `delivery.retryStale`, and a page with
+  `no public path` until it is saved with an address.
 - **Do not turn off `sitemap`, `llms.full` or `siteUrl` in the same step.** 6.x cannot read what 7.0 recorded about
   `sitemap.xml` and `llms-full.txt`, so it takes them for files of the site's own and leaves them online as they are. Go
   back with the options on, let one export run, then turn them off; or delete the two files and their `.gz` copies by hand.

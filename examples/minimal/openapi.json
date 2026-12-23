@@ -10475,7 +10475,7 @@
     "/admin/publish-status": {
       "get": {
         "operationId": "deliveryOverview",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, the outputs unpublished because their type or locale is no longer delivered, and how many renders and file deletions failed. Counts over every type; it names no entry and no address of one",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, the outputs unpublished because their type or locale is no longer delivered, how many paths the last scan found that no status row owns, how many files still have to go, and how many renders and file deletions failed. Counts over every type; it names no entry and no address",
         "tags": [
           "admin"
         ],
@@ -10703,18 +10703,11 @@
                         },
                         "count": {
                           "type": "integer"
-                        },
-                        "paths": {
-                          "type": "array",
-                          "items": {
-                            "type": "string"
-                          }
                         }
                       },
                       "required": [
                         "at",
-                        "count",
-                        "paths"
+                        "count"
                       ]
                     },
                     "withheld": {

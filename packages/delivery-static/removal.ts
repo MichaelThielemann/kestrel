@@ -6,7 +6,7 @@ import { hashOfStored } from "./encoding.ts";
 import type { DeliveryError, PendingRemoval, RenderUpload, StateRow, StatusRow } from "./types.ts";
 import { COPY_SUFFIX, LOST_RENDER, MARKABLE, PATH_CHANGE, ROW_PAGE, STATE, STATUS } from "./constants.ts";
 import { filesKept, hashesOf, keyFor, transient, withheldWithoutFiles } from "./helpers.ts";
-import { adoption, errorsOf, storeFailure } from "./leftfiles.ts";
+import { adoption, storeFailure } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
 
 /** Files the store did not remove, and why. */
@@ -24,7 +24,7 @@ interface OwnFiles {
 
 export function createRemoval(rt: Runtime) {
   const { config, blobs, db, logger, now, claimTtlMs } = rt.env;
-  const { dbFailure } = rt.base;
+  const { dbFailure, maskEarlierError } = rt.base;
 
   const isMissing = async (key: string): Promise<boolean> => {
     try {
@@ -140,11 +140,8 @@ export function createRemoval(rt: Runtime) {
       const hashes = hashesOf(row);
       const unknown = keys.filter((key) => hashes?.[key] === undefined);
       if (unknown.length === 0) continue;
-      const { staleError } = errorsOf(row);
-      if (staleError !== row.staleError) {
-        const masked = await db.updateMany<StatusRow>(STATUS, { id: row.id, staleToken: row.staleToken, staleError: row.staleError }, { staleError });
-        if (isErr(masked)) return err(dbFailure(masked.error));
-      }
+      const masked = await maskEarlierError(row);
+      if (isErr(masked)) return masked;
       const updated = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, { ...adoption(row), writtenHashes: { ...hashes, ...Object.fromEntries(unknown.map((key) => [key, []])) } });
       if (isErr(updated)) return err(dbFailure(updated.error));
     }

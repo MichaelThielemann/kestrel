@@ -139,8 +139,8 @@ export interface StaleStatus {
   exports: { indexes: ExportOutcome | null; llmsFull: ExportOutcome | null; search: ExportOutcome | null; /** Over every collection of `data.collections`: the latest time, the sum of the entries, and the first error with its collection. */ data: ExportOutcome | null };
   /** The outputs unpublished since the delivered types or locales last changed, and when; `null` when that change unpublished none. */
   undelivered: { at: number; outputs: UndeliveredCount[] } | null;
-  /** The last scan for page outputs no status row owns: when it ran, how many paths it found and the first 20; `null` before the first scan. The scan only reports. */
-  orphans: { at: number; count: number; paths: string[] } | null;
+  /** The last scan for page outputs no status row owns: when it ran, and how many paths it found; `null` before the first scan. The scan only reports, and its log line names the first 20. */
+  orphans: { at: number; count: number } | null;
   /** The withheld outputs by reason, and what `redirectedFiles` does with the files of a redirected address. */
   withheld: { redirected: number; gone: number; redirectedFiles: Config["redirectedFiles"] };
   /** How many renders and deletions of files failed and have not succeeded since; {@link TypeStatus} lists them per type. */
@@ -151,7 +151,7 @@ export interface StaleStatus {
     /** How many of `total` are of a type the content model no longer has, so that no {@link TypeStatus} lists them; the log names them. */
     withoutType: number;
   };
-  /** How many addresses still have a file that has to go: those the blob store refused to delete, which `failures` counts too, and those it has not answered for. */
+  /** How many addresses still have a file that has to go: those the blob store refused to delete, which `failures` counts too, those it has not answered for, and the pages of a type or language that is no longer delivered until they are taken offline. */
   removals: number;
 }
 

@@ -497,7 +497,7 @@ export default defineModule({
     },
     readStaleStatus: {
       effect: "read",
-      summary: "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, the outputs unpublished because their type or locale is no longer delivered, and how many renders and file deletions failed. Counts over every type; it names no entry and no address of one",
+      summary: "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, the outputs unpublished because their type or locale is no longer delivered, how many paths the last scan found that no status row owns, how many files still have to go, and how many renders and file deletions failed. Counts over every type; it names no entry and no address",
       reads: [],
       writes: ["result"],
       output: STALE_STATUS_SCHEMA,

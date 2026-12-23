@@ -1098,14 +1098,15 @@ without locales). `delivery.retryStale` gives outputs whose render or whose dele
 new attempts, all of them with one run, for example after a store that refused every write or deletion works again.
 `delivery.readStaleStatus` answers `{ stale, failed, rendering, unknown, oldestStaleAt, abandoned, exports,
 undelivered, orphans, withheld, failures, removals }`, with `undelivered` as `{ at, outputs }` for the outputs unpublished since the delivered types or
-locales last changed, or `null` when that change unpublished none, and `orphans` as `{ at, count, paths }` of the last
+locales last changed, or `null` when that change unpublished none, and `orphans` as `{ at, count }` of the last
 orphan scan (see below), or `null` before the first one.
 
 `failures` is `{ total, retrying, withoutType }`: `total` counts every render that failed and every address whose file the
 blob store did not delete, until it succeeds. `retrying` says how many of the outputs in `stale` failed before; the others
 wait because something they show changed. `removals` counts the addresses that still have a file that has to go: those the
-store refused to delete, which `total` counts too, and those it has not answered for. These are counts over every type,
-and they name no entry and no address of one.
+store refused to delete, which `total` counts too, those it has not answered for, and the pages of a type or language that
+is no longer delivered, which stay online until no other page waits for its render. These are counts over every type,
+and they name no entry and no address.
 
 **The entries behind the numbers** come from `delivery.readTypeStatus:<type>`, one type at a time, so that
 `authz.require:<type>.manage` before it decides who sees them. It answers `{ failures: { total, outputs }, withheld }`,
@@ -1126,9 +1127,9 @@ refused deletions name each with its type, id and address. Repair the storage; t
 status row owns, for example the files a lost render left or a hand copy put there. Once the one-time removal above
 is recorded as done, the first pass at least that long after the last scan lists everything under `prefix`, finds the
 paths exactly as the one-time removal does (same exceptions: the root page, `reservedPaths`, renderer assets, other
-sites below `prefix`) and records the time, the number of paths and the first 20 of them in `delivery_state`, so a
-restart does not list again. It never deletes: a scan that finds paths logs one warning, and `orphans` in
-`delivery.readStaleStatus` names them until the next scan replaces the result. The scan waits until
+sites below `prefix`) and records the time and the number of paths in `delivery_state`, so a restart does not list again.
+It never deletes: a scan that finds paths logs one warning (`code: "orphaned-files"`) with the first 20 of them, and
+`orphans` in `delivery.readStaleStatus` has their number until the next scan replaces it. The scan waits until
 `delivery.checkBuild` has run in this process and while an output is marked, claimed or rendering; unlike the
 one-time removal it also runs when no output is live or a published document has none, such as one that stays in
 `error`. It does not run with a `prefix` that does not end in `/`, which includes the default empty prefix: the
@@ -1205,7 +1206,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `delivery.requestIndexes` | Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here, and for the data files that show the path of a page | – | – | – | – | 503 with dependencies.render "events": the export request could not be queued | – | no |
 | `delivery.resumeStale` | Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for the export of the index files, llms-full.txt, the search index and the data files that miss a change or may hold anything but what their last export wrote | – | `result` | – | { released: integer, swept: integer, dispatched: integer, aged: integer, orphans: integer, undelivered: object[], … } | – | – | no |
 | `delivery.retryStale` | Reset the attempts of every output whose re-render, or the deletion of whose files, failed maxAttempts times and start it again (adds `retried` to the result) | – | `result` | – | { retried: integer, … } | – | – | no |
-| `delivery.readStaleStatus` | How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, the outputs unpublished because their type or locale is no longer delivered, and how many renders and file deletions failed. Counts over every type; it names no entry and no address of one | – | `result` | – | { stale: integer, failed: integer, rendering: integer, unknown: integer, oldestStaleAt: number \| null, abandoned: integer, exports: object, undelivered: object \| null, orphans: object \| null, withheld: object, failures: object, removals: integer, … } | – | – | yes |
+| `delivery.readStaleStatus` | How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, the outputs unpublished because their type or locale is no longer delivered, how many paths the last scan found that no status row owns, how many files still have to go, and how many renders and file deletions failed. Counts over every type; it names no entry and no address | – | `result` | – | { stale: integer, failed: integer, rendering: integer, unknown: integer, oldestStaleAt: number \| null, abandoned: integer, exports: object, undelivered: object \| null, orphans: object \| null, withheld: object, failures: object, removals: integer, … } | – | – | yes |
 | `delivery.readTypeStatus:<arg>` | The outputs of <arg> that need a look: the newest failed renders and file deletions with their address, error and attempts left, and the redirected and gone ones, each with the number of all. It names entries, so guard it with the permission of the type | – | `result` | – | { failures: object, withheld: object, … } | – | – | yes |
 | `delivery.readIndexFile:<arg>` | Answer <arg> as the last export stored it under the prefix, with the content type the export writes it with, its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export | – | `result` | – | – | 404 no <arg> has been exported; 503 the blob store could not be read | – | no |
 | `delivery.readSearchIndex` | Answer the search index file params.file, `<locale>.json` of a delivered locale, as the last export stored it, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export | `params.file` | `result` | – | – | 404 the name is not the file of a delivered locale, the search is off or no export has written the file; 503 the blob store could not be read | – | no |

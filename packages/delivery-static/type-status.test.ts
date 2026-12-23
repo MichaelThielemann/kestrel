@@ -11,13 +11,17 @@ import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl"
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { INDEXES_OUTCOME, STATE } from "./constants.ts";
 import { createDeliveryStatic, STATUS, type Delivery, type StatusRow } from "./impl.ts";
+import { errorsOf } from "./leftfiles.ts";
 import deliveryModule, { configSchema } from "./module.ts";
 
 const MINUTE = 60_000;
 const ARN = "User: arn:aws:iam::1234:user/site is not authorized to perform: s3:PutObject on resource: arn:aws:s3:::bucket/site/a/index.html";
 
 const page: ContentModel["types"][string]["fields"] = { slug: { type: "slug", required: true }, title: "text", status: { type: "enum", options: ["draft", "published"] } };
-const modelOf = (...types: string[]): ContentModel => ({ types: Object.fromEntries(types.map((type) => [type, { kind: "multi", fields: page }])) });
+const modelOf = (types: string[], locales: string[]): ContentModel => ({
+  ...(locales[0] === undefined ? {} : { locales, defaultLocale: locales[0] }),
+  types: Object.fromEntries(types.map((type) => [type, { kind: "multi", fields: page, ...(locales.length === 0 ? {} : { localized: ["title", "status"] }) }])),
+});
 
 const instances: Delivery[] = [];
 
@@ -29,13 +33,15 @@ interface Options {
   db?: Persistence;
   files?: Map<string, Uint8Array>;
   model?: string[];
+  locales?: string[];
   types?: string[];
+  redirectedFiles?: "keep" | "remove";
 }
 
 const clock = { at: 1_800_000_000_000 };
 
-async function setUp({ db = createFakePersistence(), files = new Map<string, Uint8Array>(), model = ["pages", "posts", "notes"], types = ["pages", "posts"] }: Options = {}) {
-  const content = await createContentDefault(modelOf(...model), db, () => clock.at);
+async function setUp({ db = createFakePersistence(), files = new Map<string, Uint8Array>(), model = ["pages", "posts", "notes"], locales = [], types = ["pages", "posts"], redirectedFiles = "keep" }: Options = {}) {
+  const content = await createContentDefault(modelOf(model, locales), db, () => clock.at);
   const store = { silent: false, refuses: false };
   const source = { fails: false };
   const blobs: Blobstore = {
@@ -66,7 +72,7 @@ async function setUp({ db = createFakePersistence(), files = new Map<string, Uin
   };
   const errors: Array<{ message: string; data: unknown }> = [];
   const logger: Logger = { step() {}, info() {}, warn() {}, error: (message, data) => void errors.push({ message, data }) };
-  const config = configSchema.parse({ types: Object.fromEntries(types.map((type) => [type, {}])), prefix: "site/", dependencies: { render: "events", maxAttempts: 2, backoffSeconds: [60] }, orphanScanSeconds: null });
+  const config = configSchema.parse({ types: Object.fromEntries(types.map((type) => [type, {}])), prefix: "site/", redirectedFiles, dependencies: { render: "events", maxAttempts: 2, backoffSeconds: [60] }, orphanScanSeconds: null });
   const delivery = await createDeliveryStatic(config, { content: { ...content, get: (...args) => (source.fails ? Promise.reject(new Error("the database is locked")) : content.get(...args)) }, site: createSiteDefault(content), renderer, blobs, db, logger, events: { emit: async () => {}, on: () => () => {} } }, () => clock.at);
   instances.push(delivery);
   const publish = async (type: string, slug: string): Promise<string> => {
@@ -99,7 +105,7 @@ async function setUp({ db = createFakePersistence(), files = new Map<string, Uin
     },
     numbers: async () => expectOk(await delivery.readStaleStatus()),
     of: async (type: string) => expectOk(await delivery.readTypeStatus(type)),
-    again: (more: Options) => setUp({ db, files, model, types, ...more }),
+    again: (more: Options) => setUp({ db, files, model, locales, types, redirectedFiles, ...more }),
   };
 }
 
@@ -221,11 +227,61 @@ describe("the overview of all types", () => {
     expectOk(await s.db.updateMany<StatusRow>(STATUS, { docId: id }, { state: "deleted" }));
     expect((await s.numbers()).removals).toBe(1);
   });
+
+  it.each([
+    ["type", {}, { types: ["pages"] }, ["site/stays/index.html"], ["site/leaves/index.html"]],
+    ["language", { locales: ["de", "en"], types: ["pages"] }, { locales: ["de"] }, ["site/stays/index.html"], ["site/en/stays/index.html"]],
+  ])("counts the files of a %s that left the delivery, while a page that waits for its render holds them back", async (_what, before, after, stay, leave) => {
+    const files = new Map<string, Uint8Array>();
+    const online = () => [...files.keys()].filter((key) => key.endsWith("index.html")).sort();
+    const s = await setUp({ files, ...before });
+    const docId = await s.publish("pages", "stays");
+    if ("types" in after) await s.publish("posts", "leaves");
+    await s.recover();
+    expect(online()).toEqual([...stay, ...leave].sort());
+    expect((await s.numbers()).removals).toBe(0);
+    const next = await s.again(after);
+    expectOk(await next.delivery.markAll("pages"));
+    await next.recover();
+    expect(await next.numbers()).toMatchObject({ removals: 1, failures: { total: 0 } });
+    expect(online()).toEqual([...stay, ...leave].sort());
+    expectOk(await next.delivery.republishOutput({ type: "pages", docId, locale: "locales" in after ? "de" : "" }));
+    for (let pass = 0; pass < 2; pass++) await next.recover();
+    expect(await next.numbers()).toMatchObject({ stale: 0, removals: 0 });
+    expect(online()).toEqual(stay);
+  });
+
+  it.each([["keep", 1], ["remove", 0]] as const)("counts a redirected page of a type that left the delivery only while its files are there: %s", async (redirectedFiles, removals) => {
+    const s = await setUp({ redirectedFiles });
+    await s.publish("pages", "stays");
+    const id = await s.publish("posts", "leaves");
+    s.redirected.add("/leaves");
+    expectOk(await s.delivery.publish("posts", id));
+    expect(await s.numbers()).toMatchObject({ removals: 0, withheld: { redirected: 1 } });
+    const next = await s.again({ types: ["pages"] });
+    expectOk(await next.delivery.markAll("pages"));
+    await next.recover();
+    expect(await next.numbers()).toMatchObject({ removals, withheld: { redirected: 0 } });
+  });
 });
 
+function watched() {
+  const db = createFakePersistence();
+  const shown: string[] = [];
+  const look = async (call: string): Promise<void> => {
+    for (const row of expectOk(await db.findMany<StatusRow>(STATUS, {})).items) if (JSON.stringify(errorsOf(row)).includes("arn:")) shown.push(call);
+  };
+  const updateMany: Persistence["updateMany"] = async (collection, filter, patch) => {
+    const updated = await db.updateMany(collection, filter, patch);
+    if (collection === STATUS) await look(JSON.stringify(patch));
+    return updated;
+  };
+  return { db: { ...db, updateMany }, shown };
+}
+
 describe("an error an earlier release stored", () => {
-  const earlier = async (fields: Partial<StatusRow>) => {
-    const s = await setUp();
+  const earlier = async (fields: Partial<StatusRow>, db = createFakePersistence()) => {
+    const s = await setUp({ db });
     const id = await s.publish("pages", "a");
     expectOk(await s.db.updateMany<StatusRow>(STATUS, { docId: id }, { state: "error", version: 7, staleToken: "t", staleAt: clock.at, staleRetryAt: clock.at, staleAttempts: 2, ...fields }));
     return { ...s, id };
@@ -257,6 +313,74 @@ describe("an error an earlier release stored", () => {
     const answers = [await s.of("pages"), expectOk(await s.delivery.status("pages", s.id))];
     expect(answers).toMatchObject([{ failures: { outputs: [{ error: expect.stringContaining("the database is locked") as unknown }] } }, [{ error: "the render failed: cause unknown, because an earlier release recorded it" }]]);
     expect(JSON.stringify(answers)).not.toContain("arn:");
+  });
+
+  it.each([1, 2])("gives way to the cause when the page is saved and its render fails, after %i of 2 attempts", async (staleAttempts) => {
+    const s = await earlier({ state: "live", error: null, staleError: ARN, staleAttempts, sourceRowVersion: null });
+    s.broken.set("/a", "a block failed");
+    const saved = expectOk(await s.delivery.publish("pages", s.id));
+    const shown = [{ state: "error", path: "/a", error: "a block failed", staleError: "a block failed", staleFailed: staleAttempts === 2 }];
+    expect(saved).toMatchObject(shown);
+    expect(expectOk(await s.delivery.status("pages", s.id))).toMatchObject(shown);
+    expect((await s.of("pages")).failures).toMatchObject({ total: 1, outputs: [{ error: "a block failed", attemptsLeft: 2 - staleAttempts }] });
+    expect(expectOk(await s.db.findOne<StatusRow>(STATUS, { docId: s.id }))).toMatchObject({ error: "a block failed", staleError: "a block failed", staleToken: "t", staleAttempts });
+  });
+
+  const WAYS: Record<string, (s: Awaited<ReturnType<typeof earlier>>) => Promise<unknown>> = {
+    "a save whose render fails": (s) => {
+      s.broken.set("/a", "a block failed");
+      return s.delivery.publish("pages", s.id);
+    },
+    "a save whose render succeeds": (s) => s.delivery.publish("pages", s.id),
+    "a save that finds the page redirected": (s) => {
+      s.redirected.add("/a");
+      return s.delivery.publish("pages", s.id);
+    },
+    "a save that takes the page offline": async (s) => {
+      expectOk(await s.content.update("pages", s.id, { status: "draft" }));
+      return s.delivery.publish("pages", s.id);
+    },
+    "a save that moves the page while the store refuses to delete": async (s) => {
+      s.store.refuses = true;
+      expectOk(await s.content.update("pages", s.id, { slug: "b" }));
+      return s.delivery.publish("pages", s.id);
+    },
+    "a repeated render that fails": async (s) => {
+      s.broken.set("/a", "a block failed");
+      return s.delivery.republishOutput({ type: "pages", docId: s.id, locale: "" });
+    },
+    "a repeated render that succeeds": (s) => s.delivery.republishOutput({ type: "pages", docId: s.id, locale: "" }),
+    "a repeated render that cannot start": (s) => {
+      s.source.fails = true;
+      return s.delivery.republishOutput({ type: "pages", docId: s.id, locale: "" });
+    },
+    "new attempts for every failed page": (s) => s.delivery.retryStale(),
+    "a mark for every page": (s) => s.delivery.markAll("pages"),
+    "a delete the store refuses": async (s) => {
+      s.store.refuses = true;
+      await s.remove("pages", s.id);
+      return s.recover();
+    },
+    "the end of the delivery of its type": async (s) => {
+      const next = await s.again({ types: ["posts"] });
+      next.store.refuses = true;
+      return next.recover();
+    },
+    "the delete of another page whose file lies at its address": async (s) => {
+      const other = await s.publish("pages", "other");
+      expectOk(await s.db.updateMany<StatusRow>(STATUS, { docId: s.id }, { path: "/other", writtenKeys: { html: "site/other/index.html" }, writtenHashes: null }));
+      return s.remove("pages", other);
+    },
+  };
+
+  it.each(Object.keys(WAYS))("is at no moment taken for one of this release: %s", async (way) => {
+    for (const staleAttempts of [1, 2]) {
+      const { db, shown } = watched();
+      const s = await earlier({ error: ARN, staleError: ARN, staleAttempts, sourceRowVersion: null }, db);
+      const answer = await WAYS[way]!(s);
+      expect(shown).toEqual([]);
+      expect(JSON.stringify([answer, await s.delivery.status("pages", s.id), await s.of("pages")])).not.toContain("arn:");
+    }
   });
 
   it("is not shown for an export either", async () => {

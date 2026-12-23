@@ -190,5 +190,5 @@ export function createUndelivered(rt: Runtime) {
     return failed === null ? ok(gone.filter(({ before }) => before !== null).length) : err(failed);
   };
 
-  return { isCount, isStringList, readDelivered, deliveredOutputsWait, sameList, struckSince, countKey, addCounts, sortedCounts, retireUndelivered, unpublishOutputs };
+  return { isCount, isStringList, isOutside, readDelivered, deliveredOutputsWait, sameList, struckSince, countKey, addCounts, sortedCounts, retireUndelivered, unpublishOutputs };
 }

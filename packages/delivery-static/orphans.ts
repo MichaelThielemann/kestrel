@@ -121,15 +121,15 @@ export function createOrphans(rt: Runtime) {
     return ok(missing.value ? "a published document has no live output" : null);
   };
 
-  const readScan = async (): Promise<Result<{ at: number; count: number; paths: string[] } | null, DeliveryError>> => {
+  const readScan = async (): Promise<Result<{ at: number; count: number } | null, DeliveryError>> => {
     const row = await db.findOne<StateRow>(STATE, { id: ORPHAN_SCAN });
     if (isErr(row)) return err(dbFailure(row.error));
     const raw = row.value?.value;
     if (raw === null || raw === undefined) return ok(null);
     try {
       const parsed: unknown = JSON.parse(raw);
-      if (!isRecord(parsed) || typeof parsed.at !== "number" || typeof parsed.count !== "number" || !Array.isArray(parsed.paths)) return ok(null);
-      return ok({ at: parsed.at, count: parsed.count, paths: parsed.paths.filter((p): p is string => typeof p === "string") });
+      if (!isRecord(parsed) || typeof parsed.at !== "number" || typeof parsed.count !== "number") return ok(null);
+      return ok({ at: parsed.at, count: parsed.count });
     } catch {
       return ok(null);
     }
@@ -149,10 +149,10 @@ export function createOrphans(rt: Runtime) {
     if (isErr(found)) return found;
     if (state.renderStarts !== startedBefore || state.rendersInFlight > 0) return ok();
     const paths = [...found.value.orphans.keys()];
-    const recorded = await writeState(ORPHAN_SCAN, JSON.stringify({ at: now(), count: paths.length, paths: paths.slice(0, ORPHAN_SCAN_PATHS) }));
+    const recorded = await writeState(ORPHAN_SCAN, JSON.stringify({ at: now(), count: paths.length }));
     if (isErr(recorded)) return recorded;
     if (paths.length > 0) {
-      logWarn(logger, `delivery/static: ${paths.length} page output paths under the prefix have no status row and are left in place; delivery.readStaleStatus lists the first ${ORPHAN_SCAN_PATHS}`, { count: paths.length, paths: paths.slice(0, ORPHAN_SCAN_PATHS) });
+      logWarn(logger, `delivery/static: ${paths.length} page output paths under the prefix have no status row, so no page updates or removes their files, which stay online`, { code: "orphaned-files", count: paths.length, paths: paths.slice(0, ORPHAN_SCAN_PATHS), hint: "delete the listed files that no page should serve" });
     }
     return ok();
   };

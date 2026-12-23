@@ -50,7 +50,7 @@ export const STALE_STATUS_SCHEMA = {
     abandoned: { type: "integer" },
     exports: { type: "object", properties: { indexes: EXPORT_OUTCOME, llmsFull: EXPORT_OUTCOME, search: EXPORT_OUTCOME, data: EXPORT_OUTCOME }, required: ["indexes", "llmsFull", "search", "data"] },
     undelivered: { type: ["object", "null"], properties: { at: { type: "number" }, outputs: UNDELIVERED_COUNTS }, required: ["at", "outputs"] },
-    orphans: { type: ["object", "null"], properties: { at: { type: "number" }, count: { type: "integer" }, paths: { type: "array", items: { type: "string" } } }, required: ["at", "count", "paths"] },
+    orphans: { type: ["object", "null"], properties: { at: { type: "number" }, count: { type: "integer" } }, required: ["at", "count"] },
     withheld: { type: "object", properties: { redirected: { type: "integer" }, gone: { type: "integer" }, redirectedFiles: { type: "string", enum: ["keep", "remove"] } }, required: ["redirected", "gone", "redirectedFiles"] },
     failures: { type: "object", properties: { total: { type: "integer" }, retrying: { type: "integer" }, withoutType: { type: "integer" } }, required: ["total", "retrying", "withoutType"] },
     removals: { type: "integer" },

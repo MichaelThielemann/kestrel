@@ -381,7 +381,7 @@ describe("delivery/static: a withheld address", () => {
     h.blobs.files.set("site/old/index.html", "left over");
     h.clock.at += 10 * 60_000;
     expectOk(await h.delivery.resumeStale());
-    expect(expectOk(await h.delivery.readStaleStatus()).orphans).toMatchObject({ count: 1, paths: ["/old"] });
+    expect(expectOk(await h.delivery.readStaleStatus()).orphans).toMatchObject({ count: 1 });
   });
 
   it("does not hold back the one-time removal of orphaned files", async () => {

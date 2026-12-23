@@ -57,6 +57,13 @@ export function createBase(rt: Runtime) {
     };
   };
 
+  const maskEarlierError = async (row: StatusRow): Promise<Result<void, DeliveryError>> => {
+    const { staleError } = errorsOf(row);
+    if (staleError === row.staleError) return ok();
+    const masked = await db.updateMany<StatusRow>(STATUS, { id: row.id, staleToken: row.staleToken, staleError: row.staleError }, { staleError });
+    return isErr(masked) ? err(dbFailure(masked.error)) : ok();
+  };
+
   const readRow = async (type: string, docId: string, locale: string): Promise<Result<StatusRow | null, DeliveryError>> => {
     const found = await db.findOne<StatusRow>(STATUS, { type, docId, locale });
     if (isErr(found)) return err(dbFailure(found.error));
@@ -154,5 +161,5 @@ export function createBase(rt: Runtime) {
 
   const indexFileRecords = (): OwnedFileRecords => ({ ...indexFileRows(""), lapsed: indexFileRows(LAPSED) });
 
-  return { typeConfig, dbFailure, attemptsOf, backoffMs, toPublic, readRow, pagedRows, logged, recordingThrow, writeState, fileRecords, indexFileRecords };
+  return { typeConfig, dbFailure, attemptsOf, backoffMs, toPublic, maskEarlierError, readRow, pagedRows, logged, recordingThrow, writeState, fileRecords, indexFileRecords };
 }

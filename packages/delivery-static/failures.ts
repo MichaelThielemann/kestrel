@@ -1,6 +1,6 @@
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
-import { FAILURES_LISTED, STATUS, WITHHELD_LISTED } from "./constants.ts";
+import { FAILURES_LISTED, MARKABLE, STATUS, WITHHELD_LISTED } from "./constants.ts";
 import { filesKept } from "./helpers.ts";
 import { errorsOf, isRemovalMark, pendingOf } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
@@ -68,7 +68,7 @@ export function createFailures(rt: Runtime) {
   };
 
   const eachWithheld = (scope: Filter, visit: (output: WithheldOutput) => void): Promise<Result<void, DeliveryError>> =>
-    pagedRows({ ...scope, state: "withheld", locale: { in: deliveredLocales } }, (rows) => {
+    pagedRows({ ...scope, state: "withheld" }, (rows) => {
       for (const { type, docId, locale, path, withheld, writtenKeys } of rows) {
         if (withheld !== undefined && withheld !== null && path !== null) visit({ type, docId, locale, path, ...withheld, filesKept: filesKept({ writtenKeys }) });
       }
@@ -80,8 +80,13 @@ export function createFailures(rt: Runtime) {
     if (isErr(untried)) return err(dbFailure(untried.error));
     const unsettled = await db.count(STATUS, { state: "deleted", path: { ne: null } });
     if (isErr(unsettled)) return err(dbFailure(unsettled.error));
+    const serving = { state: { in: MARKABLE }, path: { ne: null } };
+    const delivered = await db.count(STATUS, { ...serving, type: { in: deliveredTypes }, locale: { in: deliveredLocales } });
+    if (isErr(delivered)) return err(dbFailure(delivered.error));
+    const served = await db.count(STATUS, serving);
+    if (isErr(served)) return err(dbFailure(served.error));
     const failures = { total: 0, retrying: Math.max(0, stale - untried.value), withoutType: 0 };
-    let removals = unsettled.value;
+    let removals = unsettled.value + Math.max(0, served.value - delivered.value);
     const found = await eachFound({}, (row, { what, error }) => {
       if (what === "removal") removals += 1;
       if (error === null) return;
@@ -90,7 +95,10 @@ export function createFailures(rt: Runtime) {
     });
     if (isErr(found)) return found;
     const withheld = { redirected: 0, gone: 0, redirectedFiles: config.redirectedFiles };
-    const counted = await eachWithheld({ type: { in: deliveredTypes } }, ({ reason }) => void (withheld[reason] += 1));
+    const counted = await eachWithheld({}, (output) => {
+      if (!rt.undelivered.isOutside(output)) withheld[output.reason] += 1;
+      else if (output.filesKept) removals += 1;
+    });
     return isErr(counted) ? counted : ok({ failures, removals, withheld });
   };
 
@@ -105,7 +113,7 @@ export function createFailures(rt: Runtime) {
     if (isErr(found)) return found;
     const withheld: TypeStatus["withheld"] = { redirected: 0, gone: 0, outputs: [] };
     if (!deliveredTypes.includes(type)) return ok({ failures, withheld });
-    const listed = await eachWithheld({ type }, (output) => {
+    const listed = await eachWithheld({ type, locale: { in: deliveredLocales } }, (output) => {
       withheld[output.reason] += 1;
       if (withheld[output.reason] <= WITHHELD_LISTED) withheld.outputs.push(output);
     });

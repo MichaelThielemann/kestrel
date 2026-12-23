@@ -1088,8 +1088,8 @@ section and later are checked against the rule reference.
 - `delivery-static`: the option `orphanScanSeconds` (default `86400`, `null` turns it off) makes `delivery.resumeStale`
   list the page outputs under `prefix` that no status row owns, at most once per interval and only after the one-time
   removal is recorded and no output is marked, claimed or rendering. It reports and never deletes: one warning per
-  scan with finds, and `delivery.readStaleStatus` answers `orphans: { at, count, paths } | null` with the first 20
-  paths. Each scan costs one full `blobs.list(prefix)`. After upgrading, a deployment with a `prefix` ending in `/` does one full
+  scan with finds, which names the first 20 paths, and `delivery.readStaleStatus` answers
+  `orphans: { at, count } | null`. Each scan costs one full `blobs.list(prefix)`. After upgrading, a deployment with a `prefix` ending in `/` does one full
   listing per day by default, which costs listing requests on a large S3 prefix; set `orphanScanSeconds: null` to turn
   it off. A prefix that does not end in `/` never scans and logs that once at startup.
 - `content-default`: the config keys `liveWhen` (per type, the field conditions a live document meets) and

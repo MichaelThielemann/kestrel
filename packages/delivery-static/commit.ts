@@ -11,7 +11,7 @@ import type { Runtime } from "./runtime.ts";
 
 export function createCommit(rt: Runtime) {
   const { config, db, logger, now, claimTtlMs, state } = rt.env;
-  const { dbFailure, backoffMs, toPublic, readRow, logged } = rt.base;
+  const { dbFailure, backoffMs, toPublic, maskEarlierError, readRow, logged } = rt.base;
 
   const commit = async (flight: Flight, output: OutputRef, before: StatusRow | null, renderId: string, target: Target, work: Work): Promise<Result<RenderOutcome, DeliveryError>> => {
     const uploads = { settled: true };
@@ -24,6 +24,8 @@ export function createCommit(rt: Runtime) {
     const mayKeep = target.state === "withheld" && target.withheld.reason === "redirected" && config.redirectedFiles === "keep" && before !== null && before.path === target.path;
     const own = mayKeep ? await rt.removal.ownFiles(before) : ok({ kept: {}, hashes: {}, foreign: {}, unknown: [] });
     if (isErr(own)) return own;
+    const masked = before === null ? ok() : await maskEarlierError(before);
+    if (isErr(masked)) return masked;
     const { kept, hashes: keptHashes, foreign, unknown } = own.value;
     const set = await rt.depsets.recordSet(output, before, renderId, work.set);
     const dropOwnSet = async (): Promise<void> => {
@@ -156,6 +158,9 @@ export function createCommit(rt: Runtime) {
         const marked = await db.updateMany<StatusRow>(STATUS, { id: ownId, version, staleToken: held }, { staleAt: failedAt, staleToken: randomUUID(), staleRetryAt: failedAt + backoffMs(1), staleAttempts: 1, staleError: work.failure });
         if (isErr(marked)) return err(dbFailure(marked.error));
         if (marked.value > 0) state.loop?.wake();
+      } else if (work.failure !== null) {
+        const renewed = await db.updateMany<StatusRow>(STATUS, { id: ownId, version, staleToken: held }, { staleError: work.failure });
+        if (isErr(renewed)) return err(dbFailure(renewed.error));
       }
       await rt.datafiles.pageChanged(output.type, output.docId, rt.datafiles.servedAt(before), rt.datafiles.servedAt(target));
       const after = await db.findOne<StatusRow>(STATUS, { id: ownId });

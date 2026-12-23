@@ -176,13 +176,20 @@ function memoryBlobs(): Files {
   return store;
 }
 
-function recordingLogger(): Logger & { errors: string[]; warnings: string[]; infos: Array<{ message: string; data?: Record<string, unknown> }> } {
+interface LogLine {
+  message: string;
+  data?: Record<string, unknown>;
+}
+
+function recordingLogger(): Logger & { errors: string[]; warnings: string[]; warned: LogLine[]; infos: LogLine[] } {
   const errors: string[] = [];
   const warnings: string[] = [];
-  const infos: Array<{ message: string; data?: Record<string, unknown> }> = [];
+  const warned: LogLine[] = [];
+  const infos: LogLine[] = [];
   return {
     errors,
     warnings,
+    warned,
     infos,
     step() {},
     info(message, data) {
@@ -191,8 +198,9 @@ function recordingLogger(): Logger & { errors: string[]; warnings: string[]; inf
     error(message) {
       errors.push(message);
     },
-    warn(message) {
+    warn(message, data) {
       warnings.push(message);
+      warned.push({ message, ...(data === undefined ? {} : { data }) });
     },
   };
 }
@@ -1508,7 +1516,8 @@ describe("the recurring scan for orphaned output files", () => {
     expectOk(await h.delivery.resumeStale());
     expect(lists()).toBe(1);
     const first = expectOk(await h.delivery.readStaleStatus()).orphans;
-    expect(first).toMatchObject({ count: 1, paths: ["/alt"] });
+    expect(first).toEqual({ at: expect.any(Number) as unknown, count: 1 });
+    expect(h.logger.warned.at(-1)?.data).toEqual({ code: "orphaned-files", count: 1, paths: ["/alt"], hint: "delete the listed files that no page should serve" });
     expect(h.blobs.files.has("site/alt/index.html")).toBe(true);
     expect(h.logger.warnings.filter((w) => w.includes("have no status row"))).toHaveLength(1);
     h.advance(DAY_MS + 1);
@@ -1538,16 +1547,18 @@ describe("the recurring scan for orphaned output files", () => {
     expect(restartLists).toBe(0);
   });
 
-  it("keeps the root page, reserved paths, other sites and non-page files out of the report, and caps the paths at 20", async () => {
+  it("keeps the root page, reserved paths, other sites and non-page files out of the report, and names the first 20 paths in the log alone", async () => {
     const { h } = await scanned({ config: { reservedPaths: ["/media"] } });
     place(h, "site/media/index.html", "site/other/robots.txt", "site/other/index.html", "site/alt/photo.jpg");
     for (let i = 0; i < 25; i++) place(h, `site/old${String(i).padStart(2, "0")}/index.html`);
     expectOk(await h.delivery.resumeStale());
     const orphans = expectOk(await h.delivery.readStaleStatus()).orphans;
     expect(orphans?.count).toBe(25);
-    expect(orphans?.paths).toHaveLength(20);
-    expect(orphans?.paths).not.toContain("/other");
-    expect(orphans?.paths).not.toContain("/media");
+    expect(JSON.stringify(orphans)).not.toContain("/old");
+    const paths = h.logger.warned.at(-1)?.data?.paths;
+    expect(paths).toHaveLength(20);
+    expect(paths).not.toContain("/other");
+    expect(paths).not.toContain("/media");
   });
 
   it("stays off with orphanScanSeconds null and with a prefix that does not end in a slash", async () => {
@@ -1575,7 +1586,8 @@ describe("the recurring scan for orphaned output files", () => {
     place(h, "site/alt/index.html");
     expectOk(await h.delivery.resumeStale());
     expect(lists()).toBe(1);
-    expect(expectOk(await h.delivery.readStaleStatus()).orphans).toMatchObject({ count: 1, paths: ["/alt"] });
+    expect(expectOk(await h.delivery.readStaleStatus()).orphans).toMatchObject({ count: 1 });
+    expect(h.logger.warned.at(-1)?.data).toMatchObject({ paths: ["/alt"] });
   });
 
   it("validates orphanScanSeconds as a positive integer or null with a default of one day", () => {
