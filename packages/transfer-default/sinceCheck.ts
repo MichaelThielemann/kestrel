@@ -53,11 +53,13 @@ export async function sinceCheck({ db, content }: { db: Persistence; content?: C
 /**
  * How the content entry of a run ends whose write found another version of the document than it was held to; `null` for
  * any other end. The entry runs again and is judged by {@link sinceCheck} against what is stored by then. A version the
- * job wrote itself, from another entry of the document, does not count as an attempt.
+ * job wrote itself, from another entry of the document, does not count as an attempt: that is every version up to the one
+ * the entry is held to by now, since only writes of the job move that one on.
  */
 export async function staleEnd(db: Persistence, row: EntryRow, event: Pick<RunEndEvent, "status" | "details">, maxAttempts: number): Promise<Result<Partial<EntryRow> | null, KestrelError>> {
   if (row.area !== "content" || row.pass === "check" || event.status !== 409 || event.details?.reason !== "stale") return ok(null);
-  const own = event.details.updatedAt === row.storedAt;
+  const { updatedAt } = event.details;
+  const own = typeof updatedAt === "number" && updatedAt <= (row.storedAt ?? NEVER_STORED);
   if (!own && row.attempts >= maxAttempts) return ok(leftAlone(row));
   const job = await db.findOne<JobRow>(JOBS, { id: row.jobId });
   if (isErr(job)) return job;

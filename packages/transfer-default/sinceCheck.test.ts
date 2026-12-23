@@ -59,6 +59,19 @@ describe("the end of a run whose write found another version", () => {
     expect(expectOk(await staleEnd(db, held, stale(updatedAt), 5))).toEqual(patch);
   });
 
+  it("takes a version for its own that later writes of the job have moved on from", async () => {
+    const { db, row } = await stored({ pass: "import", runId: "first", generation: 3, attempts: 3, storedAt: 5 });
+    const recorder = createRecorder({ db, now: () => 9 });
+    for (const [n, updatedAt] of [[2, 6], [3, 7]] as const) {
+      expectOk(await db.createOne<EntryRow>(ENTRIES, { ...ROW, n, runId: `other-${n}`, storedAt: updatedAt - 1 }));
+      expectOk(await recorder.recordWrite(`other-${n}`, { updatedAt }));
+    }
+    const held = await readRow(db, row.id);
+    if (held === null) throw new Error("the entry is gone");
+    expect(held.storedAt).toBe(7);
+    expect(expectOk(await staleEnd(db, held, stale(6), 3))).toEqual(again(2));
+  });
+
   it("ends as cancelled with its job, and says nothing about any other end", async () => {
     const { db, row } = await stored({ pass: "import", storedAt: 7 }, "cancelled");
     expect(expectOk(await staleEnd(db, row, stale(7), 5))).toEqual({ state: "settled", outcome: "cancelled" });
