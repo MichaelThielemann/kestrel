@@ -30,7 +30,8 @@ export function createExportfiles(rt: Runtime) {
     path,
     state: rowState,
     htmlKey: htmlKeyOf(row, path),
-    ...(row.version === null ? {} : { revision: `${row.version}.${state.outputWrites.get(htmlKeyOf(row, path)) ?? 0}` }),
+    ...(row.version === null ? {} : { revision: `${row.version}.${state.outputWrites.get(htmlKeyOf(row, path))?.count ?? 0}` }),
+    writtenFor: () => state.outputWrites.get(htmlKeyOf(row, path))?.rowId,
     html: async () => {
       const blob = await blobs.get(htmlKeyOf(row, path));
       if (isErr(blob)) return err(transientOnly(blob.error, "blobstore@1"));

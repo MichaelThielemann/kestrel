@@ -5,9 +5,10 @@ import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielema
 import type { RenderInput, RenderOutcome as RendererOutcome, RenderOutput, RendererError } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { observeReads, type ObservedRead } from "@michaelthielemann/kestrel/reads";
 import { copyKeyOf, gzipBytes, isCompressible } from "./compress.ts";
+import { sha256 } from "./encoding.ts";
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import { STATUS } from "./constants.ts";
-import type { Delivery, DeliveryError, Flight, PublishStatus, RenderOutcome, StatusRow, Withheld, Work } from "./types.ts";
+import type { Delivery, DeliveryError, Flight, PublishStatus, RenderOutcome, RenderUpload, StatusRow, Withheld, Work } from "./types.ts";
 import { bytes, errorText, filesKept, keyFor, reservedMatch, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
@@ -76,7 +77,7 @@ export function createRender(rt: Runtime) {
     }
   };
 
-  const putFile = async (key: string, data: Uint8Array, contentType: string, copyOnRecord: boolean, noteCopy: (copyKey: string) => void = () => {}, skip?: () => Promise<Result<boolean, KestrelError>>): Promise<Result<"stored" | "skipped", KestrelError>> => {
+  const putFile = async (key: string, data: Uint8Array, contentType: string, rowId: string | null, copyOnRecord: boolean, noteCopy: (copyKey: string) => void = () => {}, skip?: () => Promise<Result<boolean, KestrelError>>): Promise<Result<"stored" | "skipped", KestrelError>> => {
     const compress = config.precompress && isCompressible(contentType);
     const copyKey = copyKeyOf(key);
     if (compress) {
@@ -84,17 +85,23 @@ export function createRender(rt: Runtime) {
       if (isErr(ready)) return ready;
     }
     const packed = compress ? await gzipBytes(data) : null;
-    if (compress || copyOnRecord) {
-      const gone = await blobs.remove(copyKey);
-      if (isErr(gone)) return gone;
-    }
     if (skip !== undefined) {
       const skipped = await skip();
       if (isErr(skipped)) return skipped;
       if (skipped.value) return ok("skipped");
     }
+    if (compress || copyOnRecord) {
+      const gone = await blobs.remove(copyKey);
+      if (isErr(gone)) return gone;
+    }
+    const noteWrite = (done: boolean): void => {
+      if (rowId === null) return;
+      const last = state.outputWrites.get(key);
+      state.outputWrites.set(key, { count: (last?.count ?? 0) + 1, rowId: done || last === undefined || last.rowId === rowId ? rowId : null });
+    };
+    noteWrite(false);
     const stored = await blobs.put(key, data, { contentType });
-    state.outputWrites.set(key, (state.outputWrites.get(key) ?? 0) + 1);
+    noteWrite(!isErr(stored));
     if (isErr(stored)) return stored;
     if (packed === null) return ok("stored");
     noteCopy(copyKey);
@@ -146,37 +153,50 @@ export function createRender(rt: Runtime) {
     const written: Record<string, string> = {};
     const recorded = new Set(Object.values(before?.writtenKeys ?? {}));
     const rowId = before?.id ?? statusIdOf(type, id, output.locale);
-    const unpublished = async (): Promise<Result<boolean, KestrelError>> => {
+    const leftPath = async (): Promise<Result<boolean, KestrelError>> => {
       const current = await db.findOne<StatusRow>(STATUS, { id: rowId });
       if (isErr(current)) return current;
-      return ok(current.value?.state === "deleted" && current.value.version !== before?.version);
+      const row = current.value;
+      if (row === null) return ok(before !== null && before.state !== "deleted");
+      return ok(row.version !== before?.version && !((row.state === "live" || row.state === "error") && row.path === path));
     };
+    const upload: RenderUpload = { path, keys: [], hashes: {}, output };
+    for (const { output: out } of rendered.outputs) {
+      const key = keyFor(config.prefix, path, out.extension);
+      const hash = sha256(bytes(out.data));
+      for (const stored of config.precompress && isCompressible(out.contentType) ? [key, copyKeyOf(key)] : [key]) {
+        upload.keys.push(stored);
+        upload.hashes[stored] = hash;
+      }
+    }
     try {
       for (const { output: out } of rendered.outputs) {
         for (const asset of out.assets ?? []) {
           const assetKey = `${config.prefix}${asset.path.replace(/^\/+/, "")}`;
           if (uploadedAssets.has(assetKey)) continue;
-          const put = await putFile(assetKey, bytes(asset.data), asset.contentType, false);
+          const put = await putFile(assetKey, bytes(asset.data), asset.contentType, null, false);
           if (isErr(put)) return failed(put.error.message, { renderPath: path, written }, reads);
           uploadedAssets.add(assetKey);
         }
       }
+      const noted = await rt.removal.noteUpload(renderId, upload);
+      if (isErr(noted)) return failed(noted.error.message, { renderPath: null, written: {} }, reads);
       for (const { format, output: out } of rendered.outputs) {
         const key = keyFor(config.prefix, path, out.extension);
         written[format] = key;
-        const stored = await putFile(key, bytes(out.data), out.contentType, recorded.has(copyKeyOf(key)), (copy) => {
+        const stored = await putFile(key, bytes(out.data), out.contentType, rowId, recorded.has(copyKeyOf(key)), (copy) => {
           written[copyKeyOf(format)] = copy;
-        }, unpublished);
-        if (isErr(stored)) return failed(stored.error.message, { renderPath: path, written }, reads);
+        }, leftPath);
+        if (isErr(stored)) return failed(stored.error.message, { renderPath: path, written, upload }, reads);
         if (stored.value === "skipped") {
           delete written[format];
-          return rt.commit.commit(flight, output, before, renderId, { state: "live", path, error: null, sourceUpdatedAt: view.updatedAt }, { renderPath: path, written, set: { kind: "none" }, failure: null });
+          return await rt.commit.commit(flight, output, before, renderId, { state: "live", path, error: null, sourceUpdatedAt: view.updatedAt }, { renderPath: path, written, upload, set: { kind: "none" }, failure: null });
         }
       }
     } catch (error) {
-      return failed(errorText(error), { renderPath: path, written }, reads);
+      return failed(errorText(error), { renderPath: path, written, upload }, reads);
     }
-    return rt.commit.commit(flight, output, before, renderId, { state: "live", path, error: null, sourceUpdatedAt: view.updatedAt }, { renderPath: path, written, set: { kind: "known", reads, rendererReads: renderScope.reads }, failure: null });
+    return rt.commit.commit(flight, output, before, renderId, { state: "live", path, error: null, sourceUpdatedAt: view.updatedAt }, { renderPath: path, written, upload, set: { kind: "known", reads, rendererReads: renderScope.reads }, failure: null });
   };
 
   const publish: Delivery["publish"] = async (type, id) => {

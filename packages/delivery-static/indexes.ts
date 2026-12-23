@@ -7,7 +7,7 @@ import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { copyKeyOf, gzipBytes, isCompressible } from "./compress.ts";
 import { encodePieces, joined, nextTurn, sha256, sha256InSlices } from "./encoding.ts";
 import { pageUrl } from "./site-url.ts";
-import { createSearchFiles, type SearchFilesConfig, type SearchFilesDeps } from "./searchfiles.ts";
+import { createSearchFiles, holdsForeignPage, type SearchFilesConfig, type SearchFilesDeps } from "./searchfiles.ts";
 import { BODY_HEADING_OFFSET, bodyOf, buildLlmsTxt, extractMain, htmlToMarkdown, LLMS_CONTENT_TYPE, LLMS_FULL_KEY, LLMS_KEY, llmsFullPieces, type LlmsConfig, type LlmsFullPage, type LlmsFullSection, type LlmsSection } from "./llms.ts";
 import { SEARCH_CONTENT_TYPE, SEARCH_DIRECTORY } from "./search.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -112,6 +112,8 @@ export interface IndexCandidate {
   /** Names the stored HTML together with `htmlKey`: two candidates of the same row with the same revision and key read the same HTML while the blob keeps its size. Without both, the HTML is read on every export. */
   revision?: string;
   html(): Promise<Result<string | null, KestrelError>>;
+  /** The status row this process last wrote the HTML file for, `undefined` when it wrote none and `null` while it replaces the output of another row. */
+  writtenFor?(): string | null | undefined;
 }
 
 /** A candidate whose document is still published and not `noindex`, with what the index files show of it. */
@@ -559,14 +561,14 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
         const listed = await blobs.list(config.prefix);
         sizes = isErr(listed) ? new Map() : new Map(listed.value.map((file) => [file.key, file.size]));
       }
-      if (known !== undefined && reusable && sizes?.get(known.key) === known.size) {
+      if (known !== undefined && reusable && sizes?.get(known.key) === known.size && !holdsForeignPage(entry)) {
         body = known.body;
         if (known.missingMain) missingMain = true;
       } else {
         forget(entry.rowId);
         const stored = await entry.html();
         if (isErr(stored)) return stored;
-        if (stored.value === null) {
+        if (stored.value === null || holdsForeignPage(entry)) {
           logger.error("delivery/static: rendered output missing for llms-full.txt", { type: entry.type, id: entry.docId, locale: entry.locale, path: entry.path });
         } else {
           const main = extractMain(stored.value);

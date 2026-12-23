@@ -1,4 +1,10 @@
 import { createHash } from "node:crypto";
+import { promisify } from "node:util";
+import { gunzip } from "node:zlib";
+import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+
+const gunzipAsync = promisify(gunzip);
 
 const ENCODE_CHARS = 1 << 18;
 const HASH_SLICE_BYTES = 1 << 20;
@@ -18,6 +24,19 @@ export async function sha256InSlices(body: Uint8Array): Promise<string> {
     hash.update(body.subarray(offset, offset + HASH_SLICE_BYTES));
   }
   return hash.digest("hex");
+}
+
+/** The sha256 (hex) of a stored file, with `unpack` of the content of a gzip file; `null` when there is none or it cannot be unpacked. */
+export async function hashOfStored(blobs: Blobstore, key: string, unpack: boolean): Promise<Result<string | null, KestrelError>> {
+  const stored = await blobs.get(key);
+  if (isErr(stored)) return stored.error.code === "NOT_FOUND" ? ok(null) : stored;
+  if (stored.value === null) return ok(null);
+  if (!unpack) return ok(await sha256InSlices(stored.value));
+  try {
+    return ok(await sha256InSlices(await gunzipAsync(stored.value)));
+  } catch {
+    return ok(null);
+  }
 }
 
 export async function joined(parts: readonly Uint8Array[]): Promise<Uint8Array> {

@@ -184,6 +184,23 @@ function switchableRemoves(blobs: ReturnType<typeof memoryBlobs>): ReturnType<ty
   return switchable;
 }
 
+function heldPut(blobs: ReturnType<typeof memoryBlobs>, key: string): { reached: Promise<void>; release(): void } {
+  const put = blobs.put.bind(blobs);
+  let reach = (): void => {};
+  let release = (): void => {};
+  const reached = new Promise<void>((resolve) => (reach = resolve));
+  const released = new Promise<void>((resolve) => (release = resolve));
+  blobs.put = async (target, data, options) => {
+    if (target === key) {
+      blobs.put = put;
+      reach();
+      await released;
+    }
+    return put(target, data, options);
+  };
+  return { reached, release };
+}
+
 function lockableBlobs(): ReturnType<typeof memoryBlobs> & { lock(): void; unlock(): void } {
   const blobs = memoryBlobs();
   let locked = false;
@@ -973,7 +990,7 @@ describe("delivery/static dependencies: a render that loses its compare-and-swap
     const h = await harness({ blobs });
     const ids = await seed(h);
     expectOk(await h.delivery.markDependents("speakers", [ids.grace]));
-    const held = h.reading.hold(ids.programm);
+    const held = heldPut(blobs, "site/programm/index.html");
     const rendering = h.delivery.republishOutput({ type: "pages", docId: ids.programm, locale: "de" });
     await held.reached;
     expectOk(await h.content.update("pages", ids.programm, { slug: "programm-neu" }, { locale: "de" }));
@@ -1002,25 +1019,17 @@ describe("delivery/static dependencies: a render that loses its compare-and-swap
     expect(expectOk(await h.db.count(STATE, { id: { like: "lost-render:%" } }))).toBe(0);
   });
 
-  it("a loser whose file cannot be removed and whose record cannot be written logs once, saying the files stay", async () => {
-    const blobs = switchableRemoves(memoryBlobs());
+  it("a render whose upload cannot be noted stores nothing and counts as a failed attempt", async () => {
     const fake = createFakePersistence();
-    const db: Persistence = { ...fake, createOne: (c, d) => (c === STATE && String(d.id).startsWith("lost-render:") ? Promise.resolve(err(failure("TRANSIENT", "state unavailable"))) : fake.createOne(c, d)) };
-    const h = await harness({ blobs, db });
+    let refusing = false;
+    const db: Persistence = { ...fake, createOne: (c, d) => (refusing && c === STATE && String(d.id).startsWith("lost-render:") ? Promise.resolve(err(failure("TRANSIENT", "state unavailable"))) : fake.createOne(c, d)) };
+    const h = await harness({ db });
     const ids = await seed(h);
-    expectOk(await h.delivery.markDependents("speakers", [ids.grace]));
-    const held = h.reading.hold(ids.programm);
-    const rendering = h.delivery.republishOutput({ type: "pages", docId: ids.programm, locale: "de" });
-    await held.reached;
-    expectOk(await h.content.update("pages", ids.programm, { slug: "programm-neu" }, { locale: "de" }));
-    expectOk(await h.delivery.publish("pages", ids.programm));
-    blobs.failing = true;
-    held.release();
-    expectOk(await rendering);
-    const lost = h.logger.errors.filter((e) => e.includes("a render that lost"));
-    expect(lost).toHaveLength(1);
-    expect(lost[0]).toContain("they stay until removed by hand");
-    expect(lost[0]).not.toContain("the recovery pass removes them");
+    const before = h.html("/programm");
+    refusing = true;
+    expectOk(await h.content.update("pages", ids.programm, { title: "Programm neu" }, { locale: "de" }));
+    expect(expectOk(await h.delivery.publish("pages", ids.programm))[0]).toMatchObject({ state: "error", path: "/programm", stale: true, error: "state unavailable" });
+    expect(h.html("/programm")).toBe(before);
   });
 
   it("a recorded loser whose path an output owns by the next recovery pass removes nothing", async () => {
@@ -1028,7 +1037,7 @@ describe("delivery/static dependencies: a render that loses its compare-and-swap
     const h = await harness({ blobs });
     const ids = await seed(h);
     expectOk(await h.delivery.markDependents("speakers", [ids.grace]));
-    const held = h.reading.hold(ids.programm);
+    const held = heldPut(blobs, "site/programm/index.html");
     const rendering = h.delivery.republishOutput({ type: "pages", docId: ids.programm, locale: "de" });
     await held.reached;
     expectOk(await h.content.update("pages", ids.programm, { slug: "programm-neu" }, { locale: "de" }));

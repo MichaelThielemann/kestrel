@@ -1,8 +1,11 @@
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import type { DeliveryError, PendingRemoval, StateRow, StatusRow } from "./types.ts";
-import { LOST_RENDER, MARKABLE, PATH_CHANGE, ROW_PAGE, STATE, STATUS } from "./constants.ts";
+import { logWarn } from "@michaelthielemann/kestrel/logger";
+import { statusIdOf } from "./keys.ts";
+import { hashOfStored } from "./encoding.ts";
+import type { DeliveryError, PendingRemoval, RenderUpload, StateRow, StatusRow } from "./types.ts";
+import { COPY_SUFFIX, LOST_RENDER, MARKABLE, PATH_CHANGE, ROW_PAGE, STATE, STATUS } from "./constants.ts";
 import { filesKept, keyFor, transientOnly, withheldWithoutFiles } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
@@ -54,13 +57,39 @@ export function createRemoval(rt: Runtime) {
     return derived;
   };
 
+  const ownersOf = async (path: string, excludeId?: string): Promise<Result<{ serving: StatusRow[]; keeping: StatusRow[] }, DeliveryError>> => {
+    const rows = await db.findMany<StatusRow>(STATUS, { path, state: { in: [...MARKABLE, "withheld"] } }, { limit: ROW_PAGE });
+    if (isErr(rows)) return err(dbFailure(rows.error));
+    const others = rows.value.items.filter((row) => row.id !== excludeId);
+    return ok({ serving: others.filter((row) => row.state !== "withheld"), keeping: others.filter((row) => row.state === "withheld" && filesKept(row)) });
+  };
+
   const removeStaleKeys = async (path: string, keys: readonly string[], options: { excludeId?: string; recordChange?: boolean } = {}): Promise<Result<void, DeliveryError>> => {
     const scoped = keys.filter((key) => underPath(key, path));
     if (scoped.length === 0) return ok();
-    const owned = await pathOwned(path, options.excludeId);
-    if (isErr(owned)) return owned;
-    if (owned.value) return ok();
-    return options.recordChange === false ? removeKeys(scoped) : removeFiles(path, scoped);
+    const owners = await ownersOf(path, options.excludeId);
+    if (isErr(owners)) return owners;
+    if (owners.value.serving.length > 0) return options.recordChange === false ? ok() : afterRemoval(path);
+    const kept = new Set(owners.value.keeping.flatMap((row) => Object.values(row.writtenKeys ?? {})));
+    const left = scoped.filter((key) => !kept.has(key));
+    if (left.length === 0) return ok();
+    return options.recordChange === false ? removeKeys(left) : removeFiles(path, left);
+  };
+
+  const dropClaims = async (rows: readonly StatusRow[], keys: readonly string[]): Promise<Result<void, DeliveryError>> => {
+    for (const row of rows) {
+      const kept = Object.fromEntries(Object.entries(row.writtenKeys ?? {}).filter(([, key]) => !keys.includes(key)));
+      if (Object.keys(kept).length === Object.keys(row.writtenKeys ?? {}).length) continue;
+      const updated = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version, state: "withheld" }, { writtenKeys: kept });
+      if (isErr(updated)) return err(dbFailure(updated.error));
+    }
+    return ok();
+  };
+
+  const takeOver = async (path: string, ownId: string, keys: readonly string[]): Promise<Result<void, DeliveryError>> => {
+    const owners = await ownersOf(path, ownId);
+    if (isErr(owners)) return owners;
+    return dropClaims(owners.value.keeping, keys);
   };
 
   const removeFiles = async (path: string, keys: readonly string[]): Promise<Result<void, DeliveryError>> => {
@@ -102,17 +131,59 @@ export function createRemoval(rt: Runtime) {
       return ok();
     });
 
-  const recordLostRender = async (renderId: string, path: string, keys: readonly string[]): Promise<Result<void, DeliveryError>> => {
-    const created = await db.createOne<StateRow>(STATE, { id: `${LOST_RENDER}${renderId}`, value: JSON.stringify({ path, keys }), seq: null, updatedAt: now() });
+  const noteUpload = async (renderId: string, upload: RenderUpload): Promise<Result<void, DeliveryError>> => {
+    const created = await db.createOne<StateRow>(STATE, { id: `${LOST_RENDER}${renderId}`, value: JSON.stringify(upload), seq: null, updatedAt: now() });
     return isErr(created) && created.error.code !== "CONFLICT" ? err(dbFailure(created.error)) : ok();
   };
 
-  const parseLostRender = (value: string | null): { path: string; keys: string[] } | null => {
+  const dropUpload = async (renderId: string): Promise<void> => {
+    const dropped = await db.deleteMany(STATE, { id: `${LOST_RENDER}${renderId}` });
+    if (isErr(dropped)) logger.error("delivery/static: could not drop the note of a finished upload, the next recovery pass settles it again", { error: dropped.error.message });
+  };
+
+  const settleUpload = async (upload: RenderUpload): Promise<Result<void, DeliveryError>> => {
+    const { path, output, hashes } = upload;
+    const keys = upload.keys.filter((key) => underPath(key, path));
+    if (keys.length === 0) return ok();
+    const ownId = statusIdOf(output.type, output.docId, output.locale);
+    const isOwn = (row: StatusRow): boolean => row.id === ownId || (row.type === output.type && row.docId === output.docId && row.locale === output.locale);
+    const owners = await ownersOf(path);
+    if (isErr(owners)) return owners;
+    const { serving, keeping } = owners.value;
+    const others = [...serving, ...keeping].filter((row) => !isOwn(row));
+    const warn = (what: string): void => {
+      const pages = others.map((row) => `${row.type}/${row.docId}${row.locale === "" ? "" : `/${row.locale}`}`);
+      const late = `${output.type}/${output.docId}${output.locale === "" ? "" : `/${output.locale}`}`;
+      logWarn(logger, `delivery/static: a render of ${late} ended after the page had left ${path}, where ${pages.join(", ")} is delivered; ${what}`, { path, late, delivered: pages });
+    };
+    if (serving.length > 0) {
+      if (others.length > 0) warn("that page is rendered again, because the late render can have replaced its file");
+      return afterRemoval(path);
+    }
+    if (keeping.length > 0 && others.length === 0) return ok();
+    const foreign: string[] = [];
+    for (const key of keys) {
+      const stored = await hashOfStored(blobs, key, key.endsWith(COPY_SUFFIX));
+      if (isErr(stored)) return err(transientOnly(stored.error, "blobstore@1"));
+      if (stored.value !== null && stored.value === hashes[key]) foreign.push(key);
+    }
+    if (keeping.length === 0) return removeFiles(path, foreign);
+    if (foreign.length === 0) return ok();
+    const claims = await dropClaims(keeping, foreign);
+    if (isErr(claims)) return claims;
+    const removed = await removeFiles(path, foreign);
+    if (!isErr(removed)) warn("that address is redirected and kept its files, which the late render had replaced, so they are removed");
+    return removed;
+  };
+
+  const parseUpload = (value: string | null): RenderUpload | { path: string; keys: string[] } | null => {
     if (value === null) return null;
     try {
       const parsed: unknown = JSON.parse(value);
       if (!isRecord(parsed) || typeof parsed.path !== "string" || !Array.isArray(parsed.keys) || !parsed.keys.every((key) => typeof key === "string")) return null;
-      return { path: parsed.path, keys: parsed.keys };
+      const { path, keys, hashes, output } = parsed;
+      if (!isRecord(hashes) || !isRecord(output) || typeof output.type !== "string" || typeof output.docId !== "string" || typeof output.locale !== "string") return { path, keys };
+      return { path, keys, hashes: Object.fromEntries(Object.entries(hashes).filter((entry): entry is [string, string] => typeof entry[1] === "string")), output: { type: output.type, docId: output.docId, locale: output.locale } };
     } catch {
       return null;
     }
@@ -124,8 +195,8 @@ export function createRemoval(rt: Runtime) {
       if (isErr(page)) return err(dbFailure(page.error));
       let kept = 0;
       for (const row of page.value.items) {
-        const entry = parseLostRender(row.value);
-        const removed = entry === null ? ok() : await removeStaleKeys(entry.path, entry.keys);
+        const entry = parseUpload(row.value);
+        const removed = entry === null ? ok() : "output" in entry ? await settleUpload(entry) : await removeStaleKeys(entry.path, entry.keys);
         if (isErr(removed)) {
           logger.error("delivery/static: could not remove the files of a render that lost, the next recovery pass tries again", { path: entry?.path, error: removed.error.message });
           kept += 1;
@@ -148,5 +219,5 @@ export function createRemoval(rt: Runtime) {
     return resumeLostRenders(at);
   };
 
-  return { removeKeys, afterRemoval, legacyKeysFor, underPath, pathOwned, keysUnderOwnPath, recordedKeys, ownedKeys, removeStaleKeys, removeFiles, pendingOf, leftBehind, removePending, recordLostRender, resumePending };
+  return { removeKeys, afterRemoval, legacyKeysFor, underPath, pathOwned, keysUnderOwnPath, recordedKeys, ownedKeys, removeStaleKeys, removeFiles, pendingOf, leftBehind, removePending, takeOver, noteUpload, dropUpload, settleUpload, resumePending };
 }

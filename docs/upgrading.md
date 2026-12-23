@@ -693,6 +693,20 @@ SELECT type, locale, COUNT(*) FROM delivery_publish_status WHERE state <> 'delet
 Rows of a type missing from `types` or of a locale missing from the model's `locales` go offline. Add the type or
 locale back to keep it, or run `delivery.publishAll` for it after the update to deliver the pages again.
 
+### delivery-static: publish every page once
+
+In 6.0.0 to 6.1.0 a page that was withdrawn or moved while it was being rendered could overwrite the file of the page that
+took over its address, and nothing rendered that page again. 7.0 no longer does this, but it does not look for files
+damaged before. Render every page once after the update:
+
+- A project whose boot pipeline runs `delivery.checkBuild` with a build id that changes with every deploy needs nothing: the
+  first start on 7.0 marks every output, and they are rendered in the background.
+- Any other project runs "publish all" (`delivery.publishAll:<type>`, or `delivery.markAll:<type>` in the background) for
+  every delivered type.
+
+An address that is redirected with `redirectedFiles: "keep"` keeps its stored files also then. When the redirect is
+answered in front of the files, nobody sees them; otherwise set `redirectedFiles: "remove"` for that run.
+
 ### Media and images
 
 - **`unstrippableImages` defaults to `"reject"`** (`media-default`). While `stripImageMetadata` is on, an upload of an

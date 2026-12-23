@@ -44,8 +44,8 @@ export interface RuntimeState {
   orphansSkipLogged: boolean;
   undeliveredWaitLogged: boolean;
   copiesRecorded: boolean;
-  /** How often this process wrote each output file; part of what names a stored HTML file. */
-  outputWrites: Map<string, number>;
+  /** Per output file, how often this process began or ended writing it, and the status row it wrote it for last, `null` while it replaces the output of another row. */
+  outputWrites: Map<string, { count: number; rowId: string | null }>;
   loop: BackgroundLoop | undefined;
 }
 

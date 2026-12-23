@@ -1,14 +1,10 @@
-import { gunzip } from "node:zlib";
-import { promisify } from "node:util";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { copyKeyOf, gzipBytes } from "./compress.ts";
-import { encodePieces, joined, nextTurn, sha256, sha256InSlices } from "./encoding.ts";
+import { encodePieces, hashOfStored, joined, nextTurn, sha256, sha256InSlices } from "./encoding.ts";
 import type { ExportCount, IndexEntry } from "./indexes.ts";
 import { cutAtWord, SEARCH_CONTENT_TYPE, SEARCH_DIRECTORY, searchEntryOf, searchFileName, searchLinePieces, searchLinesOf, searchTextOf, type SearchText } from "./search.ts";
-
-const gunzipAsync = promisify(gunzip);
 
 const SEARCH_CACHE_CHARS = 16 * 1024 * 1024;
 const OWNER_CHARS = 8;
@@ -127,6 +123,12 @@ function ownersOf(entries: readonly IndexEntry[], locale: string): Map<string, s
   return new Map(entries.filter((entry) => entry.locale === locale).map((entry) => [entry.path, ownerOf(entry)]));
 }
 
+/** Whether the HTML file of an entry holds the output of a page that is not listed at its URL, as after another page left the path. */
+export function holdsForeignPage(entry: IndexEntry): boolean {
+  const writer = entry.writtenFor?.();
+  return writer === null || (writer !== undefined && writer !== entry.rowId && !(entry.sharedWith ?? []).includes(writer));
+}
+
 export interface SearchFiles {
   /** Writes the search index file of every delivered locale from the stored HTML. With `alone` it does not let other due work run between two pages. */
   exportAll(alone?: boolean): Promise<Result<ExportCount, KestrelError>>;
@@ -155,27 +157,15 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     return result;
   };
 
-  const hashOf = async (key: string, unpack: boolean): Promise<Result<string | null, KestrelError>> => {
-    const stored = await blobs.get(key);
-    if (isErr(stored)) return stored.error.code === "NOT_FOUND" ? ok(null) : stored;
-    if (stored.value === null) return ok(null);
-    if (!unpack) return ok(await sha256InSlices(stored.value));
-    try {
-      return ok(await sha256InSlices(await gunzipAsync(stored.value)));
-    } catch {
-      return ok(null);
-    }
-  };
-
   const storedHashes = async (key: string): Promise<Result<Array<string | null>, KestrelError>> => {
-    const file = await hashOf(key, false);
+    const file = await hashOfStored(blobs, key, false);
     if (isErr(file)) return file;
-    const copy = await hashOf(copyKeyOf(key), true);
+    const copy = await hashOfStored(blobs, copyKeyOf(key), true);
     return isErr(copy) ? copy : ok([file.value, copy.value]);
   };
 
   const removeIfOwn = async (key: string, unpack: boolean, record: SearchFileRecord): Promise<Result<void, KestrelError>> => {
-    const hash = await hashOf(key, unpack);
+    const hash = await hashOfStored(blobs, key, unpack);
     if (isErr(hash)) return hash;
     return record.some((version) => version.hash === hash.value) ? blobs.remove(key) : ok();
   };
@@ -247,6 +237,7 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     const read = new Map<string, PageText>();
     const sizes = listSizes();
     return async (entry) => {
+      if (holdsForeignPage(entry)) return ok(null);
       const own = read.get(entry.rowId);
       if (matches(own, entry)) return ok(own);
       const cached = cache.get(entry.rowId);
@@ -256,7 +247,7 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
       }
       const stored = await entry.html();
       if (isErr(stored)) return stored;
-      if (stored.value === null) return ok(null);
+      if (stored.value === null || holdsForeignPage(entry)) return ok(null);
       const found = searchTextOf(stored.value);
       if (found === null) logger.info("delivery/static: the delivered page has a robots meta with noindex, the search index leaves it out", { type: entry.type, id: entry.docId, locale: entry.locale, path: entry.path });
       const page: PageText = { headings: (found?.headings ?? []).map(copied), text: copied(cutAtWord(found?.text ?? "", config.maxTextChars)), excluded: found === null, revision: entry.revision, key: entry.htmlKey, size: Buffer.byteLength(stored.value) };

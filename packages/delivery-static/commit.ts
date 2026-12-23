@@ -11,6 +11,13 @@ export function createCommit(rt: Runtime) {
   const { dbFailure, backoffMs, toPublic, readRow, logged } = rt.base;
 
   const commit = async (flight: Flight, output: OutputRef, before: StatusRow | null, renderId: string, target: Target, work: Work): Promise<Result<RenderOutcome, DeliveryError>> => {
+    const uploads = { settled: true };
+    const outcome = await write(flight, output, before, renderId, target, work, uploads);
+    if (work.upload !== undefined && uploads.settled && !isErr(outcome)) await rt.removal.dropUpload(renderId);
+    return outcome;
+  };
+
+  const write = async (flight: Flight, output: OutputRef, before: StatusRow | null, renderId: string, target: Target, work: Work, uploads: { settled: boolean }): Promise<Result<RenderOutcome, DeliveryError>> => {
     const set = await rt.depsets.recordSet(output, before, renderId, work.set);
     const dropOwnSet = async (): Promise<void> => {
       if (set === null) return;
@@ -109,6 +116,8 @@ export function createCommit(rt: Runtime) {
           if (isErr(cleared)) logger.error("delivery/static: could not record that the files an output left are removed, the recovery pass removes them again", { ...output, error: cleared.error.message });
         }
       }
+      const arrived = target.state === "live" && !(before !== null && (before.state === "live" || before.state === "error") && before.path === target.path);
+      if (arrived) logged("could not note that a redirected page lost the files it kept at a path another page took over", { ...output, path: target.path })(await rt.removal.takeOver(target.path ?? "", ownId, Object.values(work.written)));
       const previousSet = before?.depSet ?? null;
       if (previousSet !== null && previousSet !== set?.setId) logged("could not retire the previous dependency set, the sweep removes it", output)(await rt.depsets.setState(previousSet, "retired"));
       if (set !== null) logged("could not adopt the new dependency set, the sweep adopts it", output)(await rt.depsets.setState(set.setId, "current"));
@@ -145,21 +154,14 @@ export function createCommit(rt: Runtime) {
     const current = after.value;
     if (current === null && before?.state === "deleted") {
       await dropOwnSet();
-      return commit(flight, output, null, renderId, target, work);
+      return write(flight, output, null, renderId, target, work, uploads);
     }
     const stillServed = current !== null && (current.state === "live" || current.state === "error");
     if (Object.keys(work.written).length > 0 && work.renderPath !== null && !(stillServed && current.path === work.renderPath)) {
-      const owned = await rt.removal.pathOwned(work.renderPath);
-      if (isErr(owned)) return owned;
-      if (!owned.value) {
-        const keys = Object.values(work.written);
-        const removed = await rt.removal.removeFiles(work.renderPath, keys);
-        if (isErr(removed)) {
-          const recorded = await rt.removal.recordLostRender(renderId, work.renderPath, keys);
-          const where = { ...output, path: work.renderPath };
-          if (isErr(recorded)) logger.error("delivery/static: could not remove the files of a render that lost and could not record them, they stay until removed by hand", { ...where, error: removed.error.message, recordError: recorded.error.message });
-          else logger.error("delivery/static: could not remove the files of a render that lost, the recovery pass removes them", { ...where, error: removed.error.message });
-        }
+      const settled = work.upload === undefined ? ok() : await rt.removal.settleUpload({ ...work.upload, keys: Object.values(work.written) });
+      if (isErr(settled)) {
+        uploads.settled = false;
+        logger.error("delivery/static: could not remove the files of a render that lost, the recovery pass removes them", { ...output, path: work.renderPath, error: settled.error.message });
       }
     }
     await dropOwnSet();

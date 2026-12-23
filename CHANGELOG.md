@@ -1067,6 +1067,18 @@ section and later are checked against the rule reference.
   migrations the rebuilds on `migrations.applied` no longer have to be started by hand. An event raised after `start()`
   is delivered at once and can overtake the held ones. A `stop()` without a `start()`
   that delivers them logs their names.
+- `delivery-static`: the text of a withdrawn page no longer stays public at an address another page took over. In 6.0.0
+  to 6.1.0, when a page was deleted, moved, or set to draft and renamed while it was still being rendered, and another
+  page was published at its address in that time, the late render overwrote the file of that other page. The address
+  then showed the withdrawn page, without a log line, until the other page was rendered again, and `llms-full.txt` took
+  its text over. A late render now stores nothing once its page left the address. If the page leaves during the upload
+  itself, the other page is rendered again and a warning names the address and both pages. The same holds after a process
+  stopped in between, at a redirected address that keeps its files, and when a page leaves an address that a page whose
+  own move is not rendered yet still holds.
+  On 6.x, publish the page that took over the address once more. **Existing damage is repaired only when every page is
+  rendered again.** The update does that by itself only if the project runs `delivery.checkBuild` with a new build id at
+  boot; otherwise run "publish all" once, see the
+  [upgrade guide](docs/upgrading.md#delivery-static-publish-every-page-once).
 - `site-default`: pages in a tree that breaks a rule can be saved again. A home page with subpages, a home page
   holding a mounted collection, a home page with a parent and pages deeper than a lowered `maxDepth` no longer
   refuse every save, not even a new title, `site.indexMounts` keeps a mount the home page already holds, and

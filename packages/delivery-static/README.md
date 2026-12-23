@@ -130,7 +130,7 @@ What happens to the files of the last render depends on the reason:
 - `gone`: they are removed.
 - `redirected`: with `redirectedFiles: "keep"` (default) they stay, so the address serves the last rendered state
   until something in front of the files answers the redirect. They still belong to the row: unpublishing, moving or
-  rendering the page again removes or replaces them. With `redirectedFiles: "remove"` they are removed; use it when
+  rendering the page again removes or replaces them, and a page that is published at the address takes them over. With `redirectedFiles: "remove"` they are removed; use it when
   the redirect is answered at once. A changed setting reaches a page with its next render.
 
 A withheld page is rendered again by `delivery.publish`, `delivery.markAll`, `delivery.checkBuild`, a move and
@@ -566,11 +566,28 @@ render abandoned at the timeout is never written, but keeps its memory until it 
 `readStaleStatus.abandoned` counts those.
 
 **Concurrent renders, unpublish, crashes.** Every status write compares and increments the row's `version`, so an
-older render never overwrites a newer write. A render that loses removes the files it wrote, unless an output is
-live at that path, and marks its output again whenever that output is still `live` or `error`, so the newer write
-is always followed by a render of the current content. When the blob store cannot remove the files of a render that
-lost, a row in `delivery_state` holds the path and keys, and `delivery.resumeStale` removes them once
-`claimTtlSeconds` have passed, unless an output owns the path by then. `delivery.unpublish` leaves a `deleted` row for every locale
+older render never overwrites a newer write. A render that loses marks its output again whenever that output is still
+`live` or `error`, so the newer write is always followed by a render of the current content.
+
+A render can also end after its page left the path: it was deleted, moved, or set to draft and renamed meanwhile. Right
+before each upload it reads its status row again and stores nothing once the row changed and no longer serves the path.
+When the page leaves during the upload itself, what happens to the files depends on who has the path by then:
+
+- nobody: files that still hold what the late render wrote are removed, never one another page stored since;
+- another page that is delivered there: that page is rendered again, also when it is rendering at that moment, and a
+  warning names the path and both pages;
+- a redirected page that kept its files there: files that hold what the late render wrote are removed, because they are
+  no longer the redirected page's, and its status then says `filesKept: false`; files of its own stay. The same warning
+  is logged.
+
+A page that leaves a path another status row still names, such as a page whose own move has not been rendered yet, has
+that page rendered again too, and until then no index file lists the text it left. A page published at the path of a
+redirected one takes over the files that one kept.
+
+Before the first upload each render notes the path, the keys and the hashes in `delivery_state` (`lost-render:<id>`) and
+drops the note once its status row is written. A note that stays, because the process stopped in between or the blob
+store could not remove a file, is settled the same way by `delivery.resumeStale` once `claimTtlSeconds` have passed. A
+render whose note cannot be written stores nothing and counts as a failed attempt. `delivery.unpublish` leaves a `deleted` row for every locale
 (also one that was never rendered), which blocks a render still in flight, and which `delivery.resumeStale` removes
 after `claimTtlSeconds`; reads never return it.
 

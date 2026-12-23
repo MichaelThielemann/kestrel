@@ -344,7 +344,17 @@ describe("delivery/static: a withheld address", () => {
     expect(h.pageFiles()).toEqual([]);
   });
 
-  it("is no orphan finding while its files are kept, and another output leaving the path does not remove them", async () => {
+  it("is no orphan finding while its files are kept", async () => {
+    const h = await publishedThenWithheld();
+    expectOk(await h.delivery.checkBuild("b1"));
+    await h.drain();
+    expect(h.pageFiles()).toContain("site/old/index.html");
+    h.clock.at += 10 * 60_000;
+    expectOk(await h.delivery.resumeStale());
+    expect(expectOk(await h.delivery.readStaleStatus()).orphans).toMatchObject({ count: 0 });
+  });
+
+  it("loses the files it kept to a page that is published at its path, which takes them along when it leaves", async () => {
     const h = await publishedThenWithheld();
     expectOk(await h.delivery.checkBuild("b1"));
     h.answers.at.clear();
@@ -354,10 +364,10 @@ describe("delivery/static: a withheld address", () => {
     await h.publish("p2");
     h.answers.at.set("/old", MOVED);
     await h.drain();
-    expect(h.pageFiles()).toContain("site/old/index.html");
+    expect(h.pageFiles()).not.toContain("site/old/index.html");
     h.clock.at += 10 * 60_000;
     expectOk(await h.delivery.resumeStale());
-    expect(expectOk(await h.delivery.readStaleStatus()).orphans).toMatchObject({ count: 0 });
+    expect(expectOk(await h.delivery.readStaleStatus())).toMatchObject({ orphans: { count: 0 }, withheld: { redirected: 1, outputs: [{ filesKept: false }] } });
   });
 
   it("does not own its path once its files are removed", async () => {

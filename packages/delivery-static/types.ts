@@ -255,6 +255,17 @@ export interface Work {
   written: Record<string, string>;
   set: SetPlan;
   failure: string | null;
+  /** What was noted before the first upload; absent when nothing was uploaded. */
+  upload?: RenderUpload;
+}
+
+/** What a render is about to store at a path, noted before its first upload and dropped once its status row and its files agree. */
+export interface RenderUpload {
+  path: string;
+  keys: string[];
+  /** The sha256 (hex) of the content per key; of the unpacked content for a gzip copy. */
+  hashes: Record<string, string>;
+  output: { type: string; docId: string; locale: string };
 }
 
 export interface Change {

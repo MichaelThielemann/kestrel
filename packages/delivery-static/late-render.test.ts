@@ -1,0 +1,366 @@
+import { gunzipSync } from "node:zlib";
+import { afterEach, describe, expect, it } from "vitest";
+import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
+import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
+import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
+import { err, failure, ok } from "@michaelthielemann/kestrel-contracts/errors";
+import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
+import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
+import type { Logger } from "@michaelthielemann/kestrel/logger";
+import { createDeliveryStatic, OUTPUT_STALE, STATE, type Delivery, type OutputTarget } from "./impl.ts";
+import { configSchema } from "./module.ts";
+
+const model: ContentModel = {
+  types: { pages: { kind: "multi", fields: { slug: { type: "slug", required: true, unique: true }, title: { type: "text" }, text: { type: "text" }, status: { type: "enum", options: ["draft", "published"] } } } },
+};
+const OLD = "Zugvogelbeobachtung";
+const NEW = "Nachfolgeseite";
+const FILE = "site/a/index.html";
+const CLAIM_TTL_MS = 300_000;
+
+const instances: Delivery[] = [];
+
+afterEach(async () => {
+  for (const instance of instances.splice(0)) await instance.close();
+});
+
+function gate() {
+  let arrive = (): void => {};
+  let open = (): void => {};
+  const reached = new Promise<void>((resolve) => (arrive = resolve));
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  return { reached, opened, arrive: () => arrive(), open: () => open() };
+}
+
+async function setUp(config: Record<string, unknown> = {}) {
+  const db = createFakePersistence();
+  const content = await createContentDefault(model, db, Date.now, { trashRetentionDays: 30 });
+  const files = new Map<string, Uint8Array>();
+  const failPut = new Set<string>();
+  const hooks: { render?: (text: string) => Promise<void>; put?: (key: string, text: string) => Promise<void>; stored?: (key: string, text: string) => Promise<void> } = {};
+  const removed: string[] = [];
+  const decode = (key: string, data: Uint8Array): string => new TextDecoder().decode(key.endsWith(".gz") ? gunzipSync(data) : data);
+  const blobs: Blobstore = {
+    async put(key, data) {
+      const text = decode(key, data);
+      await hooks.put?.(key, text);
+      if (failPut.has(key)) return err(failure("TRANSIENT", `cannot write ${key}`));
+      files.set(key, data);
+      await hooks.stored?.(key, text);
+      return ok();
+    },
+    get: async (key) => ok(files.get(key) ?? null),
+    async remove(key) {
+      if (files.has(key)) removed.push(`${key} ${decode(key, files.get(key) ?? new Uint8Array()).includes(NEW) ? NEW : OLD}`);
+      files.delete(key);
+      return ok();
+    },
+    move: () => Promise.reject(new Error("n/a")),
+    list: async (prefix) => ok([...files].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
+  };
+  const redirected = new Set<string>();
+  const renderer: Renderer = {
+    formats: () => ["html"],
+    async render({ id, document }) {
+      const text = String(document.text);
+      await hooks.render?.(text);
+      if (redirected.has(id)) return ok({ kind: "withheld", reason: "redirected", target: "/ziel" });
+      return ok({ kind: "rendered", data: `<main><h1>${String(document.title)}</h1><p>${text}</p></main>`, contentType: "text/html", extension: "html" });
+    },
+  };
+  const jobs: OutputTarget[] = [];
+  const warnings: Array<{ message: string; data: unknown }> = [];
+  const logger: Logger = { step() {}, info() {}, error() {}, warn: (message, data) => void warnings.push({ message, data }) };
+  const clock = { offset: 0 };
+  const start = async (): Promise<Delivery> => {
+    const parsed = configSchema.parse({ types: { pages: {} }, prefix: "site/", robots: { policy: "allow" }, precompress: true, llms: { full: true }, search: { enabled: true }, dependencies: { render: "events" }, ...config });
+    const events = {
+      async emit(name: string, data: Record<string, unknown>) {
+        if (name === OUTPUT_STALE) jobs.push({ type: String(data.type), docId: String(data.docId), locale: String(data.locale) });
+      },
+      on: () => () => {},
+    };
+    const delivery = await createDeliveryStatic(parsed, { content, site: createSiteDefault(content), renderer, blobs, db, logger, events }, () => Date.now() + clock.offset);
+    instances.push(delivery);
+    return delivery;
+  };
+  const delivery = await start();
+  const create = async (slug: string, text: string): Promise<string> => expectOk(await content.create("pages", { slug, title: "Titel", text, status: "published" })).id;
+  const publish = async (id: string): Promise<void> => void expectOk(await delivery.publish("pages", id));
+  const text = (key: string): string => (files.has(key) ? decode(key, files.get(key) ?? new Uint8Array()) : "");
+  const work = async (): Promise<void> => {
+    for (let job = jobs.shift(); job !== undefined; job = jobs.shift()) expectOk(await delivery.republishOutput(job));
+  };
+  const settle = async (): Promise<void> => {
+    await work();
+    for (const run of ["exportIndexes", "exportLlmsFull", "exportSearchIndex"] as const) expectOk(await delivery[run]());
+  };
+  return { db, content, files, failPut, hooks, removed, redirected, jobs, warnings, clock, start, delivery, create, publish, text, work, settle };
+}
+
+type Site = Awaited<ReturnType<typeof setUp>>;
+
+const EVERYWHERE = [FILE, `${FILE}.gz`, "site/llms-full.txt", "site/llms-full.txt.gz", "site/_search/und.json", "site/_search/und.json.gz"];
+
+const LEAVES: Record<string, (s: Site, id: string) => Promise<void>> = {
+  "was set to draft and renamed": async (s, id) => {
+    expectOk(await s.content.update("pages", id, { status: "draft", slug: "alt" }));
+    await s.publish(id);
+  },
+  "moved to another path": async (s, id) => {
+    expectOk(await s.content.update("pages", id, { slug: "umgezogen" }));
+    await s.publish(id);
+  },
+  "was deleted": async (s, id) => {
+    expectOk(await s.content.remove("pages", id));
+    expectOk(await s.delivery.unpublish("pages", id));
+  },
+  "went to the trash": async (s, id) => {
+    expectOk(await s.content.trash!.trash("pages", id, { id: null, name: null }));
+    expectOk(await s.content.remove("pages", id));
+    expectOk(await s.delivery.unpublish("pages", id));
+  },
+};
+
+function hold(s: Site, at: "render" | "put", word: string) {
+  const held = gate();
+  let armed = true;
+  const wait = async (text: string): Promise<void> => {
+    if (!armed || !text.includes(word)) return;
+    armed = false;
+    held.arrive();
+    await held.opened;
+  };
+  if (at === "render") s.hooks.render = wait;
+  else s.hooks.put = (key, text) => (key === FILE ? wait(text) : Promise.resolve());
+  return held;
+}
+
+describe("a render that ends after its page left the path and another page took it over", () => {
+  for (const [how, leave] of Object.entries(LEAVES)) {
+    for (const at of ["render", "put"] as const) {
+      it(`leaves nothing of the page that ${how} at the path when the ${at === "put" ? "upload" : "renderer"} was slow`, async () => {
+        const s = await setUp();
+        const old = await s.create("a", OLD);
+        await s.publish(old);
+        const held = hold(s, at, OLD);
+        const late = s.delivery.publish("pages", old);
+        await held.reached;
+        await leave(s, old);
+        const successor = await s.create("a", NEW);
+        await s.publish(successor);
+        held.open();
+        expectOk(await late);
+        if (at === "render") expect(s.text(FILE)).toContain(NEW);
+        else expect(s.jobs).toContainEqual({ type: "pages", docId: successor, locale: "" });
+        await s.settle();
+        for (const file of EVERYWHERE) expect(s.text(file), file).toContain(NEW);
+        for (const file of [FILE, `${FILE}.gz`]) expect(s.text(file), file).not.toContain(OLD);
+        if (how !== "moved to another path") for (const file of EVERYWHERE) expect(s.text(file), file).not.toContain(OLD);
+        expect(s.removed.filter((entry) => entry === `${FILE} ${NEW}`)).toEqual([]);
+        expect(expectOk(await s.db.count(STATE, { id: { like: "lost-render:%" } }))).toBe(0);
+        const warned = s.warnings.filter(({ message }) => message.includes("a render of pages/"));
+        expect(warned.map(({ data }) => data)).toEqual(at === "put" ? [{ path: "/a", late: `pages/${old}`, delivered: [`pages/${successor}`] }] : []);
+        for (const { message } of warned) for (const part of ["/a", old, successor]) expect(message).toContain(part);
+        expect(JSON.stringify(s.warnings)).not.toContain(OLD);
+      });
+    }
+  }
+
+  it("is noticed by a successor that is rendering at that moment", async () => {
+    const s = await setUp();
+    const old = await s.create("a", OLD);
+    const slow = hold(s, "put", OLD);
+    const late = s.delivery.publish("pages", old);
+    await slow.reached;
+    await LEAVES["was deleted"]!(s, old);
+    const successor = await s.create("a", NEW);
+    const committing = gate();
+    s.hooks.stored = async (key, text) => {
+      if (key !== FILE || !text.includes(NEW)) return;
+      delete s.hooks.stored;
+      committing.arrive();
+      await committing.opened;
+    };
+    const publishing = s.delivery.publish("pages", successor);
+    await committing.reached;
+    slow.open();
+    expectOk(await late);
+    committing.open();
+    expectOk(await publishing);
+    await s.settle();
+    for (const file of EVERYWHERE) {
+      expect(s.text(file), file).toContain(NEW);
+      expect(s.text(file), file).not.toContain(OLD);
+    }
+  });
+
+  it("never deletes the file a successor stored last, even before that successor has a status", async () => {
+    const s = await setUp();
+    const old = await s.create("a", OLD);
+    await s.publish(old);
+    const lost = gate();
+    s.hooks.stored = async (key, text) => {
+      if (key !== `${FILE}.gz` || !text.includes(OLD)) return;
+      lost.arrive();
+      await lost.opened;
+    };
+    const late = s.delivery.publish("pages", old);
+    await lost.reached;
+    await LEAVES["was deleted"]!(s, old);
+    const successor = await s.create("a", NEW);
+    const committing = gate();
+    s.hooks.stored = async (key, text) => {
+      if (key !== `${FILE}.gz` || !text.includes(NEW)) return;
+      delete s.hooks.stored;
+      committing.arrive();
+      await committing.opened;
+    };
+    const publishing = s.delivery.publish("pages", successor);
+    await committing.reached;
+    lost.open();
+    expectOk(await late);
+    expect(s.text(FILE)).toContain(NEW);
+    expect(s.text(`${FILE}.gz`)).toContain(NEW);
+    committing.open();
+    expectOk(await publishing);
+    await s.settle();
+    for (const file of EVERYWHERE) expect(s.text(file), file).toContain(NEW);
+    expect(s.removed.filter((entry) => entry === `${FILE} ${NEW}`)).toEqual([]);
+  });
+
+  it("does not stay under a redirected successor that keeps its files, and never costs one its own files", async () => {
+    for (const order of ["late last", "successor last"] as const) {
+      const s = await setUp();
+      const old = await s.create("a", OLD);
+      const slow = hold(s, "put", OLD);
+      const late = s.delivery.publish("pages", old);
+      await slow.reached;
+      await LEAVES["was deleted"]!(s, old);
+      const successor = await s.create("a", NEW);
+      await s.publish(successor);
+      s.redirected.add(successor);
+      await s.publish(successor);
+      expect(s.text(FILE)).toContain(NEW);
+      if (order === "successor last") {
+        const own = s.files.get(FILE)!;
+        const copy = s.files.get(`${FILE}.gz`)!;
+        s.hooks.stored = async (key) => {
+          if (key === FILE) s.files.set(FILE, own);
+          if (key === `${FILE}.gz`) s.files.set(`${FILE}.gz`, copy);
+        };
+      }
+      slow.open();
+      expectOk(await late);
+      const [status] = expectOk(await s.delivery.status("pages", successor));
+      if (order === "late last") {
+        expect([s.files.has(FILE), s.files.has(`${FILE}.gz`)]).toEqual([false, false]);
+        expect(status).toMatchObject({ state: "withheld", withheld: { filesKept: false } });
+        expect(s.warnings.filter(({ message }) => message.includes("so they are removed"))).toHaveLength(1);
+      } else {
+        expect(s.text(FILE)).toContain(NEW);
+        expect(s.text(`${FILE}.gz`)).toContain(NEW);
+        expect(status).toMatchObject({ state: "withheld", withheld: { filesKept: true } });
+      }
+    }
+  });
+
+  it("is repaired by the recovery pass when the process stopped between the upload and the status", async () => {
+    for (const taken of ["nobody", "a page", "a redirected page"] as const) {
+      const s = await setUp();
+      const old = await s.create("a", OLD);
+      const stopped = gate();
+      s.hooks.stored = async (key, text) => {
+        if (key !== `${FILE}.gz` || !text.includes(OLD)) return;
+        stopped.arrive();
+        await new Promise(() => {});
+      };
+      const uploading = hold(s, "put", OLD);
+      void s.delivery.publish("pages", old);
+      await uploading.reached;
+      await LEAVES["was deleted"]!(s, old);
+      const successor = taken === "nobody" ? null : await s.create("a", NEW);
+      if (successor !== null) await s.publish(successor);
+      if (successor !== null && taken === "a redirected page") {
+        s.redirected.add(successor);
+        await s.publish(successor);
+      }
+      uploading.open();
+      await stopped.reached;
+      expect(s.text(FILE)).toContain(OLD);
+      const next = await s.start();
+      expectOk(await next.resumeStale());
+      expect(s.text(FILE)).toContain(OLD);
+      s.clock.offset = CLAIM_TTL_MS + 1000;
+      expectOk(await next.resumeStale());
+      for (let job = s.jobs.shift(); job !== undefined; job = s.jobs.shift()) expectOk(await next.republishOutput(job));
+      expect(s.text(FILE).includes(OLD) || s.text(`${FILE}.gz`).includes(OLD), taken).toBe(false);
+      expect(s.text(FILE).includes(NEW), taken).toBe(taken === "a page");
+      expect(expectOk(await s.db.count(STATE, { id: { like: "lost-render:%" } }))).toBe(0);
+    }
+  });
+});
+
+describe("a page that leaves a path another status row still names", () => {
+  it("is in no index file afterwards, although an export kept its text for the page listed at the path", async () => {
+    const s = await setUp();
+    const ids: string[] = [];
+    for (let i = 0; i < 4; i++) ids.push(expectOk(await s.content.create("pages", { slug: `x${i}`, title: "Titel", status: "draft" })).id);
+    const [listed = "", guest = ""] = ids.sort();
+    const put = async (id: string, values: Record<string, unknown>): Promise<void> => void expectOk(await s.content.update("pages", id, values));
+    await put(listed, { slug: "a", text: NEW, status: "published" });
+    await s.publish(listed);
+    await put(listed, { slug: "b" });
+    await put(guest, { slug: "a", text: OLD, status: "published" });
+    await s.publish(guest);
+    for (const run of ["exportSearchIndex", "exportLlmsFull"] as const) expectOk(await s.delivery[run]());
+    for (const file of EVERYWHERE.slice(2)) expect(s.text(file), file).toContain(OLD);
+    await LEAVES["was deleted"]!(s, guest);
+    for (const run of ["exportSearchIndex", "exportLlmsFull"] as const) expectOk(await s.delivery[run]());
+    for (const file of EVERYWHERE.slice(2)) expect(s.text(file), file).not.toContain(OLD);
+
+    await put(listed, { slug: "a" });
+    s.failPut.add(FILE);
+    expect(expectOk(await s.delivery.publish("pages", listed))[0]?.state).toBe("error");
+    s.failPut.clear();
+    for (const run of ["exportSearchIndex", "exportLlmsFull"] as const) expectOk(await s.delivery[run]());
+    for (const file of EVERYWHERE.slice(2)) expect(s.text(file), file).not.toContain(OLD);
+
+    const uploading = gate();
+    s.hooks.put = async (key) => {
+      if (key !== FILE) return;
+      delete s.hooks.put;
+      uploading.arrive();
+      await uploading.opened;
+    };
+    const publishing = s.delivery.publish("pages", listed);
+    await uploading.reached;
+    expect(s.text(FILE)).toContain(OLD);
+    for (const run of ["exportSearchIndex", "exportLlmsFull"] as const) expectOk(await s.delivery[run]());
+    for (const file of EVERYWHERE.slice(2)) expect(s.text(file), file).not.toContain(OLD);
+    uploading.open();
+    expectOk(await publishing);
+    await s.settle();
+    for (const file of EVERYWHERE) expect(s.text(file), file).toContain(NEW);
+  });
+
+  it("has the other page rendered again, and its text is in no index file until then", async () => {
+    const s = await setUp();
+    const moved = await s.create("a", NEW);
+    await s.publish(moved);
+    expectOk(await s.content.update("pages", moved, { slug: "b" }));
+    const guest = await s.create("a", OLD);
+    await s.publish(guest);
+    await LEAVES["was deleted"]!(s, guest);
+    expect(s.jobs).toEqual([{ type: "pages", docId: moved, locale: "" }]);
+    expectOk(await s.delivery.exportIndexes());
+    expectOk(await s.delivery.exportSearchIndex());
+    expectOk(await s.delivery.exportLlmsFull());
+    for (const file of EVERYWHERE.slice(2)) expect(s.text(file), file).not.toContain(OLD);
+    await s.settle();
+    expect(s.files.has(FILE)).toBe(false);
+    expect(s.text("site/b/index.html")).toContain(NEW);
+  });
+});
