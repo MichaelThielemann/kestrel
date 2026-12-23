@@ -48,7 +48,7 @@ describe("the storage of authn/multi", () => {
     ]);
     expect(expectOk(await guardStorage(storage(), { db, mode: "check" })).state).toBe("current");
     const authn = await createAuthnMulti(config, db);
-    expect(expectErr(await authn.createUser({ username: "ANNA", password: "long-enough" }), "CONFLICT").details).toEqual({ field: "username" });
+    expect(expectErr(await authn.createUser({ username: "ANNA", password: "long-enough" }), "CONFLICT").details).toEqual({ field: "username", reason: "username" });
   });
 
   it("lists names that fold alike in its detection and plan, and refuses to apply while they are stored", async () => {

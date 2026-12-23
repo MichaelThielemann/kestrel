@@ -950,16 +950,16 @@ describe("authn/multi structured refusals", () => {
     const a = await createAuthnMulti(config, createFakePersistence());
     expectOk(await a.createUser({ username: "max", password: "long-enough" }));
     const eve = expectOk(await a.createUser({ username: "eve", password: "long-enough" }));
-    for (const username of ["max", "Max", " MAX "]) expect(expectErr(await a.createUser({ username, password: "long-enough" }), "CONFLICT").details, username).toEqual({ field: "username" });
-    expect(expectErr(await a.updateUser(eve.id, { username: "max" }), "CONFLICT").details).toEqual({ field: "username" });
-    expect(expectErr(await a.updateUser(eve.id, { username: "MAX" }), "CONFLICT").details).toEqual({ field: "username" });
+    for (const username of ["max", "Max", " MAX "]) expect(expectErr(await a.createUser({ username, password: "long-enough" }), "CONFLICT").details, username).toEqual({ field: "username", reason: "username" });
+    expect(expectErr(await a.updateUser(eve.id, { username: "max" }), "CONFLICT").details).toEqual({ field: "username", reason: "username" });
+    expect(expectErr(await a.updateUser(eve.id, { username: "MAX" }), "CONFLICT").details).toEqual({ field: "username", reason: "username" });
   });
 
   it("marks a name the database refuses after the check with the field username", async () => {
     const a = await createAuthnMulti(config, createFakePersistence());
     const race = await Promise.all([a.createUser({ username: "race", password: "long-enough" }), a.createUser({ username: "race", password: "long-enough" })]);
     const lost = race.find((r) => !r.ok);
-    expect(lost && !lost.ok ? lost.error.details : null).toEqual({ field: "username" });
+    expect(lost && !lost.ok ? lost.error.details : null).toEqual({ field: "username", reason: "username" });
   });
 });
 
@@ -969,7 +969,7 @@ describe("authn/multi folded names", () => {
     const race = await Promise.all([a.createUser({ username: "max", password: "long-enough" }), a.createUser({ username: "Max", password: "long-enough" })]);
     expect(race.filter((r) => r.ok)).toHaveLength(1);
     const lost = race.find((r) => !r.ok);
-    expect(lost && !lost.ok ? lost.error : null).toMatchObject({ code: "CONFLICT", details: { field: "username" } });
+    expect(lost && !lost.ok ? lost.error : null).toMatchObject({ code: "CONFLICT", details: { field: "username", reason: "username" } });
     expect(expectOk(await a.listUsers())).toHaveLength(1);
   });
 

@@ -1,9 +1,10 @@
 import { failure, type KestrelError } from "@michaelthielemann/kestrel-contracts/errors";
 import { canonicalName, foldName } from "@michaelthielemann/kestrel-contracts/helpers/user-names";
 import type { User } from "./impl.ts";
+import type { AuthnReason } from "./reasons.ts";
 
 export function usernameTaken(message: string): KestrelError<"CONFLICT"> {
-  return failure("CONFLICT", message, { details: { field: "username" } });
+  return failure("CONFLICT", message, { details: { field: "username", reason: "username" satisfies AuthnReason } });
 }
 
 export function isNameConflict(error: KestrelError): boolean {
