@@ -9867,7 +9867,7 @@
                   },
                   "reason": {
                     "type": "string",
-                    "description": "not_found or not_trashed from media-default; an earlier step of a purge may add its own, such as referenced"
+                    "description": "not_found, not_trashed or, from media.restore, delete_started (the delete of the item has begun, and its file may be gone) from media-default; an earlier step of a purge may add its own, such as referenced"
                   }
                 },
                 "required": [
@@ -10081,7 +10081,7 @@
                   },
                   "reason": {
                     "type": "string",
-                    "description": "not_found or not_trashed from media-default; an earlier step of a purge may add its own, such as referenced"
+                    "description": "not_found, not_trashed or, from media.restore, delete_started (the delete of the item has begun, and its file may be gone) from media-default; an earlier step of a purge may add its own, such as referenced"
                   }
                 },
                 "required": [
@@ -10179,7 +10179,7 @@
       "factory": false,
       "description": {
         "effect": "read",
-        "summary": "The trashed items, most recently trashed first, with trashedAt and expiresAt and no public path; with texts, q also matches the alt text, title and description",
+        "summary": "The trashed items and those whose delete is not finished, most recently trashed first, with trashedAt and expiresAt and no public path; with texts, q also matches the alt text, title and description",
         "reads": [],
         "writes": [
           "result",
@@ -10508,7 +10508,7 @@
                   },
                   "reason": {
                     "type": "string",
-                    "description": "not_found or not_trashed from media-default; an earlier step of a purge may add its own, such as referenced"
+                    "description": "not_found, not_trashed or, from media.restore, delete_started (the delete of the item has begun, and its file may be gone) from media-default; an earlier step of a purge may add its own, such as referenced"
                   }
                 },
                 "required": [
@@ -10534,7 +10534,7 @@
       "factory": false,
       "description": {
         "effect": "read",
-        "summary": "Select every trashed item into result.ids for media.purge",
+        "summary": "Select every trashed item, and every one whose delete is not finished, into result.ids for media.purge",
         "reads": [],
         "writes": [
           "result"
@@ -10559,7 +10559,7 @@
                   },
                   "reason": {
                     "type": "string",
-                    "description": "not_found or not_trashed from media-default; an earlier step of a purge may add its own, such as referenced"
+                    "description": "not_found, not_trashed or, from media.restore, delete_started (the delete of the item has begun, and its file may be gone) from media-default; an earlier step of a purge may add its own, such as referenced"
                   }
                 },
                 "required": [
@@ -10582,7 +10582,7 @@
       "factory": false,
       "description": {
         "effect": "read",
-        "summary": "Select the trashed items whose trashRetentionDays have run out into result.ids for media.purge",
+        "summary": "Select the trashed items whose trashRetentionDays have run out, and every item whose delete is not finished, into result.ids for media.purge",
         "reads": [],
         "writes": [
           "result"
@@ -10607,7 +10607,7 @@
                   },
                   "reason": {
                     "type": "string",
-                    "description": "not_found or not_trashed from media-default; an earlier step of a purge may add its own, such as referenced"
+                    "description": "not_found, not_trashed or, from media.restore, delete_started (the delete of the item has begun, and its file may be gone) from media-default; an earlier step of a purge may add its own, such as referenced"
                   }
                 },
                 "required": [
@@ -10672,7 +10672,7 @@
                   },
                   "reason": {
                     "type": "string",
-                    "description": "not_found or not_trashed from media-default; an earlier step of a purge may add its own, such as referenced"
+                    "description": "not_found, not_trashed or, from media.restore, delete_started (the delete of the item has begun, and its file may be gone) from media-default; an earlier step of a purge may add its own, such as referenced"
                   }
                 },
                 "required": [
@@ -28919,7 +28919,7 @@
           "module": "media/default",
           "description": {
             "effect": "read",
-            "summary": "Select every trashed item into result.ids for media.purge",
+            "summary": "Select every trashed item, and every one whose delete is not finished, into result.ids for media.purge",
             "reads": [],
             "writes": [
               "result"
@@ -28944,7 +28944,7 @@
                       },
                       "reason": {
                         "type": "string",
-                        "description": "not_found or not_trashed from media-default; an earlier step of a purge may add its own, such as referenced"
+                        "description": "not_found, not_trashed or, from media.restore, delete_started (the delete of the item has begun, and its file may be gone) from media-default; an earlier step of a purge may add its own, such as referenced"
                       }
                     },
                     "required": [
@@ -29059,7 +29059,7 @@
                       },
                       "reason": {
                         "type": "string",
-                        "description": "not_found or not_trashed from media-default; an earlier step of a purge may add its own, such as referenced"
+                        "description": "not_found, not_trashed or, from media.restore, delete_started (the delete of the item has begun, and its file may be gone) from media-default; an earlier step of a purge may add its own, such as referenced"
                       }
                     },
                     "required": [
@@ -34295,7 +34295,7 @@
           "module": "media/default",
           "description": {
             "effect": "read",
-            "summary": "The trashed items, most recently trashed first, with trashedAt and expiresAt and no public path; with texts, q also matches the alt text, title and description",
+            "summary": "The trashed items and those whose delete is not finished, most recently trashed first, with trashedAt and expiresAt and no public path; with texts, q also matches the alt text, title and description",
             "reads": [],
             "writes": [
               "result",
@@ -39516,7 +39516,7 @@
           "module": "media/default",
           "description": {
             "effect": "read",
-            "summary": "Select the trashed items whose trashRetentionDays have run out into result.ids for media.purge",
+            "summary": "Select the trashed items whose trashRetentionDays have run out, and every item whose delete is not finished, into result.ids for media.purge",
             "reads": [],
             "writes": [
               "result"
@@ -39541,7 +39541,7 @@
                       },
                       "reason": {
                         "type": "string",
-                        "description": "not_found or not_trashed from media-default; an earlier step of a purge may add its own, such as referenced"
+                        "description": "not_found, not_trashed or, from media.restore, delete_started (the delete of the item has begun, and its file may be gone) from media-default; an earlier step of a purge may add its own, such as referenced"
                       }
                     },
                     "required": [
@@ -39656,7 +39656,7 @@
                       },
                       "reason": {
                         "type": "string",
-                        "description": "not_found or not_trashed from media-default; an earlier step of a purge may add its own, such as referenced"
+                        "description": "not_found, not_trashed or, from media.restore, delete_started (the delete of the item has begun, and its file may be gone) from media-default; an earlier step of a purge may add its own, such as referenced"
                       }
                     },
                     "required": [
@@ -39832,7 +39832,7 @@
                       },
                       "reason": {
                         "type": "string",
-                        "description": "not_found or not_trashed from media-default; an earlier step of a purge may add its own, such as referenced"
+                        "description": "not_found, not_trashed or, from media.restore, delete_started (the delete of the item has begun, and its file may be gone) from media-default; an earlier step of a purge may add its own, such as referenced"
                       }
                     },
                     "required": [
@@ -39950,7 +39950,7 @@
                       },
                       "reason": {
                         "type": "string",
-                        "description": "not_found or not_trashed from media-default; an earlier step of a purge may add its own, such as referenced"
+                        "description": "not_found, not_trashed or, from media.restore, delete_started (the delete of the item has begun, and its file may be gone) from media-default; an earlier step of a purge may add its own, such as referenced"
                       }
                     },
                     "required": [
@@ -43845,7 +43845,7 @@
                       },
                       "reason": {
                         "type": "string",
-                        "description": "not_found or not_trashed from media-default; an earlier step of a purge may add its own, such as referenced"
+                        "description": "not_found, not_trashed or, from media.restore, delete_started (the delete of the item has begun, and its file may be gone) from media-default; an earlier step of a purge may add its own, such as referenced"
                       }
                     },
                     "required": [
@@ -50150,7 +50150,7 @@
                       },
                       "reason": {
                         "type": "string",
-                        "description": "not_found or not_trashed from media-default; an earlier step of a purge may add its own, such as referenced"
+                        "description": "not_found, not_trashed or, from media.restore, delete_started (the delete of the item has begun, and its file may be gone) from media-default; an earlier step of a purge may add its own, such as referenced"
                       }
                     },
                     "required": [

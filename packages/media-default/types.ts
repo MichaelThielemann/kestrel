@@ -145,8 +145,8 @@ export interface Config {
   replaceOriginals?: boolean | undefined;
 }
 
-/** Why a trash, restore, selection or purge left an id alone. */
-export type TrashSkipReason = "not_found" | "not_trashed";
+/** Why a trash, restore, selection or purge left an id alone; `delete_started`, from a restore: the delete of the item has begun, and its file may be gone. */
+export type TrashSkipReason = "not_found" | "not_trashed" | "delete_started";
 
 /** The ids a selection or purge acted on, and the ids it left alone with the reason. */
 export interface TrashOutcome {
@@ -194,7 +194,7 @@ export interface RestoreOutcome extends MoveOutcome {
   renamed: Array<{ id: string; from: string; to: string }>;
 }
 
-/** A trashed item with the time it was trashed and the time its retention runs out. */
+/** An item of the trash with the time it was trashed and the time its retention runs out; one that was deleted without the trash has its last change as `trashedAt`. */
 export interface TrashedItem extends MediaItem {
   trashedAt: number;
   expiresAt: number;
@@ -314,11 +314,11 @@ export interface Media extends MediaFiles, MediaView {
   trash(ids: string[]): Promise<Result<MoveOutcome, MediaError>>;
   /** Trashes every ready item in a folder's subtree, deletes its failed and abandoned uploads, and drops the folder rows of that subtree; an upload still under way stays. Items of the subtree already in the trash are handed on in `ids` and named in `unchanged`, so a repeated call reaches them again even when the folder is gone. `null` for a path with neither a folder nor a trashed item. An item that could not be moved stays in the library and keeps the folder listed; it is named in `failed`, and one whose public copy stayed in `copyFailed`, as for `trash`. */
   trashFolder(path: string): Promise<Result<({ path: string; ids: string[]; unchanged: string[]; trashVersions: Record<string, number> } & MoveFailures) | null, MediaError>>;
-  /** Brings trashed items back as they were, recreating their folder and public copy; a taken name becomes `<stem>-<n>.<ext>`, the key and public path never change. */
+  /** Brings trashed items back as they were, recreating their folder and public copy; a taken name becomes `<stem>-<n>.<ext>`, the key and public path never change. An item whose delete has begun stays in the trash and is skipped as `delete_started`. */
   restore(ids: string[]): Promise<Result<RestoreOutcome, MediaError>>;
-  /** The trashed items, most recently trashed first. */
+  /** The trashed items and those whose delete has begun and is not finished, most recently trashed first. */
   listTrash(options?: TrashListOptions): Promise<Result<{ items: TrashedItem[]; total: number }, MediaError>>;
-  /** The ids of every trashed item, or with `expired` only of those whose retention has run out. */
+  /** The ids of every trashed item, or with `expired` only of those whose retention has run out, and in both cases of every item whose delete has begun and is not finished. */
   trashIds(options?: { expired?: boolean }): Promise<Result<string[], MediaError>>;
   /** Keeps the trashed ids among `ids`, and those whose purge stopped halfway, reporting every other id as not found or not trashed. */
   selectTrash(ids: string[]): Promise<Result<TrashOutcome, MediaError>>;

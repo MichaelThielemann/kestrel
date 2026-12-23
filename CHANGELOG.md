@@ -1624,7 +1624,12 @@ section and later are checked against the rule reference.
 - `media-default`: `media.purge` deletes the other items when the store refuses one, where it stopped there and answered
   the error, so `images.removeMany` and `media.deleted` never ran for the items it had already deleted. The answer has the
   new optional field `failed: [{ id, message }]`, absent when nothing failed, and `ids` holds only what is deleted. The step
-  still answers the error when it deleted nothing. A client that reads `ids` and `skipped` changes nothing.
+  still answers the error when it deleted nothing. A client that takes a `200` as "everything is deleted" has to read
+  `failed`.
+- `media-default`: an item whose delete has begun and is not finished, because the store refused it for example, stays in the
+  trash: `media.listTrash` lists it, and `media.selectAllTrash` and `media.selectExpiredTrash` hand it to the next
+  `media.purge`, where only `media.selectTrash` with its id did. Its file may be gone, so `media.restore` skips it with
+  the new reason `delete_started`, where it said `not_found`.
 - `media-default`: `media.reconcile` with `delete` and `media.reconcileDelete` delete the other files when the store
   refuses one, and then fail with the keys they could not delete in `details.keys`, where they stopped at the first and
   named none.

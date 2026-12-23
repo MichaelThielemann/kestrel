@@ -18847,7 +18847,7 @@
     "/media/trash": {
       "get": {
         "operationId": "listMediaTrash",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.write → The trashed items, most recently trashed first, with trashedAt and expiresAt and no public path; with texts, q also matches the alt text, title and description",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.write → The trashed items and those whose delete is not finished, most recently trashed first, with trashedAt and expiresAt and no public path; with texts, q also matches the alt text, title and description",
         "tags": [
           "media"
         ],
@@ -19285,7 +19285,7 @@
                           },
                           "reason": {
                             "type": "string",
-                            "description": "not_found or not_trashed from media-default; an earlier step of a purge may add its own, such as referenced"
+                            "description": "not_found, not_trashed or, from media.restore, delete_started (the delete of the item has begun, and its file may be gone) from media-default; an earlier step of a purge may add its own, such as referenced"
                           }
                         },
                         "required": [
@@ -19516,7 +19516,7 @@
     "/media/trash/empty": {
       "post": {
         "operationId": "emptyMediaTrash",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Select every trashed item into result.ids for media.purge → Keep only the media ids in result.ids that nothing references and add each referenced one to result.skipped as { id, reason: \"referenced\" }, so a following delete leaves it alone → Delete trashed items for good, each as media.remove: the ids in result.ids when an earlier step selected them (its result.skipped is kept), otherwise body.ids (at most 200); an item whose purge stopped halfway is finished, any other id that is not trashed is skipped; an item the store refuses to delete is in result.failed and the others are deleted, and the step stops when the store refuses two in a row or can answer later → Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge) → Emit event \"media.deleted\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Select every trashed item, and every one whose delete is not finished, into result.ids for media.purge → Keep only the media ids in result.ids that nothing references and add each referenced one to result.skipped as { id, reason: \"referenced\" }, so a following delete leaves it alone → Delete trashed items for good, each as media.remove: the ids in result.ids when an earlier step selected them (its result.skipped is kept), otherwise body.ids (at most 200); an item whose purge stopped halfway is finished, any other id that is not trashed is skipped; an item the store refuses to delete is in result.failed and the others are deleted, and the step stops when the store refuses two in a row or can answer later → Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge) → Emit event \"media.deleted\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "media"
         ],
@@ -19558,7 +19558,7 @@
                           },
                           "reason": {
                             "type": "string",
-                            "description": "not_found or not_trashed from media-default; an earlier step of a purge may add its own, such as referenced"
+                            "description": "not_found, not_trashed or, from media.restore, delete_started (the delete of the item has begun, and its file may be gone) from media-default; an earlier step of a purge may add its own, such as referenced"
                           }
                         },
                         "required": [
@@ -20055,7 +20055,7 @@
                           },
                           "reason": {
                             "type": "string",
-                            "description": "not_found or not_trashed from media-default; an earlier step of a purge may add its own, such as referenced"
+                            "description": "not_found, not_trashed or, from media.restore, delete_started (the delete of the item has begun, and its file may be gone) from media-default; an earlier step of a purge may add its own, such as referenced"
                           }
                         },
                         "required": [
@@ -20304,7 +20304,7 @@
                           },
                           "reason": {
                             "type": "string",
-                            "description": "not_found or not_trashed from media-default; an earlier step of a purge may add its own, such as referenced"
+                            "description": "not_found, not_trashed or, from media.restore, delete_started (the delete of the item has begun, and its file may be gone) from media-default; an earlier step of a purge may add its own, such as referenced"
                           }
                         },
                         "required": [

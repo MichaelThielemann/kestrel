@@ -303,7 +303,8 @@ folder is gone but whose trashed items still carry it answers with those ids ins
 repeating the request after a later step failed reaches `images.hideMany` and the event for every
 item again. `media.listTrash` lists the trashed items, most recently trashed first, with `trashedAt`,
 `expiresAt` (`trashedAt` plus `trashRetentionDays`, default 30) and `path: null`; it takes `q`,
-`texts`, `limit`, `offset` and `locale` like `media.list`.
+`texts`, `limit`, `offset` and `locale` like `media.list`. It also lists an item whose delete has
+begun and is not finished, because the store refused it for example.
 
 A purge is a selection followed by `media.purge`, so a step in between can narrow it: `media.selectTrash`
 (the trashed ones among `body.ids`), `media.selectAllTrash` or `media.selectExpiredTrash` (trashed at
@@ -311,13 +312,16 @@ least `trashRetentionDays` ago) put ids into `result.ids`, `references.dropRefer
 the referenced ones in the trash, and `media.purge` deletes the rest for good, each as `media.remove`.
 Without a selection before it, `media.purge` takes `body.ids`. An item restored between the
 selection and the purge is never deleted. When a purge stops halfway (the blob store fails after the
-item's readiness ended), repeating it finishes the delete: `media.selectTrash` and `media.purge` take
+item's readiness ended), repeating it finishes the delete: every selection and `media.purge` take
 such an item like a trashed one, so it reaches `images.removeMany` and `media.deleted` as well.
+`media.selectExpiredTrash` takes it before its `expiresAt` too. `media.restore` skips it as
+`delete_started`, since its file may be gone.
 
 `media.trash`, `media.restore`, `media.selectTrash` and `media.purge` with `body.ids` take 1 to 200
 ids (`VALIDATION` otherwise) and answer per id with `{ ids, skipped: [{ id, reason }] }`, where
-`reason` is `not_found`, `not_trashed` (`media.selectTrash`, `media.purge`) or `referenced` (added by
-`references.dropReferenced`, kept by `media.purge`). For `media.selectTrash` and `media.purge`, `ids`
+`reason` is `not_found`, `not_trashed` (`media.selectTrash`, `media.purge`), `delete_started`
+(`media.restore`) or `referenced` (added by `references.dropReferenced`, kept by `media.purge`). For
+`media.selectTrash` and `media.purge`, `ids`
 are the ids the step selected or deleted. For `media.trash` and `media.restore`, `ids` are every id
 that is in the target state afterwards, trashed or ready, whether the step moved it or found it
 there, and `unchanged` names those it found there; `media.restore` adds `renamed: [{ id, from, to
@@ -843,10 +847,10 @@ Not included: image resizing, tags, linking media to content documents.
 | `media.trash` | Move the items in body.ids to the trash: the library no longer shows them, their names are free and their public copies are removed, while media@1 still reads them as ready until media.purge; per-id answer: result.ids holds every id that is trashed afterwards, an already trashed one also in result.unchanged (its public copy is removed again), an unknown one is skipped; a store failure for one id does not stop the others: an id that is trashed but whose public copy stayed is in result.copyFailed, and a repeated request removes the copy, an id that could not be moved stays as it was and is in result.failed, and only when no id was trashed and one failed does the step answer with the error | – | `result` | { ids: string[] } | { ids: string[], unchanged: string[], skipped: object[], trashVersions: object, copyFailed?: object[], failed?: object[], … } | 400 no ids or more than 200 | – | no |
 | `media.trashFolder` | Move every ready item in a folder's subtree to the trash, delete its failed and abandoned uploads, and drop the folder rows of that subtree; an upload still under way keeps its folder listed; media.restore recreates the folders of the items it restores; result.ids also holds the items of the subtree already in the trash, named in result.unchanged, so a repeated request reaches them again after the folder is gone; an item that could not be moved stays in the library, keeps the folder listed and is in result.failed, an item whose public copy stayed is in result.copyFailed, as for media.trash | `params.path` | `result` | – | { path: string, ids: string[], unchanged: string[], trashVersions: object, copyFailed?: object[], failed?: object[], … } | 400 missing or invalid path; 404 neither a folder nor a trashed item at this path | – | no |
 | `media.restore` | Bring the trashed items in body.ids back with the same id, key, path, folder and texts; a display name taken meanwhile becomes <stem>-<n>.<ext> (listed in renamed); per-id answer: result.ids holds every id that is ready afterwards, an already ready one also in result.unchanged (its public copy is ensured), an unknown one is skipped; a store failure for one id does not stop the others: an id that is back but whose public copy was not written is in result.copyFailed, and a repeated request writes the copy, an id that could not be brought back stays in the trash and is in result.failed, and only when no id came back and one failed does the step answer with the error | – | `result` | { ids: string[] } | { ids: string[], unchanged: string[], skipped: object[], trashVersions: object, copyFailed?: object[], failed?: object[], renamed: object[], … } | 400 no ids or more than 200 | – | no |
-| `media.listTrash` | The trashed items, most recently trashed first, with trashedAt and expiresAt and no public path; with texts, q also matches the alt text, title and description | – | `result`, `searchedFields?` | ?q: string, texts: boolean, limit: integer, offset: integer, locale: string | { items: object[], total: number, … } | 400 unknown locale or limit above maxLimit | – | no |
+| `media.listTrash` | The trashed items and those whose delete is not finished, most recently trashed first, with trashedAt and expiresAt and no public path; with texts, q also matches the alt text, title and description | – | `result`, `searchedFields?` | ?q: string, texts: boolean, limit: integer, offset: integer, locale: string | { items: object[], total: number, … } | 400 unknown locale or limit above maxLimit | – | no |
 | `media.selectTrash` | Select the trashed items among body.ids, and those whose purge stopped halfway, into result.ids for media.purge, reporting the others in result.skipped | – | `result` | { ids: string[] } | { ids: string[], skipped: object[], … } | 400 no ids or more than 200 | – | no |
-| `media.selectAllTrash` | Select every trashed item into result.ids for media.purge | – | `result` | – | { ids: string[], skipped: object[], … } | – | – | no |
-| `media.selectExpiredTrash` | Select the trashed items whose trashRetentionDays have run out into result.ids for media.purge | – | `result` | – | { ids: string[], skipped: object[], … } | – | – | no |
+| `media.selectAllTrash` | Select every trashed item, and every one whose delete is not finished, into result.ids for media.purge | – | `result` | – | { ids: string[], skipped: object[], … } | – | – | no |
+| `media.selectExpiredTrash` | Select the trashed items whose trashRetentionDays have run out, and every item whose delete is not finished, into result.ids for media.purge | – | `result` | – | { ids: string[], skipped: object[], … } | – | – | no |
 | `media.purge` | Delete trashed items for good, each as media.remove: the ids in result.ids when an earlier step selected them (its result.skipped is kept), otherwise body.ids (at most 200); an item whose purge stopped halfway is finished, any other id that is not trashed is skipped; an item the store refuses to delete is in result.failed and the others are deleted, and the step stops when the store refuses two in a row or can answer later | `result.ids?`, `result.skipped?` | `result` | { ids?: string[] } | { ids: string[], skipped: object[], failed?: object[], … } | 400 no ids selected and no body.ids, or more than 200 body.ids | – | no |
 | `media.reconcile` | Compare the blobs under the media prefix with the media_items rows; with `delete` also removes blobs that no row points at (rows are never deleted, nor the 5.x-layout blobs listed in legacyKeys); when the blobstore refuses to remove one, it goes on with the others and then fails with the keys it could not remove in `details.keys` | – | `result` | { delete?: boolean } | { blobsWithoutRow: string[], rowsWithoutBlob: string[], legacyKeys: string[], … } | – | – | no |
 | `media.reconcileDelete` | Like media.reconcile, but always deletes the orphan blobs – the deletion is in the pipeline, not in the request | – | `result` | – | { blobsWithoutRow: string[], rowsWithoutBlob: string[], legacyKeys: string[], … } | – | – | no |

@@ -2,13 +2,14 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contract
 import { createEntryLoop } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
 import { errorData } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
-import type { Media, MediaError, MediaItem, MoveFailure, MoveOutcome, PurgeOutcome, RestoreOutcome, TrashedItem, TrashOutcome } from "./types.ts";
+import type { Media, MediaError, MediaItem, MoveFailure, MoveOutcome, PurgeOutcome, RestoreOutcome, TrashedItem, TrashOutcome, TrashSkipReason } from "./types.ts";
 import { isLive, isReady, safeFolder } from "./helpers.ts";
 import { COLLECTION, FOLDERS, REMOVING, TRASHED } from "./constants.ts";
 import { searchMatches } from "./searchTexts.ts";
 
 export function createTrash(rt: Runtime) {
   const { db, logger, now, retentionMs, writes } = rt.env;
+  const notRestored = (item: MediaItem | null): TrashSkipReason => (item?.status === REMOVING ? "delete_started" : "not_found");
 
   const trash: Media["trash"] = async (ids) => {
     const outcome: MoveOutcome = { ids: [], unchanged: [], skipped: [], trashVersions: {} };
@@ -88,7 +89,7 @@ export function createTrash(rt: Runtime) {
       }
       const item = found.value;
       if (item === null || (!isReady(item) && item.status !== TRASHED)) {
-        outcome.skipped.push({ id, reason: "not_found" });
+        outcome.skipped.push({ id, reason: notRestored(item) });
         continue;
       }
       let version = item.trashVersion ?? 0;
@@ -105,7 +106,7 @@ export function createTrash(rt: Runtime) {
             continue;
           }
           if (again.value === null || !isReady(again.value)) {
-            outcome.skipped.push({ id, reason: "not_found" });
+            outcome.skipped.push({ id, reason: notRestored(again.value) });
             continue;
           }
           outcome.unchanged.push(id);
@@ -126,7 +127,7 @@ export function createTrash(rt: Runtime) {
   const listTrash: Media["listTrash"] = async (options = {}) => {
     const key = rt.rows.localeKey(options.locale);
     if (isErr(key)) return key;
-    const filter: Record<string, unknown> = { status: TRASHED };
+    const filter: Record<string, unknown> = { status: { in: [TRASHED, REMOVING] } };
     const query = options.q?.trim() || undefined;
     if (query !== undefined && options.texts !== true) filter.filename = { like: `%${query}%` };
     const sort: Record<string, "asc" | "desc"> = { trashedAt: "desc", id: "asc" };
@@ -144,14 +145,16 @@ export function createTrash(rt: Runtime) {
   };
 
   const trashIds: Media["trashIds"] = async (options = {}) => {
-    const filter: Record<string, unknown> = { status: TRASHED };
-    if (options.expired === true) filter.trashedAt = { lte: now() - retentionMs };
-    const ids: string[] = [];
-    const walked = await rt.rows.eachItem(filter, async (item) => {
-      ids.push(item.id);
-      return ok();
-    });
-    return isErr(walked) ? walked : ok(ids);
+    const trashed = { status: TRASHED, ...(options.expired === true ? { trashedAt: { lte: now() - retentionMs } } : {}) };
+    const ids = new Set<string>();
+    for (const filter of [trashed, { status: REMOVING }]) {
+      const walked = await rt.rows.eachItem(filter, async (item) => {
+        ids.add(item.id);
+        return ok();
+      });
+      if (isErr(walked)) return walked;
+    }
+    return ok([...ids]);
   };
 
   const selectTrash: Media["selectTrash"] = async (ids) => {

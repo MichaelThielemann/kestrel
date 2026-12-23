@@ -15,12 +15,24 @@ import { COLLECTION, createMediaDefault, type Config } from "./impl.ts";
 import module from "./module.ts";
 
 const CONFIG: Config = { allowedTypes: ["*"], deniedTypes: [], maxBytes: 1000, locales: [], prefix: "media/", publicPath: "/media", publicCopy: { prefix: "site/" }, uploadStaleAfterMs: 900_000, anonymousList: "ids" };
+const DAY_MS = 86_400_000;
+const START = Date.parse("2026-12-01T10:00:00.000Z");
 const DENIED = storageFailure("could not delete the file", Object.assign(new Error("refused"), { code: "EACCES" }));
 const LATER = storageFailure("could not delete the file", Object.assign(new Error("refused"), { code: "ECONNREFUSED" }));
 
 async function world() {
   const store = createFakeBlobstore();
-  const db = createFakePersistence();
+  const stored = createFakePersistence();
+  const before: { restore?: () => Promise<void> } = {};
+  const db: typeof stored = {
+    ...stored,
+    async updateMany(collection, filter, patch) {
+      const hook = "status" in patch && patch.status === "ready" ? before.restore : undefined;
+      if (hook !== undefined) delete before.restore;
+      await hook?.();
+      return stored.updateMany(collection, filter, patch);
+    },
+  };
   const refused = new Map<string, KestrelError<"TRANSIENT">>();
   const tried: string[] = [];
   const blobs: Blobstore = {
@@ -35,7 +47,8 @@ async function world() {
   const errors: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
   const infos: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
   const logger: Logger = { ...silentLogger, error: (message, data) => void errors.push({ message, data }), info: (message, data) => void infos.push({ message, data }) };
-  const media = await createMediaDefault(CONFIG, blobs, db, logger);
+  let clock = START;
+  const media = await createMediaDefault(CONFIG, blobs, db, logger, () => clock);
   const trashed = async (...names: string[]): Promise<string[]> => {
     const ids: string[] = [];
     for (const [index, name] of names.entries()) ids.push(expectOk(await media.upload({ filename: `${name}.png`, contentType: "image/png", data: new Uint8Array([index, 1]) })).item.id);
@@ -43,7 +56,8 @@ async function world() {
     return ids;
   };
   const statusOf = async (id: string): Promise<unknown> => expectOk(await db.findOne<{ id: string; status?: string }>(COLLECTION, { id }))?.status ?? null;
-  return { media, store, refused, tried, errors, infos, trashed, statusOf };
+  const listed = async (): Promise<Array<{ id: string; trashedAt: number; expiresAt: number }>> => expectOk(await media.listTrash()).items.map(({ id, trashedAt, expiresAt }) => ({ id, trashedAt, expiresAt }));
+  return { media, store, refused, tried, errors, infos, trashed, statusOf, listed, before, wait: (ms: number) => (clock += ms) };
 }
 
 describe("media.purge while the store refuses to delete", () => {
@@ -97,6 +111,66 @@ describe("media.purge while the store refuses to delete", () => {
     const purged = await runPipeline(definePipeline({ name: "test", steps: ["media.selectTrash", "media.purge", "test.later"] }), { body: { ids: [first, second, third, "no-such-id"] } }, { modules: [{ module, instance: w.media }], steps: later });
     expect(purged).toMatchObject({ status: 200, result: { ids: [first, third], skipped: [{ id: "no-such-id", reason: "not_found" }], failed: [{ id: second, message: DENIED.message }] } });
     expect(handed).toEqual([[first, third]]);
+  });
+});
+
+describe("an item whose delete the store refused", () => {
+  it.each([
+    { selection: "media.selectAllTrash", waited: 0 },
+    { selection: "media.selectExpiredTrash", waited: 0 },
+    { selection: "media.selectExpiredTrash", waited: 31 * DAY_MS },
+  ])("is purged by the next $selection after $waited ms, which hands it to media.deleted", async ({ selection, waited }) => {
+    const w = await world();
+    const [id = ""] = await w.trashed("a");
+    w.refused.set(id, DENIED);
+    expectErr(await w.media.purge([id]), "TRANSIENT");
+    expect(await w.statusOf(id)).toBe("removing");
+    w.wait(waited);
+    w.refused.clear();
+    const handed: unknown[] = [];
+    const later = { "test.later": async (ctx: Context) => (handed.push(eventEnvelope("media.deleted", ctx).envelope.ids), ok(ctx)) };
+    const purged = await runPipeline(definePipeline({ name: "test", steps: [selection, "media.purge", "test.later"] }), {}, { modules: [{ module, instance: w.media }], steps: later });
+    expect(purged).toMatchObject({ status: 200, result: { ids: [id], skipped: [] } });
+    expect(handed).toEqual([[id]]);
+    expect(await w.statusOf(id)).toBeNull();
+  });
+
+  it("stays in the listing of the trash with its times, beside the trashed ones", async () => {
+    const w = await world();
+    const [first = "", second = ""] = await w.trashed("a", "b");
+    const before = await w.listed();
+    w.refused.set(first, DENIED);
+    w.wait(1000);
+    expectErr(await w.media.purge([first]), "TRANSIENT");
+    expect(await w.listed()).toEqual(before);
+    expect(before.map((item) => item.id).sort()).toEqual([first, second].sort());
+    expect(expectOk(await w.media.listTrash({ q: "a.png" })).items.map((item) => item.id)).toEqual([first]);
+  });
+
+  it("is listed as well when it was deleted without the trash", async () => {
+    const w = await world();
+    const { id } = expectOk(await w.media.upload({ filename: "a.png", contentType: "image/png", data: new Uint8Array([1]) })).item;
+    w.refused.set(id, DENIED);
+    expectErr(await w.media.remove(id), "TRANSIENT");
+    expect((await w.listed()).map((item) => item.id)).toEqual([id]);
+    expect(expectOk(await w.media.trashIds())).toEqual([id]);
+  });
+
+  it("is not restored, and the answer says that its delete has begun", async () => {
+    const w = await world();
+    const [id = ""] = await w.trashed("a");
+    w.refused.set(id, DENIED);
+    expectErr(await w.media.purge([id]), "TRANSIENT");
+    expect(expectOk(await w.media.restore([id, "no-such-id"]))).toMatchObject({ ids: [], skipped: [{ id, reason: "delete_started" }, { id: "no-such-id", reason: "not_found" }] });
+    expect(await w.statusOf(id)).toBe("removing");
+  });
+
+  it("is not restored either when the purge begins during the restore", async () => {
+    const w = await world();
+    const [id = ""] = await w.trashed("a");
+    w.refused.set(id, DENIED);
+    w.before.restore = async () => void expectErr(await w.media.purge([id]), "TRANSIENT");
+    expect(expectOk(await w.media.restore([id]))).toMatchObject({ ids: [], skipped: [{ id, reason: "delete_started" }] });
   });
 });
 
