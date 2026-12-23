@@ -10,7 +10,7 @@ export interface WalIndexReader {
   /** The path of the `-shm` file, for the cause of a failure. */
   file: string;
   /** How far the log is committed, or why the index does not tell, as for a moment while a writer updates it. */
-  read(): CommittedLog | WalIndexFault;
+  read: () => CommittedLog | WalIndexFault;
 }
 
 /** Positional reads of a write-ahead log. */
