@@ -175,7 +175,7 @@ step doesn't change the context it returns `ok(ctx)` (the case here); otherwise
 ```ts
 steps: (authz) => ({
   require: stepFactory((permission: string) => async (ctx) => {
-    if (!ctx.identity) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+    if (!ctx.identity) return ctx.fail("UNAUTHENTICATED", NOT_AUTHENTICATED);
     const can = await authz.can(ctx.identity, permission);
     if (isErr(can)) return ctx.fail(can.error);
     if (!can.value) return ctx.fail("FORBIDDEN", permission);

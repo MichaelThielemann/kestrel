@@ -98,14 +98,14 @@ export default defineModule({
   // the contract. throw is reserved for wiring errors.
   steps: (authn) => ({
     requireUser: async (ctx: Context) => {
-      const found = requestToken(ctx.headers);              // bearer or cookie, from kestrel-contracts/helpers/session
-      if (!found) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      const found = requestToken(ctx.headers);              // bearer or cookie; this and NOT_AUTHENTICATED are from kestrel-contracts/helpers/session
+      if (!found) return ctx.fail("UNAUTHENTICATED", NOT_AUTHENTICATED);
       const refused = found.source === "cookie" ? crossOriginRefusal(ctx.trigger, ctx.headers) : undefined;
       if (refused !== undefined) return ctx.fail("FORBIDDEN", refused);
       const token = found.token;
       const identity = await authn.resolve(token);
       if (isErr(identity)) return ctx.fail(identity.error);
-      if (!identity.value) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      if (!identity.value) return ctx.fail("UNAUTHENTICATED", NOT_AUTHENTICATED);
       return ok({ ...ctx, token, identity: identity.value });
     },
     login: async (ctx: Context) => {
