@@ -570,6 +570,12 @@ section and later are checked against the rule reference.
   `{ kind: "withheld" }` with the reason `redirected` (and its `target`) or `gone`. A renderer of the project or of
   another author needs a release of its own.
   Upgrade rule: `contracts/renderer-v2`
+- `contracts`, `insights`: **`insights@2` replaces `insights@1`**. The contract is
+  `@michaelthielemann/kestrel-contracts/insights2`, its suite `insights2.contract.test`; the export is still `INSIGHTS`.
+  An entry of `recentFailures` may have `requestId`, the request the run goes back to, and `reason`, the
+  `details.reason` of the failure. A module that requires or optionally uses `insights@1` fails the boot with a message
+  that names both; change the import. A module that provides the contract fills both members.
+  Upgrade rule: none, by hand
 - `delivery-static`: a withheld page has the new state `withheld` instead of `error`; `PublishStatus`,
   `delivery.readStaleStatus` and `delivery.publishAll` have new `withheld` members. It is not retried and leaves
   `sitemap.xml`, `llms.txt` and `llms-full.txt`. The files of a gone address are removed. The files of a redirected

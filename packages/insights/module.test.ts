@@ -69,7 +69,7 @@ describe("insights/default module steps via runPipeline", () => {
     const manifest = await kestrel.run("insightsManifest", { trigger });
     expect(manifest.status).toBe(200);
     expect(typeof boundaryCast<{ generatedAt: unknown }>(manifest.result, "json").generatedAt).toBe("number");
-    expect(manifest.result).toMatchObject({ modules: [{ name: "probe/test" }, { name: "insights/default", provides: ["insights@1"], config: { variables: [{ path: "recentFailures", type: "integer", required: false, default: 50 }] } }], triggers: { http: [{ method: "GET", path: "/pass", pipeline: "pass" }] } });
+    expect(manifest.result).toMatchObject({ modules: [{ name: "probe/test" }, { name: "insights/default", provides: ["insights@2"], config: { variables: [{ path: "recentFailures", type: "integer", required: false, default: 50 }] } }], triggers: { http: [{ method: "GET", path: "/pass", pipeline: "pass" }] } });
     const stats = await kestrel.run("insightsStats", { trigger });
     expect(stats.result).toMatchObject({ runs: { total: 2 }, pipelines: [{ name: "insightsManifest", count: 1 }, { name: "pass", count: 1 }] });
     await kestrel.stop();
@@ -92,11 +92,12 @@ describe("insights/default module steps via runPipeline", () => {
       modules: { "./probe.ts": failing, "./insights.ts": module },
       pipelines: [definePipeline({ name: "refuse", steps: ["probe.refuse"] }), definePipeline({ name: "crash", steps: ["probe.crash"] }), statsPipeline],
       logger: { ...silentLogger, error: (_message, data) => void lines.push(data?.hint) },
+      validateOutput: true,
     });
     try {
       for (const name of ["refuse", "crash"]) await kestrel.run(name, { trigger: { kind: "cron", name: "test" } });
       const stats = await kestrel.run("insightsStats", { trigger: { kind: "cron", name: "test" } });
-      expect(stats.result).toMatchObject({ recentFailures: [{ pipeline: "crash", code: "INTERNAL" }, { pipeline: "refuse", message: "not stored" }] });
+      expect(stats.result).toMatchObject({ recentFailures: [{ pipeline: "crash", code: "INTERNAL" }, { pipeline: "refuse", message: "not stored", reason: "storage-full" }] });
       expect(JSON.stringify(stats)).not.toContain("volume-9");
       expect(lines).toEqual([hint, hint]);
     } finally {

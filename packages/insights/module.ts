@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { INSIGHTS } from "@michaelthielemann/kestrel-contracts/insights";
+import { INSIGHTS } from "@michaelthielemann/kestrel-contracts/insights2";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { ok } from "@michaelthielemann/kestrel/result";
@@ -117,11 +117,13 @@ const RECENT_FAILURE: JsonSchema = {
   properties: {
     at: { type: "number" },
     runId: { type: "string" },
+    requestId: { type: "string", description: "The request the run goes back to; absent when there is none" },
     pipeline: { type: "string" },
     trigger: { type: "object", properties: { kind: { type: "string" }, name: { type: "string" } }, required: ["kind", "name"] },
     status: { type: "number" },
     ms: { type: "number" },
     code: { type: "string" },
+    reason: { type: "string", description: "The details.reason of the failure: its cause as a fixed word" },
     step: { type: "string" },
     message: { type: "string", description: "The failure text a client would see, truncated; never a stack" },
   },

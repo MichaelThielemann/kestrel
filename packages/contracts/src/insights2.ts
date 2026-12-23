@@ -30,15 +30,22 @@ export interface EventStats {
   lastAt: number | null;
 }
 
-/** One failed run, as the runner reported it: the message a client would see, never a stack. */
+/**
+ * One failed run, as the runner reported it: the message a client would see, never a stack, a cause or a hint, and not
+ * who sent the request. The server log has the causes under `runId` and `requestId`.
+ */
 export interface RecentFailure {
   at: number;
   runId: string;
+  /** The request the run goes back to, whose id the caller has; absent when there is none. */
+  requestId?: string;
   pipeline: string;
   trigger: { kind: string; name: string };
   status: number;
   ms: number;
   code?: string;
+  /** The `details.reason` of the answer: the cause as a fixed word. */
+  reason?: string;
   step?: string;
   message?: string;
 }
@@ -68,4 +75,4 @@ export interface Insights {
   stats(): Stats;
 }
 
-export const INSIGHTS = defineContract<Insights>()("insights@1", ["manifest", "stats"]);
+export const INSIGHTS = defineContract<Insights>()("insights@2", ["manifest", "stats"]);

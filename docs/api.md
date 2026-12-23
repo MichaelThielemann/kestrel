@@ -1129,6 +1129,9 @@ itself. `recentFailures` merges two ring buffers of the last runs that ended wit
 above, newest first: one for server-side failures (status 500 and above, and every run that is not
 HTTP-triggered) and one for the rest. Each ring holds 50 by default (`recentFailures` in the module's
 config, `0` turns both off), so the list has up to twice that many entries.
+`requestId` is the `X-Request-Id` of the request the run goes back to, also for a run an event of that request
+started, and `reason` the `details.reason` of the failure; neither names who sent the request, and what to do about
+the cause stands in the server log only.
 `message` is the same text the failing run returned to its caller, truncated at 500 characters;
 an unexpected throw shows only `"<pipeline>/<step>: unexpected <ErrorName>"`, and a stack never
 leaves the log. `warnings` carries the non-fatal conditions boot found (`BootWarning`, e.g. an
@@ -1142,7 +1145,7 @@ they keep without their step for it (see [Companions of a Content Write](pipelin
 | Method | Path | Response |
 |---|---|---|
 | GET | `/admin/insights/manifest` | `{ generatedAt, core: { version }, contracts: ["persistence@2", …], modules: [Module], steps: [Step], pipelines: [Pipeline], triggers: { http: [{ method, path, pipeline }], events: [{ event, pipeline }], crons: [{ expression, pipeline }] }, warnings: [BootWarning] }` — computed once at boot, `generatedAt` is the response time |
-| GET | `/admin/insights/stats` | `{ generatedAt, process: { pid, startedAt, uptimeMs }, runs: { active, total, failed, errors }, pipelines: [{ name, count, failed, errors, p50Ms, p95Ms, lastAt }], steps: [{ pipeline, step, count, failed, errors, p50Ms, p95Ms }], events: [{ name, count, lastAt }], ratelimit: [], recentFailures: [{ at, runId, pipeline, trigger: { kind, name }, status, ms, code?, step?, message? }] }` |
+| GET | `/admin/insights/stats` | `{ generatedAt, process: { pid, startedAt, uptimeMs }, runs: { active, total, failed, errors }, pipelines: [{ name, count, failed, errors, p50Ms, p95Ms, lastAt }], steps: [{ pipeline, step, count, failed, errors, p50Ms, p95Ms }], events: [{ name, count, lastAt }], ratelimit: [], recentFailures: [{ at, runId, requestId?, pipeline, trigger: { kind, name }, status, ms, code?, reason?, step?, message? }] }` |
 
 `Module`: `{ name: "authn/multi", use: "@michaelthielemann/kestrel-authn-multi", version: string | null (null when the package cannot be resolved from the boot root, and for path entries), provides, requires, optional: ["<contract>@<major>"], config: { schema: JsonSchema, variables: [{ path: "bootstrap.passwordHash", type, required, default?, secret, set, status, source?, value, redacted }] }, steps: ["authn.login", …], eventHook: boolean, emits: ["migrations.applied"] (events the module emits from a contract method, its static `emits` followed by the names its `emitsFromConfig` computed from the parsed config, `[]` for most modules) }`.
 `type` is one of `string number integer boolean array object record enum union literal function unknown`. `required` is true only when neither the variable nor any of its ancestors is optional or
@@ -1320,7 +1323,7 @@ reference this way needs a real user store, so it only works with `authn-multi`;
 one fixed admin has no second user to reassign to.
 
 **When one of them fails.** Each listener is a run of its own, so a failure shows up in
-`GET /admin/insights/stats` under `recentFailures` with the pipeline, step and message. Both steps
+`GET /admin/insights/stats` under `recentFailures` with the pipeline, step, message and the id of the request that deleted the user. Both steps
 are idempotent, so repeating them is safe: `POST /admin/users/:id/revisions/reassign` with
 `{ "reassignTo": "<id>" }` (or `null` to anonymise) and `POST /admin/users/:id/audit/anonymize`,
 both with `users.manage`. A repeat that finds nothing left to change answers `revisions: 0` or

@@ -15,7 +15,7 @@
     "validate@1",
     "migrations@1",
     "renderer@2",
-    "insights@1",
+    "insights@2",
     "workflow@1"
   ],
   "modules": [
@@ -5129,7 +5129,7 @@
       "use": "@michaelthielemann/kestrel-insights",
       "version": "6.1.0",
       "provides": [
-        "insights@1"
+        "insights@2"
       ],
       "requires": [],
       "optional": [],
@@ -21811,6 +21811,10 @@
                   "runId": {
                     "type": "string"
                   },
+                  "requestId": {
+                    "type": "string",
+                    "description": "The request the run goes back to; absent when there is none"
+                  },
                   "pipeline": {
                     "type": "string"
                   },
@@ -21837,6 +21841,10 @@
                   },
                   "code": {
                     "type": "string"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "The details.reason of the failure: its cause as a fixed word"
                   },
                   "step": {
                     "type": "string"
@@ -30828,6 +30836,10 @@
                       "runId": {
                         "type": "string"
                       },
+                      "requestId": {
+                        "type": "string",
+                        "description": "The request the run goes back to; absent when there is none"
+                      },
                       "pipeline": {
                         "type": "string"
                       },
@@ -30854,6 +30866,10 @@
                       },
                       "code": {
                         "type": "string"
+                      },
+                      "reason": {
+                        "type": "string",
+                        "description": "The details.reason of the failure: its cause as a fixed word"
                       },
                       "step": {
                         "type": "string"

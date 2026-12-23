@@ -1,7 +1,7 @@
 {
   "name": "@michaelthielemann/kestrel-insights",
   "version": "6.1.0",
-  "description": "insights@1: the instance manifest (modules, config schemas, steps, pipelines, triggers) and live per-process run statistics from the core's observer hook.",
+  "description": "insights@2: the instance manifest (modules, config schemas, steps, pipelines, triggers) and live per-process run statistics from the core's observer hook.",
   "type": "module",
   "license": "Apache-2.0",
   "author": "Michael Thielemann",

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { boot, defineModule, definePipeline, silentLogger, type Kestrel } from "@michaelthielemann/kestrel";
+import { boot, defineModule, definePipeline, failure, silentLogger, type Kestrel } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import { ok } from "@michaelthielemann/kestrel/result";
-import { insightsContractTests } from "@michaelthielemann/kestrel-contracts/insights.contract.test";
+import { insightsContractTests } from "@michaelthielemann/kestrel-contracts/insights2.contract.test";
 import { createInsights, percentile } from "./impl.ts";
 import module from "./module.ts";
 
@@ -21,6 +21,9 @@ const probe = defineModule({
   steps: () => ({
     pass: async (ctx: Context) => ok({ ...ctx, result: "ok" }),
     deny: async (ctx: Context) => ctx.fail("FORBIDDEN", "no"),
+    identify: async (ctx: Context) => ok({ ...ctx, identity: { id: "probe-secret", claims: {} } }),
+    full: async (ctx: Context) => ctx.fail(failure("TRANSIENT", "not stored", { cause: new Error("probe-secret"), details: { reason: "probe-reason", path: "probe-secret" }, hint: "probe-secret" })),
+    numbered: async (ctx: Context) => ctx.fail(failure("TRANSIENT", "not stored", { details: { reason: 7 } })),
     boom: async () => {
       throw new Error("bug");
     },
@@ -32,6 +35,9 @@ const probe = defineModule({
   describe: () => ({
     pass: { summary: "pass", reads: [], writes: ["result"], output: { type: "string" } },
     deny: { summary: "deny", reads: [], writes: [] },
+    identify: { summary: "sign a caller in", reads: [], writes: ["identity"] },
+    full: { summary: "fail with everything a failure carries", reads: [], writes: [] },
+    numbered: { summary: "fail with a reason that is no text", reads: [], writes: [] },
     boom: { summary: "boom", reads: [], writes: [] },
     hold: { summary: "wait for the test gate", reads: [], writes: ["result"], output: { type: "string" } },
   }),
@@ -48,7 +54,7 @@ async function booted(): Promise<Kestrel> {
       http: null,
     },
     modules: { "./probe.ts": probe, "@michaelthielemann/kestrel-insights": module },
-    pipelines: [definePipeline({ name: "pass", steps: ["probe.pass"] }), definePipeline({ name: "deny", steps: ["probe.deny"] }), definePipeline({ name: "boom", steps: ["probe.boom"] }), definePipeline({ name: "hold", steps: ["probe.hold"] })],
+    pipelines: [definePipeline({ name: "pass", steps: ["probe.pass"] }), definePipeline({ name: "deny", steps: ["probe.deny"] }), definePipeline({ name: "full", steps: ["probe.identify", "probe.full"] }), definePipeline({ name: "numbered", steps: ["probe.numbered"] }), definePipeline({ name: "boom", steps: ["probe.boom"] }), definePipeline({ name: "hold", steps: ["probe.hold"] })],
     logger: silentLogger,
   });
 }
@@ -57,7 +63,7 @@ const http = { kind: "http" as const, name: "GET /pass" };
 
 insightsContractTests(async () => {
   const kestrel = await booted();
-  return { insights: boundaryCast<ReturnType<typeof createInsights>>(kestrel.contracts.get(module.provides[0]!), "host"), run: async () => void (await kestrel.run("pass", { trigger: http })), pipeline: "pass" };
+  return { insights: boundaryCast<ReturnType<typeof createInsights>>(kestrel.contracts.get(module.provides[0]!), "host"), run: async () => void (await kestrel.run("pass", { trigger: http })), pipeline: "pass", fail: async (requestId) => void (await kestrel.run("full", { trigger: http, ...(requestId === undefined ? {} : { headers: { "x-request-id": requestId } }) })) };
 });
 
 describe("percentile", () => {
@@ -147,6 +153,15 @@ describe("insights aggregation", () => {
     expect(failures[0]?.at).toBeLessThan(Date.now() + 1);
     expect(failures[0]?.ms).toBeGreaterThanOrEqual(0);
     expect(JSON.stringify(failures)).not.toContain("impl.test.ts");
+    await kestrel.stop();
+  });
+
+  it("leaves out a reason that is no text", async () => {
+    const kestrel = await booted();
+    const insights = boundaryCast<ReturnType<typeof createInsights>>(kestrel.contracts.get(module.provides[0]!), "host");
+    await kestrel.run("numbered", { trigger: http });
+    expect(insights.stats().recentFailures).toMatchObject([{ code: "TRANSIENT", message: "not stored" }]);
+    expect("reason" in insights.stats().recentFailures[0]!).toBe(false);
     await kestrel.stop();
   });
 

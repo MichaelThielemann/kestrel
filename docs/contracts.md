@@ -26,10 +26,10 @@ may define its own contracts with the same `defineContract`; the core treats the
 - Contracts don't change once frozen. A capability that needs a different shape becomes a new
   major (`persistence@2`) that is a contract of its own. `persistence@2` replaces `persistence@1`, which
   the contracts package no longer ships from 7.0 on: it adds secondary indexes to `ensureCollection` and
-  carries `withTotal` of `findMany` from the start. Every change to a frozen contract is a new
-  contract (`name@N+1`).
+  carries `withTotal` of `findMany` from the start. `renderer@2` and `insights@2` replace their `@1` the same
+  way. Every change to a frozen contract is a new contract (`name@N+1`).
 - A frozen contract freezes its methods, their meaning and the types its own file defines. A core
-  type it returns by reference, such as `Manifest` from `insights@1`'s `manifest()`, belongs to the
+  type it returns by reference, such as `Manifest` from `insights@2`'s `manifest()`, belongs to the
   core and grows additively with the core's major; an implementation that passes the core's value
   through needs no change.
 - A contract's shared suite states its meaning in executable form. A suite may tighten that
@@ -303,7 +303,7 @@ persistenceContractTests(async () => createPersistenceSqlite({ file: ":memory:" 
 | – (steps only) | Static delivery: render, store in blobstore, per-language status | – | `delivery-static` |
 | `validate@1` | Check a payload field against a schema: `targets()` (`"<collection>.<field>"`), `check(target, value)` → `{ ok, problems: [{ path, message }] }` | no `Result`: synchronous, no `Promise` | `jsonschema` (ajv; HTML sanitization stays a step) |
 | `revisions@1` | Append-only version history per (collection, document, locale): `record` a full snapshot, `list`/`read`, `label`, `head`, `prune`, `remove`. Branching follows from `parentId` alone; no merge | `KestrelError<"NOT_FOUND" \| "TRANSIENT">` — an unknown revision in `read` is `Ok(null)`, only `record` with an unknown parent and `label` answer `NOT_FOUND` | `default` (on persistence; content optional, only for the default locale) |
-| `insights@1` | One view of the running instance: `manifest()` (what is wired) and `stats()` (how it runs) | no `Result`: both synchronous | `default` (reads the core's manifest and run observer) |
+| `insights@2` | One view of the running instance: `manifest()` (what is wired) and `stats()` (how it runs) | no `Result`: both synchronous | `default` (reads the core's manifest and run observer) |
 | `migrations@1` | Manage content migrations (`{ id, collection, up }`): `list`/`check` (pending/applied), `apply` (also `dry`) — applies every migration to every document and every stored language exactly once, logs to a ledger | `KestrelError<"CONFLICT" \| "TRANSIENT" \| "MIGRATION_FAILED">` — `MIGRATION_FAILED` (500) carries `details: { migration, document, locale?, problems? }` | `default` (on content, persistence, events; validate optional) |
 | `workflow@1` | A state machine per collection over an `enum` status field of the documents: `definitions` (expanded, one live state each, a permission per transition), `status` (the state read from the field, the transitions it allows with the reason a condition blocks one, the schedules), `history` (newest first), `schedule`/`unschedule` a transition for a later time. Running a transition, running due schedules and cleanup are the steps of `WORKFLOW_STEPS`, not methods; the permission of a transition is checked by `authz.require` in its pipeline, never by the provider | `KestrelError<"NOT_FOUND" \| "CONFLICT" \| "VALIDATION" \| "TRANSIENT">` — an unknown target in `status` is `Ok(null)`, in `history` an empty page; only `schedule` answers `NOT_FOUND` | `default` (on content and persistence; events for schedules) |
 

@@ -1019,6 +1019,15 @@ result, or `{ kind: "withheld", reason: "redirected", target }` or `{ kind: "wit
 address is not shown as a page. A renderer of another author needs a release of its own.
 [`contracts/renderer-v2`](#contracts-renderer-v2) lists the modules of the project that still name `renderer@1`.
 
+### insights@2 replaces insights@1
+
+`insights` provides `insights@2` instead of `insights@1`: an entry of `stats().recentFailures` may have `requestId`, the
+request the run goes back to, and `reason`, the `details.reason` of the failure. A module of the project that requires
+`insights@1` fails the boot with a message that names both contracts; one that uses it optionally does so as well.
+Import from `@michaelthielemann/kestrel-contracts/insights2` (the suite from `insights2.contract.test`); nothing else
+changes for a reader. A module that provides the contract itself fills both members from the `runEnd` event. The
+numbers live in memory and start at zero with every boot, so no stored data is affected.
+
 ### delivery-static: redirected and gone addresses
 
 A withheld answer is not a failure. The page gets the state `withheld`, is not retried, and leaves `sitemap.xml`,

@@ -1,6 +1,6 @@
 # @michaelthielemann/kestrel-contracts
 The standard contracts: `persistence@2`, `authn@1`, `authz@1`, `blobstore@1`, `events@1`, `content@1`,
-`site@1`, `renderer@2`, `validate@1`, `revisions@1`, `migrations@1`, `insights@1`, `media@1`, `workflow@1`.
+`site@1`, `renderer@2`, `validate@1`, `revisions@1`, `migrations@1`, `insights@2`, `media@1`, `workflow@1`.
 Each contract is one file plus one `*.contract.test.ts` suite every implementation must pass,
 imported as `@michaelthielemann/kestrel-contracts/<name>.contract.test`. The package's own unit tests
 are not part of it.

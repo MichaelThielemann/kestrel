@@ -62,12 +62,22 @@
       "addedIn": "6.0.1"
     },
     "insights.contract.test.ts": {
-      "hash": "9455a967ca212738b670cadb78864523846035b2d46b70a0960169a20c5bf760",
-      "addedIn": "6.0.1"
+      "hash": null,
+      "addedIn": "6.0.1",
+      "changedIn": "Unreleased"
     },
     "insights.ts": {
-      "hash": "2fc7aad16f0b97ad8ff9316fed10323e130450e958c899156aff1a5f62a4f31d",
-      "addedIn": "6.0.1"
+      "hash": null,
+      "addedIn": "6.0.1",
+      "changedIn": "Unreleased"
+    },
+    "insights2.contract.test.ts": {
+      "hash": "7177695a19885545d22b5895764129a3941e16d481a22159dda69d8200bf68e0",
+      "addedIn": "Unreleased"
+    },
+    "insights2.ts": {
+      "hash": "ba510889fda9c0235125c7f2957f089e43be87b73e63efdc3798300dcff0397c",
+      "addedIn": "Unreleased"
     },
     "knownDevice.ts": {
       "hash": "28e9a6a893d70a3e2acdc4f000eed6ea14ac3b0e845ed1af64380468cf9f7e79",

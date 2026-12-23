@@ -1,15 +1,23 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import type { Insights } from "./insights.ts";
+import type { Insights } from "./insights2.ts";
 
 export interface InsightsFixture {
   insights: Insights;
   /** Runs one pipeline once so the stats have something to count; the fixture names it. */
   run(): Promise<void>;
   pipeline: string;
+  /**
+   * Runs a pipeline that fails with status 500 or above, once for the request `requestId` or without one. The failure
+   * carries `details.reason` `probe-reason`, another detail, a cause and a hint, each of these three holding the text
+   * `probe-secret`, and the run has an identity of that id.
+   */
+  fail(requestId?: string): Promise<void>;
 }
 
+const FAILURE_KEYS = ["at", "code", "message", "ms", "pipeline", "reason", "requestId", "runId", "status", "step", "trigger"];
+
 export function insightsContractTests(make: () => Promise<InsightsFixture>) {
-  describe("insights@1", () => {
+  describe("insights@2", () => {
     let f: InsightsFixture;
     beforeEach(async () => {
       f = await make();
@@ -51,6 +59,24 @@ export function insightsContractTests(make: () => Promise<InsightsFixture>) {
       expect(pipeline?.lastAt).toBeLessThanOrEqual(Date.now());
       expect(stats.steps.filter((s) => s.pipeline === f.pipeline).length).toBeGreaterThan(0);
       for (const s of stats.steps) expect(s.p95Ms).toBeGreaterThanOrEqual(s.p50Ms);
+    });
+
+    it("names the request and the reason of a failed run, and leaves the request out where there is none", async () => {
+      await f.fail("req-7");
+      await f.fail();
+      const [internal, requested] = f.insights.stats().recentFailures;
+      expect(requested).toMatchObject({ requestId: "req-7", reason: "probe-reason" });
+      expect(requested?.runId).not.toBe("req-7");
+      expect(internal).toMatchObject({ reason: "probe-reason" });
+      expect("requestId" in internal!).toBe(false);
+    });
+
+    it("carries no hint, no cause, no other detail and no user of a failed run", async () => {
+      await f.fail("req-7");
+      const { recentFailures } = f.insights.stats();
+      expect(recentFailures).toHaveLength(1);
+      expect(Object.keys(recentFailures[0]!).filter((key) => !FAILURE_KEYS.includes(key))).toEqual([]);
+      expect(JSON.stringify(recentFailures)).not.toContain("probe-secret");
     });
   });
 }

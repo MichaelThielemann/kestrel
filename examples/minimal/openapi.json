@@ -3178,6 +3178,10 @@
                           "runId": {
                             "type": "string"
                           },
+                          "requestId": {
+                            "type": "string",
+                            "description": "The request the run goes back to; absent when there is none"
+                          },
                           "pipeline": {
                             "type": "string"
                           },
@@ -3204,6 +3208,10 @@
                           },
                           "code": {
                             "type": "string"
+                          },
+                          "reason": {
+                            "type": "string",
+                            "description": "The details.reason of the failure: its cause as a fixed word"
                           },
                           "step": {
                             "type": "string"

@@ -1,5 +1,5 @@
 # insights/default
-`insights@1`: one view of the running instance. `manifest()` is the core's `kestrel.describe()`
+`insights@2`: one view of the running instance. `manifest()` is the core's `kestrel.describe()`
 (modules with version, contracts, config schema and variables, steps with their descriptions,
 pipelines with step order, triggers, and boot warnings) — static, computed once. A boot warning is
 `{ code, message, ...context }`, every context field a string; a code this module does not know is
@@ -9,8 +9,9 @@ outcome), errors (5xx), p50/p95 ms per pipeline and per step spec, active runs, 
 event-triggered runs per event name, and two ring buffers of the last failed runs, one for
 server-side failures (status 500 and above, and every run that is not HTTP-triggered) and one for
 the remaining failures, so a flood of 401s never pushes out a 500
-(`recentFailures`, both rings merged, newest first: time, run id, pipeline, trigger, status, duration, code, step and
-the message the caller received — truncated, never a stack). The module hooks in through the
+(`recentFailures`, both rings merged, newest first: time, run id, request id, pipeline, trigger, status, duration,
+code, reason, step and the message the caller received — truncated, never a stack, a cause, a hint or who sent the
+request). The request id is the one the caller got with the answer; the server log has the causes under it. The module hooks in through the
 core's `attach` lifecycle hook and detaches on `stop()`. Numbers are per process and start at
 zero on every boot.
 Every config variable in the manifest carries its effective value: `value` is what the config sets,
@@ -33,7 +34,7 @@ ratelimit contract exists), numbers across processes.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-insights` – module `insights/default`: provides `insights@1`.
+`@michaelthielemann/kestrel-insights` – module `insights/default`: provides `insights@2`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

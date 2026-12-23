@@ -43,7 +43,7 @@ running instance with a login, a content type and a step of your own.
 | `@michaelthielemann/kestrel-events-queue` | Outbox event delivery: emit writes one row per subscribed pipeline and returns, an in-process worker runs them with retry, backoff and dead-letter. |
 | `@michaelthielemann/kestrel-images-default` | Steps images.register/generate/sync/resume/prune: image variant size registry, generation on upload, resumable sync; reads media through media@1. |
 | `@michaelthielemann/kestrel-inbox-default` | Steps inbox.deliver/list/unread/markRead/remove: short messages for one signed-in user, stored as a type and parameters, read and removed by that user alone. |
-| `@michaelthielemann/kestrel-insights` | insights@1: the instance manifest (modules, config schemas, steps, pipelines, triggers) and live per-process run statistics from the core's observer hook. |
+| `@michaelthielemann/kestrel-insights` | insights@2: the instance manifest (modules, config schemas, steps, pipelines, triggers) and live per-process run statistics from the core's observer hook. |
 | `@michaelthielemann/kestrel-links-default` | Steps links.extract/check/report/rebuild: finds external URLs in content, checks them periodically and reports broken links. |
 | `@michaelthielemann/kestrel-media-default` | Media uploads: files in blobstore@1, metadata in persistence@2; provides media@1, read access to the ready files. |
 | `@michaelthielemann/kestrel-mfa-totp` | A second factor for any authn@1 module: time-based one-time codes (RFC 6238) with recovery codes, stored via persistence@2. |
