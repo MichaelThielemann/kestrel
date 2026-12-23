@@ -727,6 +727,9 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `presence-memory`: the step `presence.peek:<type>` answers for up to 200 record ids who else is present on each, without
+  marking the caller. It is off unless the module's config sets `peek: true`; without it a pipeline that uses the step is
+  refused at boot.
 - `contracts`: `helpers/storage-reason` names the cause of a storage error in one of thirteen words (`storageReasonOf`,
   `STORAGE_REASONS`), builds the failure a store answers (`storageFailure`) and says whether a failed write left nothing
   behind (`wroteNothing`). `helpers/entry-failure` runs a loop over entries (`createEntryLoop`, with `countWrites` and

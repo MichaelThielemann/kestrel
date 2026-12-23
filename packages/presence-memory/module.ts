@@ -2,11 +2,15 @@ import { z } from "zod";
 import "@michaelthielemann/kestrel-contracts/authn";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
-import { ok } from "@michaelthielemann/kestrel/result";
+import { failure, KestrelBootError } from "@michaelthielemann/kestrel/errors";
+import { err, ok } from "@michaelthielemann/kestrel/result";
 import { createPresenceMemory, type Presence } from "./impl.ts";
 
 /** The longest record id the steps accept; a longer `params.id` is refused with 400. */
 export const MAX_RECORD_ID = 200;
+
+/** The most distinct ids one presence.peek call answers; more are refused with 400. */
+export const MAX_PEEK_IDS = 200;
 
 /** How long an entry lasts after its last touch unless `ttlSeconds` says otherwise. */
 export const DEFAULT_TTL_SECONDS = 90;
@@ -14,13 +18,14 @@ export const DEFAULT_TTL_SECONDS = 90;
 /** How many entries one process holds at most unless `maxEntries` says otherwise. */
 export const DEFAULT_MAX_ENTRIES = 10_000;
 
-type Instance = Presence & { ttlSeconds: number; nameClaim: string };
+type Instance = Presence & { ttlSeconds: number; nameClaim: string; peekEnabled: boolean };
 
 export const configSchema = z
   .object({
     ttlSeconds: z.number().int().positive().max(3600).default(DEFAULT_TTL_SECONDS).describe("How long an entry lasts after the caller's last presence.touch"),
     maxEntries: z.number().int().positive().default(DEFAULT_MAX_ENTRIES).describe("The most entries held at once; a new entry beyond it pushes out the one touched longest ago"),
     nameClaim: z.string().min(1).default("username").describe("The identity claim shown to others as the caller's name; the identity id stands in when the claim is missing or empty"),
+    peek: z.boolean().default(false).describe("Whether presence.peek:<type> answers who has records open without marking the caller; off by default, and a pipeline using the step is refused at boot while it is off"),
   })
   .strict();
 
@@ -46,6 +51,10 @@ function checkType(step: string, type: string): void {
 
 const RECORD = (type: string): string => `the ${type} record params.id (the ${type} itself without one)`;
 
+function askedIds(text: string): string[] {
+  return [...new Set(text.split(",").filter((id) => id !== ""))];
+}
+
 const ERRORS = { 400: `params.id longer than ${MAX_RECORD_ID} characters`, 401: "no signed-in caller" };
 
 export default defineModule({
@@ -54,7 +63,7 @@ export default defineModule({
   requires: [],
   configSchema,
 
-  setup: async (config): Promise<Instance> => ({ ...createPresenceMemory(config), ttlSeconds: config.ttlSeconds, nameClaim: config.nameClaim }),
+  setup: async (config): Promise<Instance> => ({ ...createPresenceMemory(config), ttlSeconds: config.ttlSeconds, nameClaim: config.nameClaim, peekEnabled: config.peek }),
 
   teardown: (presence) => presence.clear(),
 
@@ -70,6 +79,23 @@ export default defineModule({
       touch: stepFactory((type: string) => {
         checkType("touch", type);
         return withCaller(type, (ctx, record, caller) => ({ ...ctx, result: { present: presence.touch(record, caller.id, caller.name) } }));
+      }),
+      peek: stepFactory((type: string) => {
+        checkType("peek", type);
+        const step = `presence.peek:${type}`;
+        if (!presence.peekEnabled) throw new KestrelBootError("presence/memory", "the config option peek of presence/memory is off", "invalid-module-config");
+        return async (ctx: Context) => {
+          const caller = callerOf(ctx, presence.nameClaim);
+          if (caller === undefined) return ctx.fail("UNAUTHENTICATED", "presence needs a signed-in caller");
+          const raw = ctx.payload.ids;
+          if (raw !== undefined && typeof raw !== "string") return ctx.fail("VALIDATION", `${step} was given ids that are not one comma-separated text`);
+          const ids = raw === undefined ? [""] : askedIds(raw);
+          if (ids.length > MAX_PEEK_IDS) {
+            return err(failure("VALIDATION", `${step} was asked for ${ids.length} ids, more than the ${MAX_PEEK_IDS} one call answers`, { hint: `Ask for at most ${MAX_PEEK_IDS} ids per call.` }));
+          }
+          if (ids.some((id) => id.length > MAX_RECORD_ID)) return ctx.fail("VALIDATION", `${step} was given an id longer than ${MAX_RECORD_ID} characters`);
+          return ok({ ...ctx, result: { present: Object.fromEntries(ids.map((id) => [id, presence.peek(recordKey(type, id), caller.id)])) } });
+        };
       }),
       leave: stepFactory((type: string) => {
         checkType("leave", type);
@@ -94,6 +120,15 @@ export default defineModule({
       writes: ["result"],
       output: { type: "object", properties: { present: { type: "array", items: { type: "string" } } }, required: ["present"] },
       errors: ERRORS,
+    }),
+    peek: (type: string) => ({
+      effect: "read" as const,
+      summary: `List for each of up to ${MAX_PEEK_IDS} ${type} record ids in ids (without ids: the ${type} itself, under "") the names of the others present there; marks no one`,
+      reads: ["identity", "payload.ids?"],
+      writes: ["result"],
+      query: { ids: { type: "string", description: "comma-separated record ids" } },
+      output: { type: "object", properties: { present: { type: "object", additionalProperties: { type: "array", items: { type: "string" } } } }, required: ["present"] },
+      errors: { 400: `more than ${MAX_PEEK_IDS} ids, an id longer than ${MAX_RECORD_ID} characters or ids that are not one comma-separated text`, 401: "no signed-in caller" },
     }),
     leave: (type: string) => ({
       effect: "write" as const,

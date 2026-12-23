@@ -5060,6 +5060,11 @@
               "minLength": 1,
               "default": "username",
               "description": "The identity claim shown to others as the caller's name; the identity id stands in when the claim is missing or empty"
+            },
+            "peek": {
+              "type": "boolean",
+              "default": false,
+              "description": "Whether presence.peek:<type> answers who has records open without marking the caller; off by default, and a pipeline using the step is refused at boot while it is off"
             }
           },
           "additionalProperties": false
@@ -5097,11 +5102,23 @@
             "value": "username",
             "redacted": false,
             "default": "username"
+          },
+          {
+            "path": "peek",
+            "type": "boolean",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": false,
+            "redacted": false,
+            "default": false
           }
         ]
       },
       "steps": [
         "presence.touch",
+        "presence.peek",
         "presence.leave",
         "presence.leaveAll"
       ],
@@ -21411,6 +21428,49 @@
         },
         "errors": {
           "400": "params.id longer than 200 characters",
+          "401": "no signed-in caller"
+        }
+      }
+    },
+    {
+      "name": "presence.peek",
+      "module": "presence/memory",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "List for each of up to 200 <arg> record ids in ids (without ids: the <arg> itself, under \"\") the names of the others present there; marks no one",
+        "reads": [
+          "identity",
+          "payload.ids?"
+        ],
+        "writes": [
+          "result"
+        ],
+        "query": {
+          "ids": {
+            "type": "string",
+            "description": "comma-separated record ids"
+          }
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "present": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "required": [
+            "present"
+          ]
+        },
+        "errors": {
+          "400": "more than 200 ids, an id longer than 200 characters or ids that are not one comma-separated text",
           "401": "no signed-in caller"
         }
       }

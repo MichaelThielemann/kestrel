@@ -238,6 +238,7 @@ prefix).
 | `ratelimit.rememberDevice` | none |
 | `ratelimit.sweep` | none |
 | `presence.touch` | none |
+| `presence.peek` | none |
 | `presence.leave` | none |
 | `presence.leaveAll` | none |
 | `inbox.deliver` | none |

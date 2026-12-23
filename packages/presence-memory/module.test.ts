@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { boot as bootKestrel, defineModule } from "@michaelthielemann/kestrel";
-import type { Context, Step } from "@michaelthielemann/kestrel/context";
+import { createContext, isStepFactory, type Context, type Step } from "@michaelthielemann/kestrel/context";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
-import { ok } from "@michaelthielemann/kestrel/result";
+import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import module from "./module.ts";
 
@@ -27,6 +27,8 @@ const touch = definePipeline({ name: "touch", steps: ["test.as", "presence.touch
 const leave = definePipeline({ name: "leave", steps: ["test.as", "presence.leave:pages"] });
 const leaveAll = definePipeline({ name: "leaveAll", steps: ["test.as", "presence.leaveAll"] });
 const touchNews = definePipeline({ name: "touchNews", steps: ["test.as", "presence.touch:news"] });
+const peek = definePipeline({ name: "peek", steps: ["test.as", "presence.peek:pages"] });
+const peekNews = definePipeline({ name: "peekNews", steps: ["test.as", "presence.peek:news"] });
 
 function runner(instance: unknown) {
   return (pipeline: Parameters<typeof runPipeline>[0], input: ReturnType<typeof as>) => runPipeline(pipeline, input, { modules: [{ module, instance }], steps: AS, writes: WRITES });
@@ -123,6 +125,117 @@ describe("presence/memory steps via runPipeline", () => {
   });
 });
 
+function asking(user: string, ids?: unknown) {
+  return { headers: { "x-test-user": user, "x-test-name": user }, params: {}, payload: ids === undefined ? {} : { ids } };
+}
+
+describe("presence.peek", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function booted() {
+    const instance = await bootPresence({ peek: true });
+    return runner(instance);
+  }
+
+  it("answers for every asked id the names of the others present, never the caller's own", async () => {
+    const run = await booted();
+    await run(touch, as("u1", "Ada", "p1"));
+    await run(touch, as("u2", "Grace", "p1"));
+    await run(touch, as("u2", "Grace", "p2"));
+    expect((await run(peek, asking("u1", "p1,p2,p3"))).result).toEqual({ present: { p1: ["Grace"], p2: ["Grace"], p3: [] } });
+    expect((await run(peek, asking("u3", "p1,p1"))).result).toEqual({ present: { p1: ["Ada", "Grace"] } });
+  });
+
+  it("never names an id the caller did not ask for, nor the same id of another type", async () => {
+    const run = await booted();
+    await run(touch, as("u1", "Ada", "p1"));
+    await run(touch, as("u1", "Ada", "p2"));
+    await run(touch, as("u1", "Ada"));
+    expect((await run(peek, asking("u2", "p1"))).result).toStrictEqual({ present: { p1: ["Ada"] } });
+    expect((await run(peek, asking("u2", ""))).result).toStrictEqual({ present: {} });
+    expect((await run(peekNews, asking("u2", "p1"))).result).toStrictEqual({ present: { p1: [] } });
+  });
+
+  it("answers the record of a single type under the empty id when no ids are asked", async () => {
+    const run = await booted();
+    await run(touch, as("u1", "Ada"));
+    expect((await run(peek, asking("u2"))).result).toEqual({ present: { "": ["Ada"] } });
+  });
+
+  it("takes an id that names a property of every object as a plain id", async () => {
+    const run = await booted();
+    await run(touch, as("u1", "Ada", "__proto__"));
+    const answer = await run(peek, asking("u2", "__proto__,constructor"));
+    expect(JSON.stringify(answer.result)).toBe('{"present":{"__proto__":["Ada"],"constructor":[]}}');
+  });
+
+  it("leaves an expired presence out and extends none", async () => {
+    vi.useFakeTimers();
+    const run = await booted();
+    await run(touch, as("u1", "Ada", "p1"));
+    vi.advanceTimersByTime(89_000);
+    expect((await run(peek, asking("u2", "p1"))).result).toEqual({ present: { p1: ["Ada"] } });
+    vi.advanceTimersByTime(1_000);
+    expect((await run(peek, asking("u2", "p1"))).result).toEqual({ present: { p1: [] } });
+  });
+
+  it("does not mark the caller, so two callers who peek do not see each other", async () => {
+    const run = await booted();
+    expect((await run(peek, asking("u1", "p1"))).result).toEqual({ present: { p1: [] } });
+    expect((await run(peek, asking("u2", "p1"))).result).toEqual({ present: { p1: [] } });
+    expect((await run(peek, asking("u1", "p1"))).result).toEqual({ present: { p1: [] } });
+    expect((await run(touch, as("u3", "Alan", "p1"))).result).toEqual({ present: [] });
+  });
+
+  it("answers 200 distinct ids and refuses one more with 400, naming the cause and the fix apart", async () => {
+    const instance = await bootPresence({ peek: true });
+    const ids = Array.from({ length: 201 }, (_, i) => `p${String(i)}`);
+    const full = await runner(instance)(peek, asking("u1", [...ids.slice(0, 200), "p0"].join(",")));
+    expect(full.status).toBe(200);
+    const factory = module.steps?.(instance).peek;
+    if (!isStepFactory(factory)) throw new Error("presence.peek is no step factory");
+    const step = factory("pages");
+    const over = await runner(instance)(peek, asking("u1", ids.join(",")));
+    expect(over).toMatchObject({ status: 400, code: "VALIDATION", error: "presence.peek:pages was asked for 201 ids, more than the 200 one call answers" });
+    expect(await hintOf(step, ids.join(","))).toBe("Ask for at most 200 ids per call.");
+  });
+
+  it("refuses ids that are no text, an id over 200 characters and a caller without an identity", async () => {
+    const instance = await bootPresence({ peek: true });
+    const run = runner(instance);
+    for (const ids of [5, { a: "b" }, ["p1", "p2"]]) expect(await run(peek, asking("u1", ids))).toMatchObject({ status: 400, code: "VALIDATION" });
+    expect(await run(peek, asking("u1", "x".repeat(201)))).toMatchObject({ status: 400, error: "presence.peek:pages was given an id longer than 200 characters" });
+    expect(await runPipeline(peek, { payload: { ids: "p1" } }, { modules: [{ module, instance }], steps: AS, writes: WRITES })).toMatchObject({ status: 401, code: "UNAUTHENTICATED" });
+  });
+
+  it("is refused at boot while the option peek is off, which it is unless set", async () => {
+    for (const config of [{}, { peek: false }]) {
+      const instance = await bootPresence(config);
+      const factory = module.steps?.(instance).peek;
+      expect(() => Reflect.apply(factory ?? (() => undefined), undefined, ["pages"])).toThrow("the config option peek of presence/memory is off");
+      expect((await runner(instance)(touch, as("u1", "Ada", "p1"))).result).toEqual({ present: [] });
+    }
+  });
+
+  it("names the option in the error of a boot with a pipeline that uses it", async () => {
+    const boot = bootKestrel({
+      config: { modules: [{ use: "./presence", config: {} }], triggers: [], http: null },
+      modules: { "./presence": module },
+      pipelines: [definePipeline({ name: "peek", steps: ["presence.peek:pages"] })],
+      logger: silentLogger,
+    });
+    await expect(boot).rejects.toThrow('could not build step "presence.peek:pages": the config option peek of presence/memory is off');
+  });
+});
+
+async function hintOf(step: Step, ids: string): Promise<string | undefined> {
+  const ctx = createContext({ trigger: { kind: "http", name: "test" }, payload: { ids } });
+  const outcome = await step({ ...ctx, identity: { id: "u1", claims: {} } });
+  return isErr(outcome) ? outcome.error.hint : undefined;
+}
+
 describe("presence/memory behind the core http server", () => {
   it("writes no name and no identity into any log line, also for refused calls", async () => {
     const lines: string[] = [];
@@ -147,12 +260,13 @@ describe("presence/memory behind the core http server", () => {
       config: {
         modules: [
           { use: "./signin", config: {} },
-          { use: "./presence", config: {} },
+          { use: "./presence", config: { peek: true } },
         ],
         triggers: [
           { http: "POST /presence/pages/:id", pipeline: "touch" },
           { http: "DELETE /presence/pages/:id", pipeline: "leave" },
           { http: "POST /presence/leave", pipeline: "leaveAll" },
+          { http: "GET /presence/pages", pipeline: "peek" },
         ],
         http: { port: 0 },
       },
@@ -161,6 +275,7 @@ describe("presence/memory behind the core http server", () => {
         definePipeline({ name: "touch", steps: ["signin.as", "presence.touch:pages"] }),
         definePipeline({ name: "leave", steps: ["signin.as", "presence.leave:pages"] }),
         definePipeline({ name: "leaveAll", steps: ["signin.as", "presence.leaveAll"] }),
+        definePipeline({ name: "peek", steps: ["signin.as", "presence.peek:pages"] }),
       ],
       logger: capture,
     });
@@ -171,6 +286,13 @@ describe("presence/memory behind the core http server", () => {
       expect((await call("POST", "/presence/pages/p1", "ident-ada", "Ada Lovelace")).status).toBe(200);
       const answer = await call("POST", "/presence/pages/p1", "ident-grace", "Grace Hopper");
       expect(await answer.json()).toEqual({ present: ["Ada Lovelace"] });
+      const peeked = await call("GET", "/presence/pages?ids=p1,p2", "ident-alan", "Alan Turing");
+      expect(await peeked.json()).toEqual({ present: { p1: ["Ada Lovelace", "Grace Hopper"], p2: [] } });
+      const repeated = await call("GET", "/presence/pages?ids=p1&ids=p2", "ident-ada", "Ada Lovelace");
+      expect(repeated.status).toBe(400);
+      const refused = await call("GET", `/presence/pages?ids=${Array.from({ length: 201 }, (_, i) => `p${String(i)}`).join(",")}`, "ident-alan", "Alan Turing");
+      expect(refused.status).toBe(400);
+      expect(await refused.text()).not.toContain("Ask for at most");
       expect((await call("POST", `/presence/pages/${"x".repeat(201)}`, "ident-grace", "Grace Hopper")).status).toBe(400);
       expect((await call("POST", "/presence/pages/p1")).status).toBe(401);
       expect((await call("DELETE", "/presence/pages/p1", "ident-ada", "Ada Lovelace")).status).toBe(200);
@@ -180,7 +302,8 @@ describe("presence/memory behind the core http server", () => {
     }
     const logged = lines.join("\n");
     expect(lines.some((line) => line.includes("presence.touch:pages"))).toBe(true);
-    for (const secret of ["Ada", "Lovelace", "Grace", "Hopper", "ident-ada", "ident-grace"]) expect(logged).not.toContain(secret);
+    expect(lines.some((line) => line.includes("presence.peek:pages"))).toBe(true);
+    for (const secret of ["Ada", "Lovelace", "Grace", "Hopper", "Alan", "Turing", "ident-ada", "ident-grace", "ident-alan"]) expect(logged).not.toContain(secret);
   });
 });
 
