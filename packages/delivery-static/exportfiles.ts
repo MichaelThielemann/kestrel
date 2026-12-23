@@ -3,7 +3,6 @@ import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { sha256 } from "./encoding.ts";
 import { createIndexFiles, type ExportCount, type IndexCandidate } from "./indexes.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import type { SearchFileRecord, SearchFileVersion, SearchFilesDeps } from "./searchfiles.ts";
 import type { Delivery, DeliveryError, ExportOutcome, StateRow, StatusRow } from "./types.ts";
 import { APPLIED_OPTIONS, INDEXES_OUTCOME, INDEXES_REQUESTED, LLMS_FULL_OUTCOME, MARKABLE, PENDING_OPTIONS, SEARCH_FILE, SEARCH_OUTCOME, STATE, STATUS } from "./constants.ts";
 import { hashesOf, keyFor, transientOnly } from "./helpers.ts";
@@ -11,7 +10,7 @@ import type { Runtime } from "./runtime.ts";
 
 export function createExportfiles(rt: Runtime) {
   const { config, content, blobs, db, logger, now, model, locales, siteUrl, robots, deliveredTypes, deliveredLocales, claimTtlMs, state } = rt.env;
-  const { typeConfig, dbFailure, pagedRows, logged, writeState } = rt.base;
+  const { typeConfig, dbFailure, pagedRows, logged, writeState, fileRecords } = rt.base;
 
   const filterFor = (type: string): Filter => {
     const tc = typeConfig(type);
@@ -40,30 +39,6 @@ export function createExportfiles(rt: Runtime) {
       return ok(blob.value ? { text: new TextDecoder().decode(blob.value), hash: sha256(blob.value) } : null);
     },
   });
-
-  const isVersion = (value: unknown): value is SearchFileVersion => isRecord(value) && typeof value.hash === "string" && typeof value.owners === "string";
-
-  const parseRecord = (raw: string | null | undefined): SearchFileRecord => {
-    try {
-      const parsed: unknown = JSON.parse(raw ? raw : "[]");
-      return Array.isArray(parsed) ? parsed.filter(isVersion) : [];
-    } catch {
-      return [];
-    }
-  };
-
-  const searchRecords: SearchFilesDeps["records"] = {
-    names: async () => {
-      const rows = await db.findMany<StateRow>(STATE, { id: { like: `${SEARCH_FILE}%` } });
-      if (isErr(rows)) return err(dbFailure(rows.error));
-      return ok(rows.value.items.filter((row) => parseRecord(row.value).length > 0).map((row) => row.id.slice(SEARCH_FILE.length)));
-    },
-    read: async (name) => {
-      const row = await db.findOne<StateRow>(STATE, { id: `${SEARCH_FILE}${name}` });
-      return isErr(row) ? err(dbFailure(row.error)) : ok(parseRecord(row.value?.value));
-    },
-    write: (name, record) => writeState(`${SEARCH_FILE}${name}`, record.length === 0 ? "" : JSON.stringify(record)),
-  };
 
   const indexFiles = createIndexFiles(
     { siteUrl, sitemap: config.sitemap, robots, llms: config.llms, search: config.search, unlistedPaths: config.unlistedPaths, prefix: config.prefix, precompress: config.precompress },
@@ -97,7 +72,7 @@ export function createExportfiles(rt: Runtime) {
       stopping: () => state.stopping,
       interleave: () => rt.scheduler.runDueIndexes(),
       locales: deliveredLocales,
-      searchRecords,
+      searchRecords: fileRecords(SEARCH_FILE),
       onSearchBehind: async () => logged("could not request a search index export after pages were taken out of it", {})(await rt.scheduler.requestSearchIndex()),
     },
   );

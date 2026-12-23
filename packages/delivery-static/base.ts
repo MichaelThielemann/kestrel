@@ -1,6 +1,8 @@
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import type { OwnedFileRecord, OwnedFileRecords, OwnedFileVersion } from "./ownedfiles.ts";
 import type { DeliveryError, PublishStatus, StateRow, StatusRow, TypeConfig } from "./types.ts";
 import { ROW_PAGE, STATE, STATUS } from "./constants.ts";
 import { filesKept, sourceOf, transient, transientOnly } from "./helpers.ts";
@@ -68,5 +70,29 @@ export function createBase(rt: Runtime) {
     return err(transient(`delivery/static: the state row ${id} kept changing – try again`));
   };
 
-  return { typeConfig, dbFailure, attemptsOf, backoffMs, toPublic, readRow, pagedRows, logged, writeState };
+  const isVersion = (value: unknown): value is OwnedFileVersion => isRecord(value) && typeof value.hash === "string" && typeof value.owners === "string";
+
+  const parseRecord = (raw: string | null | undefined): OwnedFileRecord => {
+    try {
+      const parsed: unknown = JSON.parse(raw ? raw : "[]");
+      return Array.isArray(parsed) ? parsed.filter(isVersion) : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const fileRecords = (prefix: string): OwnedFileRecords => ({
+    names: async () => {
+      const rows = await db.findMany<StateRow>(STATE, { id: { like: `${prefix}%` } });
+      if (isErr(rows)) return err(dbFailure(rows.error));
+      return ok(rows.value.items.filter((row) => parseRecord(row.value).length > 0).map((row) => row.id.slice(prefix.length)));
+    },
+    read: async (name) => {
+      const row = await db.findOne<StateRow>(STATE, { id: `${prefix}${name}` });
+      return isErr(row) ? err(dbFailure(row.error)) : ok(parseRecord(row.value?.value));
+    },
+    write: (name, record) => writeState(`${prefix}${name}`, record.length === 0 ? "" : JSON.stringify(record)),
+  });
+
+  return { typeConfig, dbFailure, attemptsOf, backoffMs, toPublic, readRow, pagedRows, logged, writeState, fileRecords };
 }

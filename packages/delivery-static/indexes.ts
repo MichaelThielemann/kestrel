@@ -1,11 +1,12 @@
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
-import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { copyKeyOf, gzipBytes, isCompressible } from "./compress.ts";
 import { encodePieces, joined, nextTurn, sha256, sha256InSlices } from "./encoding.ts";
+import { stoppedFailure } from "./ownedfiles.ts";
 import { pageUrl } from "./site-url.ts";
 import { createSearchFiles, holdsForeignPage, type SearchFilesConfig, type SearchFilesDeps } from "./searchfiles.ts";
 import { BODY_HEADING_OFFSET, bodyOf, buildLlmsTxt, extractMain, htmlToMarkdown, LLMS_CONTENT_TYPE, LLMS_FULL_KEY, LLMS_KEY, llmsFullPieces, type LlmsConfig, type LlmsFullPage, type LlmsFullSection, type LlmsSection } from "./llms.ts";
@@ -204,8 +205,6 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     convertedChars -= known.body.length;
   };
 
-  const stopped = (): KestrelError => failure("TRANSIENT", "delivery/static: the process is stopping, the export runs again after the restart");
-
   const removeCopy = async (key: string): Promise<Result<void, KestrelError>> => {
     const left = config.precompress === true ? ok(true) : await deps.copiesLeft();
     if (isErr(left)) return left;
@@ -215,7 +214,7 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
   const putIfChanged = async (name: string, pieces: Iterable<string>, contentType: string): Promise<Result<string, KestrelError>> => {
     const key = `${config.prefix}${name}`;
     const encoded = await encodePieces(pieces, () => deps.stopping());
-    if (encoded === null) return err(stopped());
+    if (encoded === null) return err(stoppedFailure());
     const { parts, hash } = encoded;
     if (written.get(key) === hash) return ok(hash);
     written.delete(key);
@@ -291,7 +290,7 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
 
   const readOneByOne = async (type: string, page: readonly IndexCandidate[], entries: IndexEntry[]): Promise<Result<void, KestrelError>> => {
     for (const candidate of page) {
-      if (deps.stopping()) return err(stopped());
+      if (deps.stopping()) return err(stoppedFailure());
       const read = await publishedLocale(content, type, candidate.docId, candidate.locale === "" ? undefined : candidate.locale, deps.filterFor(type), { fallback: deps.fallback, translations: false });
       if (isErr(read)) return read;
       const entry = read.value === null ? null : entryOf(candidate, read.value, undefined);
@@ -320,7 +319,7 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
       }
       const rows = new Map<string, Map<string, ContentDocument>>();
       for (const [locale, ids] of wanted) {
-        if (deps.stopping()) return err(stopped());
+        if (deps.stopping()) return err(stoppedFailure());
         const read = await publishedRows(type, locale, [...ids]);
         if (isErr(read)) return read;
         rows.set(locale, read.value);
@@ -351,7 +350,7 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     for (const type of deps.types) {
       const batched = content.model().types[type]?.kind === "multi";
       const visited = await deps.candidates(type, async (page) => {
-        if (deps.stopping()) return err(stopped());
+        if (deps.stopping()) return err(stoppedFailure());
         candidates += page.length;
         const listed = page.filter((candidate) => {
           const covering = config.unlistedPaths.filter((path) => candidate.path === path || candidate.path.startsWith(`${path}/`));
@@ -451,7 +450,7 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
   };
 
   const exportIndexes: IndexFiles["exportIndexes"] = async () => {
-    if (deps.stopping()) return err(stopped());
+    if (deps.stopping()) return err(stoppedFailure());
     const collected = await collect();
     if (isErr(collected)) return collected;
     const search = config.search.enabled ? await searchFiles.prune(collected.value.entries) : await searchFiles.removeAll();
@@ -491,7 +490,7 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
   };
 
   const exportLlmsFull: IndexFiles["exportLlmsFull"] = async (alone = false) => {
-    if (deps.stopping()) return err(stopped());
+    if (deps.stopping()) return err(stoppedFailure());
     if (!config.llms.full) return ok({ entries: 0 });
     const collected = await collect();
     if (isErr(collected)) return collected;
@@ -508,7 +507,7 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     const pages = new Map<IndexEntry, LlmsFullPage>();
     for (const entry of entries) {
       if (!alone) await deps.interleave();
-      if (deps.stopping()) return err(stopped());
+      if (deps.stopping()) return err(stoppedFailure());
       let body = "";
       const known = converted.get(entry.rowId);
       const reusable = known !== undefined && known.revision === entry.revision && known.key === entry.htmlKey;
