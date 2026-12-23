@@ -6,6 +6,7 @@ import { OTHER_BACKUP_HINT, readManifest } from "./manifest.ts";
 import { recordQuietly, reportUnchecked, runtimeVersion, startAfterFailure, startTarget, stopTarget, type OpsContext } from "./context.ts";
 import { describeFailure, messageOf, notesOf, OpsError } from "./errors.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
+import { rebuildOnce } from "./rebuilt.ts";
 import { Interrupted } from "./interrupt.ts";
 import { fromJsonl, hex, keys, type BlobEntry, type Manifest, type SiteEntry } from "./layout.ts";
 import { confirm } from "./questions.ts";
@@ -217,9 +218,9 @@ export async function readCurrent(ctx: OpsContext, stoppedAt: number, accepted: 
     if (cause instanceof OpsError) return { kind: "unreadable", reason: cause.message, accepted, unfinished };
     throw cause;
   }
-  const file = ctx.workspace.path("current.db");
+  let file: string;
   try {
-    reportUnchecked(ctx, await buildDatabase(ctx.app, prefix, seal.listed, file, undefined, ctx.replicaSigningKey));
+    ({ file } = await rebuildOnce(ctx, seal.listed));
   } catch (cause) {
     if (cause instanceof OpsError) return { kind: "unreadable", reason: cause.message, accepted, unfinished };
     throw cause;

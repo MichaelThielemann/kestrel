@@ -177,11 +177,16 @@ export function buildPoint(store: ObjectStore, prefix: string, generation: Gener
   return rebuild(store, prefix, generation, outFile, at ?? undefined, signingKey, "point");
 }
 
-async function rebuild(store: ObjectStore, prefix: string, generation: Generation, outFile: string, at: number | undefined, signingKey: string | undefined, aim: Aim): Promise<Awaited<ReturnType<typeof buildDatabase>>> {
+/** Whether `generation` is rebuilt only from objects with a checksum, since a Kestrel version is named in its `sealed.json`; refuses one that cannot be read as a seal. */
+export async function needsChecksums(store: ObjectStore, prefix: string, generation: Generation): Promise<boolean> {
   const sealed = await store.get(markerKey(prefix, generation.name, "sealed"));
   const seal = sealed === null ? null : sealFrom(parseJsonOrNull(sealed));
   if (sealed !== null && seal === null) throw new OpsError(`${markerKey(prefix, generation.name, "sealed")} cannot be read as a seal, so it is not known whether generation ${generation.name} must be rebuilt only from objects with a checksum`, 1, `${prefix}gen/${generation.name}`, { hint: fixedText`repair it, or remove it to rebuild the generation as one that no Kestrel version sealed, where a segment missing at the end goes unnoticed` });
-  const strict = seal?.kestrelVersion !== undefined;
+  return seal?.kestrelVersion !== undefined;
+}
+
+async function rebuild(store: ObjectStore, prefix: string, generation: Generation, outFile: string, at: number | undefined, signingKey: string | undefined, aim: Aim): Promise<Awaited<ReturnType<typeof buildDatabase>>> {
+  const strict = await needsChecksums(store, prefix, generation);
   const gap = missingSegments(generation, at === undefined ? numbered(generation) : numberedBefore(generation, at));
   if (gap.length > 0) throw new OpsError(at === undefined ? gapMessage(generation, gap) : gapUntilMessage(generation, gap, at), 1, `${prefix}gen/${generation.name}`, { hint: beforeGapHint(generation, gap, aim) });
   const listed = [generation.snapshot, ...generation.segments].filter((info): info is ObjectInfo => info !== null).map((info) => ({ key: info.key, size: info.size }));

@@ -1,3 +1,4 @@
+import { copyFileSync } from "node:fs";
 import { acceptUnreadableReplica, beforeStop, checkTransport } from "./beforeStop.ts";
 import { recordQuietly, reportUnchecked, runtimeVersion, stopTarget, type OpsContext } from "./context.ts";
 import { messageOf, OpsError } from "./errors.ts";
@@ -5,6 +6,7 @@ import { parseJsonOrNull } from "./layout.ts";
 import { buildable, cutWarnings, replicaPoint, type PointTarget, type ReplicaPoint } from "./point.ts";
 import { confirm } from "./questions.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
+import { rebuildOnce } from "./rebuilt.ts";
 import { buildPoint, markerKey, refuseRuntimeBefore6, segmentsUntil, type Acknowledgement, type Generation, type Promoted } from "./replica.ts";
 import { placeAndStart, readCurrent, reportLoss, transportClock, whileStopped, writeSafetyBackup, type RestoreState } from "./restore.ts";
 import { integrityProblem, type LossReport } from "./sqlite.ts";
@@ -159,10 +161,20 @@ interface RebuiltPoint {
   built: Awaited<ReturnType<typeof buildPoint>>;
 }
 
-async function rebuildPoint(ctx: OpsContext, chosen: ReplicaPoint, name: string): Promise<RebuiltPoint> {
-  const file = ctx.workspace.path(name);
+async function buildInto(ctx: OpsContext, chosen: ReplicaPoint, file: string): Promise<RebuiltPoint["built"]> {
+  if (segmentsUntil(buildable(chosen), chosen.at).length === chosen.generation.segments.length) {
+    const whole = await rebuildOnce(ctx, chosen.generation, "point");
+    copyFileSync(whole.file, file);
+    return whole;
+  }
   const built = await buildPoint(ctx.app, ctx.env.app.replicaPrefix, buildable(chosen), file, chosen.at, ctx.replicaSigningKey);
   reportUnchecked(ctx, built);
+  return built;
+}
+
+async function rebuildPoint(ctx: OpsContext, chosen: ReplicaPoint, name: string): Promise<RebuiltPoint> {
+  const file = ctx.workspace.path(name);
+  const built = await buildInto(ctx, chosen, file);
   const problem = integrityProblem(file);
   if (problem !== null) throw new OpsError(`the database rebuilt from generation ${built.generation} ${problem.text}`, 1, "db.sqlite", problem.damaged ? { hint: fixedText`choose an earlier time, or a backup from before it; either lacks what was saved after it` } : { cause: problem.cause });
   return { chosen, file, built };

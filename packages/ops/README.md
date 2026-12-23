@@ -240,7 +240,10 @@ instead of stopping: it hashes the originals that verification samples, records 
 match the checksum of its row in `mismatchAtBackup` with the sha256 it found, warns about each, and verification
 accepts that sha256 for them. So a restore that repairs an overwritten original still writes its undo backup.
 With `--freeze` the originals and the delivery prefix are copied once while the app runs and only the
-difference after the stop.
+difference after the stop. While an instance runs, the newest generation of the replica is rebuilt and checked before
+that: when it cannot be, the backup could not be written and an app on an empty disk could not start again, so the
+command ends with exit 1 and `nothing was stopped or changed`. Take a new snapshot of the running app with
+`replication.snapshot`, then run the backup again.
 
 A frozen backup records how the replica proves the stop was complete. A runtime that seals its replica
 writes `gen/<generation>/sealed.json` at teardown: the backup reads `sealed`, whatever version the target

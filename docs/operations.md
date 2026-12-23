@@ -112,7 +112,9 @@ changed originals, sets the delivery prefix to the backup's and starts the app. 
 `update.syncWindowSeconds` (120 s) for the `applied.json` the app's replication writes into the promoted generation at
 its first successful `replication.sync`, and reports `applied` or `unconfirmed`; raise the window when the app's sync
 runs less often than once a minute or its first boot run takes long. Schedule `backup create --kind scheduled` and
-`backup prune` in the pipeline.
+`backup prune` in the pipeline. `backup create --freeze` rebuilds the newest generation of the replica before it stops
+the app too, and refuses with `nothing was stopped or changed` when that fails: take a new snapshot of the running app
+with `replication.snapshot`, then run it again.
 
 A restore takes back only a backup of the Kestrel major the environment runs. Before it stops the app it compares
 the major that wrote the backup (from the versions its manifest records) with the running one: the one the newest

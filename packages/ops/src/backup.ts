@@ -1,5 +1,6 @@
 import { readFileSync, statSync, writeFileSync } from "node:fs";
-import { REPLICATION_PACKAGE, reportUnchecked, runtimeVersion, startAfterFailure, startTarget, stopTarget, type OpsContext } from "./context.ts";
+import { REPLICATION_PACKAGE, runtimeVersion, startAfterFailure, startTarget, stopTarget, type OpsContext } from "./context.ts";
+import { beforeStop, checkFreeze, liveSeal, refuseDamaged, refuseLiveReplica } from "./beforeStop.ts";
 import { messageOf, OpsError } from "./errors.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
 import { openRuns, listRuns, RUN_STALE_MS } from "./journal.ts";
@@ -12,10 +13,11 @@ import { removeStaleProbes } from "./probes.ts";
 import { expiredRunTrails } from "./runTrails.ts";
 import { confirm } from "./questions.ts";
 import { recordSecrets } from "./secrets.ts";
-import { buildDatabase, completeGeneration, kestrelMajor, leavesReplicaOpen, majorOf, noGeneration, readReplicaSite, refuseRuntimeBefore6, sealOf, stableGenerations, type SealReport } from "./replica.ts";
+import { rebuildOnce } from "./rebuilt.ts";
+import { kestrelMajor, majorOf, noGeneration, readReplicaSite, refuseRuntimeBefore6, sealOf, stableGenerations, type SealReport } from "./replica.ts";
 import { UPDATE_PIN_PREFIX } from "./update/layout.ts";
 import { obsoleteSavedCode } from "./update/savedCode.ts";
-import { integrityCheck, integrityProblem, referencedBlobs, sha256, sha256File, tableCounts, vacuumInto } from "./sqlite.ts";
+import { integrityCheck, referencedBlobs, sha256, sha256File, tableCounts, vacuumInto } from "./sqlite.ts";
 import { ObjectMissing, PreconditionFailed, listMap, stableList, transfer, type ObjectInfo, type ObjectStore } from "./store.ts";
 
 export { readManifest } from "./manifest.ts";
@@ -140,10 +142,11 @@ async function putNew(store: ObjectStore, key: string, data: Uint8Array, content
   await store.put(key, data, { contentType });
 }
 
-/** Writes a backup of the environment's current state and verifies it. A frozen backup refuses a replication runtime before 6 the target reports, then stops the app and starts it again afterwards, also when the backup fails. */
+/** Writes a backup of the environment's current state and verifies it. A frozen backup refuses a replication runtime before 6 the target reports and, while an instance runs, a replica it cannot rebuild ({@link checkFreeze}); then it stops the app and starts it again afterwards, also when the backup fails. */
 export async function createBackup(ctx: OpsContext, options: BackupOptions): Promise<BackupResult> {
   if (options.mode.kind !== "freeze") return writeBackup(ctx, options, options.mode);
   refuseRuntimeBefore6(runtimeVersion(await ctx.target.describe()));
+  await beforeStop("the backup", () => checkFreeze(ctx));
   const pre = await precopy(ctx, [ctx.env.app.mediaPrefix, ctx.env.app.deliveryPrefix]);
   ctx.out.info(`precopied ${pre} object(s) while the app runs`);
   const stop = await stopTarget(ctx);
@@ -166,14 +169,6 @@ export async function createBackup(ctx: OpsContext, options: BackupOptions): Pro
   return result;
 }
 
-const NEW_SNAPSHOT_HINT = fixedText`the running app may still hold a sound database: take a new snapshot there with replication.snapshot, then run the backup again`;
-
-function refuseLiveReplica(cause: unknown): never {
-  if (!(cause instanceof OpsError)) throw cause;
-  if (leavesReplicaOpen(cause)) throw new OpsError(fixedText`${cause.message}; no backup was written`, 1, cause.element, { cause });
-  throw new OpsError(fixedText`${cause.message}; no backup was written, and a start on an empty disk cannot take this generation either`, 1, cause.element, { cause, hint: NEW_SNAPSHOT_HINT });
-}
-
 async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclude<BackupMode, { kind: "freeze" }>): Promise<BackupResult> {
   const id = backupId(ctx.envName, ctx.clock(), options.kind);
   const { app } = ctx.env;
@@ -185,23 +180,16 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
   if (mode.kind === "stopped") {
     seal = mode.seal;
   } else if (mode.kind === "live") {
-    const gens = await stableGenerations(ctx.app, app.replicaPrefix, ctx.poll);
-    const newest = gens.at(-1);
-    if (!newest) throw noGeneration(app.replicaPrefix);
-    await refuseUnfinishedPlacement(ctx, gens);
-    const listed = await completeGeneration(ctx.app, app.replicaPrefix, newest, ctx.poll).catch(refuseLiveReplica);
-    seal = { state: "live", generation: newest.name, lastFrameAt: listed.lastFrameAt, seal: null, runtime: runtimeVersion(facts), listed };
-    if ((await ctx.target.status()).state === "started") replica = replicaAge(ctx.env, newest.name, listed.lastFrameAt, ctx.clock());
+    seal = await liveSeal(ctx, runtimeVersion(facts));
+    if ((await ctx.target.status()).state === "started") replica = replicaAge(ctx.env, seal.generation, seal.lastFrameAt, ctx.clock());
   }
   let dbFile: string | null = null;
   let db: Manifest["db"] = null;
   if (seal !== null) {
-    const built = ctx.workspace.path(`${id}.source.db`);
-    reportUnchecked(ctx, await buildDatabase(ctx.app, app.replicaPrefix, seal.listed, built, undefined, ctx.replicaSigningKey).catch(mode.kind === "live" ? refuseLiveReplica : null));
+    const built = await rebuildOnce(ctx, seal.listed).catch(mode.kind === "live" ? refuseLiveReplica : null);
     dbFile = ctx.workspace.path(`${id}.db`);
-    vacuumInto(built, dbFile);
-    const problem = integrityProblem(dbFile);
-    if (problem !== null) throw new OpsError(`the database rebuilt from generation ${seal.generation} ${problem.text}`, 1, "db.sqlite", mode.kind === "live" && problem.damaged ? { hint: NEW_SNAPSHOT_HINT } : { cause: problem.cause });
+    vacuumInto(built.file, dbFile);
+    refuseDamaged(dbFile, seal.generation, mode.kind === "live");
     db = { bytes: statSync(dbFile).size, sha256: sha256File(dbFile), integrity: "ok", rows: tableCounts(dbFile) };
   }
 

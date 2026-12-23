@@ -1583,6 +1583,10 @@ section and later are checked against the rule reference.
   rebuilt, the questions `unreadable-current` and `access-changes` come before the stop instead of after it. What the app
   saves until it stops still belongs to a restore of the generation it writes to; when that part cannot be rebuilt, a
   warning names the time where the restored state ends.
+- `ops`: `backup create --freeze` rebuilds and checks the newest generation of the replica before it stops the app. It
+  stopped the app first, so with a damaged replica the backup failed, and on a disk that is empty at every start the app
+  could not start again. Now the command ends with exit 1 and `nothing was stopped or changed`, and the hint names
+  `replication.snapshot`. When the app writes nothing between the check and the stop, the generation is read only once.
 - `replication-sqlite`: a replica stays right when the disk was full. In 6.0.0 to 6.1.0, a write that failed because the
   disk was full, and was rolled back, could reach the replica all the same. Later writes were then missing from the
   replica, and after the next checkpoint it could not be restored at all, while every sync reported success. Segments and

@@ -321,6 +321,7 @@ describe("segment numbers", () => {
         await h.app.sync();
         h.app.run(`INSERT INTO pages VALUES ('late', 'Late', 'shipped last')`);
         await h.app.sync();
+        if (mode.length > 0) await h.app.stop();
         const newest = (await listGenerations(store, PREFIXES.replica)).at(-1);
         const segments = newest?.segments ?? [];
         const middle = segments.at(-2);

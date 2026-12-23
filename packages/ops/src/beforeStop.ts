@@ -1,12 +1,13 @@
-import { rmSync } from "node:fs";
 import type { OpsContext } from "./context.ts";
-import { describeFailure, messageOf, notesOf, OpsError } from "./errors.ts";
+import { describeFailure, messageOf, notesOf, OpsError, type FailureNotes } from "./errors.ts";
 import { Interrupted } from "./interrupt.ts";
-import { unfinishedPlacements } from "./placements.ts";
+import { refuseUnfinishedPlacement, unfinishedPlacements } from "./placements.ts";
 import { confirm } from "./questions.ts";
-import { fixedLines, fixedText } from "./redact.ts";
-import { buildDatabase, completeGeneration, leavesReplicaOpen, noGeneration, stableGenerations } from "./replica.ts";
+import { rebuildOnce } from "./rebuilt.ts";
+import { fixedLines, fixedText, literal } from "./redact.ts";
+import { completeGeneration, leavesReplicaOpen, noGeneration, stableGenerations, type SealReport } from "./replica.ts";
 import { checkClockForPromotion } from "./serverTime.ts";
+import { integrityProblem } from "./sqlite.ts";
 
 /** Runs what a command needs before it stops the app; when that fails, the error adds that nothing was stopped or changed. */
 export async function beforeStop<T>(what: string, work: () => Promise<T>): Promise<T> {
@@ -36,37 +37,98 @@ export async function confirmUnreadable(ctx: OpsContext, lines: readonly string[
   if (ctx.env.production) await confirm(ctx.answers, "access-changes", fixedLines([...lines, fixedText`access changes cannot be listed; every login session ends; everyone signs in again`]));
 }
 
-const NEW_SNAPSHOT_HINT = fixedText`take a new snapshot of the running app with replication.snapshot, then run the restore again, whose pre-restore backup then holds the current database`;
+const BACKUP_AGAIN_HINT = fixedText`the running app may still hold a sound database: take a new snapshot there with replication.snapshot, then run the backup again`;
+
+/** Refuses a backup over a replica that cannot be read while the app runs; it says so when a start on an empty disk cannot read it either. */
+export function refuseLiveReplica(cause: unknown): never {
+  if (!(cause instanceof OpsError)) throw cause;
+  if (leavesReplicaOpen(cause)) throw new OpsError(fixedText`${cause.message}; no backup was written`, 1, cause.element, { cause });
+  throw new OpsError(fixedText`${cause.message}; no backup was written, and a start on an empty disk cannot take this generation either`, 1, cause.element, { cause, hint: BACKUP_AGAIN_HINT });
+}
+
+/** Refuses `file`, the database rebuilt from `generation`, when it fails `integrity_check`; `live` names what a running app can still save. */
+export function refuseDamaged(file: string, generation: string, live: boolean): void {
+  const problem = integrityProblem(file);
+  if (problem !== null) throw new OpsError(`the database rebuilt from generation ${generation} ${problem.text}`, 1, "db.sqlite", live && problem.damaged ? { hint: BACKUP_AGAIN_HINT } : { cause: problem.cause });
+}
+
+/** The newest generation of the replica as the running app has written it, listed without a gap; refuses an unfinished placement on top. */
+export async function liveSeal(ctx: OpsContext, runtime: string | null): Promise<SealReport> {
+  const prefix = ctx.env.app.replicaPrefix;
+  const gens = await stableGenerations(ctx.app, prefix, ctx.poll);
+  const newest = gens.at(-1);
+  if (newest === undefined) throw noGeneration(prefix);
+  await refuseUnfinishedPlacement(ctx, gens);
+  const listed = await completeGeneration(ctx.app, prefix, newest, ctx.poll).catch(refuseLiveReplica);
+  return { state: "live", generation: newest.name, lastFrameAt: listed.lastFrameAt, seal: null, runtime, listed };
+}
 
 /**
- * Rebuilds the newest generation of the replica while the app runs, since an app on an empty disk starts from it
- * again when the command ends after the stop without a restore. When it cannot be rebuilt, the running app may hold
- * the only sound copy of the database: it says so and asks ({@link confirmUnreadable}) before anything is stopped.
- * Resolves to true once that is accepted, to false when the generation can be rebuilt or no instance of the app runs, so a stop takes nothing away.
+ * Refuses a frozen backup, before it stops the app, when the newest generation of the replica cannot be rebuilt: the
+ * backup could not be written, and an app on an empty disk could not start again. While no instance runs, a stop takes
+ * nothing away and nothing is checked.
  */
-export async function acceptUnreadableReplica(ctx: OpsContext): Promise<boolean> {
-  if ((await ctx.target.status()).instances === 0) return false;
+export async function checkFreeze(ctx: OpsContext): Promise<void> {
+  if ((await ctx.target.status()).instances === 0) return;
+  const { listed, generation } = await liveSeal(ctx, null);
+  refuseDamaged((await rebuildOnce(ctx, listed).catch(refuseLiveReplica)).file, generation, true);
+}
+
+/** Why the newest generation of the replica cannot be rebuilt, and what that means for a command that is about to stop the app. */
+export interface UnreadableReplica {
+  cause: OpsError;
+  /** What cannot be read and what is lost with it, one statement a line. */
+  lines: string[];
+  notes: FailureNotes;
+}
+
+/** What {@link readReplica} found: the newest generation as it was rebuilt, or why it cannot be. */
+export type ReplicaCheck = { seal: SealReport; unreadable: null } | { seal: null; unreadable: UnreadableReplica };
+
+/**
+ * Rebuilds the newest generation of the replica before `command`, `restore` or `rollback`, stops the app, since an app
+ * on an empty disk starts from it again when the command ends after the stop. An unfinished placement on top is passed over.
+ */
+export async function readReplica(ctx: OpsContext, command: "restore" | "rollback"): Promise<ReplicaCheck> {
+  const running = (await ctx.target.status()).instances > 0;
   const prefix = ctx.env.app.replicaPrefix;
-  const file = ctx.workspace.path("running.db");
   const gens = await stableGenerations(ctx.app, prefix, ctx.poll);
   const unfinished = await unfinishedPlacements(ctx, gens);
   const newest = gens[gens.length - unfinished.length - 1];
   try {
     if (newest === undefined) throw noGeneration(prefix, unfinished.length > 0 ? " besides the unfinished placement" : "");
-    await buildDatabase(ctx.app, prefix, await completeGeneration(ctx.app, prefix, newest, ctx.poll), file, undefined, ctx.replicaSigningKey);
-    return false;
+    const listed = await completeGeneration(ctx.app, prefix, newest, ctx.poll);
+    await rebuildOnce(ctx, listed);
+    return { seal: { state: "live", generation: newest.name, lastFrameAt: listed.lastFrameAt, seal: null, runtime: null, listed }, unreadable: null };
   } catch (cause) {
     if (!(cause instanceof OpsError)) throw cause;
     const open = leavesReplicaOpen(cause);
     const lines = [
-      fixedText`the replica of the running app cannot be read: ${messageOf(cause)}`,
-      ...(open ? [] : [fixedText`once the app stops, a start on an empty disk cannot bring back the current database`]),
+      running ? fixedText`the replica of the running app cannot be read: ${messageOf(cause)}` : fixedText`the current database cannot be read: ${messageOf(cause)}`,
+      ...(running && !open ? [fixedText`once the app stops, a start on an empty disk cannot bring back the current database`] : []),
       fixedText`what was saved after the restored state is discarded: it cannot be listed, and the pre-restore backup holds the originals and delivery keys but no database`,
     ];
-    lines.forEach((line, index) => ctx.out.warn(line, index < lines.length - 1 ? {} : newest === undefined || open ? notesOf(cause) : { hint: NEW_SNAPSHOT_HINT }));
-    await confirmUnreadable(ctx, lines);
-    return true;
-  } finally {
-    rmSync(file, { force: true });
+    const hint = fixedText`take a new snapshot of the running app with replication.snapshot, then run the ${literal(command)} again, whose pre-restore backup then holds the current database`;
+    return { seal: null, unreadable: { cause, lines, notes: !running || newest === undefined || open ? notesOf(cause) : { hint } } };
   }
+}
+
+/** Prints the lines of `unreadable`, the last one with its notes. */
+export function warnUnreadable(ctx: OpsContext, { lines, notes }: UnreadableReplica): void {
+  lines.forEach((line, index) => ctx.out.warn(line, index < lines.length - 1 ? {} : notes));
+}
+
+/**
+ * Checks before a restore stops the app that the newest generation can be rebuilt ({@link readReplica}). When it
+ * cannot, the running app may hold the only sound copy of the database: it says so and asks ({@link confirmUnreadable})
+ * before anything is stopped. Resolves to true once that is accepted, to false when the generation can be rebuilt or no
+ * instance of the app runs, so a stop takes nothing away.
+ */
+export async function acceptUnreadableReplica(ctx: OpsContext): Promise<boolean> {
+  if ((await ctx.target.status()).instances === 0) return false;
+  const { unreadable } = await readReplica(ctx, "restore");
+  if (unreadable === null) return false;
+  warnUnreadable(ctx, unreadable);
+  await confirmUnreadable(ctx, unreadable.lines);
+  return true;
 }
