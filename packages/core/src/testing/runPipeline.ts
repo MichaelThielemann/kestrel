@@ -47,7 +47,7 @@ export function runPipeline(pipeline: PipelineDefinition, input: Partial<Context
   const logger: Logger = options.logger ?? {
     ...silentLogger,
     error(_message, data) {
-      if (typeof data?.runId === "string" && typeof data.message === "string") thrown.set(data.runId, data.message);
+      if (typeof data?.runId === "string" && typeof data.error === "string" && !thrown.has(data.runId)) thrown.set(data.runId, data.error);
     },
   };
   const run = execute(resolved, { trigger: { kind: "http", name: "test" }, ...input }, logger, {}, {
@@ -56,7 +56,7 @@ export function runPipeline(pipeline: PipelineDefinition, input: Partial<Context
   });
   return run.then((result) => {
     const message = thrown.get(result.runId);
-    if (message === undefined || result.code !== "INTERNAL" || result.step === undefined) return result;
+    if (message === undefined || result.step === undefined || result.error?.startsWith(`${pipeline.name}/${result.step}: unexpected `) !== true) return result;
     return { ...result, error: `${pipeline.name}/${result.step}: ${message}` };
   });
 }

@@ -91,6 +91,12 @@ export function isStepFactory(fn: unknown): fn is StepFactory {
 export interface ContextInput {
   trigger: Trigger;
   parentRunId?: string;
+  /**
+   * The id of the request this run goes back to, for a trigger without request headers, such as an event a request
+   * raised. A valid `x-request-id` in `headers` comes first; without either, a run takes the id of the run
+   * `parentRunId` names while that one is active.
+   */
+  requestId?: string;
   payload?: Record<string, unknown>;
   body?: Record<string, unknown>;
   query?: Record<string, unknown>;
@@ -136,7 +142,7 @@ export function createContext(input: ContextInput, runId: string = randomUUID())
     },
   };
   if (input.ip !== undefined) ctx.ip = input.ip;
-  const requestId = requestIdOf(input.headers?.["x-request-id"]);
+  const requestId = requestIdOf(input.headers?.["x-request-id"]) ?? requestIdOf(input.requestId);
   if (requestId !== undefined) ctx.requestId = requestId;
   return Object.freeze(ctx);
 }

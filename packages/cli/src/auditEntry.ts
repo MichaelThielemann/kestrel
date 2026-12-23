@@ -8,7 +8,7 @@ import type { ProjectCore } from "./projectCore.ts";
 
 const AUDIT_PREFIX = "audit";
 const RECORD_STEP = `${AUDIT_PREFIX}.record`;
-const THREW = /^pipeline "([^"]+)" step "\1" threw$/;
+const THREW = /^pipeline "([^"]+)" step "\1" threw /;
 const SETUP_WAIT_SECONDS = 10;
 
 /** The booted project, and how an audit entry can be written in it: a `record` function, the reason why none can, or neither without an audit module. */
@@ -57,7 +57,7 @@ export async function bootAudited(
     ...core.silentLogger,
     error(message: string, data?: Record<string, unknown>): void {
       const step = THREW.exec(message)?.[1];
-      if (step !== undefined && typeof data?.message === "string") thrown.set(step, data.message.replace(/\s+/g, " "));
+      if (step !== undefined && typeof data?.error === "string") thrown.set(step, data.error.replace(/\s+/g, " "));
     },
   };
   const start = (wanted: ReadonlySet<string>, run: readonly PipelineDefinition[], loaded = modules): Promise<Kestrel> =>

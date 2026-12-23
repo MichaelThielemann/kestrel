@@ -125,7 +125,7 @@ describe("runPipeline", () => {
     expect(logged).toHaveLength(1);
     expect(logged[0]?.data?.runId).toBe(res.runId);
     expect(String(logged[0]?.data?.stack)).toContain("Error: db down");
-    expect(logged[0]?.data?.message).toBe("db down");
+    expect(logged[0]?.data?.error).toBe("db down");
   });
 
   it("a step that returns no Result is an INTERNAL error", async () => {
@@ -701,8 +701,8 @@ describe("runPipeline stepLog", () => {
   it("leaves the observer's step ends and the warn and error lines for a cause and a throw the same in every mode", async () => {
     const reference = await runAll("all");
     expect(reference.ends).toEqual(["ok pass 200 ok", "notFound find 404 fail(NOT_FOUND)", "conflict write 409 fail(CONFLICT)", "unavailable reach 503 fail(TRANSIENT)", "validation check 400 fail(VALIDATION)", "thrown boom 500 error"]);
-    expect(reference.errors).toEqual(['pipeline "unavailable" step "reach" failed with a cause', 'pipeline "thrown" step "boom" threw']);
-    expect(reference.warns).toEqual(['pipeline "notFound" step "find" failed with a cause', 'pipeline "conflict" step "write" failed with a cause']);
+    expect(reference.errors).toEqual(['pipeline "unavailable" step "reach" failed with TRANSIENT', 'pipeline "thrown" step "boom" threw Error']);
+    expect(reference.warns).toEqual(['pipeline "notFound" step "find" failed with NOT_FOUND', 'pipeline "conflict" step "write" failed with CONFLICT']);
     for (const mode of ["errors", "off"] as const) {
       const { ends, errors, warns } = await runAll(mode);
       expect(ends).toEqual(reference.ends);

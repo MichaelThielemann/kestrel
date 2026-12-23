@@ -105,7 +105,7 @@ describe("runPipeline: atomic groups", () => {
 
   it("an Err inside a group rolls back and reports the step's own error", async () => {
     const rows: string[] = [];
-    const { logger, warnings } = collectingLogger();
+    const { logger, warnings, errors } = collectingLogger();
     const res = await runPipeline(
       {
         name: "p",
@@ -126,7 +126,8 @@ describe("runPipeline: atomic groups", () => {
     expect(res.code).toBe("TRANSIENT");
     expect(res.step).toBe("b");
     expect(rows).toEqual([]);
-    expect(warnings.some((m) => m.includes("atomic group rolled back"))).toBe(true);
+    expect(errors).toEqual(['pipeline "p" step "b" failed with TRANSIENT; its atomic group is rolled back']);
+    expect(warnings).toEqual([]);
   });
 
   it("the scope timeout rolls back and answers 503, no rows", async () => {
