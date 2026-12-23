@@ -233,8 +233,6 @@ describe("content.createWithId with origin=import and content.planImport with or
     await alike("posts", "update:posts", { status: "published" }, 400);
     await alike("posts", "update:posts", { title: "Voll", status: "published" }, 200);
     await alike("posts", "update:posts", { title: null }, 400);
-    expect(await instance.imports.planImport("posts", id, { title: null }, { locale: "de", completes: true })).toMatchObject({ ok: false, error: { code: "VALIDATION", details: { fields: [{ field: "status" }], existingId: id } } });
-    expect(await instance.imports.planImport("posts", randomUUID(), cleared, { locale: "de", completes: true })).not.toHaveProperty("error.details.existingId");
     await alike("about", "set:about", { lead: "Da", status: "published" }, 200);
   });
 });

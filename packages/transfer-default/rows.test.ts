@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
+import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
-import { err } from "@michaelthielemann/kestrel/result";
-import { storedKeys } from "./rows.ts";
+import { err, ok } from "@michaelthielemann/kestrel/result";
+import { storedIdOf, storedKeys } from "./rows.ts";
 
 const answering = (error: KestrelError): MediaFiles => boundaryCast<MediaFiles>({ file: async () => err(error) }, "host");
 
@@ -21,5 +22,28 @@ describe("storedKeys", () => {
 
   it("reports a file as missing when the failure is about that file", async () => {
     expect(expectOk(await storedKeys({ media: answering(failure("NOT_FOUND", "gone")) }, ["media:a"]))).toEqual(new Set());
+  });
+});
+
+describe("storedIdOf", () => {
+  const medium = { area: "media" as const, collection: null, locale: null, targetId: "a", data: {} };
+  const page = { area: "content" as const, collection: "pages", locale: "de", targetId: "a", data: {} };
+  const model = { locales: ["de"], defaultLocale: "de", types: { pages: { kind: "multi", fields: { title: "text" } } } };
+  const reading = (error: KestrelError): Content => boundaryCast<Content>({ model: () => model, get: async () => err(error) }, "host");
+
+  it("names the medium that is stored under the id of a refused one", async () => {
+    const media = boundaryCast<MediaFiles>({ file: async (id: string) => ok(id === "a" ? { id } : null) }, "host");
+    expect(expectOk(await storedIdOf({ media }, medium))).toBe("a");
+    expect(expectOk(await storedIdOf({ media }, { ...medium, targetId: "b" }))).toBeUndefined();
+  });
+
+  it("answers the failure of a store that cannot be read, and finds nothing when only this document cannot", async () => {
+    const outage = failure("TRANSIENT", "store: could not read");
+    expect(expectErr(await storedIdOf({ content: reading(outage) }, page), "TRANSIENT")).toBe(outage);
+    expect(expectOk(await storedIdOf({ content: reading(failure("VALIDATION", "no such id")) }, page))).toBeUndefined();
+  });
+
+  it("finds nothing for a user or a framing", async () => {
+    for (const area of ["users", "framing"] as const) expect(expectOk(await storedIdOf({ media: answering(failure("NOT_FOUND", "gone")) }, { ...medium, area }))).toBeUndefined();
   });
 });

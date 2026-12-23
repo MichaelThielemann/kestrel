@@ -65,7 +65,7 @@ const TYPES = {
   articles: { kind: "multi" as const, fields: { title, status } },
   news: { kind: "multi" as const, fields: { title, status: { ...status, localized: true } } },
   settings: { kind: "single" as const, fields: { title } },
-  posts: { kind: "multi" as const, fields: { title, status: { ...status, localized: true } }, completeWhen: { field: "status", equals: "published" } },
+  posts: { kind: "multi" as const, fields: { title, slug: { type: "slug" as const, unique: true }, status: { ...status, localized: true } }, completeWhen: { field: "status", equals: "published" } },
   events: { kind: "multi" as const, fields: { title, status: { ...status, localized: true } }, completeWhen: { field: "status", equals: "published" } },
   links: { kind: "multi" as const, fields: { title: { type: "text" as const, required: true }, post: { type: "ref" as const, to: "posts", required: true } } },
   notes: { kind: "multi" as const, fields: { title, owner: { type: "text" as const, required: true } } },
@@ -80,8 +80,8 @@ const SAVE: PipelineDefinition[] = [
     definePipeline({ name: `create${upper(type)}`, steps: ["authn.requireUser", "authz.requireRole", "test.accept", { atomic: [`content.complete:${type}?${STATE}&origin=new`, `content.create:${type}`] }] }),
     definePipeline({ name: `update${upper(type)}`, steps: ["authn.requireUser", "authz.requireRole", "test.accept", { atomic: [`content.complete:${type}?${STATE}`, `content.update:${type}`] }] }),
   ]),
-  definePipeline({ name: "createPost", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.create:posts"] }] }),
-  definePipeline({ name: "updatePost", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.update:posts"] }] }),
+  definePipeline({ name: "createPost", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.create:posts", "references.index:posts"] }] }),
+  definePipeline({ name: "updatePost", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.update:posts", "references.index:posts"] }] }),
   definePipeline({ name: "createEvent", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["references.check:events", "workflow.guard:events", "content.create:events", "references.index:events"] }] }),
   definePipeline({ name: "updateEvent", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["references.check:events", "workflow.guard:events", "content.update:events", "references.index:events"] }] }),
   definePipeline({ name: "createLink", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["references.check:links", "content.create:links", "references.index:links"] }] }),
@@ -164,6 +164,7 @@ const record = (value: unknown): Record<string, unknown> => boundaryCast<Record<
 
 const ONE = "1a1a1a1a-0000-4000-8000-00000000001a";
 const TWO = "1b1b1b1b-0000-4000-8000-00000000001b";
+const THREE = "1c1c1c1c-0000-4000-8000-00000000001c";
 const LIVE = { title: "Voll", status: "published" };
 const GAP = { title: "", status: "published" };
 
@@ -180,7 +181,7 @@ interface File {
   settings?: Locales;
 }
 
-const FILE_FIELDS: Record<string, Record<string, string>> = { notes: { title: "text", owner: "text" }, links: { title: "text", post: "ref" } };
+const FILE_FIELDS: Record<string, Record<string, string>> = { posts: { title: "text", slug: "slug", status: "enum" }, notes: { title: "text", owner: "text" }, links: { title: "text", post: "ref" } };
 
 function transferFile({ settings, order = ["de", "en"], ...collections }: File): Uint8Array {
   const multi = Object.entries(collections).map(([name, documents]) => [name, Object.entries(documents).map(([id, locales]) => ({ id, locales }))] as const);
@@ -487,6 +488,52 @@ describe("transfer/default importing a type whose completeWhen refuses what its 
     const job = await Job.checked(kestrel, { events: { [ONE]: { de: CLEARED_LIVE } } });
     const [entry] = await job.confirm();
     expect(entry).toMatchObject({ check: "new", outcome: "failed", failure: { code: "VALIDATION" } });
+  });
+});
+
+describe("transfer/default refusing an entry in the check whose document is stored", () => {
+  const STORED = { title: "Alt", slug: "alt", status: "draft" };
+  const REFUSED_VALUE = { title: "Neu", slug: "alt", status: "archived" };
+  const LINK = { [THREE]: { de: { title: "Verweis", post: TWO } } };
+
+  async function storing(file: File): Promise<Kestrel> {
+    const kestrel = await boot();
+    await (await Job.checked(kestrel, file)).confirm();
+    return kestrel;
+  }
+
+  it("imports its other languages and what refers to it, when the save refuses a value before anything reads what is stored", async () => {
+    const job = await Job.checked(await storing({ posts: { [TWO]: { de: STORED } } }), { posts: { [TWO]: { de: REFUSED_VALUE, en: { title: "New", status: "draft" } } }, links: LINK });
+    const checked = await job.report();
+    expect(checked.map((entry) => entry.check)).toEqual(["invalid", "changed", "new"]);
+    expect(checked[0]?.failure?.message).toContain("status");
+    expect(outcomes(await job.confirm("overwrite"))).toEqual(["skipped: check-failed", "updated", "created"]);
+    expect(await job.stored("posts", TWO)).toMatchObject(STORED);
+    expect(await job.stored("posts", TWO, "en")).toMatchObject({ title: "New" });
+    expect(await job.stored("links", THREE)).toMatchObject({ post: TWO });
+  });
+
+  it("points a reference at the stored document with the same unique value, when the import gives new ids", async () => {
+    const kestrel = await storing({ posts: { [ONE]: { de: STORED } } });
+    const job = await Job.checked(kestrel, { posts: { [TWO]: { de: REFUSED_VALUE } }, links: LINK }, "import");
+    expect((await job.report()).map((entry) => entry.check)).toEqual(["invalid", "new"]);
+    const [, link] = await job.confirm("overwrite");
+    expect(link?.outcome).toBe("created");
+    expect(await job.stored("links", link?.targetId ?? "")).toMatchObject({ post: ONE });
+  });
+
+  it("imports the other language of a stored single", async () => {
+    const job = await Job.checked(await storing({ settings: { de: { title: "Alt" } } }), { settings: { de: { title: null }, en: { title: "New" } } });
+    expect(outcomes(await job.confirm("overwrite"))).toEqual(["skipped: check-failed", "updated"]);
+    expect(await job.stored("settings")).toMatchObject({ title: "Alt" });
+    expect(await job.stored("settings", undefined, "en")).toMatchObject({ title: "New" });
+  });
+
+  it("names the target as missing when nothing is stored", async () => {
+    for (const mode of ["migration", "import"]) {
+      const job = await Job.checked(await boot(), { posts: { [TWO]: { de: REFUSED_VALUE, en: { title: "New", status: "draft" } } }, links: LINK }, mode);
+      expect(outcomes(await job.confirm())).toEqual(["skipped: check-failed", "skipped: parent-not-imported", "skipped: missing-target"]);
+    }
   });
 });
 

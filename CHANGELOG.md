@@ -1583,6 +1583,9 @@ section and later are checked against the rule reference.
 - `transfer-default`: a server with imports but without `references-default`, or without content, no longer warns at boot
   that `transfer.recordCheck` reads something no step writes. The step takes the names of what the check steps before it
   write.
+- `transfer-default`: an entry that the check of an import refuses, for example for a value the save does not take, no longer
+  makes the stored document or medium count as missing. The document's other languages and the entries that refer to it are
+  imported; they were skipped as `parent-not-imported` and `missing-target`, which named a wrong cause.
 - `core`: the boot error for a step without its argument names the form to write and what the argument is for.
 - `transfer-default`: an import with `conflictMode` `overwrite` writes the translations of a stored document whose own entry
   it leaves out, for broken references or hidden blocks, as the report of the check announced. They were skipped as

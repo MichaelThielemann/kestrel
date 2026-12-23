@@ -19,7 +19,7 @@ import { failureLine } from "./failureLine.ts";
 import { omittedFields, storedHiddenBlocks } from "./hidden-blocks.ts";
 import { holdSharedOffline, INCOMPLETE, refusedGaps } from "./incomplete.ts";
 import { completeChecks, outsideRefs, planImport, planOverwrite, summarize, targetKey, type Decision, type OverwritePlan } from "./plan.ts";
-import { compactRows, requestOf, storedKeys, type LoadedEntry } from "./rows.ts";
+import { compactRows, requestOf, storedIdOf, storedKeys, type LoadedEntry } from "./rows.ts";
 import { ENTRIES, JOBS, UNSCHEDULED, type EntryCheck, type EntryFailure, type EntryRow, type EntryState, type JobRow, type Outcome, type Pass, type Phase } from "./store.ts";
 import { failedEntries } from "./failed-event.ts";
 
@@ -472,7 +472,6 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     const route = row.route === null ? undefined : routes.get(row.route);
     const fields = event.details?.fields;
     const reason = event.details?.reason;
-    const existingId = event.details?.existingId;
     const fail: EntryFailure = { code: event.code ?? String(event.status), ...(typeof reason === "string" ? { reason } : {}), ...(event.step === undefined ? {} : { step: event.step }), ...(event.message === undefined ? {} : { message: event.message }), ...(fields === undefined ? {} : { fields }) };
     const retryable = event.retryable === true || (route?.kind === "framing" && event.status === 404);
     const written: Outcome = route !== undefined && (CREATES.includes(route.kind) || (route.kind === "set" && row.check?.status === "new")) ? "created" : "updated";
@@ -490,7 +489,9 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     } else if (retryable && row.attempts < config.maxAttempts) {
       patch = { state: "retrying", failure: fail };
     } else if (row.pass === "check") {
-      patch = { state: "settled", check: { status: "invalid", reason: "check-failed", failure: fail, ...(typeof existingId === "string" ? { existingId } : {}) }, failure: fail };
+      const stored = await storedIdOf(deps, row);
+      if (isErr(stored)) return stored.error;
+      patch = { state: "settled", check: { status: "invalid", reason: "check-failed", failure: fail, ...(stored.value === undefined ? {} : { existingId: stored.value }) }, failure: fail };
     } else {
       patch = { state: "settled", outcome: "failed", failure: fail, passes };
     }

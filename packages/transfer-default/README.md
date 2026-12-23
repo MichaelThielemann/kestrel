@@ -155,9 +155,13 @@ above 0, without paging through the report. Like `overwrite`, it is `null` befor
 required field arrives, `null` in a field without languages only where `content-default` runs with
 `rejectNullRequired: false`. A required field the file leaves out, and one that is `null` in a single, is refused. The check
 pass names what is refused as `invalid`, with the fields in the entry's failure, also what `completeWhen` of a type refuses.
-That refusal leaves a stored document as it is, and its other languages and the entries that refer to it are still
-imported. It shows only in the report of the import where the save pipelines run `workflow.guard` without
+The refusal by `completeWhen` shows only in the report of the import where the save pipelines run `workflow.guard` without
 `content.complete`: the guard may write the entry in another state than the file names, so the check cannot know it.
+
+**What a refused entry leaves.** An entry whose check run is refused leaves a stored document or medium as it is, and the
+document's other languages and the entries that refer to it are still imported. A stored document is found under the
+entry's id or by the value of a unique field, a medium under its id. Where nothing is stored, they are skipped as
+`parent-not-imported` and `missing-target`.
 
 **Entries with empty required fields.** Where the save pipelines run `content.complete` (see the content-default README,
 § Required fields of live content), an import puts no empty required field into live content, and an incomplete entry does

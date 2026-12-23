@@ -3,6 +3,7 @@ import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
+import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { causedOutsideEntry } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
 import type { ImportedDocument } from "@michaelthielemann/kestrel-contracts/importGaps";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
@@ -146,3 +147,29 @@ export async function storedKeys(deps: { content?: Content; media?: MediaFiles }
   return ok(stored);
 }
 
+/**
+ * The id of the stored document or medium that an entry refused by the check stands for: the one under its target id, for
+ * a document else the one that holds the same value in a unique field, as `content.planImport` matches it. `undefined`
+ * when nothing is stored.
+ */
+export async function storedIdOf(deps: { content?: Content; media?: MediaFiles }, row: Pick<EntryRow, "area" | "collection" | "locale" | "targetId" | "data">): Promise<Result<string | undefined, KestrelError>> {
+  const { area, collection, targetId } = row;
+  if (area === "media" && targetId !== null) {
+    const stored = await storedKeys(deps, [`media:${targetId}`]);
+    return isErr(stored) ? stored : ok(stored.value.size > 0 ? targetId : undefined);
+  }
+  if (area !== "content" || collection === null || deps.content === undefined) return ok(undefined);
+  const own = await deps.content.get(collection, targetId ?? undefined);
+  if (isErr(own) && causedOutsideEntry(own.error)) return own;
+  if (!isErr(own) && own.value !== null) return ok(own.value.id);
+  const { locales, types } = deps.content.model();
+  const at = row.locale !== null && locales?.includes(row.locale) === true ? { locale: row.locale } : {};
+  for (const [field, raw] of Object.entries(types[collection]?.fields ?? {})) {
+    const value = row.data[field];
+    if (contentFieldDefinition(raw).unique !== true || typeof value !== "string") continue;
+    const found = await deps.content.list(collection, { [field]: value }, { limit: 1, ...at });
+    if (isErr(found) && causedOutsideEntry(found.error)) return found;
+    if (!isErr(found) && found.value.items[0] !== undefined) return ok(found.value.items[0].id);
+  }
+  return ok(undefined);
+}
