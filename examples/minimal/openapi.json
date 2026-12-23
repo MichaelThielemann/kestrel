@@ -23795,21 +23795,13 @@
                         "mixed",
                         "unknown"
                       ]
-                    },
-                    "tool": {
-                      "type": "string"
-                    },
-                    "model": {
-                      "type": "string"
-                    },
-                    "at": {
-                      "type": "number"
                     }
                   },
                   "required": [
                     "origin"
                   ],
-                  "description": "who made the file; anything but human is flagged on download (X-Content-Provenance); an upload without provenance is recorded as unknown"
+                  "description": "who made the file; anything but human is flagged on download (X-Content-Provenance); an upload without provenance is recorded as unknown",
+                  "additionalProperties": false
                 },
                 "width": {
                   "type": [
@@ -24536,21 +24528,13 @@
                   "mixed",
                   "unknown"
                 ]
-              },
-              "tool": {
-                "type": "string"
-              },
-              "model": {
-                "type": "string"
-              },
-              "at": {
-                "type": "number"
               }
             },
             "required": [
               "origin"
             ],
-            "description": "who made the file; anything but human is flagged on download (X-Content-Provenance); an upload without provenance is recorded as unknown"
+            "description": "who made the file; anything but human is flagged on download (X-Content-Provenance); an upload without provenance is recorded as unknown",
+            "additionalProperties": false
           },
           "width": {
             "type": [
@@ -25266,21 +25250,13 @@
                   "mixed",
                   "unknown"
                 ]
-              },
-              "tool": {
-                "type": "string"
-              },
-              "model": {
-                "type": "string"
-              },
-              "at": {
-                "type": "number"
               }
             },
             "required": [
               "origin"
             ],
-            "description": "who made the file; anything but human is flagged on download (X-Content-Provenance); an upload without provenance is recorded as unknown"
+            "description": "who made the file; anything but human is flagged on download (X-Content-Provenance); an upload without provenance is recorded as unknown",
+            "additionalProperties": false
           },
           "width": {
             "type": [
