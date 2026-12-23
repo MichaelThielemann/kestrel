@@ -26,7 +26,7 @@ other targets come as their own packages.
 | Command | What it does |
 |---|---|
 | `status` | Target state, newest replica generation, its seal and age, backups, open runs, held locks, clock skew against the store, and whether the app's own credentials can delete backups. Exit 1 when it finds a problem: see below for what counts. |
-| `backup create [--freeze] [--kind manual\|scheduled\|cutover]` | Writes a backup and verifies it. `--freeze` stops the app first and starts it again afterwards; without it the database comes from the replica of the running app, and a replica of a running app that has stopped syncing is reported after the backup is written (see below). |
+| `backup create [--freeze] [--kind manual\|scheduled\|cutover]` | Writes a backup and verifies it. `--freeze` stops the app first and starts it again afterwards; without it the database comes from the replica of the running app, and a stale replica of a running app is reported after the backup is written (see below). |
 | `backup list` | Every backup of the environment, with its verification state and pins. |
 | `backup verify <id>` | Verifies a backup again from what the backup location holds and records the result next to it. Exit 1 names the failing part or key; an id the location holds nothing under is reported, and nothing is written under that id (the run leaves its journal entries and lock trace like every writing command). |
 | `backup prune [--dry-run]` | Removes backups beyond the retention of their kind, the objects nothing refers to any more and the saved code and recorded configuration of earlier releases that no rollback of an update needs any more. |
@@ -101,7 +101,7 @@ from.
   "key", "checksumField": "checksum" }`) says where the rows keep an original's key and its sha256.
   `app.credentials`, when given, are only used by `status` to prove that the app cannot delete backups.
   `app.replicaMaxAgeHours` (a positive whole number) is how old the newest replica generation of a running app may
-  get before `status` and `backup create` report that its sync stands still; see "Stale replica and old backups".
+  get before `status` and `backup create` report it as stale; see "Stale replica and old backups".
   `app.replicaSigningKey`, a credential source like the storage credentials, is the `signingKey` of the app's
   `replication-sqlite`: with it, every generation the tool places carries a signed checksum, and a rebuild from the
   replica, for a backup, `restore --at` or an update, refuses an object whose checksum carries no signature of the
@@ -270,10 +270,17 @@ is listed until two listings agree.
 ### Stale replica and old backups
 
 A running app writes a snapshot into a new replica generation at least once per `snapshotSeconds` of its
-replication (24 h by default), so a newest generation that is much older means the sync stands still: uploads and
-publishes still work, but a restart rebuilds the database from the old generation, and every backup taken from it
-is stale too. `status` and `backup create` without `--freeze` measure the age of the newest generation while the
-target is started; a stopped target is not checked, and a generation stamped after the clock is not stale.
+replication (24 h by default). `status` and `backup create` without `--freeze` measure the age of the newest
+generation while the target is started; a stopped target is not checked, and a generation stamped after the clock is
+not stale. A newest generation that is much older has one of three causes. The object store alone does not tell them
+apart, so the message names each with its sign in the server's own status (`replication.readStatus`, the health route
+or the system page of an admin):
+
+| Sign in the server's status | Cause | What it means | Fix |
+|---|---|---|---|
+| the note `sync-behind`, or the server does not answer | the sync stands still | uploads and publishes still work, but a restart on an empty disk loses what was written since, and every backup taken from the replica lacks it too | the last error the note names |
+| the note `write-back-failed` | the disk of the database takes no write, mostly because it is full, so snapshots pause while the sync still ships every change | nothing is lost, and a backup from the replica holds every change shipped so far | free space on that disk, or fix the reason the note names |
+| neither note | `snapshotSeconds` of the app is above the limit, or `app.replicaPrefix` is not the prefix the app writes to | with a wrong prefix, `backup create` backs up the wrong replica | raise `app.replicaMaxAgeHours`, or correct `app.replicaPrefix` |
 
 - With `app.replicaMaxAgeHours` set, an older generation is a problem: `status` ends with exit 1 and lists it,
   and `backup create` writes and verifies the backup as usual, then warns and ends with exit 1, with `ok: false`

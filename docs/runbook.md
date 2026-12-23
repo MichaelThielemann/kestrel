@@ -11,7 +11,7 @@ the newest deploy run and every run that is still open, each ending with `next:`
 kestrel status --env prod
 ```
 
-Exit 0 means no problem. Exit 1 names each one: a replica that stopped syncing, a backup that is too old, a lock or an
+Exit 0 means no problem. Exit 1 names each one: a stale replica, a backup that is too old, a lock or an
 update run no process works on any more, a clock that differs from the store's, a second instance, a backup location the
 app can delete in. Set `app.replicaMaxAgeHours` and `backups.maxAgeHours` so that the first two are problems and not
 warnings.

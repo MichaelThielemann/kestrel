@@ -37,6 +37,8 @@ async function scene(replicaMaxAgeHours?: number): Promise<Scene> {
   };
 }
 
+const causesOf = (text: string): string[] => text.split("\n").filter((line) => line.startsWith("  "));
+
 const probeKeys = (bucket: MemoryBucket): string[] => bucket.writes.map((w) => w.key).filter((key) => key.includes("/probes/") || key.includes("/.kestrel-clock/"));
 
 describe("backup create of a running app whose replica is stale", () => {
@@ -87,6 +89,31 @@ describe("backup create of a running app whose replica is stale", () => {
     const frozen = await stopped.backup();
     expect(frozen.code).toBe(0);
     expect(frozen.json.replica).toBeUndefined();
+  });
+
+  it("names the generation with the time it was last written, then every cause with its sign in the server's status and what it means for the content", async () => {
+    const s = await scene(12);
+    s.shift(13 * HOUR);
+    const created = await s.backup();
+    const replica = boundaryCast<{ generation: string; lastFrameAt: number }>(created.json.replica, "json");
+    expect(created.stderr).toContain(`the newest replica generation ${replica.generation} is 13 h old (last written at ${new Date(replica.lastFrameAt).toISOString()}), over app.replicaMaxAgeHours (12) while the app runs`);
+    expect(created.stderr).toContain("the server's own status tells the cause (replication.readStatus, the health route, the system page of an admin):");
+    const [standing, paused, setting] = causesOf(created.stderr);
+    expect(standing).toMatch(/note sync-behind, or the server does not answer: .*a restart on an empty disk loses what was written since/);
+    expect(paused).toMatch(/note write-back-failed: snapshots pause.*nothing is lost.*free space/);
+    expect(paused).not.toContain("restart");
+    expect(setting).toMatch(/neither note: the app's snapshotSeconds is above 12 h, or app\.replicaPrefix \(database\/\) is not the prefix the app writes to/);
+    expect(created.stderr).not.toContain("has stopped");
+  });
+
+  it("describes a stale replica in status as backup create does", async () => {
+    const s = await scene();
+    s.shift(30 * HOUR);
+    const clock = (): number => Date.now() + 30 * HOUR;
+    const [created, checked] = [await s.backup(), await s.h.run(["status"], { clock })];
+    expect(causesOf(created.stderr)).toHaveLength(4);
+    expect(causesOf(checked.stderr)).toEqual(causesOf(created.stderr));
+    expect(checked.stderr).not.toContain("stopped");
   });
 
   it("does not write a probe into the app's store to measure the age", async () => {

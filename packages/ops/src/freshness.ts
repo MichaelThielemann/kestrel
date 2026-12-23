@@ -1,12 +1,12 @@
 import type { Environment } from "./environments.ts";
-import { fixedText, literal } from "./redact.ts";
+import { fixedLines, fixedText, literal } from "./redact.ts";
 
 /** The hours a replica generation may age before the replica counts as stale when `app.replicaMaxAgeHours` is not set: the default 24 h snapshot interval of the replication plus a margin. */
 export const DEFAULT_REPLICA_MAX_AGE_HOURS = 26;
 
 const HOUR_MS = 60 * 60 * 1000;
 
-/** How old the newest replica generation of a running app is, and whether that counts as the sync standing still. */
+/** How old the newest replica generation of a running app is, and whether that is over the limit. */
 export interface ReplicaAge {
   generation: string;
   lastFrameAt: number;
@@ -16,15 +16,28 @@ export interface ReplicaAge {
   stale: boolean;
   /** True when `app.replicaMaxAgeHours` sets the limit: a stale replica is then a problem, otherwise only a warning. */
   configured: boolean;
-  /** The sentence that describes a stale replica; empty when it is not stale. */
+  /** What describes a stale replica: the measured age, then a line for each possible cause; empty when it is not stale. */
   message: string;
+}
+
+function staleMessage({ generation, lastFrameAt, hours, limit, configured, replicaPrefix }: { generation: string; lastFrameAt: number; hours: number; limit: number; configured: boolean; replicaPrefix: string }): string {
+  const measured = fixedText`the newest replica generation ${literal(generation)} is ${hours} h old (last written at ${literal(new Date(lastFrameAt).toISOString())})`;
+  return fixedLines([
+    fixedText`${measured}${literal(configured ? `, over app.replicaMaxAgeHours (${limit})` : "")} while the app runs; the server's own status tells the cause (replication.readStatus, the health route, the system page of an admin):`,
+    fixedText`  note sync-behind, or the server does not answer: the sync stands still, and a restart on an empty disk loses what was written since; the note names the last error to fix`,
+    fixedText`  note write-back-failed: snapshots pause while the sync still ships every change, so nothing is lost; free space on the disk of the database, or fix the reason the note names`,
+    fixedText`  neither note: the app's snapshotSeconds is above ${limit} h, or app.replicaPrefix (${literal(replicaPrefix)}) is not the prefix the app writes to; raise app.replicaMaxAgeHours or correct app.replicaPrefix`,
+    ...(configured ? [] : [fixedText`  only a warning until app.replicaMaxAgeHours (${DEFAULT_REPLICA_MAX_AGE_HOURS} for the default snapshot interval of 24 h) is set, then a problem with exit 1`]),
+  ]);
 }
 
 /**
  * Judges the age of the newest generation (`generation`, last written at `lastFrameAt`) against `now`. A running app
  * writes a snapshot into a new generation at least once per `snapshotSeconds`, so a newest generation older than the
- * limit means its sync stands still. Without `app.replicaMaxAgeHours` the limit is
- * {@link DEFAULT_REPLICA_MAX_AGE_HOURS} and the finding is a warning only.
+ * limit means that its sync stands still, that its snapshots pause because the disk of the database takes no
+ * write while the sync still ships every change, or that the limit or the replica prefix does not fit the app. The object store alone
+ * does not tell these apart, so the message names each with its sign in the server's status. Without
+ * `app.replicaMaxAgeHours` the limit is {@link DEFAULT_REPLICA_MAX_AGE_HOURS} and the finding is a warning only.
  */
 export function replicaAge(env: Pick<Environment, "app">, generation: string, lastFrameAt: number, now: number): ReplicaAge {
   const ageMs = now - lastFrameAt;
@@ -32,11 +45,7 @@ export function replicaAge(env: Pick<Environment, "app">, generation: string, la
   const limit = env.app.replicaMaxAgeHours ?? DEFAULT_REPLICA_MAX_AGE_HOURS;
   const stale = ageMs > limit * HOUR_MS;
   const hours = Math.floor(ageMs / HOUR_MS);
-  const message = !stale
-    ? ""
-    : configured
-      ? fixedText`the newest replica generation ${literal(generation)} is ${hours} h old, over app.replicaMaxAgeHours (${limit}) while the app runs: its sync has stopped, and a restart would rebuild the database from this state`
-      : fixedText`the newest replica generation ${literal(generation)} is ${hours} h old while the app runs: its sync may have stopped, and a restart would rebuild the database from this state; set app.replicaMaxAgeHours (${DEFAULT_REPLICA_MAX_AGE_HOURS} for the default snapshot interval of 24 h) to report it as a problem`;
+  const message = stale ? staleMessage({ generation, lastFrameAt, hours, limit, configured, replicaPrefix: env.app.replicaPrefix }) : "";
   return { generation, lastFrameAt, ageMs, stale, configured, message };
 }
 
