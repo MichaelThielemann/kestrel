@@ -10037,6 +10037,12 @@
                       "updatedAt": {
                         "type": "number"
                       },
+                      "sourceUpdatedAt": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
                       "stale": {
                         "type": "boolean"
                       },
@@ -10069,6 +10075,7 @@
                       "state",
                       "withheld",
                       "updatedAt",
+                      "sourceUpdatedAt",
                       "stale",
                       "staleSince",
                       "staleFailed",

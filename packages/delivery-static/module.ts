@@ -159,13 +159,14 @@ const STATUS_SCHEMA = {
     withheld: { anyOf: [...withheldVariants({}, []), { type: "null" }] },
     publishedAt: NULLABLE_NUMBER,
     updatedAt: { type: "number" },
+    sourceUpdatedAt: NULLABLE_NUMBER,
     stale: { type: "boolean" },
     staleSince: NULLABLE_NUMBER,
     staleFailed: { type: "boolean" },
     staleError: NULLABLE_STRING,
     dependencies: NULLABLE_NUMBER,
   },
-  required: ["type", "docId", "locale", "state", "withheld", "updatedAt", "stale", "staleSince", "staleFailed", "staleError", "dependencies"],
+  required: ["type", "docId", "locale", "state", "withheld", "updatedAt", "sourceUpdatedAt", "stale", "staleSince", "staleFailed", "staleError", "dependencies"],
 };
 
 const MARKED = { type: "object", properties: { marked: { type: "integer" } }, required: ["marked"] };

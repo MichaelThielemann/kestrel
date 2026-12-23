@@ -88,6 +88,16 @@ Status rows (`readStatus`, `_delivery`) also carry `stale` (marked for a re-rend
 (the re-render failed `dependencies.maxAttempts` times), `staleError` and `dependencies` (how many dependencies the
 last render recorded, `null` when they are unknown).
 
+`sourceUpdatedAt` names the version of the document behind a status: the `updatedAt` `content@1` answered when the
+render of the stored files, or of the `withheld` answer, read the document, before it called the renderer. A client
+that saved a document waits until the value equals the `updatedAt` of its save and `stale` is `false`; a larger value
+belongs to a later save. It is not read again after the render, so a save that lands during a render does not show in
+it, and a renderer that reads the content itself may already have rendered that later save. It says nothing about the
+versions of other documents a page shows: a re-render because one of those changed reports the same value. A failed
+render keeps the value of the files still served. `null` means unknown: a `draft`, a failed render with no earlier
+files, or a status stored by a release without this field. An instance of such a release that renders the output later
+leaves the stored value as it was, so during a rolling update the value can be older than the files.
+
 ## Withheld addresses
 
 `renderer@2` can answer that an address is not shown as a page: `{ kind: "withheld", reason: "redirected", target }`

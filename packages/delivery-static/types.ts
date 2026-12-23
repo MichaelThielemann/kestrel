@@ -45,6 +45,8 @@ export interface StatusRow extends Document {
   withheld?: Withheld | null;
   publishedAt: number | null;
   updatedAt: number;
+  /** See `PublishStatus.sourceUpdatedAt`; absent on a row stored without it. */
+  sourceUpdatedAt?: number | null;
   version: number | null;
   depSet: string | null;
   depCount: number | null;
@@ -74,6 +76,11 @@ export interface PublishStatus {
   withheld: WithheldStatus | null;
   publishedAt: number | null;
   updatedAt: number;
+  /**
+   * The `updatedAt` of the document that the render of the stored files, or of the `withheld` answer, read before it
+   * called the renderer. A failed render keeps the value of the files still served. `null` for a `draft` and when unknown.
+   */
+  sourceUpdatedAt: number | null;
   /** Marked for a re-render because something its last render read changed. */
   stale: boolean;
   staleSince: number | null;
@@ -230,7 +237,7 @@ export interface StateRow extends Document {
   updatedAt: number | null;
 }
 
-export type Target = { path: string | null; error: string | null } & ({ state: Exclude<State, "withheld"> } | { state: "withheld"; withheld: Withheld });
+export type Target = { path: string | null; error: string | null } & ({ state: "error" | "draft" } | { state: "live"; sourceUpdatedAt: number } | { state: "withheld"; withheld: Withheld; sourceUpdatedAt: number });
 
 export type SetPlan = { kind: "none" } | { kind: "empty" } | { kind: "known"; reads: ObservedRead[]; rendererReads: ObservedRead[] } | { kind: "failure"; reads: ObservedRead[] };
 

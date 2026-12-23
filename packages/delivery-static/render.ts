@@ -140,7 +140,7 @@ export function createRender(rt: Runtime) {
     if (renderScope.result.status === "rejected") return failed(errorText(renderScope.result.reason), { renderPath: null, written: {} }, reads);
     const rendered = renderScope.result.value;
     if ("failure" in rendered) return failed(rendered.failure, { renderPath: null, written: {} }, reads);
-    if ("withheld" in rendered) return rt.commit.commit(flight, output, before, renderId, { state: "withheld", path, error: null, withheld: rendered.withheld }, { renderPath: null, written: {}, set: { kind: "none" }, failure: null });
+    if ("withheld" in rendered) return rt.commit.commit(flight, output, before, renderId, { state: "withheld", path, error: null, withheld: rendered.withheld, sourceUpdatedAt: view.updatedAt }, { renderPath: null, written: {}, set: { kind: "none" }, failure: null });
 
     const written: Record<string, string> = {};
     const recorded = new Set(Object.values(before?.writtenKeys ?? {}));
@@ -169,13 +169,13 @@ export function createRender(rt: Runtime) {
         if (isErr(stored)) return failed(stored.error.message, { renderPath: path, written }, reads);
         if (stored.value === "skipped") {
           delete written[format];
-          return rt.commit.commit(flight, output, before, renderId, { state: "live", path, error: null }, { renderPath: path, written, set: { kind: "none" }, failure: null });
+          return rt.commit.commit(flight, output, before, renderId, { state: "live", path, error: null, sourceUpdatedAt: view.updatedAt }, { renderPath: path, written, set: { kind: "none" }, failure: null });
         }
       }
     } catch (error) {
       return failed(errorText(error), { renderPath: path, written }, reads);
     }
-    return rt.commit.commit(flight, output, before, renderId, { state: "live", path, error: null }, { renderPath: path, written, set: { kind: "known", reads, rendererReads: renderScope.reads }, failure: null });
+    return rt.commit.commit(flight, output, before, renderId, { state: "live", path, error: null, sourceUpdatedAt: view.updatedAt }, { renderPath: path, written, set: { kind: "known", reads, rendererReads: renderScope.reads }, failure: null });
   };
 
   const publish: Delivery["publish"] = async (type, id) => {

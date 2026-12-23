@@ -31,6 +31,7 @@ export function createBase(rt: Runtime) {
       withheld: row.state !== "withheld" || row.withheld === undefined || row.withheld === null ? null : { ...row.withheld, filesKept: filesKept(row) },
       publishedAt: row.publishedAt,
       updatedAt: row.updatedAt,
+      sourceUpdatedAt: row.state === "draft" || row.state === "deleted" ? null : (row.sourceUpdatedAt ?? null),
       stale: marked,
       staleSince: marked ? row.staleAt : null,
       staleFailed: marked && attemptsOf(row) >= dependencies.maxAttempts,

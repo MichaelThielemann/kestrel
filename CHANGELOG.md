@@ -502,6 +502,8 @@ section and later are checked against the rule reference.
 - `links-default`, `references-default`: the steps `links.reportScope` and `references.reportScope` answer
   `{ filtered }`: whether the report of the module leaves rows out for `ctx.identity` under `reportVerb`. A host that
   asked `authz@1` itself for every collection can run these steps.
+- `delivery-static`: a publish status carries `sourceUpdatedAt`, the `updatedAt` of the document the render read, so a
+  client can tell the render of its own save from a late render of an earlier version; `null` when unknown.
 - `references-default`: `references.referrers` and `referrersMany` take `?deletedBy=<pipeline>` and then answer
   `refusals`, one per referring document when that delete pipeline runs `references.guard` for the target.
 - `site-default`: the step `site.refusals:<type>?deletedBy=<pipeline>` adds to those `refusals` the child pages and

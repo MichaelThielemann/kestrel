@@ -37,12 +37,15 @@ export function createCommit(rt: Runtime) {
     const carried = before === null ? null : rt.removal.pendingOf(before);
     const pendingList = [...(carried ?? []), ...leftPath, ...leftFormats, ...leftWithheld, ...leftPartway];
     const pending = pendingList.length === 0 ? null : pendingList;
+    const keptSource = target.state === "error" && target.path !== null && (before?.state === "live" || before?.state === "error") ? (before.sourceUpdatedAt ?? null) : null;
+    const sourceUpdatedAt = target.state === "live" || target.state === "withheld" ? target.sourceUpdatedAt : keptSource;
     const fields: Partial<Omit<StatusRow, "id">> = {
       state: target.state,
       path: target.path,
       error: target.error,
       withheld,
       updatedAt: at,
+      sourceUpdatedAt,
       version,
       depSet: set?.setId ?? null,
       depCount: set?.count ?? null,
@@ -71,6 +74,7 @@ export function createCommit(rt: Runtime) {
         withheld,
         publishedAt: target.state === "live" ? at : null,
         updatedAt: at,
+        sourceUpdatedAt,
         version: 1,
         depSet: set?.setId ?? null,
         depCount: set?.count ?? null,

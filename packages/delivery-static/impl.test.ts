@@ -26,7 +26,7 @@ function fakeContent() {
   const rows = new Map<string, Record<string, unknown>>();
   const resolve = (row: Record<string, unknown>, locale: string, fallback: boolean): ContentDocument => {
     const pick = (f: string) => row[`${f}__${locale}`] ?? (fallback ? row[`${f}__de`] : undefined) ?? null;
-    return { id: String(row.id), createdAt: 1, updatedAt: 1, slug: pick("slug"), title: pick("title"), status: pick("status") };
+    return { id: String(row.id), createdAt: 1, updatedAt: typeof row.updatedAt === "number" ? row.updatedAt : 1, slug: pick("slug"), title: pick("title"), status: pick("status") };
   };
   const content: Content = {
     model: () => model,
@@ -189,6 +189,83 @@ describe("delivery/static", () => {
     const error = expectErr(await delivery.publish("pages", "p1"), "TRANSIENT");
     expect(error.status).toBe(503);
     expect(error.retryable).toBe(true);
+  });
+});
+
+describe("delivery/static: the source version of a status", () => {
+  const published = { slug__de: "team", title__de: "Team", status__de: "published" };
+  const versions = (statuses: Array<{ locale: string; state: string; sourceUpdatedAt: number | null }>) => statuses.map((s) => [s.locale, s.state, s.sourceUpdatedAt]);
+
+  async function setup(renderer: Renderer = fakeRenderer()) {
+    const { content, put } = fakeContent();
+    const deps = { content, site, renderer, blobs: fakeBlobs(), db: createFakePersistence(), logger: fakeLogger() };
+    const delivery = await createDeliveryStatic(config, deps);
+    const withRenderer = (next: Renderer) => createDeliveryStatic(config, { ...deps, renderer: next });
+    return { delivery, put, db: deps.db, withRenderer };
+  }
+
+  it("names the updatedAt of the rendered document, and the same one after a re-render of an unchanged document", async () => {
+    const { delivery, put } = await setup();
+    put("p1", { ...published, updatedAt: 100 });
+    expect(versions(expectOk(await delivery.publish("pages", "p1")))).toEqual([["de", "live", 100], ["en", "draft", null]]);
+    expect(versions(expectOk(await delivery.publish("pages", "p1")))).toEqual([["de", "live", 100], ["en", "draft", null]]);
+    put("p1", { title__de: "Crew", updatedAt: 200 });
+    expectOk(await delivery.publish("pages", "p1"));
+    expect(expectOk(await delivery.status("pages", "p1"))[0]?.sourceUpdatedAt).toBe(200);
+  });
+
+  it("names the version handed to the renderer when a save lands during the render", async () => {
+    let save = (): void => {};
+    const inner = fakeRenderer();
+    const { delivery, put } = await setup({
+      formats: () => inner.formats(),
+      async render(input) {
+        save();
+        return inner.render(input);
+      },
+    });
+    put("p1", { ...published, updatedAt: 100 });
+    save = () => put("p1", { updatedAt: 200 });
+    expect(expectOk(await delivery.publish("pages", "p1"))[0]?.sourceUpdatedAt).toBe(100);
+  });
+
+  it("keeps the version of the files still served when a render fails, until a retry renders", async () => {
+    const { delivery, put, withRenderer } = await setup();
+    put("p1", { ...published, updatedAt: 100 });
+    expectOk(await delivery.publish("pages", "p1"));
+    put("p1", { updatedAt: 200 });
+    const failing = await withRenderer(fakeRenderer(new Set(["/team"])));
+    expect(expectOk(await failing.publish("pages", "p1"))[0]).toMatchObject({ state: "error", sourceUpdatedAt: 100 });
+    expect(expectOk(await delivery.publish("pages", "p1"))[0]).toMatchObject({ state: "live", sourceUpdatedAt: 200 });
+  });
+
+  it("names none for a failed render with no files of an earlier one", async () => {
+    const { delivery, put, withRenderer } = await setup();
+    put("p1", { ...published, updatedAt: 100 });
+    expectOk(await delivery.publish("pages", "p1"));
+    expectOk(await delivery.unpublish("pages", "p1"));
+    const failing = await withRenderer(fakeRenderer(new Set(["/team"])));
+    expect(expectOk(await failing.publish("pages", "p1"))[0]).toMatchObject({ state: "error", path: null, sourceUpdatedAt: null });
+  });
+
+  it("names the version the renderer answered as withheld", async () => {
+    const { delivery, put } = await setup({ formats: () => ["html", "pdf"], render: async () => ok({ kind: "withheld", reason: "gone" }) });
+    put("p1", { ...published, updatedAt: 100 });
+    expect(expectOk(await delivery.publish("pages", "p1"))[0]).toMatchObject({ state: "withheld", sourceUpdatedAt: 100 });
+  });
+
+  it("names none once the locale is no longer published", async () => {
+    const { delivery, put } = await setup();
+    put("p1", { ...published, updatedAt: 100 });
+    expectOk(await delivery.publish("pages", "p1"));
+    put("p1", { status__de: "draft", updatedAt: 200 });
+    expect(expectOk(await delivery.publish("pages", "p1"))[0]).toMatchObject({ state: "draft", sourceUpdatedAt: null });
+  });
+
+  it("answers null for a status stored without a source version", async () => {
+    const { delivery, db } = await setup();
+    expectOk(await db.createOne(STATUS, { id: "stored", type: "pages", docId: "p1", locale: "de", state: "live", path: "/team", writtenKeys: {}, error: null, publishedAt: 1, updatedAt: 1, version: 1, depSet: null, depCount: null, staleAt: null, staleToken: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null }));
+    expect(expectOk(await delivery.status("pages", "p1"))[0]?.sourceUpdatedAt).toBeNull();
   });
 });
 

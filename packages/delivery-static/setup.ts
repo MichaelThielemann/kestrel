@@ -43,6 +43,7 @@ export async function prepareEnv(config: Config, deps: DeliveryDeps, now: () => 
       withheld: "json",
       publishedAt: "number",
       updatedAt: "number",
+      sourceUpdatedAt: "number",
       version: "number",
       depSet: "string",
       depCount: "number",
