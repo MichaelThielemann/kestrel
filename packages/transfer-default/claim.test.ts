@@ -19,12 +19,13 @@ const JUDGED = { state: "settled", check: { status: "conflict", reason: "usernam
 
 const BUSY = { code: "TRANSIENT", message: "the store is busy" };
 
-type Write = "claim" | "entries";
+type Write = "claim" | "hold" | "entries";
 
 async function harness() {
   const db = createFakePersistence();
   const raised: EventData[] = [];
   const before: Partial<Record<Write | "first", () => Promise<unknown>>> = {};
+  const after: Partial<Record<Write, () => Promise<unknown>>> = {};
   const refuse = new Set<Write>();
   const errors: Array<{ message: string; data: unknown }> = [];
   const logger: Logger = { ...silentLogger, error: (message, data) => void errors.push({ message, data }) };
@@ -32,7 +33,7 @@ async function harness() {
   const wrapped: Persistence = {
     ...db,
     async updateMany(collection, filter, patch) {
-      const write: Write | undefined = collection === ENTRIES ? "entries" : collection === JOBS && "phase" in patch ? "claim" : undefined;
+      const write: Write | undefined = collection === ENTRIES ? "entries" : collection !== JOBS ? undefined : "phase" in patch ? "claim" : "busyAt" in patch ? "hold" : undefined;
       if (write !== undefined) {
         for (const when of ["first", write] as const) {
           const hook = before[when];
@@ -42,7 +43,11 @@ async function harness() {
         if (miss.has(write)) return ok(0);
         if (refuse.has(write)) return err(failure("TRANSIENT", "the store is busy", { details: { reason: "storage-busy" } }));
       }
-      return db.updateMany(collection, filter, patch);
+      const written = await db.updateMany(collection, filter, patch);
+      const hook = write === undefined ? undefined : after[write];
+      if (write !== undefined) delete after[write];
+      await hook?.();
+      return written;
     },
   };
   let clock = START;
@@ -59,7 +64,7 @@ async function harness() {
   const jobRow = async (): Promise<JobRow | null> => expectOk(await db.findOne<JobRow>(JOBS, { id: job.id }));
   const entryRow = async (id: string): Promise<EntryRow | null> => expectOk(await db.findOne<EntryRow>(ENTRIES, { id }));
   const rows = async (): Promise<EntryRow[]> => expectOk(await db.findMany<EntryRow>(ENTRIES, { jobId: job.id }, { sort: { n: "asc" }, limit: 10 })).items;
-  return { transfer, jobId: job.id, before, refuse, miss, raised, errors, rows, record, entry, set, jobRow, entryRow, wait: (ms: number) => (clock += ms) };
+  return { transfer, jobId: job.id, before, after, refuse, miss, raised, errors, rows, record, entry, set, jobRow, entryRow, wait: (ms: number) => (clock += ms) };
 }
 
 describe("a check that starts while the job changes", () => {
@@ -134,6 +139,48 @@ describe("a check that starts while the job changes", () => {
     expectOk(await h.transfer.scheduler.advance());
     expect(h.raised).toHaveLength(1);
   });
+
+  it("leaves the entries alone when transfer.advance took the job over before it changed them", async () => {
+    const h = await harness();
+    const id = await h.entry(JUDGED);
+    const judged = { state: "settled", pass: "check", check: { status: "new" } } as const;
+    h.after.claim = async () => {
+      h.wait(STUCK_MS + 1);
+      for (let pass = 0; pass < 2; pass++) expectOk(await h.transfer.scheduler.advance());
+      expect(h.raised).toHaveLength(1);
+      await h.record(id, judged);
+    };
+    expect(expectOk(await h.transfer.check(h.jobId, ANNA, "import")).phase).toBe("checking");
+    expect(await h.entryRow(id)).toMatchObject(judged);
+  });
+
+  it("is refused, with the verdicts kept, when the job is cancelled before it changed them", async () => {
+    const h = await harness();
+    const id = await h.entry(JUDGED);
+    h.after.claim = async () => expectOk(await h.transfer.cancel(h.jobId));
+    expect(expectErr(await h.transfer.check(h.jobId, ANNA, "import"), "CONFLICT")).toMatchObject({
+      message: "transfer/default: the job changed in the meantime and is now in phase cancelled, so this request started no check",
+      details: { reason: "phase", phase: "cancelled" },
+    });
+    expect(await h.entryRow(id)).toMatchObject(JUDGED);
+    expect(h.errors).toEqual([]);
+  });
+
+  it("is not repeated by a transfer.advance that read the job before another one finished it", async () => {
+    const h = await harness();
+    const id = await h.entry(JUDGED);
+    h.refuse.add("entries");
+    await h.transfer.check(h.jobId, ANNA, "import");
+    h.refuse.clear();
+    h.wait(STUCK_MS + 1);
+    const judged = { state: "settled", pass: "check", check: { status: "new" } } as const;
+    h.before.hold = async () => {
+      await h.set({ planned: true, busyAt: 0 });
+      await h.record(id, judged);
+    };
+    expectOk(await h.transfer.scheduler.advance());
+    expect(await h.entryRow(id)).toMatchObject(judged);
+  });
 });
 
 describe("a retry that starts while the job changes", () => {
@@ -193,6 +240,71 @@ describe("a retry that starts while the job changes", () => {
     for (let pass = 0; pass < 2; pass++) expectOk(await h.transfer.scheduler.advance());
     expect(await h.entryRow(id)).toMatchObject({ state: "scheduled", pass: "import", outcome: null, failure: null });
     expect(h.raised).toHaveLength(1);
+  });
+
+  it("leaves the entries alone when transfer.advance took the job over before it changed them", async () => {
+    const h = await harness();
+    await h.set({ phase: "finished", planned: true });
+    const id = await h.entry(FAILED);
+    const again = { state: "settled", outcome: "failed", failure: { code: "CONFLICT", message: "the username is taken" } } as const;
+    h.after.claim = async () => {
+      h.wait(STUCK_MS + 1);
+      for (let pass = 0; pass < 2; pass++) expectOk(await h.transfer.scheduler.advance());
+      expect(h.raised).toHaveLength(1);
+      await h.record(id, again);
+    };
+    expect(expectOk(await h.transfer.retry(h.jobId, ANNA)).phase).toBe("importing");
+    expect(await h.entryRow(id)).toMatchObject(again);
+  });
+
+  it("changes nothing more when transfer.advance took the job over between two of its changes", async () => {
+    const h = await harness();
+    await h.set({ phase: "finished", planned: true });
+    await h.entry(FAILED);
+    const unlinked = await h.entry({ ...UNLINKED, n: 1, relink: true, reason: null });
+    h.after.entries = async () => {
+      h.wait(STUCK_MS + 1);
+      expectOk(await h.transfer.scheduler.advance());
+      await h.record(unlinked, UNLINKED);
+    };
+    expect(expectOk(await h.transfer.retry(h.jobId, ANNA)).phase).toBe("importing");
+    expect(await h.entryRow(unlinked)).toMatchObject(UNLINKED);
+  });
+
+  it("does not release a job another one holds", async () => {
+    const h = await harness();
+    await h.set({ phase: "finished", planned: true });
+    await h.entry(FAILED);
+    const taken = START + 5 * STUCK_MS;
+    const takeOverAfter = (changes: number): void => void (h.after.entries = async () => (changes > 1 ? takeOverAfter(changes - 1) : h.set({ busyAt: taken })));
+    takeOverAfter(3);
+    expect(expectOk(await h.transfer.retry(h.jobId, ANNA)).phase).toBe("importing");
+    expect(await h.jobRow()).toMatchObject({ busyAt: taken });
+  });
+
+  it("is refused, with the causes kept, when the job is cancelled before it changed the entries", async () => {
+    const h = await harness();
+    await h.set({ phase: "finished", planned: true });
+    const id = await h.entry(FAILED);
+    h.after.claim = async () => expectOk(await h.transfer.cancel(h.jobId));
+    expect(expectErr(await h.transfer.retry(h.jobId, ANNA), "CONFLICT")).toMatchObject({
+      message: "transfer/default: the job changed in the meantime and is now in phase cancelled, so this request started no retry",
+      details: { reason: "phase", phase: "cancelled" },
+    });
+    expect(await h.entryRow(id)).toMatchObject(FAILED);
+    expect(await h.jobRow()).toMatchObject({ phase: "cancelled" });
+    expect(h.errors).toEqual([]);
+  });
+
+  it("is refused, with no entry left waiting, when the job is cancelled between two of its changes", async () => {
+    const h = await harness();
+    await h.set({ phase: "finished", planned: true });
+    const failed = await h.entry(FAILED);
+    const unlinked = await h.entry({ ...UNLINKED, n: 1 });
+    h.after.entries = async () => expectOk(await h.transfer.cancel(h.jobId));
+    expect(expectErr(await h.transfer.retry(h.jobId, ANNA), "CONFLICT").details).toEqual({ reason: "phase", phase: "cancelled" });
+    expect(await h.entryRow(failed)).toMatchObject({ state: "settled", outcome: "cancelled" });
+    expect(await h.entryRow(unlinked)).toMatchObject(UNLINKED);
   });
 
   it.each([

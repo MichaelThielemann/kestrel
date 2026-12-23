@@ -4,11 +4,13 @@ import type { Persistence } from "@michaelthielemann/kestrel-contracts/persisten
 import { ENTRIES, JOBS, UNSCHEDULED, type EntryRow, type JobRow } from "./store.ts";
 
 /**
- * A request claims a job with one write, which moves the phase and holds the job (`busyAt`), and only then changes its
- * entries. One that loses the claim has changed nothing. While the job is held, `transfer.advance` raises no entry of
- * it; when the request is cut off, {@link resumeClaim} repeats its work on the entries.
+ * A request claims a job with one write, which moves the phase and holds the job, and only then changes its entries. One
+ * that loses the claim has changed nothing. While the job is held, `transfer.advance` raises no entry of it; when the
+ * request is cut off, {@link resumeClaim} repeats its work on the entries. `busyAt` is the holder's own value: a holder
+ * that finds another one there, or another phase, has lost the job and changes nothing more.
  */
-export type ClaimedJob = Pick<JobRow, "id" | "phase" | "nonce">;
+export type HeldJob = Pick<JobRow, "id" | "phase" | "busyAt">;
+type EntryChange = (db: Persistence, jobId: string, at: number) => Promise<Result<number, KestrelError>>;
 
 const UNDONE = { state: "pending", outcome: null, attempts: 0, runId: null } as const satisfies Partial<EntryRow>;
 const FAILED = { outcome: "failed" };
@@ -32,33 +34,31 @@ export async function hasUndone(db: Persistence, jobId: string): Promise<Result<
   return ok(false);
 }
 
-async function resetEntries(db: Persistence, jobId: string, now: () => number): Promise<Result<Partial<JobRow>, KestrelError>> {
-  const reset = await db.updateMany<EntryRow>(ENTRIES, { jobId }, { ...UNSCHEDULED, state: "staged", passes: [], updatedAt: now() });
-  if (isErr(reset)) return reset;
-  const removed = await db.deleteMany(ENTRIES, { jobId, area: { in: ["details", "flag"] } });
-  return isErr(removed) ? removed : ok({ planned: true });
-}
+const changeWhere = (filter: Record<string, unknown>, patch: Partial<EntryRow>): EntryChange => (db, jobId, at) => db.updateMany<EntryRow>(ENTRIES, { jobId, ...filter }, { ...patch, updatedAt: at });
+const RESET: readonly EntryChange[] = [changeWhere({}, { ...UNSCHEDULED, state: "staged", passes: [] }), (db, jobId) => db.deleteMany(ENTRIES, { jobId, area: { in: ["details", "flag"] } })];
+const REOPEN: readonly EntryChange[] = [changeWhere(FAILED, { ...UNDONE, failure: null }), changeWhere(STOPPED, { ...UNDONE, reason: null }), changeWhere(UNLINKED, { relink: true, reason: null })];
 
-async function reopenEntries(db: Persistence, jobId: string, now: () => number): Promise<Result<Partial<JobRow>, KestrelError>> {
-  const changes: Array<[filter: Record<string, unknown>, patch: Partial<EntryRow>]> = [
-    [FAILED, { ...UNDONE, failure: null }],
-    [STOPPED, { ...UNDONE, reason: null }],
-    [UNLINKED, { relink: true, reason: null }],
-  ];
-  for (const [filter, patch] of changes) {
-    const changed = await db.updateMany<EntryRow>(ENTRIES, { jobId, ...filter }, { ...patch, updatedAt: now() });
-    if (isErr(changed)) return changed;
-  }
+async function firstWave(db: Persistence, jobId: string): Promise<Result<Partial<JobRow>, KestrelError>> {
   const next = await db.findMany<EntryRow>(ENTRIES, { jobId, state: "pending", pass: "import" }, { sort: { wave: "asc" }, limit: 1 });
   return isErr(next) ? next : ok({ wave: next.value.items[0]?.wave ?? null });
 }
 
-/** Changes the entries of a job the caller holds, for a check or for a retry, and then releases the job. Repeating it changes nothing more. */
-export async function prepareEntries(db: Persistence, { id, phase, nonce }: ClaimedJob, now: () => number): Promise<Result<void, KestrelError>> {
-  const prepared = await (phase === "checking" ? resetEntries(db, id, now) : reopenEntries(db, id, now));
+/** Changes the entries of a held job, for a check or for a retry, and then releases the job; repeating it changes nothing more. Before each change it renews the hold. `false` when the job was lost before it was released. */
+export async function prepareEntries(db: Persistence, { id, phase, busyAt }: HeldJob, now: () => number): Promise<Result<boolean, KestrelError>> {
+  let held = busyAt;
+  for (const change of phase === "checking" ? RESET : REOPEN) {
+    const next = Math.max(now(), held);
+    const renewed = await db.updateMany<JobRow>(JOBS, { id, phase, busyAt: held }, { busyAt: next });
+    if (isErr(renewed)) return renewed;
+    if (renewed.value !== 1) return ok(false);
+    held = next;
+    const changed = await change(db, id, now());
+    if (isErr(changed)) return changed;
+  }
+  const prepared = phase === "checking" ? ok({ planned: true }) : await firstWave(db, id);
   if (isErr(prepared)) return prepared;
-  const released = await db.updateMany<JobRow>(JOBS, { id, phase, nonce }, { ...prepared.value, busyAt: 0, updatedAt: now() });
-  return isErr(released) ? released : ok(undefined);
+  const released = await db.updateMany<JobRow>(JOBS, { id, phase, busyAt: held }, { ...prepared.value, busyAt: 0, updatedAt: now() });
+  return isErr(released) ? released : ok(released.value === 1);
 }
 
 /** Whether the entries of a job still wait for {@link prepareEntries}. */
@@ -67,9 +67,11 @@ export function isClaimed(job: Pick<JobRow, "phase" | "planned" | "busyAt">): bo
 }
 
 /** Runs {@link prepareEntries} for a request that was cut off, once nobody has held the job for `stuckMs`. */
-export async function resumeClaim(db: Persistence, job: ClaimedJob, now: () => number, stuckMs: number): Promise<KestrelError | null> {
-  const claimed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: job.phase, busyAt: { lt: now() - stuckMs } }, { busyAt: now() });
+export async function resumeClaim(db: Persistence, job: HeldJob & Pick<JobRow, "planned">, now: () => number, stuckMs: number): Promise<KestrelError | null> {
+  const at = now();
+  if (job.busyAt >= at - stuckMs) return null;
+  const claimed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: job.phase, planned: job.planned, busyAt: job.busyAt }, { busyAt: at });
   if (isErr(claimed)) return claimed.error;
-  const prepared = claimed.value === 1 ? await prepareEntries(db, job, now) : ok(undefined);
+  const prepared = claimed.value === 1 ? await prepareEntries(db, { id: job.id, phase: job.phase, busyAt: at }, now) : ok(false);
   return isErr(prepared) ? prepared.error : null;
 }

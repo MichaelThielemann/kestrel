@@ -402,7 +402,7 @@ export default defineModule({
       writes: ["result"],
       input: { type: "object", properties: { mode: { type: "string", enum: MODES }, omitHiddenBlocks: { type: "boolean" } }, required: ["mode"], additionalProperties: false },
       output: JOB,
-      errors: { 400: "missing id or mode, an omitHiddenBlocks that is not a boolean, or omitHiddenBlocks when no collection of the file has an export route that names blockFields (`details.reason` `omit-hidden-blocks`)", 404: "no job params.id of the caller", 409: "the job is neither staged nor checked (`details.reason` `phase`, with `details.phase`)" },
+      errors: { 400: "missing id or mode, an omitHiddenBlocks that is not a boolean, or omitHiddenBlocks when no collection of the file has an export route that names blockFields (`details.reason` `omit-hidden-blocks`)", 404: "no job params.id of the caller", 409: "the job is neither staged nor checked, or was cancelled before the check began (`details.reason` `phase`, with `details.phase`)" },
     },
     confirm: {
       effect: "write",
@@ -427,7 +427,7 @@ export default defineModule({
       reads: ["params.id", "identity"],
       writes: ["result"],
       output: JOB,
-      errors: { 400: "missing id", 403: "the caller did not create the job (`details.reason` `creator`)", 404: "no such job", 409: "the job is not finished (`details.reason` `phase`, with `details.phase`) or has no failed entries (`none-failed`)" },
+      errors: { 400: "missing id", 403: "the caller did not create the job (`details.reason` `creator`)", 404: "no such job", 409: "the job is not finished, or was cancelled before the retry began (`details.reason` `phase`, with `details.phase`), or has no failed entries (`none-failed`)" },
     },
     report: {
       effect: "read",

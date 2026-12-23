@@ -1644,7 +1644,10 @@ section and later are checked against the rule reference.
   retry the store refuses can be repeated, where the next one was refused as `none-failed`, and one takes up what such a
   retry of an earlier release left behind.
 - `transfer-default`: a check or a retry that is cut off while it changes the entries is finished by `transfer.advance`
-  after `stuckAfterSeconds`.
+  after `stuckAfterSeconds`. One that only stalled for that long changes nothing any more once `transfer.advance` has
+  taken over.
+- `transfer-default`: a check or a retry whose job is cancelled before all its entries are changed is refused with `409`
+  and `phase` `cancelled`. An entry it has not changed yet keeps its verdict or the cause of its failure.
 - `transfer-default`: `transfer.cancel` during the relink pass keeps the reason of an entry the pass is done with, such as
   `target-not-imported`, where it turned it into `relink-not-run`.
 - `core`: the boot error for a step without its argument names the form to write and what the argument is for.
