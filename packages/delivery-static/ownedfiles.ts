@@ -17,7 +17,7 @@ export interface OwnedFileVersion {
   since?: number;
 }
 
-/** What is known to be stored in one owned file, the newest first. More than one version, or one whose write has not ended, means that nobody can tell which of them the file holds. */
+/** What is known to be stored in one owned file, the newest first. More than one version, or one whose write has not ended, means that nobody can tell which of them the file holds. A version without a hash stands for a removal. */
 export type OwnedFileRecord = readonly OwnedFileVersion[];
 
 /** What was stored per file name, shared by every process on the database and kept across restarts. */
@@ -88,7 +88,7 @@ export interface OwnedFiles {
   /** Whether the gzip copy is there; always `true` without `precompress`. */
   hasCopy(name: string): Promise<Result<boolean, KestrelError>>;
   /** Removes the gzip copy while its content is one of `record`. */
-  removeOwnCopy(name: string, record: OwnedFileRecord): Promise<Result<boolean, KestrelError>>;
+  removeOwnCopy(name: string, record: OwnedFileRecord): Promise<Result<void, KestrelError>>;
   /** Removes the file and its copy, each while its content is one that was recorded, and forgets the file once neither is there and no write can bring one back. What holds another content stays, with a warning. */
   removeOwned(name: string): Promise<Result<void, KestrelError>>;
   /** Removes the file and its copy whatever they hold, and forgets the file unless a write may still bring it back. For a name only this export writes. With `basis`, the record as it was before the caller decided, it removes nothing and answers `true` once another process has written the file since, and it does not remove a file again that it has already removed. */
@@ -168,25 +168,19 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
     return isErr(copy) ? copy : ok([file.value, copy.value]);
   };
 
-  const removeIfOwn = async (key: string, unpack: boolean, record: OwnedFileRecord): Promise<Result<boolean, KestrelError>> => {
-    const hash = await hashOfStored(blobs, key, unpack);
-    if (isErr(hash)) return hash;
-    if (hash.value === null) return ok(true);
-    if (!record.some((version) => version.hash === hash.value)) return ok(false);
-    const removed = await blobs.remove(key);
-    return isErr(removed) ? removed : ok(true);
-  };
-
-  const removeCopy = async (key: string): Promise<Result<void, KestrelError>> => {
+  const copyKeysLeft = async (name: string): Promise<Result<string[], KestrelError>> => {
     const left = config.precompress || deps.copiesLeft === undefined ? ok(true) : await deps.copiesLeft();
-    if (isErr(left)) return left;
-    return left.value ? blobs.remove(copyKeyOf(key)) : ok();
+    return isErr(left) ? left : ok(left.value ? [copyKeyOf(keyOf(name))] : []);
   };
 
   const store = async (name: string, body: Uint8Array, packed: Uint8Array | null): Promise<Result<void, KestrelError>> => {
     const key = keyOf(name);
-    const copyGone = await removeCopy(key);
-    if (isErr(copyGone)) return copyGone;
+    const copies = await copyKeysLeft(name);
+    if (isErr(copies)) return copies;
+    for (const copy of copies.value) {
+      const copyGone = await blobs.remove(copy);
+      if (isErr(copyGone)) return copyGone;
+    }
     const stored = await blobs.put(key, body, { contentType: typeof config.contentType === "string" ? config.contentType : config.contentType(name) });
     if (isErr(stored) || packed === null) return stored;
     const copied = await blobs.put(copyKeyOf(key), packed, { contentType: "application/gzip" });
@@ -260,33 +254,47 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
     return isErr(listed) ? listed : ok(listed.value.some((file) => file.key === key));
   };
 
-  const removeOwnCopy: OwnedFiles["removeOwnCopy"] = (name, record) => removeIfOwn(copyKeyOf(keyOf(name)), true, record);
+  const removeOwnCopy: OwnedFiles["removeOwnCopy"] = async (name, record) => {
+    const key = copyKeyOf(keyOf(name));
+    const hash = await hashOfStored(blobs, key, true);
+    if (isErr(hash)) return hash;
+    if (!record.some((version) => version.hash === hash.value)) return ok();
+    const removed = await removeKeys(name, [key], record, { basis: record, forgets: false });
+    return isErr(removed) ? removed : ok();
+  };
 
-  const forget = async (name: string, seen: OwnedFileRecord): Promise<Result<void, KestrelError>> => {
-    if (seen.length === 0) return ok();
-    const forgotten = await records.update(name, (record) => {
-      const left = record.filter((version) => underWay(version) || !seen.some((other) => isSame(other, version)));
-      return left.length === 0 ? [] : [...left, { hash: "", owners: "", write: randomUUID() }];
+  const removeKeys = async (name: string, keys: readonly string[], seen: OwnedFileRecord, { basis, forgets }: { basis?: OwnedFileRecord | undefined; forgets: boolean }): Promise<Result<boolean, KestrelError>> => {
+    known.delete(name);
+    const ended: OwnedFileVersion = { hash: "", owners: "", write: randomUUID() };
+    let overtaken = false;
+    const noted = await records.update(name, (record) => {
+      overtaken = basis !== undefined && !isUnchanged(basis, record);
+      return overtaken ? record : [{ ...ended, since: deps.now() }, ...record.filter((other) => other.hash !== "" || underWay(other))];
     });
-    return isErr(forgotten) ? forgotten : ok();
+    if (isErr(noted)) return noted;
+    if (overtaken) return ok(true);
+    let removed: Result<void, KestrelError> = ok();
+    for (const key of keys) if (!isErr(removed)) removed = await blobs.remove(key);
+    const settled = await records.update(name, (record) => {
+      if (isErr(removed)) return record.map((other) => (other.write === ended.write ? ended : other));
+      const wasSeen = (other: OwnedFileVersion): boolean => seen.some((version) => isSame(version, other));
+      const left = record.filter((other) => other.write !== ended.write && (underWay(other) || (other.hash !== "" && !(forgets && wasSeen(other)))));
+      return left.some((other) => underWay(other) || !wasSeen(other)) ? [ended, ...left] : left;
+    });
+    if (isErr(removed)) return removed;
+    return isErr(settled) ? settled : ok(false);
   };
 
   const discard: OwnedFiles["discard"] = async (name, basis) => {
     const recorded = await records.read(name);
     if (isErr(recorded)) return recorded;
-    if (basis !== undefined) {
-      if (!isUnchanged(basis, recorded.value)) return ok(true);
-      if (recorded.value.length === 0 && gone.has(name)) return ok(false);
-    }
-    known.delete(name);
-    const copyGone = await removeCopy(keyOf(name));
-    if (isErr(copyGone)) return copyGone;
-    const fileGone = await blobs.remove(keyOf(name));
-    if (isErr(fileGone)) return fileGone;
-    const forgotten = await forget(name, recorded.value);
-    if (isErr(forgotten)) return forgotten;
-    gone.add(name);
-    return ok(false);
+    const seen = recorded.value;
+    if (basis !== undefined && isUnchanged(basis, seen) && seen.length === 0 && gone.has(name)) return ok(false);
+    const copies = await copyKeysLeft(name);
+    if (isErr(copies)) return copies;
+    const overtaken = await removeKeys(name, [...copies.value, keyOf(name)], seen, { basis, forgets: true });
+    if (!isErr(overtaken) && !overtaken.value) gone.add(name);
+    return overtaken;
   };
 
   const removeOwned: OwnedFiles["removeOwned"] = async (name) => {
@@ -294,18 +302,21 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
     if (isErr(recorded)) return recorded;
     const seen = recorded.value;
     if (seen.length === 0) return ok();
-    known.delete(name);
-    const copyGone = await removeOwnCopy(name, seen);
-    if (isErr(copyGone)) return copyGone;
-    const fileGone = await removeIfOwn(keyOf(name), false, seen);
-    if (isErr(fileGone)) return fileGone;
-    if (!copyGone.value || !fileGone.value) {
-      const key = fileGone.value ? copyKeyOf(keyOf(name)) : keyOf(name);
-      if (!told.has(key)) logWarn(deps.logger, `delivery/static: ${key} is no longer written, but it holds something no export recorded, so it stays; delete it unless it belongs to the site`, { key });
-      told.add(key);
-      return ok();
+    const key = keyOf(name);
+    const stored = await storedHashes(key);
+    if (isErr(stored)) return stored;
+    const [file = null, copy = null] = stored.value;
+    const isOwn = (hash: string | null): boolean => seen.some((version) => version.hash === hash);
+    const own = [...(isOwn(copy) ? [copyKeyOf(key)] : []), ...(isOwn(file) ? [key] : [])];
+    const foreign = file !== null && !isOwn(file) ? key : copy !== null && !isOwn(copy) ? copyKeyOf(key) : null;
+    if (foreign === null || own.length > 0) {
+      const removed = await removeKeys(name, own, seen, { basis: seen, forgets: foreign === null });
+      if (isErr(removed)) return removed;
     }
-    return forget(name, seen);
+    if (foreign === null) return ok();
+    if (!told.has(foreign)) logWarn(deps.logger, `delivery/static: ${foreign} is no longer written, but it holds something no export recorded, so it stays; delete it unless it belongs to the site`, { key: foreign });
+    told.add(foreign);
+    return ok();
   };
 
   const removeOthers: OwnedFiles["removeOthers"] = async (kept) => {

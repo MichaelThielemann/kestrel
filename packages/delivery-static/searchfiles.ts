@@ -1,7 +1,6 @@
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
-import { copyKeyOf } from "./compress.ts";
 import { nextTurn, sha256, sha256InSlices } from "./encoding.ts";
 import type { IndexEntry } from "./entries.ts";
 import type { ExportCount, IndexCollection } from "./indexes.ts";
@@ -268,10 +267,10 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     if (isErr(stored) && stored.error.code !== "NOT_FOUND") return stored;
     const body = isErr(stored) ? null : stored.value;
     if (body === null) {
-      const copyGone = await blobs.remove(copyKeyOf(files.keyOf(name)));
-      if (isErr(copyGone)) return copyGone;
-      files.hold(name, { hash: "", owners: "" }, record.value);
-      return ok({ behind: false });
+      const discarded = await files.discard(name, record.value);
+      if (isErr(discarded)) return discarded;
+      if (!discarded.value) files.hold(name, { hash: "", owners: "" }, []);
+      return ok({ behind: false, again: discarded.value });
     }
     const hash = await sha256InSlices(body);
     const version = record.value.find((candidate) => candidate.hash === hash);

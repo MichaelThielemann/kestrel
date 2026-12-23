@@ -221,17 +221,68 @@ describe("an index file another process writes late", () => {
   });
 });
 
+const collections = { pages: { liveWhen: {}, fields: ["title"] } };
+
+function kept(h: Site): Record<string, string | undefined> {
+  return Object.fromEntries([...h.blobs.files.keys()].map((key) => key.slice("site/".length)).filter((name) => !name.includes("index.html")).sort().map((name) => [name, h.text(name)]));
+}
+
+async function recoverAll(h: Site): Promise<string[]> {
+  const asked = await recover(h);
+  const data = h.asked.has(DATA_STALE);
+  if (data) expectOk(await h.delivery.exportData());
+  return data ? [...asked, DATA_STALE].sort() : asked;
+}
+
+describe("a file one process removes while another writes it", () => {
+  const live = { data: { collections: { pages: { liveWhen: { status: "published" }, fields: ["title"], itemsPerFile: 1 } } } };
+  type Removal = [name: string, older: Record<string, unknown>, remove: (h: Site) => Promise<unknown>];
+  const removals: Removal[] = [
+    ["sitemap.xml, from a list without a page", {}, (h) => h.delivery.exportIndexes()],
+    ["a data file, from a list with one entry less", {}, (h) => h.delivery.exportData()],
+    ["sitemap.xml, which it has turned off", { sitemap: false }, (h) => h.delivery.exportIndexes()],
+    ["llms-full.txt, which it has turned off", { llms: { full: false } }, (h) => h.delivery.exportIndexes()],
+    ["the search index, which it has turned off", { search: {} }, (h) => h.delivery.exportIndexes()],
+    ["the data files, which it does not list", { data: { collections: {} } }, (h) => h.delivery.exportData()],
+  ];
+
+  it.each(removals)("is there after the next recovery pass wherever the first one was closed: %s", async (_name, before, remove) => {
+    const removed = async (at: Interruption): Promise<{ left: string[]; writes: number }> => {
+      const db = createFakePersistence();
+      const blobs = memoryBlobs();
+      const process = processOn(db, blobs);
+      const older = await harness({ db, blobs, through: process, config: { ...live, ...before } });
+      const newer = await older.restart({ through: undefined, config: live });
+      const ids = [await newer.page("intern", { title: SECRET }), await newer.page("geheim", { title: SECRET })];
+      const exportAll = async (): Promise<void> => {
+        await newer.exportAll();
+        expectOk(await newer.delivery.exportData());
+      };
+      await exportAll();
+      expectOk(await newer.delivery.resumeStale());
+      for (const id of ids) await newer.withdraw(id);
+      process.interrupt(at);
+      const removing = remove(older);
+      await Promise.race([process.held, removing]);
+      await newer.page("offen");
+      await newer.page("neu");
+      await exportAll();
+      const wanted = kept(newer);
+      process.resume();
+      await Promise.race([process.died, removing]);
+      await recoverAll(newer);
+      const found = kept(newer);
+      return { left: Object.keys(wanted).filter((name) => found[name] !== wanted[name]).map((name) => `${JSON.stringify(at)}: ${name}`), writes: process.writes() };
+    };
+    const { writes } = await removed({ holdBefore: 1 });
+    expect(writes).toBeGreaterThan(2);
+    const left: string[] = [];
+    for (let hold = 1; hold <= writes; hold++) for (let last = hold; last <= Math.min(writes, hold + 5); last++) left.push(...(await removed({ holdBefore: hold, dieAfter: last })).left);
+    expect(left).toEqual([]);
+  }, 60_000);
+});
+
 describe("a write that lands after its claim has run out", () => {
-  const collections = { pages: { liveWhen: {}, fields: ["title"] } };
-  const kept = (h: Site): Record<string, string | undefined> => Object.fromEntries([...h.blobs.files.keys()].map((key) => key.slice("site/".length)).filter((name) => !name.includes("index.html")).sort().map((name) => [name, h.text(name)]));
-
-  async function recoverAll(h: Site): Promise<string[]> {
-    const asked = await recover(h);
-    const data = h.asked.has(DATA_STALE);
-    if (data) expectOk(await h.delivery.exportData());
-    return data ? [...asked, DATA_STALE].sort() : asked;
-  }
-
   async function settled(config: Record<string, unknown> = {}): Promise<{ h: Site; id: string }> {
     const h = await harness({ config: { data: { collections }, ...config } });
     await h.page("offen");
