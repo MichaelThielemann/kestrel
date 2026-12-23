@@ -26,7 +26,15 @@ function remove(dir: string): void {
 }
 
 export function removeTempDirs(): void {
-  for (const dir of made.splice(0)) remove(dir);
+  const failures: unknown[] = [];
+  for (const dir of made.splice(0)) {
+    try {
+      remove(dir);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) throw failures[0];
 }
 
 process.once("exit", removeTempDirs);
