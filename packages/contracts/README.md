@@ -206,8 +206,10 @@ contract: it may gain new exports within a major (additive only), but never brea
 are `helpers/stepSet` (`defineStepSet`, `stepSets` — the builder functions behind a step set, as
 opposed to the frozen `StepSet` type they return), `helpers/steps` (`STEP_SETS`, the declared step
 sets a reader consults for the portability marking), `helpers/events.envelope` (`eventEnvelope`,
-`eventOrigin`, `failedRunData`, `parseEmitSpec`, `withEventIdentity`, `relaySummary`, `mergeRelayReport` — runtime logic built on the
+`eventOrigin`, `failedRunData`, `failedRunLine`, `parseEmitSpec`, `withEventIdentity`, `relaySummary`, `mergeRelayReport` — runtime logic built on the
 frozen shapes in `events.steps`),
+`helpers/fixed-word` (`fixedWord` — keeps a `code` or a `details.reason` only when it is shaped like one, for a
+record that stores it),
 `helpers/events.recovery` (`announceRecoveries`, `pendingRecoveryEvent`, `dropRecoveryEvents`, `RECOVERY_EVENT_FIELDS` — the event a
 lockout recovery raises), `helpers/persistence.owned` (`ownedPersistence`),
 `helpers/content-locale` (`satisfiesFilter`, `publishedLocale`, `narrowListTranslations`, `localeColumnKey`, `localizedColumn`),

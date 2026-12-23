@@ -1,6 +1,6 @@
 import { hostname } from "node:os";
 import type { EventData } from "@michaelthielemann/kestrel-contracts/events";
-import { eventOrigin, failedRunData, relaySummary, type FailedRun } from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
+import { eventOrigin, failedRunData, failedRunLine, relaySummary, type FailedRun } from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
 import type { DeliveryStatus, RelayEntry, RelayReport } from "@michaelthielemann/kestrel-contracts/events.steps";
 import type { Document, Filter, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { EventEntry } from "@michaelthielemann/kestrel/defineModule";
@@ -333,7 +333,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     else {
       const { error } = failed;
       const attempts = row.attempts + 1;
-      const known = { ...rowData(row), ...failed, attempts };
+      const known = { ...rowData(row), ...failedRunLine(failed), attempts };
       superseded = await supersedes(row, at);
       if (superseded) {
         Object.assign(patch, { state: "done", attempts, finishedAt: at, error });

@@ -1,5 +1,6 @@
 import type { Detach, Introspection, Manifest, RunEndEvent, RunObserver, Unobserve } from "@michaelthielemann/kestrel";
 import type { EventStats, Insights, PipelineStats, RecentFailure, Stats, StepStats, Timing } from "@michaelthielemann/kestrel-contracts/insights2";
+import { fixedWord } from "@michaelthielemann/kestrel-contracts/helpers/fixed-word";
 
 export interface InsightsOptions {
   /** Wall clock in epoch milliseconds for `generatedAt`, a pipeline's `lastAt` and a failure's `at`; `Date.now` by default. */
@@ -22,9 +23,10 @@ export const DEFAULT_RECENT_FAILURE_SIZE = 50;
 function failureOf(e: RunEndEvent, at: number): RecentFailure {
   const failure: RecentFailure = { at, runId: e.runId, pipeline: e.pipeline, trigger: { kind: e.trigger.kind, name: e.trigger.name }, status: e.status, ms: e.ms };
   if (e.requestId !== undefined) failure.requestId = e.requestId;
-  if (e.code !== undefined) failure.code = e.code;
-  const reason = e.details?.reason;
-  if (typeof reason === "string") failure.reason = reason;
+  const code = fixedWord(e.code);
+  if (code !== undefined) failure.code = code;
+  const reason = fixedWord(e.details?.reason);
+  if (reason !== undefined) failure.reason = reason;
   if (e.step !== undefined) failure.step = e.step;
   if (e.message !== undefined) failure.message = e.message;
   return failure;

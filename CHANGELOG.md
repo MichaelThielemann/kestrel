@@ -66,16 +66,21 @@ section and later are checked against the rule reference.
   `shutdown deadline hit with runs or connections still open` and names the setting in `hint`.
   Upgrade rule: none, by hand
 - `events-direct`: `event "…" pipeline "…" ended with <status>` is written for a refused event run, status 400 to 499;
-  one that failed with 500 or above has the line of its failed step. The data has `pipeline`, `step` and `reason` and no
-  longer `retryable`, and `parentRunId` only when there is one. A pipeline that throws is
+  one that failed with 500 or above has the line of its failed step. The data has `pipeline`, `step` and `reason`, no
+  longer `retryable` nor `error`, whose text may repeat what the caller sent, and `parentRunId` only when there is one.
+  A pipeline that throws is
   `event "…" pipeline "…" threw <ErrorName>`. `events.emit` then answers `a handler of "<event>" failed; the server log
   has the error`, and `error` in `_events` is `<pipeline>: unexpected <ErrorName>`, where both could repeat the text of
   the thrown error.
   Upgrade rule: none, by hand
 - `events-queue`: a line about a stored event has `event`, `pipeline`, `parentRunId` and `requestId` beside `id`, and one
-  about a failed event run its `runId`, `step`, `code` and `reason`. A database call that fails has its text under
+  about a failed event run its `runId`, `step`, `code` and `reason`; `error` is left out for a refused run, status 400 to
+  499, and stays with the row. A database call that fails has its text under
   `error` and the cause under `cause`; `worker tick failed` and `lane tick failed` say under `error` what the tick was
   doing, where it was the text of the database.
+  Upgrade rule: none, by hand
+- `persistence-sqlite`: after a failed rollback, `details.reason` of every call is `store-unusable`, where it was a
+  sentence; the message says to restart the process.
   Upgrade rule: none, by hand
 - `audit-persistence`: the lines of a security entry that was not stored and of entries that could not be counted are
   `audit/persistence: the security entry <event> was not recorded` and

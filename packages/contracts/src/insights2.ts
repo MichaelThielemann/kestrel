@@ -43,8 +43,9 @@ export interface RecentFailure {
   trigger: { kind: string; name: string };
   status: number;
   ms: number;
+  /** Absent when it is not shaped like a code: letters and digits joined by `-`, `_` or `.`, at most 64 characters. */
   code?: string;
-  /** The `details.reason` of the answer: the cause as a fixed word. */
+  /** The `details.reason` of the answer: the cause as a fixed word, absent when it is not shaped like a `code`. */
   reason?: string;
   step?: string;
   message?: string;

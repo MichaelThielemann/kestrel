@@ -8,10 +8,10 @@ export interface InsightsFixture {
   pipeline: string;
   /**
    * Runs a pipeline that fails with status 500 or above, once for the request `requestId` or without one. The failure
-   * carries `details.reason` `probe-reason`, another detail, a cause and a hint, each of these three holding the text
-   * `probe-secret`, and the run has an identity of that id.
+   * carries `reason`, `probe-reason` when not given, as `details.reason`, another detail, a cause and a hint, each of
+   * these three holding the text `probe-secret`, and the run has an identity of that id.
    */
-  fail(requestId?: string): Promise<void>;
+  fail(requestId?: string, reason?: string): Promise<void>;
 }
 
 const FAILURE_KEYS = ["at", "code", "message", "ms", "pipeline", "reason", "requestId", "runId", "status", "step", "trigger"];
@@ -69,6 +69,13 @@ export function insightsContractTests(make: () => Promise<InsightsFixture>) {
       expect(requested?.runId).not.toBe("req-7");
       expect(internal).toMatchObject({ reason: "probe-reason" });
       expect("requestId" in internal!).toBe(false);
+    });
+
+    it("leaves out a reason that is a sentence or longer than 64 characters", async () => {
+      await f.fail("req-7", "probe reason in words");
+      await f.fail("req-8", "x".repeat(65));
+      const { recentFailures } = f.insights.stats();
+      expect(recentFailures.map((failure) => [failure.requestId, "reason" in failure])).toEqual([["req-8", false], ["req-7", false]]);
     });
 
     it("carries no hint, no cause, no other detail and no user of a failed run", async () => {

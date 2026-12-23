@@ -4,7 +4,7 @@ import type { PersistenceError } from "@michaelthielemann/kestrel-contracts/pers
 
 export function unusableError(): PersistenceError {
   return failure("TRANSIENT", "persistence/sqlite: the store is unusable after a failed rollback; restart the process", {
-    details: { reason: "a rollback failed and the connection's state can no longer be proven; the process must be restarted", retryAfterSeconds: 30 },
+    details: { reason: "store-unusable", retryAfterSeconds: 30 },
   });
 }
 

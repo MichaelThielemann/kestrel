@@ -1,5 +1,6 @@
 import type { EventData } from "@michaelthielemann/kestrel-contracts/events";
 import { eventOrigin, type FailedRun } from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
+import { fixedWord } from "@michaelthielemann/kestrel-contracts/helpers/fixed-word";
 import type { QueueRow } from "./impl.ts";
 
 /** The error of a row whose process ended while its handler ran. */
@@ -14,8 +15,9 @@ export interface DeadFailure {
   /** The failed run, under which the log has the causes. */
   runId: string;
   step?: string;
+  /** Absent when it is no {@link fixedWord}. */
   code?: string;
-  /** The `details.reason` of the failure. */
+  /** The `details.reason` of the failure, absent when it is no {@link fixedWord}. */
   reason?: string;
 }
 
@@ -50,8 +52,10 @@ export function rowData(row: { id: string; name: string; pipeline: string | null
 
 /** The `failure` to store with a row that dies at `at`, `null` when no run of it failed. */
 export function storedFailure(failed: Partial<FailedRun>, at: number): StoredFailure | null {
-  const { runId, step, code, reason } = failed;
+  const { runId, step } = failed;
   if (runId === undefined) return null;
+  const code = fixedWord(failed.code);
+  const reason = fixedWord(failed.reason);
   return { at, runId, ...(step === undefined ? {} : { step }), ...(code === undefined ? {} : { code }), ...(reason === undefined ? {} : { reason }) };
 }
 

@@ -35,7 +35,7 @@ fixed keys, so a person reads the line and a collector filters it:
 | `pipeline`, `step` | Where it failed | a failure in a run |
 | `trigger` | `cron <expression>` or `event <name>`; absent for a request | a failure in such a run |
 | `module` | The module | a failed boot, `quiesce`, `health` or `teardown` |
-| `error` | The text of the failure, or of what was thrown; of a thrown value that is no `Error` only the type, `message` and `code` | a failure of status 500 or above, and everything thrown |
+| `error` | The text of the failure, or of what was thrown; of a thrown value that is no `Error` only the type, `message` and `code` | a failure of status 500 or above, everything thrown, and a refused cron run |
 | `cause` | The texts of its causes, the outer one first | a failure with a cause |
 | `code` | The code of the failure (`INTERNAL` for a throw), or the [boot error code](configuration.md#error-codes) | a failure |
 | `reason` | The cause as a fixed word, the `details.reason` of the answer; on an `http` line why the request was refused, on `boot failed` the text | when known |
@@ -48,7 +48,8 @@ text may repeat what the caller sent. A second line follows when a second thing 
 atomic group that ran out of time or could not be rolled back has a line of its own beside that of its step, and a cron
 run that was refused has the `error` line `cron "…" pipeline "…" ended with <status>` as well. A refused event run has
 the line `event "…" pipeline "…" ended with <status>` from `events-direct`; `events-queue` adds a line to every failed
-event run, with its `runId`, that says whether the event is retried, superseded by a newer one or a dead letter.
+event run, with its `runId`, that says whether the event is retried, superseded by a newer one or a dead letter. Both
+leave `error` out for a refused run.
 To follow an error id an editor reads out, search for it in `requestId` and `runId`; the first also finds the runs that
 events of the request started later.
 

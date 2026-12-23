@@ -169,11 +169,25 @@ describe("events/direct event trigger hook", () => {
     await events.emit("page.created", {});
     stop();
 
-    const refused = { runId: "r1", pipeline: "refused", step: "content.get", error: "pages/p1 not found", code: "NOT_FOUND", reason: "deleted" };
+    const refused = { runId: "r1", pipeline: "refused", step: "content.get", code: "NOT_FOUND", reason: "deleted" };
     expect(errors).toEqual([
       { message: 'event "page.created" pipeline "refused" ended with 404', meta: { parentRunId: "run-a", requestId: "req-7", ...refused } },
       { message: 'event "page.created" pipeline "refused" ended with 404', meta: refused },
     ]);
+  });
+
+  it("cuts the name of a thrown error in the line and in the report", async () => {
+    const lines: string[] = [];
+    const logger: Logger = { ...noLogger, error: (message) => void lines.push(message) };
+    const events = createEventsInmemory();
+    const reports = createRelayReports();
+    const run: Runner = () => Promise.reject(Object.assign(new Error("boom"), { name: "x".repeat(100_000) }));
+    const stop = startEventTriggers(events, [{ event: "page.created", pipeline: "first" }], run, logger, reports);
+    await expect(events.emit("page.created", { runId: "run-a" })).rejects.toThrow();
+    stop();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.length).toBeLessThan(400);
+    expect(String(reports.take("run-a")?.[0]?.error).length).toBeLessThan(400);
   });
 
   it("isolates a throwing pipeline from the other pipeline subscribed to the same event", async () => {

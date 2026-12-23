@@ -276,7 +276,7 @@ describe("every BEGIN/COMMIT/ROLLBACK failure inside the scope becomes a value",
       expect(after.error.status).toBe(503);
       expect(after.error.retryable).toBe(true);
       expect(after.error.details?.retryAfterSeconds).toBeGreaterThan(1);
-      expect(after.error.details?.reason).toEqual(expect.stringContaining("restart"));
+      expect(after.error).toMatchObject({ message: expect.stringContaining("restart the process") as unknown, details: { reason: "store-unusable" } });
     }
     db.close();
   });
@@ -396,7 +396,7 @@ describe("scope() fails at once while the store is unusable", () => {
       expect(outcome.phase).toBe("begin");
       expect(outcome.error.code).toBe("TRANSIENT");
       expect(outcome.error.retryable).toBe(true);
-      expect(outcome.error.details?.retryAfterSeconds).toBeGreaterThan(1);
+      expect(outcome.error.details).toEqual({ reason: "store-unusable", retryAfterSeconds: 30 });
     }
     db.close();
   });

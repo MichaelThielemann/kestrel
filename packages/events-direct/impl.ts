@@ -1,9 +1,9 @@
-import { eventOrigin, failedRunData, withEventIdentity } from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
+import { eventOrigin, failedRunData, failedRunLine, withEventIdentity } from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
 import type { EventData, Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { DeliveryStatus, RelayEntry } from "@michaelthielemann/kestrel-contracts/events.steps";
 import type { ContextInput } from "@michaelthielemann/kestrel/context";
 import type { EventEntry } from "@michaelthielemann/kestrel/defineModule";
-import { errorData, logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
+import { errorData, logWarn, thrownName, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { Runner } from "@michaelthielemann/kestrel/runner";
 
 /** The failed deliveries of one process; nothing here retries, so each one is final. */
@@ -143,11 +143,11 @@ export function startEventTriggers(events: Events, entries: readonly EventEntry[
       try {
         const res = await run(pipeline, input);
         const failed = res.status >= 400;
-        if (failed && res.status < 500) logger.error(`event "${name}" pipeline "${pipeline}" ended with ${res.status}`, { ...origin, pipeline, ...failedRunData(res) });
+        if (failed && res.status < 500) logger.error(`event "${name}" pipeline "${pipeline}" ended with ${res.status}`, { ...origin, pipeline, ...failedRunLine(failedRunData(res)) });
         if (failed) dead?.record();
         if (runId !== undefined) report?.record(runId, { event: name, pipeline, status: failed ? "error" : "done", attempts: 1, dead: failed, error: failed ? (res.error ?? res.code ?? `status ${res.status}`) : null });
       } catch (error) {
-        const type = error instanceof Error ? error.name : typeof error;
+        const type = thrownName(error);
         logger.error(`event "${name}" pipeline "${pipeline}" threw ${type}`, { ...origin, pipeline, ...errorData(error) });
         dead?.record();
         if (runId !== undefined) report?.record(runId, { event: name, pipeline, status: "error", attempts: 1, dead: true, error: `${pipeline}: unexpected ${type}` });

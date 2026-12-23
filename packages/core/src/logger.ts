@@ -2,7 +2,7 @@ import { isError, memberOf, stringMember } from "./causes.ts";
 import { errorData, limited, membersOf, stackOf, textOf, thrownName, UNREADABLE } from "./errorData.ts";
 import { isKestrelError } from "./errors.ts";
 
-export { errorData, type ErrorData } from "./errorData.ts";
+export { errorData, thrownName, type ErrorData } from "./errorData.ts";
 
 export interface StepLog {
   runId: string;

@@ -63,6 +63,19 @@ describe("events/queue: the request an event goes back to", () => {
     ]);
   });
 
+  it("stands on the line of a refused run without the text of the refusal, which the dead letter keeps", async () => {
+    const refused: RunResult = { runId: "run-of-event", status: 409, error: 'the name "s3cret" is taken', code: "CONFLICT", retryable: false, step: "content.create", details: { reason: "taken" } };
+    const { lines, queue, row, die } = await make(async () => refused);
+    await queue.enqueue("x", ORIGIN);
+    await die();
+    const known = { id: (await row()).id, event: "x", pipeline: "p1", parentRunId: "run-a", requestId: "req-7", runId: "run-of-event", step: "content.create", code: "CONFLICT", reason: "taken" };
+    expect(lines).toEqual([
+      { message: "events/queue: handler failed, will retry", ...known, attempts: 1, retryInSeconds: 10 },
+      { message: "events/queue: event moved to dead-letter", ...known, attempts: 2 },
+    ]);
+    expect(expectOk(await queue.listDead(10)).items[0]?.error).toBe('the name "s3cret" is taken');
+  });
+
   it("stands on the line about a row the store refuses to change, with the cause", async () => {
     const { db, lines, queue, row } = await make(async () => OK);
     await queue.enqueue("x", ORIGIN);
@@ -104,6 +117,17 @@ describe("events/queue: what a dead letter keeps", () => {
     expect(entry?.failure).toEqual({ runId: "run-of-event", step: "media.store", code: "TRANSIENT", reason: "storage-full" });
     expect(Object.keys((await row()).failure ?? {}).sort()).toEqual(["at", "code", "reason", "runId", "step"]);
     expect(JSON.stringify(await row())).not.toContain("/srv/files");
+  });
+
+  it.each([
+    ["a sentence as the reason", { reason: "the volume of the media folder is full" }, "TRANSIENT", { code: "TRANSIENT" }],
+    ["a reason of any length", { reason: "x".repeat(10_000) }, "TRANSIENT", { code: "TRANSIENT" }],
+    ["a code that is none", { reason: "storage-full" }, `refused for ${"x".repeat(10_000)}`, { reason: "storage-full" }],
+  ])("leaves out %s", async (_what, details, code, kept) => {
+    const { queue, die } = await make(async () => ({ ...FULL, code, details }));
+    await queue.enqueue("x", ORIGIN);
+    await die();
+    expect(expectOk(await queue.listDead(10)).items[0]?.failure).toEqual({ runId: "run-of-event", step: "media.store", ...kept });
   });
 
   it("has no failure for a row that was retried and then given up by an administrator", async () => {

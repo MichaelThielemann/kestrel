@@ -76,7 +76,7 @@ describe("persistence/sqlite createMany outside a group: a failed COMMIT or ROLL
     );
 
     expect(result).toMatchObject({ ok: false, error: { code: "TRANSIENT", status: 503, retryable: true } });
-    expect(result.ok === false && result.error.details?.reason).toEqual(expect.stringContaining("restart"));
+    expect(result).toMatchObject({ error: { message: expect.stringContaining("restart the process") as unknown, details: { reason: "store-unusable" } } });
     expect(db.health()).toMatchObject({ ok: false, restartRequired: true });
     expect(errors).toEqual([expect.stringContaining("rollback failed")]);
     expect(await db.findMany("rows", {})).toMatchObject({ ok: false, error: { code: "TRANSIENT" } });
@@ -190,7 +190,7 @@ describe("persistence/sqlite: calls queued before a ROLLBACK fails never run on 
       expect(answer).toBeInstanceOf(Error);
       const mapped = persistenceFailure(answer);
       expect(mapped?.code).toBe("TRANSIENT");
-      expect(String(mapped?.details?.reason)).toContain("restart");
+      expect(mapped).toMatchObject({ message: expect.stringContaining("restart the process") as unknown, details: { reason: "store-unusable" } });
     }
     db.close();
     rmSync(dir, { recursive: true, force: true });

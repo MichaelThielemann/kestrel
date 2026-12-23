@@ -53,9 +53,10 @@ export function eventOrigin(data: EventData): EventOrigin {
   return { ...(typeof data.runId === "string" ? { parentRunId: data.runId } : {}), ...(requestId === undefined ? {} : { requestId }) };
 }
 
-/** An event run that did not succeed, under the keys its log lines take. */
+/** An event run that did not succeed. */
 export interface FailedRun {
   runId: string;
+  status: number;
   step?: string;
   error: string;
   code?: string;
@@ -65,9 +66,17 @@ export interface FailedRun {
 
 /** The {@link FailedRun} of a result with a status of 400 or above. */
 export function failedRunData(result: RunResult): FailedRun {
-  const { runId, step, code, error } = result;
+  const { runId, status, step, code, error } = result;
   const reason = result.details?.reason;
-  return { runId, ...(step === undefined ? {} : { step }), error: error ?? code ?? `status ${result.status}`, ...(code === undefined ? {} : { code }), ...(typeof reason === "string" ? { reason } : {}) };
+  return { runId, status, ...(step === undefined ? {} : { step }), error: error ?? code ?? `status ${status}`, ...(code === undefined ? {} : { code }), ...(typeof reason === "string" ? { reason } : {}) };
+}
+
+/**
+ * The data of a log line about a failed event run. A run refused with a status below 500 leaves `error` out, since that
+ * text may repeat what the caller sent.
+ */
+export function failedRunLine<T extends Partial<FailedRun>>({ status, error, ...rest }: T): Omit<T, "status" | "error"> & { error?: string } {
+  return { ...rest, ...(error === undefined || (status !== undefined && status < 500) ? {} : { error }) };
 }
 
 /**
