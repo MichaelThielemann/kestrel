@@ -1,6 +1,7 @@
 import { causedOutsideEntry } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
 import type { MediaFile } from "@michaelthielemann/kestrel-contracts/media";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
+import { errorData } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
 import type { CopyOutcome, Hidden, Images, Retired, Variant } from "./types.ts";
@@ -72,7 +73,7 @@ export function createPublicCopy(rt: Runtime) {
           rt.store.raiseVariantsChanged(changedIds);
           return placed;
         }
-        logger.error(`images: public-copy sync could not place media/${mediaId}`, { mediaId, error: placed.error.message });
+        logger.error(`images: public-copy sync could not place media/${mediaId}`, { mediaId, ...errorData(placed.error) });
         missing += 1;
         continue;
       }

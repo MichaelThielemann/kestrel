@@ -2,6 +2,7 @@ import type { MediaFile } from "@michaelthielemann/kestrel-contracts/media";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { causedOutsideEntry } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
 import { contentMatchesMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
+import { errorData } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
 import { isLostProcess, renderFailure, renderFailureCodeOf, RenderCrashed, type ImageFailureCode } from "./failureCodes.ts";
@@ -236,8 +237,8 @@ export function createRendering(rt: Runtime) {
       : previous.value === null
         ? await rt.copies.putCopy(lease.mediaId, fileOf(row), original.data, original.publishedType)
         : await rt.copies.putCopy(lease.mediaId, fileOf(row), previous.value, publicTypeOf(contentTypeOf(row.format)));
-    if (isErr(restored)) logger.error(`images: the earlier bytes of ${fileOf(row)} could not be put back after its public copy failed`, { mediaId: row.mediaId, error: restored.error.message });
-    if (isErr(recopied)) logger.error(`images: the public copy of ${fileOf(row)} could not be written after its first write failed`, { mediaId: row.mediaId, error: recopied.error.message });
+    if (isErr(restored)) logger.error(`images: the earlier bytes of ${fileOf(row)} could not be put back after its public copy failed`, { mediaId: row.mediaId, ...errorData(restored.error) });
+    if (isErr(recopied)) logger.error(`images: the public copy of ${fileOf(row)} could not be written after its first write failed`, { mediaId: row.mediaId, ...errorData(recopied.error) });
     const kept = await rt.leases.wroteHeld(lease);
     if (!isErr(kept) && !kept.value) return ok("lost");
     return isErr(restored) ? ok({ landed: copied.error }) : err(copied.error);

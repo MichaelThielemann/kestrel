@@ -1,5 +1,6 @@
 import { causedOutsideEntry } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import { errorData } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
 import type { Images, ItemLease, Job, Variant } from "./types.ts";
@@ -54,7 +55,7 @@ export function createSync(rt: Runtime) {
           rt.store.raiseVariantsChanged(changedIds);
           return placed;
         }
-        logger.error(`images: sync job skipped media/${media.id}, it could not be placed`, { mediaId: media.id, error: placed.error.message });
+        logger.error(`images: sync job skipped media/${media.id}, it could not be placed`, { mediaId: media.id, ...errorData(placed.error) });
         itemFailed = true;
       } else {
         if (placed.value.changed) changedIds.push(media.id);
@@ -69,7 +70,7 @@ export function createSync(rt: Runtime) {
             rt.store.raiseVariantsChanged(changedIds);
             return variants;
           }
-          logger.error(`images: sync job skipped media/${media.id}, it could not be rendered`, { mediaId: media.id, error: variants.error.message });
+          logger.error(`images: sync job skipped media/${media.id}, it could not be rendered`, { mediaId: media.id, ...errorData(variants.error) });
           itemFailed = true;
         } else if (variants.value.some((v) => v.state === "error" || v.state === "failed")) {
           itemFailed = true;
@@ -88,17 +89,17 @@ export function createSync(rt: Runtime) {
     return ok(finished ? "done" : "more");
   }
 
-  async function recordJobFailure(message: string, details: Readonly<Record<string, unknown>> = {}): Promise<void> {
-    const reason = typeof details.reason === "string" ? details.reason : null;
+  async function recordJobFailure(failed: unknown): Promise<void> {
+    const data = errorData(failed);
     if (state.currentJobId) {
       try {
-        const marked = await db.updateOne<Job>(JOBS, state.currentJobId, { state: "error", error: message, reason, updatedAt: now() });
-        if (isErr(marked)) logger.error("images: could not record the sync job failure", { job: state.currentJobId, error: marked.error.message });
+        const marked = await db.updateOne<Job>(JOBS, state.currentJobId, { state: "error", error: data.error, reason: data.reason ?? null, updatedAt: now() });
+        if (isErr(marked)) logger.error("images: could not record the sync job failure", { job: state.currentJobId, ...errorData(marked.error) });
       } catch (cause) {
-        logger.error("images: could not record the sync job failure", { job: state.currentJobId, error: errorMessage(cause) });
+        logger.error("images: could not record the sync job failure", { job: state.currentJobId, ...errorData(cause) });
       }
     }
-    logger.error("images: sync job failed", { error: message, reason });
+    logger.error("images: sync job failed", { job: state.currentJobId, ...data });
   }
 
   function runLoop(): void {
@@ -111,13 +112,13 @@ export function createSync(rt: Runtime) {
         }
         try {
           const outcome = await loopOnce();
-          if (isErr(outcome)) await recordJobFailure(outcome.error.message, outcome.error.details);
+          if (isErr(outcome)) await recordJobFailure(outcome.error);
           else if (outcome.value === "more" && !state.stopRequested && !rt.leases.stopping()) {
             runLoop();
             return;
           }
         } catch (cause) {
-          await recordJobFailure(errorMessage(cause));
+          await recordJobFailure(cause);
         }
         state.loopActive = false;
         rt.leases.notifyIdle();
@@ -254,7 +255,7 @@ export function createSync(rt: Runtime) {
         refused = repaired.error;
         break;
       }
-      logger.error(`images: repair pass could not place and render media/${id}`, { mediaId: id, error: repaired.error.message });
+      logger.error(`images: repair pass could not place and render media/${id}`, { mediaId: id, ...errorData(repaired.error) });
     }
     if (rt.leases.stopping()) return rt.leases.shuttingDown();
     for (const row of [...stalePending.value.items, ...stalePlanned.value.items, ...failedOnce.value.items, ...respecced]) {
