@@ -1261,6 +1261,9 @@ section and later are checked against the rule reference.
   holds every change, with the fields `since`, `reason`, `failing`, `walBytes` and `shippedUntil`. `failing` is `false`
   once writing works again and only a connection that reads the database holds a part of the log; snapshots go on then.
   The log has one warning per cause and one line once the whole log is written back.
+- `persistence-sqlite`: when a commit fails with a read or write error, the message says that a crash before the next
+  successful write can bring the changes back, and the log line says what to check. SQLite rolls such a commit back, but
+  its pages can stay in the write-ahead log.
 - `replication-sqlite`: the note `sync-behind` names the reason the last sync failed for, where it could hold the text of
   an exception; that text is in the log line under `cause`. A start that the store keeps from reading the replica names
   the fix behind the reason in its boot error.

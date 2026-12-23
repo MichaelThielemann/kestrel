@@ -11,6 +11,8 @@ export type FaultReporter = (cause: unknown) => void;
 
 const BEGIN_FAILED = "persistence/sqlite: could not begin the atomic group, so none of its changes are stored";
 const COMMIT_FAILED = "persistence/sqlite: commit failed, so none of its changes are stored";
+const COMMIT_OPEN = "persistence/sqlite: commit failed; its changes are not stored, but a crash before the next successful write can bring them back";
+const CHECK_COMMIT = "after a crash, check whether the changes are stored before making them again";
 const ROLLBACK_FAILED = "persistence/sqlite: rollback failed";
 /** The log line and the answer once a rollback left the store unusable. */
 export const ROLLBACK_LEFT_UNUSABLE = `${ROLLBACK_FAILED}; the store refuses every call until the process restarts`;
@@ -46,28 +48,34 @@ export function runReporting<T>(fn: () => T, onFault: FaultReporter): Result<T, 
   }
 }
 
-function transactionFailure(cause: unknown, what: string): KestrelError {
-  return persistenceFailure(cause) ?? (storageReasonOf(cause) === "storage-unknown" ? failure("INTERNAL", what, { cause }) : storageFailure(what, cause));
+function transactionFailure(cause: unknown, what: string, answer: (what: string, cause: unknown) => KestrelError = storageFailure): KestrelError {
+  return persistenceFailure(cause) ?? (storageReasonOf(cause) === "storage-unknown" ? failure("INTERNAL", what, { cause }) : answer(what, cause));
 }
 
-function execOrFail(db: DatabaseSync, sql: string, what: string, onFault?: FaultReporter): KestrelError | null {
+function commitFailure(what: string, cause: unknown): KestrelError<"TRANSIENT"> {
+  if (storageReasonOf(cause) !== "storage-io-failed") return storageFailure(what, cause);
+  const error = storageFailure(COMMIT_OPEN, cause);
+  return { ...error, hint: error.hint === undefined ? CHECK_COMMIT : `${CHECK_COMMIT}; ${error.hint}` };
+}
+
+function execOrFail(db: DatabaseSync, sql: string, failed: (cause: unknown) => KestrelError, onFault?: FaultReporter): KestrelError | null {
   try {
     db.exec(sql);
     return null;
   } catch (cause) {
     onFault?.(cause);
-    return transactionFailure(cause, what);
+    return failed(cause);
   }
 }
 
 /** Opens the transaction of an atomic group; answers why it could not. */
 export function beginGroup(db: DatabaseSync, onFault: FaultReporter): KestrelError | null {
-  return execOrFail(db, "BEGIN IMMEDIATE", BEGIN_FAILED, onFault);
+  return execOrFail(db, "BEGIN IMMEDIATE", (cause) => transactionFailure(cause, BEGIN_FAILED), onFault);
 }
 
 /** Commits the transaction of an atomic group; answers why it could not. */
 export function commitGroup(db: DatabaseSync, onFault: FaultReporter): KestrelError | null {
-  return execOrFail(db, "COMMIT", COMMIT_FAILED, onFault);
+  return execOrFail(db, "COMMIT", (cause) => transactionFailure(cause, COMMIT_FAILED, commitFailure), onFault);
 }
 
 /** Commits a transaction the store opened itself; throws an error that did not come from SQLite. */
@@ -78,13 +86,13 @@ export function commitOwn(db: DatabaseSync, onFault: FaultReporter): Persistence
   } catch (cause) {
     if (!isSqliteError(cause)) throw cause;
     onFault(cause);
-    return persistenceFailure(cause) ?? storageFailure(COMMIT_FAILED, cause);
+    return persistenceFailure(cause) ?? commitFailure(COMMIT_FAILED, cause);
   }
 }
 
 /** Rolls the open transaction back; null also when SQLite had already done so and no transaction is open. */
 export function rollback(db: DatabaseSync): KestrelError | null {
-  const rollbackError = execOrFail(db, "ROLLBACK", ROLLBACK_FAILED);
+  const rollbackError = execOrFail(db, "ROLLBACK", (cause) => transactionFailure(cause, ROLLBACK_FAILED));
   if (rollbackError === null) return null;
   return db.isOpen && !db.isTransaction ? null : rollbackError;
 }

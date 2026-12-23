@@ -82,6 +82,9 @@ runs go on: a sync job counts the picture under `failed` and names it in the log
 `maxAttempts` is reached; a run for the public copies counts it under `missing`. After the fix, `images.generate` renders a
 picture that gave up, and the next run writes a missing copy.
 
+A save that failed with `commit failed` and the reason `storage-io-failed` is not stored, but SQLite can bring it back when
+the process crashes before the next save that works. After a crash, check the entry before you repeat such a save.
+
 A failure with `retryable: true` (the store is busy or unreachable, or a temporary key has expired) needs nothing of this:
 the same work is repeated as it is.
 

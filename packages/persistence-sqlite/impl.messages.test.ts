@@ -47,14 +47,22 @@ function failureOf(outcome: AtomicOutcome, phase: string): KestrelError {
 const GROUP = { pipeline: "publish", group: 1 };
 
 describe("persistence/sqlite: what a failed transaction answers", () => {
-  it("names the reason and the effect of a failed commit, and leaves the text of SQLite to the log", async () => {
+  it("says that the outcome of a commit is open after a read or write error, and leaves the text of SQLite to the log", async () => {
     const { db } = await store();
     failing({ COMMIT: ioError });
     const failed = expectErr(await db.createMany("rows", [{ id: "a", name: "alpha" }]), "TRANSIENT");
-    expect(failed).toMatchObject({ message: "persistence/sqlite: commit failed, so none of its changes are stored: read or write failed; the stored data may be intact", retryable: false, details: { reason: "storage-io-failed" }, cause: { message: RAW } });
-    expect(failed.hint).toContain("free space");
+    expect(failed).toMatchObject({ message: "persistence/sqlite: commit failed; its changes are not stored, but a crash before the next successful write can bring them back: read or write failed; the stored data may be intact", retryable: false, details: { reason: "storage-io-failed" }, cause: { message: RAW } });
+    expect(failed.hint).toBe("after a crash, check whether the changes are stored before making them again; free space or raise the quota; check the disk; run PRAGMA integrity_check on a database");
     const group = failureOf(await db.scope(GROUP, async () => "commit"), "commit");
-    expect(group).toMatchObject({ code: "TRANSIENT", message: failed.message, retryable: false, details: { reason: "storage-io-failed" } });
+    expect(group).toMatchObject({ code: "TRANSIENT", message: failed.message, retryable: false, details: { reason: "storage-io-failed" }, hint: failed.hint });
+    db.close();
+  });
+
+  it("says that nothing of a commit is stored when the disk had no room for it", async () => {
+    const { db } = await store();
+    failing({ COMMIT: diskFull });
+    const failed = expectErr(await db.createMany("rows", [{ id: "a", name: "alpha" }]), "TRANSIENT");
+    expect(failed).toMatchObject({ message: "persistence/sqlite: commit failed, so none of its changes are stored: no space left", details: { reason: "storage-full" }, hint: "free space or raise the quota" });
     db.close();
   });
 
