@@ -175,6 +175,18 @@ describe("the reason of a failed render", () => {
     expect(live).not.toHaveProperty("staleReason");
   });
 
+  it("of the last attempt is gone with its text once the output is marked again", async () => {
+    const s = await setUp();
+    const id = await s.create();
+    s.refuses.write = named("storage-full");
+    await s.publish(id);
+    expectOk(await s.delivery.markAll("pages"));
+    const waiting = await s.status(id);
+    expect(waiting).toMatchObject({ reason: "storage-full", staleError: null });
+    expect(waiting).not.toHaveProperty("staleReason");
+    expect(await s.listed()).toMatchObject([{ error: waiting?.error, reason: "storage-full" }]);
+  });
+
   it("is that of the storage when the document cannot be read because of it, also when the read throws", async () => {
     const s = await setUp();
     const id = await s.create();
