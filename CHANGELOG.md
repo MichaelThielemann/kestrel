@@ -1478,16 +1478,16 @@ section and later are checked against the rule reference.
   holds.
 - `delivery-static`: a page that was taken offline and whose file the blob store does not delete is no longer reported as
   `draft`. Its publish status is `error` with the address still online in `path`, `stale: true` and an `error` that names
-  the cause and what to do, after a withdrawal, an expired publication, a removed translation, a trash or a delete; a
+  the storage reason, after a withdrawal, an expired publication, a removed translation, a trash or a delete; a
   page that moved stays `live` at its new address with that `error`. The deletion is repeated after
   `dependencies.backoffSeconds`, up to `maxAttempts` times, and by every recovery pass after that.
-  A store that throws, as `blobstore-s3` does on `AccessDenied`, no longer fails the publish or ends the recovery pass, the
-  other files are deleted all the same, a file that is already gone counts as deleted, and `delivery.unpublish` succeeds and runs the rest of its pipeline; it still
-  answers `503` when the database fails. See "A file the blob store does not delete" in the README.
+  A deletion refused for good, such as `AccessDenied` from S3, ended the publish and every recovery pass with an exception.
+  Now the other files are deleted all the same, a file that is already gone counts as deleted, and `delivery.unpublish`
+  succeeds and runs the rest of its pipeline; it still answers `503` when the database fails. See "A file the blob store does not delete" in the README.
 - `delivery-static`: with `precompress`, a refused deletion of the old compressed copy no longer fails the render. The
   copy is overwritten with the new content before the page is written.
-- `delivery-static`: the publish status of a page whose files the blob store refuses to write names the cause and what to
-  do. It showed the message of the store, which can name a bucket and a key; that message is in the log.
+- `delivery-static`: the publish status of a page whose files the blob store refuses to write names the storage reason.
+  It showed the message of the store, which can name a bucket and a key; that message is in the log.
 - `delivery-static`: a page published again while a render of its withdrawn state was still running is delivered. When
   that render ended first, the page stayed offline until the next save.
 - `blobstore-s3`: `remove` answers `Ok` when the store says the key does not exist, as the contract asks; it threw for a

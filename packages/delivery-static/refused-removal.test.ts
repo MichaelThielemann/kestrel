@@ -6,6 +6,7 @@ import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content"
 import { customFailure, err, failure, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
+import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { findManyOf } from "@michaelthielemann/kestrel-contracts/testing/findMany";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
@@ -38,10 +39,12 @@ const accessDenied = (key: string): Error =>
 const REFUSALS: Record<string, Refusal> = {
   "throws AccessDenied": (key) => Promise.reject(accessDenied(key)),
   "answers TRANSIENT": async (key) => err(failure("TRANSIENT", `blobstore/s3: remove "bucket-of-the-site/${key}" failed`, { cause: Object.assign(new Error("slow"), { name: "SlowDown" }) })),
+  "answers with a reason": async (key) => err(storageFailure("blobstore/s3: could not remove the file", accessDenied(key), { call: `DeleteObject "${key}"` })),
   "throws a timeout": (key) => Promise.reject(Object.assign(new Error(`socket timed out for bucket-of-the-site/${key}`), { name: "TimeoutError" })),
 };
 
 const denied: Refusal = REFUSALS["throws AccessDenied"]!;
+const REASONS: Record<string, string> = { "throws AccessDenied": "access denied", "answers TRANSIENT": "storage busy", "answers with a reason": "access denied", "throws a timeout": "storage unreachable" };
 
 const instances: Delivery[] = [];
 
@@ -167,6 +170,28 @@ function expectReadable(text: string | null | undefined): void {
   expect(text).toMatch(/could not be deleted/);
   expect(text).not.toMatch(/site\/|index\.html|bucket|arn:/);
 }
+
+describe("the text of a refused deletion", () => {
+  it.each(Object.keys(REFUSALS))("names the storage reason and leaves the key and the fix to the log, when the store %s", async (name) => {
+    const s = await setUp();
+    const id = await s.create("a");
+    await s.publish(id);
+    s.refused.set(FILE, REFUSALS[name]!);
+    await WITHDRAWALS["is withdrawn"]!(s, id);
+    expect((await s.status(id))?.error).toBe(`the withdrawn page could not be deleted from the storage and is still online: ${REASONS[name]}; the deletion is repeated, the server log names the fix`);
+    expect(s.errors).toMatchObject([{ data: { reason: expect.stringMatching(/^storage-/) as unknown, hint: expect.any(String) as unknown, cause: expect.stringContaining(FILE) as unknown } }]);
+  });
+
+  it("says so when the store gives no cause, and the log has its error", async () => {
+    const s = await setUp();
+    const id = await s.create("a");
+    await s.publish(id);
+    s.refused.set(FILE, (key) => Promise.reject(new Error(`cannot delete ${key}`)));
+    await WITHDRAWALS["is withdrawn"]!(s, id);
+    expect((await s.status(id))?.error).toBe("the withdrawn page could not be deleted from the storage and is still online: cause unknown; the deletion is repeated, the server log has the error");
+    expect(s.errors).toMatchObject([{ data: { cause: expect.stringContaining(`cannot delete ${FILE}`) as unknown } }]);
+  });
+});
 
 describe("a page whose file the store refuses to delete", () => {
   for (const [how, withdraw] of Object.entries(WITHDRAWALS)) {
@@ -599,7 +624,7 @@ describe("a refused deletion beside another state of the page", () => {
     s.db.findMany = findManyOf(async (collection, filter, options) => (filter.path === "/a" ? err(failure("TRANSIENT", "database busy")) : findMany(collection, filter, options)));
     expectErr(await s.now().unpublish("pages", id), "TRANSIENT");
     s.db.findMany = findMany;
-    expect((await s.status(id))?.error).toMatch(/reach its database/);
+    expect((await s.status(id))?.error).toMatch(/^the withdrawn page is still online, because the database did not say who owns its files: /);
     expectOk(await s.now().unpublish("pages", id));
     expect(s.files.has(FILE)).toBe(false);
   });
@@ -804,7 +829,7 @@ describe("the compressed copy of a page the store refuses to delete", () => {
       expect([s.files.get(FILE), s.files.get(COPY)]).toEqual([expect.stringContaining(title), expect.stringContaining(title)]);
       const seen = await s.status(id);
       expect(seen).toMatchObject({ state: "live", path: "/a", stale: true });
-      expect(seen?.error).toMatch(/^the compressed copy of the page could not be deleted.*AccessDenied/);
+      expect(seen?.error).toMatch(/^the compressed copy of the page could not be deleted.*access denied/);
       expectReadable(seen?.error);
     }
     s.refused.clear();
@@ -836,7 +861,7 @@ describe("the compressed copy of a page the store refuses to delete", () => {
     expect([s.files.get(FILE), s.files.get(COPY)]).toEqual([expect.stringContaining("Titel a"), expect.stringContaining("Titel a")]);
     const seen = await s.status(id);
     expect(seen).toMatchObject({ state: "error", path: "/a", stale: true });
-    expect(seen?.error).toMatch(/^could not replace the compressed copy of the page.*AccessDenied/);
+    expect(seen?.error).toMatch(/^could not replace the compressed copy of the page.*access denied/);
   });
 
   it.each([["the page", FILE], ["its copy", COPY]])("and a refused write of %s name no key and no bucket in the status or the overview, only in the log", async (_what, key) => {
@@ -848,7 +873,7 @@ describe("the compressed copy of a page the store refuses to delete", () => {
     const listed = expectOk(await s.now().readStaleStatus()).failures.outputs;
     expect(listed).toMatchObject([{ what: "render", docId: id }]);
     for (const text of [seen?.error, seen?.staleError, listed[0]?.error]) {
-      expect(text).toMatch(/AccessDenied/);
+      expect(text).toMatch(/access denied/);
       expect(text).not.toMatch(/site\/|index\.html|bucket|arn:/);
     }
     expect(s.errors).toHaveLength(1);
@@ -886,7 +911,7 @@ describe("the failures the delivery overview lists", () => {
         { type: "pages", docId: gone, locale: "de", path: "/a", what: "removal", since: refusedAt, attemptsLeft: 2 },
       ],
     });
-    expect(seen.outputs[1]?.error).toContain("AccessDenied");
+    expect(seen.outputs[1]?.error).toContain("access denied");
     expectReadable(seen.outputs[1]?.error);
 
     for (let pass = 0; pass < 3; pass++) await s.recover(10 * MINUTE);

@@ -695,7 +695,7 @@ describe("delivery/static dependencies: a render that fails on save", () => {
     h.emitted.length = 0;
     const saved = Date.now();
     const [de] = expectOk(await h.delivery.publish("pages", ids.kontakt));
-    const denied = "could not write a file of the page: EACCES. Let the server reach the storage, and write and delete files there; the render is repeated";
+    const denied = "could not write a file of the page: access denied; the render is repeated, the server log names the fix";
     expect(de).toMatchObject({ state: "error", error: denied, path: "/kontakt", stale: true, staleFailed: false, staleError: denied });
     const row = (await h.row(ids.kontakt))!;
     expect(row.staleAttempts).toBe(1);

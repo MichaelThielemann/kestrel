@@ -68,6 +68,7 @@ failure names the file or object under `cause` and the fix under `hint`. Remove 
 | Backup (`backup.run`) | every run fails, the last backup stays | the next run writes a new backup |
 | Image sizes (`images.resume`) | the job stops after a second picture is refused, no attempt is counted, the job names the reason | the next `images.resume` goes on at the first of the two |
 | Pages waiting for a re-render | repeated after `dependencies.backoffSeconds`, up to `dependencies.maxAttempts` times | by itself while attempts are left, otherwise one `delivery.retryStale` |
+| Files of pages taken offline or moved | the page stays online and its publish status says so; repeated like a re-render, then by every recovery pass | by itself with the next recovery pass, or at once with `delivery.retryStale` |
 | Sitemap, `llms.txt`, search index and data files, `render: "background"` | repeated after `dependencies.backoffSeconds` without a limit; `delivery.readStaleStatus` has `error` and `reason` | by itself |
 | Events of `events-queue`, and with them the re-renders and index files of `render: "events"` | repeated up to `maxAttempts` times, then dead | by itself while attempts are left, otherwise one `events.retryDead:all` |
 | Import | an entry that met the failure is `failed` with its reason, the others run | one `transfer.retry` of the job |

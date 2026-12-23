@@ -108,8 +108,8 @@ A page is offline only when its files are gone. While the blob store has not del
 | rendered with `precompress` turned off, and the compressed copy stays | `live` | the address | the refused deletion, naming the compressed copy |
 | withheld with `redirectedFiles: "remove"` or as `gone`, and a file stays | `withheld`, with `filesKept: true` | the address | the refused deletion |
 
-`stale` is `true` in all five. The `error` names what failed, the code or name of the cause, such as `AccessDenied`, and
-what to do; the keys and the message of the store are in the log. The same holds for a render whose files the store does
+`stale` is `true` in all five. The `error` names what failed and the [storage reason](../../docs/contracts.md#storage-reasons),
+such as `access denied`; the key, the message of the store and the fix are in the log. The same holds for a render whose files the store does
 not accept. A failed render of the same output is shown first; that of a deleted entry is not shown any more.
 
 `sourceUpdatedAt` names the version of the document behind a status: the `updatedAt` `content@1` answered when the

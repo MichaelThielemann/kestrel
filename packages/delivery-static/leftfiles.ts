@@ -1,12 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { failure, type KestrelError } from "@michaelthielemann/kestrel-contracts/errors";
+import type { KestrelError } from "@michaelthielemann/kestrel-contracts/errors";
+import { STORAGE_REASONS, storageFailure, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import type { DeliveryError, PendingRemoval, StatusRow } from "./types.ts";
 
 const REMOVAL_MARK = "removal:";
 const MODULE = "delivery/static: ";
-const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_]{2,40}$/;
-const CAUSE_DEPTH = 10;
-const UNTOLD = new Set(["Error", "TRANSIENT"]);
 
 /** The fields of a status row without a mark. */
 export const UNMARKED = { staleToken: null, staleAt: null, staleRetryAt: null, staleAttempts: 0, staleError: null } as const;
@@ -30,20 +28,9 @@ export function isWithdrawn(row: Pick<StatusRow, "state">): boolean {
   return row.state === "draft" || row.state === "deleted";
 }
 
-function causeName(error: unknown): string {
-  let found = "cause unknown, the server log has the error";
-  let link: unknown = error;
-  for (let depth = 0; typeof link === "object" && link !== null && depth < CAUSE_DEPTH; depth++) {
-    const told = [Reflect.get(link, "code"), Reflect.get(link, "name")].filter((value): value is string => typeof value === "string" && IDENTIFIER.test(value) && !UNTOLD.has(value));
-    found = told[0] ?? found;
-    link = Reflect.get(link, "cause");
-  }
-  return found;
-}
-
-/** The failure of a call to the blob store. `what` reaches the status, so it names no key; `call` names it and reaches the log alone, as the first link of the `cause` chain. */
+/** The failure of a call to the blob store, with the storage reason the store names or `cause` shows. `what` reaches the status, so it names no key; `call` names it and reaches the log alone. */
 export function storeFailure(what: string, call: string, cause: unknown): DeliveryError {
-  return failure("TRANSIENT", `${MODULE}${what}: ${causeName(cause)}`, { cause: new Error(call, { cause }), details: { store: true }, hint: "Check that the blob store answers and that the server may read, write and delete files in it." });
+  return storageFailure(`${MODULE}${what}`, cause, { call, details: { store: true } });
 }
 
 /** Whether the blob store refused, as opposed to the database that is asked who owns a file. */
@@ -51,16 +38,19 @@ export function isStoreFailure(error: KestrelError): boolean {
   return error.details?.store === true;
 }
 
-/** What a status says about a render that failed: for a failure of the store the cause and the fix, for an editor; any other message as it is. */
+function repeated(what: string, error: KestrelError): string {
+  return `the ${what} is repeated, the server log ${STORAGE_REASONS[storageReasonOf(error)].hint === undefined ? "has the error" : "names the fix"}`;
+}
+
+/** What a status says about a render that failed: for a failure of the store the storage reason, any other message as it is. */
 export function failureText(error: KestrelError): string {
-  return isStoreFailure(error) ? `${error.message.slice(MODULE.length)}. Let the server reach the storage, and write and delete files there; the render is repeated` : error.message;
+  return isStoreFailure(error) ? `${error.message.slice(MODULE.length)}; ${repeated("render", error)}` : error.message;
 }
 
 const LEFT = { withdrawn: "the withdrawn page", moved: "an earlier file of the page", copy: "the compressed copy of the page" } as const;
 
-/** What a status says about a file that could not be deleted: what failed, the cause and the fix, for an editor. The cause is the code or name of the innermost error that has one, such as `AccessDenied`; an error message can name a key, a path or a bucket and stays in the log. */
+/** What a status says about a file that could not be deleted, with the storage reason; the fix and the key stay in the log. */
 export function refusedText(left: keyof typeof LEFT, error: DeliveryError): string {
-  const what = `${LEFT[left]} could not be deleted from the storage and is still online`;
-  const fix = isStoreFailure(error) ? "Let the server reach the storage and delete files there" : "Let the server reach its database";
-  return `${what}: ${causeName(error)}. ${fix}; the deletion is repeated`;
+  const failed = isStoreFailure(error) ? "could not be deleted from the storage and is still online" : "is still online, because the database did not say who owns its files";
+  return `${LEFT[left]} ${failed}: ${STORAGE_REASONS[storageReasonOf(error)].text}; ${repeated("deletion", error)}`;
 }
