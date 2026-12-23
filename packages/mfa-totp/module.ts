@@ -86,11 +86,11 @@ function accountFinder(authn: Authn): FindAccount {
   };
 }
 
-async function accountIds(authn: Authn): Promise<ReadonlySet<string> | undefined> {
-  if (!listsUsers(authn)) return undefined;
+async function accountIds(authn: Authn): Promise<Result<ReadonlySet<string>, KestrelError>> {
+  if (!listsUsers(authn)) return err(failure("INTERNAL", "the authn@1 module lists no accounts (listUsers)"));
   const listed = await listAccounts(authn);
-  if (isErr(listed)) return undefined;
-  return new Set(listed.value.flatMap((user) => (isRecord(user) && typeof user.id === "string" ? [user.id] : [])));
+  if (isErr(listed)) return listed;
+  return ok(new Set(listed.value.flatMap((user) => (isRecord(user) && typeof user.id === "string" ? [user.id] : []))));
 }
 
 const CREDENTIALS_INPUT = { type: "object", properties: { username: { type: "string", maxLength: 320 }, email: { type: "string", maxLength: 320 }, password: { type: "string" }, enrollmentCode: { type: "string", maxLength: 64 } }, required: ["password"], additionalProperties: false } as const;

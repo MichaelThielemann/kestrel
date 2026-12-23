@@ -231,6 +231,35 @@ describe("the event of an applied recovery", () => {
     const [row] = await rows(db);
     expect(row?.announced).toBe(false);
     expect(typeof row?.userId).toBe("string");
-    expect(logger.lines.join("\n")).toContain("authn/multi: could not read the accounts");
+    expect(logger.lines).toHaveLength(1);
+    expect(logger.lines[0]).toContain("authn/multi: could not read the accounts, so the user.passwordSet events of recoveries stay pending; the next start tries again");
+    expect(logger.lines[0]).toContain('"error":"the accounts are locked","code":"TRANSIENT"');
+  });
+
+  it("names the cause of every database call that fails, and no account of a deleted user", async () => {
+    const db = await store();
+    await run(db, { recovery: passwordHash });
+    const [user] = expectOk(await db.findMany<{ id: string }>(USERS, {})).items;
+    const locked = err(failure("TRANSIENT", "store: could not answer", { cause: new Error("database is locked"), details: { reason: "storage-busy" } }));
+    const written = async (broken: Partial<typeof db>) => {
+      const logger = recordingLogger();
+      await run({ ...db, ...broken }, { events: recordingBus(), trigger: listening, logger });
+      return logger.lines;
+    };
+    const cause = '"error":"store: could not answer","cause":"database is locked","code":"TRANSIENT","reason":"storage-busy"';
+
+    const unread = await written({ findMany: boundaryCast<Persistence["findMany"]>((...[collection, filter, options]: Parameters<Persistence["findMany"]>) => (collection === RECOVERIES && "announced" in filter ? Promise.resolve(locked) : db.findMany(collection, filter, options)), "host") });
+    expect(unread).toEqual([expect.stringContaining("authn/multi: could not read the recoveries whose user.passwordSet event is still to be sent; the next start tries again")]);
+    expect(unread[0]).toContain(cause);
+
+    const unmarked = await written({ updateOne: boundaryCast<Persistence["updateOne"]>((...[collection, id, patch]: Parameters<Persistence["updateOne"]>) => (collection === RECOVERIES ? Promise.resolve(locked) : db.updateOne(collection, id, patch)), "host") });
+    expect(unmarked).toEqual([expect.stringContaining("authn/multi: sent the user.passwordSet event of a recovery but could not record that; the next start tries again")]);
+    expect(unmarked[0]).toContain(cause);
+
+    expectOk(await db.deleteOne(USERS, user?.id ?? ""));
+    const uncleared = await written({ updateMany: boundaryCast<Persistence["updateMany"]>((...[collection, filter, patch]: Parameters<Persistence["updateMany"]>) => (collection === RECOVERIES ? Promise.resolve(locked) : db.updateMany(collection, filter, patch)), "host") });
+    expect(uncleared).toEqual([expect.stringContaining("authn/multi: could not clear the recovery of a deleted account; the next start tries again")]);
+    expect(uncleared[0]).toContain(cause);
+    expect(uncleared[0]).not.toContain(user?.id);
   });
 });

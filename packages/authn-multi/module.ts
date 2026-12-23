@@ -135,9 +135,9 @@ export default defineModule({
     const db = deps.get(PERSISTENCE);
     const events = deps.find(EVENTS);
     const listening = events !== undefined && deps.eventTriggers.some((entry) => entry.event === RECOVERY_EVENT);
-    const accounts = async (): Promise<ReadonlySet<string> | undefined> => {
+    const accounts = async () => {
       const listed = await authn.listUsers();
-      return isErr(listed) ? undefined : new Set(listed.value.map((user) => user.id));
+      return isErr(listed) ? listed : ok<ReadonlySet<string>>(new Set(listed.value.map((user) => user.id)));
     };
     instance.announce = () => announceRecoveries({ db, events: listening ? events : undefined, accounts, collection: RECOVERIES, event: RECOVERY_EVENT, module: "authn/multi", logger: deps.logger });
     return instance;
