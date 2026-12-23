@@ -372,13 +372,13 @@ describe("content.complete: back from the trash", () => {
 
   async function documentBack(content: ContentDefault, type: string, id: string | undefined): Promise<RunResult> {
     if (id !== undefined) await run(content, [`content.trash:${type}`, `content.remove:${type}`], { params: { id } });
-    const steps = [`content.loadTrash:${type}?kind=document`, `content.planImport:${type}`, `content.requireRestorable:${type}`, trashStep(type), `content.createWithId:${type}`, `content.dropTrash:${type}`];
+    const steps = [`content.loadTrash:${type}?kind=document`, `content.planImport:${type}`, `content.requireRestorable:${type}`, trashStep(type), `content.createWithId:${type}?origin=trash`, `content.dropTrash:${type}`];
     return run(content, steps, { params: { entry: (await entryOf(content, type)) ?? "" } });
   }
 
   async function translationBack(content: ContentDefault, type: string, id: string): Promise<RunResult> {
     await run(content, [`content.trashTranslation:${type}`, `content.removeTranslation:${type}`], { params: { id, locale: "en" } });
-    const steps = [`content.loadTrash:${type}?kind=translation`, `content.requireRestorable:${type}`, trashStep(type), `content.update:${type}`, `content.dropTrash:${type}`];
+    const steps = [`content.loadTrash:${type}?kind=translation`, `content.requireRestorable:${type}`, trashStep(type), `content.update:${type}?origin=trash`, `content.dropTrash:${type}`];
     return run(content, steps, { params: { entry: (await entryOf(content, type)) ?? "" } });
   }
 
@@ -510,7 +510,7 @@ describe("content.complete: its argument and its place", () => {
     const fine = await checkBoot(
       input({
         createPage: [createStep("pages"), "content.create:pages"],
-        restorePage: ["content.loadTrash:pages", `${completeStep("pages")}&origin=trash`, "content.createWithId:pages", "content.dropTrash:pages"],
+        restorePage: ["content.loadTrash:pages", `${completeStep("pages")}&origin=trash`, "content.createWithId:pages?origin=trash", "content.dropTrash:pages"],
         saveAndCopy: [completeStep("pages"), "content.update:pages", "content.createWithId:notes"],
       }),
       { setup: "all" },

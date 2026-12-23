@@ -24,7 +24,7 @@ export const OBJECT_BINDING_REGISTRY: Record<string, ObjectBindingDisposition> =
   [key("authn/multi", "setPassword")]: { kind: "waiver", reason: "params.id names the only user this step acts on; there is no second object to bind to." },
   [key("authn/multi", "importUser")]: { kind: "waiver", reason: "params.id is the id the new user is created under, not an existing object; a taken id is refused with CONFLICT." },
   [key("authn/multi", "planImport")]: { kind: "waiver", reason: "params.id names the only user compared with, and the step writes nothing but importCheck." },
-  [key("content/default", "createWithId")]: { kind: "waiver", reason: "params.id is the id the new document is created under, not an existing object; a taken id is refused with CONFLICT." },
+  [key("content/default", "createWithId")]: { kind: "waiver", reason: "params.id is the id the new document is created under, not an existing object; a taken id is refused with CONFLICT. With origin=trash the entry of params.entry, checked against the type of the step's argument, names the document." },
   [key("content/default", "planImport")]: { kind: "waiver", reason: "params.id names the only document compared with, and the step writes nothing but importCheck." },
   [key("media/default", "uploadWithId")]: { kind: "waiver", reason: "params.id is the id the new item is stored under, not an existing object; an id holding another file is refused with CONFLICT." },
   [key("media/default", "planImport")]: { kind: "waiver", reason: "params.id names the only item compared with, and the step writes nothing but importCheck." },

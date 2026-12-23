@@ -15,7 +15,7 @@ import { collectionIndexes, type TypeIndexes } from "./indexes.ts";
 import { check, FIELD_STORAGE } from "./check.ts";
 import { loadModelPlan, refuseStoredValues, settleRenames, writeModel, type Acknowledgements, type ModelFinding } from "./model.ts";
 import { SYSTEM_FIELDS, validateModel, refusesEmpty, type Presence } from "./modelRules.ts";
-import { createContentTrash, type ContentTrash, type TrashOptions } from "./trash.ts";
+import { createContentTrash, type ContentTrash, type TrashEntry, type TrashOptions } from "./trash.ts";
 import type { ContentReason } from "./reasons.ts";
 export { CONTENT_REASONS, type ContentReason } from "./reasons.ts";
 
@@ -72,6 +72,16 @@ export interface ImportWrites {
   planImport(type: string, id: string | undefined, data: Record<string, unknown>, options?: LocaleOptions & { creates?: boolean }): Promise<Result<ImportCheck, ContentError>>;
 }
 
+/** The write that brings an entry of the trash back; not part of `content@1`. */
+export interface TrashRestores {
+  /**
+   * Stores `data` as the entry was stored: a `document` entry under its id, a `translation` entry in its language of the
+   * stored document. Neither a required field without a value nor `completeWhen` refuses it, since an entry that cannot
+   * come back ends in the purge; unknown fields, types, unique values and a taken id are checked as in every write.
+   */
+  restoreEntry(entry: Pick<TrashEntry, "type" | "documentId" | "kind" | "locale">, data: Record<string, unknown>, options?: { expectedUpdatedAt?: number }): Promise<Result<ContentDocument, ContentError>>;
+}
+
 /** What `removeTranslation` finds before it writes: no such translation, the last one of its document, or one it removes. */
 export type TranslationRemoval = "absent" | "last" | "removable";
 
@@ -80,8 +90,8 @@ export type { LocaleTranslationState, TranslationState, TranslationStates } from
 /** A stored document as one read found it, in the given locale or, without one, in the default locale. */
 export type StoredDocument = (locale?: string) => ContentDocument;
 
-/** `content@1` plus the {@link GuardedWrites}, {@link ImportWrites} and {@link TranslationStates} the steps of `content/default` use, and the {@link ContentTrash} when `trashRetentionDays` is configured. */
-export type ContentDefault = Content & { guarded: GuardedWrites; imports: ImportWrites; translations: TranslationStates; stored(type: string, id?: string): Promise<Result<StoredDocument | null, ContentError>>; translationRemoval(type: string, id: string, locale: string): Promise<Result<TranslationRemoval, ContentError>>; trash?: ContentTrash; modelFindings: readonly ModelFinding[] };
+/** `content@1` plus the {@link GuardedWrites}, {@link ImportWrites}, {@link TrashRestores} and {@link TranslationStates} the steps of `content/default` use, and the {@link ContentTrash} when `trashRetentionDays` is configured. */
+export type ContentDefault = Content & TrashRestores & { guarded: GuardedWrites; imports: ImportWrites; translations: TranslationStates; stored(type: string, id?: string): Promise<Result<StoredDocument | null, ContentError>>; translationRemoval(type: string, id: string, locale: string): Promise<Result<TranslationRemoval, ContentError>>; trash?: ContentTrash; modelFindings: readonly ModelFinding[] };
 
 /** Behaviour switches of `createContentDefault` that are not part of the `content@1` model. */
 export interface ContentDefaultOptions extends TrashOptions {
@@ -320,7 +330,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     const fields = validation.data;
     const unique = await assertUnique(typeName, fields, locale.value);
     if (isErr(unique)) return unique;
-    const complete = assertComplete(typeName, toRow(typeName, fields, locale.value), locale.value);
+    const complete = presence === "restore" ? ok() : assertComplete(typeName, toRow(typeName, fields, locale.value), locale.value);
     if (isErr(complete)) return complete;
     if (id !== undefined) {
       const taken = await db.findOne<Document>(typeName, { id });
@@ -332,6 +342,9 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     if (isErr(row)) return id !== undefined && row.error.code === "CONFLICT" && typeof row.error.details?.field !== "string" ? idTaken(typeName, id) : uniqueConflict(typeName, row.error, fields);
     return ok(fromRow(typeName, row.value, locale.value));
   };
+
+  const createUnder = async (typeName: string, id: string, data: Record<string, unknown>, options: LocaleOptions | undefined, presence: Presence): Promise<Result<ContentDocument, ContentError>> =>
+    isGeneratedId(id) ? createDocument(typeName, data, options, id, presence) : err(failure("VALIDATION", `content/default: the id of a ${typeName} taken from outside must be a lower-case UUID`));
 
   const matchingDocument = async (typeName: string, id: string | undefined, fields: Record<string, unknown>, locale: string | undefined): Promise<Result<{ stored: Document | null; clash: boolean }, ContentError>> => {
     const type = typeOf(typeName);
@@ -374,11 +387,11 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     return ok(same ? { status: "unchanged", existingId: stored.id } : { status: "changed", existingId: stored.id, reason: "differs" });
   };
 
-  const updateDocument = async (typeName: string, id: string, patch: Record<string, unknown>, options: LocaleOptions | undefined, expected: number | undefined): Promise<Result<ContentDocument, ContentError>> => {
+  const updateDocument = async (typeName: string, id: string, patch: Record<string, unknown>, options: LocaleOptions | undefined, expected: number | undefined, presence: Presence = "update"): Promise<Result<ContentDocument, ContentError>> => {
     typeOf(typeName);
     const locale = localeOf(options);
     if (isErr(locale)) return locale;
-    const validation = validate(typeName, patch, "update", options);
+    const validation = validate(typeName, patch, presence, options);
     if (!validation.ok) return fieldFailure(typeName, validation.errors);
     const fields = validation.data;
     const unique = await assertUnique(typeName, fields, locale.value, id);
@@ -387,7 +400,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     if (isErr(existing)) return existing;
     if (existing.value === null) return err(failure("NOT_FOUND", `${typeName}/${id} not found`));
     if (expected !== undefined && existing.value.updatedAt !== expected) return stale(typeName, id, existing.value.updatedAt);
-    const complete = assertComplete(typeName, { ...existing.value, ...toRow(typeName, fields, locale.value) }, locale.value);
+    const complete = presence === "restore" ? ok() : assertComplete(typeName, { ...existing.value, ...toRow(typeName, fields, locale.value) }, locale.value);
     if (isErr(complete)) return complete;
     const at = touched(existing.value);
     const row = await write(typeName, existing.value, { ...toRow(typeName, fields, locale.value), ...stampPatch(typeName, existing.value, fields, locale.value, at, false), updatedAt: at }, expected);
@@ -543,8 +556,13 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
 
     removeTranslation: (typeName, id, locale) => removeTranslationOf(typeName, id, locale, undefined),
     imports: {
-      createWithId: (typeName, id, data, options) => (isGeneratedId(id) ? createDocument(typeName, data, options, id, options?.draft === true ? "draft" : "create") : Promise.resolve(err(failure("VALIDATION", `content/default: the id of a ${typeName} taken from outside must be a lower-case UUID`)))),
+      createWithId: (typeName, id, data, options) => createUnder(typeName, id, data, options, options?.draft === true ? "draft" : "create"),
       planImport,
+    },
+    restoreEntry(entry, data, options) {
+      const locale = entry.locale === null ? undefined : { locale: entry.locale };
+      if (entry.kind === "document") return createUnder(entry.type, entry.documentId, data, locale, "restore");
+      return updateDocument(entry.type, entry.documentId, data, locale, options?.expectedUpdatedAt, "restore");
     },
     translations,
     stored,

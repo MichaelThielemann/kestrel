@@ -34,8 +34,8 @@ const SAVE: PipelineDefinition[] = [
   definePipeline({ name: "updatePage", steps: [...SIGNED, { atomic: ["workflow.guard:pages", `content.complete:pages?${STATE}`, "content.update:pages", "revisions.record:pages"] }] }),
 ];
 const RESTORE: PipelineDefinition[] = [
-  definePipeline({ name: "restorePage", steps: [...SIGNED, "content.loadTrash:pages?kind=document", { atomic: ["workflow.guard:pages?origin=trash", `content.complete:pages?${STATE}&origin=trash`, "content.createWithId:pages", "content.dropTrash:pages"] }] }),
-  definePipeline({ name: "restorePageTranslation", steps: [...SIGNED, "content.loadTrash:pages?kind=translation", { atomic: ["workflow.guard:pages?origin=trash", `content.complete:pages?${STATE}&origin=trash`, "content.update:pages", "content.dropTrash:pages"] }] }),
+  definePipeline({ name: "restorePage", steps: [...SIGNED, "content.loadTrash:pages?kind=document", { atomic: ["workflow.guard:pages?origin=trash", `content.complete:pages?${STATE}&origin=trash`, "content.createWithId:pages?origin=trash", "content.dropTrash:pages"] }] }),
+  definePipeline({ name: "restorePageTranslation", steps: [...SIGNED, "content.loadTrash:pages?kind=translation", { atomic: ["workflow.guard:pages?origin=trash", `content.complete:pages?${STATE}&origin=trash`, "content.update:pages?origin=trash", "content.dropTrash:pages"] }] }),
   definePipeline({ name: "restoreRevision", steps: [...SIGNED, "revisions.restore:pages", { atomic: ["workflow.guard:pages", `content.complete:pages?${STATE}&origin=revision`, "content.update:pages", "revisions.record:pages"] }] }),
 ];
 const ROUTES: TransferRoute[] = [

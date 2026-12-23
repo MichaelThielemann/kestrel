@@ -31,7 +31,7 @@ const EXTRA: PipelineDefinition[] = [
   definePipeline({ name: "listPageTrash", steps: [...signedIn("pages.write"), "content.listTrash:pages"] }),
   definePipeline({
     name: "restorePage",
-    steps: [...signedIn("pages.write"), "content.loadTrash:pages?kind=document", "content.planImport:pages", "site.planImport:pages", "content.requireRestorable:pages", { atomic: ["content.createWithId:pages", "content.dropTrash:pages", "site.indexPath:pages"] }, "site.announcePaths"],
+    steps: [...signedIn("pages.write"), "content.loadTrash:pages?kind=document", "content.planImport:pages", "site.planImport:pages", "content.requireRestorable:pages", { atomic: ["content.createWithId:pages?origin=trash", "content.dropTrash:pages", "site.indexPath:pages"] }, "site.announcePaths"],
   }),
 ];
 

@@ -16,13 +16,14 @@ export const RESERVED_FIELDS: ReadonlySet<string> = new Set(["sortable", "filter
  * What a write does with a required field that holds nothing. `create` refuses it, `null` or left out. `update` leaves a
  * field alone that the data does not name and refuses a `null` only in a field without languages, and only under
  * `rejectNullRequired`. `draft` creates a document with the `null` values such an update can leave behind; a field left
- * out is refused as by `create`, since nothing says that it is empty.
+ * out is refused as by `create`, since nothing says that it is empty. `restore` refuses neither, since it brings back
+ * what was stored before.
  */
-export type Presence = "create" | "update" | "draft";
+export type Presence = "create" | "update" | "draft" | "restore";
 
 /** Whether a write under `presence` refuses the required field for being `null` or, as `undefined`, left out. */
 export function refusesEmpty({ required, localized }: Pick<FieldDefinition, "required" | "localized">, value: null | undefined, presence: Presence, rejectNullRequired: boolean): boolean {
-  if (required !== true) return false;
+  if (required !== true || presence === "restore") return false;
   if (presence === "create" || (presence === "draft" && value === undefined)) return true;
   return rejectNullRequired && localized !== true && value === null;
 }

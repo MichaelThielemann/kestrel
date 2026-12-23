@@ -45,6 +45,13 @@ function placedOf(pipeline: Pipeline): Placed[] {
   });
 }
 
+function originProblems({ raw: { origin } }: Placed, write: Placed | undefined): string[] {
+  if (write === undefined) return [];
+  const carries = write.name === "content.createWithId" || origin === "trash" ? origin : undefined;
+  if (carries !== undefined && write.raw.origin !== carries) return [`before ${write.spec}, which refuses an entry without a value in a required field; add origin=${carries} to ${write.spec}`];
+  return carries === undefined && write.raw.origin === "trash" ? [`before ${write.spec}, which brings an entry of the trash back, and would refuse it for a gap; add origin=trash`] : [];
+}
+
 function placeProblems(steps: readonly Placed[], index: number, step: Placed): string[] {
   const before = steps.slice(0, index);
   const after = steps.slice(index + 1);
@@ -60,12 +67,12 @@ function placeProblems(steps: readonly Placed[], index: number, step: Placed): s
     return [`before ${write.spec} and needs ${needed ?? ""}`];
   }
   if (step.raw.origin === "import" && !imports) return ["without a step before it that loads the entry of a transfer job, such as transfer.loadEntry, so a document with a gap would be stored offline and nobody told; leave origin=import out in a save"];
-  if (step.raw.origin !== "trash") return [];
+  if (step.raw.origin !== "trash") return originProblems(step, write);
   const missing = [
     ...(before.some((other) => other.name === "content.loadTrash" && other.type === step.type) ? [] : [`content.loadTrash:${step.type} before it`]),
     ...(after.some((other) => other.name === "content.dropTrash" && other.type === step.type) ? [] : [`content.dropTrash:${step.type} after it`]),
   ];
-  return missing.length === 0 ? [] : [`without ${missing.join(" and ")}, so a document with a gap would be stored and nobody told; add them in a restore, and leave origin=trash out in a save`];
+  return missing.length === 0 ? originProblems(step, write) : [`without ${missing.join(" and ")}, so a document with a gap would be stored and nobody told; add them in a restore, and leave origin=trash out in a save`];
 }
 
 function questionProblems(steps: readonly Placed[], index: number, step: Placed): string[] {

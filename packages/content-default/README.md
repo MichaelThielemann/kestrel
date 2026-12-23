@@ -18,9 +18,11 @@ take that value with required localized fields still empty, since an update chec
 writes; a fallback read then fills them from the default locale while `_translations` reports the locale
 as `false`.
 `required` means two things. On every write a value must be present: not missing and not `null` when a document is created
-or set, while an update that leaves a field out keeps its value. And where a document stands live, the value must hold
-something: `""` and `[]` are stored in a draft, and `content.complete` refuses them in live content (see **Required
-fields of live content**). With the
+or set, while an update that leaves a field out keeps its value. Two writes take less: the way back from the
+trash (`origin=trash`, see **Trash**) brings back what was stored, also without a required value, and the import of a
+draft (`origin=import`, below) takes a `null` that an update may leave behind. And where a document stands live, the value
+must hold something: `""` and `[]` are stored in a draft, and `content.complete` refuses them in live content (see
+**Required fields of live content**). With the
 config key `rejectNullRequired` (default `true`) an update that sets a required field to an explicit `null` is
 `VALIDATION`, for fields that are not `localized` (`content.update` answers 400 from the input schema, with
 `details.problems`; calling `update()` directly gives `details.fields`), and the update input schema of the step does
@@ -228,7 +230,9 @@ the step would not judge what is stored:
   without a step before it that loads the entry of a transfer job;
 - it leaves the state out although `liveWhen`, `completeWhen` or another pipeline names one for the type, or it names
   another live state than `liveWhen`;
-- a `content.requireRestorable` before it names another `initial`.
+- a `content.requireRestorable` before it names another `initial`;
+- the write behind it would turn the entry back: `content.createWithId` carries the same `origin=trash` or `origin=import`,
+  and `content.update` of a translation from the trash carries `origin=trash`.
 
 A transition does not need the step: `workflow-default` judges the same places with the same answer.
 
@@ -308,9 +312,14 @@ onto a document, whose field holds that value, because it would come back live; 
 of a type whose documents are served without a status field: `409` with `details.reason` `confirm`, unless the request
 carries `?confirmed=true`. With `&initial=<state>`, the one `content.complete` names, the question tells an entry with an
 empty required field apart: `details.written` is the state it comes back in, `details.gaps` the empty places.
-Then the write of the pipeline (`content.createWithId` for a document, `content.update` for a
-translation, with its reference check, index steps and revision record) and `content.dropTrash:<type>`, which
+Then the write of the pipeline (`content.createWithId:<type>?origin=trash` for a document, `content.update:<type>?origin=trash`
+for a translation, with its reference check, index steps and revision record) and `content.dropTrash:<type>`, which
 removes the entry and leaves the translation entries of a restored document as entries of their own to restore.
+With `origin=trash` the write takes the document and the language from the entry, not from the request, and brings back what
+was stored: neither a required field without a value, for example one the model requires only since the delete, nor
+`completeWhen` refuses it. An unknown field, a value of the wrong type or shape, a unique value another document holds and a
+taken id are refused as in every write, and the entry then stays in the trash. Boot refuses `origin=trash` in a pipeline
+without `content.loadTrash:<type>` before it.
 With `content.complete:<type>?<field>=<live>&initial=<state>&origin=trash` before the write, an entry with an empty
 required field comes back in the state `initial` and the answer names the gaps (see **Required fields of live content**).
 A restored locale is not confirmed as up to date: `content.dropTrash` puts back the change stamps the locale held when it

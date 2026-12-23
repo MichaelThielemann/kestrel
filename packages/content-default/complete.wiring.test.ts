@@ -51,10 +51,10 @@ describe("content.complete: where boot lets it stand", () => {
         updatePage: [PAGES, "content.update:pages"],
         saveBoth: [PAGES, "content.update:pages", "content.complete:notes", "content.update:notes"],
         restoreRevision: [`${PAGES}&origin=revision`, "content.update:pages"],
-        restorePage: ["content.loadTrash:pages", `${PAGES}&origin=trash`, "content.createWithId:pages", "content.dropTrash:pages"],
-        restoreTranslation: ["content.loadTrash:news", "content.complete:news?status=published&initial=draft&origin=trash", "content.update:news", "content.dropTrash:news"],
+        restorePage: ["content.loadTrash:pages", `${PAGES}&origin=trash`, "content.createWithId:pages?origin=trash", "content.dropTrash:pages"],
+        restoreTranslation: ["content.loadTrash:news", "content.complete:news?status=published&initial=draft&origin=trash", "content.update:news?origin=trash", "content.dropTrash:news"],
         setSettings: ["content.complete:settings", "content.set:settings"],
-        importCreatePage: ["test.load", `${PAGES}&origin=import`, "content.createWithId:pages"],
+        importCreatePage: ["test.load", `${PAGES}&origin=import`, "content.createWithId:pages?origin=import"],
         importUpdatePage: ["test.load", `${PAGES}&origin=import`, "content.update:pages"],
         importSetSettings: ["test.load", "content.complete:settings?origin=import", "content.set:settings"],
       }, { liveWhen: { pages: { status: "published" }, notes: { title: { ne: "x" } } } }),
@@ -72,7 +72,7 @@ describe("content.complete: where boot lets it stand", () => {
   });
 
   it("refuses a question before the restore that names another state than the entry comes back in", async () => {
-    const restore = (question: string, judged = [`${PAGES}&origin=trash`]) => problemsOf({ restorePage: ["content.loadTrash:pages", question, ...judged, "content.createWithId:pages", "content.dropTrash:pages"] });
+    const restore = (question: string, judged = [`${PAGES}&origin=trash`]) => problemsOf({ restorePage: ["content.loadTrash:pages", question, ...judged, "content.createWithId:pages?origin=trash", "content.dropTrash:pages"] });
     const question = "content.requireRestorable:pages?liveField=status&live=published";
     expect(await restore(question)).toContain(`pipeline "restorePage" runs ${question}, which asks as if every live entry came back live, but ${PAGES}&origin=trash brings one with a gap back in the state draft; add initial=draft`);
     expect(await restore(`${question}&initial=draft`, [])).toContain("no content.complete:pages with origin=trash behind it");
@@ -88,6 +88,25 @@ describe("content.complete: where boot lets it stand", () => {
     const without = await problemsOf({ importPage: ["test.load", PAGES, "content.createWithId:pages"] });
     expect(without).toContain("before content.createWithId:pages and needs origin=import");
     expect(without).not.toContain("origin=trash");
+  });
+
+  it("refuses a write that would turn back an entry the step lets pass, and the other way round", async () => {
+    const trash = (judge: string, write: string) => problemsOf({ restorePage: ["content.loadTrash:pages", judge, write, "content.dropTrash:pages"] });
+    for (const write of ["content.createWithId:pages", "content.update:pages", "content.update:pages?expectedUpdatedAt=required"]) {
+      expect(await trash(`${PAGES}&origin=trash`, write)).toContain(`runs ${PAGES}&origin=trash before ${write}, which refuses an entry without a value in a required field; add origin=trash to ${write}`);
+    }
+    expect(await trash(`${PAGES}&origin=trash`, "content.update:pages?expectedUpdatedAt=required&origin=trash")).toBe("");
+    expect(await problemsOf({ importPage: ["test.load", `${PAGES}&origin=import`, "content.createWithId:pages"] })).toContain("add origin=import to content.createWithId:pages");
+    expect(await trash(PAGES, "content.update:pages?origin=trash")).toContain(`runs ${PAGES} before content.update:pages?origin=trash, which brings an entry of the trash back, and would refuse it for a gap; add origin=trash`);
+  });
+
+  it("refuses a write with origin=trash where no entry of that type was loaded, whatever judges it", async () => {
+    for (const write of ["content.createWithId:pages?origin=trash", "content.update:pages?origin=trash"]) {
+      const says = `pipeline "savePage" runs ${write} without content.loadTrash:pages before it, so it has no entry to bring back`;
+      expect(await problemsOf({ savePage: [write] })).toContain(says);
+      expect(await problemsOf({ savePage: ["content.loadTrash:notes", write, "content.loadTrash:pages"] })).toContain(says);
+      expect(await problemsOf({ savePage: ["content.loadTrash:pages", write] })).toBe("");
+    }
   });
 
   it("refuses the step behind the write", async () => {

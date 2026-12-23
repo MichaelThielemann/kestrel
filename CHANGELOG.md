@@ -1019,7 +1019,9 @@ section and later are checked against the rule reference.
   collection `content_trash` in front of the removal; `content.listTrash`, `content.selectTrash`,
   `content.selectAllTrash`, `content.selectExpiredTrash` and `content.purgeTrash` list, select and delete entries
   for good, and `content.loadTrash`, `content.requireRestorable` and `content.dropTrash` write one back through
-  `content.createWithId` or `content.update`, `content.planImport` and `site.planImport`. `content@1` is unchanged.
+  `content.createWithId` or `content.update` with `origin=trash`, `content.planImport` and `site.planImport`. With that
+  origin an entry comes back as it was stored, also without a value in a required field, such as one the model requires only
+  since the delete; everything else is checked as in every write. `content@1` is unchanged.
   The trash records who deleted an entry only with `trashRecordsActor: true` (default `false`);
   `content.anonymizeTrashActor` clears the recorded deleter of a user who is deleted, and a start without the switch
   clears the deleters stored before, so `content.listTrash` never names one, `content.listTrash` answers
