@@ -375,11 +375,20 @@ describe.skipIf(process.platform === "win32")("replication/sqlite and what it as
 
 const held = (file: string): string[] => {
   const inode = statSync(file).ino;
-  return readFileSync("/proc/locks", "utf8")
-    .split("\n")
-    .filter((line) => line.includes(`:${inode} `) && line.includes(` ${process.pid} `))
-    .map((line) => line.trim().split(/\s+/).at(-2) ?? "")
-    .sort();
+  const lines = new Set<string>();
+  for (const fd of readdirSync("/proc/self/fd")) {
+    let info: string;
+    try {
+      info = readFileSync(`/proc/self/fdinfo/${fd}`, "utf8");
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") continue;
+      throw error;
+    }
+    for (const line of info.split("\n")) {
+      if (line.startsWith("lock:") && line.includes(`:${inode} `)) lines.add(line.replace(/^lock:\s*\d+:\s*/, ""));
+    }
+  }
+  return [...lines].map((line) => line.trim().split(/\s+/).at(-2) ?? "").sort();
 };
 
 describe.skipIf(process.platform !== "linux")("replication/sqlite and the locks of its process", () => {

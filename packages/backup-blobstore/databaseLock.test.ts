@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -23,9 +23,20 @@ const blobs: Blobstore = {
 
 function locksOn(file: string): number {
   const inode = statSync(file).ino;
-  return readFileSync("/proc/locks", "utf8")
-    .split("\n")
-    .filter((line) => line.includes(`:${inode} `) && line.includes(` ${process.pid} `)).length;
+  const lines = new Set<string>();
+  for (const fd of readdirSync("/proc/self/fd")) {
+    let info: string;
+    try {
+      info = readFileSync(`/proc/self/fdinfo/${fd}`, "utf8");
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") continue;
+      throw error;
+    }
+    for (const line of info.split("\n")) {
+      if (line.startsWith("lock:") && line.includes(`:${inode} `)) lines.add(line.replace(/^lock:\s*\d+:\s*/, ""));
+    }
+  }
+  return lines.size;
 }
 
 describe.skipIf(process.platform !== "linux")("backup/blobstore on a database file that is open", () => {
