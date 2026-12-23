@@ -999,6 +999,7 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `links-default`: `links.report` no longer lists rows of a type the content model no longer declares.
 - `references-default`: a document that refers to a target from several fields keeps all of them in its referrer
   entry, not only the first, so a mount page that the navigation also links is still reported as a mount.
 - `replication-sqlite`, `backup-blobstore`: a start that applies a prepared restore checks the file first and

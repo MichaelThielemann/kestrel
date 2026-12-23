@@ -21,7 +21,7 @@ import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { INDEX, type LinkEntry } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
 
-const model: ContentModel = { types: { pages: { kind: "multi", fields: { title: "text", body: "json" } } } };
+const model: ContentModel = { types: { pages: { kind: "multi", fields: { title: "text", body: "json" } }, blog: { kind: "multi", fields: { title: "text", body: "json" } } } };
 
 function fakeContent(): Content {
   const docs = new Map<string, Record<string, unknown>>();
@@ -178,6 +178,15 @@ describe("links/default: reportVerb", () => {
     expect(boundaryCast<LinkEntry[]>(res.result, "host")).toHaveLength(3);
   });
 
+  it("leaves out the rows of a type the content model no longer has, so the scope speaks about every reported type", async () => {
+    const { instance, db } = await boot({ config: { reportVerb: "manage" }, authz: grantingAuthz({ admin: ["pages.manage", "blog.manage", "retired.manage"] }) });
+    await seedBroken(db);
+    expectOk(await db.createOne<LinkEntry>(INDEX, brokenRow("retired", "r1")));
+    const res = await reportAs(admin, instance);
+    expect(boundaryCast<LinkEntry[]>(res.result, "host").map((row) => row.fromType)).toEqual(["blog", "pages", "pages"]);
+    expect((await scopeAs(admin, instance)).result).toEqual({ filtered: false });
+  });
+
   it("keeps no row without an identity", async () => {
     const { instance, db } = await boot({ config: { reportVerb: "manage" }, authz: grantingAuthz({}) });
     await seedBroken(db);
@@ -239,11 +248,18 @@ describe("links/default: reportScope", () => {
     const res = await scopeAs(editor, instance);
     expect(res.status).toBe(200);
     expect(res.result).toEqual({ filtered: true });
-    expect(asked).toEqual(["pages.manage"]);
+    expect([...asked].sort()).toEqual(["blog.manage", "pages.manage"]);
+  });
+
+  it("answers filtered for a right on some collections, whichever the model declares first", async () => {
+    for (const granted of ["pages.manage", "blog.manage"]) {
+      const { instance } = await boot({ config: verb, authz: grantingAuthz({ editor: [granted] }) });
+      expect((await scopeAs(editor, instance)).result, granted).toEqual({ filtered: true });
+    }
   });
 
   it("answers unfiltered when the caller may <reportVerb> every collection", async () => {
-    const { instance } = await boot({ config: verb, authz: grantingAuthz({ admin: ["pages.manage"] }) });
+    const { instance } = await boot({ config: verb, authz: grantingAuthz({ admin: ["pages.manage", "blog.manage"] }) });
     expect((await scopeAs(admin, instance)).result).toEqual({ filtered: false });
   });
 

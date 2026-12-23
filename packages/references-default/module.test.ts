@@ -23,7 +23,7 @@ import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { INDEX, type IndexEntry } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
 
-const model: ContentModel = { types: { pages: { kind: "multi", fields: { title: "text", hero: { type: "ref", to: "media" } } } } };
+const model: ContentModel = { types: { pages: { kind: "multi", fields: { title: "text", hero: { type: "ref", to: "media" } } }, blog: { kind: "multi", fields: { title: "text" } } } };
 
 function fakeContent(): Content {
   const docs = new Map<string, Record<string, unknown>>();
@@ -330,11 +330,18 @@ describe("references/default: reportScope", () => {
     const res = await scopeAs(editor, instance);
     expect(res.status).toBe(200);
     expect(res.result).toEqual({ filtered: true });
-    expect(asked).toEqual(["pages.manage"]);
+    expect([...asked].sort()).toEqual(["blog.manage", "pages.manage"]);
+  });
+
+  it("answers filtered for a right on some collections, whichever the model declares first", async () => {
+    for (const granted of ["pages.manage", "blog.manage"]) {
+      const { instance } = await boot({ config: verb, authz: grantingAuthz({ editor: [granted] }) });
+      expect((await scopeAs(editor, instance)).result, granted).toEqual({ filtered: true });
+    }
   });
 
   it("answers unfiltered when the caller may <reportVerb> every collection", async () => {
-    const { instance } = await boot({ config: verb, authz: grantingAuthz({ admin: ["pages.manage"] }) });
+    const { instance } = await boot({ config: verb, authz: grantingAuthz({ admin: ["pages.manage", "blog.manage"] }) });
     expect((await scopeAs(admin, instance)).result).toEqual({ filtered: false });
   });
 

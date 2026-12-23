@@ -251,7 +251,7 @@ export async function createLinksDefault(
       if (type !== undefined && !Object.hasOwn(model.types, type)) return err(failure("VALIDATION", `links/default: unknown type "${type}"`));
       const page = await db.findMany<LinkEntry>(INDEX, type === undefined ? { ok: false } : { ok: false, fromType: type }, { sort: { fromType: "asc", fromId: "asc" } });
       if (isErr(page)) return page;
-      return ok(page.value.items);
+      return ok(page.value.items.filter((row) => Object.hasOwn(model.types, row.fromType)));
     },
     async rebuild() {
       const deleted = await db.deleteMany(INDEX, {});

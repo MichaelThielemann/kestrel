@@ -54,7 +54,8 @@ wiring bugs throw (unknown type).
 | `links.report` | `identity?` (with `reportVerb`) | `result` | VALIDATION (unknown `?type=`), TRANSIENT |
 | `links.rebuild` | – | `result` | TRANSIENT |
 
-`links.report` lists the rows of every collection. With `reportVerb` (for example `"manage"`) it keeps
+`links.report` lists the rows of every collection of the content model; rows left in the index by a type the model
+no longer declares are not listed. With `reportVerb` (for example `"manage"`) it keeps
 only the rows whose collection the caller may `<fromType>.<reportVerb>`: it asks the module that provides
 `authz@1` once for each collection in the report, keeps no row when the pipeline has no identity, and fails with
 the error `can` answers. With `reportVerb` set and no module providing `authz@1`, setup fails. The pipeline's own
