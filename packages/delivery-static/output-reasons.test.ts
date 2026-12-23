@@ -10,6 +10,7 @@ import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testin
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { INDEXES_OUTCOME, STATE } from "./constants.ts";
 import { createDeliveryStatic, OUTPUT_STALE, STATUS, type Delivery, type DeliveryError, type OutputTarget, type PublishStatus, type StatusRow } from "./impl.ts";
@@ -83,7 +84,7 @@ const RENDERS: Array<[reason: string, slug: string, breaks: (s: Harness) => void
   ["render-timeout", "a", (s) => void (s.answers.render = () => new Promise(() => {}))],
   ["render-failed", "a", (s) => void (s.answers.render = async () => err(customFailure("RENDER_FAILED", 500, "a block failed")))],
   ["render-unavailable", "a", (s) => void (s.answers.render = async () => err(failure("TRANSIENT", "the page server answered 503")))],
-  ["render-crashed", "a", (s) => void (s.answers.render = () => Promise.reject(new TypeError("block is undefined")))],
+  ["render-threw", "a", (s) => void (s.answers.render = () => Promise.reject(new TypeError("block is undefined")))],
   ["formats-disagree", "a", (s) => void (s.answers.render = async (format) => (format === "pdf" ? ok({ kind: "withheld", reason: "gone" }) : html()))],
   ["asset-reserved", "a", (s) => void (s.answers.render = async () => html([{ path: "/media/x.js", data: "1", contentType: "text/javascript" }]))],
   ["asset-invalid", "a", (s) => void (s.answers.render = async () => html([{ path: "/../x.js", data: "1", contentType: "text/javascript" }]))],
@@ -108,13 +109,65 @@ describe("the reason of a failed render", () => {
     expect(await s.listed()).toMatchObject([{ docId: id, what: "render", error: failed?.error, reason }]);
   });
 
-  it("is the one the renderer names, when the list has it", async () => {
+  it("is the one the renderer names, when the list has it for the storage or a render", async () => {
     const s = await setUp();
     const id = await s.create();
     s.answers.render = async () => err(failure("TRANSIENT", "no answer within 30 s", { details: { reason: "render-timeout" } }));
     expect(await s.publish(id)).toMatchObject({ error: "no answer within 30 s", reason: "render-timeout" });
+    s.answers.render = async () => err(failure("TRANSIENT", "the page could not be read", { cause: storageFailure("persistence: could not read", named("storage-full")) }));
+    expect(await s.publish(id)).toMatchObject({ error: "the page could not be read", reason: "storage-full" });
     s.answers.render = async () => err(customFailure("RENDER_FAILED", 500, "a block failed", { details: { reason: "block-7-of-/srv/site" } }));
     expect(await s.publish(id)).toMatchObject({ error: "a block failed", reason: "render-failed", staleError: "a block failed", staleReason: "render-failed" });
+  });
+
+  it.each(["no-path", "reserved", "asset-reserved", "asset-invalid", "formats-disagree"])("is not %s because the renderer says so, which only the delivery can tell", async (reason) => {
+    const s = await setUp();
+    const id = await s.create();
+    s.answers.render = async () => err(customFailure("RENDER_FAILED", 500, "a block failed", { details: { reason } }));
+    expect(await s.publish(id)).toMatchObject({ error: "a block failed", reason: "render-failed" });
+    s.answers.render = async () => err(failure("TRANSIENT", "the page server answered 503", { details: { reason } }));
+    expect(await s.publish(id)).toMatchObject({ error: "the page server answered 503", reason: "render-unavailable" });
+  });
+
+  it.each([
+    ["passes on a failure of the storage whose cause is not known", failure("TRANSIENT", "the page could not be read", { cause: storageFailure("persistence: could not read", new Error("odd")) })],
+    ["answers TRANSIENT without a chance for another attempt", customFailure("TRANSIENT", 503, "the page could not be read", { retryable: false })],
+  ])("is left out when the renderer %s", async (_what, error) => {
+    const s = await setUp();
+    const id = await s.create();
+    s.answers.render = async () => err(error);
+    const failed = await s.publish(id);
+    expect(failed).toMatchObject({ state: "error", error: "the page could not be read", staleError: "the page could not be read" });
+    for (const field of ["reason", "staleReason"]) expect(failed).not.toHaveProperty(field);
+  });
+
+  it("is that the renderer threw also when it does so before it returns a promise", async () => {
+    const s = await setUp();
+    const id = await s.create();
+    s.answers.render = () => {
+      throw new TypeError("block is undefined");
+    };
+    expect(await s.publish(id)).toMatchObject({ error: "block is undefined", reason: "render-threw" });
+  });
+
+  it("is that of the asset when the renderer gives one without a path", async () => {
+    const s = await setUp();
+    const id = await s.create();
+    s.answers.render = async () => html([boundaryCast<RenderAsset>({ data: "1", contentType: "text/javascript" }, "host")]);
+    expect(await s.publish(id)).toMatchObject({ state: "error", reason: "asset-invalid" });
+  });
+
+  it.each<[string, Answer]>([
+    ["no answer", boundaryCast<Answer>(undefined, "host")],
+    ["an answer without a value", boundaryCast<Answer>({ ok: true }, "host")],
+    ["an asset that is none", html([boundaryCast<RenderAsset>(null, "host")])],
+  ])("is left out when the renderer gives %s, which is no error it threw", async (_what, answer) => {
+    const s = await setUp();
+    const id = await s.create();
+    s.answers.render = async () => answer;
+    const failed = await s.publish(id);
+    expect(failed).toMatchObject({ state: "error", error: expect.any(String) as unknown });
+    for (const field of ["reason", "staleReason"]) expect(failed).not.toHaveProperty(field);
   });
 
   it("is not read from the network error behind the answer of the renderer, which is none of the storage", async () => {

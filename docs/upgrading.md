@@ -1181,7 +1181,8 @@ online:
   `exports` says the same of an export. Run `delivery.retryStale` once the last 6.x process has stopped: it repeats the
   renders whose attempts were used up and records the cause. The next export replaces its own outcome. A 6.x process that
   still runs beside 7.0 can store such a text on a row 7.0 wrote, where it is shown, possibly beside the `reason` or
-  `staleReason` of the text it replaced; the same run replaces both.
+  `staleReason` of the text it replaced; the same run replaces both. After a rollback to 6.x and another update such a
+  row can be there as well: run `delivery.retryStale` again.
 - **`delivery.unpublish` succeeds** when the store refuses a deletion, and the steps after it run. It failed before, with
   503 or, when the store threw, with 500. It still answers 503 when the database fails. A pipeline that has to know reads
   the publish status.

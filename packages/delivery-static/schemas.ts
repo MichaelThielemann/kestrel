@@ -2,7 +2,7 @@ import { DELIVERY_REASONS } from "./reasons.ts";
 
 const NULLABLE_NUMBER = { type: ["number", "null"] };
 const NULLABLE_STRING = { type: ["string", "null"] };
-const REASON = { type: "string", enum: Object.keys(DELIVERY_REASONS) };
+const REASON = { type: "string", enum: Object.keys(DELIVERY_REASONS), description: "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one" };
 const STATE = { type: "string", enum: ["live", "error", "draft", "withheld"] };
 
 const FILES_KEPT = { type: "boolean" };

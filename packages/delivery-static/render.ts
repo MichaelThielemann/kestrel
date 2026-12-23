@@ -15,19 +15,21 @@ import { failureOf, NO_PUBLIC_PATH, pendingOf, storeFailure } from "./leftfiles.
 import { deliveryReasonOf, storageCauseOf } from "./reasons.ts";
 import type { Runtime } from "./runtime.ts";
 
+const RENDERER_KNOWS = /^(?:storage|render)-/;
+
 function rendererFailure(error: RendererError): Failure {
-  return { error: error.message, reason: deliveryReasonOf(error.details?.reason) ?? (error.code === "TRANSIENT" ? "render-unavailable" : "render-failed") };
+  const named = deliveryReasonOf(error.details?.reason);
+  return { error: error.message, reason: named !== null && RENDERER_KNOWS.test(named) ? named : error.code === "TRANSIENT" && error.retryable ? "render-unavailable" : error.code === "RENDER_FAILED" ? "render-failed" : null };
 }
 
 export function createRender(rt: Runtime) {
   const { config, content, site, renderer, blobs, db, logger, dependencies, locales, uploadedAssets, state } = rt.env;
   const { typeConfig, siteRules, readRow } = rt.base;
 
-  const renderWithTimeout = async (input: RenderInput): Promise<Result<RendererOutcome, RendererError> | "timeout"> => {
-    const rendering = renderer.render(input);
-    const settled = rendering.then(
-      (value) => ({ value }),
-      (reason: unknown) => ({ reason }),
+  const renderWithTimeout = async (input: RenderInput): Promise<{ answer: Result<RendererOutcome, RendererError> } | { threw: unknown } | "timeout"> => {
+    const settled = (async () => renderer.render(input))().then(
+      (answer) => ({ answer }),
+      (threw: unknown) => ({ threw }),
     );
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<"timeout">((resolve) => {
@@ -43,23 +45,24 @@ export function createRender(rt: Runtime) {
       });
       return "timeout";
     }
-    if ("reason" in winner) throw winner.reason;
-    return winner.value;
+    return winner;
   };
 
   const renderFormats = async (type: string, id: string, locale: string | undefined, path: string, document: Record<string, unknown>): Promise<{ outputs: Array<{ format: string; output: RenderOutput }> } | { withheld: Withheld } | { failure: Failure }> => {
     const outputs: Array<{ format: string; output: RenderOutput }> = [];
     const answers: Withheld[] = [];
     for (const format of config.formats) {
-      const rendered = await renderWithTimeout({ type, id, ...(locale === undefined ? {} : { locale }), path, format, document });
-      if (rendered === "timeout") return { failure: { error: `render timed out after ${dependencies.renderTimeoutSeconds}s`, reason: "render-timeout" } };
+      const settled = await renderWithTimeout({ type, id, ...(locale === undefined ? {} : { locale }), path, format, document });
+      if (settled === "timeout") return { failure: { error: `render timed out after ${dependencies.renderTimeoutSeconds}s`, reason: "render-timeout" } };
+      if ("threw" in settled) return { failure: { error: errorText(settled.threw), reason: "render-threw" } };
+      const rendered = settled.answer;
       if (isErr(rendered)) return { failure: rendererFailure(rendered.error) };
       if (rendered.value.kind === "withheld") {
         answers.push(rendered.value.reason === "gone" ? { reason: "gone" } : { reason: "redirected", target: rendered.value.target });
         continue;
       }
       for (const asset of rendered.value.assets ?? []) {
-        const assetPath = asset.path.replace(/^\/+/, "");
+        const assetPath = typeof asset.path === "string" ? asset.path.replace(/^\/+/, "") : "";
         if (assetPath === "" || assetPath.split("/").some((p) => p === "..")) return { failure: { error: `delivery/static: invalid asset path ${JSON.stringify(asset.path)}`, reason: "asset-invalid" } };
         const reservedAsset = reservedMatch(`/${assetPath}`, config.reservedPaths);
         if (reservedAsset !== undefined) return { failure: { error: `asset /${assetPath} lies under the reserved path ${reservedAsset}`, reason: "asset-reserved" } };
@@ -165,7 +168,7 @@ export function createRender(rt: Runtime) {
 
     const renderScope = await observeReads(() => renderFormats(type, id, locale, path, doc));
     const reads = [...linkScope.reads, ...renderScope.reads];
-    if (renderScope.result.status === "rejected") return failed({ error: errorText(renderScope.result.reason), reason: "render-crashed" }, { renderPath: null, written: {} }, reads);
+    if (renderScope.result.status === "rejected") return failed({ error: errorText(renderScope.result.reason), reason: null }, { renderPath: null, written: {} }, reads);
     const rendered = renderScope.result.value;
     if ("failure" in rendered) return failed(rendered.failure, { renderPath: null, written: {} }, reads);
     if ("withheld" in rendered) return rt.commit.commit(flight, output, before, renderId, { state: "withheld", path, error: null, withheld: rendered.withheld, sourceUpdatedAt: view.updatedAt }, { renderPath: null, written: {}, set: { kind: "none" }, failure: null });

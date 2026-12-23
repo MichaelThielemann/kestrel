@@ -21,10 +21,10 @@ export const DELIVERY_REASONS = {
   "render-timeout": "a render did not finish within renderTimeoutSeconds",
   "render-failed": "the renderer answered that it cannot render the page",
   "render-unavailable": "the renderer answered that it cannot render now; a repeated attempt can succeed",
-  "render-crashed": "the renderer threw an error instead of answering",
+  "render-threw": "the renderer threw an error instead of answering",
   "formats-disagree": "the formats of the page disagree on whether its address is withheld",
   "asset-reserved": "an asset of the renderer lies under a reserved path",
-  "asset-invalid": "the path of an asset of the renderer is empty or contains `..`",
+  "asset-invalid": "an asset of the renderer has no path, an empty one or one that contains `..`",
   reserved: "the path lies under a reserved path",
   "no-path": "the document has no address in the language",
 } as const;

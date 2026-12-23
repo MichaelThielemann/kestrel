@@ -19150,13 +19150,14 @@
                       "render-timeout",
                       "render-failed",
                       "render-unavailable",
-                      "render-crashed",
+                      "render-threw",
                       "formats-disagree",
                       "asset-reserved",
                       "asset-invalid",
                       "reserved",
                       "no-path"
-                    ]
+                    ],
+                    "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                   },
                   "withheld": {
                     "anyOf": [
@@ -19256,13 +19257,14 @@
                       "render-timeout",
                       "render-failed",
                       "render-unavailable",
-                      "render-crashed",
+                      "render-threw",
                       "formats-disagree",
                       "asset-reserved",
                       "asset-invalid",
                       "reserved",
                       "no-path"
-                    ]
+                    ],
+                    "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                   },
                   "dependencies": {
                     "type": [
@@ -19384,13 +19386,14 @@
                   "render-timeout",
                   "render-failed",
                   "render-unavailable",
-                  "render-crashed",
+                  "render-threw",
                   "formats-disagree",
                   "asset-reserved",
                   "asset-invalid",
                   "reserved",
                   "no-path"
-                ]
+                ],
+                "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
               },
               "withheld": {
                 "anyOf": [
@@ -19490,13 +19493,14 @@
                   "render-timeout",
                   "render-failed",
                   "render-unavailable",
-                  "render-crashed",
+                  "render-threw",
                   "formats-disagree",
                   "asset-reserved",
                   "asset-invalid",
                   "reserved",
                   "no-path"
-                ]
+                ],
+                "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
               },
               "dependencies": {
                 "type": [
@@ -20158,13 +20162,14 @@
                         "render-timeout",
                         "render-failed",
                         "render-unavailable",
-                        "render-crashed",
+                        "render-threw",
                         "formats-disagree",
                         "asset-reserved",
                         "asset-invalid",
                         "reserved",
                         "no-path"
-                      ]
+                      ],
+                      "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                     },
                     "skipped": {
                       "type": "boolean"
@@ -20213,13 +20218,14 @@
                         "render-timeout",
                         "render-failed",
                         "render-unavailable",
-                        "render-crashed",
+                        "render-threw",
                         "formats-disagree",
                         "asset-reserved",
                         "asset-invalid",
                         "reserved",
                         "no-path"
-                      ]
+                      ],
+                      "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                     },
                     "skipped": {
                       "type": "boolean"
@@ -20268,13 +20274,14 @@
                         "render-timeout",
                         "render-failed",
                         "render-unavailable",
-                        "render-crashed",
+                        "render-threw",
                         "formats-disagree",
                         "asset-reserved",
                         "asset-invalid",
                         "reserved",
                         "no-path"
-                      ]
+                      ],
+                      "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                     },
                     "skipped": {
                       "type": "boolean"
@@ -20323,13 +20330,14 @@
                         "render-timeout",
                         "render-failed",
                         "render-unavailable",
-                        "render-crashed",
+                        "render-threw",
                         "formats-disagree",
                         "asset-reserved",
                         "asset-invalid",
                         "reserved",
                         "no-path"
-                      ]
+                      ],
+                      "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                     },
                     "skipped": {
                       "type": "boolean"
@@ -20537,13 +20545,14 @@
                           "render-timeout",
                           "render-failed",
                           "render-unavailable",
-                          "render-crashed",
+                          "render-threw",
                           "formats-disagree",
                           "asset-reserved",
                           "asset-invalid",
                           "reserved",
                           "no-path"
-                        ]
+                        ],
+                        "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                       },
                       "since": {
                         "type": "number"
@@ -28665,13 +28674,14 @@
                             "render-timeout",
                             "render-failed",
                             "render-unavailable",
-                            "render-crashed",
+                            "render-threw",
                             "formats-disagree",
                             "asset-reserved",
                             "asset-invalid",
                             "reserved",
                             "no-path"
-                          ]
+                          ],
+                          "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                         },
                         "skipped": {
                           "type": "boolean"
@@ -28720,13 +28730,14 @@
                             "render-timeout",
                             "render-failed",
                             "render-unavailable",
-                            "render-crashed",
+                            "render-threw",
                             "formats-disagree",
                             "asset-reserved",
                             "asset-invalid",
                             "reserved",
                             "no-path"
-                          ]
+                          ],
+                          "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                         },
                         "skipped": {
                           "type": "boolean"
@@ -28775,13 +28786,14 @@
                             "render-timeout",
                             "render-failed",
                             "render-unavailable",
-                            "render-crashed",
+                            "render-threw",
                             "formats-disagree",
                             "asset-reserved",
                             "asset-invalid",
                             "reserved",
                             "no-path"
-                          ]
+                          ],
+                          "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                         },
                         "skipped": {
                           "type": "boolean"
@@ -28830,13 +28842,14 @@
                             "render-timeout",
                             "render-failed",
                             "render-unavailable",
-                            "render-crashed",
+                            "render-threw",
                             "formats-disagree",
                             "asset-reserved",
                             "asset-invalid",
                             "reserved",
                             "no-path"
-                          ]
+                          ],
+                          "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                         },
                         "skipped": {
                           "type": "boolean"
@@ -37331,13 +37344,14 @@
                       "render-timeout",
                       "render-failed",
                       "render-unavailable",
-                      "render-crashed",
+                      "render-threw",
                       "formats-disagree",
                       "asset-reserved",
                       "asset-invalid",
                       "reserved",
                       "no-path"
-                    ]
+                    ],
+                    "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                   },
                   "withheld": {
                     "anyOf": [
@@ -37437,13 +37451,14 @@
                       "render-timeout",
                       "render-failed",
                       "render-unavailable",
-                      "render-crashed",
+                      "render-threw",
                       "formats-disagree",
                       "asset-reserved",
                       "asset-invalid",
                       "reserved",
                       "no-path"
-                    ]
+                    ],
+                    "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                   },
                   "dependencies": {
                     "type": [
@@ -38666,13 +38681,14 @@
                               "render-timeout",
                               "render-failed",
                               "render-unavailable",
-                              "render-crashed",
+                              "render-threw",
                               "formats-disagree",
                               "asset-reserved",
                               "asset-invalid",
                               "reserved",
                               "no-path"
-                            ]
+                            ],
+                            "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                           },
                           "since": {
                             "type": "number"
@@ -39798,13 +39814,14 @@
                           "render-timeout",
                           "render-failed",
                           "render-unavailable",
-                          "render-crashed",
+                          "render-threw",
                           "formats-disagree",
                           "asset-reserved",
                           "asset-invalid",
                           "reserved",
                           "no-path"
-                        ]
+                        ],
+                        "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                       },
                       "withheld": {
                         "anyOf": [
@@ -39904,13 +39921,14 @@
                           "render-timeout",
                           "render-failed",
                           "render-unavailable",
-                          "render-crashed",
+                          "render-threw",
                           "formats-disagree",
                           "asset-reserved",
                           "asset-invalid",
                           "reserved",
                           "no-path"
-                        ]
+                        ],
+                        "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                       },
                       "dependencies": {
                         "type": [

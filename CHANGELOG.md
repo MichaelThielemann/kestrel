@@ -738,10 +738,10 @@ section and later are checked against the rule reference.
 - `delivery-static`: the publish status of an entry names the cause of `error` in `reason` and that of `staleError` in
   `staleReason`, and each entry of `failures.outputs` of `delivery.readTypeStatus` has `reason`, for a failed render as for
   a file that was not deleted. `DELIVERY_REASONS` lists the values with the situation each stands for: the storage reasons,
-  `render-timeout`, `render-failed`, `render-unavailable`, `render-crashed`, `formats-disagree`, `asset-reserved`,
+  `render-timeout`, `render-failed`, `render-unavailable`, `render-threw`, `formats-disagree`, `asset-reserved`,
   `asset-invalid`, `reserved` and `no-path`; the README has the table. The field is left out when the cause is not known,
-  also in `exports`, and for an error stored before the upgrade. A renderer names one of the values itself in
-  `details.reason` of its failure. Two nullable columns of `delivery_publish_status`, `errorReason` and `staleReason`, are
+  also in `exports`, and for an error stored before the upgrade. A renderer names one of the values that start with
+  `storage-` or `render-` itself in `details.reason` of its failure. Two nullable columns of `delivery_publish_status`, `errorReason` and `staleReason`, are
   added at start-up.
 - `replication-sqlite`: after a snapshot the store refused at the only attempt, before it took a byte, the next sync ships
   frames without removing anything, so a key without the right to delete is enough. After any other failure, a thrown one

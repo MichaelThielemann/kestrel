@@ -65,7 +65,7 @@ renderer asset under a reserved path fails the same way, naming the asset's own 
 Every `Delivery` method returns a `Result`; a failure is an `Err(KestrelError)`, never an exception.
 A render failure (`RENDER_FAILED` or `TRANSIENT` from `renderer@2`) is not a step failure: it is
 recorded on the status row as `state: "error"` with the message and its [reason](#reasons), and the remaining locales are
-still published. The same holds for an asset path that is empty or contains a `..` segment. Only wiring bugs throw
+still published. The same holds for an asset path that is missing, empty or contains a `..` segment. Only wiring bugs throw
 (unknown type, unconfigured type).
 
 | Step | reads | writes | codes |
@@ -1275,9 +1275,12 @@ Used by 14 of 148 pipelines in `examples/minimal`.
 does not know as no reason. The field is left out when the cause is not known, and for an error an earlier release stored.
 
 A failed render has any of them, a file that was not deleted and a failed export only those that start with `storage-`,
-which are the [storage reasons](../../docs/contracts.md#storage-reasons) of the blob store and the database. A renderer
-that names one of the values in `details.reason` of its failure sets it, otherwise `TRANSIENT` is `render-unavailable` and
-`RENDER_FAILED` is `render-failed`.
+which are the [storage reasons](../../docs/contracts.md#storage-reasons) of the blob store and the database.
+
+A renderer sets the reason with a value of the list that starts with `storage-` or `render-` in `details.reason` of its
+failure; the others only this module can tell, so it does not take them over. Otherwise `RENDER_FAILED` is `render-failed`,
+`TRANSIENT` with `retryable: true` is `render-unavailable`, and `TRANSIENT` with `retryable: false` has no reason. A
+renderer that throws gives `render-threw`.
 
 | Reason | Situation |
 |---|---|
@@ -1296,9 +1299,9 @@ that names one of the values in `details.reason` of its failure sets it, otherwi
 | `render-timeout` | a render did not finish within renderTimeoutSeconds |
 | `render-failed` | the renderer answered that it cannot render the page |
 | `render-unavailable` | the renderer answered that it cannot render now; a repeated attempt can succeed |
-| `render-crashed` | the renderer threw an error instead of answering |
+| `render-threw` | the renderer threw an error instead of answering |
 | `formats-disagree` | the formats of the page disagree on whether its address is withheld |
 | `asset-reserved` | an asset of the renderer lies under a reserved path |
-| `asset-invalid` | the path of an asset of the renderer is empty or contains `..` |
+| `asset-invalid` | an asset of the renderer has no path, an empty one or one that contains `..` |
 | `reserved` | the path lies under a reserved path |
 | `no-path` | the document has no address in the language |
