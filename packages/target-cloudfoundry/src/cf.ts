@@ -25,8 +25,8 @@ export class CfUnfinished extends OpsError {
   }
 }
 
-/** The runner of the `cf` found on `PATH` in `env`, with colored and trace output switched off. */
-export function cfRunner(env: NodeJS.ProcessEnv): CfRunner {
+/** The runner of the `cf` found on `PATH` in `env`, with colored and trace output switched off. `redact` masks the secrets the caller knows in what a failed call wrote, before anything of it is cut. */
+export function cfRunner(env: NodeJS.ProcessEnv, redact?: (text: string) => string): CfRunner {
   return (args, options = {}) => {
     const timeoutMs = options.timeoutMs ?? 120_000;
     return new Promise((resolve, reject) => {
@@ -34,7 +34,7 @@ export function cfRunner(env: NodeJS.ProcessEnv): CfRunner {
         if (error === null) resolve({ code: 0, stdout });
         else if (error.code === "ENOENT") reject(new OpsError("the cf CLI is not on PATH, so the platform cannot be asked", 2, "target", { hint: "install it and log in with cf login" }));
         else if (error.killed === true) reject(new CfUnfinished(`cf ${args[0] ?? ""} did not finish within ${Math.round(timeoutMs / 1000)} s`));
-        else if (typeof error.code === "number") resolve({ code: error.code, stdout, complaint: mayShowComplaint(args) ? shownComplaint(stderr) : undefined });
+        else if (typeof error.code === "number") resolve({ code: error.code, stdout, complaint: mayShowComplaint(args) ? shownComplaint(stderr, redact) : undefined });
         else if (error.signal) reject(new CfUnfinished(`cf ${args[0] ?? ""} ended by ${error.signal}`));
         else reject(new OpsError(`cf ${args[0] ?? ""} could not run: ${error.code ?? "cause unknown"}`, 1, "target"));
       });

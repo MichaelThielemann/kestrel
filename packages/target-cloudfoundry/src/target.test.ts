@@ -537,7 +537,8 @@ describe("Cloud Foundry target", { timeout: 60_000 }, () => {
     expect(cf.applied).toEqual([]);
     await t.setDroplet("0b1e9d4c-2f3a-4e5b-8c6d-7a8b9c0d1e2f");
     const evidence = (await t.stopEvidence?.()) ?? [];
-    expect(evidence.some((line) => line.includes("logs") && line.includes("cf target -o example-org -s dev"))).toBe(true);
+    expect(evidence).toContain(`the logs of ${API.name} were not read: cf targets org example-org and space staging, the environment names org example-org and space dev`);
+    expect(evidence.join("\n")).not.toContain("cf target -o");
     await t.start();
     expect(cf.actions.map((action) => `${action.space} ${action.action}`)).toEqual(["dev stop", "dev set-droplet", "dev start"]);
     expect(twin).toMatchObject({ state: "STARTED", running: 1, droplet: "d7c1a3e0-0000-4000-8000-000000000001" });
@@ -576,7 +577,16 @@ describe("Cloud Foundry target", { timeout: 60_000 }, () => {
     cf.routes.push(({ url }) => (url.pathname === `/v3/apps/${API.guid}` ? { code: 1, stdout: "FAILED\n", stderr: `Error reaching the server\nAuthorization: bearer ${SECRET}\nSTORAGE_SECRET=${SECRET}\n` } : undefined));
     const error = await failure((await target()).status());
     expect(error.message).toMatch(/exited with 1$/);
-    expect(error.output).toBe("Error reaching the server Authorization: [redacted] [redacted] STORAGE_SECRET=[redacted]");
+    expect(error.output).toBe("Error reaching the server Authorization: [redacted]");
+  });
+
+  it("masks a secret of the run in what cf wrote, also where the line is cut", async () => {
+    const said = (secret: string): string => `${"word ".repeat(58)}${secret} ${secret}`;
+    cf.routes.push(({ url }) => (url.pathname === `/v3/apps/${API.guid}` ? { code: 1, stdout: "FAILED\n", stderr: said("plainlysecret") } : undefined));
+    const t = await cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev" }, { root, clock: Date.now, redact: (text) => text.replaceAll("plainlysecret", "[redacted]") }, { env: cf.env(), pollMs: 5, retryDelaysMs: [1, 1] });
+    const error = await failure(t.status());
+    expect(error.output).toMatch(/^word .*word \[red/);
+    expect(error.output).not.toContain("plain");
   });
 
   it("carries the detail the platform gives for an error as output", async () => {

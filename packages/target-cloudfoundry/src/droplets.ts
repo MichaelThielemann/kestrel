@@ -184,7 +184,7 @@ export async function restoreDroplet(session: CfSession, file: string): Promise<
   for (;;) {
     const now = await session.api(`/v3/droplets/${guid}`, dropletSchema);
     if (now.state === "STAGED") return guid;
-    if (now.state === "FAILED" || now.state === "EXPIRED") throw new OpsError(`the uploaded droplet ${guid} of ${session.app} ended in state ${now.state}, so the platform cannot start it`, 1, "target", { output: typeof now.error === "string" ? shownComplaint(now.error) : undefined });
+    if (now.state === "FAILED" || now.state === "EXPIRED") throw new OpsError(`the uploaded droplet ${guid} of ${session.app} ended in state ${now.state}, so the platform cannot start it`, 1, "target", { output: typeof now.error === "string" ? shownComplaint(now.error, session.deps.redact) : undefined });
     if (session.deps.clock() >= deadline) throw new OpsError(`the uploaded droplet ${guid} of ${session.app} was not staged within 600 s; the platform may still stage it, and the app was not changed`, 1, "target");
     await sleep(session.pollMs);
   }

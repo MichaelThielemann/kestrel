@@ -2,42 +2,120 @@ import { stripVTControlCharacters } from "node:util";
 import type { z } from "zod";
 
 const MAX_LENGTH = 300;
+const MAX_READ = 4096;
 const MASK = "[redacted]";
 const GUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const SHOWN_COMMANDS: ReadonlySet<string> = new Set(["target", "app", "create-package", "download-droplet"]);
-const VARIABLES_PATH = /\/(env|environment_variables)(\/|\?|$)/;
+const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?Z$/;
+const HOST_PORT = /^(localhost|[a-z\d-]+(\.[a-z\d-]+)+)(:\d{1,5})?$/i;
+const CONNECTION = /^([\d.]+:\d{1,5})->([\d.]+:\d{1,5})$/;
+const URL_WORD = /^(["'`(<[]*)([a-z][a-z\d+.-]{0,15}:\/\/)(.*)$/i;
+const OPENING = /^["'`(<[]+/;
+const CLOSING = /["'`)>\].,:;!?…]+$/;
+const PUNCTUATION = /^["'`()<>[\].,:;!?…|*>•–—-]{1,3}$/;
 
-const RULES: ReadonlyArray<readonly [RegExp, string]> = [
-  [/-----BEGIN [^-]*-----.*?(-----END [^-]*-----|$)/g, MASK],
-  [/\b(bearer|basic)\s+\S+/gi, `$1 ${MASK}`],
-  [/\beyJ[\w-]+(\.[\w-]*)+/g, MASK],
-  [/(\b[a-z][a-z\d+.-]*:\/\/)\S*@/gi, `$1${MASK}@`],
-  [/(["']?[\w.-]*(?:token|secret|password|passphrase|passwd|passcode|pwd|key|credential|cookie|auth)[\w.-]*["']?\s*:\s*)("[^"]*"?|'[^']*'?|\S+)/gi, `$1${MASK}`],
-  [/([\w.-]+["']?\s*=\s*)("[^"]*"?|'[^']*'?|\S+)/g, `$1${MASK}`],
-  [/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, MASK],
-];
-const LONG_WORD = /[\w+=-]{32,}/g;
+const SHOWN_COMMANDS: ReadonlySet<string> = new Set(["target", "app", "create-package", "download-droplet"]);
+const SHOWN_PATHS = /^\/v3\/(apps\/[0-9a-f-]{36}(\/(processes\/web(\/stats)?|droplets(\/current)?|revisions|actions\/(start|stop)))?|droplets\/[0-9a-f-]{36}|deployments|audit_events)(\?|$)/;
+
+const PLAIN = /^(\p{Lu}?\p{Ll}{0,20}|\p{Lu}{1,14}|\p{Lu}{2,8}s|(\p{Lu}\p{Ll}{2,12}){2,5}|\d{1,5})$/u;
+const NUMBERED = /^([a-z]{1,2}\d{1,2}|x509|cflinuxfs\d|\d{1,5}(ms|s|m|h|[KMGT]i?B?))$/;
+const SETTING = /^["'`]*[A-Z][A-Z\d]*(_[A-Z\d]+)+["'`]*:/;
+const FLAG = /^["'`(<[]*-+[a-z]/i;
+const SHORT_FLAG = /^["'`(<[]*(-[a-z]|--[a-z-]{2,30})["'`)>\].,:;]*$/i;
+const CREDENTIAL = /token|secret|pass(?!ed\b|es\b|ing\b)|pwd|(?<![a-z])pw(?![a-z])|key|cred|cookie|bearer|basic|signature|session|jwt|otp|pin\b|auth(?!ority|ori[sz]ed|enticat)/i;
+const AFTER_CREDENTIAL: ReadonlySet<string> = new Set(
+  "a access again and are auth authenticate back be been credentials expired failed for has have id in incorrect invalid is log logged malformed missing no not or please re-authenticate refresh rejected required revoked session the to token tokens try unknown was were".split(" "),
+);
 
 /**
- * Whether what cf says about a failed call with `args` may reach the terminal: only for the calls whose output names
- * neither the environment of the app nor a credential. A call that sends a request body, reads variables, applies a
- * manifest, stages a package or prints logs never qualifies.
+ * Whether what cf says about a failed call with `args` may reach the terminal: only for the calls listed here, whose
+ * output names neither the environment of the app nor a credential. A `cf curl` counts by its path and never with a
+ * request body, so a call of a new path shows nothing until its path is added.
  */
 export function mayShowComplaint(args: readonly string[]): boolean {
   const [command = "", path = ""] = args;
-  if (command === "curl") return !args.includes("-d") && !VARIABLES_PATH.test(path);
+  if (command === "curl") return !args.includes("-d") && SHOWN_PATHS.test(path);
   return SHOWN_COMMANDS.has(command);
 }
 
+const coreOf = (word: string): string => word.replace(OPENING, "").replace(CLOSING, "").replace(/(\p{L})['’](t|s|re|ve|ll|d)$/u, "$1");
+
+function isPlain(core: string): boolean {
+  let numbered = 0;
+  const isName = (name: string): boolean => name.length < 32 && name.split(/[-_]/).every((part) => PLAIN.test(part) || (NUMBERED.test(part) && ++numbered === 1));
+  return core.split("/").every((segment) => GUID.test(segment) || (segment.length <= 100 && segment.split(".").every(isName)));
+}
+
+const isShown = (word: string): boolean => {
+  const core = coreOf(word);
+  if (core === "") return PUNCTUATION.test(word);
+  if (word.length > 200) return false;
+  const ends = CONNECTION.exec(core)?.slice(1);
+  return TIME.test(core) || isPlain(core) || (ends !== undefined && ends.every((end) => HOST_PORT.test(end))) || (HOST_PORT.test(core) && isPlain(core.replace(/:\d+$/, "")));
+};
+
+interface Shown {
+  text: string;
+  last: boolean;
+}
+
+const hidden = (last: boolean): Shown => ({ text: MASK, last });
+
+function shownUrl(opening: string, scheme: string, rest: string): Shown {
+  const closing = /["'`)>\].,:;]*$/.exec(rest)?.[0] ?? "";
+  const address = rest.slice(0, rest.length - closing.length);
+  const query = address.search(/[?#]/);
+  const place = query < 0 ? address : address.slice(0, query);
+  const at = address.lastIndexOf("@");
+  const [host = "", ...path] = (at < 0 ? place : address.slice(at + 1)).split("/");
+  if (!HOST_PORT.test(host) || !isPlain(host.replace(/:\d+$/, ""))) return hidden(true);
+  const user = at < 0 ? "" : `${MASK}@`;
+  const shownPath = at < 0 && path.length > 0 ? `/${isPlain(path.join("/")) ? path.join("/") : MASK}` : "";
+  const open = !/["'`]/.test(closing);
+  return { text: `${opening}${scheme}${user}${host}${shownPath}${query < 0 ? "" : `?${MASK}`}${closing}`, last: open && (query >= 0 || at >= 0) };
+}
+
+function shownWord(word: string): Shown {
+  if (/^["'`]*-{3}/.test(word)) return hidden(true);
+  const url = URL_WORD.exec(word);
+  if (url !== null) return shownUrl(url[1] ?? "", url[2] ?? "", url[3] ?? "");
+  const equals = word.indexOf("=");
+  if (equals >= 0) return equals > 0 && isShown(word.slice(0, equals)) ? { text: `${word.slice(0, equals)}=`, last: true } : hidden(true);
+  if (/[{}\\]/.test(word)) return hidden(true);
+  if (FLAG.test(word)) return SHORT_FLAG.test(word) ? { text: word, last: true } : hidden(true);
+  const named = SETTING.test(word) || /["'`]:/.test(word) || (word.includes(":") && CREDENTIAL.test(word));
+  if (named) return /:$/.test(word) && (isShown(word) || SETTING.test(word)) ? { text: word, last: true } : hidden(true);
+  return isShown(word) ? { text: word, last: false } : hidden(false);
+}
+
 /**
- * `text` as one line of at most 300 characters without credentials and e-mail addresses: tokens, private keys, the value of every
- * `key=value` and of every key named like a credential, the user part of a URL, every e-mail address, and any other word of 32 characters
- * or more that is no guid are masked before the line is cut. Undefined when nothing is left.
+ * `text` as one line of at most 300 characters in which only known forms stand: plain words, short numbers, guids,
+ * times, host names with a port, and URLs without user, query and fragment; every other word reads `[redacted]`.
+ * Nothing more is shown after an assignment, a flag, JSON, the name of a variable or a credential with a colon, or an
+ * unfinished URL, since a value can go on over several words; after any other word that names a credential, the line
+ * goes on only with words that say what became of it, such as `expired`. A secret that is a plain word without such a
+ * sign is masked only by `redact`, which gets the whole text first, so neither the bound of 4096 characters that are
+ * read nor the end of the line leaves the start of one. Undefined when nothing is left.
  */
-export function shownComplaint(text: string): string | undefined {
-  let line = stripVTControlCharacters(text).replaceAll(/\s+/g, " ").trim();
-  for (const [pattern, mask] of RULES) line = line.replaceAll(pattern, mask);
-  line = line.replaceAll(LONG_WORD, (word) => (GUID.test(word) ? word : MASK));
+export function shownComplaint(text: string, redact: (text: string) => string = (whole) => whole): string | undefined {
+  const known = redact(text);
+  const words = redact(stripVTControlCharacters(known.slice(0, MAX_READ))).split(/\s+/);
+  if (known.length > MAX_READ) words.pop();
+  const shown: string[] = [];
+  const mask = (): void => void (shown.at(-1)?.endsWith(MASK) === true || shown.push(MASK));
+  let guarded = false;
+  for (const [index, word] of words.entries()) {
+    if (word === "") continue;
+    const { text: line, last } = guarded && !AFTER_CREDENTIAL.has(coreOf(word).toLowerCase()) ? hidden(true) : shownWord(word);
+    if (line === MASK) mask();
+    else shown.push(line);
+    if (last) {
+      if (line.endsWith("=")) shown.push(`${shown.pop() ?? ""}${MASK}`);
+      else if (words.slice(index + 1).some((next) => next !== "")) mask();
+      break;
+    }
+    guarded ||= CREDENTIAL.test(word);
+  }
+  const line = shown.join(" ");
   if (line === "") return undefined;
   return line.length > MAX_LENGTH ? `${line.slice(0, MAX_LENGTH - 1)}…` : line;
 }

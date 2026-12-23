@@ -59,7 +59,6 @@ const eventsSchema = z.object({ resources: z.array(z.object({ type: z.string(), 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 const messageOf = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
 const hintOf = (cause: unknown): string | undefined => (cause instanceof OpsError ? cause.hint : undefined);
-const messageWithHint = (cause: unknown): string => messageOf(cause) + (hintOf(cause) === undefined ? "" : ` (${hintOf(cause)})`);
 
 const RETRIED_TITLES: ReadonlySet<string> = new Set(["CF-ServiceUnavailable", "CF-RateLimitExceeded"]);
 
@@ -79,7 +78,7 @@ const FAILURE_WORD = /error|fail|timeout|timed out|killed/i;
 
 /** Builds a target for the app named in `raw`; see {@link CloudFoundryTarget}. */
 export function cloudFoundryTarget(raw: Record<string, unknown>, deps: TargetDeps, options: CloudFoundryOptions = {}): Promise<CloudFoundryTarget> {
-  return targetOnRunner(raw, deps, options, cfRunner(options.env ?? process.env));
+  return targetOnRunner(raw, deps, options, cfRunner(options.env ?? process.env, deps.redact));
 }
 
 /** {@link cloudFoundryTarget} on a runner other than the `cf` executable of `PATH`; kept out of the package entry. */
@@ -148,7 +147,7 @@ export async function targetOnRunner(raw: Record<string, unknown>, deps: TargetD
     if (Array.isArray(errors) && errors.length > 0) {
       const texts = (member: string): string[] => errors.map((e: unknown): unknown => Reflect.get(Object(e), member)).filter((t): t is string => typeof t === "string");
       const titles = texts("title");
-      const output = mayShowComplaint(args) ? shownComplaint(texts("detail").filter((detail) => !titles.includes(detail)).join("; ")) : undefined;
+      const output = mayShowComplaint(args) ? shownComplaint(texts("detail").filter((detail) => !titles.includes(detail)).join("; "), deps.redact) : undefined;
       return { ok: false, again: titles.some((title) => RETRIED_TITLES.has(title)), error: new CfApiError(`cf curl ${path} answered ${titles.join(", ") || "an error"}${http}`, titles, { output }) };
     }
     const parsed = schema.safeParse(body);
@@ -330,14 +329,14 @@ export async function targetOnRunner(raw: Record<string, unknown>, deps: TargetD
         const events = await api(`/v3/audit_events?target_guids=${guid}&order_by=-created_at&per_page=20`, eventsSchema);
         for (const event of events.resources.filter((e) => EVIDENCE_EVENT.test(e.type)).slice(0, 5)) lines.push(`${event.created_at} ${event.type}`);
       } catch (error) {
-        lines.push(`the platform events of ${app} could not be read: ${messageWithHint(error)}`);
+        lines.push(`the platform events of ${app} could not be read: ${messageOf(error)}`);
       }
       let logs: CfResult | null = null;
       try {
         await confirmTarget();
         logs = await run(["logs", app, "--recent"], { timeoutMs: 60_000 });
       } catch (error) {
-        lines.push(`the logs of ${app} were not read: ${messageWithHint(error)}`);
+        lines.push(`the logs of ${app} were not read: ${messageOf(error)}`);
       }
       if (logs === null) return lines;
       if (logs.code !== 0) lines.push(`cf logs ${app} --recent exited with ${logs.code}`);

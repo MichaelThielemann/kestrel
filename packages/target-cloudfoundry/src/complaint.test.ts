@@ -37,6 +37,71 @@ describe("shownComplaint", () => {
     }
   });
 
+  it("shows nothing of a value whose form alone does not tell that it is a credential, nor of its later words", () => {
+    const forms = [
+      "the store refused Zq8/vT2nLxR0pW7/ybEh4KsUoMc1AfGdJ9iNtXwQ",
+      "the store refused AKIAQ7EXAMPLE2PLNTD",
+      "the store refused c3dvcmRmaXNo",
+      '{\\"storage\\":{\\"value\\":\\"swordfish horse\\"}}',
+      '{"storage":{"value":"swordfish horse"}}',
+      '"db": "swordfish horse"',
+      "client --password swordfish horse",
+      "client -p swordfish horse",
+      "client -pswordfish horse",
+      "client --passphrase=swordfish horse",
+      "pass: swordfish horse",
+      "pass:swordfish horse",
+      "the password is swordfish horse",
+      "site_pw: swordfish horse",
+      "DATABASE_LINE: swordfish horse",
+      "STORAGE_LINE=swordfish horse",
+      "storage = swordfish horse",
+      "body password%3Dswordfish%26user%3Dhorse refused",
+      "address https%3A%2F%2Fhorse%3Aswordfish%40db.example.test refused",
+      "horse:swordfish refused",
+      "https://api.example.test/v3/apps?name=swordfish horse",
+      "https://api.example.test/v3/apps#swordfish",
+      "https://horse:sword fish@db.example.test",
+      "https://site:swordfish/horse@db.example.test/site",
+    ];
+    for (const form of forms) {
+      const line = shownComplaint(`before ${form}`) ?? "";
+      expect(line, form).toMatch(/^before .*\[redacted\]/);
+      expect(line, form).not.toMatch(/(?<!pas)sword|fish|horse|Zq8|vT2n|ybEh|AKIA|c3dv/);
+    }
+  });
+
+  it("keeps the sentences in which cf and the platform name a cause", () => {
+    for (const sentence of [
+      "The token expired, was revoked, or the token ID is incorrect. Please log back in to re-authenticate.",
+      "Credentials were rejected, please try again.",
+      "Not logged in. Use 'cf login' to log in.",
+      "tls: failed to verify certificate: x509: certificate signed by unknown authority of this host",
+      "You have exceeded your organization's memory limit: app requested more memory than available (CF-AppMemoryQuotaExceeded)",
+      "The app package is invalid: 10010",
+      "read tcp 192.0.2.7:51812->192.0.2.9:443: connection reset by peer",
+    ])
+      expect(shownComplaint(sentence)).toBe(sentence);
+    expect(shownComplaint('Get "https://api.example.test/v3/apps?names=site": dial tcp: lookup api.example.test on 192.0.2.53:53: no such host')).toBe('Get "https://api.example.test/v3/apps?[redacted]": dial tcp: lookup api.example.test on 192.0.2.53:53: no such host');
+    expect(shownComplaint("No org targeted, use 'cf target -o ORG'")).toBe("No org targeted, use 'cf target -o [redacted]");
+  });
+
+  it("masks a secret of the run before it cuts, whatever the secret looks like", () => {
+    const redact = (text: string): string => text.replaceAll("swordfish", "[redacted]");
+    for (const before of [270, 285, 290, 295, 299, 4080, 4090, 4095]) {
+      const line = shownComplaint(`${"word ".repeat(1000).slice(0, before)} swordfish refused`, redact) ?? "";
+      expect(line.length).toBeLessThanOrEqual(300);
+      expect(line, String(before)).not.toMatch(/ s\w{0,8}…?$/);
+    }
+    expect(shownComplaint("swordfish refused", redact)).toBe("[redacted] refused");
+  });
+
+  it("answers at once for a text of any size and form", () => {
+    const started = performance.now();
+    for (const text of ['"a.key"'.repeat(5000), '"a.key" '.repeat(5000), "a".repeat(200_000), "-----BEGIN ".repeat(20_000), "a://".repeat(50_000), "a@".repeat(100_000), "'".repeat(200_000), " \n".repeat(200_000), "\u001b[".repeat(100_000)]) expect((shownComplaint(text) ?? "").length).toBeLessThanOrEqual(300);
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+
   it("masks an e-mail address, which names a person", () => {
     expect(shownComplaint("User jane.doe+ops@example.test is not authorized in space dev")).toBe("User [redacted] is not authorized in space dev");
   });
@@ -53,8 +118,8 @@ describe("shownComplaint", () => {
 describe("mayShowComplaint", () => {
   it("allows only calls whose output names neither the environment nor a credential", () => {
     const guid = "0b1c2d3e-0000-4000-8000-000000000009";
-    for (const args of [["target"], ["app", "site-api", "--guid"], ["create-package", "site-api", "-p", "."], ["download-droplet", "site-api"], ["curl", `/v3/apps/${guid}`], ["curl", `/v3/droplets/${guid}`, "-X", "DELETE"]]) expect(mayShowComplaint(args), args.join(" ")).toBe(true);
-    for (const args of [["apply-manifest", "-f", "m.yml"], ["stage-package", "site-api"], ["logs", "site-api", "--recent"], ["env", "site-api"], ["login"], ["curl", `/v3/apps/${guid}/environment_variables`], ["curl", `/v3/apps/${guid}/env`, "-i"], ["curl", `/v3/processes/${guid}`, "-X", "PATCH", "-d", "@body"], []]) expect(mayShowComplaint(args), args.join(" ")).toBe(false);
+    for (const args of [["target"], ["app", "site-api", "--guid"], ["create-package", "site-api", "-p", "."], ["download-droplet", "site-api"], ["curl", `/v3/apps/${guid}`], ["curl", `/v3/droplets/${guid}`, "-X", "DELETE"], ["curl", `/v3/apps/${guid}/processes/web/stats`], ["curl", `/v3/apps/${guid}/droplets?per_page=100`], ["curl", `/v3/apps/${guid}/actions/start`, "-X", "POST"], ["curl", `/v3/audit_events?target_guids=${guid}`, "-i"]]) expect(mayShowComplaint(args), args.join(" ")).toBe(true);
+    for (const args of [["apply-manifest", "-f", "m.yml"], ["stage-package", "site-api"], ["logs", "site-api", "--recent"], ["env", "site-api"], ["login"], ["curl", `/v3/apps/${guid}/environment_variables`], ["curl", `/v3/apps/${guid}/env`, "-i"], ["curl", `/v3/apps/${guid}/environment%5Fvariables`], ["curl", `/v3/apps/${guid}/../${guid}/env`], ["curl", "/v3/service_credential_bindings"], ["curl", `/v3/processes/${guid}`], ["curl"], ["curl", `/v3/processes/${guid}`, "-X", "PATCH", "-d", "@body"], []]) expect(mayShowComplaint(args), args.join(" ")).toBe(false);
   });
 });
 
