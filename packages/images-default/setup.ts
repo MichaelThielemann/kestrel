@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
+import { countWrites } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
 import type { Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok } from "@michaelthielemann/kestrel/result";
@@ -43,7 +44,8 @@ async function prepareRenders(config: Config, deps: ImagesDeps): Promise<Renders
 
 export async function prepareEnv(config: Config, deps: ImagesDeps, now: () => number): Promise<{ env: Env; state: State }> {
   sharp.cache(false);
-  const { blobs, db, logger } = deps;
+  const { db, logger } = deps;
+  const { blobs, writes } = countWrites(deps.blobs);
   const library = deps.media;
   const bus = deps.events;
   const slots = createSlots(config.renderConcurrency ?? DEFAULT_RENDER_CONCURRENCY, config.renderTimeoutMs, (mediaId) => {
@@ -97,7 +99,7 @@ export async function prepareEnv(config: Config, deps: ImagesDeps, now: () => nu
   const renders = await prepareRenders(config, deps);
 
   return {
-    env: { config, blobs, db, logger, library, ...renders, bus, now, baseSizes, baseSource, maxAttempts, writerId: randomUUID() },
+    env: { config, blobs, writes, db, logger, library, ...renders, bus, now, baseSizes, baseSource, maxAttempts, writerId: randomUUID() },
     state: {
       effective: initialSizes.value,
       registrySeen: false,
@@ -105,6 +107,7 @@ export async function prepareEnv(config: Config, deps: ImagesDeps, now: () => nu
       closed: false,
       currentJobId: latestJob.value.items[0]?.id ?? null,
       loopActive: false,
+      walk: null,
       stopRequested: false,
       idleWaiters: [],
       claims: 0,

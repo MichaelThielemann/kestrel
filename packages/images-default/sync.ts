@@ -1,4 +1,4 @@
-import { causedOutsideEntry } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
+import { causedOutsideEntry, createEntryLoop, type EntryLoop } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { errorData } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
@@ -9,8 +9,28 @@ import { ITEMS, JOBS, VARIANTS } from "./collections.ts";
 import { ELIGIBLE } from "./generate.ts";
 import { spec } from "./sizes.ts";
 
+interface Place {
+  cursor: string;
+  done: number;
+  failed: number;
+}
+
+/** A run of the sync job over one chunk of the library, or over several while a refused picture is undecided. */
+export interface Walk {
+  jobId: string;
+  /** The start of the chunk at hand. */
+  start: Place;
+  /** Where a run that halts goes on: the start of the chunk at hand, or of the earlier one whose refused picture is still undecided. */
+  resume: Place;
+  done: number;
+  failed: number;
+  loop: EntryLoop<string, KestrelError>;
+  /** The pictures whose failure came before their render. */
+  unplaced: Set<string>;
+}
+
 export function createSync(rt: Runtime) {
-  const { config, db, logger, library, now, endRenders } = rt.env;
+  const { config, db, logger, library, now, endRenders, writes } = rt.env;
   const { state } = rt;
   const { calls, detections } = state;
 
@@ -32,61 +52,86 @@ export function createSync(rt: Runtime) {
     }
   }
 
+  const pictures = (failed: (mediaId: string, error: KestrelError) => void): EntryLoop<string, KestrelError> =>
+    createEntryLoop<string, KestrelError>({
+      writes,
+      failed: async (mediaId, error) => {
+        failed(mediaId, error);
+        return causedOutsideEntry(error) ? rt.rendering.countRefusal(mediaId) : ok(undefined);
+      },
+    });
+
+  function startWalk(job: Job): Walk {
+    const start: Place = { cursor: job.cursor, done: job.done, failed: job.failed };
+    const walk: Walk = {
+      jobId: job.id,
+      start,
+      resume: start,
+      done: start.done,
+      failed: start.failed,
+      loop: pictures((mediaId, error) => {
+        logger.error(`images: sync job skipped media/${mediaId}, it could not be ${walk.unplaced.delete(mediaId) ? "placed" : "rendered"}`, { mediaId, ...errorData(error) });
+        walk.failed += 1;
+        if (!causedOutsideEntry(error) || walk.resume === walk.start) return;
+        walk.start = { ...walk.start, failed: walk.start.failed + 1 };
+        walk.resume = walk.start;
+      }),
+      unplaced: new Set(),
+    };
+    return walk;
+  }
+
+  async function syncOne(job: Job, walk: Walk, mediaId: string, changedIds: string[]): Promise<Result<void, KestrelError>> {
+    const placed = await keepingAlive(job.id, () => rt.planning.planOne(mediaId));
+    if (isErr(placed)) {
+      walk.unplaced.add(mediaId);
+      return placed;
+    }
+    if (placed.value.changed) changedIds.push(mediaId);
+    const variants = await keepingAlive(job.id, () => rt.runs.generate(mediaId));
+    if (isErr(variants)) return variants;
+    if (state.quiesced) return ok(undefined);
+    if (variants.value.some((v) => v.state === "error" || v.state === "failed")) walk.failed += 1;
+    else walk.done += 1;
+    return ok(undefined);
+  }
+
   async function loopOnce(): Promise<Result<"more" | "done", KestrelError>> {
     const found = await db.findOne<Job>(JOBS, { id: state.currentJobId! });
     if (isErr(found)) return found;
     const job = found.value;
     if (!job) return ok("done");
-    const page = await library.scan(ELIGIBLE, { after: job.cursor === "" ? null : job.cursor, limit: config.chunk });
+    const walk = state.walk?.jobId === job.id ? state.walk : startWalk(job);
+    state.walk = null;
+    const { cursor } = walk.start;
+    const keep = (place: Place): Promise<Result<Job, KestrelError>> => db.updateOne<Job>(JOBS, job.id, { ...place, updatedAt: now() });
+    const page = await library.scan(ELIGIBLE, { after: cursor === "" ? null : cursor, limit: config.chunk });
     if (isErr(page)) return page;
-    if (page.value.items.length === 0) {
-      const closedJob = await db.updateOne<Job>(JOBS, job.id, { state: "done", error: null, reason: null, finishedAt: now(), updatedAt: now() });
-      if (isErr(closedJob)) return closedJob;
-      return ok("done");
-    }
-    let done = job.done;
-    let failed = job.failed;
     const changedIds: string[] = [];
     for (const media of page.value.items) {
-      let itemFailed = false;
-      const placed = await keepingAlive(job.id, () => rt.planning.planOne(media.id));
-      if (isErr(placed)) {
-        if (causedOutsideEntry(placed.error)) {
-          rt.store.raiseVariantsChanged(changedIds);
-          return placed;
-        }
-        logger.error(`images: sync job skipped media/${media.id}, it could not be placed`, { mediaId: media.id, ...errorData(placed.error) });
-        itemFailed = true;
-      } else {
-        if (placed.value.changed) changedIds.push(media.id);
-        const variants = await keepingAlive(job.id, () => rt.runs.generate(media.id));
-        if (state.quiesced) {
-          rt.store.raiseVariantsChanged(changedIds);
-          const rewound = await db.updateOne<Job>(JOBS, job.id, { done: job.done, failed: job.failed, updatedAt: now() });
-          return isErr(rewound) ? rewound : ok("more");
-        }
-        if (isErr(variants)) {
-          if (causedOutsideEntry(variants.error)) {
-            rt.store.raiseVariantsChanged(changedIds);
-            return variants;
-          }
-          logger.error(`images: sync job skipped media/${media.id}, it could not be rendered`, { mediaId: media.id, ...errorData(variants.error) });
-          itemFailed = true;
-        } else if (variants.value.some((v) => v.state === "error" || v.state === "failed")) {
-          itemFailed = true;
-        }
+      const handled = await walk.loop.handle(media.id, () => syncOne(job, walk, media.id, changedIds));
+      if (isErr(handled) || state.quiesced) {
+        rt.store.raiseVariantsChanged(changedIds);
+        const rewound = await keep(walk.resume);
+        if (isErr(rewound)) return rewound;
+        return isErr(handled) ? handled : ok("more");
       }
-      if (itemFailed) failed += 1;
-      else done += 1;
-      const progressed = await db.updateOne<Job>(JOBS, job.id, { done, failed, updatedAt: now() });
+      const progressed = await keep(walk.loop.undecided() ? walk.resume : { cursor, done: walk.done, failed: walk.failed });
       if (isErr(progressed)) return progressed;
     }
     rt.store.raiseVariantsChanged(changedIds);
-    const cursor = page.value.next ?? page.value.items[page.value.items.length - 1]!.id;
-    const finished = page.value.next === null;
-    const advanced = await db.updateOne<Job>(JOBS, job.id, finished ? { done, failed, cursor, state: "done", error: null, reason: null, finishedAt: now(), updatedAt: now() } : { done, failed, cursor, updatedAt: now() });
-    if (isErr(advanced)) return advanced;
-    return ok(finished ? "done" : "more");
+    const last = page.value.items.at(-1);
+    if (page.value.next === null || last === undefined) {
+      const ended = await walk.loop.end();
+      if (isErr(ended)) return ended;
+      const closed = await db.updateOne<Job>(JOBS, job.id, { done: walk.done, failed: walk.failed, cursor: page.value.next ?? last?.id ?? cursor, state: "done", error: null, reason: null, finishedAt: now(), updatedAt: now() });
+      return isErr(closed) ? closed : ok("done");
+    }
+    walk.start = { cursor: page.value.next, done: walk.done, failed: walk.failed };
+    if (walk.loop.undecided()) state.walk = walk;
+    else walk.resume = walk.start;
+    const advanced = await keep(walk.resume);
+    return isErr(advanced) ? advanced : ok("more");
   }
 
   async function recordJobFailure(failed: unknown): Promise<void> {
@@ -130,6 +175,7 @@ export function createSync(rt: Runtime) {
     if (state.loopActive || rt.leases.stopping()) return;
     state.loopActive = true;
     state.stopRequested = false;
+    state.walk = null;
     runLoop();
   }
 
@@ -246,18 +292,21 @@ export function createSync(rt: Runtime) {
     const list = takeTurns([mediaIdsOf(cutOff.value.items), mediaIdsOf(requested.value.items), mediaIdsOf(stalePending.value.items), mediaIdsOf(stalePlanned.value.items), mediaIdsOf(failedOnce.value.items), mediaIdsOf(respecced), unstarted], REPAIR_SAMPLE);
     const tried = new Set<string>();
     let refused: KestrelError | null = null;
+    const loop = pictures((mediaId, error) => logger.error(`images: repair pass could not place and render media/${mediaId}`, { mediaId, ...errorData(error) }));
     for (const id of list) {
       if (rt.leases.stopping()) return rt.leases.shuttingDown();
       tried.add(id);
-      const repaired = await rt.runs.repair(id);
+      const repaired = await loop.handle(id, async () => {
+        const done = await rt.runs.repair(id);
+        return isErr(done) ? done : ok(undefined);
+      });
       if (!isErr(repaired)) continue;
-      if (causedOutsideEntry(repaired.error)) {
-        refused = repaired.error;
-        break;
-      }
-      logger.error(`images: repair pass could not place and render media/${id}`, { mediaId: id, ...errorData(repaired.error) });
+      refused = repaired.error;
+      break;
     }
     if (rt.leases.stopping()) return rt.leases.shuttingDown();
+    const ended = refused === null ? await loop.end() : ok(undefined);
+    if (isErr(ended)) return ended;
     for (const row of [...stalePending.value.items, ...stalePlanned.value.items, ...failedOnce.value.items, ...respecced]) {
       if (!tried.has(row.mediaId)) continue;
       const passed = await db.updateMany<Variant>(VARIANTS, { id: row.id, state: row.state, updatedAt: row.updatedAt }, { updatedAt: now() });

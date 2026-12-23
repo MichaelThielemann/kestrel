@@ -8,12 +8,15 @@ import type { Result } from "@michaelthielemann/kestrel/result";
 import type { Config, Job } from "./types.ts";
 import type { SessionOpener } from "./session.ts";
 import type { Slots } from "./slots.ts";
+import type { Walk } from "./sync.ts";
 import type { WaitingRun } from "./runs.ts";
 import type { Size, SizeRow } from "./sizes.ts";
 
 export interface Env {
   config: Config;
   blobs: Blobstore;
+  /** How many writes `blobs` has taken so far. */
+  writes: () => number;
   db: Persistence;
   logger: Logger;
   library: MediaFiles;
@@ -38,6 +41,8 @@ export interface State {
   closed: boolean;
   currentJobId: string | null;
   loopActive: boolean;
+  /** The run of the sync job that goes on with the next chunk while a picture the store refused is undecided. */
+  walk: Walk | null;
   stopRequested: boolean;
   idleWaiters: Array<() => void>;
   claims: number;

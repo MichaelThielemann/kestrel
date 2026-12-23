@@ -223,6 +223,18 @@ export function createRendering(rt: Runtime) {
     return recorded;
   }
 
+  async function countRefusal(mediaId: string): Promise<Result<void, KestrelError>> {
+    const stored = await rt.store.rowsOfItem(mediaId);
+    if (isErr(stored)) return stored;
+    for (const size of state.effective) {
+      const row = stored.value.get(size.name);
+      if (row === undefined || row.state !== "error" || row.errorCode !== "storage-write-failed") continue;
+      const recorded = await recordFailure(row, size, row.attempts + 1, row.error ?? "", row.errorCode);
+      return isErr(recorded) ? recorded : ok(undefined);
+    }
+    return ok(undefined);
+  }
+
   async function writeRender(lease: Lease, row: Variant, rendered: Rendered, original: Original): Promise<Result<"written" | "lost" | { landed: KestrelError }, KestrelError>> {
     const previous = config.publicCopy !== undefined && row.bytes > 0 ? await blobs.get(row.key) : ok(null);
     if (isErr(previous)) return previous;
@@ -354,5 +366,5 @@ export function createRendering(rt: Runtime) {
     return committed;
   }
 
-  return { settleWrites, renderable, renderItem };
+  return { settleWrites, renderable, renderItem, countRefusal };
 }

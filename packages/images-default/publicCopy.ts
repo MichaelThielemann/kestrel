@@ -1,4 +1,4 @@
-import { causedOutsideEntry } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
+import { createEntryLoop } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
 import type { MediaFile } from "@michaelthielemann/kestrel-contracts/media";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { errorData } from "@michaelthielemann/kestrel/logger";
@@ -10,7 +10,7 @@ import { HIDDEN, RETIRED, VARIANTS } from "./collections.ts";
 import { ELIGIBLE } from "./generate.ts";
 
 export function createPublicCopy(rt: Runtime) {
-  const { config, blobs, logger, now } = rt.env;
+  const { config, blobs, logger, now, writes } = rt.env;
   const { state } = rt;
 
   const syncPublic: Images["syncPublic"] = async () => {
@@ -19,6 +19,15 @@ export function createPublicCopy(rt: Runtime) {
     let removed = 0;
     let planned = 0;
     let missing = 0;
+    const refused = new Set<string>();
+    const pictures = createEntryLoop<string, KestrelError>({
+      writes,
+      failed: async (mediaId, error) => {
+        logger.error(`images: public-copy sync could not bring media/${mediaId} up to date`, { mediaId, ...errorData(error) });
+        refused.add(mediaId);
+        return ok(undefined);
+      },
+    });
 
     const ready = new Map<string, MediaFile>();
     const snapshot = await rt.store.eachMediaFile(ELIGIBLE, async (file) => {
@@ -58,7 +67,7 @@ export function createPublicCopy(rt: Runtime) {
     if (isErr(surveyedRetired)) return surveyedRetired;
 
     for (const mediaId of suspects) {
-      const dropped = await rt.removal.removeCopiesOfGoneItem(mediaId);
+      const dropped = await pictures.handle(mediaId, () => rt.removal.removeCopiesOfGoneItem(mediaId));
       if (isErr(dropped)) return dropped;
     }
 
@@ -67,20 +76,19 @@ export function createPublicCopy(rt: Runtime) {
     for (const mediaId of ready.keys()) {
       const have = sizesOf.get(mediaId);
       if (!unplaced.has(mediaId) && names.every((name) => have?.has(name) === true)) continue;
-      const placed = await rt.planning.planOne(mediaId);
-      if (isErr(placed)) {
-        if (causedOutsideEntry(placed.error)) {
-          rt.store.raiseVariantsChanged(changedIds);
-          return placed;
+      const placed = await pictures.handle(mediaId, async () => {
+        const plan = await rt.planning.planOne(mediaId);
+        if (isErr(plan)) return plan;
+        if (plan.value.changed) {
+          planned += 1;
+          renderOutstanding = true;
+          changedIds.push(mediaId);
         }
-        logger.error(`images: public-copy sync could not place media/${mediaId}`, { mediaId, ...errorData(placed.error) });
-        missing += 1;
-        continue;
-      }
-      if (placed.value.changed) {
-        planned += 1;
-        renderOutstanding = true;
-        changedIds.push(mediaId);
+        return ok(undefined);
+      });
+      if (isErr(placed)) {
+        rt.store.raiseVariantsChanged(changedIds);
+        return placed;
       }
     }
     rt.store.raiseVariantsChanged(changedIds);
@@ -111,7 +119,7 @@ export function createPublicCopy(rt: Runtime) {
       if (kept.value === "missing") missing += 1;
       return ok(undefined);
     };
-    const copiedRows = await rt.store.eachRow<Variant>(VARIANTS, {}, async (row) => {
+    const copiedRows = await rt.store.eachRow<Variant>(VARIANTS, {}, (row) => pictures.handle(row.mediaId, async () => {
       const media = ready.get(row.mediaId);
       if (media === undefined || row.state === "planned" || hidden.has(row.mediaId)) return ok(undefined);
       if (row.bytes > 0 && row.updatedAt < privateListedAt && privateSizes.get(row.key) !== row.bytes && names.includes(row.size)) {
@@ -120,9 +128,9 @@ export function createPublicCopy(rt: Runtime) {
         if (requeued.value) renderOutstanding = true;
       }
       return ensureCopy(media, fileOf(row), row.bytes > 0 ? (privateSizes.get(row.key) ?? media.size) : media.size);
-    });
+    }));
     if (isErr(copiedRows)) return copiedRows;
-    const copiedRetired = await rt.store.eachRow<Retired>(RETIRED, {}, async (row) => {
+    const copiedRetired = await rt.store.eachRow<Retired>(RETIRED, {}, (row) => pictures.handle(row.mediaId, async () => {
       const media = ready.get(row.mediaId);
       if (media === undefined || hidden.has(row.mediaId) || owned.has(rt.copies.copyKey(row.mediaId, row.file))) return ok(undefined);
       if (privateSizes.has(`${config.prefix}${row.mediaId}/${row.file}`)) {
@@ -130,21 +138,27 @@ export function createPublicCopy(rt: Runtime) {
         if (isErr(dropped)) return dropped;
       }
       return ensureCopy(media, row.file, media.size);
-    });
+    }));
     if (isErr(copiedRetired)) return copiedRetired;
 
     for (const [key, entry] of files) {
       if (owned.has(key)) continue;
-      const dropped = await rt.leases.withItem(entry.mediaId, (lease) => rt.copies.removeForeignCopy(lease, key, entry.file), async () => ok(false));
+      const dropped = await pictures.handle(entry.mediaId, async () => {
+        const gone = await rt.leases.withItem(entry.mediaId, (lease) => rt.copies.removeForeignCopy(lease, key, entry.file), async () => ok(false));
+        if (isErr(gone)) return gone;
+        if (gone.value) removed += 1;
+        return ok(undefined);
+      });
       if (isErr(dropped)) return dropped;
-      if (dropped.value) removed += 1;
     }
+    const ended = await pictures.end();
+    if (isErr(ended)) return ended;
 
     if (renderOutstanding) {
       const started = await rt.sync.beginSync(false);
       if (isErr(started) && started.error.code !== "CONFLICT") logger.error("images: public-copy sync could not start a sync job", { error: started.error.message });
     }
-    return ok({ written, removed, planned, missing });
+    return ok({ written, removed, planned, missing: missing + refused.size });
   };
 
   const hide: Images["hide"] = async (mediaIds, versions) => {
