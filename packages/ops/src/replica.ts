@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { BlobHead } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
-import { checksumDocument, checksumKey, markerKey, readSiteId, restoreFromBlobs, siteMarkerKey, snapshotTime, type Applied, type Origin, type Seal } from "@michaelthielemann/kestrel-replication-sqlite/impl";
+import { checksumDocument, checksumKey, markerKey, readSiteId, restoreFromBlobs, siteMarkerKey, snapshotTime, type Applied, type Origin, type Seal, type SyncedProof } from "@michaelthielemann/kestrel-replication-sqlite/impl";
 import { failure, isKestrelError, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { REPLICATION_PACKAGE, type OpsContext } from "./context.ts";
@@ -257,6 +257,13 @@ function sealFrom(value: unknown): Seal | null {
   const kestrelVersion: unknown = Reflect.get(value, "kestrelVersion");
   if (typeof lineage !== "number" || typeof lastFrame !== "number" || typeof at !== "number" || typeof segments !== "number" || !Number.isSafeInteger(segments) || segments < 0) return null;
   return { lineage, lastFrame, segments, at, ...(typeof kestrelVersion === "string" ? { kestrelVersion } : {}) };
+}
+
+/** The counts of a `synced.json`, null when `value` holds none that a sync can have written. */
+export function countsFrom(value: unknown): SyncedProof | null {
+  const counts = sealFrom(value);
+  if (counts === null || ![counts.lineage, counts.lastFrame].every((n) => Number.isSafeInteger(n) && n >= 0)) return null;
+  return { lineage: counts.lineage, lastFrame: counts.lastFrame, segments: counts.segments, at: counts.at };
 }
 
 function isApplied(value: unknown): value is Pick<Applied, "generation" | "nonce" | "restoredAt"> {

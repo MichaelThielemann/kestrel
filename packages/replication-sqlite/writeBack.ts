@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import type { BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { STORAGE_REASONS, storageFailure, storageReasonOf, type StorageReason } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
@@ -10,6 +11,15 @@ import type { WalState } from "./snapshot.ts";
 const RETRY_LIMIT_MS = 60_000;
 const FAILED = "replication/sqlite: the write-ahead log is not written back into the database file; it grows with every write, and no snapshot is taken";
 const RECOVERED = "replication/sqlite: the write-ahead log is written back into the database file again";
+
+/** The size of `file` in bytes, null when there is none or it cannot be measured. */
+export function measuredBytes(file: string): number | null {
+  try {
+    return statSync(file, { throwIfNoEntry: false })?.size ?? null;
+  } catch {
+    return null;
+  }
+}
 
 /** Thrown by {@link WriteBack.checkpoint} when SQLite could not copy the WAL back; `failure` is what a step answers for it. */
 export class WriteBackError extends Error {

@@ -399,6 +399,7 @@ version; it is not a contract. Every key belongs to one generation and lives und
 | `wal/<lineage>-<seq>-<time>.wal` | every sync and checkpoint that ships frames, and the first sync after the first snapshot of a process when it ships none | a WAL header and the committed frames after the previous segment; `lineage` (6 digits) counts the WAL resets seen by the process, `seq` (6 digits) numbers the generation's segments from `000000`, `time` is when the segment was shipped. The segment a process writes without frames holds the WAL header alone, so a reader sees that its sync runs although nothing was committed since the snapshot; applying it changes nothing |
 | `sealed.json` | teardown, once | `{ "lineage", "lastFrame", "segments", "at", "kestrelVersion"? }` |
 | `origin.json` | whoever placed the generation; a copy, by a process that restored from it, in every generation it starts before writing `applied.json`, ahead of that generation's `snapshot.db` | `{ "kind": "restore" \| "upgrade", "source", "requestedAt", "nonce" }`; this module reads only `nonce` |
+| `synced.json` | every complete sync in the first 24 hours of a process that restored from a generation with `origin.json` and without `applied.json`; each one overwrites it | `{ "lineage", "lastFrame", "segments", "at" }` |
 | `applied.json` | the process that restored from a generation with `origin.json`, once the restore was acted on | `{ "generation", "nonce", "restoredAt", "kestrelVersion"? }` |
 
 `kestrelVersion` in `sealed.json` and `applied.json` is the version of `@michaelthielemann/kestrel` the writing
@@ -439,6 +440,25 @@ of its own, at its first sync, at `replication.snapshot` or at teardown: one kil
 the newest generation as it found it, with or without a seal, and that seal says nothing about how the
 later process stopped or which frames it lost. To judge a stop by the seal of the newest generation, a
 reader also has to know that the process that stopped wrote that generation.
+
+**Proof of a sync.** A sync that ships nothing writes no segment, so the segments alone do not tell a process on which
+nobody writes from one whose replication stands still. After a restore from a placed generation a tool may have to
+know: `kestrel update` goes back on its own only from a release whose replica is current. For 24 hours after its
+start, a process that reported such a restore therefore overwrites `synced.json` in its newest generation at the end
+of every sync, with the counts of a seal; `at` is the start of that sync, and everything committed before it is in the
+replica. The file is written last, after the store has taken every segment and any `applied.json` that was due. A sync
+that failed, that could not write the log back into the database file, that left out a snapshot that was due or that
+ran while the process was stopping writes none. A reader takes the age of the proof from the store's time of the
+object, not from `at`, and counts it only when the listing shows every segment it names. It says nothing about what
+was committed after it.
+
+With a sync every minute this is one more `PUT` a minute, at most 1,440 for each update or restore; at 0.005 USD for
+1,000 requests, less than one cent. In a bucket that keeps versions, each overwrite leaves a version of about 70 bytes
+until a lifecycle rule removes it. A process that restored nothing, or a generation whose restore is acknowledged,
+writes none. When the store refuses only this object, the sync counts as successful. The log then has one warning
+until the object can be written again: `replication/sqlite: could not write synced.json, which shows that the replica
+is current; …`. The file leaves the store with its generation. A release before 7 neither reads nor removes it; the
+retention of the next later release removes what one leaves behind.
 
 **Placed generations.** A tool that places a database into the replica while the process is stopped
 writes the snapshot into a new generation and then `origin.json`, last, which marks the placement as

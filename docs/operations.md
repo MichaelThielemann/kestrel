@@ -766,7 +766,7 @@ check keeps waiting, and when the window ends first, the run halts instead of ro
 first sync after the start, so the window has to cover the interval at which the project runs `replication.sync`);
 the release's own generation, sorting after the promoted one, shows its first snapshot, and within
 `update.syncWindowSeconds` a WAL segment of that generation or a later snapshot shows that its sync advances
-(`origin.json`, `applied.json` and `sealed.json` do not count; a release on which nothing is written writes a
+(`origin.json`, `applied.json`, `synced.json` and `sealed.json` do not count; a release on which nothing is written writes a
 segment without frames at its first sync after that snapshot, so the window has to cover two sync intervals); a
 page of the delivery prefix written since the start (`<prefix>index.html` or `<prefix><path>/index.html`) shows within
 `update.renderTimeoutSeconds` that rendering began. Index files such as `sitemap.xml`, `robots.txt`, `llms.txt` or a search index,
@@ -829,20 +829,22 @@ access changes, and the `pre-restore` backup holds the originals and delivery ke
 replica can be read once the app stopped.
 
 When the replica can be rebuilt but is not current, the command asks `stale-replica` before the stop. The replica of a
-running release is current while its newest snapshot or WAL segment is no older than `update.syncWindowSeconds`; before
-`accept` the release also has to have acknowledged the generation it started on. An app whose replication stands still
-and one on which nobody saves look the same there. When the stop then leaves no seal, what the replica lacks is lost,
-neither listed nor in the backup. A new snapshot with `replication.snapshot` answers it: run the command again within the
-window, and it does not ask.
+running release is current while its newest snapshot, WAL segment or [proof of a
+sync](#how-a-release-shows-that-its-replica-is-current) is no older than `update.syncWindowSeconds`; before `accept`
+the release also has to have acknowledged the generation it started on. Later than 24 hours after its start, an app
+whose replication stands still and one on which nobody saves look the same there. When the stop then leaves no seal,
+what the replica lacks is lost, neither listed nor in the backup. A new snapshot with `replication.snapshot` answers
+it: run the command again within the window, and it does not ask.
 
 Then the command stops the app and waits for the seal, so nothing is written between the report and the stop. It
 compares the stopped state with the promoted generation, after `accept` with the cutover backup. When the new
 release wrote [stored content](#what-counts-as-stored-content), or after `accept` always, it shows what would be lost and
 needs the environment's name as the answer to `rollback-accepted`; without it the app is started again and the run stays
-as it was. Otherwise it asks nothing, and its message names what it discarded and the backup that holds it. When the replica can no longer be read after the stop, the report and the backup take the state rebuilt before
-it, and a warning names the time where that ends. Every such rollback takes a verified `pre-restore` backup of the
-stopped app before it changes the store; once the command ended, its retention keeps it like any other `pre-restore`
-backup. `kestrel update abort` of a run whose new release started goes through the same steps.
+as it was. Otherwise it asks nothing, and its message names what it discarded and the backup that holds it. When the
+replica can no longer be read after the stop, the report and the backup take the state rebuilt before it, and a warning
+names the time where that ends. Every such rollback takes a verified `pre-restore` backup of the stopped app before it
+changes the store; once the command ended, its retention keeps it like any other `pre-restore` backup.
+`kestrel update abort` of a run whose new release started goes through the same steps.
 
 Right before the stop the command records the step `rollback-guard` as started, so the run reads `rolling-back` from
 then on: a process that ends between the stop and the start of the rollback leaves a stopped app and a run that
@@ -862,8 +864,9 @@ answers a question there, so the tool rolls back only after it has read that the
 1. While the release runs, the tool checks this machine's clock, the database and the lists of the cutover backup and
    the recorded configuration, rebuilds the newest generation of the replica and compares it with the promoted one. The
    replica counts only while it is current: the release has acknowledged the promoted generation with `applied.json`,
-   and the newest snapshot or WAL segment of its own generation is no older than `update.syncWindowSeconds`. The tool
-   waits up to that window for both and then compares again.
+   and the newest snapshot, WAL segment or [proof of a sync](#how-a-release-shows-that-its-replica-is-current) of its own
+   generation is no older than `update.syncWindowSeconds`. The tool waits up to that window for both and then compares
+   again.
 2. It stops the app, waits for the seal and compares once more, since the replica of a running app is behind by up to
    one sync interval.
 3. It takes a verified `pre-restore` backup of the stopped app and rolls back. The message names what was discarded,
@@ -882,12 +885,6 @@ holds what the release wrote. When the app does not start, the run stays `rollin
 | The replica of the running release cannot be read, or whether an instance runs is not known. | A new snapshot with `replication.snapshot` when an object of the replica is damaged, then `update resume` and `update accept` as above. After that `update rollback`; while the replica cannot be read, it cannot list what is lost. When no instance runs, no snapshot can be taken, and `update rollback` is the next command. |
 | The clock of this machine is off, or an object of the cutover backup or the recorded configuration is missing or damaged. | `update resume` from a machine within the limit, or once the object is back, from an earlier version of it or from a copy of the backup location. A release that passes its verification by then can be accepted. |
 
-A release on which nothing is saved writes nothing into the replica either, from its second sync until its next
-snapshot. When its verification fails later than `update.syncWindowSeconds` after that sync, the replica does not show
-whether nothing was saved or the replication stands still, and the run is held. Take a new snapshot and run
-`update resume`: when the verification fails again within the window, the release goes back by itself. When the
-verification takes longer than the window, the run is held again, and `update rollback` is the way back.
-
 A release that ends during its boot leaves a replica without a seal. When no instance ran at the check and the replica
 shows no sync of the release since its start, the automatic rollback goes on without the `unsealed-stop` answer. What
 such a release saved before its first sync is in no backup: the message says so, and the `pre-restore` backup holds the
@@ -897,6 +894,27 @@ release.
 
 For a script that deploys: exit 1 with the state `halted` can mean that a release that failed its verification still
 serves.
+
+#### How a release shows that its replica is current
+
+A sync on which nothing was saved ships nothing, so a release that nobody uses leaves no newer snapshot or segment. For 24
+hours after a start on a promoted or restored generation, the replication therefore overwrites the object
+`gen/<generation>/synced.json` at the end of every complete sync. The tool takes its age from the store and compares what it
+counts with the listing. It shows the state up to that sync only: what is saved after it is found by the comparison after
+the stop.
+
+- With a sync every minute this is at most 1,440 `PUT` requests for each update, rollback or restore, less than one cent at
+  0.005 USD for 1,000 requests. In a bucket that keeps versions, each of them leaves a version of about 70 bytes. Nothing
+  is written after the 24 hours.
+- An object that cannot be read, that counts a segment the listing lacks or that contradicts the segments is no proof: the
+  run is held and the rollback by hand asks `stale-replica`, also while a segment is recent.
+- When the store refuses only this object, the app logs one warning and its syncs go on. An automatic rollback is then held
+  unless something else reached the replica within the window.
+- Releases before 7 write no proof, and neither does a release after the 24 hours or after a restart that found the restore
+  acknowledged. When nothing was saved within the window there, the replica does not show whether nobody saved or the
+  replication stands still, and the run is held. Take a new snapshot and run `update resume`: when the verification fails
+  again within the window, the release goes back by itself. When the verification takes longer than the window, the run is
+  held again, and `update rollback` is the way back.
 
 #### What counts as stored content
 

@@ -734,6 +734,11 @@ section and later are checked against the rule reference.
   held it. `update rollback`, `update abort` and `update resume` judge by the same rule and then ask nothing. The message
   names the rows per table and the backup that holds them. A table that nobody names, or that only one side has, still
   counts as stored content. See `docs/operations.md` § What counts as stored content.
+- `replication-sqlite`, `ops`: for 24 hours after a start on a promoted or restored generation, every complete sync overwrites
+  the new object `gen/<generation>/synced.json`, also one that ships nothing. An update whose verification fails now goes back
+  on its own from a release on which nobody saved anything, where the run was held because the replica did not show whether
+  the replication still ran. With a sync every minute this is at most 1,440 `PUT` requests for each update, rollback or
+  restore. Releases before 7 ignore the object. See `docs/operations.md` § How a release shows that its replica is current.
 - `content-default`, `delivery-static`, `images-default`, `links-default`, `references-default`, `site-default`: each
   exports the list of its tables that hold only instance state: `CONTENT_INSTANCE_STATE`, `DELIVERY_INSTANCE_STATE`,
   `IMAGES_INSTANCE_STATE`, `LINKS_INSTANCE_STATE`, `REFERENCES_INSTANCE_STATE`, `SITE_INSTANCE_STATE`.
@@ -1621,12 +1626,13 @@ section and later are checked against the rule reference.
 - `ops`: `update rollback`, `update abort` and an `update resume` that rolls back a started release ask the new question
   `stale-replica` before they stop a running app whose replica shows nothing younger than `update.syncWindowSeconds`. When the
   replication stood still and the stop left no seal, what had been saved since the last sync was gone without a word. The
-  hint names `replication.snapshot`; after a new snapshot the question does not come. **For scripts:** a release on which
-  nobody saves looks the same, so a rollback with `--answers` needs `"stale-replica": "accept"` or a snapshot right before.
+  hint names `replication.snapshot`; after a new snapshot the question does not come. **For scripts:** more than 24 hours after
+  its start, a release on which nobody saves looks the same, so a rollback with `--answers` then needs
+  `"stale-replica": "accept"` or a snapshot right before.
 - `ops`: a deploy no longer discards what the new release saved while the deploy verified it. The release serves from its
   start on, and a verification or a start step that failed rolled back at once: what editors saved in that time was lost
   without a word and without a backup. Now the automatic rollback begins only after the tool has read that the release
-  wrote nothing but login sessions; it reads that before the stop and again after it, takes a `pre-restore` backup and
+  wrote no stored content; it reads that before the stop and again after it, takes a `pre-restore` backup and
   names it. Otherwise the run is held: it reads `halted`, the release keeps running, and the message lists the tables it
   wrote to. `update resume` verifies the release again, and `update accept` then keeps what it wrote; `update rollback` asks
   before it goes back. The run is held as well when the replica cannot be read, or when nothing shows within

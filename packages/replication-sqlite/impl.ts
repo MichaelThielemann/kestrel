@@ -24,7 +24,8 @@ import { readSnapshot, type WalState } from "./snapshot.ts";
 import { databasePath, removeLossNote, writeLossNote } from "./lossNote.ts";
 import { applySegment, FRAME_HEADER_SIZE, frameSize, WAL_HEADER_SIZE } from "./wal.ts";
 import { emptyWalHeader } from "./walHeader.ts";
-import { watchWriteBack, WriteBackError } from "./writeBack.ts";
+import { SYNCED_PROOF_MS, syncedProofWriter } from "./syncedProof.ts";
+import { measuredBytes, watchWriteBack, WriteBackError } from "./writeBack.ts";
 
 export interface Config {
   file: string;
@@ -63,7 +64,7 @@ export interface ReplicationOptions {
    * instance's first listing, except the WAL segments stamped after the instance was created.
    */
   listedBefore?: { keys: Iterable<string>; at: number };
-  /** The restore from a generation placed with `origin.json` that the start reported and that no `applied.json` acknowledges yet. */
+  /** The restore from a generation placed with `origin.json` that the start reported and that no `applied.json` acknowledges yet. Set, every complete sync of the first 24 hours also writes `synced.json`, see {@link SyncedProof}. */
   placedRestore?: PlacedRestore;
   /** Called once every `applied.json` of {@link ReplicationOptions.placedRestore} is written. */
   onAcknowledged?: () => void;
@@ -110,8 +111,8 @@ export interface Status {
   pendingRestore: string | null;
 }
 
-/** A file next to a generation's snapshot under `<prefix>gen/<generation>/`: `origin.json`, `applied.json` or `sealed.json`. */
-export type GenerationMarker = "origin" | "applied" | "sealed";
+/** A file next to a generation's snapshot under `<prefix>gen/<generation>/`: `origin.json`, `applied.json`, `sealed.json` or `synced.json`. */
+export type GenerationMarker = "origin" | "applied" | "sealed" | "synced";
 
 /** What one listing of `<prefix>gen/` shows: the restore points and, per generation, the marker files next to them. */
 export interface ReplicaListing {
@@ -271,14 +272,6 @@ export async function readOriginNonce(blobs: Blobstore, prefix: string, generati
   return isErr(origin) ? origin : ok(origin.value.nonce);
 }
 
-function measuredBytes(file: string): number | null {
-  try {
-    return statSync(file, { throwIfNoEntry: false })?.size ?? null;
-  } catch {
-    return null;
-  }
-}
-
 const SYNC_INTERVALS_BEHIND = 3;
 const RETENTION_LISTING_MS = 5 * 60_000;
 const SYNC_CALLS_KEPT = 5;
@@ -291,6 +284,7 @@ export function restoreMarker(file: string): string {
 
 export { checksumDocument, checksumKey, signingOf, UNSIGNED_RESTORE, verifyChecksum, type ChecksumError, type Signing } from "./checksum.ts";
 export { LISTING_REUSE_MS } from "./listingCache.ts";
+export type { SyncedProof } from "./syncedProof.ts";
 
 /** What {@link restoreFromBlobs} rebuilt. */
 export interface RestoredReplica {
@@ -426,7 +420,7 @@ function checkImage(file: string): string {
   }
 }
 
-const isMarker = (name: string | undefined): name is GenerationMarker => name === "origin" || name === "applied" || name === "sealed";
+const isMarker = (name: string | undefined): name is GenerationMarker => name === "origin" || name === "applied" || name === "sealed" || name === "synced";
 
 /** Lists `<prefix>gen/` once: every snapshot and WAL segment as a {@link Point}, and the marker files of each generation. */
 export async function listReplica(blobs: Blobstore, prefix: string): Promise<Result<ReplicaListing, BlobstoreError>> {
@@ -436,7 +430,7 @@ export async function listReplica(blobs: Blobstore, prefix: string): Promise<Res
   const markers = new Map<string, Set<GenerationMarker>>();
   const sizes = new Map<string, number>();
   for (const info of list.value) {
-    const m = /gen\/(\d{8}T\d{6}Z(?:-[0-9a-f]+)?)\/(snapshot\.db|wal\/(\d+)-(\d+)-([0-9TZ]+)\.wal|(origin|applied|sealed)\.json)$/.exec(info.key);
+    const m = /gen\/(\d{8}T\d{6}Z(?:-[0-9a-f]+)?)\/(snapshot\.db|wal\/(\d+)-(\d+)-([0-9TZ]+)\.wal|(origin|applied|sealed|synced)\.json)$/.exec(info.key);
     if (!m) continue;
     const generation = m[1] ?? "";
     const marker = m[6];
@@ -598,6 +592,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   let handled = false;
   const unacknowledged: string[] = placedRestore ? [placedRestore.applied.generation] : [];
 
+  const prove = syncedProofWriter(blobs, logger);
   const walBytes = (): number => (existsSync(walFile) ? statSync(walFile).size : 0);
   let settling = walBytes() >= config.checkpointBytes ? copyBackOnWorker(file) : null;
   void settling?.then(() => {
@@ -1097,6 +1092,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     if (written && !stopping && lastSnapshotAt !== null && t - lastSnapshotAt >= config.snapshotSeconds * 1000) {
       const snap = await takeSnapshot().catch(skippedSnapshot);
       if (isErr(snap)) return snap;
+      written = snap.value !== null;
     }
     const pruned = stopping ? ok(0) : await prune();
     if (isErr(pruned)) return pruned;
@@ -1106,6 +1102,8 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     if (config.databaseSizeNoteBytes !== undefined) databaseBytes = measuredBytes(file) ?? databaseBytes;
     watchSyncLag();
     if (generation === null) throw new Error("replication/sqlite: sync ended without a generation");
+    const proves = options.placedRestore !== undefined && now() - startedAt < SYNCED_PROOF_MS && written && !stopping && !(acknowledging && placedRestore !== null);
+    if (proves) await prove(markerKey(config.prefix, generation, "synced"), { lineage, lastFrame: cursor?.frame ?? 0, segments: seq, at: t });
     return ok({ generation, shippedBytes, frames, checkpointed, pruned: pruned.value });
   };
   const sealNow = async (): Promise<Result<(Seal & { generation: string }) | null, BlobstoreError>> => {

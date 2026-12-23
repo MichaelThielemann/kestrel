@@ -64,6 +64,18 @@ function writeJournal(s: Scene, runId: string, entries: Array<{ step: string; st
 }
 
 describe("status of the replica of a running app", () => {
+  it("reports a replica with synced.json as it reports one without", async () => {
+    const s = await scene();
+    const before = await s.status();
+    const snapshot = [...s.bucket.objects.keys()].filter((key) => key.endsWith("/snapshot.db")).sort().at(-1);
+    if (snapshot === undefined) throw new Error("the replica holds no snapshot");
+    s.bucket.write(snapshot.replace("snapshot.db", "synced.json"), jsonBytes({ lineage: 1, lastFrame: 1, segments: 1, at: s.clock() }), "put");
+    const after = await s.status();
+    const shown = (json: Record<string, unknown>): string => JSON.stringify(json.replica).replace(/"ageMs":\d+/, '"ageMs":0');
+    expect(shown(after.json)).toBe(shown(before.json));
+    expect([after.code, after.json.problems, after.json.warnings, after.stderr]).toEqual([before.code, before.json.problems, before.json.warnings, before.stderr]);
+  });
+
   it("warns without a configured limit, with exit 0 and the age in the JSON", async () => {
     const s = await scene();
     s.shift(30 * HOUR);

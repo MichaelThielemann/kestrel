@@ -182,7 +182,7 @@ async function stoppedState(ctx: UpdateContext, run: UpdateRun, manifest: Manife
  * needs: {@link checkCutover}, that the newest generation of the replica can be rebuilt, and that the replica of a
  * running release is current ({@link replicaLag}). What fails there leaves the app as it is, and the message ends in
  * `nothing was stopped or changed`. A replica that is not current ends mode `backup`; mode `ask` asks `stale-replica`,
- * since a release that saves nothing looks the same. When only the newest generation cannot be rebuilt, mode `ask` asks
+ * since a release that saves nothing can look the same. When only the newest generation cannot be rebuilt, mode `ask` asks
  * everything before the stop and nothing after it: `unreadable-current`, then `rollback-accepted`, since what is lost
  * cannot be listed; mode `backup` refuses, since nobody answers.
  *

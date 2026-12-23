@@ -86,8 +86,9 @@ When the replica cannot be read, what is lost cannot be named and the backup of 
 Take a new snapshot of the running app with `replication.snapshot` and run the command again; without one it goes on
 only with the answers `unreadable-current` and `rollback-accepted`.
 
-When nothing has reached the replica for a while, the command asks `stale-replica` before it stops the app: either nobody
-saved anything, or the replication stands still and a stop could lose what was saved. Take a new snapshot with
+When nothing shows that the replica is current, the command asks `stale-replica` before it stops the app: either nobody
+saved anything and the release has run for more than 24 hours or is older than 7, or the replication stands still and a stop
+could lose what was saved. Take a new snapshot with
 `replication.snapshot` and run the command again right away; it does not ask then.
 
 ## A deploy failed and the new release still runs

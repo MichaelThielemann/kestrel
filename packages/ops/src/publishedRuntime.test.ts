@@ -114,11 +114,15 @@ describe.skipIf(runtimeDir === undefined)("an update hop from the previous-relea
     expect(ended.records.find((r) => r.step === "rollback-verify" && r.state === "done")?.data).toMatchObject({ provenance: "applied" });
   };
 
-  it("rolls a failed verification back: the published release starts only on the cutover state promoted again and acknowledges it", async () => {
+  it("holds a failed verification of a release that filled a table it added, and rolls it back by hand: the published release starts only on the cutover state promoted again and acknowledges it", async () => {
     run.addRelease({ version: "7.0.0", modules: true, ready: "not-ready" });
     expect((await run.update(["prepare"])).code).toBe(UPDATE_EXIT.done);
-    const deployed = await run.update(["deploy"]);
-    expect(deployed.code, deployed.stderr).toBe(UPDATE_EXIT.rolledBack);
+    const deployed = await run.update(["deploy"], { host: { instanceStateTables: ["render_status"] } });
+    expect(deployed.code, String(deployed.json.message)).toBe(UPDATE_EXIT.refused);
+    expect(deployed.json).toMatchObject({ state: "halted" });
+    expect(deployed.json.message).toMatch(/but the new release wrote since its start: render_status \(\d+ added\); nothing was rolled back automatically/);
+    const back = await run.update(["rollback", "--run", String(deployed.json.runId)], { answers: { "rollback-accepted": "prod", "access-changes": "accept" }, update: { syncWindowSeconds: 30 } });
+    expect(back.code, String(back.json.message)).toBe(UPDATE_EXIT.done);
     await expectCutoverStateOnThePublishedRelease(String(deployed.json.runId));
   }, 300_000);
 
@@ -203,6 +207,44 @@ describe.skipIf(runtimeDir === undefined)("replicas between this version and the
     expect(Buffer.from(old.bytes).equals(Buffer.from(current.bytes))).toBe(true);
   }, 60_000);
 
+  it("restores and replicates with the published package a replica whose newest generation holds synced.json, and leaves that object alone", async () => {
+    const published = await loadPublishedReplication(runtimeDir ?? "");
+    const bucket = new MemoryBucket("published-replica");
+    const blobs = blobstoreOf(memoryStore(bucket));
+    const { file, db, write } = liveDatabase();
+    const placedRestore = { applied: { generation: "20260101T000000Z", nonce: "n1", restoredAt: 1 }, origin: "{\"nonce\":\"n1\"}" };
+    const replication = createReplicationSqlite(config(file), blobs, Date.now, { placedRestore });
+    try {
+      write(30);
+      for (let run = 0; run < 2; run++) {
+        const synced = await replication.sync();
+        if (isErr(synced)) throw new Error(synced.error.message);
+      }
+    } finally {
+      replication.close();
+    }
+    const newest = (await listGenerations(memoryStore(bucket), "replica/")).at(-1)?.name ?? "";
+    const proof = bucket.objects.get(markerKey("replica/", newest, "synced"));
+    expect(proof).toBeDefined();
+    const old = await restoredRows(async (out) => {
+      const restored = await published.restoreFromBlobs(blobs, "replica/", {}, out);
+      if (isErr(restored)) throw new Error(restored.error.message);
+      expect(restored.value.generation).toBe(newest);
+    });
+    expect(old.rows).toEqual(allRows(file));
+    const back = published.createReplicationSqlite(config(file), blobs);
+    try {
+      write(5);
+      const synced = await back.sync();
+      if (isErr(synced)) throw new Error(synced.error.message);
+    } finally {
+      back.close();
+      db.close();
+    }
+    expect((await listGenerations(memoryStore(bucket), "replica/")).at(-1)?.name).not.toBe(newest);
+    expect(bucket.objects.get(markerKey("replica/", newest, "synced"))).toBe(proof);
+  }, 60_000);
+
   it("restores with the published package, byte for byte to the snapshot, a generation of this version whose only segment holds no frames", async () => {
     const published = await loadPublishedReplication(runtimeDir ?? "");
     const bucket = new MemoryBucket("published-replica");
@@ -248,8 +290,9 @@ describe.skipIf(runtimeDir === undefined)("replicas between this version and the
       replication.close();
     }
     const current = await restoredRows(async (out) => {
-      const restored = await restoreFromBlobs(blobs, "replica/", {}, out);
+      const restored = await restoreFromBlobs(blobs, "replica/", {}, out, undefined, undefined, { acceptMissingChecksums: true });
       if (isErr(restored)) throw new Error(restored.error.message);
+      expect(restored.value.unverified.length).toBeGreaterThan(0);
     });
     const old = await restoredRows(async (out) => {
       const restored = await published.restoreFromBlobs(blobs, "replica/", {}, out);

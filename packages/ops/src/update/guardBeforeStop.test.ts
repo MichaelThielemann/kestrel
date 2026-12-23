@@ -349,7 +349,7 @@ describe("a rollback by hand of a release whose replica is not current", { timeo
   const COMMANDS = ["update rollback", "update abort", "update resume"] as const;
   const STALE = [
     ["never synced", 0, /the running release has not acknowledged generation \S+ yet, so the replica shows nothing of what it saved/],
-    ["synced once and then stood still", 1, /the newest object of the running release in the replica is from \d{4}-\S+Z, more than 1 s ago \(update\.syncWindowSeconds\)/],
+    ["synced once and then stood still", 1, /the last complete sync of the running release that the replica shows is from \d{4}-\S+Z, more than 1 s ago \(update\.syncWindowSeconds\)/],
   ] as const;
 
   async function stale(command: Command, syncs: number): Promise<Started> {
@@ -410,7 +410,7 @@ describe("a rollback by hand of a release whose replica is not current", { timeo
     const before = stops(run.s);
     const back = await continueRun(run.s, run.runId, "update rollback", { answers: { "rollback-accepted": "prod" } });
     const refused = await rollbackCommand(back.ctx, back.run);
-    expect(refused.message).toMatch(/"stale-replica" needs an answer.*the newest object of the running release in the replica is from /s);
+    expect(refused.message).toMatch(/"stale-replica" needs an answer.*the last complete sync of the running release that the replica shows is from /s);
     await expectRunning(run.s, before);
   });
 });

@@ -73,13 +73,13 @@ async function writtenNow(ctx: UpdateContext, start: { generation: string; since
 }
 
 /**
- * Decides whether an automatic rollback of deploy run `run` may begin, before anything is stopped. It holds the run when
- * the clock, the cutover backup or the recorded configuration would refuse the rollback, when the new release wrote
- * stored content since its start ({@link writtenSince}), which the newest generation of the replica shows against the
- * promoted one, and when that cannot be read, whatever the release answers. The replica of a running release counts as read only
- * once it is current ({@link replicaLag}); a release that saves nothing for longer than `update.syncWindowSeconds` is
- * held therefore. The result says which of these it is, and names the ways out in the order in which they lose least.
- * Null when the rollback may begin, also for a run whose new release never started.
+ * Decides whether an automatic rollback of deploy run `run` may begin, before anything is stopped. It holds the run
+ * when the clock, the cutover backup or the recorded configuration would refuse the rollback, when the new release
+ * wrote stored content since its start ({@link writtenSince}), which the newest generation of the replica shows against
+ * the promoted one, and when that cannot be read, whatever the release answers. The replica of a running release counts
+ * as read only once it is current ({@link replicaLag}); a release that shows no sync for longer than
+ * `update.syncWindowSeconds` is held therefore. The result says which of these it is, and names the ways out in the
+ * order in which they lose least. Null when the rollback may begin, also for a run whose new release never started.
  */
 export async function automaticRollbackHold(ctx: UpdateContext, run: UpdateRun): Promise<RollbackHold | null> {
   const start = newReleaseStart(run);

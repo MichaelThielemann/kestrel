@@ -197,7 +197,7 @@ describe("the automatic rollback inside the deploy that started the release", { 
   for (const [what, to, verdict, cause] of [
     ["never synced", { syncs: 0 }, { ...FAILED, checks: [{ name: "provenance", ok: false, hard: true, detail: "no applied.json" }] }, /^verification failed \(provenance: no applied\.json\), and what the new release wrote since its start could not be read: the running release has not acknowledged generation \S+ within 1 s \(update\.syncWindowSeconds\)/],
     ["never synced and answers 503", { syncs: 0 }, FAILED, /could not be read: the running release has not acknowledged generation /],
-    ["wrote its first snapshot and then stood still", { syncs: 1 }, FAILED, /could not be read: the newest object of the running release in the replica is from \d{4}-\S+Z, more than 1 s ago \(update\.syncWindowSeconds\)/],
+    ["wrote its first snapshot and then stood still", { syncs: 1 }, FAILED, /could not be read: the last complete sync of the running release that the replica shows is from \d{4}-\S+Z, more than 1 s ago \(update\.syncWindowSeconds\)/],
   ] as const) {
     it(`stops nothing when the replication of a release that leaves no seal ${what}`, async () => {
       let before = 0;
