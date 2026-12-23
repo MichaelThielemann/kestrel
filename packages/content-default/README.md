@@ -17,12 +17,15 @@ a locale whose required localized fields are missing (`VALIDATION` naming them).
 take that value with required localized fields still empty, since an update checks only the fields it
 writes; a fallback read then fills them from the default locale while `_translations` reports the locale
 as `false`.
-`required` means a value is present and not `null`; the empty string `''` is a valid value. It is checked when a document is created or set; an update that leaves a field out keeps its value. With the
+`required` means two things. On every write a value must be present: not missing and not `null` when a document is created
+or set, while an update that leaves a field out keeps its value. And where a document stands live, the value must hold
+something: `""` and `[]` are stored in a draft, and `content.complete` refuses them in live content (see **Required
+fields of live content**). With the
 config key `rejectNullRequired` (default `true`) an update that sets a required field to an explicit `null` is
 `VALIDATION`, for fields that are not `localized` (`content.update` answers 400 from the input schema, with
 `details.problems`; calling `update()` directly gives `details.fields`), and the update input schema of the step does
-not list `null` for them. A localized required field stays clearable in a draft; `completeWhen` checks it when the
-locale takes the published state. With `rejectNullRequired: false` an explicit `null` clears any field, whatever
+not list `null` for them. A localized required field stays clearable in a draft; `completeWhen` checks that it is there
+when the locale takes the published state. With `rejectNullRequired: false` an explicit `null` clears any field, whatever
 `required` says.
 The config key `indexes` declares secondary indexes per type: `{ pages: [["slug"], ["title", "updatedAt"]] }`, lists of
 field names of the model or `createdAt` and `updatedAt`. An index naming a localized field is built once per locale,
@@ -32,7 +35,7 @@ index; no index exists unless declared.
 Validates every write (unknown fields, types, required, unique, reserved names — persistence backs
 `unique` with an index, so a race that slips past the pre-check still answers the same field-shaped
 error). A field name may not start with `_`: that namespace is reserved for members the system adds
-to a document, such as `_locale`, `_links`, `_translations`, `_delivery` and `_events`. Boot fails naming the
+to a document, such as `_locale`, `_links`, `_translations`, `_incomplete`, `_delivery` and `_events`. Boot fails naming the
 type and the field. Sets
 `createdAt`/`updatedAt`, stores dates as milliseconds. One persistence collection per type.
 Every `content@1` method returns a `Result`: a failure is an `Err(KestrelError)`, never an
@@ -50,6 +53,7 @@ single type, `set` on a multi type, a filter on an unknown field).
 | `content.remove:<t>` | `params.id` | `result` | VALIDATION (missing id), TRANSIENT |
 | `content.removeTranslation:<t>` | `params.id` | `result` | VALIDATION, NOT_FOUND, CONFLICT, TRANSIENT |
 | `content.expect:<t>` | `params.id` | – | VALIDATION, NOT_FOUND, CONFLICT (stale), TRANSIENT |
+| `content.complete:<t>` | `params.id` (when there is one) | `payload`, for an entry from the trash only | VALIDATION (`details.reason` `incomplete`), TRANSIENT |
 
 `set`, `update` and `removeTranslation` take `?expectedUpdatedAt=` in the query: the `updatedAt` of the
 document as the client last read it. When the stored `updatedAt` differs, the step writes nothing and
@@ -162,6 +166,51 @@ name there that is no pipeline, or that no HTTP trigger reaches, is a boot warni
 `liveWhen` entry, since nothing of it is checked. A type, field or condition in
 either key that the model does not have or no argument can state fails the config check.
 
+### Required fields of live content
+
+`content.complete:<type>?<field>=<live>&initial=<state>` keeps a document with an empty required field from standing live.
+It runs last before the write, in the same atomic group, after steps that change the payload or the state:
+
+```ts
+{ atomic: ["workflow.guard:pages", "content.complete:pages?status=published&initial=draft", "content.update:pages", "revisions.record:pages"] }
+```
+
+The argument names the `enum` field that holds the state, its live value, and the state a document starts in. A type
+without such a field takes none (`content.complete:settings`): it is live as soon as it is stored, so every save of it is
+judged. Judged is the document as the write would leave it: for `content.update` the payload over what is stored, for
+`content.create` and `content.set` the payload alone. A required field is empty when it is missing, `null`, `""` or `[]`.
+With a `completeness@1` provider, such as `validate-jsonschema`, the required places inside a field count too, at any
+depth; without one the fields alone are judged. A refused run answers `VALIDATION` (400) and writes nothing:
+`details: { reason: "incomplete", locale, gaps: [{ locale, paths, total }], total }`, with JSON Pointers such as
+`/body/2/props/title`, at most 50 of them, and the full number in `total`. Without `locales` in the model `locale` is
+missing.
+
+- **What passes.** A draft, and a save that takes a document out of the live state, whatever is empty in it. An update of
+  a document that does not exist, which answers 404 itself.
+- **A state per language** (a localized status field): the saved language is judged when it is live after the save. A
+  field the languages share is also judged for every other language that is live, but only when this save changes its
+  value. So a draft save cannot empty the category of a page that is live in another language, and a category that was
+  empty before does not stop the save of a draft.
+- **One state for all languages**, or none: when the save takes the document live, the default language and every
+  language with a translation are judged, and the answer names each with gaps. When it is live already, the saved
+  language and the shared fields the save changes are. A translation that is only begun is not judged; one that is
+  complete cannot be emptied, use `content.removeTranslation` to give it up.
+- **Back from the trash**: `&origin=trash`, after `content.loadTrash` and before the write. It refuses nothing, since an
+  entry that cannot come back ends in the purge. A document, or a translation with a state of its own, that would stand
+  live with a gap comes back in the state `initial`. Where there is no such state, it comes back as it was, also a
+  translation of a document whose languages share the state. Either way `content.dropTrash` adds the gaps to the answer
+  as `_incomplete: { locale, gaps, total }`, and the next save is judged.
+- **A restored revision**: with `&origin=revision` after `revisions.restore`, the message says that nothing was restored
+  and the revision stays in the history.
+
+Boot refuses a type, field or state the model does not have, a status field that is no `enum`, and a pipeline that runs
+the step without an origin before `content.createWithId` of the same type. A transition does not need the step:
+`workflow-default` judges the same places with the same answer.
+
+`completeWhen` is not replaced by it. It belongs to the `content@1` methods, so it also holds for code that calls them
+past the pipelines, and it looks only whether the localized required fields are there: `""` passes. In a pipeline with
+`content.complete` the step comes first, so a client gets its answer.
+
 ### Translation state
 
 With `locales`, a type with a localized field records two stamps per locale in system columns of its own
@@ -236,6 +285,8 @@ carries `?confirmed=true`.
 Then the write of the pipeline (`content.createWithId` for a document, `content.update` for a
 translation, with its reference check, index steps and revision record) and `content.dropTrash:<type>`, which
 removes the entry and leaves the translation entries of a restored document as entries of their own to restore.
+With `content.complete:<type>?<field>=<live>&initial=<state>&origin=trash` before the write, an entry with an empty
+required field comes back in the state `initial` and the answer names the gaps (see **Required fields of live content**).
 A restored locale is not confirmed as up to date: `content.dropTrash` puts back the change stamps the locale held when it
 was trashed, so a translation that was out of date is out of date again, and the default locale's change time is the one
 it had before.
@@ -278,7 +329,7 @@ rewriting (see site-default), versioning.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-content-default` – module `content/default`: provides `content@1`; requires `persistence@2`.
+`@michaelthielemann/kestrel-content-default` – module `content/default`: provides `content@1`; requires `persistence@2`; optional `completeness@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|
@@ -317,13 +368,14 @@ rewriting (see site-default), versioning.
 | `content.listTrash:<arg>` | One page of the <arg> trash, newest first: a deleted document, with the entries of its other locales, or a translation removed from a document | – | `result` | ?limit: integer, offset: integer | { items: object[], total: number, recordsActor: boolean, … } | 400 invalid limit or offset | – | yes |
 | `content.loadTrash:<arg>` | Put the trash entry of params.entry into the body and set params.id to its document, so the steps behind it write it back like a save; the entry stays until content.dropTrash | `params.entry` | `params.id`, `body`, `payload` | – | – | 400 missing entry; 404 no such entry of this type and kind | – | yes |
 | `content.requireRestorable:<arg>` | Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again; with the argument liveField and live, also a document, or a translation of a document, whose liveField holds live, and with always every document and translation, unless the request carries confirmed | `params.entry`, `importCheck?` | – | ?confirmed: boolean | – | 400 missing entry; 404 no such <arg> entry; 409 details.reason names why: path, unique, exists, confirm | – | yes |
-| `content.dropTrash:<arg>` | Remove the <arg> entry of params.entry once it is written back, and put back the translation state the locale had when it was trashed; the entries of a restored document's other locales stay as translations to restore | `params.entry` | – | – | – | 400 missing entry; 404 no such entry | – | yes |
+| `content.dropTrash:<arg>` | Remove the <arg> entry of params.entry once it is written back, and put back the translation state the locale had when it was trashed; the entries of a restored document's other locales stay as translations to restore | `params.entry`, `incompleteRestore?` | `result._incomplete?` | – | { _incomplete?: object, … } | 400 missing entry; 404 no such entry | – | yes |
 | `content.anonymizeTrashActor` | Clear the recorded deleter of every trash entry that names the user in `params.id` or the event payload's `id`; the entries stay | `params.id`, `payload` | `result` | – | { entries: number, … } | 400 no user id, or the module has no trash | – | yes |
 | `content.selectTrash:<arg>` | Select the <arg> trash entries of body.ids, and those of the other locales of each deleted document among them, into result.entries for content.purgeTrash, reporting the unknown ids in result.skipped | – | `result` | { ids: string[] } | { entries: object[], skipped: object[], … } | 400 body.ids must list 1 to 200 entry ids | – | yes |
 | `content.selectAllTrash:<arg>` | Select every <arg> trash entry into result.entries for content.purgeTrash | – | `result` | – | { entries: object[], skipped: object[], … } | – | – | yes |
 | `content.selectExpiredTrash:<arg>` | Select the <arg> trash entries whose trashRetentionDays have run out into result.entries for content.purgeTrash | – | `result` | – | { entries: object[], skipped: object[], … } | – | – | yes |
 | `content.purgeTrash:<arg>` | Delete the <arg> entries a select step put in result.entries for good, and answer their ids in result.ids | `result` | `result` | – | { ids: string[], skipped: object[], … } | 400 no selection before it | – | yes |
 | `content.expect:<arg>` | Refuse the run unless the stored <arg> still has the updatedAt the caller read; writes nothing | `params.id` | – | ?expectedUpdatedAt (required): integer | – | 400 missing id, or missing expectedUpdatedAt; 404 not found; 409 expectedUpdatedAt is stale (details.reason "stale", details.updatedAt) | – | yes |
+| `content.complete:<arg>` | Refuse a write of <arg> after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass | `params.id?`, `params.locale?`, `payload` | `payload?`, `incompleteRestore?` | ?locale: "de" \| "en" | – | 400 a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale | – | yes |
 | `content.translationRefusals:<arg>` | With ?locale=, start result.translation: what the pipeline ?deletedBy names refuses the removal of that <arg> translation for | `params.id?`, `payload.locale?`, `result?` | `result.translation?` | ?locale: string | { translation?: object, … } | 400 unknown locale | – | yes |
 | `content.removeTranslation:<arg>` | Remove one translation of a <arg> (locale from the route or ?locale=); the document stays in its other locales | `params.id` | `result` | ?locale: "de" \| "en", expectedUpdatedAt: integer | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, … } | 400 unknown or missing locale; 404 document or translation not found; 409 last translation – remove the document; or expectedUpdatedAt is stale (details.reason "stale", details.updatedAt) | – | yes |
 

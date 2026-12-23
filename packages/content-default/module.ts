@@ -7,6 +7,7 @@ import { deletePipelineSteps, STARTS_TRANSLATION, TRANSLATION_REFUSALS_SCHEMA, u
 import { contentFieldDefinition, documentSchema, fieldSchema } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { COMPLETENESS, type Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
@@ -17,6 +18,8 @@ import "@michaelthielemann/kestrel-contracts/authn";
 import "@michaelthielemann/kestrel-contracts/searchedFields";
 import { createContentDefault, LOCALE_CODE, SYSTEM_FIELDS, type ContentDefault } from "./impl.ts";
 import { expectStep } from "./expect.step.ts";
+import { checkCompleteWiring, completeStep, completeTexts, INCOMPLETE_OUTPUT } from "./complete.step.ts";
+import { localeOf, payloadOf } from "./request.ts";
 import { assertNoFallbackWithFilter, emptyDocument } from "./stepDefaults.ts";
 import { TRANSLATION_REFUSALS_STEP, translationRefusalsArgument, translationRefusalsStep } from "./translationRefusals.ts";
 import { acknowledgementProblems, acknowledgementShape } from "./model.ts";
@@ -57,7 +60,7 @@ export const configSchema = z
     for (const problem of [...liveWhenConfigProblems(model, config), ...indexConfigProblems(model, config.indexes), ...acknowledgementProblems(model, config)]) ctx.addIssue({ code: "custom", path: problem.path, message: problem.message });
   });
 
-type ContentInstance = ContentDefault & { maxLimit: number; defaultLimit: number; rejectNullRequired: boolean; liveWhen: LiveWhenConfig; deletePipelineRuns?: DeletePipelineRuns };
+type ContentInstance = ContentDefault & { maxLimit: number; defaultLimit: number; rejectNullRequired: boolean; liveWhen: LiveWhenConfig; completeness?: Completeness; deletePipelineRuns?: DeletePipelineRuns };
 
 function argumentProblems(model: ContentModel, type: string, raw: Record<string, string>, verb: string): string[] {
   const definition = Object.hasOwn(model.types, type) ? model.types[type] : undefined;
@@ -132,24 +135,6 @@ function idsOf(ctx: Context): string[] {
   const raw: unknown = ctx.payload.ids;
   const parts = Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : typeof raw === "string" ? [raw] : [];
   return [...new Set(parts.flatMap((id) => id.split(",")).map((id) => id.trim()).filter((id) => id !== ""))];
-}
-
-function payloadOf(ctx: Context): Record<string, unknown> {
-  const data: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(ctx.payload)) {
-    if (key === "locale") continue;
-    const queryOnly = Object.hasOwn(ctx.query, key) && !Object.hasOwn(ctx.body, key) && ctx.query[key] === value;
-    if (!queryOnly) data[key] = value;
-  }
-  return data;
-}
-
-function localeOf(ctx: Context, fixed: Record<string, unknown> = {}): { locale?: string; fallback?: boolean } {
-  const locale = ctx.params.locale ?? first(ctx.payload.locale);
-  const options: { locale?: string; fallback?: boolean } = {};
-  if (locale !== undefined) options.locale = locale;
-  if (fixed.fallback === true) options.fallback = true;
-  return options;
 }
 
 interface ListOptions {
@@ -356,13 +341,22 @@ function describeContent(content: ContentInstance) {
       errors: { 400: `missing id, or missing ${EXPECTED}`, 404: "not found", 409: STALE },
       atomicSafe: true,
     }),
+    complete: (arg: string) => ({
+      effect: "read" as const,
+      summary: completeTexts(arg).summary,
+      reads: completeTexts(arg).origin === "revision" ? ["params.id?", "params.locale?", "payload", "revisionParent?"] : ["params.id?", "params.locale?", "payload"],
+      writes: ["payload?", "incompleteRestore?"],
+      query: localeQuery(),
+      errors: { 400: completeTexts(arg).refusal },
+      atomicSafe: true,
+    }),
     describeModel: { effect: "none" as const, summary: "The content model: locales, default locale and every type with its fields", reads: [], writes: ["result"], output: MODEL_SCHEMA, atomicSafe: true },
     trash: (arg: string) => ({ effect: "write" as const, summary: `Keep the stored ${typeOf(arg)} document of params.id, every locale of it, in the trash; the document stays until a step removes it`, reads: ["params.id", "identity?"], writes: [], errors: { 400: "missing id", 404: "not found" }, atomicSafe: true }),
     trashTranslation: (arg: string) => ({ effect: "write" as const, summary: `Keep one locale of the stored ${typeOf(arg)} document of params.id in the trash; a locale that holds nothing keeps nothing`, reads: ["params.id", "params.locale?", "identity?"], writes: [], query: localeQuery(), errors: { 400: "missing id or locale, or an unknown locale", 404: "not found" }, atomicSafe: true }),
     listTrash: (arg: string) => ({ effect: "read" as const, summary: `One page of the ${typeOf(arg)} trash, newest first: a deleted document, with the entries of its other locales, or a translation removed from a document`, reads: [], writes: ["result"], query: { limit: { type: "integer", minimum: 1, maximum: content.maxLimit }, offset: { type: "integer", minimum: 0 } }, output: { type: "object", properties: { items: { type: "array", items: ITEM_SCHEMA }, total: { type: "number" }, recordsActor: { type: "boolean", description: "whether the entries record who deleted them (trashRecordsActor); without it every deletedBy is empty" } }, required: ["items", "total", "recordsActor"] }, errors: { 400: "invalid limit or offset" }, atomicSafe: true }),
     loadTrash: (arg: string) => ({ effect: "read" as const, summary: `Put the ${parseStepArgument(arg).raw.kind ?? "trash"} entry of params.entry into the body and set params.id to its document, so the steps behind it write it back like a save; the entry stays until content.dropTrash`, reads: ["params.entry"], writes: ["params.id", "body", "payload"], errors: { 400: "missing entry", 404: "no such entry of this type and kind" }, atomicSafe: true }),
     requireRestorable: (arg: string) => ({ effect: "read" as const, summary: `Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again; with the argument liveField and live, also a document, or a translation of a document, whose liveField holds live, and with always every document and translation, unless the request carries confirmed`, reads: ["params.entry", "importCheck?"], writes: [], query: { confirmed: { type: "boolean", description: "admits an entry the argument liveField and live, or always, mark as live" } }, errors: { 400: "missing entry", 404: `no such ${typeOf(arg)} entry`, 409: "details.reason names why: path, unique, exists, confirm" }, atomicSafe: true }),
-    dropTrash: (arg: string) => ({ effect: "write" as const, summary: `Remove the ${typeOf(arg)} entry of params.entry once it is written back, and put back the translation state the locale had when it was trashed; the entries of a restored document's other locales stay as translations to restore`, reads: ["params.entry"], writes: [], errors: { 400: "missing entry", 404: "no such entry" }, atomicSafe: true }),
+    dropTrash: (arg: string) => ({ effect: "write" as const, summary: `Remove the ${typeOf(arg)} entry of params.entry once it is written back, and put back the translation state the locale had when it was trashed; the entries of a restored document's other locales stay as translations to restore`, reads: ["params.entry", "incompleteRestore?"], writes: ["result._incomplete?"], extendsOutput: INCOMPLETE_OUTPUT, errors: { 400: "missing entry", 404: "no such entry" }, atomicSafe: true }),
     anonymizeTrashActor: { effect: "write" as const, summary: "Clear the recorded deleter of every trash entry that names the user in `params.id` or the event payload's `id`; the entries stay", reads: ["params.id", "payload"], writes: ["result"], output: { type: "object", properties: { entries: { type: "number" } }, required: ["entries"] }, errors: { 400: "no user id, or the module has no trash" }, atomicSafe: true },
     selectTrash: (arg: string) => ({ effect: "read" as const, summary: `Select the ${typeOf(arg)} trash entries of body.ids, and those of the other locales of each deleted document among them, into result.entries for content.purgeTrash, reporting the unknown ids in result.skipped`, reads: [], writes: ["result"], input: IDS_INPUT, output: SELECTION_SCHEMA, errors: { 400: IDS_REFUSAL }, atomicSafe: true }),
     selectAllTrash: (arg: string) => ({ effect: "read" as const, summary: `Select every ${typeOf(arg)} trash entry into result.entries for content.purgeTrash`, reads: [], writes: ["result"], output: SELECTION_SCHEMA, atomicSafe: true }),
@@ -421,6 +415,7 @@ export default defineModule({
   name: "content/default",
   provides: [CONTENT],
   requires: [PERSISTENCE],
+  optional: [COMPLETENESS],
   configSchema,
 
   async setup(config, deps): Promise<ContentInstance> {
@@ -428,12 +423,14 @@ export default defineModule({
     if (config.locales !== undefined) model.locales = config.locales;
     if (config.defaultLocale !== undefined) model.defaultLocale = config.defaultLocale;
     const created = await createContentDefault(model, deps.get(PERSISTENCE), Date.now, { rejectNullRequired: config.rejectNullRequired, indexes: config.indexes, acknowledged: { renames: config.renames, dropped: config.dropped, droppedLocales: config.droppedLocales }, ...(config.trashRetentionDays === undefined ? {} : { trashRetentionDays: config.trashRetentionDays, trashRecordsActor: config.trashRecordsActor }) });
-    return { ...created, maxLimit: config.maxLimit, defaultLimit: config.defaultLimit ?? config.maxLimit, rejectNullRequired: config.rejectNullRequired, liveWhen: { liveWhen: config.liveWhen, unfilteredPipelines: config.unfilteredPipelines } };
+    const completeness = deps.find(COMPLETENESS);
+    return { ...created, ...(completeness === undefined ? {} : { completeness }), maxLimit: config.maxLimit, defaultLimit: config.defaultLimit ?? config.maxLimit, rejectNullRequired: config.rejectNullRequired, liveWhen: { liveWhen: config.liveWhen, unfilteredPipelines: config.unfilteredPipelines } };
   },
 
   attach: (content, kestrel) => {
     checkLiveWhenWiring(kestrel, content.liveWhen);
     const manifest = kestrel.describe();
+    checkCompleteWiring(manifest);
     content.deletePipelineRuns = deletePipelineSteps(manifest, "content/default", [TRANSLATION_REFUSALS_STEP]);
     for (const warning of unstartedTranslationAnswers(manifest, TRANSLATION_REFUSALS_STEP, "translation-refusals-without-content")) kestrel.warn?.(warning);
     for (const finding of content.modelFindings) kestrel.warn?.({ check: finding.check, message: finding.message, stopsDeploy: true });
@@ -577,6 +574,7 @@ export default defineModule({
     selectExpiredTrash: selectExpiredTrashStep(content),
     purgeTrash: purgeTrashStep(content),
     expect: expectStep(content),
+    complete: completeStep(content),
     translationRefusals: stepFactory((arg: string) => {
       const { type, deletedBy } = translationRefusalsArgument(arg);
       assertTranslatable(content, `${TRANSLATION_REFUSALS_STEP}:${arg}`, type);

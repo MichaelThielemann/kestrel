@@ -138,6 +138,20 @@ Rules:
 - Nothing inside a group can tell it is inside one: no step function, no logging line, no
   observer event and no validation rule changes because of grouping.
 
+### Required Fields of Live Content
+
+`content.complete:<type>?<field>=<live>&initial=<state>` stands last before a content write, in the same atomic group,
+and refuses with 400 a write after which a live document would have an empty required field:
+
+```ts
+{ atomic: ["references.check:pages", "content.complete:pages?status=published&initial=draft", "content.update:pages"] }
+```
+
+A draft passes. A type without a status field is always live and takes no argument (`content.complete:settings`). Put it
+in every pipeline that creates, updates or sets a document of a type visitors see, with `&origin=trash` where an entry
+comes back from the trash and `&origin=revision` where a revision is restored. Transitions of `workflow-default` judge
+the fields themselves. What is judged, and for which language, is in the content-default README.
+
 ### Companions of a Content Write
 
 `revisions/default`, `references/default` and `links/default` keep an index or a history beside the

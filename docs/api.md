@@ -325,7 +325,11 @@ removed. The list and these rules live in
 the code that renders the HTML as well; `validate-jsonschema` builds `HTML_ALLOWLIST` from it.
 `status = published` can only be set for a language once that language's localized required fields
 (`slug`, `title`) are present — otherwise `400 pages: status cannot be "published" for en: slug,
-title missing` (model rule `completeWhen`). Documents always carry `id`, and `createdAt` and
+title missing` (model rule `completeWhen`). A save of a page or a news item that is published in the saved language, or of
+the settings, is refused with 400 while a required field is empty, also with `""` or inside a block: `details` is
+`{ reason: "incomplete", locale, gaps: [{ locale, paths, total }], total }`, `paths` holding JSON Pointers such as
+`/title` or `/body/0/props/heading`, and nothing is written. Drafts are saved with gaps, and a hidden block has none (step
+`content.complete`). Documents always carry `id`, and `createdAt` and
 `updatedAt` for a signed-in caller, and, for models with languages, `_translations: { de: true, en: false }` (a translation is present
 once that language's localized required fields are set). `slug` matches
 `^[a-z0-9]+(-[a-z0-9]+)*$`. On write, `id`, `createdAt` and `updatedAt` are forbidden (400).

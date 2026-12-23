@@ -21,7 +21,17 @@
         {
           "$ref": "#/$defs/prose"
         }
-      ]
+      ],
+      "x-kestrel-filled-unless": {
+        "properties": {
+          "hidden": {
+            "const": true
+          }
+        },
+        "required": [
+          "hidden"
+        ]
+      }
     },
     "columns": {
       "type": "object",
@@ -136,6 +146,9 @@
           "required": [
             "heading"
           ],
+          "x-kestrel-filled": [
+            "heading"
+          ],
           "additionalProperties": false
         },
         "slots": {
@@ -198,6 +211,9 @@
           "required": [
             "image"
           ],
+          "x-kestrel-filled": [
+            "image"
+          ],
           "additionalProperties": false
         },
         "slots": {
@@ -232,6 +248,9 @@
             }
           },
           "required": [
+            "body"
+          ],
+          "x-kestrel-filled": [
             "body"
           ],
           "additionalProperties": false

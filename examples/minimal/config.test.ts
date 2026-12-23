@@ -117,7 +117,7 @@ describe("examples/minimal revisions wiring", () => {
     const update = pipelines.get("updatePage")!;
     expect(restore.indexOf("revisions.restore:pages")).toBe(3);
     expect(restore.indexOf("migrations.upgrade:pages")).toBe(4);
-    expect(restore.slice(5, -3)).toEqual(update.slice(3, -2));
+    expect(restore.slice(5, -3)).toEqual(update.slice(3, -2).map((step) => (step.startsWith("content.complete:") ? `${step}&origin=revision` : step)));
     expect(restore.slice(-3)).toEqual(["revisions.reportRestore", "events.emit:page.restored", "events.relay"]);
     expect(pipelines.get("pageRevisions")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:pages.manage", "revisions.list:pages"]);
     expect(pipelines.get("pageRevision")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:pages.manage", "revisions.read:pages"]);
@@ -262,6 +262,7 @@ describe("write pipelines validate their payload", () => {
       "authz.requireRole",
       "authz.require:settings.write",
       "validate.check:settings.navigation",
+      "content.complete:settings",
       "content.set:settings",
       "events.emit:settings.updated",
       "events.relay",

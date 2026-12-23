@@ -606,6 +606,13 @@ The `details` of the code `incomplete` have another form, in the `409` (`details
 it was `*`. A schedule missed before the update keeps the row it has, with the locale one level deeper
 (`blocked.details.details.locale`) and without `gaps`, so a client that shows missed schedules treats `gaps` as optional.
 
+A save is judged only where you ask for it: a pipeline that writes live content without a transition, such as an update
+of a published page, a single type or a type without a status field, needs the new step
+`content.complete:<type>?<field>=<live>&initial=<state>` last before the write. Without it such a save stores an empty
+required field as before. With it, live content that already has a gap can be saved again only once the gap is filled, so
+look for such documents before you add the step. The step, and its forms for the trash and for a restored revision, are
+described in the content-default README, § Required fields of live content.
+
 ### Page tree rules
 
 `site.indexPath` additionally refuses a save that gives a page with subpages or a mounted collection the home slug,

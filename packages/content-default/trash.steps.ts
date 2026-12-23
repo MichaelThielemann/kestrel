@@ -209,7 +209,8 @@ export function dropTrashStep(content: Instance) {
       }
       const dropped = await trash.drop(entryId);
       if (isErr(dropped)) return ctx.fail(dropped.error);
-      return ok(ctx);
+      if (ctx.incompleteRestore === undefined) return ok(ctx);
+      return ok({ ...ctx, result: { ...(isRecord(ctx.result) ? ctx.result : {}), _incomplete: ctx.incompleteRestore } });
     };
   });
 }

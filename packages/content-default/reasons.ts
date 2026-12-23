@@ -6,6 +6,7 @@ export const CONTENT_REASONS = {
   path: "the public path of an entry to restore is taken or reserved",
   conflict: "an entry to restore is refused without a more precise reason",
   confirm: "an entry to restore comes back live, which the request has to confirm",
+  incomplete: "a required field would hold nothing in a document that stands live",
   lastTranslation: "the translation to remove is the only one of its document",
   "invalid-filter-value": "a filter value does not parse for its field",
   "unsupported-filter-operator": "a field does not take the filter operator",

@@ -81,16 +81,23 @@ export function incompleteHint({ gaps }: Incomplete, kept: readonly string[] = [
   return `fill the fields named under gaps, remove the row or hide the block${removal}`;
 }
 
-/**
- * Judges a document in every given language with {@link documentGaps}, or answers `null` when none of them has a gap.
- * Each language is the document as it stands in it, read without a fallback to another one.
- */
-export function incompleteIn(rules: GapRules, documents: readonly { locale?: string; document: Readonly<Record<string, unknown>> }[], limit: number = GAP_LIMIT): Incomplete | null {
+/** A document as it stands in one language, read without a fallback to another one. */
+export interface JudgedDocument {
+  /** Missing where the content model has no languages. */
+  locale?: string;
+  document: Readonly<Record<string, unknown>>;
+  /** Judges only these fields of the type. */
+  only?: readonly string[];
+}
+
+/** Judges a document in every given language with {@link documentGaps}, or answers `null` when none of them has a gap. */
+export function incompleteIn(rules: GapRules, documents: readonly JudgedDocument[], limit: number = GAP_LIMIT): Incomplete | null {
   const gaps: LocaleGaps[] = [];
   let total = 0;
   let left = limit;
-  for (const { locale, document } of documents) {
-    const found = documentGaps(rules, document, left);
+  for (const { locale, document, only } of documents) {
+    const fields = only === undefined ? rules.fields : Object.fromEntries(Object.entries(rules.fields).filter(([field]) => only.includes(field)));
+    const found = documentGaps({ ...rules, fields }, document, left);
     if (found.total === 0) continue;
     gaps.push({ ...(locale === undefined ? {} : { locale }), ...found });
     total += found.total;

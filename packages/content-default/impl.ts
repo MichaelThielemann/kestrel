@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { Content, ContentDocument, ContentError, ContentModel, FieldDefinition, FieldError, FieldType, LocaleOptions, TypeDefinition, Validation } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { localeColumnKey, localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
-import { BASED_ON, CHANGED, numberOrNull, stampColumn, stampsOf, stateOf, type TranslationStates } from "./state.ts";
+import { BASED_ON, CHANGED, decisiveFields, numberOrNull, stampColumn, stampsOf, stateOf, type TranslationStates } from "./state.ts";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { noteRead } from "@michaelthielemann/kestrel/reads";
 import type { Err } from "@michaelthielemann/kestrel/result";
@@ -217,10 +217,9 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
   };
 
   const translatedLocales = (typeName: string, row: Document): Record<string, boolean> => {
-    const localized = localizedFieldsOf(typeName);
-    const decisive = localized.some(([, def]) => def.required) ? localized.filter(([, def]) => def.required) : localized;
+    const decisive = decisiveFields(typeOf(typeName).fields);
     const translations: Record<string, boolean> = {};
-    for (const l of locales) translations[l] = decisive.length > 0 && decisive.every(([f, def]) => row[column(f, def, l)] !== null && row[column(f, def, l)] !== undefined);
+    for (const l of locales) translations[l] = decisive.length > 0 && decisive.every((f) => (row[localizedColumn(f, l)] ?? null) !== null);
     return translations;
   };
 

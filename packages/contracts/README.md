@@ -148,9 +148,9 @@ document, limit?)` answers the required fields of a document that hold nothing a
 provider finds inside the others, as `{ paths, total }` with JSON Pointers from the document down, at most `limit`
 (`GAP_LIMIT`, 50) by path. It asks the provider only for fields the provider lists, and judges the document as it is
 given: read it without a fallback to another language. `incompleteIn(rules, documents, limit?)` judges a document in
-several languages, `{ locale?, document }` each, and answers `null` or the `details` of the refusal:
-`{ locale?, gaps: [{ locale?, paths, total }], total }` with one entry per language that has gaps and the limit over all
-of them. `incompleteCause` says that in words for the message of a failure, `incompleteHint` what to do. The file has
+several languages, `{ locale?, document, only? }` each, where `only` names the fields to judge, and answers `null` or
+the `details` of the refusal: `{ locale?, gaps: [{ locale?, paths, total }], total }` with one entry per language that
+has gaps and the limit over all of them. `incompleteCause` says that in words for the message of a failure, `incompleteHint` what to do. The file has
 no runtime imports.
 `helpers/blocks` is not a contract either: `HIDDEN_BLOCK_KEY` names the node key `hidden` of the page builder's block
 tree and `HIDDEN_BLOCK_SCHEMA` its schema `{ "const": true }`; `isHiddenBlock` holds only for an own `hidden` that is

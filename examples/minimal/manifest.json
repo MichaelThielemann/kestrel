@@ -11,11 +11,11 @@
     "events@1",
     "images@1",
     "authn@1",
+    "validate@1",
+    "completeness@1",
     "content@1",
     "site@1",
     "revisions@1",
-    "validate@1",
-    "completeness@1",
     "migrations@1",
     "renderer@2",
     "insights@2",
@@ -1921,7 +1921,9 @@
       "requires": [
         "persistence@2"
       ],
-      "optional": [],
+      "optional": [
+        "completeness@1"
+      ],
       "config": {
         "schema": {
           "type": "object",
@@ -2418,6 +2420,7 @@
         "content.selectExpiredTrash",
         "content.purgeTrash",
         "content.expect",
+        "content.complete",
         "content.translationRefusals",
         "content.removeTranslation"
       ],
@@ -14458,6 +14461,58 @@
       }
     },
     {
+      "name": "validate.sanitize",
+      "module": "validate/jsonschema",
+      "factory": true,
+      "description": {
+        "effect": "none",
+        "summary": "Sanitize HTML at format:\"html\" positions of payload field <arg>",
+        "reads": [],
+        "writes": [
+          "payload.<arg>?"
+        ],
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    {
+      "name": "validate.sanitizeHtml",
+      "module": "validate/jsonschema",
+      "factory": true,
+      "description": {
+        "effect": "none",
+        "summary": "Sanitize the HTML payload field <arg>",
+        "reads": [],
+        "writes": [
+          "payload.<arg>?"
+        ],
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    {
+      "name": "validate.check",
+      "module": "validate/jsonschema",
+      "factory": true,
+      "description": {
+        "effect": "none",
+        "summary": "Validate payload field <arg> against its JSON Schema",
+        "reads": [],
+        "writes": [],
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "errors": {
+          "400": "schema violation (path and message per problem, and the properties the schema does not allow)"
+        }
+      }
+    },
+    {
       "name": "content.validate",
       "module": "content/default",
       "factory": true,
@@ -15630,9 +15685,59 @@
         "effect": "write",
         "summary": "Remove the <arg> entry of params.entry once it is written back, and put back the translation state the locale had when it was trashed; the entries of a restored document's other locales stay as translations to restore",
         "reads": [
-          "params.entry"
+          "params.entry",
+          "incompleteRestore?"
         ],
-        "writes": [],
+        "writes": [
+          "result._incomplete?"
+        ],
+        "extendsOutput": {
+          "type": "object",
+          "properties": {
+            "_incomplete": {
+              "type": "object",
+              "description": "the empty required fields the restored entry has, one entry of gaps per language; missing when it has none or did not stand live",
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "gaps": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "locale": {
+                        "type": "string"
+                      },
+                      "paths": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "JSON Pointers into the document, such as /title or /body/2/props/title"
+                      },
+                      "total": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "paths",
+                      "total"
+                    ]
+                  }
+                },
+                "total": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "gaps",
+                "total"
+              ]
+            }
+          },
+          "required": []
+        },
         "errors": {
           "400": "missing entry",
           "404": "no such entry"
@@ -16002,6 +16107,37 @@
           "400": "missing id, or missing expectedUpdatedAt",
           "404": "not found",
           "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "content.complete",
+      "module": "content/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "Refuse a write of <arg> after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass",
+        "reads": [
+          "params.id?",
+          "params.locale?",
+          "payload"
+        ],
+        "writes": [
+          "payload?",
+          "incompleteRestore?"
+        ],
+        "query": {
+          "locale": {
+            "type": "string",
+            "enum": [
+              "de",
+              "en"
+            ]
+          }
+        },
+        "errors": {
+          "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale"
         },
         "atomicSafe": true
       }
@@ -18562,58 +18698,6 @@
           "400": "missing id"
         },
         "atomicSafe": true
-      }
-    },
-    {
-      "name": "validate.sanitize",
-      "module": "validate/jsonschema",
-      "factory": true,
-      "description": {
-        "effect": "none",
-        "summary": "Sanitize HTML at format:\"html\" positions of payload field <arg>",
-        "reads": [],
-        "writes": [
-          "payload.<arg>?"
-        ],
-        "input": {
-          "type": "object",
-          "additionalProperties": true
-        }
-      }
-    },
-    {
-      "name": "validate.sanitizeHtml",
-      "module": "validate/jsonschema",
-      "factory": true,
-      "description": {
-        "effect": "none",
-        "summary": "Sanitize the HTML payload field <arg>",
-        "reads": [],
-        "writes": [
-          "payload.<arg>?"
-        ],
-        "input": {
-          "type": "object",
-          "additionalProperties": true
-        }
-      }
-    },
-    {
-      "name": "validate.check",
-      "module": "validate/jsonschema",
-      "factory": true,
-      "description": {
-        "effect": "none",
-        "summary": "Validate payload field <arg> against its JSON Schema",
-        "reads": [],
-        "writes": [],
-        "input": {
-          "type": "object",
-          "additionalProperties": true
-        },
-        "errors": {
-          "400": "schema violation (path and message per problem, and the properties the schema does not allow)"
-        }
       }
     },
     {
@@ -24646,6 +24730,38 @@
           "atomic": 1
         },
         {
+          "spec": "content.complete:news?status=published&initial=draft",
+          "name": "content.complete",
+          "module": "content/default",
+          "description": {
+            "effect": "read",
+            "summary": "Refuse a write of news after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass",
+            "reads": [
+              "params.id?",
+              "params.locale?",
+              "payload"
+            ],
+            "writes": [
+              "payload?",
+              "incompleteRestore?"
+            ],
+            "query": {
+              "locale": {
+                "type": "string",
+                "enum": [
+                  "de",
+                  "en"
+                ]
+              }
+            },
+            "errors": {
+              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
           "spec": "content.create:news",
           "name": "content.create",
           "module": "content/default",
@@ -25028,6 +25144,38 @@
             },
             "errors": {
               "400": "a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED)"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
+          "spec": "content.complete:pages?status=published&initial=draft",
+          "name": "content.complete",
+          "module": "content/default",
+          "description": {
+            "effect": "read",
+            "summary": "Refuse a write of pages after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass",
+            "reads": [
+              "params.id?",
+              "params.locale?",
+              "payload"
+            ],
+            "writes": [
+              "payload?",
+              "incompleteRestore?"
+            ],
+            "query": {
+              "locale": {
+                "type": "string",
+                "enum": [
+                  "de",
+                  "en"
+                ]
+              }
+            },
+            "errors": {
+              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale"
             },
             "atomicSafe": true
           },
@@ -43591,6 +43739,39 @@
           "atomic": 1
         },
         {
+          "spec": "content.complete:pages?status=published&initial=draft&origin=revision",
+          "name": "content.complete",
+          "module": "content/default",
+          "description": {
+            "effect": "read",
+            "summary": "Refuse a write of pages after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass",
+            "reads": [
+              "params.id?",
+              "params.locale?",
+              "payload",
+              "revisionParent?"
+            ],
+            "writes": [
+              "payload?",
+              "incompleteRestore?"
+            ],
+            "query": {
+              "locale": {
+                "type": "string",
+                "enum": [
+                  "de",
+                  "en"
+                ]
+              }
+            },
+            "errors": {
+              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
           "spec": "content.update:pages",
           "name": "content.update",
           "module": "content/default",
@@ -47720,6 +47901,38 @@
           }
         },
         {
+          "spec": "content.complete:settings",
+          "name": "content.complete",
+          "module": "content/default",
+          "description": {
+            "effect": "read",
+            "summary": "Refuse a write of settings after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass",
+            "reads": [
+              "params.id?",
+              "params.locale?",
+              "payload"
+            ],
+            "writes": [
+              "payload?",
+              "incompleteRestore?"
+            ],
+            "query": {
+              "locale": {
+                "type": "string",
+                "enum": [
+                  "de",
+                  "en"
+                ]
+              }
+            },
+            "errors": {
+              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
           "spec": "content.set:settings",
           "name": "content.set",
           "module": "content/default",
@@ -50790,6 +51003,38 @@
           "atomic": 1
         },
         {
+          "spec": "content.complete:news?status=published&initial=draft",
+          "name": "content.complete",
+          "module": "content/default",
+          "description": {
+            "effect": "read",
+            "summary": "Refuse a write of news after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass",
+            "reads": [
+              "params.id?",
+              "params.locale?",
+              "payload"
+            ],
+            "writes": [
+              "payload?",
+              "incompleteRestore?"
+            ],
+            "query": {
+              "locale": {
+                "type": "string",
+                "enum": [
+                  "de",
+                  "en"
+                ]
+              }
+            },
+            "errors": {
+              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
           "spec": "content.update:news",
           "name": "content.update",
           "module": "content/default",
@@ -51190,6 +51435,38 @@
             },
             "errors": {
               "400": "a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED)"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
+          "spec": "content.complete:pages?status=published&initial=draft",
+          "name": "content.complete",
+          "module": "content/default",
+          "description": {
+            "effect": "read",
+            "summary": "Refuse a write of pages after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass",
+            "reads": [
+              "params.id?",
+              "params.locale?",
+              "payload"
+            ],
+            "writes": [
+              "payload?",
+              "incompleteRestore?"
+            ],
+            "query": {
+              "locale": {
+                "type": "string",
+                "enum": [
+                  "de",
+                  "en"
+                ]
+              }
+            },
+            "errors": {
+              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale"
             },
             "atomicSafe": true
           },

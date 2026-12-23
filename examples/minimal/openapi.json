@@ -4868,7 +4868,7 @@
       },
       "post": {
         "operationId": "createNews",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission news.write → Before a content write of news: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, put a document or translation back from the trash in its state only where the caller may move it there, and refuse to remove a live translation → Create a news → Record the saved news document from the result as a revision; its parent is the head, or the revision a restore put on the context → Emit event \"news.created\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission news.write → Before a content write of news: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, put a document or translation back from the trash in its state only where the caller may move it there, and refuse to remove a live translation → Refuse a write of news after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass → Create a news → Record the saved news document from the result as a revision; its parent is the head, or the revision a restore put on the context → Emit event \"news.created\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "admin"
         ],
@@ -4878,6 +4878,7 @@
           "authz.requireRole",
           "authz.require:news.write",
           "workflow.guard:news",
+          "content.complete:news?status=published&initial=draft",
           "content.create:news",
           "revisions.record:news",
           "events.emit:news.created",
@@ -5031,7 +5032,7 @@
             }
           },
           "400": {
-            "description": "validation failed",
+            "description": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale; validation failed",
             "content": {
               "application/json": {
                 "schema": {
@@ -5539,7 +5540,7 @@
       },
       "patch": {
         "operationId": "updateNews",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission news.write → Before a content write of news: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, put a document or translation back from the trash in its state only where the caller may move it there, and refuse to remove a live translation → Update a news → Record the saved news document from the result as a revision; its parent is the head, or the revision a restore put on the context → Emit event \"news.updated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission news.write → Before a content write of news: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, put a document or translation back from the trash in its state only where the caller may move it there, and refuse to remove a live translation → Refuse a write of news after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass → Update a news → Record the saved news document from the result as a revision; its parent is the head, or the revision a restore put on the context → Emit event \"news.updated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "admin"
         ],
@@ -5549,6 +5550,7 @@
           "authz.requireRole",
           "authz.require:news.write",
           "workflow.guard:news",
+          "content.complete:news?status=published&initial=draft",
           "content.update:news",
           "revisions.record:news",
           "events.emit:news.updated",
@@ -5720,7 +5722,7 @@
             }
           },
           "400": {
-            "description": "validation failed",
+            "description": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale; validation failed",
             "content": {
               "application/json": {
                 "schema": {
@@ -9262,7 +9264,7 @@
     "/admin/pages/{id}/revisions/{revisionId}/restore": {
       "post": {
         "operationId": "restorePageRevision",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.write → Put a pages revision's snapshot into the body, so the steps behind it save it like any other write and branch the history at that revision; fields the model has dropped since are left out → Run the pages revision a restore put into the body through every migration of pages applied since that revision was recorded, in config order, and write the result to body and payload → Validate payload field pages.body against its JSON Schema → Sanitize HTML at format:\"html\" positions of payload field pages.body → Validate payload field pages.body against its JSON Schema → Referenced ids of pages must exist, and a referenced media file must have a type its field accepts → Update a pages → Record the saved pages document from the result as a revision; its parent is the head, or the revision a restore put on the context → Index the references of a pages document → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Add what the restore of this run left out to the result as `restore`; without a known content model the result stays as it is → Emit event \"page.restored\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.write → Put a pages revision's snapshot into the body, so the steps behind it save it like any other write and branch the history at that revision; fields the model has dropped since are left out → Run the pages revision a restore put into the body through every migration of pages applied since that revision was recorded, in config order, and write the result to body and payload → Validate payload field pages.body against its JSON Schema → Sanitize HTML at format:\"html\" positions of payload field pages.body → Validate payload field pages.body against its JSON Schema → Referenced ids of pages must exist, and a referenced media file must have a type its field accepts → Refuse a write of pages after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass → Update a pages → Record the saved pages document from the result as a revision; its parent is the head, or the revision a restore put on the context → Index the references of a pages document → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Add what the restore of this run left out to the result as `restore`; without a known content model the result stays as it is → Emit event \"page.restored\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "admin"
         ],
@@ -9277,6 +9279,7 @@
           "validate.sanitize:pages.body",
           "validate.check:pages.body",
           "references.check:pages",
+          "content.complete:pages?status=published&initial=draft&origin=revision",
           "content.update:pages",
           "revisions.record:pages",
           "references.index:pages",
@@ -9526,7 +9529,7 @@
             }
           },
           "400": {
-            "description": "missing id or revisionId; the restored fields fail validation; missing id; schema violation (path and message per problem, and the properties the schema does not allow); a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED); validation failed; the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
+            "description": "missing id or revisionId; the restored fields fail validation; missing id; schema violation (path and message per problem, and the properties the schema does not allow); a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED); a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale; validation failed; the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
             "content": {
               "application/json": {
                 "schema": {
@@ -20664,7 +20667,7 @@
       },
       "post": {
         "operationId": "createPage",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.write → Validate payload field pages.body against its JSON Schema → Sanitize HTML at format:\"html\" positions of payload field pages.body → Validate payload field pages.body against its JSON Schema → Referenced ids of pages must exist, and a referenced media file must have a type its field accepts → Create a pages → Record the saved pages document from the result as a revision; its parent is the head, or the revision a restore put on the context → Index the references of a pages document → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Emit event \"page.created\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.write → Validate payload field pages.body against its JSON Schema → Sanitize HTML at format:\"html\" positions of payload field pages.body → Validate payload field pages.body against its JSON Schema → Referenced ids of pages must exist, and a referenced media file must have a type its field accepts → Refuse a write of pages after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass → Create a pages → Record the saved pages document from the result as a revision; its parent is the head, or the revision a restore put on the context → Index the references of a pages document → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Emit event \"page.created\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "pages"
         ],
@@ -20677,6 +20680,7 @@
           "validate.sanitize:pages.body",
           "validate.check:pages.body",
           "references.check:pages",
+          "content.complete:pages?status=published&initial=draft",
           "content.create:pages",
           "revisions.record:pages",
           "references.index:pages",
@@ -20874,7 +20878,7 @@
             }
           },
           "400": {
-            "description": "schema violation (path and message per problem, and the properties the schema does not allow); a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED); validation failed; the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
+            "description": "schema violation (path and message per problem, and the properties the schema does not allow); a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED); a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale; validation failed; the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
             "content": {
               "application/json": {
                 "schema": {
@@ -21370,7 +21374,7 @@
       },
       "patch": {
         "operationId": "updatePage",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.write → Validate payload field pages.body against its JSON Schema → Sanitize HTML at format:\"html\" positions of payload field pages.body → Validate payload field pages.body against its JSON Schema → Referenced ids of pages must exist, and a referenced media file must have a type its field accepts → Update a pages → Record the saved pages document from the result as a revision; its parent is the head, or the revision a restore put on the context → Index the references of a pages document → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Emit event \"page.updated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.write → Validate payload field pages.body against its JSON Schema → Sanitize HTML at format:\"html\" positions of payload field pages.body → Validate payload field pages.body against its JSON Schema → Referenced ids of pages must exist, and a referenced media file must have a type its field accepts → Refuse a write of pages after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass → Update a pages → Record the saved pages document from the result as a revision; its parent is the head, or the revision a restore put on the context → Index the references of a pages document → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Emit event \"page.updated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "pages"
         ],
@@ -21383,6 +21387,7 @@
           "validate.sanitize:pages.body",
           "validate.check:pages.body",
           "references.check:pages",
+          "content.complete:pages?status=published&initial=draft",
           "content.update:pages",
           "revisions.record:pages",
           "references.index:pages",
@@ -21598,7 +21603,7 @@
             }
           },
           "400": {
-            "description": "schema violation (path and message per problem, and the properties the schema does not allow); a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED); validation failed; the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
+            "description": "schema violation (path and message per problem, and the properties the schema does not allow); a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED); a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale; validation failed; the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
             "content": {
               "application/json": {
                 "schema": {
@@ -23054,7 +23059,7 @@
       },
       "put": {
         "operationId": "setSettings",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission settings.write → Validate payload field settings.navigation against its JSON Schema → Replace the settings document → Emit event \"settings.updated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission settings.write → Validate payload field settings.navigation against its JSON Schema → Refuse a write of settings after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass → Replace the settings document → Emit event \"settings.updated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "settings"
         ],
@@ -23064,6 +23069,7 @@
           "authz.requireRole",
           "authz.require:settings.write",
           "validate.check:settings.navigation",
+          "content.complete:settings",
           "content.set:settings",
           "events.emit:settings.updated",
           "events.relay"
@@ -23224,7 +23230,7 @@
             }
           },
           "400": {
-            "description": "schema violation (path and message per problem, and the properties the schema does not allow); validation failed",
+            "description": "schema violation (path and message per problem, and the properties the schema does not allow); a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale; validation failed",
             "content": {
               "application/json": {
                 "schema": {

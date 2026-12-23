@@ -65,6 +65,11 @@ describe("incompleteIn", () => {
     expect(incompleteIn(RULES, [{ document: { ...FULL, title: "" } }])).toEqual({ gaps: [{ paths: ["/title"], total: 1 }], total: 1 });
   });
 
+  it("judges a language by the fields named for it", () => {
+    const empty = { title: "", tags: [], "a/b": null };
+    expect(incompleteIn(RULES, [{ locale: "de", document: empty, only: ["tags", "gone"] }, { locale: "en", document: empty, only: [] }])).toEqual({ locale: "de", gaps: [{ locale: "de", paths: ["/tags"], total: 1 }], total: 1 });
+  });
+
   it("holds the limit over all languages, and still names each language and counts its places", () => {
     const empty = { title: "", tags: [], "a/b": null };
     const documents = ["de", "en", "fr"].map((locale) => ({ locale, document: empty }));
