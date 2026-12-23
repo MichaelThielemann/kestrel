@@ -337,6 +337,15 @@ describe.runIf(linux)("images/default isolation.process: what a process holds", 
     }
   });
 
+  it("is the kernel's first choice from the moment it exists, also while it is still starting", async () => {
+    mark("starts-late");
+    const starting = startRenderProcesses({ decodeOnceMaxBytes: 0, headerLimitMs: 5000, file: FIXTURE });
+    const [pid] = renderChildren();
+    expect(readFileSync(`/proc/${pid!}/oom_score_adj`, "utf8").trim()).toBe("1000");
+    expect(readFileSync("/proc/self/oom_score_adj", "utf8").trim()).not.toBe("1000");
+    await (await starting).close();
+  });
+
   it("is one picture at a time: as many processes as slots, and one more for headers", async () => {
     const ids = ["a", "b", "c", "d", "e"];
     const data = await picture("#336699");
@@ -424,6 +433,24 @@ describe.runIf(linux)("images/default isolation.process: the end of a process", 
     await gone;
     expect(pids).toHaveLength(1);
     await until("the render process ended", () => ["Z", undefined].includes(statOf(pids[0]!)?.state), 3000);
+  });
+});
+
+describe("images/default isolation.process: the decoded pixels", () => {
+  it("are freed when a picture is done, so the next one in the same process is decoded once as well", async () => {
+    const processes = await startRenderProcesses({ decodeOnceMaxBytes: 400 * 300 * 3, headerLimitMs: 5000 });
+    try {
+      const decoded: boolean[] = [];
+      for (const colour of ["#336699", "#996633", "#669933"]) {
+        const session = await processes.open(await picture(colour), { decodeOnce: true, signal: new AbortController().signal, started: () => {} });
+        decoded.push(session.decoded);
+        session.close();
+      }
+      expect(decoded).toEqual([true, true, true]);
+      if (linux) expect(renderChildren()).toHaveLength(1);
+    } finally {
+      await processes.close();
+    }
   });
 });
 

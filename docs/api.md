@@ -767,7 +767,8 @@ error, failed } }], job, orphaned: { sizes: [name], variants: n }, registrySeen,
   empty — there's no way yet to tell "no longer declared" apart from "not yet registered".
 - `failed`: variants that gave up across all sizes, plus the twenty most recent failures with
   their last error text and its stable `code`: `undecodable` (the original cannot be decoded, retrying
-  does not help), `render-timeout` (a render exceeded `renderTimeoutMs`), `content-mismatch` (the
+  does not help), `render-timeout` (a render exceeded `renderTimeoutMs`), `render-crashed` (the process
+  that rendered it ended, with `isolation.process` of `images-default`), `content-mismatch` (the
   original's bytes do not match its media type), `render-failed` (the renderer raised an error),
   `empty-render` (the renderer produced no bytes), `storage-write-failed` (the render could not be
   written to the blobstore or its public copy), `attempts-exhausted` (`maxAttempts` renders were begun

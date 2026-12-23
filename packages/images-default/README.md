@@ -85,7 +85,8 @@ Config: `sizes` (defaults `thumb 320, small 640, medium 1024, large 1600, xl 240
 `chunk`, `staleAfterMs`, `maxAttempts` (default 5), `renderTimeoutMs` (default 30000, and below
 `staleAfterMs`, or the config fails its schema), `limitInputPixels` (default 52000000, see below),
 `decodeOnceMaxBytes` (default 160000000, see "Decoding the original once"), `renderConcurrency` (default 1, 1 to 16,
-see "How many pictures render at the same time").
+see "How many pictures render at the same time"), `isolation` (optional `{ process, memoryLimitMb? }`, off by default,
+see "Rendering in a process of its own").
 Steps: `images.register` (`VALIDATION` on an empty or malformed list, `CONFLICT` on a config
 collision), `images.listSizes`, `images.plan` (id from params/payload/event; places without
 rendering), `images.generate` (id from params/payload/event; `VALIDATION` without an id, `NOT_FOUND`
@@ -651,7 +652,60 @@ A render that exceeds `renderTimeoutMs` keeps its slot until the image library h
 that names the picture is logged. Only in that case can more pictures than `renderConcurrency` allows be in memory:
 one more for each render that still hangs, so several hung renders add up until they end or the process restarts. A
 renderer passed as `deps.render` gets a `signal` in its options, which is aborted at the time limit, so it
-can stop early.
+can stop early. With `isolation.process` the render's process is ended at the time limit, so its slot is free at once
+and no render is left over.
+
+### Rendering in a process of its own
+
+With `isolation: { process: true }` the module reads the headers of originals, decodes and renders in child processes
+instead of the server. A crash of the image library, a kill or a render that never returns then ends that process and
+costs the variant it was rendering one attempt (code `render-crashed`, or `render-timeout` at the time limit); the
+next size renders in a new process, and the server goes on. It is off by default, and then nothing of it is loaded or
+started. The variants are the same bytes either way.
+
+One process serves one picture at a time, so there are at most `renderConcurrency` of them, and one more while a
+picture is placed during renders. A process starts in about a tenth of a second, which does not count into
+`renderTimeoutMs`, is kept for the next picture and ends after 30 seconds without work. Original and results travel
+between the server and the process, so the server still holds both.
+
+`memoryLimitMb` (at least 128) is the most resident memory one process may use. The process checks itself every
+20 milliseconds and ends when it is over the limit, so a short peak can pass. Without it a process has no limit of its
+own. `decodeOnceMaxBytes` then counts per process. After a crash the run reads the original once per size, which needs
+less memory than decoding it for all sizes.
+
+On Linux the server offers each process to the kernel as the first to end when memory runs out (`oom_score_adj`
+1000). That protects the server in most cases, not in all, and it needs a setting under systemd, see the
+[operations guide](../../docs/operations.md#rendering-images-in-a-process-of-its-own). `memoryLimitMb` ends a process
+before the kernel has to; on other systems it is the only protection.
+
+A process holds no file of the server, the database among them, and gets no environment variable of it except those
+that decide how the image library uses memory, threads and temporary files (`RENDER_ENVIRONMENT` in
+`renderProcess.ts`), so neither secrets nor `NODE_OPTIONS`. It ignores `SIGTERM`, `SIGINT` and `SIGHUP`, because they
+often reach the whole process group while the server still finishes its renders. It ends when the module is closed and
+when the server is gone, also after a crash or a `SIGKILL` of the server.
+
+Time and memory of rendering 18 sizes of 24 MP progressive JPEGs with the default budget, without and with the option,
+measured through this module in a process without a server (anonymous resident memory, about 45 MB of it before the
+first render, `MALLOC_MMAP_THRESHOLD_=131072`, two runs each, the machine busy with other work):
+
+| | without | with `isolation.process` |
+|---|---|---|
+| one picture | 1.6 s, 199–212 MB | 1.6 s, 267–273 MB: 66–70 MB in the server, 202–204 MB in the process |
+| five in a queue, limited to 512 MB and 2 cores | 8.0–8.2 s, 203–205 MB | 8.3–12.2 s, 261–267 MB: 61 MB in the server, 213 MB in the process |
+
+The option does not save memory: both together need about 60 MB more. It moves the part that grows with the picture
+out of the server.
+
+A header that ends its process is read once more in a new one. If that ends too, `images.plan` and what else places
+the item answer `INTERNAL` (`the header of media/<id> could not be read`), and the item is not recorded as undecodable.
+
+The start of the module starts one process and fails when that is impossible. The process runs the file
+`renderChild.js`, which is looked for in the folder of `renderProcess.js`, by default `dist` of this package. A bundler
+does not see it, since it is started and not imported: keep it in the folder of the file that holds the module's code,
+together with the files it imports (`renderServer.js`, `session.js`, `generate.js`, `plan.js`, `sizes.js`) and the
+packages `sharp`, `zod`, `@michaelthielemann/kestrel` and `@michaelthielemann/kestrel-contracts`. When it is missing,
+the start fails with its path. A renderer passed as `deps.render` or `deps.decode` cannot run in another process and
+is refused.
 
 **The image library's operation cache** is turned off (`sharp.cache(false)`) when the module starts, also when
 a renderer of its own is passed in. The cache keeps the decoders of recent renders open, and a progressive JPEG sits
@@ -691,8 +745,8 @@ which is what an admin UI shows.
 
 `code` is the stable form of `error`, set where the failure happens, so a client translates or rates it
 without reading the English text: `undecodable` (the original cannot be decoded; retrying does not help),
-`render-timeout` (a render exceeded `renderTimeoutMs`), `content-mismatch` (the original's bytes do not match
-its media type), `render-failed` (the renderer raised an error), `empty-render` (the renderer produced no
+`render-timeout` (a render exceeded `renderTimeoutMs`), `render-crashed` (with `isolation.process`, the render's
+process ended before it answered), `content-mismatch` (the original's bytes do not match its media type), `render-failed` (the renderer raised an error), `empty-render` (the renderer produced no
 bytes), `storage-write-failed` (the render could not be written to the blobstore or its public copy),
 `attempts-exhausted` (`maxAttempts` renders were begun without one finishing) and `unknown` (a row stored
 before codes were recorded). They are exported as `IMAGE_FAILURE_CODES` with the type `ImageFailureCode`. The

@@ -1,5 +1,5 @@
 import { fork, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { RenderCrashed } from "./failureCodes.ts";
@@ -62,6 +62,15 @@ function environment(): NodeJS.ProcessEnv {
   return kept;
 }
 
+function offerToTheKernel(pid: number | undefined): void {
+  if (process.platform !== "linux" || pid === undefined) return;
+  try {
+    writeFileSync(`/proc/${pid}/oom_score_adj`, "1000");
+  } catch {
+    void 0;
+  }
+}
+
 interface Child {
   readonly ended: boolean;
   ask(request: RenderRequest, signal?: AbortSignal): Promise<unknown>;
@@ -75,6 +84,7 @@ interface Child {
 
 function startChild(file: string, settings: RenderSettings): Child {
   const child: ChildProcess = fork(file, [JSON.stringify(settings)], { env: environment(), execArgv: [], serialization: "advanced", stdio: ["ignore", "ignore", "inherit", "ipc"] });
+  offerToTheKernel(child.pid);
   const waiting = new Map<number, { resolve: (value: unknown) => void; reject: (cause: Error) => void }>();
   let lastId = 0;
   let ended: RenderCrashed | null = null;

@@ -366,6 +366,36 @@ From 7.0 on, an app with a `signingKey` refuses this generation, since its check
 `requireSignatures: false` on `replication-sqlite` for that start, call `replication.snapshot`, which writes a signed
 generation, and remove the setting again.
 
+## Rendering images in a process of its own
+
+With `isolation: { process: true }` on `images-default`, images are decoded and rendered in child processes, so that
+one that runs out of memory or crashes ends alone. The option is off by default; the README of
+[images-default](../packages/images-default/README.md#rendering-in-a-process-of-its-own) describes it. Count the memory
+of the child processes into the limit of the service or container, since they run in it.
+
+On Linux the kernel ends such a process before the server when the memory of the service runs out. Under systemd the
+unit needs one more line for the server to go on then:
+
+```ini
+[Service]
+OOMPolicy=continue
+```
+
+With the default, `OOMPolicy=stop`, systemd stops the whole unit as soon as the kernel has ended one of its processes
+for lack of memory, the server included.
+
+Even with that line the kernel can end the server. When it has just ended a render process, the memory of that process
+is not free yet, and the server can be the only one left when the next request for memory comes. In 50 test runs with
+49-megapixel pictures and limits from 250 to 400 MB, the kernel ended render processes about 190 times and the server
+once, when two pictures rendered at a time in 300 MB. Do not plan with it: set `memoryLimitMb` so that the server and
+`renderConcurrency` + 1 processes of that size fit into the limit of the service together. A process then ends itself
+before the kernel has to, which does not depend on `OOMPolicy`. It looks at its memory every 20 milliseconds, so leave
+some room for a peak in between.
+
+How Cloud Foundry and Kubernetes react when the kernel ends a child process inside a container is not measured. Either
+may stop the whole container. Try it there with a picture that needs more memory than the container has before you rely
+on the option, and set `memoryLimitMb`.
+
 ## Taking the data out
 
 A backup is plain objects (`db.sqlite`, the lists `blobs.jsonl`, `site.jsonl` and `derived.jsonl`, and the originals

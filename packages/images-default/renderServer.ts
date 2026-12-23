@@ -1,4 +1,3 @@
-import { writeFileSync } from "node:fs";
 import sharp from "sharp";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Planned, Renderer, RenderOptions } from "./generate.ts";
@@ -62,11 +61,6 @@ export function serveRenders(renderImage: Renderer, decode: Decoder): void {
   process.on("disconnect", () => {
     process.kill(process.pid, "SIGKILL");
   });
-  try {
-    writeFileSync("/proc/self/oom_score_adj", "1000");
-  } catch {
-    void 0;
-  }
   const { memoryLimitMb } = settings;
   if (memoryLimitMb !== undefined) {
     setInterval(() => {
