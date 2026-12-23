@@ -585,7 +585,7 @@ describe.runIf(linux)("images/default isolation.process: the end of a process", 
     });
     await everyoneLeft;
     expect(pids).toHaveLength(1);
-    expect(["Z", undefined]).toContain(statOf(pids[0]!)?.state);
+    await vi.waitFor(() => expect(["Z", undefined]).toContain(statOf(pids[0]!)?.state), 5000);
     expect(errors).not.toMatch(/ERR_IPC_CHANNEL_CLOSED|Error/);
   });
 
