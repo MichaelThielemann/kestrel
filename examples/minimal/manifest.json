@@ -1017,8 +1017,8 @@
             "decodeOnceMaxBytes": {
               "type": "integer",
               "minimum": 0,
-              "default": 80000000,
-              "description": "The most bytes of decoded pixels images-default holds over all running renders, so that an original is decoded once instead of once per size; a picture that does not fit is read per size, and 0 reads every picture per size"
+              "default": 160000000,
+              "description": "The most bytes images-default reserves over all running renders for decoding an original once instead of once per size: width x height x channels, twice that for a progressive or EXIF-turned picture; a picture that does not fit is read per size, and 0 reads every picture per size"
             },
             "storageMigrations": {
               "type": "string",
@@ -1149,9 +1149,9 @@
             "secret": false,
             "set": false,
             "status": "default",
-            "value": 80000000,
+            "value": 160000000,
             "redacted": false,
-            "default": 80000000
+            "default": 160000000
           },
           {
             "path": "storageMigrations",

@@ -922,10 +922,11 @@ section and later are checked against the rule reference.
 ### Changed
 
 - `images-default`: a run with two or more different renders open decodes the original once instead of once per size,
-  within `decodeOnceMaxBytes` (default 80 MB of decoded pixels over all running renders; `0` turns it off). A
-  progressive JPEG renders about twice as fast, a baseline JPEG needs about 55 MB more while it renders. New variants
-  can differ slightly from earlier ones; existing variants are not rendered again. If the shared decode fails, the run
-  reads the original for every size; if it times out, one size records the attempt and the run ends.
+  within `decodeOnceMaxBytes` (default 160 MB over all running renders, counted as width × height × channels and twice
+  that for a progressive or EXIF-turned picture; `0` turns it off). A progressive JPEG renders about twice as fast, a
+  plain picture needs about 50 to 70 MB more while it renders. New variants of JPEG, WebP and EXIF-turned PNG
+  originals can differ slightly from earlier ones; existing variants are not rendered again. If the shared decode
+  fails, the run reads the original for every size; if it times out, one size records the attempt and the run ends.
 - `cli`: with an audit module in the project, `kestrel user set-password` records `user.passwordSet` and
   `kestrel user reset-mfa` records `user.secondFactorReset`, both with `identityId` `cli` and the account's id. A
   failing audit module only warns.

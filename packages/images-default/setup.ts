@@ -8,14 +8,14 @@ import type { Env, State } from "./env.ts";
 import { DEFAULT_MAX_ATTEMPTS, publicTreeOf } from "./helpers.ts";
 import { FRAMING, HIDDEN, ITEMS, JOBS, PRUNED, PRUNED_SCHEMA, RETIRED, RETIRED_SCHEMA, SIZES, VARIANT_INDEXES, VARIANTS, VARIANTS_SCHEMA } from "./collections.ts";
 import { render } from "./generate.ts";
-import { createSessions, decodePixels } from "./session.ts";
+import { createSessions, decodePixels, DEFAULT_DECODE_ONCE_MAX_BYTES } from "./session.ts";
 import { DEFAULT_SIZES, mergeSizes, type Size } from "./sizes.ts";
 
 export async function prepareEnv(config: Config, deps: ImagesDeps, now: () => number): Promise<{ env: Env; state: State }> {
   sharp.cache(false);
   const { blobs, db, logger } = deps;
   const library = deps.media;
-  const openSession = createSessions(deps.render ?? render, deps.render === undefined ? (deps.decode ?? decodePixels) : null, config.decodeOnceMaxBytes);
+  const openSession = createSessions(deps.render ?? render, deps.render === undefined ? (deps.decode ?? decodePixels) : null, config.decodeOnceMaxBytes ?? DEFAULT_DECODE_ONCE_MAX_BYTES);
   const bus = deps.events;
 
   const collections: Array<[string, Schema]> = [

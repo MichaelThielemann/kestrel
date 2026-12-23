@@ -4,6 +4,7 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { createFakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fakeMedia";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
@@ -149,6 +150,29 @@ describe("images/default: the original is decoded once per run", () => {
     }
   });
 
+  it.each([
+    ["a progressive jpeg", "image/jpeg", () => solid().jpeg({ progressive: true }).toBuffer()],
+    ["an interlaced png", "image/png", () => solid().png({ progressive: true }).toBuffer()],
+    ["a jpeg turned by its EXIF orientation", "image/jpeg", () => solid().withMetadata({ orientation: 6 }).jpeg().toBuffer()],
+  ])("reserves twice the decoded bytes for %s", async (_what, contentType, make) => {
+    const data = await make();
+    for (const [decodeOnceMaxBytes, decodes] of [[PICTURE * 2 - 1, 0], [PICTURE * 2, 1]] as const) {
+      const { decode, count } = counting();
+      const w = await setup({ m1: data }, { decode, contentType, config: { decodeOnceMaxBytes } });
+      expectOk(await w.images.generate("m1"));
+      expect(count(), `budget ${decodeOnceMaxBytes}`).toBe(decodes);
+    }
+  });
+
+  it("has the default budget when the option is missing", async () => {
+    const data = await sharp({ create: { width: 6000, height: 4500, channels: 3, background: "#336699" } }).jpeg({ progressive: true }).toBuffer();
+    const { decode, count } = counting();
+    const w = await setup({ m1: data }, { decode, config: boundaryCast<Partial<Config>>({ decodeOnceMaxBytes: undefined }, "host") });
+    expectOk(await w.images.generate("m1"));
+    expect(count()).toBe(0);
+    expect(await w.states()).toEqual(["done", "done"]);
+  });
+
   it("leaves a custom renderer as it is and decodes nothing", async () => {
     const { decode, count } = counting();
     const inputs: number[] = [];
@@ -209,6 +233,38 @@ describe("images/default: the budget for decoded pictures", () => {
     expect(count()).toBe(2);
   });
 
+  const progressive = (): Promise<Uint8Array> => solid().jpeg({ progressive: true }).toBuffer();
+  const rotated = (): Promise<Uint8Array> => solid().withMetadata({ orientation: 6 }).jpeg().toBuffer();
+
+  it.each([
+    ["a progressive picture", progressive, rotated],
+    ["a picture turned by its EXIF orientation", rotated, progressive],
+  ])("counts %s twice while its run overlaps others", async (_what, holder, other) => {
+    const started = gate();
+    const release = gate();
+    let held = true;
+    const { decode, count } = counting(async (data, options) => {
+      if (held) {
+        held = false;
+        started.open();
+        await release.passed;
+      }
+      return decodePixels(data, options);
+    });
+    const w = await setup({ m1: await holder(), m2: await other(), m3: await jpeg(), m4: await other() }, { decode, config: { decodeOnceMaxBytes: PICTURE * 3 } });
+    const first = w.images.generate("m1");
+    await started.passed;
+    expectOk(await w.images.generate("m2"));
+    expect(count()).toBe(1);
+    expect(await w.states("m2")).toEqual(["done", "done"]);
+    expectOk(await w.images.generate("m3"));
+    expect(count()).toBe(2);
+    release.open();
+    expectOk(await first);
+    expectOk(await w.images.generate("m4"));
+    expect(count()).toBe(3);
+  });
+
   const failingOnce = (first: Decoder): Decoder => {
     let calls = 0;
     return (data, options) => {
@@ -219,7 +275,6 @@ describe("images/default: the budget for decoded pictures", () => {
 
   it.each<[string, Decoder, Partial<Config>]>([
     ["the decode failed", async () => { throw new Error("broken pixels"); }, {}],
-    ["the decode hung", () => new Promise(() => {}), { renderTimeoutMs: 100 }],
     ["the decode handed over no usable pixels", async () => ({ data: new Uint8Array(1), width: WIDTH, height: HEIGHT, channels: 3 }), {}],
   ])("is free again after %s", async (_why, first, config) => {
     const { decode, count } = counting(failingOnce(first));
@@ -229,6 +284,28 @@ describe("images/default: the budget for decoded pictures", () => {
     expectOk(await w.images.generate("m2"));
     expect(count()).toBe(2);
     expect(await w.states("m2")).toEqual(["done", "done"]);
+  });
+
+  it("keeps the share of a decode that timed out until that decode settles", async () => {
+    const release = gate();
+    const settled = gate();
+    const { decode, count } = counting(failingOnce(async (data, options) => {
+      await release.passed;
+      const pixels = await decodePixels(data, options);
+      settled.open();
+      return pixels;
+    }));
+    const data = await jpeg();
+    const w = await setup({ m1: data, m2: data, m3: data }, { decode, config: { decodeOnceMaxBytes: PICTURE, renderTimeoutMs: 100 } });
+    expectOk(await w.images.generate("m1"));
+    expectOk(await w.images.generate("m2"));
+    expect(count()).toBe(1);
+    expect(await w.states("m2")).toEqual(["done", "done"]);
+    release.open();
+    await settled.passed;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expectOk(await w.images.generate("m3"));
+    expect(count()).toBe(2);
   });
 
   it("is free again after a write failed", async () => {

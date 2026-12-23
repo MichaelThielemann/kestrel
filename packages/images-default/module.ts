@@ -36,7 +36,7 @@ export const configSchema = z
     maxAttempts: z.number().int().positive().default(DEFAULT_MAX_ATTEMPTS),
     renderTimeoutMs: z.number().int().positive().default(DEFAULT_RENDER_TIMEOUT_MS),
     limitInputPixels: z.number().int().positive().default(DEFAULT_LIMIT_INPUT_PIXELS).describe("The most pixels (width times height) an original may have for images-default to decode it; a larger original cannot be decoded and its variants fail"),
-    decodeOnceMaxBytes: z.number().int().min(0).default(DEFAULT_DECODE_ONCE_MAX_BYTES).describe("The most bytes of decoded pixels images-default holds over all running renders, so that an original is decoded once instead of once per size; a picture that does not fit is read per size, and 0 reads every picture per size"),
+    decodeOnceMaxBytes: z.number().int().min(0).default(DEFAULT_DECODE_ONCE_MAX_BYTES).describe("The most bytes images-default reserves over all running renders for decoding an original once instead of once per size: width x height x channels, twice that for a progressive or EXIF-turned picture; a picture that does not fit is read per size, and 0 reads every picture per size"),
     storageMigrations: z.enum(["check", "apply"]).default("check").describe('What setup does with stored data in an older storage shape: "check" refuses to start and names the migration, "apply" runs images-default:variant-slots at start-up'),
   })
   .strict()

@@ -2,8 +2,8 @@ import sharp from "sharp";
 import { renderPixels, type Planned, type Rendered, type Renderer, type RenderOptions } from "./generate.ts";
 import type { Size } from "./sizes.ts";
 
-/** The default for `decodeOnceMaxBytes`: 80 MB of decoded pixels over all running runs, one picture of 26 megapixels, or 20 with transparency. */
-export const DEFAULT_DECODE_ONCE_MAX_BYTES = 80_000_000;
+/** The default for `decodeOnceMaxBytes`: 160 MB over all running runs, one progressive or EXIF-turned picture of 26 megapixels, or two plain ones of 24. */
+export const DEFAULT_DECODE_ONCE_MAX_BYTES = 160_000_000;
 
 /** A decoded original: oriented, 8 bit, one to four channels per pixel. */
 export interface Pixels {
@@ -28,7 +28,7 @@ export interface RenderSession {
 export interface SessionRequest extends RenderOptions {
   /** Whether the run has at least two different renders open, so that decoding the original once saves work. */
   decodeOnce: boolean;
-  /** Aborted when the caller stops waiting for the session, which then holds nothing. */
+  /** Aborted when the caller stops waiting for the session, which gives back what it reserved once its decode has settled. */
   signal: AbortSignal;
 }
 
@@ -41,10 +41,11 @@ export const decodePixels: Decoder = async (original, options) => {
   return { data, width: info.width, height: info.height, channels: info.channels };
 };
 
-async function decodedBytes(original: Uint8Array, limitInputPixels: number | undefined): Promise<number | null> {
-  const { width, height, channels, depth, space } = await sharp(original, { failOn: "error", limitInputPixels }).metadata();
+async function decodeCost(original: Uint8Array, limitInputPixels: number | undefined): Promise<{ bytes: number; factor: number } | null> {
+  const { width, height, channels, depth, space, isProgressive, orientation } = await sharp(original, { failOn: "error", limitInputPixels }).metadata();
   if (depth !== "uchar" || space === "cmyk" || width === undefined || height === undefined || channels === undefined || channels > 4) return null;
-  return width * height * (channels < 3 ? channels + 2 : channels);
+  const factor = isProgressive === true || (orientation ?? 1) > 1 ? 2 : 1;
+  return { bytes: width * height * (channels < 3 ? channels + 2 : channels) * factor, factor };
 }
 
 function createBudget(max: number): (bytes: number) => (() => void) | null {
@@ -60,17 +61,16 @@ function createBudget(max: number): (bytes: number) => (() => void) | null {
   };
 }
 
-/** Opens render sessions that share one budget of `maxBytes` decoded pixels. A session outside the budget, or without a `decode`, renders every size from the original. */
+/** Opens render sessions that share one budget of `maxBytes` decoded pixels. A picture counts its decoded bytes, twice that when it is progressive or turned by its EXIF orientation, as it is then held a second time while it is decoded. A session outside the budget, or without a `decode`, renders every size from the original. */
 export function createSessions(renderImage: Renderer, decode: Decoder | null, maxBytes: number): SessionOpener {
   const take = createBudget(maxBytes);
   return async (original, { decodeOnce, signal, ...options }) => {
     const fromOriginal: RenderSession = { decoded: false, render: (size, planned) => renderImage(original, size, planned, options), close: () => {} };
     if (!decodeOnce || decode === null || maxBytes === 0) return fromOriginal;
-    const bytes = await decodedBytes(original, options.limitInputPixels);
-    if (bytes === null || signal.aborted) return fromOriginal;
-    let release = take(bytes);
+    const cost = await decodeCost(original, options.limitInputPixels);
+    if (cost === null || signal.aborted) return fromOriginal;
+    let release = take(cost.bytes);
     if (release === null) return fromOriginal;
-    signal.addEventListener("abort", release, { once: true });
     let pixels: Pixels | null;
     try {
       pixels = await decode(original, options);
@@ -78,10 +78,14 @@ export function createSessions(renderImage: Renderer, decode: Decoder | null, ma
       release();
       throw cause;
     }
-    if (signal.aborted) return fromOriginal;
-    if (pixels.data.byteLength > bytes) {
+    if (signal.aborted) {
       release();
-      release = take(pixels.data.byteLength);
+      return fromOriginal;
+    }
+    const needed = pixels.data.byteLength * cost.factor;
+    if (needed > cost.bytes) {
+      release();
+      release = take(needed);
       if (release === null) return fromOriginal;
     }
     const held = release;
