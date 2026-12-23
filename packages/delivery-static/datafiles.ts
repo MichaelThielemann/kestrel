@@ -10,7 +10,7 @@ import { encodePieces, joined, nextTurn, sha256 } from "./encoding.ts";
 import { createOwnedFiles, filesDigest, recordedDigest, stoppedFailure, type OwnedFilesConfig, type OwnedFilesDeps } from "./ownedfiles.ts";
 import type { ChangeRow, DataExportFile, DeliveryError, ExportOutcome, StatusRow } from "./types.ts";
 import { CHANGES, DATA_FILE, DATA_OUTCOME, MARKABLE, PATH_CHANGE, STATUS } from "./constants.ts";
-import { failedOutcome, reservedMatch, transientOnly } from "./helpers.ts";
+import { failedOutcome, reasonText, reservedMatch, transientOnly } from "./helpers.ts";
 import type { ExportCheck, RecordedOutcome } from "./exportfiles.ts";
 import type { SeenPages } from "./indexes.ts";
 import { dataState, mediaChange } from "./mediachanges.ts";
@@ -294,7 +294,7 @@ export function createDatafiles(rt: Runtime): Datafiles {
     const seen = isErr(pages) || pages.value === null ? null : seenBy(source)(pages.value);
     await record({ at: now(), entries: exported.value.entries, error: null, skipped: false, startedAt, ms, key: exported.value.key, seen, files: exported.value.files });
     const marked = source.media.length > 0 ? await rt.dependents.markBehind(type, exported.value.states) : ok();
-    if (isErr(marked)) return err(failure("TRANSIENT", `delivery/static: wrote the data files of ${type}, but could not mark the pages that show them in another state; the next export marks them`, { cause: marked.error }));
+    if (isErr(marked)) return err(failure("TRANSIENT", `delivery/static: wrote the data files of ${type}, but could not mark the pages that show them in another state${reasonText(marked.error)}; the next export marks them`, { cause: marked.error }));
     return ok({ entries: exported.value.entries });
   };
 

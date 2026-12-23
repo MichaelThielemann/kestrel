@@ -1,5 +1,5 @@
 import { failure, type KestrelError } from "@michaelthielemann/kestrel-contracts/errors";
-import { storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import { STORAGE_REASONS, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import type { ObservedRead } from "@michaelthielemann/kestrel/reads";
 import type { OutputRef } from "./keys.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -15,9 +15,15 @@ export function transientOnly(error: KestrelError, source: string): DeliveryErro
   return error;
 }
 
+/** The text of the reason a store named in `error`, behind a colon; empty when none is named. */
+export function reasonText(error: KestrelError): string {
+  const reason = storageReasonOf(error);
+  return reason === "storage-unknown" ? "" : `: ${STORAGE_REASONS[reason].text}`;
+}
+
 /** The failure that `what` could not be read, with the one `source` answered as its cause. */
 export function unread(error: KestrelError, source: string, what: string): DeliveryError {
-  return failure("TRANSIENT", `delivery/static: could not read ${what} (${source})`, { cause: transientOnly(error, source) });
+  return failure("TRANSIENT", `delivery/static: could not read ${what} (${source})${reasonText(error)}`, { cause: transientOnly(error, source) });
 }
 
 export function transient(message: string, cause?: unknown): DeliveryError {

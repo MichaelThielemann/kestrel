@@ -1,4 +1,5 @@
 import { publicFormOf } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
+import { STORAGE_REASONS, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Config, Variant, VariantState } from "./types.ts";
@@ -29,7 +30,8 @@ export function publicTypeOf(contentType: string): string {
 /** The failure that `what` could not be read, for a contract that knows only `TRANSIENT`; any other code of its cause is a defect and throws. */
 export function unread(error: KestrelError, what: string): KestrelError<"TRANSIENT"> {
   if (error.code !== "TRANSIENT") throw new Error(`images/default: unexpected store error ${error.code}: ${error.message}`, { cause: error });
-  return failure("TRANSIENT", `images/default: could not read ${what}`, { cause: error });
+  const reason = storageReasonOf(error);
+  return failure("TRANSIENT", `images/default: could not read ${what}${reason === "storage-unknown" ? "" : `: ${STORAGE_REASONS[reason].text}`}`, { cause: error });
 }
 
 export function errorMessage(cause: unknown): string {

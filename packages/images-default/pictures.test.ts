@@ -2,6 +2,7 @@ import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { imagesContractTests } from "@michaelthielemann/kestrel-contracts/images.contract.test";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import { createFakeMedia, type FakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fakeMedia";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
@@ -228,7 +229,9 @@ describe("images/default: the pictures of images@1", () => {
     expectOk(await images.generate(id));
     const findMany = w.db.findMany.bind(w.db);
     w.db.findMany = async () => err(failure("TRANSIENT", "the store is locked"));
-    expectErr(await images.picturesOf([id]), "TRANSIENT");
+    expect(expectErr(await images.picturesOf([id]), "TRANSIENT").message).toBe("images/default: could not read which pictures are hidden");
+    w.db.findMany = async () => err(storageFailure("the store did not answer", Object.assign(new Error("disk I/O error"), { errcode: 778 })));
+    expect(expectErr(await images.picturesOf([id]), "TRANSIENT")).toMatchObject({ message: "images/default: could not read which pictures are hidden: read or write failed; the stored data may be intact", retryable: false, details: { reason: "storage-io-failed" } });
     w.db.findMany = findMany;
     w.media.files = async () => err(failure("TRANSIENT", "the media are locked"));
     expectErr(await images.picturesOf([id]), "TRANSIENT");

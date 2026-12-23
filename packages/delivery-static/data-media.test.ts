@@ -8,6 +8,7 @@ import type { MediaFile, MediaFiles } from "@michaelthielemann/kestrel-contracts
 import type { MediaView, MediaViewItem } from "@michaelthielemann/kestrel-contracts/media-view";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
+import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
@@ -17,7 +18,8 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { errorData, type Logger } from "@michaelthielemann/kestrel/logger";
 import { observeReads } from "@michaelthielemann/kestrel/reads";
 import type { DataFile, DataItem, DataMedia } from "./data-format.ts";
-import { createDeliveryStatic, DATA_STALE, DEPENDENCIES, publishedDataFields, type Delivery } from "./impl.ts";
+import { DATA_OUTCOME } from "./constants.ts";
+import { createDeliveryStatic, DATA_STALE, DEPENDENCIES, publishedDataFields, STATE, type Delivery } from "./impl.ts";
 import { configSchema } from "./module.ts";
 import { processOn, type Interruption } from "./process.fixture.ts";
 
@@ -341,6 +343,32 @@ describe("a file in the media library that an entry names", () => {
     h.library.failing = true;
     expect(errorData(expectErr(await h.delivery.exportData(), "TRANSIENT"))).toMatchObject({ error: "delivery/static: could not read files of the media library (media@1)", cause: "the media are locked" });
     expect(await h.text("site/_data/news/de.json")).toBe(before);
+  });
+
+  it.each([
+    ["storage-busy", "storage busy", 5, true],
+    ["storage-io-failed", "read or write failed; the stored data may be intact", 778, false],
+  ] as const)("names the reason %s in the failure and in the status when the library cannot be read", async (reason, text, errcode, retryable) => {
+    const h = await harness();
+    h.library.add("lake");
+    await h.entry({ photo: "lake" });
+    h.library.files.files = async () => err(storageFailure("media/default: could not read the files", Object.assign(new Error("sqlite"), { errcode })));
+    const error = `delivery/static: could not read files of the media library (media@1): ${text}`;
+    expect(expectErr(await h.delivery.exportData(), "TRANSIENT")).toMatchObject({ message: error, retryable, details: { reason } });
+    expect(expectOk(await h.delivery.readStaleStatus()).exports.data).toMatchObject({ error: `news: ${error}`, reason });
+  });
+
+  it("keeps the digest of the last files on record when an export throws", async () => {
+    const h = await harness();
+    h.library.add("lake");
+    await h.entry({ photo: "lake" });
+    expectOk(await h.delivery.exportData());
+    const recorded = async (): Promise<Record<string, unknown>> => boundaryCast<Record<string, unknown>>(JSON.parse(expectOk(await h.stored.db.findMany<{ id: string; value: string }>(STATE, { id: `${DATA_OUTCOME}news` })).items[0]?.value ?? "{}"), "json");
+    const { files } = await recorded();
+    expect(files).toEqual(expect.any(String));
+    h.library.files.files = async () => Promise.reject(new Error("a defect"));
+    await expect(h.delivery.exportData()).rejects.toThrow("a defect");
+    expect(await recorded()).toMatchObject({ error: "delivery/static: the export stopped on an unexpected error", files, ms: expect.any(Number) as unknown });
   });
 
   it("leaves no read of its own in the scope of a render that reads the data file", async () => {
@@ -809,13 +837,13 @@ describe("a page that reads a data file in its render", () => {
       get(of, name) {
         const member: unknown = Reflect.get(of, name);
         if (name !== "findMany" || typeof member !== "function") return member;
-        return async (...args: unknown[]): Promise<unknown> => (lock.on && args[0] === DEPENDENCIES ? err(failure("TRANSIENT", "the database is locked")) : Reflect.apply(member, of, args));
+        return async (...args: unknown[]): Promise<unknown> => (lock.on && args[0] === DEPENDENCIES ? err(storageFailure("the database did not answer", Object.assign(new Error("database is locked"), { errcode: 5 }))) : Reflect.apply(member, of, args));
       },
     });
     const { h } = await shown({ db });
     h.describe("a", "neu");
     lock.on = true;
-    expect(errorData(expectErr(await h.delivery.exportData("news"), "TRANSIENT"))).toMatchObject({ error: "delivery/static: wrote the data files of news, but could not mark the pages that show them in another state; the next export marks them", cause: "the database is locked" });
+    expect(errorData(expectErr(await h.delivery.exportData("news"), "TRANSIENT"))).toMatchObject({ error: "delivery/static: wrote the data files of news, but could not mark the pages that show them in another state: storage busy; the next export marks them", cause: "the database did not answer: storage busy: database is locked", reason: "storage-busy" });
     lock.on = false;
     expect((await h.items("news")).map(({ photo }) => boundaryCast<DataMedia>(photo, "json").alt)).toEqual(["neu"]);
     expect(await h.stale()).toBe(0);
