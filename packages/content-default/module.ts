@@ -403,7 +403,7 @@ export default defineModule({
     checkRestoreWiring(manifest);
     content.deletePipelineRuns = deletePipelineSteps(manifest, "content/default", [TRANSLATION_REFUSALS_STEP]);
     for (const warning of unstartedTranslationAnswers(manifest, TRANSLATION_REFUSALS_STEP, "translation-refusals-without-content")) kestrel.warn?.(warning);
-    for (const finding of content.modelFindings) kestrel.warn?.({ check: finding.check, message: finding.message, stopsDeploy: true });
+    for (const finding of content.modelFindings) kestrel.warn?.({ check: finding.check, message: finding.message, hint: finding.hint, stopsDeploy: true });
   },
 
   steps: (content) => ({

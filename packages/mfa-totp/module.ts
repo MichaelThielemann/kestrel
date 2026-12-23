@@ -123,9 +123,9 @@ export default defineModule({
 
   attach: (mfa, kestrel) => {
     if (mfa.recoveryFor !== null) {
-      const warning = { check: "recovery-set", message: `mfa/totp: recovery is set for account "${mfa.recoveryFor}"; remove it from the configuration once the account has signed in, since until then anyone who knows the account's password can set up its second factor` };
+      const warning = { check: "recovery-set", message: `mfa/totp: recovery is set for account "${mfa.recoveryFor}", so until the account has signed in, anyone who knows its password can set up its second factor`, hint: "remove recovery from the configuration once the account has signed in" };
       if (kestrel.warn) kestrel.warn(warning);
-      else logWarn(mfa.logger, warning.message, { check: warning.check });
+      else logWarn(mfa.logger, warning.message, { check: warning.check, hint: warning.hint });
     }
     const problems = loginsWithoutCheck(kestrel.describe()).map((pipeline) => `mfa/totp: pipeline "${pipeline}" runs authn.login without mfa.check right after it – a sign-in through it would open a session with the password alone; put mfa.check directly after authn.login`);
     if (problems.length > 0) throw new Error(problems.join("\n"));

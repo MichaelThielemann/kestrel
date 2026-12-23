@@ -163,7 +163,7 @@ function purgesWithoutRevisionRemoval(manifest: WritePipelines): MissingWriteCom
     for (const step of pipeline.steps) {
       if (step.name !== "content.purgeTrash" || !contentModules.has(step.module) || !recorded.has(target(step.spec))) continue;
       if (pipeline.steps.some((other) => other.name === "revisions.removeTrashed" && target(other.spec) === target(step.spec))) continue;
-      out.push({ check: PURGE_CHECK, pipeline: pipeline.name, message: `pipeline "${pipeline.name}" runs ${step.spec} without revisions.removeTrashed:${target(step.spec)}; the revisions of what it deletes for good stay` });
+      out.push({ check: PURGE_CHECK, pipeline: pipeline.name, message: `pipeline "${pipeline.name}" runs ${step.spec} without revisions.removeTrashed:${target(step.spec)}; the revisions of what it deletes for good stay`, hint: `to delete those revisions as well, run revisions.removeTrashed:${target(step.spec)} before ${step.spec}` });
     }
   }
   return out;
@@ -185,8 +185,8 @@ export default defineModule({
   attach(revisions, kestrel) {
     const missing = missingWriteCompanions(kestrel.describe(), "write-without-revision", {
       write: { step: "revisions.record", after: true, consequence: "a save through it records no revision" },
-      remove: { step: "revisions.remove", after: false, consequence: "a delete through it leaves the document's revisions behind", instead: ["content.trash"] },
-      removeTranslation: { step: "revisions.removeTranslation", after: false, consequence: "the translation's revisions stay behind", instead: ["content.trashTranslation"] },
+      remove: { step: "revisions.remove", after: false, consequence: "a delete through it leaves the document's revisions behind", purpose: "to delete them with the document", instead: ["content.trash"] },
+      removeTranslation: { step: "revisions.removeTranslation", after: false, consequence: "the translation's revisions stay behind", purpose: "to delete them with the translation", instead: ["content.trashTranslation"] },
     });
     for (const warning of [...missing, ...purgesWithoutRevisionRemoval(kestrel.describe())]) kestrel.warn?.(warning);
     const bypasses = workingCopyProblems(kestrel.describe(), revisions.config.workingCopies);

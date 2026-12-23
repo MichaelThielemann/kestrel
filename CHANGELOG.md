@@ -918,6 +918,11 @@ section and later are checked against the rule reference.
   up; `persistence-sqlite` keeps their values and does not report their columns as unexpected.
 - `core`: `Kestrel.start()` takes `{ localStart: true }`, which starts neither the scheduler nor the event consumers and logs a warning that scheduled and event-triggered pipelines are off; `LOCAL_START_ENV` (`KESTREL_LOCAL_START`) and `localStartRequested()` name the variable a host reads to pass it. `kestrel start` and the server of a host package do; `kestrel update` sets the variable for every local start of the release, so the start for content migrations and for the check of the stored data no longer runs queue workers, cron pipelines or event-triggered pipelines on the copy.
 - `core`: `writeBootReport()` and `BOOT_REPORT_ENV` write the module warnings of a boot into the file the variable `KESTREL_BOOT_REPORT` names; `kestrel start` calls it after the boot, and `kestrel update` sets the variable for the local start of the release.
+- `core`: a boot warning has an optional field `hint`, which says what to do about it, while `message` says what is wrong
+  and why. A module passes it with `kestrel.warn({ check, message, hint })`. It is in `kestrel.warnings`, in the
+  manifest, in the data of the log line and in the boot report; `insights.readManifest` answers it as `warnings[].hint`,
+  `kestrel check` and `kestrel manifest` print it as a line `hint: …`, and `kestrel update` shows it below the question
+  `database-check`. A warning without a certain fix has none.
 - `core`: `ModuleWarning.stopsDeploy` marks a boot warning that is safe to start with but not to deploy. `kestrel check
   --db <file>` starts the project on a copy of a SQLite database, reports these warnings as errors under
   `db.problems`, and exits with `2` for a file that is no database or a project without `persistence-sqlite`.
@@ -1376,6 +1381,10 @@ section and later are checked against the rule reference.
 
 ### Changed
 
+- The boot warnings of the core and of every module name the fix in the new field `hint` and no longer in `message`, so
+  a filter that compares the whole `message` has to be adapted; `code`, `module` and `check` are the same.
+- `insights`: the output schema of `insights.readManifest` describes `hint` and `stopsDeploy` of a boot warning.
+  A manifest with a warning that carries `stopsDeploy: true` did not match it.
 - `openapi`: where several steps of a pipeline declare a text for one error status, the response description names
   every distinct one, in the order of the steps and joined with `; `. It was the text of the last step only.
 - `replication-sqlite`: while the write-ahead log cannot be written back into the database file, a snapshot that is due

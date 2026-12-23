@@ -86,15 +86,18 @@ describe("content/default: the stored content model", () => {
     expect(await stored(db)).toMatchObject({ fields: { title: { type: "text" }, teaser: { type: "text", removed: true } } });
   });
 
-  it("names the two-release path in the texts of a removed and a renamed field", async () => {
+  it("names the way over two releases as the fix of a removed and a renamed field", async () => {
     const db = createFakePersistence();
     await start(db, types({ title: "text", teaser: "text", gone: "number" }));
     const content = await start(db, types({ title: "text", summary: "text" }));
     expect(checks(content).sort()).toEqual(["model-field-removed", "model-field-renamed"]);
     for (const finding of content.modelFindings) {
-      expect(finding.message).toContain("two releases");
-      expect(finding.message).toMatch(/second release[^.]*renames|second release[^.]*dropped/);
+      expect(finding.message).not.toMatch(/renames|dropped|migration/);
+      expect(finding.hint).toMatch(/copy its values with a migration in this release/);
+      expect(finding.hint).toMatch(/the next release/);
+      expect(finding.hint).toContain("renames");
     }
+    expect(content.modelFindings.find((f) => f.check === "model-field-removed")?.hint).toMatch(/once its values are no longer needed, list it under dropped/);
     const renamed = content.modelFindings.find((f) => f.check === "model-field-renamed");
     expect(renamed?.message).toContain("teaser");
     expect(renamed?.message).toContain("summary");
@@ -134,7 +137,7 @@ describe("content/default: the stored content model", () => {
     const model = types({ title: { type: "text", localized: true } }, { locales: ["de"], defaultLocale: "de" });
     const content = await start(db, model);
     expect(checks(content)).toEqual(["model-locale-removed"]);
-    expect(content.modelFindings[0]?.message).toContain('"en"');
+    expect(content.modelFindings[0]).toMatchObject({ message: 'content/default: the locale "en" is stored for "article" but no longer declared; its translations stay in the database and no step reads them', hint: 'declare the locale again, or, once those translations are no longer needed, list it under droppedLocales' });
     expect(checks(await start(db, model))).toEqual(["model-locale-removed"]);
     expect((await start(db, model, { droppedLocales: ["en"] })).modelFindings).toEqual([]);
     expect((await stored(db))?.locales).toEqual(["de"]);
@@ -146,7 +149,7 @@ describe("content/default: the stored content model", () => {
     const model = types({ title: "text" });
     const content = await start(db, model);
     expect(checks(content)).toEqual(["model-type-removed"]);
-    expect(content.modelFindings[0]?.message).toContain('"note"');
+    expect(content.modelFindings[0]).toMatchObject({ message: 'content/default: the content type "note" is stored but no longer declared; its documents stay in the database and no step reads them', hint: 'declare the type again, or, once its documents are no longer needed, set dropped: { note: true }' });
     expect((await start(db, model, { dropped: { note: true } })).modelFindings).toEqual([]);
     expect(await stored(db, "note")).toBeNull();
   });
@@ -192,7 +195,8 @@ describe("content/default: the stored content model", () => {
       for (let boot = 0; boot < 2; boot += 1) {
         const content = await start(db, renamedModel, renames);
         expect(checks(content)).toEqual(["model-rename-uncopied"]);
-        expect(content.modelFindings[0]?.message).toContain("two releases");
+        expect(content.modelFindings[0]?.message).toMatch(/no value of "teaser" was copied$/);
+        expect(content.modelFindings[0]?.hint).toMatch(/^declare "teaser" again and copy its values into "summary" with a migration, then set renames in the next release/);
       }
     });
 
@@ -205,7 +209,7 @@ describe("content/default: the stored content model", () => {
         }
         const uncopied = await start(first, renamedModel, renames);
         const removed = await start(second, types({ title: "text" }));
-        return [...uncopied.modelFindings, ...removed.modelFindings].map((f) => f.message);
+        return [...uncopied.modelFindings, ...removed.modelFindings].map((f) => `${f.message} ${f.hint}`);
       };
       const few = await messages(1);
       expect(few.length).toBe(2);
@@ -218,7 +222,7 @@ describe("content/default: the stored content model", () => {
       expectOk(await db.createOne("article", { id: "1", title: "a" }));
       const content = await start(db, renamedModel, renames);
       expect(checks(content)).toEqual(["model-rename-uncopied"]);
-      expect(content.modelFindings[0]?.message).toContain("dropped");
+      expect(content.modelFindings[0]?.hint).toMatch(/if "teaser" never held values, list it under dropped instead$/);
       expect((await start(db, renamedModel, { dropped: { article: ["teaser"] } })).modelFindings).toEqual([]);
     });
 

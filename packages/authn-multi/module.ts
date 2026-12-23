@@ -115,7 +115,7 @@ function recoveryName(username: string): string {
 }
 
 function recoverySetWarning(module: string, username: string): ModuleWarningInput {
-  return { check: "recovery-set", message: `${module}: recovery is set for account "${username}"; remove it from the configuration once the account has signed in, since anyone who can change the configuration can take over the account through it` };
+  return { check: "recovery-set", message: `${module}: recovery is set for account "${username}", so anyone who can change the configuration can take over the account through it`, hint: "remove recovery from the configuration once the account has signed in" };
 }
 
 const IDENTITY_OUTPUT: JsonSchema = { type: "object", properties: { id: { type: "string" }, claims: { type: "object", properties: { username: { type: "string" }, roles: { type: "array", items: { type: "string" } } }, required: ["username", "roles"], additionalProperties: true } }, required: ["id", "claims"] };
@@ -155,7 +155,7 @@ export default defineModule({
     if (authn.recoveryFor === null) return;
     const warning = recoverySetWarning("authn/multi", authn.recoveryFor);
     if (kestrel.warn) kestrel.warn(warning);
-    else logWarn(authn.logger, warning.message, { check: warning.check });
+    else logWarn(authn.logger, warning.message, { check: warning.check, hint: warning.hint });
   },
 
   steps: (authn) => ({

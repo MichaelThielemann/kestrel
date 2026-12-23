@@ -438,8 +438,8 @@ describe("references/default: content writes without an index step", () => {
   it("warns for a save of an indexed type that runs no references.index after it", () => {
     const warnings = attachWarnings(writeManifest({ createPage: [["content.create:pages", 1], ["references.index:pages", 1]], updatePage: [["references.index:pages"], ["content.update:pages"]], deletePage: [["content.remove:pages"]] }));
     expect(warnings).toEqual([
-      { check: "write-without-reference-index", pipeline: "updatePage", message: 'pipeline "updatePage" runs content.update:pages without references.index:pages after it; the reference index keeps the references from before the save until it is rebuilt' },
-      { check: "write-without-reference-index", pipeline: "deletePage", message: 'pipeline "deletePage" runs content.remove:pages without references.unindex:pages; the reference index keeps the references of a deleted document until it is rebuilt' },
+      { check: "write-without-reference-index", pipeline: "updatePage", message: 'pipeline "updatePage" runs content.update:pages without references.index:pages after it; the reference index keeps the references from before the save until it is rebuilt', hint: "add references.index:pages after content.update:pages" },
+      { check: "write-without-reference-index", pipeline: "deletePage", message: 'pipeline "deletePage" runs content.remove:pages without references.unindex:pages; the reference index keeps the references of a deleted document until it is rebuilt', hint: "add references.unindex:pages" },
     ]);
   });
 

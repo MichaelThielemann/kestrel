@@ -128,9 +128,10 @@ export default defineModule({
     if (undeclared.length > 0) throw new Error(`audit/persistence: audit.recordModuleEvent records only events a module declares in its emits, and ${undeclared.map((trigger) => `${trigger.event} (pipeline ${trigger.pipeline})`).join(", ")} is none; record a pipeline's event with audit.record`);
     const pruned = manifest.pipelines.some((pipeline) => pipeline.steps.some((step) => step.name === "audit.prune"));
     if (audit.overdue > 0 && pruned) {
-      const message = `audit/persistence: retentionDays is not set, so the default of ${DEFAULT_RETENTION_DAYS} days applies, and ${audit.overdue} audit entr${audit.overdue === 1 ? "y is" : "ies are"} older than that; audit.prune removes ${audit.overdue === 1 ? "it" : "them"} at its next run; set retentionDays to keep them longer`;
-      if (kestrel.warn) kestrel.warn({ check: "retention", message });
-      else logWarn(audit.logger, message, { check: "retention" });
+      const message = `audit/persistence: retentionDays is not set, so the default of ${DEFAULT_RETENTION_DAYS} days applies, and ${audit.overdue} audit entr${audit.overdue === 1 ? "y is" : "ies are"} older than that; audit.prune removes ${audit.overdue === 1 ? "it" : "them"} at its next run`;
+      const hint = `to keep ${audit.overdue === 1 ? "it" : "them"} longer, set retentionDays before audit.prune runs next`;
+      if (kestrel.warn) kestrel.warn({ check: "retention", message, hint });
+      else logWarn(audit.logger, message, { check: "retention", hint });
     }
     if (!audit.securityEvents) return;
     const keep = securityThrottle();

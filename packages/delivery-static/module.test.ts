@@ -387,7 +387,7 @@ describe("delivery/static: dependencies config and the events wiring", () => {
         },
       };
       const instance = { render: "background", dataCollections: collections, dataMedia: more.dataMedia, exportChangedOptions: () => {} };
-      module.attach!(boundaryCast<Delivery>(instance, "host"), { ...introspection({ pipelines: [], events: [], hook: "events/direct" }), describe: () => manifest, warn: ({ check, message }) => void more.warned?.push(`${check}: ${message}`) });
+      module.attach!(boundaryCast<Delivery>(instance, "host"), { ...introspection({ pipelines: [], events: [], hook: "events/direct" }), describe: () => manifest, warn: ({ check, message, hint }) => void more.warned?.push(`${check}: ${message} hint: ${hint}`) });
     };
     const marks = (on: string) => ({ steps: ["delivery.markDependents:team"], on });
 
@@ -440,7 +440,7 @@ describe("delivery/static: dependencies config and the events wiring", () => {
         attach({ teamDependents: marks("team.updated") }, ["team"], { warned })();
         expect(warned).toEqual([]);
         attach({ ...media, teamDependents: marks("team.updated"), resume: { steps: ["delivery.resumeStale"] } }, ["team"], { dataMedia, warned })();
-        expect(warned).toEqual(['data-media-recovery: data.collections names files of the media library (team: "photo"), but no trigger runs a pipeline with delivery.resumeStale, so a change whose event is lost stays out of the data files until the next export; run the step on a cron, such as */5 * * * *']);
+        expect(warned).toEqual(['data-media-recovery: data.collections names files of the media library (team: "photo"), but no trigger runs a pipeline with delivery.resumeStale, so a change whose event is lost stays out of the data files until the next export hint: run delivery.resumeStale on a cron, such as */5 * * * *']);
       });
     });
 
@@ -467,13 +467,19 @@ describe("delivery/static: dependencies config and the events wiring", () => {
   });
 
   it("warns at boot when render \"events\" has no pipeline that asks for an index export", () => {
+    const hints: Array<string | undefined> = [];
     const warned = (steps: string[]): string[] => {
       const checks: string[] = [];
       const kestrel = introspection({ ...wired, pipelines: [...wired.pipelines, { name: "extra", steps }], hook: "events/queue" });
-      module.attach!(boundaryCast<Delivery>({ render: "events", llmsFull: true, search: false }, "host"), { ...kestrel, warn: ({ check }) => void checks.push(check) });
+      module.attach!(boundaryCast<Delivery>({ render: "events", llmsFull: true, search: false }, "host"), { ...kestrel, warn: ({ check, message, hint }) => {
+        checks.push(check);
+        hints.push(hint);
+        expect(message).toMatch(/nor a changed data option the data files$/);
+      } });
       return checks;
     };
     expect(warned(["delivery.publish:pages"])).toEqual(["index-exports"]);
+    expect(hints).toEqual(["run delivery.requestIndexes after every publish and unpublish and in the pipeline that runs delivery.checkBuild at boot, and delivery.resumeStale on a cron"]);
     expect(warned(["delivery.publish:pages", "delivery.requestIndexes"])).toEqual([]);
     expect(warned(["delivery.resumeStale"])).toEqual([]);
     expect(warned(["delivery.publish:pages", "delivery.exportIndexes"])).toEqual([]);

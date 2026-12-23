@@ -32,14 +32,16 @@ const refusing = (_deletedBy: string, removed: readonly string[]) => removed;
 describe("translation warnings", () => {
   it("report a started answer without the step that adds to it, naming both", () => {
     expect(missingTranslationAnswers(wired(starts), "y.add", refusing, "c", "left out")).toEqual([
-      { check: "c", pipeline: "asks", message: 'pipeline "asks" runs x.start:pages?deletedBy=remove without y.add:pages?deletedBy=remove after it; left out' },
+      { check: "c", pipeline: "asks", message: 'pipeline "asks" runs x.start:pages?deletedBy=remove without y.add:pages?deletedBy=remove after it; left out', hint: "add y.add:pages?deletedBy=remove after x.start:pages?deletedBy=remove" },
     ]);
     expect(missingTranslationAnswers(wired(starts, adds), "y.add", refusing, "c", "")).toEqual([]);
   });
 
   it("report a step that adds before anything started the answer, once per delete pipeline", () => {
     const other = answering("z.add:pages?deletedBy=remove", [ADDS_TO_TRANSLATION]);
-    expect(unstartedTranslationAnswers(wired(adds, other, starts), "x.start", "c")).toHaveLength(1);
+    expect(unstartedTranslationAnswers(wired(adds, other, starts), "x.start", "c")).toEqual([
+      { check: "c", pipeline: "asks", message: 'pipeline "asks" lacks x.start:pages?deletedBy=remove before the steps that add to its answer, so it says nothing about the delete of a translation', hint: "run x.start:pages?deletedBy=remove before them" },
+    ]);
     expect(unstartedTranslationAnswers(wired(starts, adds, other), "x.start", "c")).toEqual([]);
   });
 });

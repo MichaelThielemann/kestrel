@@ -112,6 +112,8 @@ export interface MissingTranslationStep {
   check: string;
   pipeline: string;
   message: string;
+  /** Where to put the missing step. */
+  hint: string;
 }
 
 type ManifestStep = TranslationPipelines["pipelines"][number]["steps"][number];
@@ -136,7 +138,7 @@ export function missingTranslationAnswers(manifest: TranslationPipelines, adds: 
       const covered = pipeline.steps.slice(i + 1).flatMap((later) => (later.name === adds && argumentOf(later).raw.deletedBy === deletedBy ? [argumentOf(later).target] : []));
       return refusing(deletedBy, removedTypes(manifest, deletedBy))
         .filter((type) => !covered.includes(type))
-        .map((type) => ({ check, pipeline: pipeline.name, message: `pipeline "${pipeline.name}" runs ${step.spec} without ${adds}:${type}?deletedBy=${deletedBy} after it; ${left}` }));
+        .map((type) => ({ check, pipeline: pipeline.name, message: `pipeline "${pipeline.name}" runs ${step.spec} without ${adds}:${type}?deletedBy=${deletedBy} after it; ${left}`, hint: `add ${adds}:${type}?deletedBy=${deletedBy} after ${step.spec}` }));
     }),
   );
 }
@@ -152,6 +154,6 @@ export function unstartedTranslationAnswers(manifest: TranslationPipelines, star
         .filter((type) => !started.includes(type))
         .map((type) => `${starts}:${type}?deletedBy=${deletedBy}`);
     });
-    return [...new Set(missing)].map((spec) => ({ check, pipeline: pipeline.name, message: `pipeline "${pipeline.name}" lacks ${spec} before the steps that add to its answer; it says nothing about the delete of a translation` }));
+    return [...new Set(missing)].map((spec) => ({ check, pipeline: pipeline.name, message: `pipeline "${pipeline.name}" lacks ${spec} before the steps that add to its answer, so it says nothing about the delete of a translation`, hint: `run ${spec} before them` }));
   });
 }

@@ -326,7 +326,7 @@ describe("replication-sqlite and backup-blobstore on one file and a lost disk", 
     const second = order === "backup-first" ? await startReplication() : await startBackup();
     const [backup, replication] = order === "backup-first" ? [first, second] : [second, first];
     const warnings: string[] = [];
-    const detach = replicationSqlite.attach?.(replication, boundaryCast<never>({ describe: () => ({ core: { version: "0.0.0" }, pipelines: [] }), observe: () => () => {}, warn: (warning: { check: string; message: string }) => void warnings.push(`${warning.check}: ${warning.message}`) }, "host"));
+    const detach = replicationSqlite.attach?.(replication, boundaryCast<never>({ describe: () => ({ core: { version: "0.0.0" }, pipelines: [] }), observe: () => () => {}, warn: (warning: { check: string; message: string; hint?: string }) => void warnings.push(`${warning.check}: ${warning.message} hint: ${warning.hint}`) }, "host"));
     return {
       errors,
       warnings,
@@ -363,7 +363,7 @@ describe("replication-sqlite and backup-blobstore on one file and a lost disk", 
     for (let boots = 0; boots < 2; boots++) {
       const app = await start(dir, file, blobs, { order: "backup-first" });
       await app.stop();
-      expect(app.warnings).toEqual([expect.stringMatching(/^restore-order: .*list replication-sqlite before backup-blobstore/) as unknown]);
+      expect(app.warnings).toEqual([expect.stringMatching(/^restore-order: .*usually newer hint: once a sync has filled the replica, list replication-sqlite before backup-blobstore/) as unknown]);
     }
   });
 

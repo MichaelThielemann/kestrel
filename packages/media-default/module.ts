@@ -8,7 +8,7 @@ import "@michaelthielemann/kestrel-contracts/searchedFields";
 import "@michaelthielemann/kestrel-contracts/transferContext";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { binaryResult, first, stepFactory, type Context, type StepResult } from "@michaelthielemann/kestrel/context";
-import { defineModule } from "@michaelthielemann/kestrel/defineModule";
+import { defineModule, type ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
@@ -146,19 +146,21 @@ function searched(options: { q?: string; texts?: boolean }): { searchedFields: s
   return options.texts === true && options.q?.trim() ? { searchedFields: [...SEARCHED_TEXT_FIELDS] } : undefined;
 }
 
-type Instance = Media & { listAccess?: { permission: string; allowed: (identity: Identity) => Promise<Result<boolean, AuthzError>> }; bootWarnings?: Array<{ check: string; message: string }> };
+type Instance = Media & { listAccess?: { permission: string; allowed: (identity: Identity) => Promise<Result<boolean, AuthzError>> }; bootWarnings?: MetadataWarning[] };
 
 const UNCLEANABLE_LISTED = 10;
+const GUIDE = '(docs/upgrading.md, "6.x → 7.0 › Media and images")';
+type MetadataWarning = Required<Pick<ModuleWarningInput, "check" | "message" | "hint">>;
 
-function metadataWarnings(status: MetadataStatus, unstrippableImages: "reject" | "store"): Array<{ check: string; message: string }> {
-  const found: Array<{ check: string; message: string }> = [];
+function metadataWarnings(status: MetadataStatus, unstrippableImages: "reject" | "store"): MetadataWarning[] {
+  const found: MetadataWarning[] = [];
   if (status.pending > 0) {
-    found.push({ check: "metadata-pending", message: `media/default: ${status.pending} stored original(s) have not been checked for image metadata (EXIF, GPS position, camera) and may still publish it; run the step media.stripStored behind authz.require:media.manage until its answer says pending: 0; an item it names under failed because its stored bytes are missing stays counted until its bytes are put back from a backup or it is trashed (see docs/upgrading.md, "6.x → 7.0 › Media and images")` });
+    found.push({ check: "metadata-pending", message: `media/default: ${status.pending} stored original(s) have not been checked for image metadata (EXIF, GPS position, camera) and may still publish it; one whose stored bytes are missing stays counted until its bytes are put back or it is trashed`, hint: `media.stripStored removes that metadata from the originals for good; back them up if no other copy exists, then run it behind authz.require:media.manage until its answer says pending: 0 ${GUIDE}` });
   }
   if (unstrippableImages === "reject" && status.uncleanable.length > 0) {
     const ids = status.uncleanable.slice(0, UNCLEANABLE_LISTED).map((item) => `${item.id} (${item.filename})`).join(", ");
     const more = status.uncleanable.length > UNCLEANABLE_LISTED ? `, and ${status.uncleanable.length - UNCLEANABLE_LISTED} more` : "";
-    found.push({ check: "metadata-uncleanable", message: `media/default: ${status.uncleanable.length} stored original(s) are of a kind that unstrippableImages "reject" would refuse today (an AVIF, HEIC, HEIF, TIFF or JPEG XL image, or a file that cannot be read to its end), so their metadata cannot be removed: ${ids}${more}; convert or save each file again as JPEG or PNG and upload it, point its pages at the new item, then trash and purge the old one (see docs/upgrading.md, "6.x → 7.0 › Media and images")` });
+    found.push({ check: "metadata-uncleanable", message: `media/default: ${status.uncleanable.length} stored original(s) are of a kind that unstrippableImages "reject" would refuse today (an AVIF, HEIC, HEIF, TIFF or JPEG XL image, or a file that cannot be read to its end), so their metadata cannot be removed: ${ids}${more}`, hint: `to delete the old files for good, save each again as JPEG or PNG, upload it and point its pages at the new item, then trash and purge the old one ${GUIDE}` });
   }
   return found;
 }

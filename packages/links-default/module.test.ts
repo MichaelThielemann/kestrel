@@ -343,8 +343,8 @@ describe("links/default: content writes without an extract step", () => {
   it("warns for a save of an extracted type without links.extract after it and for a delete without links.unextract", () => {
     const warnings = attachWarnings(writeManifest({ createPage: [["content.create:pages"], ["links.extract:pages"]], updatePage: [["content.update:pages"]], deletePage: [["content.remove:pages"]], createNote: [["content.create:notes"]] }));
     expect(warnings).toEqual([
-      { check: "write-without-link-index", pipeline: "updatePage", message: 'pipeline "updatePage" runs content.update:pages without links.extract:pages after it; the link index misses the links the save adds or removes until it is rebuilt' },
-      { check: "write-without-link-index", pipeline: "deletePage", message: 'pipeline "deletePage" runs content.remove:pages without links.unextract:pages; the link index keeps the links of a deleted document until it is rebuilt' },
+      { check: "write-without-link-index", pipeline: "updatePage", message: 'pipeline "updatePage" runs content.update:pages without links.extract:pages after it; the link index misses the links the save adds or removes until it is rebuilt', hint: "add links.extract:pages after content.update:pages" },
+      { check: "write-without-link-index", pipeline: "deletePage", message: 'pipeline "deletePage" runs content.remove:pages without links.unextract:pages; the link index keeps the links of a deleted document until it is rebuilt', hint: "add links.unextract:pages" },
     ]);
   });
 

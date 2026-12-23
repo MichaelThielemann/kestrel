@@ -156,8 +156,8 @@ describe("content/default liveWhen boot check", () => {
   it("warns about a type in unfilteredPipelines without a liveWhen entry", async () => {
     const result = await check({ config: { ...LIVE, unfilteredPipelines: { notes: ["listNotes"] } }, http: { listNotes: ["content.list:notes"] } });
     expect(result.errors).toEqual([]);
-    const warnings = result.warnings.filter((warning) => warning.code === "module-warning").map((warning) => warning.message);
-    expect(warnings).toEqual(['unfilteredPipelines.notes has no effect: liveWhen has no entry for "notes", so no read of it is checked']);
+    const warnings = result.warnings.filter((warning) => warning.code === "module-warning").map(({ message, hint }) => [message, hint]);
+    expect(warnings).toEqual([['unfilteredPipelines.notes has no effect: liveWhen has no entry for "notes", so no read of it is checked', 'add the conditions of "notes" to liveWhen, or remove the entry']]);
   });
 
   it("warns about a name in unfilteredPipelines that is no pipeline or that no HTTP trigger reaches", async () => {
@@ -167,7 +167,10 @@ describe("content/default liveWhen boot check", () => {
       triggers: [{ cron: "0 3 * * *", pipeline: "nightly" }],
     });
     expect(result.errors).toEqual([]);
-    const warnings = result.warnings.filter((warning) => warning.code === "module-warning").map((warning) => warning.message);
-    expect(warnings).toEqual(['unfilteredPipelines.pages names "missing", which is not a pipeline', 'unfilteredPipelines.pages names "nightly", which no HTTP trigger reaches']);
+    const warnings = result.warnings.filter((warning) => warning.code === "module-warning").map(({ message, hint }) => [message, hint]);
+    expect(warnings).toEqual([
+      ['unfilteredPipelines.pages names "missing", which is not a pipeline, so the entry has no effect', "correct the name, or remove the entry"],
+      ['unfilteredPipelines.pages names "nightly", which no HTTP trigger reaches, so the entry has no effect', "remove the entry"],
+    ]);
   });
 });

@@ -127,7 +127,7 @@ const PATH_REFUSALS = "site.refusals";
  * `site.indexPath` for a type that can have children or mounts, with no `site.refusals` of that type and
  * pipeline after it; shaped for `kestrel.warn`.
  */
-export function missingPathRefusals(manifest: ReturnType<Introspection["describe"]>, config: RoutesConfig): Array<{ check: string; pipeline: string; message: string }> {
+export function missingPathRefusals(manifest: ReturnType<Introspection["describe"]>, config: RoutesConfig): Array<{ check: string; pipeline: string; message: string; hint: string }> {
   const mountable = Object.values(config.routes).some((route) => route.mount);
   const blockable = (type: string): boolean => {
     const route = config.routes[type];
@@ -146,6 +146,7 @@ export function missingPathRefusals(manifest: ReturnType<Introspection["describe
           check: "referrers-without-path-refusals",
           pipeline: pipeline.name,
           message: `pipeline "${pipeline.name}" runs ${step.spec} without ${PATH_REFUSALS}:${type}?deletedBy=${deletedBy} after it; its refusals leave out the child pages and mounted collections that keep ${deletedBy} from removing a document`,
+          hint: `add ${PATH_REFUSALS}:${type}?deletedBy=${deletedBy} after ${step.spec}`,
         }));
     }),
   );

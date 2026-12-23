@@ -33,7 +33,7 @@ function manifest(pipelines: Record<string, Array<string | { atomic: string[] }>
 
 const REVISIONS: Partial<Record<"write" | "remove" | "removeTranslation", WriteCompanion>> = {
   write: { step: "revisions.record", after: true, consequence: "no revision" },
-  remove: { step: "revisions.remove", after: false, consequence: "revisions stay" },
+  remove: { step: "revisions.remove", after: false, consequence: "revisions stay", purpose: "to delete them with the document" },
   removeTranslation: { step: "revisions.removeTranslation", after: false, consequence: "translation revisions stay" },
 };
 
@@ -46,7 +46,7 @@ const REFERENCES: Partial<Record<"write" | "remove" | "removeTranslation", Write
 describe("missingWriteCompanions", () => {
   it("reports a save of a recorded type that runs without the companion after it", () => {
     const found = missingWriteCompanions(manifest({ createPage: [{ atomic: ["content.create:pages", "revisions.record:pages"] }], updatePage: [{ atomic: ["content.update:pages"] }] }), "write-without-revision", REVISIONS);
-    expect(found).toEqual([{ check: "write-without-revision", pipeline: "updatePage", message: 'pipeline "updatePage" runs content.update:pages without revisions.record:pages after it; no revision' }]);
+    expect(found).toEqual([{ check: "write-without-revision", pipeline: "updatePage", message: 'pipeline "updatePage" runs content.update:pages without revisions.record:pages after it; no revision', hint: "add revisions.record:pages after content.update:pages" }]);
   });
 
   it("reports a companion that runs before the save it belongs to", () => {
@@ -60,7 +60,7 @@ describe("missingWriteCompanions", () => {
       "write-without-revision",
       REVISIONS,
     );
-    expect(found).toEqual([{ check: "write-without-revision", pipeline: "deleteNote", message: 'pipeline "deleteNote" runs content.remove:pages?force=true without revisions.remove:pages; revisions stay' }]);
+    expect(found).toEqual([{ check: "write-without-revision", pipeline: "deleteNote", message: 'pipeline "deleteNote" runs content.remove:pages?force=true without revisions.remove:pages; revisions stay', hint: "to delete them with the document, add revisions.remove:pages" }]);
   });
 
   it("asks a translation removal for its own companion and for the index after it", () => {

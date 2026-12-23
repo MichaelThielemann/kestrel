@@ -249,7 +249,8 @@ async function start(config: Config & { siteId: string }, deps: Deps, lock: Proc
   return { ...replication, loss: databaseLossState(config.file), logger: deps.logger, lock, reportedRestoreAt: () => reportedRestoreAt(config.file), reportRuns: placed === null ? null : new Set<string>(), useKestrelVersion, behindBackup: backup?.restoreOnStart === true };
 }
 
-const RESTORE_ORDER = "backup-blobstore is set up before replication-sqlite on the same database file and both restore on start: after a lost disk this server would start from the backup and not from the replica, which is usually newer; list replication-sqlite before backup-blobstore in kestrel.config.modules. That order needs a filled replica: with an empty one a lost disk is refused, so keep backup-blobstore first until a sync has shipped the database";
+const RESTORE_ORDER = "backup-blobstore is set up before replication-sqlite on the same database file and both restore on start, so after a lost disk this server starts from the backup and not from the replica, which is usually newer";
+const RESTORE_ORDER_FIX = "once a sync has filled the replica, list replication-sqlite before backup-blobstore in kestrel.config.modules; with an empty replica that order refuses to start after a lost disk";
 
 export default defineModule({
   name: "replication/sqlite",
@@ -269,7 +270,7 @@ export default defineModule({
   },
 
   attach(replication, kestrel) {
-    if (replication.behindBackup) kestrel.warn?.({ check: "restore-order", message: RESTORE_ORDER });
+    if (replication.behindBackup) kestrel.warn?.({ check: "restore-order", message: RESTORE_ORDER, hint: RESTORE_ORDER_FIX });
     const manifest = kestrel.describe();
     replication.useKestrelVersion(manifest.core.version);
     const runs = replication.reportRuns;

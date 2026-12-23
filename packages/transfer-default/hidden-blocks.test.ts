@@ -336,7 +336,8 @@ describe("transfer/default: hidden blocks in an export", () => {
     const source = await boot(exports);
     const warnings = source.warnings.filter((warning) => warning.code === "module-warning");
     expect(warnings).toEqual([...SEED_INDEX_WARNINGS, expect.objectContaining({ check: "export-omits-hidden-blocks", pipeline: "exportPages" })]);
-    expect(warnings[2]?.message).toMatch(/blockFields .*omitHiddenBlocks/);
+    expect(warnings[2]?.message).toMatch(/removes them once its creator agrees$/);
+    expect(warnings[2]?.hint).toBe("export from a read that does not omit them, and name the block fields in blockFields, so that each export chooses with omitHiddenBlocks");
     const site = await seed(source);
     const { archive } = await exportFile(source, site.admin, { content: ["pages"] });
     expect(collectionsOf(manifestOf(archive)).pages).toMatchObject({ hiddenBlocksOmitted: ["body"] });

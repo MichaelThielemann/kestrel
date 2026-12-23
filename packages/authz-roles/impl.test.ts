@@ -597,17 +597,17 @@ describe("unknownPipelineWarnings", () => {
   it("names every entry of publicWrites, rolelessPipelines and permissionlessPipelines that no booted pipeline has", () => {
     const warnings = unknownPipelineWarnings({ ...config, publicWrites: ["login", "logn"], rolelessPipelines: ["me", "mee"], permissionlessPipelines: ["me", "logout", "profile"] }, manifest);
     expect(warnings).toEqual([
-      { check: "unknown-pipeline", pipeline: "logn", message: 'authz/roles: publicWrites names "logn", which is no booted pipeline – correct the name or remove the entry' },
-      { check: "unknown-pipeline", pipeline: "mee", message: 'authz/roles: rolelessPipelines names "mee", which is no booted pipeline – correct the name or remove the entry' },
-      { check: "unknown-pipeline", pipeline: "profile", message: 'authz/roles: permissionlessPipelines names "profile", which is no booted pipeline – correct the name or remove the entry' },
+      { check: "unknown-pipeline", pipeline: "logn", message: 'authz/roles: publicWrites names "logn", which is no booted pipeline, so the entry has no effect', hint: "correct the name in publicWrites, or remove the entry" },
+      { check: "unknown-pipeline", pipeline: "mee", message: 'authz/roles: rolelessPipelines names "mee", which is no booted pipeline, so the entry has no effect', hint: "correct the name in rolelessPipelines, or remove the entry" },
+      { check: "unknown-pipeline", pipeline: "profile", message: 'authz/roles: permissionlessPipelines names "profile", which is no booted pipeline, so the entry has no effect', hint: "correct the name in permissionlessPipelines, or remove the entry" },
     ]);
   });
 
   it("names an entry of unlimitedPublicWrites that no booted pipeline has or that publicWrites does not name", () => {
     const warnings = unknownPipelineWarnings({ ...config, publicWrites: ["login"], unlimitedPublicWrites: ["login", "me", "logn"] }, manifest);
     expect(warnings).toEqual([
-      { check: "unknown-pipeline", pipeline: "logn", message: 'authz/roles: unlimitedPublicWrites names "logn", which is no booted pipeline – correct the name or remove the entry' },
-      { check: "unknown-pipeline", pipeline: "me", message: 'authz/roles: unlimitedPublicWrites names "me", which publicWrites does not name – add it to publicWrites as well, or remove the entry' },
+      { check: "unknown-pipeline", pipeline: "logn", message: 'authz/roles: unlimitedPublicWrites names "logn", which is no booted pipeline, so the entry has no effect', hint: "correct the name in unlimitedPublicWrites, or remove the entry" },
+      { check: "unknown-pipeline", pipeline: "me", message: 'authz/roles: unlimitedPublicWrites names "me", which publicWrites does not name, so the entry has no effect', hint: "remove the entry, or, when the pipeline is meant to write for callers without an identity, name it in publicWrites too" },
     ]);
   });
 
@@ -632,7 +632,8 @@ describe("missingPermissionWarnings", () => {
   const expected = (pipeline: string, route: string): GateWarning => ({
     check: "missing-permission",
     pipeline,
-    message: `authz/roles: pipeline "${pipeline}" on ${route} needs a signed-in caller but runs no authz.require step, so every account with a configured role may call it – add authz.require:<permission> for what it does, or name the pipeline in permissionlessPipelines when every signed-in account may run it`,
+    message: `authz/roles: pipeline "${pipeline}" on ${route} needs a signed-in caller but runs no authz.require step, so every account with a configured role may call it`,
+    hint: "add authz.require:<permission> for what it does, or name the pipeline in permissionlessPipelines when every signed-in account may run it",
   });
 
   it("reports an HTTP pipeline that requires a signed-in caller without an authz.require step, with its routes", () => {

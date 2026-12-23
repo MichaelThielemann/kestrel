@@ -339,7 +339,8 @@ export function createSync(rt: Runtime) {
     if (!running("images.resume").some((name) => triggered.has(name))) {
       kestrel.warn?.({
         check: "resume-without-trigger",
-        message: "no trigger runs images.resume; a render left waiting when the process stops, such as that of a saved crop, is not made up for until images.generate runs for its item again. Run images.resume from a cron trigger every few minutes",
+        message: "no trigger runs images.resume; a render left waiting when the process stops, such as that of a saved crop, is not made up for until images.generate runs for its item again",
+        hint: "run images.resume on a cron, such as */5 * * * *",
       });
     }
     if (config.publicCopy === undefined) {

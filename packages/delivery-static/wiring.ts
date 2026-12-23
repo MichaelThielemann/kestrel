@@ -43,7 +43,7 @@ export function checkDataWiring(kestrel: AttachContext, { dataCollections: colle
       throw new Error(`delivery/static: ${named}, but no trigger runs a pipeline with delivery.markDependents:${MEDIA_TYPE}, so a file that goes into the trash or gets another text would stay in the data files as it was; run the step on every event that changes a file or its sizes, such as media.updated, media.deleted, media.trashed, media.restored and images.variantsChanged`);
     }
     if (!pipelines.some(({ name, steps }) => started.has(name) && steps.some((step) => step.name === "delivery.resumeStale"))) {
-      kestrel.warn?.({ check: "data-media-recovery", message: `${named}, but no trigger runs a pipeline with delivery.resumeStale, so a change whose event is lost stays out of the data files until the next export; run the step on a cron, such as */5 * * * *` });
+      kestrel.warn?.({ check: "data-media-recovery", message: `${named}, but no trigger runs a pipeline with delivery.resumeStale, so a change whose event is lost stays out of the data files until the next export`, hint: "run delivery.resumeStale on a cron, such as */5 * * * *" });
     }
   }
 
@@ -87,7 +87,7 @@ export function checkEventsWiring(kestrel: AttachContext, { llmsFull, search, da
     return own.length > 0 && own.every((t) => t.event === INDEXES_STALE) && ![...http, ...crons].some((t) => t.pipeline === pipeline);
   };
   if (![...stepsOf].some(([name, steps]) => steps.includes("delivery.requestIndexes") || steps.includes("delivery.resumeStale") || (steps.includes("delivery.exportIndexes") && !answersOnlyRequests(name)))) {
-    kestrel.warn?.({ check: "index-exports", message: 'dependencies.render is "events" but no pipeline runs delivery.requestIndexes or delivery.resumeStale, or delivery.exportIndexes on a trigger of its own, so nothing asks for an index export: a page that was withdrawn, a changed unlistedPaths and a turned on search do not reach sitemap.xml, the llms files and the search index, nor a changed data option the data files. Run delivery.requestIndexes after every publish and unpublish and in the pipeline that runs delivery.checkBuild at boot, and delivery.resumeStale on a cron' });
+    kestrel.warn?.({ check: "index-exports", message: 'dependencies.render is "events" but no pipeline runs delivery.requestIndexes or delivery.resumeStale, or delivery.exportIndexes on a trigger of its own, so nothing asks for an index export: a page that was withdrawn, a changed unlistedPaths and a turned on search do not reach sitemap.xml, the llms files and the search index, nor a changed data option the data files', hint: "run delivery.requestIndexes after every publish and unpublish and in the pipeline that runs delivery.checkBuild at boot, and delivery.resumeStale on a cron" });
   }
   if (hook?.name === "events/direct") throw new Error('delivery/static: dependencies.render "events" would run every re-render inside the request that marked it under events/direct; use "background" or the queue');
 }

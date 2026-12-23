@@ -160,7 +160,8 @@ describe("the boot warnings about stored originals", () => {
     const first = await boot(db, blobs);
     expect(first.map((w) => w.check)).toEqual(["metadata-pending"]);
     expect(first[0]!.message).toContain("2 stored original(s)");
-    expect(first[0]!.message).toContain("media.stripStored");
+    expect(first[0]!.message).toMatch(/stays counted until its bytes are put back or it is trashed$/);
+    expect(first[0]!.hint).toBe("media.stripStored removes that metadata from the originals for good; back them up if no other copy exists, then run it behind authz.require:media.manage until its answer says pending: 0 (docs/upgrading.md, \"6.x → 7.0 › Media and images\")");
     expectOk(await (await open(db, blobs)).stripStored());
     expect(await boot(db, blobs)).toEqual([]);
   });
@@ -176,7 +177,8 @@ describe("the boot warnings about stored originals", () => {
     expect(warnings.map((w) => w.check)).toEqual(["metadata-uncleanable"]);
     expect(warnings[0]!.message).toContain(heic.id);
     expect(warnings[0]!.message).toContain("unstrippableImages");
-    expect(warnings[0]!.message).toContain("6.x → 7.0 › Media and images");
+    expect(warnings[0]!.message).toMatch(new RegExp(`cannot be removed: ${heic.id} \\(b\\.avif\\)$`));
+    expect(warnings[0]!.hint).toBe("to delete the old files for good, save each again as JPEG or PNG, upload it and point its pages at the new item, then trash and purge the old one (docs/upgrading.md, \"6.x → 7.0 › Media and images\")");
   });
 
   it("raise no warning about originals that cannot be cleaned while unstrippableImages is store, and raise it again under reject", async () => {

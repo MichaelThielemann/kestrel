@@ -294,8 +294,8 @@ describe("examples/minimal: a referrer pipeline that is not wired to the delete"
     ["with site.refusals naming another pipeline", ["site.refusals:pages?deletedBy=deletePageTranslation"]],
   ])("warns at boot %s", async (_name, after) => {
     const kestrel = await boots(referrers, ...after);
-    expect(kestrel.warnings.filter((warning) => "module" in warning && warning.module === "site/default").map((warning) => warning.message)).toEqual([
-      `pipeline "pageReferrers" runs ${referrers} without site.refusals:pages?deletedBy=deletePage after it; its refusals leave out the child pages and mounted collections that keep deletePage from removing a document`,
+    expect(kestrel.warnings.filter((warning) => "module" in warning && warning.module === "site/default").map(({ message, hint }) => `${message} hint: ${hint}`)).toEqual([
+      `pipeline "pageReferrers" runs ${referrers} without site.refusals:pages?deletedBy=deletePage after it; its refusals leave out the child pages and mounted collections that keep deletePage from removing a document hint: add site.refusals:pages?deletedBy=deletePage after ${referrers}`,
     ]);
     await kestrel.stop();
   });

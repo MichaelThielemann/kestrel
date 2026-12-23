@@ -568,6 +568,7 @@ describe("revisions/default: content writes without a revision step", () => {
         check: "write-without-revision",
         pipeline: "updatePage",
         message: 'pipeline "updatePage" runs content.update:pages without revisions.record:pages after it; a save through it records no revision',
+        hint: "add revisions.record:pages after content.update:pages",
       },
     ]);
     await kestrel.stop();
@@ -586,6 +587,7 @@ describe("revisions/default: content writes without a revision step", () => {
         check: "write-without-revision",
         pipeline: "purgePages",
         message: 'pipeline "purgePages" runs content.purgeTrash:pages without revisions.removeTrashed:pages; the revisions of what it deletes for good stay',
+        hint: "to delete those revisions as well, run revisions.removeTrashed:pages before content.purgeTrash:pages",
       },
     ]);
     await kestrel.stop();

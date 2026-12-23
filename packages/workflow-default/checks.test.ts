@@ -114,15 +114,15 @@ describe("workflow/default schedules wired by halves", () => {
 
   it("warns of a raised event no trigger listens to, and leaves room for a module that subscribes itself", () => {
     expect(wiredByHalves(wired(PAGES, []))).toEqual([
-      { check: "schedule-event-without-trigger", pipeline: "cron", message: 'pipeline "cron" runs workflow.emitDue, but no trigger listens to workflow.due, so no pipeline runs a planned transition; only a module that subscribes with events.on hears the event. Add a trigger on workflow.due to a pipeline that runs workflow.applyScheduled:<collection>' },
-      { check: "schedule-event-without-trigger", pipeline: "cron", message: 'pipeline "cron" runs workflow.emitMissed, but no trigger listens to workflow.missed, so only a module that subscribes with events.on hears of a missed schedule, and it counts as reported. Add a trigger on workflow.missed to a pipeline that runs workflow.loadMissed:<collection>, or remove workflow.emitMissed if no module subscribes' },
+      { check: "schedule-event-without-trigger", pipeline: "cron", message: 'pipeline "cron" runs workflow.emitDue, but no trigger listens to workflow.due, so no pipeline runs a planned transition; only a module that subscribes with events.on hears the event', hint: "add a trigger on workflow.due to a pipeline that runs workflow.applyScheduled:<collection>" },
+      { check: "schedule-event-without-trigger", pipeline: "cron", message: 'pipeline "cron" runs workflow.emitMissed, but no trigger listens to workflow.missed, so only a module that subscribes with events.on hears of a missed schedule, and it counts as reported', hint: "add a trigger on workflow.missed to a pipeline that runs workflow.loadMissed:<collection>, or remove workflow.emitMissed if no module subscribes" },
     ]);
   });
 
   it("warns of each collection a pipeline plans for that no trigger takes the event of", () => {
     expect(wiredByHalves(wired({ ...PAGES, ...NEWS, notifyNews: ["workflow.loadMissed:news"] }, ON_PAGES))).toEqual([
-      { check: "schedule-event-without-trigger", pipeline: "cron", message: 'pipeline "cron" runs workflow.emitDue, but no trigger on workflow.due runs workflow.applyScheduled:news, so no pipeline runs a planned transition of "news"; only a module that subscribes with events.on hears the event. Add a trigger on workflow.due to a pipeline that runs workflow.applyScheduled:news' },
-      { check: "schedule-event-without-trigger", pipeline: "cron", message: 'pipeline "cron" runs workflow.emitMissed, but no trigger on workflow.missed runs workflow.loadMissed:news, so only a module that subscribes with events.on hears of a missed schedule of "news", and it counts as reported. Add a trigger on workflow.missed to a pipeline that runs workflow.loadMissed:news' },
+      { check: "schedule-event-without-trigger", pipeline: "cron", message: 'pipeline "cron" runs workflow.emitDue, but no trigger on workflow.due runs workflow.applyScheduled:news, so no pipeline runs a planned transition of "news"; only a module that subscribes with events.on hears the event', hint: "add a trigger on workflow.due to a pipeline that runs workflow.applyScheduled:news" },
+      { check: "schedule-event-without-trigger", pipeline: "cron", message: 'pipeline "cron" runs workflow.emitMissed, but no trigger on workflow.missed runs workflow.loadMissed:news, so only a module that subscribes with events.on hears of a missed schedule of "news", and it counts as reported', hint: "add a trigger on workflow.missed to a pipeline that runs workflow.loadMissed:news" },
     ]);
   });
 
@@ -132,7 +132,7 @@ describe("workflow/default schedules wired by halves", () => {
 
   it("warns of a pipeline that waits for an event no pipeline raises", () => {
     expect(wiredByHalves(wired({ ...PAGES, cron: ["workflow.emitDue"] }, ON_PAGES))).toEqual([
-      { check: "missed-schedules-not-reported", pipeline: "notifyPages", message: 'pipeline "notifyPages" runs workflow.loadMissed:pages, but no pipeline runs workflow.emitMissed, so no missed schedule reaches it; add workflow.emitMissed behind workflow.emitDue in the cron pipeline' },
+      { check: "missed-schedules-not-reported", pipeline: "notifyPages", message: 'pipeline "notifyPages" runs workflow.loadMissed:pages, but no pipeline runs workflow.emitMissed, so no missed schedule reaches it', hint: "add workflow.emitMissed behind workflow.emitDue in the cron pipeline" },
     ]);
   });
 

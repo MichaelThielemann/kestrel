@@ -1111,7 +1111,7 @@ describe("images/default: steps and the limit", () => {
 
   it("the start warns when no trigger runs images.resume, and only then", async () => {
     const none = { http: [], events: [], crons: [] };
-    expect(await warningsWith(none)).toMatchObject([{ check: "resume-without-trigger" }]);
+    expect(await warningsWith(none)).toEqual([{ check: "resume-without-trigger", message: "no trigger runs images.resume; a render left waiting when the process stops, such as that of a saved crop, is not made up for until images.generate runs for its item again", hint: "run images.resume on a cron, such as */5 * * * *" }]);
     expect(await warningsWith({ ...none, crons: boundaryCast<Manifest["triggers"]["crons"]>([{ cron: "*/5 * * * *", pipeline: "resumeImages" }], "host") })).toEqual([]);
   });
 });

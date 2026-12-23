@@ -319,6 +319,7 @@ export interface GateWarning {
   check: "missing-permission" | "unknown-pipeline";
   pipeline: string;
   message: string;
+  hint: string;
 }
 
 function routesOf(manifest: Pick<Manifest, "triggers">, wanted: (method: string) => boolean): Map<string, string[]> {
@@ -425,13 +426,13 @@ export function unknownPipelineWarnings(config: Config, manifest: Pick<Manifest,
   for (const [list, names, defaults] of lists) {
     for (const name of new Set(names)) {
       if (booted.has(name) || defaults.includes(name)) continue;
-      warnings.push({ check: "unknown-pipeline", pipeline: name, message: `authz/roles: ${list} names "${name}", which is no booted pipeline – correct the name or remove the entry` });
+      warnings.push({ check: "unknown-pipeline", pipeline: name, message: `authz/roles: ${list} names "${name}", which is no booted pipeline, so the entry has no effect`, hint: `correct the name in ${list}, or remove the entry` });
     }
   }
   const listed = new Set(config.publicWrites ?? []);
   for (const name of new Set(config.unlimitedPublicWrites ?? [])) {
     if (!booted.has(name) || listed.has(name)) continue;
-    warnings.push({ check: "unknown-pipeline", pipeline: name, message: `authz/roles: unlimitedPublicWrites names "${name}", which publicWrites does not name – add it to publicWrites as well, or remove the entry` });
+    warnings.push({ check: "unknown-pipeline", pipeline: name, message: `authz/roles: unlimitedPublicWrites names "${name}", which publicWrites does not name, so the entry has no effect`, hint: "remove the entry, or, when the pipeline is meant to write for callers without an identity, name it in publicWrites too" });
   }
   return warnings;
 }
@@ -451,7 +452,7 @@ export function missingPermissionWarnings(config: Config, manifest: Pick<Manifes
     if (routes === undefined || exempt.has(pipeline.name)) continue;
     const signIn = pipeline.steps.find((step) => step.description.security === "required" && !step.name.startsWith("authz."));
     if (signIn === undefined || requiredPermissions(pipeline).length > 0) continue;
-    warnings.push({ check: "missing-permission", pipeline: pipeline.name, message: `authz/roles: pipeline "${pipeline.name}" on ${routes.join(", ")} needs a signed-in caller but runs no authz.require step, so every account with a configured role may call it – add authz.require:<permission> for what it does, or name the pipeline in permissionlessPipelines when every signed-in account may run it` });
+    warnings.push({ check: "missing-permission", pipeline: pipeline.name, message: `authz/roles: pipeline "${pipeline.name}" on ${routes.join(", ")} needs a signed-in caller but runs no authz.require step, so every account with a configured role may call it`, hint: "add authz.require:<permission> for what it does, or name the pipeline in permissionlessPipelines when every signed-in account may run it" });
   }
   return warnings;
 }

@@ -43,10 +43,10 @@ export function checkLiveWhenWiring(kestrel: AttachContext, config: LiveWhenConf
   const http = new Set(manifest.triggers.http.map((trigger) => trigger.pipeline));
   const defined = new Set(manifest.pipelines.map((pipeline) => pipeline.name));
   for (const [type, names] of Object.entries(config.unfilteredPipelines)) {
-    if (!Object.hasOwn(config.liveWhen, type)) kestrel.warn?.({ check: "unfiltered-pipeline-unknown", message: `unfilteredPipelines.${type} has no effect: liveWhen has no entry for "${type}", so no read of it is checked` });
+    if (!Object.hasOwn(config.liveWhen, type)) kestrel.warn?.({ check: "unfiltered-pipeline-unknown", message: `unfilteredPipelines.${type} has no effect: liveWhen has no entry for "${type}", so no read of it is checked`, hint: `add the conditions of "${type}" to liveWhen, or remove the entry` });
     for (const name of names) {
-      if (!defined.has(name)) kestrel.warn?.({ check: "unfiltered-pipeline-unknown", message: `unfilteredPipelines.${type} names "${name}", which is not a pipeline` });
-      else if (!http.has(name)) kestrel.warn?.({ check: "unfiltered-pipeline-unknown", pipeline: name, message: `unfilteredPipelines.${type} names "${name}", which no HTTP trigger reaches` });
+      if (!defined.has(name)) kestrel.warn?.({ check: "unfiltered-pipeline-unknown", message: `unfilteredPipelines.${type} names "${name}", which is not a pipeline, so the entry has no effect`, hint: "correct the name, or remove the entry" });
+      else if (!http.has(name)) kestrel.warn?.({ check: "unfiltered-pipeline-unknown", pipeline: name, message: `unfilteredPipelines.${type} names "${name}", which no HTTP trigger reaches, so the entry has no effect`, hint: "remove the entry" });
     }
   }
   const problems: string[] = [];

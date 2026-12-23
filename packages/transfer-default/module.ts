@@ -159,7 +159,7 @@ export default defineModule({
     if (unlimited.length > 0) throw new Error(`transfer/default: the export pipelines ${unlimited.join(", ")} answer pages ({ items, total }) but no read step declares a maximum for query.limit, so an export cannot read them in chunks`);
     for (const { route, fields } of exportsOmittingHiddenBlocks(manifestPipelines(manifest), transfer.config.exports)) {
       transfer.attached.omittedByRead.set(route.pipeline, fields);
-      kestrel.warn?.({ check: "export-omits-hidden-blocks", pipeline: route.pipeline, message: `the export pipeline ${route.pipeline} mirrors ${route.read}, which runs site.omitHiddenBlocks: every file it writes leaves the hidden blocks out, and an import that overwrites with it removes them once its creator agrees; export from a read that does not omit them, and name the block fields in blockFields so that each export chooses with omitHiddenBlocks` });
+      kestrel.warn?.({ check: "export-omits-hidden-blocks", pipeline: route.pipeline, message: `the export pipeline ${route.pipeline} mirrors ${route.read}, which runs site.omitHiddenBlocks, so every file it writes leaves the hidden blocks out, and an import that overwrites with it removes them once its creator agrees`, hint: "export from a read that does not omit them, and name the block fields in blockFields, so that each export chooses with omitHiddenBlocks" });
     }
     transfer.attached.kestrelVersion = manifest.core.version;
     const unobserve = kestrel.observe({

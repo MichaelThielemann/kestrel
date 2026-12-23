@@ -29,6 +29,8 @@ export interface WriteCompanion {
   after: boolean;
   /** What goes wrong in a pipeline that leaves the companion out, for the warning. */
   consequence: string;
+  /** What the companion does to stored content, such as `to delete them with the document`, when it deletes some; the fix of the warning starts with it. */
+  purpose?: string;
   /** Step names that take the companion's place for the same type, because the change they stand beside is meant to keep what the companion would drop; the check accepts any of them anywhere in the pipeline. */
   instead?: readonly string[];
 }
@@ -52,6 +54,8 @@ export interface MissingWriteCompanion {
   check: string;
   pipeline: string;
   message: string;
+  /** The step to add. */
+  hint: string;
 }
 
 const targetOf = (spec: string): string => parseStepArgument(spec.includes(":") ? spec.slice(spec.indexOf(":") + 1) : "").target;
@@ -87,8 +91,9 @@ export function missingWriteCompanions(manifest: WritePipelines, check: string, 
       const candidates = companion.after ? pipeline.steps.slice(index + 1) : pipeline.steps;
       if (candidates.some((other) => other.name === companion.step && targetOf(other.spec) === type)) return;
       if (pipeline.steps.some((other) => (companion.instead ?? []).includes(other.name) && targetOf(other.spec) === type)) return;
-      const where = companion.after ? " after it" : "";
-      out.push({ check, pipeline: pipeline.name, message: `pipeline "${pipeline.name}" runs ${step.spec} without ${companion.step}:${type}${where}; ${companion.consequence}` });
+      const [where, place] = companion.after ? [" after it", ` after ${step.spec}`] : ["", ""];
+      const message = `pipeline "${pipeline.name}" runs ${step.spec} without ${companion.step}:${type}${where}; ${companion.consequence}`;
+      out.push({ check, pipeline: pipeline.name, message, hint: `${companion.purpose === undefined ? "" : `${companion.purpose}, `}add ${companion.step}:${type}${place}` });
     });
   }
   return out;

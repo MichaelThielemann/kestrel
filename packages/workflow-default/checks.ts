@@ -85,22 +85,22 @@ export function wiredByHalves(manifest: SchedulePipelines): ModuleWarningInput[]
   const reported = runsStep(manifest, "workflow.emitMissed");
   const targetsOf = (steps: SchedulePipelines["pipelines"][number]["steps"], name: string) => steps.filter((step) => step.name === name).map((step) => parseStepArgument(argumentOf(step)).target);
   const planned = new Set(manifest.pipelines.flatMap(({ steps }) => targetsOf(steps, "workflow.schedule")));
-  const gaps = ({ event, taker, unheard, otherFix }: Raised): string[] => {
-    const add = `Add a trigger on ${event} to a pipeline that runs ${taker}`;
+  const gaps = ({ event, taker, unheard, otherFix }: Raised): Array<{ gap: string; hint: string }> => {
+    const add = `add a trigger on ${event} to a pipeline that runs ${taker}`;
     const triggered = new Set(manifest.triggers.events.filter((trigger) => trigger.event === event).map(({ pipeline }) => pipeline));
-    if (triggered.size === 0) return [`no trigger listens to ${event}, so ${unheard("")}. ${add}:<collection>${otherFix}`];
+    if (triggered.size === 0) return [{ gap: `no trigger listens to ${event}, so ${unheard("")}`, hint: `${add}:<collection>${otherFix}` }];
     const taken = manifest.pipelines.filter(({ name }) => triggered.has(name)).map(({ steps }) => targetsOf(steps, taker));
     if (taken.some((targets) => targets.length === 0)) return [];
     const missing = [...planned].filter((collection) => !taken.flat().includes(collection));
-    return missing.map((collection) => `no trigger on ${event} runs ${taker}:${collection}, so ${unheard(` of "${collection}"`)}. ${add}:${collection}`);
+    return missing.map((collection) => ({ gap: `no trigger on ${event} runs ${taker}:${collection}, so ${unheard(` of "${collection}"`)}`, hint: `${add}:${collection}` }));
   };
   return manifest.pipelines.flatMap(({ name: pipeline, steps }) =>
     steps.flatMap(({ name, spec }) => {
       const raised = RAISES[name];
       const runs = `pipeline "${pipeline}" runs ${spec}, but`;
-      if (raised !== undefined) return gaps(raised).map((gap) => ({ check: "schedule-event-without-trigger", pipeline, message: `${runs} ${gap}` }));
+      if (raised !== undefined) return gaps(raised).map(({ gap, hint }) => ({ check: "schedule-event-without-trigger", pipeline, message: `${runs} ${gap}`, hint }));
       if (name !== "workflow.loadMissed" || reported) return [];
-      return [{ check: "missed-schedules-not-reported", pipeline, message: `${runs} no pipeline runs workflow.emitMissed, so no missed schedule reaches it; add workflow.emitMissed behind workflow.emitDue in the cron pipeline` }];
+      return [{ check: "missed-schedules-not-reported", pipeline, message: `${runs} no pipeline runs workflow.emitMissed, so no missed schedule reaches it`, hint: "add workflow.emitMissed behind workflow.emitDue in the cron pipeline" }];
     }),
   );
 }

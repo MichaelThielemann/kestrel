@@ -98,8 +98,8 @@ async function enroll(post: Post, username: string, password: string, offset: nu
 const whoami = (post: Post, token: string) => post("whoami", {}, { authorization: `Bearer ${token}` });
 
 const RECOVERY_WARNINGS = [
-  { code: "module-warning", module: "authn/multi", check: "recovery-set", message: 'authn/multi: recovery is set for account "owner"; remove it from the configuration once the account has signed in, since anyone who can change the configuration can take over the account through it' },
-  { code: "module-warning", module: "mfa/totp", check: "recovery-set", message: 'mfa/totp: recovery is set for account "owner"; remove it from the configuration once the account has signed in, since until then anyone who knows the account\'s password can set up its second factor' },
+  { code: "module-warning", module: "authn/multi", check: "recovery-set", message: 'authn/multi: recovery is set for account "owner", so anyone who can change the configuration can take over the account through it', hint: "remove recovery from the configuration once the account has signed in" },
+  { code: "module-warning", module: "mfa/totp", check: "recovery-set", message: 'mfa/totp: recovery is set for account "owner", so until the account has signed in, anyone who knows its password can set up its second factor', hint: "remove recovery from the configuration once the account has signed in" },
 ];
 const RECOVERY_LINES = RECOVERY_WARNINGS.map((warning) => warning.message);
 

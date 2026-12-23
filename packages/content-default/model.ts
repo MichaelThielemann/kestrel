@@ -49,10 +49,13 @@ export interface ModelFinding {
   /** The stable name of the check. */
   check: string;
   message: string;
+  /** What to do about it, in which release. */
+  hint: string;
 }
 
 export const NO_ACKNOWLEDGEMENTS: Acknowledgements = { renames: {}, dropped: {}, droppedLocales: [] };
 
+const UNKNOWN_FORMAT = "start the release that stored it, or a newer one";
 const TWO_RELEASES = "Retire a field in two releases: the first release declares the field that replaces it and copies the values with a migration, the second release removes the old field";
 
 interface StorageChange {
@@ -139,12 +142,20 @@ function retiredCandidates(model: ContentModel, ack: Acknowledgements, type: str
   return [...names];
 }
 
-function removedMessage(type: string, field: string): string {
-  return `content/default: "${type}.${field}" is stored but no longer declared; its values stay in the database and no step reads them. ${TWO_RELEASES}. The second release lists the removed field under "renames" when a declared field replaces it, or under "dropped" when its values are given up on purpose.`;
+type FindingText = Pick<ModelFinding, "message" | "hint">;
+
+function removed(type: string, field: string): FindingText {
+  return {
+    message: `content/default: "${type}.${field}" is stored but no longer declared; its values stay in the database and no step reads them`,
+    hint: "declare it again; to retire it, copy its values with a migration in this release into the field that replaces it, then remove it and set renames in the next release, or, once its values are no longer needed, list it under dropped",
+  };
 }
 
-function renamedMessage(type: string, from: string, to: string): string {
-  return `content/default: "${type}.${from}" is no longer declared and "${type}.${to}" is new, with the same type; if "${to}" replaces "${from}", the stored values of "${from}" are not moved by this. ${TWO_RELEASES}. The second release then adds renames: { ${type}: { ${to}: "${from}" } }, which checks that the values were copied.`;
+function renamed(type: string, from: string, to: string): FindingText {
+  return {
+    message: `content/default: "${type}.${from}" is no longer declared and "${type}.${to}" is new, with the same type; if "${to}" replaces "${from}", the stored values of "${from}" are not moved by this`,
+    hint: `if "${to}" replaces "${from}", declare "${from}" again and copy its values with a migration in this release, then remove it and set renames: { ${type}: { ${to}: "${from}" } } in the next release; otherwise list "${from}" under dropped once its values are no longer needed`,
+  };
 }
 
 function columnsOf(model: ContentModel, field: string, localized: boolean): string[] {
@@ -163,9 +174,9 @@ export function planModel(model: ContentModel, rows: readonly StoredModelRow[], 
 
   for (const row of rows) {
     if (Object.hasOwn(model.types, row.type)) continue;
-    if (row.format > MODEL_FORMAT) plan.findings.push({ check: "model-format-unknown", message: `content/default: the stored model of "${row.type}" has format ${row.format}, which this release does not know; it was not compared` });
+    if (row.format > MODEL_FORMAT) plan.findings.push({ check: "model-format-unknown", message: `content/default: the stored model of "${row.type}" has format ${row.format}, which this release does not know; it was not compared`, hint: UNKNOWN_FORMAT });
     else if (ack.dropped[row.type] === true) plan.remove.push(row.id);
-    else plan.findings.push({ check: "model-type-removed", message: `content/default: the content type "${row.type}" is stored but no longer declared; its documents stay in the database and no step reads them. Acknowledge giving it up with dropped: { ${row.type}: true } once its documents are no longer needed.` });
+    else plan.findings.push({ check: "model-type-removed", message: `content/default: the content type "${row.type}" is stored but no longer declared; its documents stay in the database and no step reads them`, hint: `declare the type again, or, once its documents are no longer needed, set dropped: { ${row.type}: true }` });
   }
 
   for (const type of Object.keys(model.types)) {
@@ -177,7 +188,7 @@ export function planModel(model: ContentModel, rows: readonly StoredModelRow[], 
       continue;
     }
     if (row.format > MODEL_FORMAT) {
-      plan.findings.push({ check: "model-format-unknown", message: `content/default: the stored model of "${type}" has format ${row.format}, which this release does not know; it was not compared` });
+      plan.findings.push({ check: "model-format-unknown", message: `content/default: the stored model of "${type}" has format ${row.format}, which this release does not know; it was not compared`, hint: UNKNOWN_FORMAT });
       continue;
     }
     const stored = row.fields;
@@ -194,7 +205,8 @@ export function planModel(model: ContentModel, rows: readonly StoredModelRow[], 
       if (prev.localized !== now.localized && !droppedFields.includes(field)) {
         plan.findings.push({
           check: "model-localized-changed",
-          message: `content/default: "${type}.${field}" was stored ${prev.localized ? "per locale" : "once"} and is declared ${now.localized ? "per locale" : "once"} now; the values stored the old way are not read. ${TWO_RELEASES}. The second release lists "${field}" under "dropped" to give up the old stored form, after a new field of the wanted form holds the values.`,
+          message: `content/default: "${type}.${field}" was stored ${prev.localized ? "per locale" : "once"} and is declared ${now.localized ? "per locale" : "once"} now; the values stored the old way are not read`,
+          hint: `declare it ${prev.localized ? "per locale" : "once"} again; to change the form, copy its values with a migration in this release into a new field of the wanted form, and once the values stored the old way are no longer needed, list "${field}" under dropped in the next release`,
         });
         next[field] = prev.removed === true ? { type: prev.type, localized: prev.localized } : prev;
         continue;
@@ -217,7 +229,8 @@ export function planModel(model: ContentModel, rows: readonly StoredModelRow[], 
         if (FIELD_STORAGE[was.type] !== FIELD_STORAGE[now.type] || was.localized !== now.localized) {
           plan.findings.push({
             check: "model-rename-mismatch",
-            message: `content/default: renames: { ${type}: { ${successor}: "${field}" } } names "${type}.${successor}" as the successor of "${type}.${field}", but they differ in ${FIELD_STORAGE[was.type] === FIELD_STORAGE[now.type] ? "localized" : "type"} (${was.localized ? "localized " : ""}${was.type} against ${now.localized ? "localized " : ""}${now.type}); the values cannot be carried over as they are. Give the successor the same type and localization, or list "${field}" under "dropped" if its values are given up.`,
+            message: `content/default: renames: { ${type}: { ${successor}: "${field}" } } names "${type}.${successor}" as the successor of "${type}.${field}", but they differ in ${FIELD_STORAGE[was.type] === FIELD_STORAGE[now.type] ? "localized" : "type"} (${was.localized ? "localized " : ""}${was.type} against ${now.localized ? "localized " : ""}${now.type}); the values cannot be carried over as they are`,
+            hint: `give "${successor}" the type and localization of "${field}", or, once the values of "${field}" are no longer needed, list it under dropped instead`,
           });
           next[field] = { type: was.type, localized: was.localized, removed: true };
           continue;
@@ -230,10 +243,10 @@ export function planModel(model: ContentModel, rows: readonly StoredModelRow[], 
         const now = declared[candidate];
         return !claimed.has(candidate) && now !== undefined && FIELD_STORAGE[now.type] === FIELD_STORAGE[was.type] && now.localized === was.localized;
       });
-      if (twin === undefined) plan.findings.push({ check: "model-field-removed", message: removedMessage(type, field) });
+      if (twin === undefined) plan.findings.push({ check: "model-field-removed", ...removed(type, field) });
       else {
         claimed.add(twin);
-        plan.findings.push({ check: "model-field-renamed", message: renamedMessage(type, field, twin) });
+        plan.findings.push({ check: "model-field-renamed", ...renamed(type, field, twin) });
       }
     }
 
@@ -245,15 +258,18 @@ export function planModel(model: ContentModel, rows: readonly StoredModelRow[], 
   for (const [locale, affected] of removedLocales) {
     plan.findings.push({
       check: "model-locale-removed",
-      message: `content/default: the locale "${locale}" is stored for ${affected.map((type) => `"${type}"`).join(", ")} but no longer declared; its translations stay in the database and no step reads them. List it under droppedLocales once those translations are no longer needed.`,
+      message: `content/default: the locale "${locale}" is stored for ${affected.map((type) => `"${type}"`).join(", ")} but no longer declared; its translations stay in the database and no step reads them`,
+      hint: "declare the locale again, or, once those translations are no longer needed, list it under droppedLocales",
     });
   }
   return plan;
 }
 
-function uncopiedMessage(check: RenameCheck): string {
-  const { type, oldField, newField } = check;
-  return `content/default: renames: { ${type}: { ${newField}: "${oldField}" } } is set, but "${type}" has documents and "${newField}" is empty in all of them, so the values of "${oldField}" were not copied. ${TWO_RELEASES}; "renames" is the last step, after the values were copied while "${oldField}" was still declared. If "${oldField}" never held values, list it under "dropped" instead of "renames".`;
+function uncopied({ type, oldField, newField }: RenameCheck): FindingText {
+  return {
+    message: `content/default: renames: { ${type}: { ${newField}: "${oldField}" } } is set, but "${type}" has documents and "${newField}" is empty in all of them, so no value of "${oldField}" was copied`,
+    hint: `declare "${oldField}" again and copy its values into "${newField}" with a migration, then set renames in the next release; if "${oldField}" never held values, list it under dropped instead`,
+  };
 }
 
 /** Whether every field in `plan.renameChecks` was copied; the ones that were not are added to `plan.findings` and keep their old field marked in the row. */
@@ -269,7 +285,7 @@ export async function settleRenames(db: Persistence, plan: ModelPlan, rows: read
       filled += counted.value;
     }
     if (filled > 0) continue;
-    plan.findings.push({ check: "model-rename-uncopied", message: uncopiedMessage(check) });
+    plan.findings.push({ check: "model-rename-uncopied", ...uncopied(check) });
     const old = rows.find((row) => row.type === check.type)?.fields[check.oldField];
     const desired = plan.desired.get(check.type);
     if (old !== undefined && desired !== undefined) desired.fields[check.oldField] = { type: old.type, localized: old.localized, removed: true };

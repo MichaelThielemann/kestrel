@@ -43,7 +43,7 @@ describe("kestrel check --db", { timeout: 60_000 }, () => {
     expect(parsed.warnings.filter((w) => w.code === "module-warning")).toEqual([]);
     expect(listing(dir)).toEqual(before);
     const human = await runCli(["check", "--root", dir, "--db", file]);
-    expect(human.stdout).toMatch(/^error +model-field-removed/m);
+    expect(human.stdout).toMatch(/^error +model-field-removed.*\n +content\/default: .*\n +hint: declare it again/m);
   });
 
   it("passes when the stored model matches the config", async () => {

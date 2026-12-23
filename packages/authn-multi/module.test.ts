@@ -80,7 +80,7 @@ describe("authn/multi setup", () => {
 
     const reported: ModuleWarningInput[] = [];
     module.attach?.(instance, boundaryCast<AttachContext>({ warn: (warning: ModuleWarningInput) => void reported.push(warning) }, "host"));
-    expect(reported).toEqual([{ check: "recovery-set", message: 'authn/multi: recovery is set for account "owner"; remove it from the configuration once the account has signed in, since anyone who can change the configuration can take over the account through it' }]);
+    expect(reported).toEqual([{ check: "recovery-set", message: 'authn/multi: recovery is set for account "owner", so anyone who can change the configuration can take over the account through it', hint: "remove recovery from the configuration once the account has signed in" }]);
     expect(warnings).toHaveLength(1);
     module.attach?.(instance, boundaryCast<AttachContext>({}, "host"));
     expect(warnings[1]).toBe(reported[0]?.message);

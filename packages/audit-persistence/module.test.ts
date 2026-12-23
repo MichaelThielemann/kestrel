@@ -566,7 +566,8 @@ describe("audit/persistence retention warning", () => {
       const reported = await warned(config, [10, 91, 400]);
       expect(reported.map((warning) => warning.check)).toEqual(["retention"]);
       expect(reported[0]?.message).toContain("2 audit entries are older");
-      expect(reported[0]?.message).toContain("audit.prune removes them at its next run");
+      expect(reported[0]?.message).toMatch(/audit\.prune removes them at its next run$/);
+      expect(reported[0]?.hint).toBe("to keep them longer, set retentionDays before audit.prune runs next");
     }
   });
 
