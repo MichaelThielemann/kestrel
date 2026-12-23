@@ -99,7 +99,11 @@ shows a health note, and without a current file it is refused, naming the staged
 renamed to `<file>.previous-<time>` with its `-wal`, and a symlinked `<file>` is followed to its target. The newest
 three previous and three rejected files are kept, so the disk needs room for up to four copies besides the staged one.
 
-With `replication-sqlite` on the same `file`, whichever of the two modules is set up first applies the prepared
+With `replication-sqlite` on the same `file`, list `replication-sqlite` before `backup-blobstore`: after a lost disk the replica, which is usually newer than the backup, then comes first, and the backup only fills in while the replica is empty. In the other order
+every start warns (`restore-order`) while both have `restoreOnStart` on, and when this module fills a missing file
+although the replica holds data, `replication-sqlite` logs an error and shows a health note.
+
+With both on one file, whichever of the two modules is set up first applies the prepared
 restores of both, before the database is opened; each module reports its own. With both prepared, the one of
 `replication-sqlite` is applied and `.restore-pending` is renamed to `<file>.restore-superseded-<time>`, which the log
 and a health note name and which is not removed; when the other file fails its check, this module's is applied.

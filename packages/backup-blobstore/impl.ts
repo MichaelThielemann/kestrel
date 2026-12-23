@@ -116,6 +116,19 @@ export async function applyPendingRestore(file: string, beforeSwap: () => void =
   return result.outcome === "applied" ? { key: result.key ?? "", size: result.size ?? 0 } : null;
 }
 
+/** The time in the name of the newest kept copy of `key`, when that copy holds what `key` holds; null otherwise. */
+export async function backupTime(blobs: Blobstore, key: string): Promise<string | null> {
+  const listed = await blobs.list(`${key}.`);
+  if (isErr(listed)) return null;
+  const digestOf = async (objectKey: string): Promise<string | null> => {
+    const stored = await blobs.get(checksumKey(key, objectKey));
+    return isErr(stored) || stored.value === null ? null : (readChecksum(stored.value)?.sha256 ?? null);
+  };
+  const newest = listed.value.map((blob) => blob.key).sort().at(-1);
+  if (newest === undefined || (await digestOf(newest)) !== (await digestOf(key))) return null;
+  return newest.slice(key.length + 1).replace(/T(\d\d)-(\d\d)-(\d\d)-/, "T$1:$2:$3.");
+}
+
 export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () => number = Date.now, logger: Logger = silentLogger): Backup {
   const signingKey = config.signingKey;
   const versions = async (): Promise<Result<string[], BlobstoreError>> => {

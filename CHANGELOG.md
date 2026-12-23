@@ -497,6 +497,11 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `replication-sqlite`, `backup-blobstore`: with both on one database file and both restoring on start,
+  `backup-blobstore` set up first now raises the boot warning `restore-order`, since after a lost disk the server would
+  start from the backup and not from the replica. When that happens while the replica holds data, the start logs an
+  error and `replication-sqlite` shows the health note `replica-unused` with the time of the data. List
+  `replication-sqlite` first.
 - `authn-multi`, `mfa-totp`: an applied `recovery` raises `user.passwordSet` and `user.secondFactorReset` through
   `events@1`, with the actor `recovery` and the account id, so a project's event triggers can write an audit entry and
   notify the account's owner. Both modules declare the events in `emits` and use `events@1` when one is configured;

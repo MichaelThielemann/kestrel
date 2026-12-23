@@ -238,6 +238,7 @@ export function preparedRestoreFiles(file: string, module: RestoreModule): { pre
 interface RestoreModules {
   loaded: Set<RestoreModule>;
   reports: Map<string, ModuleRestoreOutcome>;
+  backupStarts: Map<string, { boot: number | undefined; start: BackupStart }>;
 }
 
 const MODULES_KEY = Symbol.for("kestrel.preparedRestores");
@@ -245,7 +246,7 @@ const MODULES_KEY = Symbol.for("kestrel.preparedRestores");
 function restoreModules(): RestoreModules {
   const existing: unknown = Reflect.get(globalThis, MODULES_KEY);
   if (typeof existing === "object" && existing !== null && "loaded" in existing) return boundaryCast<RestoreModules>(existing, "host");
-  const created: RestoreModules = { loaded: new Set(), reports: new Map() };
+  const created: RestoreModules = { loaded: new Set(), reports: new Map(), backupStarts: new Map() };
   Reflect.set(globalThis, MODULES_KEY, created);
   return created;
 }
@@ -344,4 +345,26 @@ export async function applyPreparedRestores(file: string, module: RestoreModule,
   const theirs = done.get(other);
   if (theirs !== undefined && theirs.outcome !== "none") reports.set(report(other), theirs);
   return done.get(module) ?? { outcome: "none" };
+}
+
+/** What `backup` tells a module set up after it about its start on a file. */
+export interface BackupStart {
+  restoreOnStart: boolean;
+  /** Set when this start filled the missing file from the backup; answers when that data was backed up, or null where the store does not say. */
+  restoredFrom?: () => Promise<string | null>;
+}
+
+/** Keeps the start of `backup` on `file` in the boot `boot` for {@link takeBackupStart}; the returned function drops it. */
+export function recordBackupStart(file: string, boot: number | undefined, start: BackupStart): () => void {
+  const key = instanceLockFile(file) ?? file;
+  restoreModules().backupStarts.set(key, { boot, start });
+  return () => void restoreModules().backupStarts.delete(key);
+}
+
+/** The start `backup` recorded on `file` earlier in the boot `boot`, dropping it; undefined when `backup` was not set up before. */
+export function takeBackupStart(file: string, boot: number | undefined): BackupStart | undefined {
+  const key = instanceLockFile(file) ?? file;
+  const found = restoreModules().backupStarts.get(key);
+  restoreModules().backupStarts.delete(key);
+  return found !== undefined && found.boot === boot ? found.start : undefined;
 }

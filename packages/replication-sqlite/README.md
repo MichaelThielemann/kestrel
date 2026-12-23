@@ -294,7 +294,10 @@ wrote in between shows up with the next listing, at the latest five minutes late
 | `replication.prepareRestore` | – | `result` (writes `<file>.restore`; applied by setup on the next start on the same disk – the live database cannot be replaced while open; lost on an ephemeral disk) | `VALIDATION`, `NOT_FOUND`, `TRANSIENT` |
 
 `backup/blobstore` follows the same pattern with its own file names (`<file>.restore-pending` plus
-`<file>.restore-marker`), so both modules can point at the same database without clashing. Whichever of the two is
+`<file>.restore-marker`), so both modules can point at the same database without clashing. List
+`replication-sqlite` before `backup-blobstore`: after a lost disk the replica, which is usually newer than the backup, then comes first, and the backup only fills in while the replica is empty. In the other order this module warns at every start
+(`restore-order`) while both have `restoreOnStart` on, and notes `replica-unused` when the backup filled a missing
+file although the replica holds data. Whichever of the two is
 set up first applies the prepared restores of both; with both prepared, the one of this module is applied and the
 other set aside as `<file>.restore-superseded-<time>`. When
 either module restores the file, it writes `<file>.restored-at` next to it:

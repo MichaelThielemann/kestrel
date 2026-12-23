@@ -86,7 +86,11 @@ files are kept and every removal is logged. Before you try several restores one 
 database away, or it is removed by the fourth. Allow for up to four times the size of the database next to it, plus the prepared file while
 it waits. You may delete them by hand, a database together with its `-wal`.
 
-With `backup-blobstore` and `replication-sqlite` on the same file, whichever is set up first applies the prepared
+With `backup-blobstore` and `replication-sqlite` on the same file, list `replication-sqlite` before `backup-blobstore`
+in `kestrel.config.modules`: after a lost disk the replica, which is usually newer than the backup, then comes first, and the backup only fills in while the replica is empty. In the other order every start warns while both have
+`restoreOnStart` on, and a start that does fill a missing file from the backup logs an error and shows a health note.
+
+Whichever of the two is set up first applies the prepared
 restores of both before the database is opened. With both prepared, the one of `replication-sqlite` is applied, the
 file of `backup-blobstore` is renamed to `<file>.restore-superseded-<time>`, and the log and a health note name it;
 `backup.restore` answers `appliedOnRestart: false` while a restore of `replication-sqlite` waits. These files are

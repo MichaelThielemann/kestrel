@@ -79,3 +79,18 @@ export async function checkSkippedRestore(config: Config, blobs: Blobstore, logg
   }
   throw new Error(freshRestoreError(config.file, judgedByRows ? "birth time unavailable on this file system; judged by whether any table holds a row" : undefined));
 }
+
+/**
+ * What the start says when `backup-blobstore`, set up before, filled the missing file from a backup of
+ * the time `backedUpAt` while the replica holds data; null when the replica holds none.
+ */
+export async function unusedReplicaNote(config: Config, blobs: Blobstore, backedUpAt: string | null): Promise<string | null> {
+  let held: string;
+  try {
+    if (!(await hasSnapshot(blobs, config.prefix))) return null;
+    held = "holds data";
+  } catch (err) {
+    held = `could not be checked (${err instanceof Error ? err.message : String(err)})`;
+  }
+  return `replication/sqlite: the database file ${config.file} was missing and was restored from the backup, which holds the data of ${backedUpAt ?? "a time the store does not record"}; the replica ${held} and the replica was not used, because backup-blobstore is set up before this module. This start ships the restored data into a new generation and the earlier ones stay in the replica until retention removes them. List replication-sqlite before backup-blobstore in kestrel.config.modules. This note goes away with the next start`;
+}

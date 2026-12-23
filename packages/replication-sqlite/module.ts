@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { announceRestoreModule, applyPreparedRestores } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
+import { announceRestoreModule, applyPreparedRestores, takeBackupStart } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import { databaseLossState, withoutRestartWhileUnsaved, type DatabaseLossState } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { lockDatabaseFile, withLockHealth, type ProcessLock } from "@michaelthielemann/kestrel-contracts/helpers/process-lock";
 import { markRestoredThisBoot, reportedRestoreAt } from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
@@ -14,7 +14,7 @@ import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { restoreMarker, createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, signingOf, UNSIGNED_RESTORE, unplacedNewerGenerations, REPLICATION_NOTE_CODES, type Config, type GenerationMarker, type ReplicationNoteCode, type ReplicationNote, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
-import { checkSkippedRestore, unacknowledgedRestore } from "./restoreFreshness.ts";
+import { checkSkippedRestore, unacknowledgedRestore, unusedReplicaNote } from "./restoreFreshness.ts";
 import { segmentGapError } from "./segmentGap.ts";
 import { databasePath, lossWarning, moveInto, removeLossNote } from "./lossNote.ts";
 import { readSiteId, siteMarkerKey } from "./siteMarker.ts";
@@ -43,7 +43,7 @@ const NOTE = { type: "object", properties: { code: { type: "string", enum: Objec
 
 export { REPLICATION_NOTE_CODES, type ReplicationNote, type ReplicationNoteCode };
 
-type ReplicationInstance = Replication & { loss: DatabaseLossState; logger: Logger; lock: ProcessLock; reportedRestoreAt: () => number | null; reportRuns: Set<string> | null; useKestrelVersion: (version: string) => void };
+type ReplicationInstance = Replication & { loss: DatabaseLossState; logger: Logger; lock: ProcessLock; reportedRestoreAt: () => number | null; reportRuns: Set<string> | null; useKestrelVersion: (version: string) => void; behindBackup: boolean };
 
 const TEARDOWN_FAILED = "replication/sqlite: failed to ship pending WAL frames and seal the generation on teardown; the replica lacks the frames committed since the last sync until the next start takes a new snapshot, and the generation stays unsealed";
 
@@ -206,6 +206,14 @@ async function start(config: Config & { siteId: string }, deps: Deps, lock: Proc
     deps.logger.error(note.text, { file: config.file });
   }
   const restoredFromMarker = prepared.outcome === "applied";
+  const backup = config.restoreOnStart ? takeBackupStart(config.file, deps.bootStartedAt) : undefined;
+  if (backup?.restoredFrom !== undefined) {
+    const text = await unusedReplicaNote(config, blobs, await backup.restoredFrom());
+    if (text !== null) {
+      note = { code: "replica-unused", text };
+      deps.logger.error(text, { file: config.file });
+    }
+  }
   let restore: MissingFileRestore | undefined;
   if (config.restoreOnStart) {
     if (!existsSync(config.file)) restore = await restoreMissingFile(config, blobs, deps.logger, bootStartedAt);
@@ -234,8 +242,10 @@ async function start(config: Config & { siteId: string }, deps: Deps, lock: Proc
   const useKestrelVersion = (version: string): void => {
     kestrelVersion = version;
   };
-  return { ...replication, loss: databaseLossState(config.file), logger: deps.logger, lock, reportedRestoreAt: () => reportedRestoreAt(config.file), reportRuns: placed === null ? null : new Set<string>(), useKestrelVersion };
+  return { ...replication, loss: databaseLossState(config.file), logger: deps.logger, lock, reportedRestoreAt: () => reportedRestoreAt(config.file), reportRuns: placed === null ? null : new Set<string>(), useKestrelVersion, behindBackup: backup?.restoreOnStart === true };
 }
+
+const RESTORE_ORDER = "backup-blobstore is set up before replication-sqlite on the same database file and both restore on start: after a lost disk this server would start from the backup and not from the replica, which is usually newer; list replication-sqlite before backup-blobstore in kestrel.config.modules";
 
 announceRestoreModule("replication");
 
@@ -257,6 +267,7 @@ export default defineModule({
   },
 
   attach(replication, kestrel) {
+    if (replication.behindBackup) kestrel.warn?.({ check: "restore-order", message: RESTORE_ORDER });
     const manifest = kestrel.describe();
     replication.useKestrelVersion(manifest.core.version);
     const runs = replication.reportRuns;

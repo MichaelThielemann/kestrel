@@ -96,7 +96,8 @@ of `helpers/prepared-restore` checks a prepared restore at a start and puts it i
 replaced one; while the
 record above shows that this process has the database open it answers `deferred` and moves nothing.
 `applyPreparedRestores(file, module, bootStartedAt)` is what `replication-sqlite` and `backup-blobstore` call: it
-applies the prepared restores of both, once each has called `announceRestoreModule`. `restoreSidecar(file)` names the sidecar `<file>.restored-at` that a restoring module writes
+applies the prepared restores of both, once each has called `announceRestoreModule`. `recordBackupStart` and `takeBackupStart` tell `replication-sqlite` that
+`backup-blobstore` was set up before it. `restoreSidecar(file)` names the sidecar `<file>.restored-at` that a restoring module writes
 next to the file: `{ "restoredAtBootStartedAt": <epoch ms>, "reported"?: true, "placed"?: { "generation", "nonce",
 "origin" } }`, with `reported` when the restored file can be older than what was derived from the database before it
 and `placed` for a reported restore from a generation that no `applied.json` acknowledges yet. `markRestoredThisBoot`

@@ -1480,6 +1480,6 @@ describe("replication/sqlite readStatus notes", () => {
     const output = module.describe?.(instance).readStatus?.output;
     expect(output).toMatchObject({ properties: { notes: { type: "array", items: { properties: { code: { enum: Object.keys(REPLICATION_NOTE_CODES) } } } } }, required: expect.arrayContaining(["notes"]) as unknown });
     expect(Object.values(REPLICATION_NOTE_CODES).every((situation) => situation.length > 0)).toBe(true);
-    expect(Object.keys(REPLICATION_NOTE_CODES).sort()).toEqual(["database-size", "earlier-loss", "empty-start", "files-check-failed", "lock-check-failed", "lock-lost", "other-writer", "restore-prepared", "restore-rejected", "sync-behind", "wal-lost"]);
+    expect(Object.keys(REPLICATION_NOTE_CODES).sort()).toEqual(["database-size", "earlier-loss", "empty-start", "files-check-failed", "lock-check-failed", "lock-lost", "other-writer", "replica-unused", "restore-prepared", "restore-rejected", "sync-behind", "wal-lost"]);
   });
 });

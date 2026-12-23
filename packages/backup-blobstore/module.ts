@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { announceRestoreModule, applyPreparedRestores, hasOutrankingRestore, preparedRestoreFiles, type ModuleRestoreOutcome } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
+import { announceRestoreModule, applyPreparedRestores, hasOutrankingRestore, preparedRestoreFiles, recordBackupStart, type ModuleRestoreOutcome } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import { databaseLossState, withoutRestartWhileUnsaved, type DatabaseLossState } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { lockDatabaseFile, withLockHealth, type ProcessLock } from "@michaelthielemann/kestrel-contracts/helpers/process-lock";
 import { markRestoredThisBoot, reportedRestoreAt } from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
@@ -9,7 +9,7 @@ import { first, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type Deps } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { createBackupBlobstore, exists, type Backup, type Config } from "./impl.ts";
+import { backupTime, createBackupBlobstore, exists, type Backup, type Config } from "./impl.ts";
 import { checkSkippedRestore } from "./restoreFreshness.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
@@ -26,7 +26,7 @@ export const configSchema = z
   })
   .strict();
 
-type BackupInstance = Backup & { file: string; loss: DatabaseLossState; lock: ProcessLock; reportedRestoreAt: () => number | null; logger: Logger; restoreNote: string | undefined };
+type BackupInstance = Backup & { file: string; loss: DatabaseLossState; lock: ProcessLock; reportedRestoreAt: () => number | null; logger: Logger; restoreNote: string | undefined; forgetStart: () => void };
 
 const NO_VERSIONS = "backup/blobstore: `restoreOnStart` is on with `versions: 0`, so a `backup.run` that stops between the upload of the backup and of its checksum leaves a backup that the start on an empty disk refuses, and no version exists to repair it from; the boot error names a repair in the store. A `backup.run` from an empty database replaces the only backup. Keep at least one version, whose checksum lets the start check the backup";
 
@@ -57,19 +57,21 @@ function restoreReport(file: string, restore: ModuleRestoreOutcome, logger: Logg
   }
 }
 
-async function start(cfg: Config, deps: Deps): Promise<Backup & { reportedRestoreAt: () => number | null; restoreNote: string | undefined }> {
+async function start(cfg: Config, deps: Deps): Promise<Backup & { reportedRestoreAt: () => number | null; restoreNote: string | undefined; forgetStart: () => void }> {
   const blobs = deps.get(BLOBSTORE);
   if (cfg.restoreOnStart && cfg.versions === 0) logWarn(deps.logger, NO_VERSIONS, { file: cfg.file, key: cfg.key });
   const bootStartedAt = deps.bootStartedAt ?? Date.now();
   const restore = await applyPreparedRestores(cfg.file, "backup", bootStartedAt, { log: (message, details) => logWarn(deps.logger, `backup/blobstore: ${message}`, details) });
   const restoreNote = restoreReport(cfg.file, restore, deps.logger);
   const applied = restore.outcome === "applied" || restore.outcome === "superseded";
+  let restoredFrom: (() => Promise<string | null>) | undefined;
   const backup = createBackupBlobstore(cfg, blobs, Date.now, deps.logger);
   if (cfg.restoreOnStart && !applied) {
     if (await exists(cfg.file)) await checkSkippedRestore(cfg, blobs, deps.logger, bootStartedAt);
-    else await backup.restoreWhenMissing(() => markRestoredThisBoot(cfg.file, bootStartedAt, true));
+    else if ((await backup.restoreWhenMissing(() => markRestoredThisBoot(cfg.file, bootStartedAt, true))).restored) restoredFrom = () => backupTime(blobs, cfg.key);
   }
-  return { ...backup, reportedRestoreAt: () => reportedRestoreAt(cfg.file), restoreNote };
+  const forgetStart = recordBackupStart(cfg.file, deps.bootStartedAt, { restoreOnStart: cfg.restoreOnStart, ...(restoredFrom === undefined ? {} : { restoredFrom }) });
+  return { ...backup, reportedRestoreAt: () => reportedRestoreAt(cfg.file), restoreNote, forgetStart };
 }
 
 announceRestoreModule("backup");
@@ -91,7 +93,10 @@ export default defineModule({
     }
   },
 
-  teardown: (backup) => backup.lock.release(),
+  teardown: (backup) => {
+    backup.forgetStart();
+    backup.lock.release();
+  },
 
   health: (backup) => withoutRestartWhileUnsaved(backup.loss, withLockHealth(backup.lock, backup.restoreNote === undefined ? { ok: true } : { ok: true, note: backup.restoreNote })),
 

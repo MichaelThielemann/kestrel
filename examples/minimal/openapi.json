@@ -12135,6 +12135,7 @@
                               "earlier-loss",
                               "files-check-failed",
                               "restore-prepared",
+                              "replica-unused",
                               "restore-rejected",
                               "empty-start",
                               "sync-behind",
