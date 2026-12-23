@@ -27,9 +27,11 @@ section and later are checked against the rule reference.
   `data.time`, `data.level` or `data.message`, where it replaced the line's own. An `Error` in the data prints with name,
   message, stack, causes and, where it has them, `code`, `errno`, `syscall`, `path`, `$metadata.httpStatusCode` and
   `$metadata.requestId`. It printed its own enumerable members only, so `{}` for most errors; every other one of them,
-  such as `address` or `$response`, is no longer printed, nor is what a `toJSON` of the error answers. A `BigInt` prints
-  as its digits, a circle as `[circular]` and a member that throws as `unreadable value`, where the call threw. A
-  `Logger` of your own does none of this by itself.
+  such as `address` or `$response`, is no longer printed, nor is what a `toJSON` of the error answers. A `KestrelError`
+  in the data prints as its `errorData`, without `status`, `retryable` and its other `details`. A `BigInt` prints
+  as its digits, a circle as `[circular]` and a member that throws as `unreadable value`, where the call threw. A line
+  holds about 64 000 characters, 16 000 of them for the message; what is left out is marked `[cut]` or with the number
+  of missing characters. A `Logger` of your own does none of this by itself.
   Upgrade rule: none, by hand
 - `core`: a cron run that failed with status 500 or above has the line of its failed step only; the line
   `cron "…" pipeline "…" ended with <status>` is written for a refused run, status 400 to 499.
