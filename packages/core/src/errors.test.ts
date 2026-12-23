@@ -41,6 +41,17 @@ describe("failure", () => {
     expect(error.details).toEqual({ fields: [{ field: "slug" }] });
     expect(error.cause).toBe(cause);
   });
+
+  it("carries a hint only when one is given", () => {
+    expect(failure("TRANSIENT", "store/disk: could not write \"a.jpg\": disk full", { hint: "free space on the volume" })).toEqual({
+      code: "TRANSIENT",
+      status: 503,
+      message: "store/disk: could not write \"a.jpg\": disk full",
+      retryable: true,
+      hint: "free space on the volume",
+    });
+    expect("hint" in failure("TRANSIENT", "busy")).toBe(false);
+  });
 });
 
 describe("customFailure", () => {
@@ -51,6 +62,11 @@ describe("customFailure", () => {
   it("accepts an explicit retryable flag, details and cause", () => {
     const error = customFailure("UPSTREAM_BUSY", 503, "upstream busy", { retryable: true, details: { retryAfterSeconds: 5 }, cause: "raw" });
     expect(error).toEqual({ code: "UPSTREAM_BUSY", status: 503, message: "upstream busy", retryable: true, details: { retryAfterSeconds: 5 }, cause: "raw" });
+  });
+
+  it("carries a hint only when one is given", () => {
+    expect(customFailure("UPSTREAM_BUSY", 503, "upstream busy", { hint: "raise upstream.connections" }).hint).toBe("raise upstream.connections");
+    expect("hint" in customFailure("UPSTREAM_BUSY", 503, "upstream busy")).toBe(false);
   });
 });
 

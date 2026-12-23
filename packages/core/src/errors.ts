@@ -110,6 +110,11 @@ export interface KestrelError<C extends string = string> {
   readonly retryable: boolean;
   readonly details?: Record<string, unknown>;
   readonly cause?: unknown;
+  /**
+   * What the operator can do about the cause, as one imperative that may name a setting, a command or a path.
+   * Written to the log line of the failure only: no HTTP answer, run result or observer event carries it.
+   */
+  readonly hint?: string;
 }
 
 /** The one place a core code becomes an HTTP status. Nothing else maps codes to numbers. */
@@ -132,6 +137,8 @@ const RETRYABLE: ReadonlySet<CoreCode> = new Set<CoreCode>(["TRANSIENT", "RATE_L
 export interface FailureOptions {
   details?: Record<string, unknown>;
   cause?: unknown;
+  /** See {@link KestrelError.hint}. */
+  hint?: string;
 }
 
 type Mutable<C extends string> = { -readonly [K in keyof KestrelError<C>]: KestrelError<C>[K] };
@@ -140,6 +147,7 @@ export function failure<C extends CoreCode>(code: C, message: string, options: F
   const error: Mutable<C> = { code, status: STATUS_OF[code], message, retryable: RETRYABLE.has(code) };
   if (options.details !== undefined) error.details = options.details;
   if (options.cause !== undefined) error.cause = options.cause;
+  if (options.hint !== undefined) error.hint = options.hint;
   return error;
 }
 
@@ -148,6 +156,7 @@ export function customFailure<C extends string>(code: C, status: number, message
   const error: Mutable<C> = { code, status, message, retryable: options.retryable ?? false };
   if (options.details !== undefined) error.details = options.details;
   if (options.cause !== undefined) error.cause = options.cause;
+  if (options.hint !== undefined) error.hint = options.hint;
   return error;
 }
 

@@ -462,6 +462,7 @@ export interface KestrelError<C extends string = string> {
   readonly retryable: boolean;
   readonly details?: Record<string, unknown>;
   readonly cause?: unknown;
+  readonly hint?: string;      // what the operator can do about it; written to the log line only
 }
 ```
 
