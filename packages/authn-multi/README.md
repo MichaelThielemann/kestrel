@@ -339,3 +339,14 @@ concerns), an e-mail field.
 Used by 111 of 145 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->
+
+## Reasons
+
+`AUTHN_REASONS` lists the values that stand in `details.reason`. A value is never renamed, a minor release may add some,
+and a client treats one it does not know as `unknown`.
+
+| Reason | Situation |
+|---|---|
+| `exists` | an account with the given id or name already exists |
+| `username` | another account holds the name |
+| `unknown` | the failure names no reason of this list |

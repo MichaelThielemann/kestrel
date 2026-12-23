@@ -17,6 +17,7 @@ import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { storage } from "./storage.ts";
 import { createAuthnMulti, sessionId, RECOVERIES, type AuthnMulti, type ImportedUser } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+export { AUTHN_REASONS, type AuthnReason } from "./reasons.ts";
 
 const SESSION_TIMES_SCHEMA: JsonSchema = {
   type: "object",
@@ -44,6 +45,8 @@ const USER_REFERENCE_SCHEMA: JsonSchema = { type: ["string", "object", "null"], 
 function nestedInputSchema(path: string, leaf: JsonSchema): JsonSchema {
   return path.split(".").reduceRight<JsonSchema>((acc, key) => ({ type: "object", properties: { [key]: acc }, additionalProperties: true }), leaf);
 }
+
+const NO_SESSION = "authn: not authenticated, no valid session; sign in again";
 
 export const configSchema = z
   .object({
@@ -166,10 +169,10 @@ export default defineModule({
     },
     ...sessionSteps(authn, () => authn.sessionCookie),
     loadSession: async (ctx: Context) => {
-      if (!ctx.token) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      if (!ctx.token) return ctx.fail("UNAUTHENTICATED", NO_SESSION);
       const times = await authn.sessionTimes(ctx.token);
       if (isErr(times)) return ctx.fail(times.error);
-      if (!times.value) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      if (!times.value) return ctx.fail("UNAUTHENTICATED", NO_SESSION);
       return ok({ ...ctx, result: times.value });
     },
 
@@ -272,7 +275,7 @@ export default defineModule({
       return ok({ ...ctx, result: { ok: true } });
     },
     changePassword: async (ctx: Context) => {
-      if (!ctx.identity) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      if (!ctx.identity) return ctx.fail("UNAUTHENTICATED", NO_SESSION);
       const current = str(ctx.payload.currentPassword);
       const next = str(ctx.payload.newPassword);
       if (!current || !next) return ctx.fail("VALIDATION", "currentPassword and newPassword are required");
@@ -309,13 +312,13 @@ export default defineModule({
       return ok({ ...ctx, result: { ok: true } });
     },
     listSessions: async (ctx: Context) => {
-      if (!ctx.identity || !ctx.token) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      if (!ctx.identity || !ctx.token) return ctx.fail("UNAUTHENTICATED", NO_SESSION);
       const sessions = await authn.listSessions(ctx.identity.id, ctx.token);
       if (isErr(sessions)) return ctx.fail(sessions.error);
       return ok({ ...ctx, result: sessions.value });
     },
     endSession: async (ctx: Context) => {
-      if (!ctx.identity || !ctx.token) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      if (!ctx.identity || !ctx.token) return ctx.fail("UNAUTHENTICATED", NO_SESSION);
       const id = ctx.params.id;
       if (id === undefined) throw new Error("authn.endSession: no params.id (boot's dataflow check already proved this route always provides it)");
       const current = id === sessionId(ctx.token);
@@ -325,7 +328,7 @@ export default defineModule({
       return ok({ ...ctx, ...(responseHeaders ? { responseHeaders } : {}), result: { ok: true, current } });
     },
     endOtherSessions: async (ctx: Context) => {
-      if (!ctx.identity || !ctx.token) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      if (!ctx.identity || !ctx.token) return ctx.fail("UNAUTHENTICATED", NO_SESSION);
       const result = await authn.endOtherSessions(ctx.identity.id, ctx.token);
       if (isErr(result)) return ctx.fail(result.error);
       return ok({ ...ctx, result: { ok: true, ended: result.value } });
@@ -333,7 +336,7 @@ export default defineModule({
     requireRecentAuth: stepFactory((arg: string) => {
       const seconds = windowSeconds(arg);
       return async (ctx: Context) => {
-        if (!ctx.token) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+        if (!ctx.token) return ctx.fail("UNAUTHENTICATED", NO_SESSION);
         const recent = await authn.recentlyAuthenticated(ctx.token, seconds);
         if (isErr(recent)) return ctx.fail(recent.error);
         if (!recent.value) return ctx.fail(customFailure("REAUTH_REQUIRED", REAUTH_REQUIRED_STATUS, "confirm your password to continue", { details: { maxAgeSeconds: seconds } }));
@@ -341,7 +344,7 @@ export default defineModule({
       };
     }),
     confirmPassword: async (ctx: Context) => {
-      if (!ctx.token) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      if (!ctx.token) return ctx.fail("UNAUTHENTICATED", NO_SESSION);
       const password = str(ctx.payload.password);
       if (!password) return ctx.fail("VALIDATION", "password is required");
       const confirmed = await authn.confirmPassword(ctx.token, password);

@@ -13,6 +13,8 @@ import { canonicalName, foldName } from "@michaelthielemann/kestrel-contracts/he
 import { isNameConflict, pickUser, usernameTaken } from "./names.ts";
 import { ownSessions, sessionId, type OwnSession, type SessionRow } from "./sessions.ts";
 import { SESSIONS, type AuthnMultiError } from "./shared.ts";
+import type { AuthnReason } from "./reasons.ts";
+export { AUTHN_REASONS, type AuthnReason } from "./reasons.ts";
 
 export { sessionId, SESSIONS, type AuthnMultiError, type OwnSession };
 
@@ -74,7 +76,7 @@ export const LAST_ADMIN_STATUS = 409;
 
 function parsedDummy(stored: string): ParsedPasswordHash {
   const checked = checkPasswordHash(stored);
-  if (!checked.ok) throw new Error("authn/multi: could not make a throwaway hash");
+  if (!checked.ok) throw new Error(`authn/multi: could not hash the throwaway password used at sign-in: ${checked.reason}`);
   return checked.hash;
 }
 
@@ -227,7 +229,7 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
   const storeRehash = async (user: User, rehash: string | undefined): Promise<void> => {
     if (rehash === undefined) return;
     const stored = await db.updateMany<User>(USERS, { id: user.id, passwordHash: user.passwordHash }, { passwordHash: rehash });
-    if (isErr(stored) && logger) logWarn(logger, `authn/multi: could not store the rehashed password of user ${user.id} (${stored.error.code}); the next successful login tries again`);
+    if (isErr(stored) && logger) logWarn(logger, `authn/multi: could not store the rehashed password of user ${user.id} (${stored.error.code}: ${stored.error.message}); the next successful login tries again`);
   };
 
   const isAdmin = async (user: User): Promise<Result<boolean, AuthnMultiError>> => {
@@ -284,7 +286,7 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
     const checked = checkPasswordHash(recovery.passwordHash);
     if (!checked.ok && checked.kind === "malformed") throw malformedHashError("authn/multi", `recovery: ${checked.reason}`);
     if (!checked.ok) {
-      if (logger) logWarn(logger, `authn/multi: recovery.passwordHash checks no password (${checked.reason}); nothing was changed`);
+      if (logger) logWarn(logger, `authn/multi: recovery.passwordHash checks no password (${checked.reason}); nothing was changed; set it again with hashPassword()`);
       return;
     }
     const id = recoveryDigest(username, recovery.passwordHash);
@@ -544,13 +546,13 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       const username = checked.value;
       const byId = await db.findOne<User>(USERS, { id: user.id });
       if (isErr(byId)) return byId;
-      if (byId.value) return err(failure("CONFLICT", `authn/multi: user ${user.id} already exists`, { details: { reason: "exists" } }));
+      if (byId.value) return err(failure("CONFLICT", `authn/multi: user ${user.id} already exists`, { details: { reason: "exists" satisfies AuthnReason } }));
       const byName = await db.findOne<User>(USERS, { usernameKey: foldName(username) });
       if (isErr(byName)) return byName;
-      if (byName.value) return err(failure("CONFLICT", byName.value.username === username ? `authn/multi: user "${username}" already exists` : `authn/multi: user "${username}" already exists as "${byName.value.username}"`, { details: { reason: "username" } }));
+      if (byName.value) return err(failure("CONFLICT", byName.value.username === username ? `authn/multi: user "${username}" already exists` : `authn/multi: user "${username}" already exists as "${byName.value.username}"`, { details: { reason: "username" satisfies AuthnReason } }));
       const passwordHash = await hashPasswordAsync(randomBytes(32).toString("base64url"), { format });
       const created = await db.createOne<User>(USERS, { id: user.id, username, usernameKey: foldName(username), passwordHash, roles: user.roles, active: false, createdAt: now() });
-      if (isErr(created)) return created.error.code === "CONFLICT" ? err(failure("CONFLICT", `authn/multi: user "${username}" already exists`, { details: { reason: isNameConflict(created.error) ? "username" : "exists" } })) : created;
+      if (isErr(created)) return created.error.code === "CONFLICT" ? err(failure("CONFLICT", `authn/multi: user "${username}" already exists`, { details: { reason: (isNameConflict(created.error) ? "username" : "exists") satisfies AuthnReason } })) : created;
       return ok(publicUser(created.value));
     },
     async planImport(user) {

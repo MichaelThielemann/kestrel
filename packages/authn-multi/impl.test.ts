@@ -556,7 +556,7 @@ describe("authn/multi recovery at boot", () => {
     await expect(createAuthnMulti({ ...config, recovery: { username: "owner", passwordHash: "plain text" } }, db)).rejects.toThrow(/^authn\/multi: passwordHash must look like .*recovery: not a scrypt hash$/);
     const logger = recordingLogger();
     const a = await createAuthnMulti({ ...config, recovery: { username: "owner", passwordHash: "scrypt$zz$zz" } }, db, Date.now, undefined, logger);
-    expect(messages(logger)[0]).toMatch(/^authn\/multi: recovery.passwordHash checks no password \(.*\); nothing was changed$/);
+    expect(messages(logger)[0]).toMatch(/^authn\/multi: recovery.passwordHash checks no password \(.*\); nothing was changed; set it again with hashPassword\(\)$/);
     expect(expectOk(await a.resolve(token))).not.toBeNull();
     expect(expectOk(await a.login({ username: "owner", password: "the old password" }))).not.toBeNull();
     expect(expectOk(await db.count(RECOVERIES, {}))).toBe(0);
@@ -806,7 +806,7 @@ describe("authn/multi password hashes", () => {
     const old = expectOk(await db.createOne(USERS, { username: "old", passwordHash: STORED_THREE_PART, roles: [], active: true, createdAt: 0 }));
     expect(expectOk(await a.login({ username: "old", password: "correct horse battery" }))?.identity.id).toBe(old.id);
     expect(await storedHashOf(db, "old")).toBe(STORED_THREE_PART);
-    expect(logger.warnings.map((w) => w.message)).toEqual([`authn/multi: could not store the rehashed password of user ${old.id} (TRANSIENT); the next successful login tries again`]);
+    expect(logger.warnings.map((w) => w.message)).toEqual([`authn/multi: could not store the rehashed password of user ${old.id} (TRANSIENT: store unavailable); the next successful login tries again`]);
   });
 
   it("with scrypt switched back on, still signs in accounts that got a scrypt2 hash", async () => {
@@ -979,5 +979,18 @@ describe("authn/multi folded names", () => {
     const refused = expectErr(await a.importUser({ id: "6f1c2a4e-8d3b-4c5a-9e7f-0a1b2c3d4e5f", username: "MAX", roles: [] }), "CONFLICT");
     expect(refused.details).toEqual({ reason: "username" });
     expect(refused.message).toContain('already exists as "max"');
+  });
+});
+
+describe("authn/multi steps without a session", () => {
+  it("says that no valid session is present and what to do", async () => {
+    const authn = await createAuthnMulti(config, createFakePersistence());
+    const steps = module.steps!(authn);
+    const message = "authn: not authenticated, no valid session; sign in again";
+    for (const name of ["changePassword", "listSessions", "endOtherSessions", "loadSession", "confirmPassword"] as const) {
+      const step = steps[name];
+      if (typeof step !== "function") throw new Error(name);
+      expect(expectErr(await step(createContext({})), "UNAUTHENTICATED").message, name).toBe(message);
+    }
   });
 });
