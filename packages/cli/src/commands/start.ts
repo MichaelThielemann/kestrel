@@ -40,12 +40,15 @@ function hostPackage(root: string): string | undefined {
   return undefined;
 }
 
+function thrownData(core: ProjectCore, thrown: unknown): Record<string, unknown> {
+  return core.errorData?.(thrown) ?? { error: String(thrown) };
+}
+
 function installFatalHandlers(core: ProjectCore, kestrel: Kestrel): void {
   if (Reflect.get(process, FATAL_HANDLERS) === true) return;
   Reflect.set(process, FATAL_HANDLERS, true);
-  const fatal = (event: "unhandledRejection" | "uncaughtException") => (reason: unknown) => {
-    const error = reason instanceof Error ? reason : new Error(String(reason));
-    core.consoleLogger.error(event, { reason: error.message, stack: error.stack ?? null });
+  const fatal = (event: "unhandledRejection" | "uncaughtException") => (thrown: unknown) => {
+    core.consoleLogger.error(event, thrownData(core, thrown));
     const exit = () => process.exit(1);
     void kestrel.stop({ timeoutMs: FATAL_TIMEOUT_MS }).then(exit, exit);
   };
@@ -58,11 +61,11 @@ function installShutdown(core: ProjectCore, kestrel: Kestrel): void {
     core.consoleLogger.info("kestrel stopping", { signal });
     void kestrel.stop().then(
       ({ drained }) => {
-        if (!drained) core.consoleLogger.error("shutdown deadline hit, closing anyway", { signal });
+        if (!drained) core.consoleLogger.error("shutdown deadline hit with runs or connections still open, closing anyway", { signal, hint: "raise shutdownTimeoutMs, or split the pipeline that runs longer" });
         process.exit(drained ? 0 : 1);
       },
       (err: unknown) => {
-        core.consoleLogger.error("shutdown failed", { signal, error: err instanceof Error ? (err.stack ?? err.message) : String(err) });
+        core.consoleLogger.error("shutdown failed", { signal, ...thrownData(core, err) });
         process.exit(1);
       },
     );
@@ -99,9 +102,9 @@ export async function run(argv: readonly string[]): Promise<number | undefined> 
     const host = hostPackage(root);
     const hint = host === undefined ? {} : { hint: `this project is started by its host package "${host}"` };
     if (err instanceof core.KestrelBootError) {
-      core.consoleLogger.error("boot failed", { module: err.module, reason: err.reason, ...hint });
+      core.consoleLogger.error("boot failed", { module: err.module, code: err.code, reason: err.reason, ...hint });
     } else {
-      core.consoleLogger.error("boot failed", { error: err instanceof Error ? (err.stack ?? err.message) : String(err), ...hint });
+      core.consoleLogger.error("boot failed", { ...thrownData(core, err), ...hint });
     }
     process.exit(1);
   }

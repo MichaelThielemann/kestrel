@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -17,6 +18,11 @@ async function minimalCopy(): Promise<string> {
   const config = join(dir, "kestrel.config.ts");
   writeFileSync(config, readFileSync(config, "utf8").replace("port: 4000", `port: ${await freePort()}`));
   return dir;
+}
+
+function errorLine(stderr: string, message: string): Record<string, unknown> | undefined {
+  const lines = stderr.split("\n").filter((line) => line.startsWith("{"));
+  return lines.map((line) => boundaryCast<Record<string, unknown>>(JSON.parse(line), "json")).find((line) => line.message === message);
 }
 
 describe("kestrel start loads the project's core and nothing else", { timeout: 180_000 }, () => {
@@ -71,10 +77,23 @@ describe("kestrel start loads the project's core and nothing else", { timeout: 1
     symlinkSync(hostDir, join(dir, "node_modules", "example-host"), "dir");
     const result = await runCli([], { cwd: dir, nodeArgs: trace.nodeArgs, env: trace.env });
     expect(result.code).toBe(1);
-    expect(result.stdout + result.stderr).toContain("boot failed");
-    expect(result.stdout + result.stderr).toContain('this project is started by its host package \\"example-host\\"');
+    expect(errorLine(result.stderr, "boot failed")).toMatchObject({ level: "error", module: "./modules/missing.ts", code: "load-failed", hint: 'this project is started by its host package "example-host"' });
     expect(existsSync(join(hostDir, "plugin-ran"))).toBe(false);
     expect(trace.urls().filter((url) => FORBIDDEN.test(url) || url.includes("example-host"))).toEqual([]);
+  });
+
+  it("names the address, the cause and the setting when the port is in use, with exit 1", async () => {
+    const dir = await minimalCopy();
+    const port = Number(/port: (\d+)/.exec(readFileSync(join(dir, "kestrel.config.ts"), "utf8"))?.[1]);
+    const other = createServer();
+    await new Promise<void>((resolve) => other.listen(port, "127.0.0.1", resolve));
+    try {
+      const result = await runCli([], { cwd: dir });
+      expect(result.code).toBe(1);
+      expect(errorLine(result.stderr, "boot failed")).toMatchObject({ module: "kestrel", code: "listen-failed", reason: `http: cannot listen on 127.0.0.1:${port}: port in use; stop the other process or change http.port` });
+    } finally {
+      await new Promise((resolve) => other.close(resolve));
+    }
   });
 
   it("the same trace sees the inspection code when a command needs it", async () => {
