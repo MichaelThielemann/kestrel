@@ -349,6 +349,84 @@ describe("delivery/static: dependencies config and the events wiring", () => {
     expect(attach(["delivery.markDependents:team", "delivery.markDependents:departments"], triggered)).not.toThrow();
   });
 
+  describe("a collection in data.collections", () => {
+    type Pipelines = Record<string, { steps: string[]; on?: string; http?: boolean; cron?: boolean }>;
+    const attach = (pipelines: Pipelines, collections = ["team"]) => () => {
+      const base = introspection({ pipelines: [], events: [], hook: "events/direct" }).describe();
+      const storing = { summary: "", reads: [], writes: ["result"], errors: { 409: "stale" }, effect: "write" } satisfies StepDescription;
+      const deleting = { summary: "", reads: [], writes: ["result"], effect: "write" } satisfies StepDescription;
+      const reading = { summary: "", reads: [], writes: ["result"], effect: "read" } satisfies StepDescription;
+      const described: Record<string, [string, StepDescription]> = {
+        "content.create": ["content/default", storing],
+        "content.update": ["content/default", storing],
+        "content.set": ["content/default", storing],
+        "content.markTranslationCurrent": ["content/default", { ...storing, storesDocument: false }],
+        "content.remove": ["content/default", deleting],
+        "content.removeTranslation": ["content/default", storing],
+        "content.list": ["content/default", reading],
+        "workflow.apply": ["workflow/default", storing],
+        "workflow.applyScheduled": ["workflow/default", deleting],
+        "workflow.schedule": ["workflow/default", storing],
+      };
+      const named = Object.entries(pipelines);
+      const manifest: Manifest = {
+        ...base,
+        modules: [...base.modules, { ...base.modules[0]!, name: "content/default", use: "content", provides: ["content@1"], eventHook: false }],
+        pipelines: named.map(([name, { steps }]) => ({
+          name,
+          steps: steps.map((spec) => {
+            const step = spec.split(":")[0]!;
+            const [owner, description] = described[step] ?? ["other", reading];
+            return { spec, name: step, module: owner, description };
+          }),
+        })),
+        triggers: {
+          http: named.flatMap(([pipeline, { http }]) => (http === true ? [{ method: "POST", path: `/${pipeline}`, pipeline }] : [])),
+          events: named.flatMap(([pipeline, { on }]) => (on === undefined ? [] : on.split(" ").map((event) => ({ event, pipeline })))),
+          crons: named.flatMap(([pipeline, { cron }]) => (cron === true ? [{ expression: "* * * * *", pipeline }] : [])),
+        },
+      };
+      const instance = { render: "background", dataCollections: collections, exportChangedOptions: () => {} };
+      module.attach!(boundaryCast<Delivery>(instance, "host"), { ...introspection({ pipelines: [], events: [], hook: "events/direct" }), describe: () => manifest });
+    };
+    const marks = (on: string) => ({ steps: ["delivery.markDependents:team"], on });
+
+    it("starts when every event its pipelines raise after a change marks the dependents", () => {
+      expect(
+        attach({
+          createTeam: { steps: ["authn.requireUser", "content.create:team", "events.emit:team.created"], http: true },
+          updateTeam: { steps: ["content.update:team?expectedUpdatedAt=required", "events.emit:team.updated", "events.relay"], http: true },
+          deleteTeam: { steps: ["content.remove:team", "events.emit:team.deleted", "events.emit:audit.noted"], http: true },
+          translated: { steps: ["content.markTranslationCurrent:team"], http: true },
+          scheduleTeam: { steps: ["workflow.schedule:team?transition=publish"], http: true },
+          listTeam: { steps: ["content.list:team"], http: true },
+          updateOther: { steps: ["content.update:other", "events.emit:other.updated"], http: true },
+          untriggered: { steps: ["content.update:team"] },
+          inline: { steps: ["content.update:team", "delivery.markDependents:team"], cron: true },
+          teamDependents: marks("team.created team.updated team.deleted"),
+        }),
+      ).not.toThrow();
+    });
+
+    it.each([
+      ["content.remove:team", "team.deleted"],
+      ["content.removeTranslation:team", "team.translationRemoved"],
+      ["content.update:team", "team.withdrawn"],
+      ["workflow.apply:team?transition=unpublish", "team.unpublished"],
+      ["workflow.applyScheduled:team", "team.unpublished"],
+    ])("refuses to start when only another event marks the dependents: %s raises %s", (step, event) => {
+      const wired: Pipelines = { updateTeam: { steps: ["content.update:team", "events.emit:team.updated"], http: true }, teamDependents: marks("team.updated") };
+      expect(attach(wired)).not.toThrow();
+      expect(attach({ ...wired, other: { steps: [step, `events.emit:${event}`], http: true } })).toThrow(`data.collections lists team, but nothing runs delivery.markDependents:team after these changes: ${step} in the pipeline other, which raises ${event}`);
+      expect(attach({ ...wired, other: { steps: [step, `events.emit:${event}`], cron: true } })).toThrow(event);
+    });
+
+    it("refuses to start when a pipeline changes an entry and raises no event after it", () => {
+      const wired: Pipelines = { teamDependents: marks("team.updated"), other: { steps: ["events.emit:team.updated", "content.update:team"], http: true } };
+      expect(attach(wired)).toThrow("content.update:team in the pipeline other, which raises no event");
+    });
+  });
+
   it("refuses an exportLlms subscriber in place of exportLlmsFull", () => {
     const pipelines = [wired.pipelines[0]!, wired.pipelines[1]!, { name: "refreshLlms", steps: ["delivery.exportLlms"] }];
     expect(() => checkEventsWiring(introspection({ ...wired, pipelines, hook: "events/queue" }))).toThrow(/delivery\.exportLlmsFull/);

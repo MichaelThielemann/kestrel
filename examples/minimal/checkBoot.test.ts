@@ -71,3 +71,33 @@ describe("examples/minimal boot check of the restore wiring", { timeout: 30_000 
     expect(errors[0]?.reason).toContain("result._databaseRestoredAt");
   });
 });
+
+describe("examples/minimal boot check of the data files wiring", { timeout: 30_000 }, () => {
+  async function reasonsWith(collections: Record<string, unknown>, silent: readonly string[]): Promise<string[]> {
+    const dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-data-"));
+    try {
+      const input = await isolatedInput(dataDir);
+      const modules = input.config.modules.map((m) => (m.use === "@michaelthielemann/kestrel-delivery-static" ? { ...m, config: { ...(m.config as object), data: { collections } } } : m));
+      const triggers = input.config.triggers.filter((trigger) => !("event" in trigger) || !silent.includes(trigger.event));
+      const check = await checkBoot({ ...input, config: { ...input.config, modules, triggers } }, { setup: "all" });
+      return check.errors.map((e) => e.reason);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  }
+  const news = { liveWhen: { status: "published" }, fields: ["title"] };
+
+  it("accepts a collection without pages, one with pages and a single", async () => {
+    expect(await reasonsWith({ news, pages: { liveWhen: { status: "published" }, fields: ["title"] }, settings: { liveWhen: {}, fields: ["title"] } }, [])).toEqual([]);
+  });
+
+  it.each([
+    ["news.created", "content.create:news in the pipeline createNews"],
+    ["news.updated", "content.update:news in the pipeline updateNews"],
+    ["news.updated", "workflow.applyScheduled:news in the pipeline runScheduledNewsTransition"],
+    ["news.deleted", "content.remove:news in the pipeline deleteNews"],
+    ["news.translationRemoved", "content.removeTranslation:news in the pipeline deleteNewsTranslation"],
+  ])("refuses to boot when no trigger marks the dependents on %s", async (event, change) => {
+    expect((await reasonsWith({ news }, [event])).join("\n")).toContain(change);
+  });
+});

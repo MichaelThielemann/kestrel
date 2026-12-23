@@ -454,8 +454,11 @@ log in for them. Do not list a collection that only a protected area shows.
 
 **What boot refuses**, naming collection and field: one that does not exist or is named twice, a field that `liveWhen`
 compares or that otherwise says whether an entry is public, a field that holds blocks (`omitHiddenBlocks`), a reference to
-media, to users or to a collection that is not listed, a field of a referenced entry that its own collection does not
-name, and a collection whose changes run no `delivery.markDependents:<type>`.
+media, to users or to a collection that is not listed, and a field of a referenced entry that its own collection does not
+name. It also refuses a collection with a change that reaches no `delivery.markDependents:<type>`. A change is every step
+in a pipeline with a trigger that stores or removes an entry or one of its translations: the write and remove steps of the
+`content@1` module, such as `content.update:<type>`, and `workflow.apply:<type>` and `workflow.applyScheduled:<type>`. After
+each, the pipeline runs `delivery.markDependents:<type>` or raises an event that triggers a pipeline with it.
 
 **What is in it.** An entry is in the file of a locale while it is public there and its required localized fields are
 filled there. Its id is always written; status, times and anything about who edited it never are.

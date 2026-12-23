@@ -560,8 +560,8 @@ section and later are checked against the rule reference.
   member of a json field that nobody named: `openingHours[].day` is one member, `{ whole: "openingHours" }` everything in
   the field, also what is added to it later. `department.name` writes a field of a referenced entry while that entry is
   public too. Boot refuses an unknown field, a field `liveWhen` compares, a field that holds blocks, a reference to users,
-  to media or to a collection that is not listed, and a listed collection whose changes run no
-  `delivery.markDependents:<type>`. For a type with pages each entry carries its path, and one whose page is not delivered
+  to media or to a collection that is not listed, and a listed collection with a change, in any pipeline that has a
+  trigger, that reaches no `delivery.markDependents:<type>`. For a type with pages each entry carries its path, and one whose page is not delivered
   or lies below `unlistedPaths` is left out; one with `seo.noindex` stays in, as in a public list. `itemsPerFile` splits
   the entries. The new step `delivery.exportData` writes the files; with `dependencies.render: "events"` it needs a trigger
   on the new event `delivery.dataStale`, checked at boot. An entry that is withdrawn, trashed or deleted leaves the files

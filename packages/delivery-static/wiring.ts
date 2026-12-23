@@ -1,3 +1,5 @@
+import { contentChangeOf } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
+import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import type { AttachContext } from "@michaelthielemann/kestrel/defineModule";
 import { DATA_STALE, INDEXES_STALE, LLMS_STALE, OUTPUT_STALE, SEARCH_STALE } from "./constants.ts";
 
@@ -8,15 +10,45 @@ export interface Wired {
   dataCollections?: readonly string[];
 }
 
-/** Throws when a collection in `data.collections` has no triggered pipeline that runs `delivery.markDependents:<type>`. */
+const TRANSITIONS = new Set(["workflow.apply", "workflow.applyScheduled"]);
+
+/**
+ * Throws when a pipeline with a trigger stores or removes an entry of a collection in `data.collections`, or one of
+ * its translations, and no `delivery.markDependents:<type>` follows: neither in the pipeline itself nor in one that an
+ * event it raises afterwards triggers. The steps of a `content@1` provider and the workflow transitions count.
+ */
 export function checkDataWiring(kestrel: AttachContext, collections: readonly string[]): void {
   if (collections.length === 0) return;
-  const { pipelines, triggers } = kestrel.describe();
-  const started = new Set([...triggers.events, ...triggers.http].map((trigger) => trigger.pipeline));
-  const run = new Set(pipelines.filter(({ name }) => started.has(name)).flatMap(({ steps }) => steps.map(({ spec }) => spec)));
-  const silent = collections.filter((type) => !run.has(`delivery.markDependents:${type}`));
-  if (silent.length === 0) return;
-  throw new Error(`delivery/static: data.collections lists ${silent.join(", ")}, but no trigger runs a pipeline with ${silent.map((type) => `delivery.markDependents:${type}`).join(", ")}, so an entry that is withdrawn or changed would stay in the data files as it was; run the step on every event that changes such an entry`);
+  const { modules, pipelines, triggers } = kestrel.describe();
+  const contentModules = new Set(modules.filter((module) => module.provides.includes("content@1")).map((module) => module.name));
+  const targetOf = (spec: string): string => parseStepArgument(spec.slice(spec.indexOf(":") + 1)).target;
+  const marksIn = (steps: ReadonlyArray<{ spec: string }>, type: string): boolean => steps.some(({ spec }) => spec === `delivery.markDependents:${type}`);
+  const marking = (type: string): Set<string> => new Set(pipelines.filter(({ steps }) => marksIn(steps, type)).map(({ name }) => name));
+  const started = new Set([...triggers.events, ...triggers.http, ...triggers.crons].map((trigger) => trigger.pipeline));
+
+  const silent = collections.filter((type) => ![...marking(type)].some((name) => started.has(name)));
+  if (silent.length > 0) {
+    throw new Error(`delivery/static: data.collections lists ${silent.join(", ")}, but no trigger runs a pipeline with ${silent.map((type) => `delivery.markDependents:${type}`).join(", ")}, so an entry that is withdrawn or changed would stay in the data files as it was; run the step on every event that changes such an entry`);
+  }
+
+  const problems: string[] = [];
+  for (const type of collections) {
+    const marks = marking(type);
+    const heard = new Set(triggers.events.filter(({ pipeline }) => marks.has(pipeline)).map(({ event }) => event));
+    const missed = pipelines
+      .filter(({ name }) => started.has(name))
+      .flatMap(({ name, steps }) =>
+        steps.flatMap((step, index) => {
+          if (targetOf(step.spec) !== type || (contentChangeOf(step, contentModules) === undefined && !TRANSITIONS.has(step.name))) return [];
+          const after = steps.slice(index + 1);
+          const raised = after.filter((other) => other.name === "events.emit").map((other) => targetOf(other.spec));
+          if (marksIn(after, type) || raised.some((event) => heard.has(event))) return [];
+          return [`${step.spec} in the pipeline ${name}, which raises ${raised.length === 0 ? "no event" : raised.join(", ")}`];
+        }),
+      );
+    if (missed.length > 0) problems.push(`data.collections lists ${type}, but nothing runs delivery.markDependents:${type} after these changes: ${missed.join("; ")}`);
+  }
+  if (problems.length > 0) throw new Error(`delivery/static: ${problems.join(". ")}. An entry they withdraw or change would stay in the data files until the next recovery pass; raise an event after each change and trigger a pipeline with the step on it`);
 }
 
 /** Throws when a step that `dependencies.render: "events"` relies on is not wired, and warns when nothing asks for an index export. */
