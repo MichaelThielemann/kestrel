@@ -46,6 +46,7 @@ export const APPLIED_OPTIONS = "applied:";
 export const PENDING_OPTIONS = "pending";
 export const INDEXES_REQUESTED = "export:indexes:requested";
 export const LOST_RENDER = "lost-render:";
+export const KEPT_HASHES = 5;
 export const DELIVERED_CONFIG = "delivered-config";
 export const DELIVERED_SWEEP = 1;
 export const INDEX_FILE = /^index\.([A-Za-z0-9]+)(?:\.gz)?$/;

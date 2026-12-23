@@ -17,7 +17,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { createDeliveryStatic, INDEXES_STALE, LLMS_STALE, SEARCH_STALE, STATE, STATUS, type Delivery, type SearchIndexEntry } from "./impl.ts";
 import { configSchema } from "./module.ts";
-import type { IndexEntry } from "./indexes.ts";
+import type { IndexEntry, StoredHtml } from "./indexes.ts";
 import { createSearchFiles, SearchTextCache, type SearchFileRecord } from "./searchfiles.ts";
 
 const model: ContentModel = {
@@ -656,7 +656,7 @@ describe("a page that is taken offline", () => {
 });
 
 describe("the text kept in memory", () => {
-  const html = (text: string): string => `<main><p>${text}</p></main>`;
+  const html = (text: string): StoredHtml => ({ text: `<main><p>${text}</p></main>`, hash: text });
   const page = (id: string, text: string): IndexEntry => ({ rowId: id, type: "pages", docId: id, locale: "de", path: `/${id}`, url: `/${id}`, title: id, state: "live", updatedAt: 0, htmlKey: `${id}/index.html`, revision: "1", html: async () => ok(html(text)) });
 
   function setUp(pages: IndexEntry[], limit?: number, maxTextChars: number | null = null) {

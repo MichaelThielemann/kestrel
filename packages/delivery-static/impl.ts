@@ -3,7 +3,7 @@ import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { INDEX_FILE_NAMES, isIndexFileName, readIndexFile, readSearchFile } from "./indexes.ts";
 import { searchFileName } from "./search.ts";
 import { ALL_OUTPUTS, BUILD, ORPHANS, PAGE, RESTORE, RESUME_MIN_AGE_MS, START_EXPORT_DELAY_MS, ROW_PAGE, STATE, STATUS, INDEXES_OUTCOME, LLMS_FULL_OUTCOME, MARKABLE, SEARCH_OUTCOME, WITHHELD_LISTED } from "./constants.ts";
-import { filesKept, transient, transientOnly } from "./helpers.ts";
+import { filesKept, hashesKnown, transient, transientOnly } from "./helpers.ts";
 import { Runtime } from "./runtime.ts";
 import { prepareEnv } from "./setup.ts";
 import type { Config, Delivery, DeliveryDeps, StaleStatus, StateRow, StatusRow } from "./types.ts";
@@ -160,9 +160,9 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       for (const row of tombstones.value.items) {
         if (row.path !== null) {
           const keys = Object.values(await rt.removal.ownedKeys(row));
-          const removed = await rt.removal.removeStaleKeys(row.path, keys);
+          const removed = await rt.removal.removeStaleKeys(row.path, keys, { hashed: hashesKnown(row, keys) });
           if (isErr(removed)) continue;
-          const cleared = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, { path: null, writtenKeys: {} });
+          const cleared = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, { path: null, writtenKeys: {}, writtenHashes: null });
           if (isErr(cleared) || cleared.value === 0) continue;
         }
         const deleted = await db.deleteMany(STATUS, { id: row.id, version: row.version });

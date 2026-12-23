@@ -358,6 +358,7 @@ describe("delivery/static: a withheld address", () => {
     const h = await publishedThenWithheld();
     expectOk(await h.delivery.checkBuild("b1"));
     h.answers.at.clear();
+    h.answers.version += 1;
     h.put("p2", "old");
     await h.publish("p2");
     h.put("p2", "elsewhere");

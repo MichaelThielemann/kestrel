@@ -1072,9 +1072,10 @@ section and later are checked against the rule reference.
   page was published at its address in that time, the late render overwrote the file of that other page. The address
   then showed the withdrawn page, without a log line, until the other page was rendered again, and `llms-full.txt` took
   its text over. A late render now stores nothing once its page left the address. If the page leaves during the upload
-  itself, the other page is rendered again and a warning names the address and both pages. The same holds after a process
-  stopped in between, at a redirected address that keeps its files, and when a page leaves an address that a page whose
-  own move is not rendered yet still holds.
+  itself, the other page is rendered again and a warning names the address and both pages; after a process stopped in
+  between, the first `delivery.resumeStale` after the start does so. Each status row now records the hash of the files its
+  own render stored, in the new column `writtenHashes`: a page that is redirected later keeps only files that are its
+  own, and `llms-full.txt` and the search index read no others. A row without a hash keeps its files as before.
   On 6.x, publish the page that took over the address once more. **Existing damage is repaired only when every page is
   rendered again.** The update does that by itself only if the project runs `delivery.checkBuild` with a new build id at
   boot; otherwise run "publish all" once, see the

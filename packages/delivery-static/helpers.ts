@@ -87,6 +87,11 @@ export function filesKept(row: Pick<StatusRow, "writtenKeys">): boolean {
   return Object.keys(row.writtenKeys ?? {}).length > 0;
 }
 
+/** Whether the row recorded what it wrote for every one of `keys`. */
+export function hashesKnown(row: Pick<StatusRow, "writtenHashes">, keys: readonly string[]): boolean {
+  return keys.every((key) => (row.writtenHashes?.[key]?.length ?? 0) > 0);
+}
+
 /** A withheld row, or the tombstone of one, that stores no file: it owns nothing under its path. */
 export function withheldWithoutFiles(row: Pick<StatusRow, "writtenKeys" | "withheld">): boolean {
   return row.withheld !== undefined && row.withheld !== null && row.writtenKeys !== null && !filesKept(row);

@@ -7,7 +7,7 @@ import { observeReads, type ObservedRead } from "@michaelthielemann/kestrel/read
 import { copyKeyOf, gzipBytes, isCompressible } from "./compress.ts";
 import { sha256 } from "./encoding.ts";
 import { statusIdOf, type OutputRef } from "./keys.ts";
-import { STATUS } from "./constants.ts";
+import { KEPT_HASHES, STATUS } from "./constants.ts";
 import type { Delivery, DeliveryError, Flight, PublishStatus, RenderOutcome, RenderUpload, StatusRow, Withheld, Work } from "./types.ts";
 import { bytes, errorText, filesKept, keyFor, reservedMatch, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
@@ -161,6 +161,13 @@ export function createRender(rt: Runtime) {
       return ok(row.version !== before?.version && !((row.state === "live" || row.state === "error") && row.path === path));
     };
     const upload: RenderUpload = { path, keys: [], hashes: {}, output };
+    const hashes: Record<string, string[]> = {};
+    const noteHashes = (key: string, stored: boolean): void => {
+      for (const written of [key, copyKeyOf(key)]) {
+        const hash = upload.hashes[written];
+        if (hash !== undefined) hashes[written] = stored ? [hash] : [...new Set([hash, ...(before?.writtenHashes?.[written] ?? [])])].slice(0, KEPT_HASHES);
+      }
+    };
     for (const { output: out } of rendered.outputs) {
       const key = keyFor(config.prefix, path, out.extension);
       const hash = sha256(bytes(out.data));
@@ -187,16 +194,17 @@ export function createRender(rt: Runtime) {
         const stored = await putFile(key, bytes(out.data), out.contentType, rowId, recorded.has(copyKeyOf(key)), (copy) => {
           written[copyKeyOf(format)] = copy;
         }, leftPath);
-        if (isErr(stored)) return failed(stored.error.message, { renderPath: path, written, upload }, reads);
+        if (isErr(stored) || stored.value === "stored") noteHashes(key, !isErr(stored));
+        if (isErr(stored)) return failed(stored.error.message, { renderPath: path, written, upload, hashes }, reads);
         if (stored.value === "skipped") {
           delete written[format];
-          return await rt.commit.commit(flight, output, before, renderId, { state: "live", path, error: null, sourceUpdatedAt: view.updatedAt }, { renderPath: path, written, upload, set: { kind: "none" }, failure: null });
+          return await rt.commit.commit(flight, output, before, renderId, { state: "live", path, error: null, sourceUpdatedAt: view.updatedAt }, { renderPath: path, written, upload, hashes, set: { kind: "none" }, failure: null });
         }
       }
     } catch (error) {
-      return failed(errorText(error), { renderPath: path, written, upload }, reads);
+      return failed(errorText(error), { renderPath: path, written, upload, hashes }, reads);
     }
-    return rt.commit.commit(flight, output, before, renderId, { state: "live", path, error: null, sourceUpdatedAt: view.updatedAt }, { renderPath: path, written, upload, set: { kind: "known", reads, rendererReads: renderScope.reads }, failure: null });
+    return rt.commit.commit(flight, output, before, renderId, { state: "live", path, error: null, sourceUpdatedAt: view.updatedAt }, { renderPath: path, written, upload, hashes, set: { kind: "known", reads, rendererReads: renderScope.reads }, failure: null });
   };
 
   const publish: Delivery["publish"] = async (type, id) => {

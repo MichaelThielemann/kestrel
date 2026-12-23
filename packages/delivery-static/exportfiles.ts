@@ -1,5 +1,6 @@
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
+import { sha256 } from "./encoding.ts";
 import { createIndexFiles, type ExportCount, type IndexCandidate } from "./indexes.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { SearchFileRecord, SearchFileVersion, SearchFilesDeps } from "./searchfiles.ts";
@@ -31,11 +32,12 @@ export function createExportfiles(rt: Runtime) {
     state: rowState,
     htmlKey: htmlKeyOf(row, path),
     ...(row.version === null ? {} : { revision: `${row.version}.${state.outputWrites.get(htmlKeyOf(row, path))?.count ?? 0}` }),
+    ...(row.writtenHashes?.[htmlKeyOf(row, path)] === undefined ? {} : { htmlHashes: row.writtenHashes[htmlKeyOf(row, path)] ?? [] }),
     writtenFor: () => state.outputWrites.get(htmlKeyOf(row, path))?.rowId,
     html: async () => {
       const blob = await blobs.get(htmlKeyOf(row, path));
       if (isErr(blob)) return err(transientOnly(blob.error, "blobstore@1"));
-      return ok(blob.value ? new TextDecoder().decode(blob.value) : null);
+      return ok(blob.value ? { text: new TextDecoder().decode(blob.value), hash: sha256(blob.value) } : null);
     },
   });
 

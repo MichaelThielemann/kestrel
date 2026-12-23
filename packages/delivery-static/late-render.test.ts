@@ -4,12 +4,13 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import { err, failure, ok } from "@michaelthielemann/kestrel-contracts/errors";
+import type { Document, NewDocument } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
-import { createDeliveryStatic, OUTPUT_STALE, STATE, type Delivery, type OutputTarget } from "./impl.ts";
+import { createDeliveryStatic, OUTPUT_STALE, STATE, STATUS, type Delivery, type OutputTarget } from "./impl.ts";
 import { configSchema } from "./module.ts";
 
 const model: ContentModel = {
@@ -18,7 +19,6 @@ const model: ContentModel = {
 const OLD = "Zugvogelbeobachtung";
 const NEW = "Nachfolgeseite";
 const FILE = "site/a/index.html";
-const CLAIM_TTL_MS = 300_000;
 
 const instances: Delivery[] = [];
 
@@ -290,16 +290,232 @@ describe("a render that ends after its page left the path and another page took 
       uploading.open();
       await stopped.reached;
       expect(s.text(FILE)).toContain(OLD);
+      s.clock.offset += 1000;
       const next = await s.start();
-      expectOk(await next.resumeStale());
-      expect(s.text(FILE)).toContain(OLD);
-      s.clock.offset = CLAIM_TTL_MS + 1000;
       expectOk(await next.resumeStale());
       for (let job = s.jobs.shift(); job !== undefined; job = s.jobs.shift()) expectOk(await next.republishOutput(job));
       expect(s.text(FILE).includes(OLD) || s.text(`${FILE}.gz`).includes(OLD), taken).toBe(false);
       expect(s.text(FILE).includes(NEW), taken).toBe(taken === "a page");
       expect(expectOk(await s.db.count(STATE, { id: { like: "lost-render:%" } }))).toBe(0);
     }
+  });
+});
+
+describe("a page that is redirected after another page's output reached its path", () => {
+  const nowhere = (s: Site): void => {
+    for (const file of EVERYWHERE) expect(s.text(file), file).not.toContain(OLD);
+  };
+
+  it("does not keep the late render of a withdrawn page as its own file", async () => {
+    const s = await setUp();
+    const old = await s.create("a", OLD);
+    await s.publish(old);
+    const held = hold(s, "put", OLD);
+    const late = s.delivery.publish("pages", old);
+    await held.reached;
+    await LEAVES["was deleted"]!(s, old);
+    const successor = await s.create("a", NEW);
+    await s.publish(successor);
+    held.open();
+    expectOk(await late);
+    s.redirected.add(successor);
+    await s.settle();
+    nowhere(s);
+    expect(s.files.has(FILE) || s.files.has(`${FILE}.gz`)).toBe(false);
+    expect(expectOk(await s.delivery.status("pages", successor))[0]).toMatchObject({ state: "withheld", withheld: { filesKept: false } });
+  });
+
+  it("does not keep the output of a page whose late render won its own status and then moved on", async () => {
+    const s = await setUp();
+    const old = await s.create("a", OLD);
+    await s.publish(old);
+    const held = hold(s, "put", OLD);
+    const late = s.delivery.publish("pages", old);
+    await held.reached;
+    expectOk(await s.content.update("pages", old, { slug: "weg", text: "Umgezogen" }));
+    const successor = await s.create("a", NEW);
+    await s.publish(successor);
+    held.open();
+    expectOk(await late);
+    s.redirected.add(successor);
+    await s.publish(successor);
+    expect(s.text(FILE)).toContain(OLD);
+    await s.publish(old);
+    await s.settle();
+    nowhere(s);
+    expect(s.text("site/weg/index.html")).toContain("Umgezogen");
+  });
+
+  it("does not keep it either when the process stopped right after the status of the page that took the path was written", async () => {
+    const s = await setUp();
+    const redirected = await s.create("a", NEW);
+    await s.publish(redirected);
+    s.redirected.add(redirected);
+    await s.publish(redirected);
+    expectOk(await s.content.update("pages", redirected, { slug: "frei" }));
+    const guest = await s.create("a", OLD);
+    const written = gate();
+    const createOne = s.db.createOne.bind(s.db);
+    s.db.createOne = async <T extends Document>(collection: string, data: NewDocument<T>) => {
+      const created = await createOne<T>(collection, data);
+      if (collection !== STATUS || Reflect.get(data, "docId") !== guest) return created;
+      written.arrive();
+      return new Promise(() => {});
+    };
+    void s.delivery.publish("pages", guest);
+    await written.reached;
+    s.db.createOne = createOne;
+    const next = await s.start();
+    expectOk(await next.resumeStale());
+    expectOk(await s.content.remove("pages", guest));
+    expectOk(await next.unpublish("pages", guest));
+    expect(s.text(FILE) + s.text(`${FILE}.gz`)).not.toContain(OLD);
+    expect(expectOk(await next.status("pages", redirected))[0]).toMatchObject({ withheld: { filesKept: false } });
+  });
+
+  it("keeps the files of the render before one that could not be stored", async () => {
+    const s = await setUp();
+    const page = await s.create("a", NEW);
+    await s.publish(page);
+    expectOk(await s.content.update("pages", page, { text: "Neuer Text" }));
+    s.failPut.add(FILE);
+    expect(expectOk(await s.delivery.publish("pages", page))[0]?.state).toBe("error");
+    s.failPut.clear();
+    s.redirected.add(page);
+    await s.publish(page);
+    expect(s.text(FILE)).toContain(NEW);
+  });
+
+  it("keeps the files of its own last render, also of one that failed halfway", async () => {
+    const s = await setUp();
+    const page = await s.create("a", NEW);
+    await s.publish(page);
+    expectOk(await s.content.update("pages", page, { text: `${NEW} neu` }));
+    s.failPut.add(`${FILE}.gz`);
+    expect(expectOk(await s.delivery.publish("pages", page))[0]?.state).toBe("error");
+    s.failPut.clear();
+    s.redirected.add(page);
+    await s.publish(page);
+    expect(s.text(FILE)).toContain(`${NEW} neu`);
+    await s.publish(page);
+    expect(s.text(FILE)).toContain(`${NEW} neu`);
+    expect(expectOk(await s.delivery.status("pages", page))[0]).toMatchObject({ state: "withheld", withheld: { filesKept: true } });
+  });
+
+  it("keeps the files of a status row without hashes, until another page is known to have written them", async () => {
+    const legacy = async (s: Site, id: string): Promise<void> => void expectOk(await s.db.updateMany(STATUS, { docId: id }, { writtenHashes: null }));
+    const alone = await setUp();
+    const page = await alone.create("a", NEW);
+    await alone.publish(page);
+    await legacy(alone, page);
+    alone.redirected.add(page);
+    await alone.publish(page);
+    expect(alone.text(FILE)).toContain(NEW);
+
+    for (const how of ["late render", "guest"] as const) {
+      const s = await setUp();
+      const old = await s.create(how === "guest" ? "c" : "a", OLD);
+      await s.publish(old);
+      const held = hold(s, "put", OLD);
+      const late = how === "guest" ? null : s.delivery.publish("pages", old);
+      if (late !== null) {
+        await held.reached;
+        await LEAVES["was deleted"]!(s, old);
+      }
+      const successor = await s.create("a", NEW);
+      if (how === "guest") held.open();
+      await s.publish(successor);
+      await legacy(s, successor);
+      if (late === null) {
+        expectOk(await s.content.update("pages", successor, { slug: "x" }));
+        expectOk(await s.content.update("pages", old, { slug: "a" }));
+        await s.publish(old);
+        expectOk(await s.content.update("pages", old, { slug: "weg", text: "Umgezogen" }));
+        expectOk(await s.content.update("pages", successor, { slug: "a" }));
+        await s.publish(old);
+      } else {
+        held.open();
+        expectOk(await late);
+      }
+      expect(s.text(FILE), how).toContain(OLD);
+      s.redirected.add(successor);
+      await s.settle();
+      nowhere(s);
+    }
+  });
+});
+
+describe("a note of an upload the process did not finish", () => {
+  async function killed(at: "after upload" | "after status") {
+    const s = await setUp();
+    const old = await s.create("a", OLD);
+    const stopped = gate();
+    const held = hold(s, "put", OLD);
+    s.hooks.stored = async (key, text) => {
+      if (at !== "after upload" || key !== `${FILE}.gz` || !text.includes(OLD)) return;
+      stopped.arrive();
+      await new Promise(() => {});
+    };
+    const deleteMany = s.db.deleteMany.bind(s.db);
+    if (at === "after status") {
+      s.db.deleteMany = async (collection, filter) => {
+        if (!String(filter.id).startsWith("lost-render:")) return deleteMany(collection, filter);
+        stopped.arrive();
+        return new Promise(() => {});
+      };
+    }
+    void s.delivery.publish("pages", old);
+    await held.reached;
+    s.clock.offset = 1000;
+    return { s, old, stopped, resume: () => held.open(), restart: async () => {
+      s.db.deleteMany = deleteMany;
+      s.clock.offset = 2000;
+      return s.start();
+    } };
+  }
+
+  it("is settled by the first recovery pass after the start, and the index files hold no text of it before the page is rendered again", async () => {
+    const { s, old, stopped, resume, restart } = await killed("after upload");
+    await LEAVES["was deleted"]!(s, old);
+    const successor = await s.create("a", NEW);
+    await s.publish(successor);
+    resume();
+    await stopped.reached;
+    expect(s.text(FILE)).toContain(OLD);
+    const next = await restart();
+    for (const run of ["exportIndexes", "exportLlmsFull", "exportSearchIndex"] as const) expectOk(await next[run]());
+    for (const file of EVERYWHERE.slice(2)) expect(s.text(file), file).not.toContain(OLD);
+    s.jobs.length = 0;
+    expectOk(await next.resumeStale());
+    expect(s.jobs).toEqual([{ type: "pages", docId: successor, locale: "" }]);
+    expectOk(await next.republishOutput(s.jobs[0]!));
+    expect(s.text(FILE)).toContain(NEW);
+  });
+
+  it("is dropped without a warning or a render when no file holds what it names", async () => {
+    const { s, old, stopped, resume, restart } = await killed("after status");
+    resume();
+    await stopped.reached;
+    const next = await restart();
+    expectOk(await next.unpublish("pages", old));
+    expectOk(await s.content.remove("pages", old));
+    const successor = await s.create("a", NEW);
+    expectOk(await next.publish("pages", successor));
+    s.jobs.length = 0;
+    expectOk(await next.resumeStale());
+    expect(s.jobs).toEqual([]);
+    expect(s.warnings.filter(({ message }) => message.includes("a render of pages/"))).toEqual([]);
+    expect(expectOk(await s.db.count(STATE, { id: { like: "lost-render:%" } }))).toBe(0);
+  });
+
+  it("costs no render when the page it names was stored completely", async () => {
+    const { s, stopped, resume, restart } = await killed("after status");
+    resume();
+    await stopped.reached;
+    s.jobs.length = 0;
+    expectOk(await (await restart()).resumeStale());
+    expect(s.jobs).toEqual([]);
+    expect(s.text(FILE)).toContain(OLD);
   });
 });
 
@@ -344,6 +560,19 @@ describe("a page that leaves a path another status row still names", () => {
     expectOk(await publishing);
     await s.settle();
     for (const file of EVERYWHERE) expect(s.text(file), file).toContain(NEW);
+  });
+
+  it("costs the page that already took over its path no second render", async () => {
+    const s = await setUp();
+    const moved = await s.create("a", OLD);
+    await s.publish(moved);
+    expectOk(await s.content.update("pages", moved, { slug: "b" }));
+    const successor = await s.create("a", NEW);
+    await s.publish(successor);
+    await s.publish(moved);
+    expect(s.jobs).toEqual([]);
+    expect(s.text(FILE)).toContain(NEW);
+    expect(s.text("site/b/index.html")).toContain(OLD);
   });
 
   it("has the other page rendered again, and its text is in no index file until then", async () => {

@@ -2,7 +2,6 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contract
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
-import { statusIdOf } from "./keys.ts";
 import { hashOfStored } from "./encoding.ts";
 import type { DeliveryError, PendingRemoval, RenderUpload, StateRow, StatusRow } from "./types.ts";
 import { COPY_SUFFIX, LOST_RENDER, MARKABLE, PATH_CHANGE, ROW_PAGE, STATE, STATUS } from "./constants.ts";
@@ -10,7 +9,7 @@ import { filesKept, keyFor, transientOnly, withheldWithoutFiles } from "./helper
 import type { Runtime } from "./runtime.ts";
 
 export function createRemoval(rt: Runtime) {
-  const { config, blobs, db, logger, now, claimTtlMs } = rt.env;
+  const { config, blobs, db, logger, now, claimTtlMs, startedAt } = rt.env;
   const { dbFailure, pagedRows } = rt.base;
 
   const removeKeys = async (keys: readonly string[]): Promise<Result<void, DeliveryError>> => {
@@ -64,16 +63,46 @@ export function createRemoval(rt: Runtime) {
     return ok({ serving: others.filter((row) => row.state !== "withheld"), keeping: others.filter((row) => row.state === "withheld" && filesKept(row)) });
   };
 
-  const removeStaleKeys = async (path: string, keys: readonly string[], options: { excludeId?: string; recordChange?: boolean } = {}): Promise<Result<void, DeliveryError>> => {
-    const scoped = keys.filter((key) => underPath(key, path));
-    if (scoped.length === 0) return ok();
-    const owners = await ownersOf(path, options.excludeId);
-    if (isErr(owners)) return owners;
-    if (owners.value.serving.length > 0) return options.recordChange === false ? ok() : afterRemoval(path);
-    const kept = new Set(owners.value.keeping.flatMap((row) => Object.values(row.writtenKeys ?? {})));
-    const left = scoped.filter((key) => !kept.has(key));
-    if (left.length === 0) return ok();
-    return options.recordChange === false ? removeKeys(left) : removeFiles(path, left);
+  const storedHash = async (key: string): Promise<Result<string | null, DeliveryError>> => {
+    const stored = await hashOfStored(blobs, key, key.endsWith(COPY_SUFFIX));
+    return isErr(stored) ? err(transientOnly(stored.error, "blobstore@1")) : stored;
+  };
+
+  const holding = async (hashes: Record<string, string>): Promise<Result<string[], DeliveryError>> => {
+    const held: string[] = [];
+    for (const [key, hash] of Object.entries(hashes)) {
+      const stored = await storedHash(key);
+      if (isErr(stored)) return stored;
+      if (stored.value === hash) held.push(key);
+    }
+    return ok(held);
+  };
+
+  const ownFiles = async (row: Pick<StatusRow, "path" | "writtenKeys" | "writtenHashes" | "withheld">): Promise<Result<{ kept: Record<string, string>; hashes: Record<string, string[]>; foreign: Record<string, string> }, DeliveryError>> => {
+    const own: { kept: Record<string, string>; hashes: Record<string, string[]>; foreign: Record<string, string> } = { kept: {}, hashes: {}, foreign: {} };
+    for (const [format, key] of Object.entries(recordedKeys(row))) {
+      const stored = await storedHash(key);
+      if (isErr(stored)) return stored;
+      if (stored.value === null) continue;
+      const known = row.writtenHashes?.[key];
+      if (known !== undefined && !known.includes(stored.value)) {
+        own.foreign[key] = stored.value;
+        continue;
+      }
+      own.kept[format] = key;
+      own.hashes[key] = [stored.value];
+    }
+    return ok(own);
+  };
+
+  const disown = async (rows: readonly StatusRow[], keys: readonly string[]): Promise<Result<void, DeliveryError>> => {
+    for (const row of rows) {
+      const unknown = keys.filter((key) => row.writtenHashes?.[key] === undefined);
+      if (unknown.length === 0) continue;
+      const updated = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, { writtenHashes: { ...row.writtenHashes, ...Object.fromEntries(unknown.map((key) => [key, []])) } });
+      if (isErr(updated)) return err(dbFailure(updated.error));
+    }
+    return ok();
   };
 
   const dropClaims = async (rows: readonly StatusRow[], keys: readonly string[]): Promise<Result<void, DeliveryError>> => {
@@ -86,10 +115,56 @@ export function createRemoval(rt: Runtime) {
     return ok();
   };
 
-  const takeOver = async (path: string, ownId: string, keys: readonly string[]): Promise<Result<void, DeliveryError>> => {
-    const owners = await ownersOf(path, ownId);
+  const claimedKeys = async (rows: readonly StatusRow[], keys: readonly string[]): Promise<Result<Set<string>, DeliveryError>> => {
+    const claimed = new Set<string>();
+    for (const row of rows) {
+      const lost: string[] = [];
+      for (const key of Object.values(row.writtenKeys ?? {})) {
+        if (!keys.includes(key)) continue;
+        const known = row.writtenHashes?.[key];
+        const stored = await storedHash(key);
+        if (isErr(stored)) return stored;
+        if (known === undefined || (stored.value !== null && known.includes(stored.value))) claimed.add(key);
+        else lost.push(key);
+      }
+      const dropped = await dropClaims([row], lost);
+      if (isErr(dropped)) return dropped;
+    }
+    return ok(claimed);
+  };
+
+  const holdsAllOwn = async (row: StatusRow): Promise<Result<boolean, DeliveryError>> => {
+    const keys = Object.values(row.writtenKeys ?? {});
+    for (const key of keys) {
+      const stored = await storedHash(key);
+      if (isErr(stored)) return stored;
+      if (stored.value === null || row.writtenHashes?.[key]?.includes(stored.value) !== true) return ok(false);
+    }
+    return ok(keys.length > 0);
+  };
+
+  const removeStaleKeys = async (path: string, keys: readonly string[], options: { excludeId?: string; recordChange?: boolean; hashed?: boolean; expected?: Record<string, string> } = {}): Promise<Result<void, DeliveryError>> => {
+    const scoped = keys.filter((key) => underPath(key, path));
+    const present = options.expected === undefined ? ok(scoped) : await holding(Object.fromEntries(Object.entries(options.expected).filter(([key]) => scoped.includes(key))));
+    if (isErr(present)) return present;
+    if (present.value.length === 0) return ok();
+    const owners = await ownersOf(path, options.excludeId);
     if (isErr(owners)) return owners;
-    return dropClaims(owners.value.keeping, keys);
+    if (owners.value.serving.length > 0) {
+      for (const row of options.recordChange === false ? [] : owners.value.serving) {
+        const intact = await holdsAllOwn(row);
+        if (isErr(intact)) return intact;
+        if (intact.value) return ok();
+      }
+      const disowned = options.hashed === true ? await disown(owners.value.serving, present.value) : ok();
+      if (isErr(disowned)) return disowned;
+      return options.recordChange === false ? ok() : afterRemoval(path);
+    }
+    const claimed = await claimedKeys(owners.value.keeping, present.value);
+    if (isErr(claimed)) return claimed;
+    const left = present.value.filter((key) => !claimed.value.has(key));
+    if (left.length === 0) return ok();
+    return options.recordChange === false ? removeKeys(left) : removeFiles(path, left);
   };
 
   const removeFiles = async (path: string, keys: readonly string[]): Promise<Result<void, DeliveryError>> => {
@@ -100,24 +175,28 @@ export function createRemoval(rt: Runtime) {
 
   const pendingOf = (row: Pick<StatusRow, "pendingRemoval">): PendingRemoval[] | null => (row.pendingRemoval === undefined || row.pendingRemoval === null || row.pendingRemoval.length === 0 ? null : row.pendingRemoval);
 
-  const leftBehind = (path: string, keys: readonly string[], own: boolean): PendingRemoval[] => {
+  const leftBehind = (path: string, keys: readonly string[], more: Omit<PendingRemoval, "path" | "keys">): PendingRemoval[] => {
     const scoped = keys.filter((key) => underPath(key, path));
-    return scoped.length === 0 ? [] : [{ path, keys: scoped, own }];
+    return scoped.length === 0 ? [] : [{ path, keys: scoped, ...more }];
   };
 
-  const removePending = async (rowId: string, rowPath: string | null, entries: readonly PendingRemoval[], kept: Record<string, string> | null): Promise<Array<{ entry: PendingRemoval; error: DeliveryError }>> => {
+  const removePending = async (rowId: string, rowPath: string | null, entries: readonly PendingRemoval[], kept: Record<string, string> | null, hashed: readonly PendingRemoval[] = []): Promise<Array<{ entry: PendingRemoval; error: DeliveryError }>> => {
     const keep = new Set(Object.values(kept ?? {}));
     const failed: Array<{ entry: PendingRemoval; error: DeliveryError }> = [];
     for (const entry of entries) {
       const keys = entry.keys.filter((key) => !keep.has(key));
-      const removed = entry.own || entry.path === rowPath ? await removeStaleKeys(entry.path, keys, { excludeId: rowId, recordChange: false }) : await removeStaleKeys(entry.path, keys);
+      const { expected } = entry;
+      const how = { hashed: hashed.includes(entry), ...(expected === undefined ? {} : { expected }) };
+      const removed = entry.own || (entry.path === rowPath && expected === undefined) ? await removeStaleKeys(entry.path, keys, { ...how, excludeId: rowId, recordChange: false }) : await removeStaleKeys(entry.path, keys, how);
       if (isErr(removed)) failed.push({ entry, error: removed.error });
     }
     return failed;
   };
 
+  const abandonedBefore = (at: number): number => Math.max(at - claimTtlMs, startedAt - 1);
+
   const resumeRowRemovals = async (at: number): Promise<Result<void, DeliveryError>> =>
-    pagedRows({ pendingRemoval: { ne: null }, updatedAt: { lte: at - claimTtlMs } }, async (rows) => {
+    pagedRows({ pendingRemoval: { ne: null }, updatedAt: { lte: abandonedBefore(at) } }, async (rows) => {
       for (const row of rows) {
         const entries = pendingOf(row);
         if (entries === null) continue;
@@ -143,10 +222,10 @@ export function createRemoval(rt: Runtime) {
 
   const settleUpload = async (upload: RenderUpload): Promise<Result<void, DeliveryError>> => {
     const { path, output, hashes } = upload;
-    const keys = upload.keys.filter((key) => underPath(key, path));
-    if (keys.length === 0) return ok();
-    const ownId = statusIdOf(output.type, output.docId, output.locale);
-    const isOwn = (row: StatusRow): boolean => row.id === ownId || (row.type === output.type && row.docId === output.docId && row.locale === output.locale);
+    const held = await holding(Object.fromEntries(upload.keys.filter((key) => underPath(key, path) && hashes[key] !== undefined).map((key) => [key, hashes[key] ?? ""])));
+    if (isErr(held) || held.value.length === 0) return isErr(held) ? held : ok();
+    const isOwn = (row: StatusRow): boolean => row.type === output.type && row.docId === output.docId && row.locale === output.locale;
+    const holdsOwn = (row: StatusRow, key: string): boolean => row.writtenHashes?.[key]?.includes(hashes[key] ?? "") === true;
     const owners = await ownersOf(path);
     if (isErr(owners)) return owners;
     const { serving, keeping } = owners.value;
@@ -157,22 +236,19 @@ export function createRemoval(rt: Runtime) {
       logWarn(logger, `delivery/static: a render of ${late} ended after the page had left ${path}, where ${pages.join(", ")} is delivered; ${what}`, { path, late, delivered: pages });
     };
     if (serving.length > 0) {
-      if (others.length > 0) warn("that page is rendered again, because the late render can have replaced its file");
+      if (serving.some((row) => held.value.every((key) => holdsOwn(row, key)))) return ok();
+      const disowned = await disown(serving.filter((row) => !isOwn(row)), held.value);
+      if (isErr(disowned)) return disowned;
+      if (others.length > 0) warn("that page is rendered again, because the late render replaced its file");
       return afterRemoval(path);
     }
-    if (keeping.length > 0 && others.length === 0) return ok();
-    const foreign: string[] = [];
-    for (const key of keys) {
-      const stored = await hashOfStored(blobs, key, key.endsWith(COPY_SUFFIX));
-      if (isErr(stored)) return err(transientOnly(stored.error, "blobstore@1"));
-      if (stored.value !== null && stored.value === hashes[key]) foreign.push(key);
-    }
-    if (keeping.length === 0) return removeFiles(path, foreign);
+    if (keeping.some(isOwn)) return ok();
+    const foreign = held.value.filter((key) => !keeping.some((row) => holdsOwn(row, key)));
     if (foreign.length === 0) return ok();
     const claims = await dropClaims(keeping, foreign);
     if (isErr(claims)) return claims;
     const removed = await removeFiles(path, foreign);
-    if (!isErr(removed)) warn("that address is redirected and kept its files, which the late render had replaced, so they are removed");
+    if (!isErr(removed) && keeping.length > 0) warn("that address is redirected and kept its files, which the late render had replaced, so they are removed");
     return removed;
   };
 
@@ -191,7 +267,7 @@ export function createRemoval(rt: Runtime) {
 
   const resumeLostRenders = async (at: number): Promise<Result<void, DeliveryError>> => {
     for (let offset = 0; ; ) {
-      const page = await db.findMany<StateRow>(STATE, { id: { like: `${LOST_RENDER}%` }, updatedAt: { lte: at - claimTtlMs } }, { sort: { id: "asc" }, limit: ROW_PAGE, offset });
+      const page = await db.findMany<StateRow>(STATE, { id: { like: `${LOST_RENDER}%` }, updatedAt: { lte: abandonedBefore(at) } }, { sort: { id: "asc" }, limit: ROW_PAGE, offset });
       if (isErr(page)) return err(dbFailure(page.error));
       let kept = 0;
       for (const row of page.value.items) {
@@ -219,5 +295,5 @@ export function createRemoval(rt: Runtime) {
     return resumeLostRenders(at);
   };
 
-  return { removeKeys, afterRemoval, legacyKeysFor, underPath, pathOwned, keysUnderOwnPath, recordedKeys, ownedKeys, removeStaleKeys, removeFiles, pendingOf, leftBehind, removePending, takeOver, noteUpload, dropUpload, settleUpload, resumePending };
+  return { removeKeys, afterRemoval, legacyKeysFor, underPath, pathOwned, keysUnderOwnPath, recordedKeys, ownedKeys, removeStaleKeys, removeFiles, pendingOf, leftBehind, removePending, ownFiles, noteUpload, dropUpload, settleUpload, resumePending };
 }

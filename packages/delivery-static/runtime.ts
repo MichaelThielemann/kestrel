@@ -87,6 +87,8 @@ export interface Env {
   siteUrl: string | undefined;
   robots: Parameters<typeof createIndexFiles>[0]["robots"];
   claimTtlMs: number;
+  /** When this process set the module up; whatever an earlier process left unfinished is older. */
+  startedAt: number;
   deliveredTypes: string[];
   deliveredLocales: string[];
   uploadedAssets: Set<string>;

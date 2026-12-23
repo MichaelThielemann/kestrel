@@ -3,7 +3,7 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contract
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import type { DeliveryError, Flight, RenderOutcome, StatusRow, Target, Work } from "./types.ts";
 import { DEPENDENCY_SETS, REMARKABLE, STATUS } from "./constants.ts";
-import { readsOf, sourceOf } from "./helpers.ts";
+import { hashesKnown, readsOf, sourceOf } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createCommit(rt: Runtime) {
@@ -18,6 +18,10 @@ export function createCommit(rt: Runtime) {
   };
 
   const write = async (flight: Flight, output: OutputRef, before: StatusRow | null, renderId: string, target: Target, work: Work, uploads: { settled: boolean }): Promise<Result<RenderOutcome, DeliveryError>> => {
+    const mayKeep = target.state === "withheld" && target.withheld.reason === "redirected" && config.redirectedFiles === "keep" && before !== null && before.path === target.path;
+    const own = mayKeep ? await rt.removal.ownFiles(before) : ok({ kept: {}, hashes: {}, foreign: {} });
+    if (isErr(own)) return own;
+    const { kept, hashes: keptHashes, foreign } = own.value;
     const set = await rt.depsets.recordSet(output, before, renderId, work.set);
     const dropOwnSet = async (): Promise<void> => {
       if (set === null) return;
@@ -33,14 +37,15 @@ export function createCommit(rt: Runtime) {
     const version = (before?.version ?? 0) + 1;
     const oldPath = before === null ? null : before.path;
     const withheld = target.state === "withheld" ? target.withheld : null;
-    const keeps = withheld?.reason === "redirected" && config.redirectedFiles === "keep";
-    const kept = keeps && before !== null && oldPath === target.path ? rt.removal.recordedKeys(before) : {};
     const newKeys: Record<string, string> | null = target.state === "live" ? work.written : target.state === "withheld" ? kept : target.path === null ? {} : null;
-    const leftPath = before !== null && oldPath !== null && oldPath !== target.path ? rt.removal.leftBehind(oldPath, Object.values(rt.removal.recordedKeys(before)), false) : [];
+    const failedAtPath = target.state === "error" && target.path !== null && work.renderPath === target.path && work.hashes !== undefined;
+    const newHashes: Record<string, string[]> | null | undefined = target.state === "live" ? (work.hashes ?? {}) : target.state === "withheld" ? keptHashes : target.path === null ? null : failedAtPath ? { ...before?.writtenHashes, ...work.hashes } : undefined;
+    const beforeKeys = before === null ? [] : Object.values(rt.removal.recordedKeys(before));
+    const leftPath = before !== null && oldPath !== null && oldPath !== target.path ? rt.removal.leftBehind(oldPath, beforeKeys, { own: false }) : [];
     const currentKeys = new Set(Object.values(work.written));
-    const leftFormats = before !== null && oldPath !== null && oldPath === target.path && target.state === "live" ? rt.removal.leftBehind(oldPath, Object.values(rt.removal.recordedKeys(before)).filter((key) => !currentKeys.has(key)), true) : [];
-    const leftWithheld = before !== null && oldPath !== null && oldPath === target.path && target.state === "withheld" && Object.keys(kept).length === 0 ? rt.removal.leftBehind(oldPath, Object.values(rt.removal.recordedKeys(before)), true) : [];
-    const leftPartway = work.renderPath !== null && work.renderPath !== target.path ? rt.removal.leftBehind(work.renderPath, Object.values(work.written), false) : [];
+    const leftFormats = before !== null && oldPath !== null && oldPath === target.path && target.state === "live" ? rt.removal.leftBehind(oldPath, beforeKeys.filter((key) => !currentKeys.has(key)), { own: true }) : [];
+    const leftWithheld = before !== null && oldPath !== null && oldPath === target.path && target.state === "withheld" ? (mayKeep ? rt.removal.leftBehind(oldPath, Object.keys(foreign), { own: false, expected: foreign }) : rt.removal.leftBehind(oldPath, beforeKeys, { own: true })) : [];
+    const leftPartway = work.renderPath !== null && work.renderPath !== target.path ? rt.removal.leftBehind(work.renderPath, Object.values(work.written), { own: false }) : [];
     const carried = before === null ? null : rt.removal.pendingOf(before);
     const pendingList = [...(carried ?? []), ...leftPath, ...leftFormats, ...leftWithheld, ...leftPartway];
     const pending = pendingList.length === 0 ? null : pendingList;
@@ -59,6 +64,7 @@ export function createCommit(rt: Runtime) {
       depCount: set?.count ?? null,
       ...(target.state === "live" ? { publishedAt: at } : {}),
       ...(newKeys === null ? {} : { writtenKeys: newKeys }),
+      ...(newHashes === undefined ? {} : { writtenHashes: newHashes }),
       pendingRemoval: pending,
     };
     let won: boolean;
@@ -78,6 +84,7 @@ export function createCommit(rt: Runtime) {
         state: target.state,
         path: target.path,
         writtenKeys: newKeys,
+        writtenHashes: newHashes ?? null,
         error: target.error,
         withheld,
         publishedAt: target.state === "live" ? at : null,
@@ -106,7 +113,8 @@ export function createCommit(rt: Runtime) {
     if (won) {
       const ownId = before?.id ?? statusIdOf(output.type, output.docId, output.locale);
       if (pending !== null) {
-        const failed = await rt.removal.removePending(ownId, target.path, pending, newKeys ?? before?.writtenKeys ?? null);
+        const hashed = [...(before !== null && hashesKnown(before, beforeKeys) ? leftPath : []), ...leftPartway];
+        const failed = await rt.removal.removePending(ownId, target.path, pending, newKeys ?? before?.writtenKeys ?? null, hashed);
         for (const { entry, error } of failed) {
           const what = entry.own ? "files a re-render no longer writes" : leftPartway.includes(entry) ? "the files of a render that failed partway" : "the files of a path this output left";
           logger.error(`delivery/static: could not remove ${what}, the recovery pass removes them`, { ...output, path: entry.path, error: error.message });
@@ -116,8 +124,6 @@ export function createCommit(rt: Runtime) {
           if (isErr(cleared)) logger.error("delivery/static: could not record that the files an output left are removed, the recovery pass removes them again", { ...output, error: cleared.error.message });
         }
       }
-      const arrived = target.state === "live" && !(before !== null && (before.state === "live" || before.state === "error") && before.path === target.path);
-      if (arrived) logged("could not note that a redirected page lost the files it kept at a path another page took over", { ...output, path: target.path })(await rt.removal.takeOver(target.path ?? "", ownId, Object.values(work.written)));
       const previousSet = before?.depSet ?? null;
       if (previousSet !== null && previousSet !== set?.setId) logged("could not retire the previous dependency set, the sweep removes it", output)(await rt.depsets.setState(previousSet, "retired"));
       if (set !== null) logged("could not adopt the new dependency set, the sweep adopts it", output)(await rt.depsets.setState(set.setId, "current"));

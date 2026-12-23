@@ -57,6 +57,7 @@ interface PageText extends SearchText {
   revision: string | undefined;
   key: string | undefined;
   size: number;
+  hash: string;
   excluded: boolean;
 }
 
@@ -124,9 +125,11 @@ function ownersOf(entries: readonly IndexEntry[], locale: string): Map<string, s
 }
 
 /** Whether the HTML file of an entry holds the output of a page that is not listed at its URL, as after another page left the path. */
-export function holdsForeignPage(entry: IndexEntry): boolean {
+export function holdsForeignPage(entry: IndexEntry, hash: string): boolean {
+  if (entry.htmlHashes?.includes(hash) === true || entry.sharedHashes?.includes(hash) === true) return false;
   const writer = entry.writtenFor?.();
-  return writer === null || (writer !== undefined && writer !== entry.rowId && !(entry.sharedWith ?? []).includes(writer));
+  if (writer === undefined) return entry.htmlHashes !== undefined;
+  return writer === null || (writer !== entry.rowId && !(entry.sharedWith ?? []).includes(writer));
 }
 
 export interface SearchFiles {
@@ -224,7 +227,7 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     return isErr(settled) ? settled : ok({ stored: true, bytes });
   };
 
-  const matches = (page: PageText | undefined, entry: IndexEntry): page is PageText => page !== undefined && entry.revision !== undefined && entry.htmlKey !== undefined && page.revision === entry.revision && page.key === entry.htmlKey;
+  const matches = (page: PageText | undefined, entry: IndexEntry): page is PageText => page !== undefined && entry.revision !== undefined && entry.htmlKey !== undefined && page.revision === entry.revision && page.key === entry.htmlKey && !holdsForeignPage(entry, page.hash);
 
   const listSizes = (): (() => Promise<ReadonlyMap<string, number>>) => {
     let sizes: Promise<ReadonlyMap<string, number>> | undefined;
@@ -237,7 +240,6 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     const read = new Map<string, PageText>();
     const sizes = listSizes();
     return async (entry) => {
-      if (holdsForeignPage(entry)) return ok(null);
       const own = read.get(entry.rowId);
       if (matches(own, entry)) return ok(own);
       const cached = cache.get(entry.rowId);
@@ -247,10 +249,11 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
       }
       const stored = await entry.html();
       if (isErr(stored)) return stored;
-      if (stored.value === null || holdsForeignPage(entry)) return ok(null);
-      const found = searchTextOf(stored.value);
+      if (stored.value === null || holdsForeignPage(entry, stored.value.hash)) return ok(null);
+      const { text: html, hash } = stored.value;
+      const found = searchTextOf(html);
       if (found === null) logger.info("delivery/static: the delivered page has a robots meta with noindex, the search index leaves it out", { type: entry.type, id: entry.docId, locale: entry.locale, path: entry.path });
-      const page: PageText = { headings: (found?.headings ?? []).map(copied), text: copied(cutAtWord(found?.text ?? "", config.maxTextChars)), excluded: found === null, revision: entry.revision, key: entry.htmlKey, size: Buffer.byteLength(stored.value) };
+      const page: PageText = { headings: (found?.headings ?? []).map(copied), text: copied(cutAtWord(found?.text ?? "", config.maxTextChars)), excluded: found === null, revision: entry.revision, key: entry.htmlKey, size: Buffer.byteLength(html), hash };
       read.set(entry.rowId, page);
       await nextTurn();
       return ok(page);

@@ -10,9 +10,11 @@ import { pageUrl } from "./site-url.ts";
 import { createSearchFiles, holdsForeignPage, type SearchFilesConfig, type SearchFilesDeps } from "./searchfiles.ts";
 import { BODY_HEADING_OFFSET, bodyOf, buildLlmsTxt, extractMain, htmlToMarkdown, LLMS_CONTENT_TYPE, LLMS_FULL_KEY, LLMS_KEY, llmsFullPieces, type LlmsConfig, type LlmsFullPage, type LlmsFullSection, type LlmsSection } from "./llms.ts";
 import { SEARCH_CONTENT_TYPE, SEARCH_DIRECTORY } from "./search.ts";
+import { dedupeEntries, type IndexCandidate, type IndexEntry } from "./entries.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 export { normalizeSiteUrl, pageUrl } from "./site-url.ts";
+export { dedupeEntries, type IndexCandidate, type IndexEntry, type StoredHtml } from "./entries.ts";
 
 export const SITEMAP_KEY = "sitemap.xml";
 export const ROBOTS_KEY = "robots.txt";
@@ -97,53 +99,6 @@ export function buildRobotsTxt(opts: { policy: RobotsPolicy; extra: readonly str
   const lines = ["User-agent: *", opts.policy === "allow" ? "Allow: /" : "Disallow: /", ...opts.extra];
   if (opts.sitemapUrl !== undefined) lines.push("", `Sitemap: ${opts.sitemapUrl}`);
   return `${lines.join("\n")}\n`;
-}
-
-/** A status row that serves a file: it has a path and is `live` or `error`. */
-export interface IndexCandidate {
-  rowId: string;
-  type: string;
-  docId: string;
-  locale: string;
-  path: string;
-  state: "live" | "error";
-  /** The blob key `html()` reads. */
-  htmlKey?: string;
-  /** Names the stored HTML together with `htmlKey`: two candidates of the same row with the same revision and key read the same HTML while the blob keeps its size. Without both, the HTML is read on every export. */
-  revision?: string;
-  html(): Promise<Result<string | null, KestrelError>>;
-  /** The status row this process last wrote the HTML file for, `undefined` when it wrote none and `null` while it replaces the output of another row. */
-  writtenFor?(): string | null | undefined;
-}
-
-/** A candidate whose document is still published and not `noindex`, with what the index files show of it. */
-export interface IndexEntry extends IndexCandidate {
-  url: string;
-  title: string;
-  description?: string;
-  updatedAt: number;
-  /** The status rows of other pages at the same URL, whose rendered output shares this file; absent without one. */
-  sharedWith?: readonly string[];
-}
-
-function preferred(a: IndexEntry, b: IndexEntry): IndexEntry {
-  if (a.state !== b.state) return a.state === "live" ? a : b;
-  return a.rowId <= b.rowId ? a : b;
-}
-
-/** One entry per URL, the `live` row first and then the lower row id, sorted by URL. */
-export function dedupeEntries(entries: readonly IndexEntry[]): IndexEntry[] {
-  const byUrl = new Map<string, IndexEntry[]>();
-  for (const entry of entries) {
-    const seen = byUrl.get(entry.url);
-    if (seen === undefined) byUrl.set(entry.url, [entry]);
-    else seen.push(entry);
-  }
-  const single = [...byUrl.values()].map((pages) => {
-    const listed = pages.reduce(preferred);
-    return pages.length === 1 ? listed : { ...listed, sharedWith: pages.filter((page) => page !== listed).map((page) => page.rowId).sort() };
-  });
-  return single.sort((a, b) => (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
 }
 
 /** The sitemap URLs of the entries: `lastmod` only for `live` entries, and the locales of one document as alternates of each other plus `x-default` for the default locale, when a document has more than one. */
@@ -240,7 +195,7 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
   const { content, blobs, logger } = deps;
   const written = new Map<string, string>();
   const siteOrigin = config.siteUrl === undefined ? undefined : new URL(config.siteUrl).origin;
-  const converted = new Map<string, { revision: string; key: string; size: number; body: string; missingMain: boolean }>();
+  const converted = new Map<string, { revision: string; key: string; size: number; hash: string; body: string; missingMain: boolean }>();
   let convertedChars = 0;
   const forget = (rowId: string): void => {
     const known = converted.get(rowId);
@@ -561,21 +516,22 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
         const listed = await blobs.list(config.prefix);
         sizes = isErr(listed) ? new Map() : new Map(listed.value.map((file) => [file.key, file.size]));
       }
-      if (known !== undefined && reusable && sizes?.get(known.key) === known.size && !holdsForeignPage(entry)) {
+      if (known !== undefined && reusable && sizes?.get(known.key) === known.size && !holdsForeignPage(entry, known.hash)) {
         body = known.body;
         if (known.missingMain) missingMain = true;
       } else {
         forget(entry.rowId);
         const stored = await entry.html();
         if (isErr(stored)) return stored;
-        if (stored.value === null || holdsForeignPage(entry)) {
+        if (stored.value === null || holdsForeignPage(entry, stored.value.hash)) {
           logger.error("delivery/static: rendered output missing for llms-full.txt", { type: entry.type, id: entry.docId, locale: entry.locale, path: entry.path });
         } else {
-          const main = extractMain(stored.value);
+          const { text: page, hash } = stored.value;
+          const main = extractMain(page);
           if (main === null) missingMain = true;
-          body = htmlToMarkdown(main ?? bodyOf(stored.value), { ...(siteOrigin === undefined ? {} : { siteUrl: siteOrigin }), headingOffset: BODY_HEADING_OFFSET });
+          body = htmlToMarkdown(main ?? bodyOf(page), { ...(siteOrigin === undefined ? {} : { siteUrl: siteOrigin }), headingOffset: BODY_HEADING_OFFSET });
           if (entry.revision !== undefined && entry.htmlKey !== undefined && convertedChars + body.length <= LLMS_CACHE_CHARS) {
-            converted.set(entry.rowId, { revision: entry.revision, key: entry.htmlKey, size: Buffer.byteLength(stored.value), body, missingMain: main === null });
+            converted.set(entry.rowId, { revision: entry.revision, key: entry.htmlKey, size: Buffer.byteLength(page), hash, body, missingMain: main === null });
             convertedChars += body.length;
           }
         }

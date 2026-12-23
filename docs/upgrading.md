@@ -704,8 +704,14 @@ damaged before. Render every page once after the update:
 - Any other project runs "publish all" (`delivery.publishAll:<type>`, or `delivery.markAll:<type>` in the background) for
   every delivered type.
 
-An address that is redirected with `redirectedFiles: "keep"` keeps its stored files also then. When the redirect is
-answered in front of the files, nobody sees them; otherwise set `redirectedFiles: "remove"` for that run.
+Status rows get the new column `writtenHashes` with their next render, the hash of the files the page itself stored. A
+page that is already redirected at its first render on 7.0 has no such hash, so with `redirectedFiles: "keep"` it keeps
+whatever is stored at its address. When the redirect is answered in front of the files, nobody sees them; otherwise set
+`redirectedFiles: "remove"` for that run.
+
+A file whose content no longer has that hash counts as the output of another page: `llms-full.txt` and the search index take
+no text from it, and a redirected page does not keep it. A job of your own that rewrites delivered HTML in place, to minify
+it for example, therefore belongs in the renderer.
 
 ### Media and images
 

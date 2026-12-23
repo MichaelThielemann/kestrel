@@ -5,7 +5,7 @@ import { statusIdOf, type OutputRef } from "./keys.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { DeliveredSet, DeliveryError, StateRow, StatusRow, UndeliveredCount } from "./types.ts";
 import { DELIVERED_CONFIG, DELIVERED_SWEEP, STATE, STATUS, UNPUBLISH_TRIES } from "./constants.ts";
-import { transient, withheldWithoutFiles } from "./helpers.ts";
+import { hashesKnown, transient, withheldWithoutFiles } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createUndelivered(rt: Runtime) {
@@ -174,9 +174,9 @@ export function createUndelivered(rt: Runtime) {
       if (tombstoned) count += 1;
       if (current.path !== null) {
         const keys = Object.values(await rt.removal.ownedKeys(current));
-        const removed = await rt.removal.removeStaleKeys(current.path, keys);
+        const removed = await rt.removal.removeStaleKeys(current.path, keys, { hashed: hashesKnown(current, keys) });
         if (isErr(removed)) return removed;
-        const cleared = await db.updateMany<StatusRow>(STATUS, { id: current.id, state: "deleted" }, { path: null, writtenKeys: {} });
+        const cleared = await db.updateMany<StatusRow>(STATUS, { id: current.id, state: "deleted" }, { path: null, writtenKeys: {}, writtenHashes: null });
         if (isErr(cleared)) return err(dbFailure(cleared.error));
       }
       if (tombstoned && current.depSet !== null) logged("could not remove the dependency set of an unpublished output, the sweep removes it", output)(await rt.depsets.retireSet(current.depSet, false));

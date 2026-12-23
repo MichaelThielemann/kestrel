@@ -40,6 +40,8 @@ export interface StatusRow extends Document {
   path: string | null;
   /** The blob key each format wrote for this row's live or error output; `null` when they are not recorded yet. */
   writtenKeys: Record<string, string> | null;
+  /** Per key of `writtenKeys` the sha256 (hex) its content can have as this row's own last render left it, of the unpacked content for a gzip copy: several after a write that failed, none when the file is known to hold the output of another page. A key without an entry, and `null` on a row stored without the column, is unknown. */
+  writtenHashes?: Record<string, string[]> | null;
   error: string | null;
   /** Set while `state` is `withheld`; a tombstone keeps it. */
   withheld?: Withheld | null;
@@ -59,8 +61,8 @@ export interface StatusRow extends Document {
   staleError: string | null;
   claimedBy: string | null;
   claimedAt: number | null;
-  /** Files this output left that are not removed yet: the keys under `path`, with `own` when the output's own row is left out of the check that no other output serves `path`; `null` when none are pending. */
-  pendingRemoval?: Array<{ path: string; keys: string[]; own: boolean }> | null;
+  /** Files this output left that are not removed yet: the keys under `path`, with `own` when the output's own row is left out of the check that no other output serves `path`, and `expected` when each is removed only while it still has that hash; `null` when none are pending. */
+  pendingRemoval?: Array<{ path: string; keys: string[]; own: boolean; expected?: Record<string, string> }> | null;
 }
 
 export type PendingRemoval = NonNullable<StatusRow["pendingRemoval"]>[number];
@@ -257,6 +259,8 @@ export interface Work {
   failure: string | null;
   /** What was noted before the first upload; absent when nothing was uploaded. */
   upload?: RenderUpload;
+  /** `writtenHashes` for the keys this render uploaded. */
+  hashes?: Record<string, string[]>;
 }
 
 /** What a render is about to store at a path, noted before its first upload and dropped once its status row and its files agree. */

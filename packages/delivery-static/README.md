@@ -130,7 +130,8 @@ What happens to the files of the last render depends on the reason:
 - `gone`: they are removed.
 - `redirected`: with `redirectedFiles: "keep"` (default) they stay, so the address serves the last rendered state
   until something in front of the files answers the redirect. They still belong to the row: unpublishing, moving or
-  rendering the page again removes or replaces them, and a page that is published at the address takes them over. With `redirectedFiles: "remove"` they are removed; use it when
+  rendering the page again removes or replaces them, and a page that is published at the address replaces them for good
+  (see "Whose file it is" below). With `redirectedFiles: "remove"` they are removed; use it when
   the redirect is answered at once. A changed setting reaches a page with its next render.
 
 A withheld page is rendered again by `delivery.publish`, `delivery.markAll`, `delivery.checkBuild`, a move and
@@ -577,20 +578,32 @@ before each upload it reads its status row again and stores nothing once the row
 When the page leaves during the upload itself, what happens to the files depends on who has the path by then:
 
 - nobody: files that still hold what the late render wrote are removed, never one another page stored since;
-- another page that is delivered there: that page is rendered again, also when it is rendering at that moment, and a
-  warning names the path and both pages;
+- another page that is delivered there and whose file the late render replaced: that page is rendered again, also when it
+  is rendering at that moment, and a warning names the path and both pages;
 - a redirected page that kept its files there: files that hold what the late render wrote are removed, because they are
   no longer the redirected page's, and its status then says `filesKept: false`; files of its own stay. The same warning
   is logged.
 
-A page that leaves a path another status row still names, such as a page whose own move has not been rendered yet, has
-that page rendered again too, and until then no index file lists the text it left. A page published at the path of a
-redirected one takes over the files that one kept.
+**Whose file it is.** Each status row records the sha256 of the files its own last render stored (`writtenHashes`). A
+redirected page keeps only files that still have such a hash; any other file at its address holds the output of another
+page and is removed, unless another page is delivered there. The address then answers `404` until the redirect in front
+of the files answers it. The same check decides when a page leaves a path that a redirected page or a page whose own move
+is not rendered yet still names: a delivered page there is rendered again unless its file is already its own.
+`llms-full.txt` and the search index take no text from a file with the hash of another page, also right after a restart. A
+file that something outside this module changed counts as foreign too, so do not rewrite delivered files in place.
+
+A row without a hash, stored before 7.0 and not rendered since, says nothing about its file, so no page goes offline for
+it: a redirected page keeps the file and records the hash it has then. Only when another page is known to have written the
+file since, a late render or a page that leaves the path, it counts as foreign. Damage from before 7.0 is therefore not
+found; rendering every page once after the update repairs it.
 
 Before the first upload each render notes the path, the keys and the hashes in `delivery_state` (`lost-render:<id>`) and
 drops the note once its status row is written. A note that stays, because the process stopped in between or the blob
-store could not remove a file, is settled the same way by `delivery.resumeStale` once `claimTtlSeconds` have passed. A
-render whose note cannot be written stores nothing and counts as a failed attempt. `delivery.unpublish` leaves a `deleted` row for every locale
+store could not remove a file, is settled the same way by `delivery.resumeStale`: a note of an earlier process by the
+first run after the start, any other once `claimTtlSeconds` have passed. With the usual cron of five minutes, a page such
+a stop damaged is rendered again after at most five minutes and the time the render waits. A note that names nothing a
+file still holds is dropped without a log line or a render. A render whose note cannot be written stores nothing and
+counts as a failed attempt. `delivery.unpublish` leaves a `deleted` row for every locale
 (also one that was never rendered), which blocks a render still in flight, and which `delivery.resumeStale` removes
 after `claimTtlSeconds`; reads never return it.
 
