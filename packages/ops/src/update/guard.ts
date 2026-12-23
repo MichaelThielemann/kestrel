@@ -14,13 +14,14 @@ import { hasAccessChanges, integrityProblem, lossReport, SESSIONS_TABLE, type Lo
 import { cutoverDatabase, cutoverEntries, recordedConfiguration } from "./cutover.ts";
 import { ROLLBACK_GUARD_STEP } from "./journal.ts";
 import { startedPrevious, stoppedVersions } from "./previousStart.ts";
-import { replicaLag } from "./replicaLag.ts";
+import { replicaLag, type StartedOn } from "./replicaLag.ts";
 import type { UpdateContext, UpdateRun } from "./types.ts";
 
 interface Discard {
   text: string;
   since: number;
   startedOn: string | null;
+  running: StartedOn | null;
 }
 
 const SESSIONS_END = fixedText`every login session ends; everyone signs in again`;
@@ -36,12 +37,12 @@ export function newReleaseStart(run: UpdateRun): { generation: string; since: nu
 
 function discardOf(run: UpdateRun, manifest: Manifest): Discard | null {
   const previous = startedPrevious(run);
-  if (previous !== null) return { text: fixedText`the previous release has run since ${isoOf(previous.startedAt)} on generation ${literal(previous.generation)}, which the rollback of run ${literal(run.runId)} promoted; rolling back again discards what it wrote since then`, since: previous.startedAt, startedOn: previous.generation };
+  if (previous !== null) return { text: fixedText`the previous release has run since ${isoOf(previous.startedAt)} on generation ${literal(previous.generation)}, which the rollback of run ${literal(run.runId)} promoted; rolling back again discards what it wrote since then`, since: previous.startedAt, startedOn: previous.generation, running: { generation: previous.generation, nonce: previous.nonce } };
   const accepted = run.records.filter((r) => r.step === "accept" && r.state === "done").at(-1);
-  if (accepted !== undefined) return { text: fixedText`run ${literal(run.runId)} was accepted ${isoOf(accepted.at)}; rolling back discards everything written since the cutover backup ${literal(manifest.id)}`, since: manifest.source.lastFrameAt ?? manifest.createdAt, startedOn: null };
+  if (accepted !== undefined) return { text: fixedText`run ${literal(run.runId)} was accepted ${isoOf(accepted.at)}; rolling back discards everything written since the cutover backup ${literal(manifest.id)}`, since: manifest.source.lastFrameAt ?? manifest.createdAt, startedOn: null, running: run.promoted === null ? null : { generation: run.promoted.generation, nonce: null } };
   const start = newReleaseStart(run);
   if (start === null) return null;
-  return { text: fixedText`the new release of run ${literal(run.runId)} has run since ${isoOf(start.since)} and is not accepted; rolling back discards what it wrote since then`, since: start.since, startedOn: start.generation };
+  return { text: fixedText`the new release of run ${literal(run.runId)} has run since ${isoOf(start.since)} and is not accepted; rolling back discards what it wrote since then`, since: start.since, startedOn: start.generation, running: run.promoted };
 }
 
 /** Compares the database `current` with the generation `startedOn` a release started on at `since`. */
@@ -114,8 +115,12 @@ async function checkRollback(ctx: UpdateContext, run: UpdateRun, manifest: Manif
   await refuseUnfinishedPlacement(ctx, await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll));
   const replica = await readReplica(ctx, "rollback");
   if (replica.unreadable === null) {
-    const lag = mode === "backup" && replica.running && run.promoted !== null ? await replicaLag(ctx, run.promoted, false) : null;
-    if (lag !== null && lag.cause !== null) throw lag.cause;
+    const lag = replica.running && discard.running !== null ? await replicaLag(ctx, discard.running, false) : null;
+    if (lag === null || lag.cause === null) return replica;
+    if (mode === "backup") throw lag.cause;
+    const question = fixedText`${lag.cause.message}; when the stop leaves no seal, what the replica lacks is lost: it is neither listed nor in the pre-restore backup`;
+    if (ctx.answers.answers["stale-replica"] !== undefined) ctx.out.warn(question);
+    await confirm(ctx.answers, "stale-replica", question, fixedText`take a new snapshot of the running app with replication.snapshot, then run the command again within ${ctx.update.syncWindowSeconds} s`);
     return replica;
   }
   if (mode === "backup") throw replica.unreadable.cause;
@@ -182,9 +187,10 @@ export function writtenRows(loss: LossReport): string {
 /**
  * Prepares the rollback of deploy run `run` once its new release started, the run was accepted, or its last rollback
  * attempt started the previous release ({@link startedPrevious}). While the app still runs it checks what the rollback
- * needs: {@link checkCutover}, and that the newest generation of the replica can be rebuilt; in mode `backup` also that
- * the replica of a running release is current ({@link replicaLag}). What fails there leaves the app as it is, and the
- * message ends in `nothing was stopped or changed`. When only the newest generation cannot be rebuilt, mode `ask` asks
+ * needs: {@link checkCutover}, that the newest generation of the replica can be rebuilt, and that the replica of a
+ * running release is current ({@link replicaLag}). What fails there leaves the app as it is, and the message ends in
+ * `nothing was stopped or changed`. A replica that is not current ends mode `backup`; mode `ask` asks `stale-replica`,
+ * since a release that saves nothing looks the same. When only the newest generation cannot be rebuilt, mode `ask` asks
  * everything before the stop and nothing after it: `unreadable-current`, then `rollback-accepted`, since what is lost
  * cannot be listed; mode `backup` refuses, since nobody answers.
  *

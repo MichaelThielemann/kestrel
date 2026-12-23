@@ -15,6 +15,7 @@ import { createUpdateHarness, type UpdateHarness, type UpdateHarnessOptions } fr
 import { readUpdateRun } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
 import { planHash, versionSet } from "./plan.ts";
+import { rollbackCommand } from "./rollback.ts";
 import { nextCommand } from "./status.ts";
 import { UPDATE_EXIT, type MigrateInput, type MigrateResult, type UpdateContext, type UpdateOutcome, type UpdatePlan, type UpdateReceipt, type VerifyResult } from "./types.ts";
 import type * as Storages from "./storages.ts";
@@ -212,6 +213,14 @@ describe("the automatic rollback inside the deploy that started the release", { 
       expect(outcome.message).toContain(`; after a new snapshot of the running app with replication.snapshot, update resume --env prod --run ${ctx.run.id} verifies the release again, and once that passes, update accept --env prod --run ${ctx.run.id} keeps what it wrote; update rollback --env prod --run ${ctx.run.id} `);
       expect(outcome.message).toMatch(/; what never reached the replica is neither listed nor in the backup$/);
       expect(outcome.message).not.toContain("nothing that was discarded");
+      expect(stops(h)).toBe(before);
+      expect(JSON.stringify(h.target.app?.rows("pages"))).toContain("Saved while the deploy verified");
+
+      const run = await readUpdateRun(ctx, ctx.run.id);
+      const byHand = await h.context({ run, answers: {} });
+      const refused = await rollbackCommand(byHand, run);
+      expect(refused.exitCode, refused.message).toBe(UPDATE_EXIT.refused);
+      expect(refused.message).toContain('"stale-replica" needs an answer');
       expect(stops(h)).toBe(before);
       expect(JSON.stringify(h.target.app?.rows("pages"))).toContain("Saved while the deploy verified");
     });

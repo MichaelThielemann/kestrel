@@ -126,11 +126,11 @@ export function updateEndToEnd(fresh: () => ScenarioStore): void {
     await app.export();
     await app.sync();
 
-    const unanswered = await s.update(["rollback"]);
+    const unanswered = await s.update(["rollback"], { update: { syncWindowSeconds: 30 } });
     expectOk(unanswered, UPDATE_EXIT.refused);
     expect(unanswered.stdout + unanswered.stderr).toContain("rollback-accepted");
     expect(s.current().version).toBe("6.0.1");
-    const rolled = await s.update(["rollback"], { answers: { "rollback-accepted": "prod" } });
+    const rolled = await s.update(["rollback"], { update: { syncWindowSeconds: 30 }, answers: { "rollback-accepted": "prod" } });
     expectOk(rolled);
     const back = await s.run(second.runId);
     await expectCutoverState(s, back);
@@ -370,7 +370,7 @@ export function updateEndToEnd(fresh: () => ScenarioStore): void {
         expect(run.state).toBe("halted");
         expect(deployed.json.message).toContain("but the new release wrote since its start: render_status (");
         expect(s.current().version).toBe("7.0.0");
-        expectOk(await s.update(["rollback"], { answers: { "rollback-accepted": "prod" } }));
+        expectOk(await s.update(["rollback"], { update: { syncWindowSeconds: 30 }, answers: { "rollback-accepted": "prod" } }));
         const back = await s.run(ids(deployed));
         await expectCutoverState(s, back);
         expect(s.current().version).toBe("6.0.1");

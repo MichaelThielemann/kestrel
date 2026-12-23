@@ -828,6 +828,13 @@ without one of the answers the app keeps running. What the rollback discards can
 access changes, and the `pre-restore` backup holds the originals and delivery keys but no database, unless the
 replica can be read once the app stopped.
 
+When the replica can be rebuilt but is not current, the command asks `stale-replica` before the stop. The replica of a
+running release is current while its newest snapshot or WAL segment is no older than `update.syncWindowSeconds`; before
+`accept` the release also has to have acknowledged the generation it started on. An app whose replication stands still
+and one on which nobody saves look the same there. When the stop then leaves no seal, what the replica lacks is lost,
+neither listed nor in the backup. A new snapshot with `replication.snapshot` answers it: run the command again within the
+window, and it does not ask.
+
 Then the command stops the app and waits for the seal, so nothing is written between the report and the stop. It
 compares the stopped state with the promoted generation, after `accept` with the cutover backup. When the new
 release wrote more than login sessions, or after `accept` always, it shows what would be lost and needs the
@@ -876,7 +883,9 @@ holds what the release wrote. When the app does not start, the run stays `rollin
 
 A release on which nothing is saved writes nothing into the replica either, from its second sync until its next
 snapshot. When its verification fails later than `update.syncWindowSeconds` after that sync, the replica does not show
-whether nothing was saved or the replication stands still, and the run is held. A new snapshot settles it.
+whether nothing was saved or the replication stands still, and the run is held. Take a new snapshot and run
+`update resume`: when the verification fails again within the window, the release goes back by itself. When the
+verification takes longer than the window, the run is held again, and `update rollback` is the way back.
 
 A release that ends during its boot leaves a replica without a seal. When no instance ran at the check and the replica
 shows no sync of the release since its start, the automatic rollback goes on without the `unsealed-stop` answer. What
@@ -965,11 +974,12 @@ ended before it stopped the app goes through the checks, the stop, the `rollback
 backup of `update rollback` first; one that ended after the stop and before it started the previous release runs again
 from its first step, and goes through the same question and backup when the app was started by hand since. A rollback that already started the
 previous release on the promoted cutover state is not promoted again while the app runs that release: `update
-resume` waits for its readiness and verifies it again, and when that still fails it refuses with exit 1 and leaves
-the release running, so what editors wrote on it since stays. When the app is stopped or runs other code, the
-rollback runs again through the same stop, question and `pre-restore` backup as `update rollback`, which compare the
-stopped replica with the generation that rollback promoted. `update rollback` and `update abort` on such a run make
-the same comparison. A run whose failed verification is recorded but whose rollback did not begin, and a deploy
+resume` waits for its readiness and verifies it again, and when that still fails it refuses with exit 1 and leaves the release
+running, so what editors wrote on it since stays. When the app is stopped, its instance has crashed or it runs other
+code, the rollback runs again through the same stop, question and `pre-restore` backup as `update rollback`, which
+compare the stopped replica with the generation that rollback promoted. `update rollback` and `update abort` on such a
+run make the same comparison.
+A run whose failed verification is recorded but whose rollback did not begin, and a deploy
 whose step after the stop failed before its automatic rollback began, go through that stop, question and
 `pre-restore` backup too and are rolled back; a halted run is verified again, and a verified run whose retire did
 not finish retires the older releases. A run that has not finished its stop is not resumed; `update abort` ends it.
@@ -1055,7 +1065,8 @@ host that holds the lock. A credential of 16 characters or more is masked everyw
 `update status --json`, which is never masked. The update questions are `update-stop` (before the
 stop; `--yes` answers it), `unsealed-stop` (after a stop that left no seal, one that went without the release's teardown;
 never answered by `--yes`; without an answer the previous release starts again and the deploy ends with exit 3),
-`break-lock` (with `--break-lock`; never answered by `--yes`), `rollback-accepted` (the environment's name, never
+`break-lock` (with `--break-lock`; never answered by `--yes`), `stale-replica` (before a rollback stops a running release
+whose replica is not current; never answered by `--yes`), `rollback-accepted` (the environment's name, never
 answered by `--yes`), `cleanup-delete` (never answered by `--yes`) and `database-check` (the stored data differs from what the release declares, in `update prepare` and at the gate; never answered by `--yes`); `--answers <file>` answers them in a
 pipeline.
 

@@ -3,6 +3,7 @@ import { listBackups, readManifest } from "../backup.ts";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { Interrupt } from "../interrupt.ts";
 import { keys } from "../layout.ts";
+import type { UpdateHarnessOptions } from "./harness.fixture.ts";
 import { updateKeys } from "./layout.ts";
 import { listGenerations } from "../replica.ts";
 import type { ObjectStore } from "../store.ts";
@@ -47,8 +48,8 @@ interface Started {
   begin(answers?: Record<string, string>, change?: (ctx: UpdateContext) => UpdateContext): Promise<UpdateOutcome>;
 }
 
-async function started(command: Command): Promise<Started> {
-  const s = await createScenario({ from: { renders: false }, update: { syncWindowSeconds: 30 } });
+async function started(command: Command, options: UpdateHarnessOptions = {}): Promise<Started> {
+  const s = await createScenario({ from: { renders: false }, update: { syncWindowSeconds: 30 }, ...options });
   scenarios.push(s);
   const deployed = await deployUntil(s, "start");
   if (command === "update resume") await deployed.ctx.journal.record("verify", "done", { phase: "deploy", verdict: "failed" });
@@ -339,6 +340,78 @@ describe("update resume of a rollback that ended before it stopped the release",
     expect(refused.exitCode, refused.message).toBe(UPDATE_EXIT.refused);
     expect(refused.message).toMatch(/the platform answered 502.*; nothing was stopped or changed/);
     expect(stops(run.s)).toBe(before);
+  });
+});
+
+const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+describe("a rollback by hand of a release whose replica is not current", { timeout: 60_000 }, () => {
+  const COMMANDS = ["update rollback", "update abort", "update resume"] as const;
+  const STALE = [
+    ["never synced", 0, /the running release has not acknowledged generation \S+ yet, so the replica shows nothing of what it saved/],
+    ["synced once and then stood still", 1, /the newest object of the running release in the replica is from \d{4}-\S+Z, more than 1 s ago \(update\.syncWindowSeconds\)/],
+  ] as const;
+
+  async function stale(command: Command, syncs: number): Promise<Started> {
+    const run = await started(command, { to: { syncs, seals: false }, update: { syncWindowSeconds: 1 } });
+    await writeRow(run.s, "unsynced");
+    await pause(1200);
+    return run;
+  }
+
+  for (const command of COMMANDS) {
+    for (const [what, syncs, cause] of STALE) {
+      it(`asks before the stop when ${command} meets a release that ${what} and leaves no seal, and keeps the page without an answer`, async () => {
+        const run = await stale(command, syncs);
+        const before = stops(run.s);
+        const { state } = await runOf(run.s, run.runId);
+        const refused = await run.begin({ "rollback-accepted": "prod" });
+        expect(refused.exitCode, refused.message).toBe(UPDATE_EXIT.refused);
+        expect(refused.message).toContain('"stale-replica" needs an answer');
+        expect(refused.message).toMatch(cause);
+        expect(refused.message).toContain("; nothing was stopped or changed");
+        expect(refused.notes?.hint).toContain("replication.snapshot");
+        expect((await runOf(run.s, run.runId)).state).toBe(state);
+        await expectRunning(run.s, before);
+        expect(JSON.stringify(run.s.h.target.app?.rows("pages"))).toContain("unsynced");
+      });
+    }
+
+    it(`goes back when the question of ${command} about a replica that is not current is accepted`, async () => {
+      const run = await stale(command, 1);
+      const outcome = await run.begin({ "stale-replica": "accept" });
+      expect(outcome, outcome.message).toMatchObject({ state: "rolled-back" });
+      expect(run.s.h.target.release.runtime).toBe("6.0.0");
+    });
+  }
+
+  it("asks nothing about the replica once the running app has synced again", async () => {
+    const run = await stale("update rollback", 1);
+    const { app } = run.s.h.target;
+    if (app === null) throw new Error("no release runs");
+    app.options.syncs = Number.POSITIVE_INFINITY;
+    await app.sync();
+    const refused = await run.begin();
+    expect(refused.message).toContain('"rollback-accepted" needs the environment\'s name');
+    expect(refused.message).not.toContain("stale-replica");
+    expect(run.s.h.output.info.join("\n")).toMatch(/pages: 1 newer row\(s\) dropped/);
+  });
+
+  it("asks before the stop of an accepted release, which has nothing to acknowledge", async () => {
+    const run = await started("update verify", { update: { syncWindowSeconds: 1 } });
+    const passed = async (): Promise<VerifyResult> => ({ verdict: "passed", checks: [], ready: { outcome: "ready", status: 200 }, ownGeneration: null });
+    const verified = await continueRun(run.s, run.runId, "update resume", { steps: { verify: passed } });
+    await resume(verified.ctx, verified.run);
+    const last = await continueRun(run.s, run.runId, "update accept");
+    expect(await accept(last.ctx, last.run)).toMatchObject({ state: "accepted" });
+    const promoted = (await runOf(run.s, run.runId)).promoted?.generation ?? "";
+    run.s.h.bucket?.objects.delete(`${PREFIXES.replica}gen/${promoted}/applied.json`);
+    await pause(1200);
+    const before = stops(run.s);
+    const back = await continueRun(run.s, run.runId, "update rollback", { answers: { "rollback-accepted": "prod" } });
+    const refused = await rollbackCommand(back.ctx, back.run);
+    expect(refused.message).toMatch(/"stale-replica" needs an answer.*the newest object of the running release in the replica is from /s);
+    await expectRunning(run.s, before);
   });
 });
 

@@ -1609,6 +1609,11 @@ section and later are checked against the rule reference.
   was stopped or changed`. A rollback over a replica that cannot be read goes on with the answers `unreadable-current`
   and `rollback-accepted`, both asked before the stop; its `pre-restore` backup then holds no database. A script that
   answers the questions of a rollback with `--answers` can meet `unreadable-current` there.
+- `ops`: `update rollback`, `update abort` and an `update resume` that rolls back a started release ask the new question
+  `stale-replica` before they stop a running app whose replica shows nothing younger than `update.syncWindowSeconds`. When the
+  replication stood still and the stop left no seal, what had been saved since the last sync was gone without a word. The
+  hint names `replication.snapshot`; after a new snapshot the question does not come. **For scripts:** a release on which
+  nobody saves looks the same, so a rollback with `--answers` needs `"stale-replica": "accept"` or a snapshot right before.
 - `ops`: a deploy no longer discards what the new release saved while the deploy verified it. The release serves from its
   start on, and a verification or a start step that failed rolled back at once: what editors saved in that time was lost
   without a word and without a backup. Now the automatic rollback begins only after the tool has read that the release
@@ -1629,8 +1634,9 @@ section and later are checked against the rule reference.
 - `ops`: `update resume` of a rollback that ended before it stopped the app checks, asks and backs up like
   `update rollback`. It went back at once, although the new release had kept running and editors could have saved. It
   asks and backs up as well when the app was started by hand and stopped again after that rollback had stopped it.
-- `target-cloudfoundry`: a crashed instance no longer counts as running, so `kestrel status` shows 0 instances until the
-  platform starts it again, and a release that crashes during its boot is rolled back automatically.
+- `target-cloudfoundry`: a crashed instance no longer counts as running, so `kestrel status` and the preflight of an update
+  show 0 instances until the platform starts it again, and a release that crashes during its boot is rolled back
+  automatically.
 - `ops`: a failed verification of `update verify` or `update resume` holds the run, without a stop, when what the new
   release wrote since its start cannot be read. It was held before as well, but the message gave a write of the
   release as the reason. It now names the cause and the ways out: a new snapshot with `replication.snapshot` and

@@ -250,7 +250,7 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
       return { ended: "stopped", generation: "", seal: "sealed", delivery: { written: [], removed: [], relisted: 0 }, originalsRestored: [], configuration: { set: [], removed: [], unrestorable: [] }, derived: { added: [], changed: [], missing: [] } };
     });
     expect((await deploy(s.ctx)).state).toBe("halted");
-    const ctx = await s.h.context({ run: await readUpdateRun(s.ctx, s.ctx.run.id), answers: ANSWERS, steps: { rollback: s.steps.rollback, retire: s.steps.retire, migrateCopy: s.steps.migrateCopy } });
+    const ctx = await s.h.context({ run: await readUpdateRun(s.ctx, s.ctx.run.id), answers: { ...ANSWERS, "stale-replica": "accept" }, steps: { rollback: s.steps.rollback, retire: s.steps.retire, migrateCopy: s.steps.migrateCopy } });
     if (command === "resume") await ctx.journal.record("rollback", "started", { phase: "rollback", reason: "requested" });
     const run = await readUpdateRun(ctx, s.ctx.run.id);
     const outcome = command === "rollback" ? await rollbackCommand(ctx, run) : command === "abort" ? await abort(ctx, run) : await resume(ctx, run);
