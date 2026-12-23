@@ -70,7 +70,8 @@ export function stoppedAfterRollback(ctx: Pick<UpdateContext, "envName">, what: 
  * The command run `run`, opened by `command`, needs next, or null when it needs nothing; for a run whose rollback left
  * the app stopped, a deploy of the previous release ({@link previousReleaseDeploy}); for a verified or accepted run whose retire of the previous
  * releases did not end, `update resume`. `update resume` is named only for a run it continues; a `rolling-back` run
- * whose rollback did not begin and that `update resume` does not roll back needs `update rollback`.
+ * whose rollback did not begin and that `update resume` does not roll back needs `update rollback`, and so does a run
+ * held after a failed verification, unless it is held only because the replica of a running release could not be read.
  */
 export function nextCommand(run: UpdateRun, command: string): string | null {
   const scope = fixedText`--env ${literal(run.env)} --run ${literal(run.runId)}`;
@@ -89,8 +90,10 @@ export function nextCommand(run: UpdateRun, command: string): string | null {
     case "verifying":
     case "rolling-back":
       return resumeOr(rollback);
-    case "halted":
-      return run.records.filter((r) => r.step === "verify" && r.state === "done").at(-1)?.data.held === true ? rollback : resumeOr(rollback);
+    case "halted": {
+      const verified = run.records.filter((r) => r.step === "verify" && r.state === "done").at(-1)?.data;
+      return verified?.held === true && verified.resumable !== true ? rollback : resumeOr(rollback);
+    }
     case "verified":
       return fixedText`kestrel update accept ${scope}`;
     case "accepted":

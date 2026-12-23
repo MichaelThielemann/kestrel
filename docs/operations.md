@@ -787,16 +787,15 @@ than its own timeout, and no wait of the tool extends that.
 
 ### Rollback
 
-A rollback stops the app if it runs and waits for the seal, promotes the cutover backup's database again before
-any old release can start, copies back originals whose key holds other bytes, sets the delivery prefix to the
-backup's and lists it again until no key is newer than the start of the replacement, compares the derived
+A rollback reads the cutover backup's database, stops the app if it runs, waits for the seal, promotes that database
+again before any old release can start, copies back originals whose key holds other bytes, sets the delivery prefix
+to the backup's and lists it again until no key is newer than the start of the replacement, compares the derived
 prefixes with the backup's listing, restores the recorded configuration verbatim without a question (a fingerprinted
-value stays as it is and is reported when it changed), makes the
-previous release current again (uploading its saved code when it was deleted), starts it and verifies it. Without
-a previous release or its saved code it ends with the app stopped on the cutover state. The derived keys it finds
-added, changed or missing against the backup's listing are printed as a warning and kept in the run's report;
-the release renders them again. Once the previous release runs verified, the run's pin on the cutover backup is
-released.
+value stays as it is and is reported when it changed), makes the previous release current again (uploading its saved
+code when it was deleted), starts it and verifies it. Without a previous release or its saved code it ends with the
+app stopped on the cutover state. The derived keys it finds added, changed or missing against the backup's listing
+are printed as a warning and kept in the run's report; the release renders them again. Once the previous release
+runs verified, the run's pin on the cutover backup is released.
 
 The seal a rollback waits for is that of the release it stops: the run's target versions once the new release was
 started, otherwise the versions the run moved from; the target's report never counts, so the seal is awaited even
@@ -812,23 +811,45 @@ The verification after a rollback proves within `update.syncWindowSeconds` that 
 promoted cutover state: its `applied.json` names the generation and its nonce, which appears at the first sync of
 the release.
 
-`kestrel update rollback` of a run whose new release started stops the app first and waits for the seal, so nothing
-is written between the report and the stop. It then compares the stopped state with the promoted generation, after
-`accept` with the cutover backup. When the new release wrote more than login sessions, or after `accept` always, it
-shows what would be lost and needs the environment's name as the answer to `rollback-accepted`; without it the app
-is started again and the run stays as it was. Every such rollback takes a verified `pre-restore` backup of the
-stopped app before it changes the store; once the command ended, its retention keeps it like any other
-`pre-restore` backup. Before the stop it records the step `rollback-guard` as started, so the run reads
-`rolling-back` from then on: a process that ends between the stop and the start of the rollback leaves a stopped app
-and a run that `update status` shows as `rolling-back` with `update rollback` as the next command, which `update
-accept` and `update resume` refuse. The step ends as `done` with the `pre-restore` backup, as `skipped` when no
-rollback follows and the app runs, which lets the run read as it did before, and as `failed` when the app does not
-start again, which keeps it `rolling-back`. `kestrel update abort` of a run whose new release started goes through the same steps. A
-halted run whose verification fails again, and a deploy that `update resume` continues after a start an earlier
-process began whose verification or start then fails, is rolled back automatically only when its release wrote
-nothing since its start, after the stop and a `pre-restore` backup; otherwise it stays halted with exit 1 and
-`update status` names `update rollback`. When that stop or backup fails, the app is started again and `update
-resume` rolls back the way a run whose failed verification is recorded does: the stop, the `rollback-accepted`
+`kestrel update rollback` of a run whose new release started first checks what it needs while the app runs: this
+machine's clock, the database of the cutover backup, by its hash and SQLite's `integrity_check`, and that the newest
+generation of the replica can be rebuilt. What fails there leaves the app running, and the message ends in `nothing
+was stopped or changed`.
+
+When the newest generation cannot be rebuilt, the running app may hold the only sound copy of the database. Take a
+new snapshot with `replication.snapshot` first, so that the current state can be compared and backed up. Without one
+the command asks `unreadable-current` and then `rollback-accepted`, both before the stop and nothing after it;
+without one of the answers the app keeps running. What the rollback discards cannot be listed then, nor can the
+access changes, and the `pre-restore` backup holds the originals and delivery keys but no database, unless the
+replica can be read once the app stopped.
+
+Then the command stops the app and waits for the seal, so nothing is written between the report and the stop. It
+compares the stopped state with the promoted generation, after `accept` with the cutover backup. When the new
+release wrote more than login sessions, or after `accept` always, it shows what would be lost and needs the
+environment's name as the answer to `rollback-accepted`; without it the app is started again and the run stays as it
+was. When the replica can no longer be read after the stop, the report and the backup take the state rebuilt before
+it, and a warning names the time where that ends. Every such rollback takes a verified `pre-restore` backup of the
+stopped app before it changes the store; once the command ended, its retention keeps it like any other `pre-restore`
+backup. `kestrel update abort` of a run whose new release started goes through the same steps.
+
+Right before the stop the command records the step `rollback-guard` as started, so the run reads `rolling-back` from
+then on: a process that ends between the stop and the start of the rollback leaves a stopped app and a run that
+`update status` shows as `rolling-back` with `update rollback` as the next command, which `update accept` and
+`update resume` refuse. The step ends as `done` with the `pre-restore` backup, as `skipped` when no rollback follows
+and the app runs, which lets the run read as it did before, and as `failed` when the app does not start again, which
+keeps it `rolling-back`.
+
+A halted run whose verification fails again, and a deploy that `update resume` continues after a start an earlier
+process began whose verification or start then fails, is rolled back automatically only once the tool has read that
+its release wrote nothing since its start, after the stop and a `pre-restore` backup. When the release wrote, or
+when that cannot be read, the run is held, whatever the release answers and however many instances run: the release
+is not stopped, nothing is changed, and the run stays halted with exit 1. After a write `update status` names
+`update rollback`. When the replica of a running release could not be read, the message names the ways out in the
+order in which they lose least: a new snapshot with `replication.snapshot` and then `update resume`, which verifies
+the release again and which `update status` names; after it `update rollback`, which asks and, once the replica can
+be read, names what is lost. When the clock or the cutover backup refuses the automatic rollback, the release is not
+stopped either; when its stop or its backup fails, the app is started again. In both cases `update resume` rolls
+back the way a run whose failed verification is recorded does: the checks, the stop, the `rollback-accepted`
 question when the release wrote, and a `pre-restore` backup.
 
 ### Migrating the cutover copy

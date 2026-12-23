@@ -2,7 +2,9 @@ import { readManifest } from "../backup.ts";
 import { messageOf, notesOf } from "../errors.ts";
 import { readUpdateRun, reportOf } from "./journal.ts";
 import { begunRollback, failedAfterStop, resumeAction } from "./resumeAction.ts";
-import { finishStartedRollback, guardRollback, startedPrevious, type StartedPrevious } from "./rollback.ts";
+import { guardRollback, type GuardResult } from "./guard.ts";
+import { startedPrevious, type StartedPrevious } from "./previousStart.ts";
+import { finishStartedRollback } from "./rollback.ts";
 import { stoppedAfterRollback } from "./status.ts";
 import { retireStep, verifyCommand } from "./verify.ts";
 import { UPDATE_EXIT, type RollbackReason, type UpdateContext, type UpdateExitCode, type UpdateOutcome, type UpdateRecord, type UpdateRun, type UpdateRunState } from "./types.ts";
@@ -42,17 +44,16 @@ async function finishOrGuard(ctx: UpdateContext, run: UpdateRun, started: Starte
   } catch (error) {
     return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the previous release runs on generation ${literal(started.generation)} since the rollback started it, but it could not be verified: ${messageOf(error)}; update resume ${scope} verifies it again, update rollback ${scope} rolls back again and asks before it discards what the previous release wrote`, "rolling-back", error);
   }
-  const refused = await guardAgain(ctx, run);
-  if (refused !== null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`not rolled back again: ${refused}; update resume ${scope} asks again`, run.state);
+  const guarded = await guardAgain(ctx, run);
+  if (!guarded.ok) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`not rolled back again: ${guarded.message}; update resume ${scope} asks again`, run.state, guarded.cause);
   return rollBackAgain(ctx, run, reason);
 }
 
-async function guardAgain(ctx: UpdateContext, run: UpdateRun): Promise<string | null> {
-  if (run.cutoverBackup === null) return null;
+async function guardAgain(ctx: UpdateContext, run: UpdateRun): Promise<GuardResult> {
+  if (run.cutoverBackup === null) return { ok: true };
   const manifest = await readManifest(ctx, run.cutoverBackup);
-  if (manifest === null) return fixedText`the cutover backup ${literal(run.cutoverBackup)} does not exist or is incomplete`;
-  const guarded = await guardRollback(ctx, run, manifest, "ask");
-  return guarded.ok ? null : guarded.message;
+  if (manifest === null) return { ok: false, message: fixedText`the cutover backup ${literal(run.cutoverBackup)} does not exist or is incomplete` };
+  return guardRollback(ctx, run, manifest, "ask");
 }
 
 /**
@@ -62,8 +63,8 @@ async function guardAgain(ctx: UpdateContext, run: UpdateRun): Promise<string | 
  * release's droplet, only its verification runs again (`finishStartedRollback`), and a failed verification refuses with
  * the release left running; otherwise the rollback runs again through `guardRollback` in mode `ask`, which compares
  * the stopped replica with that generation. A run whose verification failed before its rollback began is rolled back through `guardRollback` in mode
- * `ask`, since its new release may have served since: the stop first, the `rollback-accepted` question when it wrote,
- * and a `pre-restore` backup; so is a deploy whose last step after the stop failed before its automatic rollback
+ * `ask`, since its new release may have served since: the checks of the cutover backup and the replica, the stop, the
+ * `rollback-accepted` question when it wrote, and a `pre-restore` backup; so is a deploy whose last step after the stop failed before its automatic rollback
  * began; a halted run is verified again. The ending is that of
  * the step it continued: exit 0 verified, 3 rolled back, 1 halted or refused. A verified or accepted run whose retire
  * of the previous releases did not end (`retirePending`) retires them again: exit 0 once they are, 1 otherwise. A rollback that began only as a command
@@ -82,8 +83,8 @@ export async function resume(ctx: UpdateContext, run: UpdateRun): Promise<Update
     }
     case "rollback-failed-verify":
     case "rollback-failed-step": {
-      const refused = await guardAgain(ctx, run);
-      if (refused !== null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`not rolled back: ${refused}; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} asks again`, run.state);
+      const guarded = await guardAgain(ctx, run);
+      if (!guarded.ok) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`not rolled back: ${guarded.message}; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} asks again`, run.state, guarded.cause);
       return rollBackAgain(ctx, run, { kind: "automatic", failure: failedAfterStop(run) ?? "verification failed" });
     }
     case "verify":

@@ -85,8 +85,8 @@ export interface UnreadableReplica {
   notes: FailureNotes;
 }
 
-/** What {@link readReplica} found: the newest generation as it was rebuilt, or why it cannot be. */
-export type ReplicaCheck = { seal: SealReport; unreadable: null } | { seal: null; unreadable: UnreadableReplica };
+/** What {@link readReplica} found: the newest generation with the `file` it was rebuilt into, which nobody changes, or why it cannot be rebuilt. */
+export type ReplicaCheck = { seal: SealReport; file: string; unreadable: null } | { unreadable: UnreadableReplica };
 
 /**
  * Rebuilds the newest generation of the replica before `command`, `restore` or `rollback`, stops the app, since an app
@@ -101,18 +101,18 @@ export async function readReplica(ctx: OpsContext, command: "restore" | "rollbac
   try {
     if (newest === undefined) throw noGeneration(prefix, unfinished.length > 0 ? " besides the unfinished placement" : "");
     const listed = await completeGeneration(ctx.app, prefix, newest, ctx.poll);
-    await rebuildOnce(ctx, listed);
-    return { seal: { state: "live", generation: newest.name, lastFrameAt: listed.lastFrameAt, seal: null, runtime: null, listed }, unreadable: null };
+    const { file } = await rebuildOnce(ctx, listed);
+    return { file, seal: { state: "live", generation: newest.name, lastFrameAt: listed.lastFrameAt, seal: null, runtime: null, listed }, unreadable: null };
   } catch (cause) {
     if (!(cause instanceof OpsError)) throw cause;
     const open = leavesReplicaOpen(cause);
     const lines = [
       running ? fixedText`the replica of the running app cannot be read: ${messageOf(cause)}` : fixedText`the current database cannot be read: ${messageOf(cause)}`,
       ...(running && !open && ctx.target.transport === "promote" ? [fixedText`once the app stops, a start on an empty disk cannot bring back the current database`] : []),
-      fixedText`what was saved after the restored state is discarded: it cannot be listed, and the pre-restore backup holds the originals and delivery keys but no database`,
+      fixedText`what was saved after the ${command === "restore" ? literal("restored") : literal("cutover")} state is discarded: it cannot be listed, and the pre-restore backup holds the originals and delivery keys but no database`,
     ];
     const hint = fixedText`take a new snapshot of the running app with replication.snapshot, then run the ${literal(command)} again, whose pre-restore backup then holds the current database`;
-    return { seal: null, unreadable: { cause, lines, notes: !running || newest === undefined || open ? notesOf(cause) : { hint } } };
+    return { unreadable: { cause, lines, notes: !running || newest === undefined || open ? notesOf(cause) : { hint } } };
   }
 }
 

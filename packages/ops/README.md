@@ -500,7 +500,7 @@ migrations through `update.localBoot` with an environment of exactly its configu
 | `confirm` | before a restore stops the app, before `--with-media` downloads | answers yes |
 | `unsealed-stop` | a stopped replica without a seal | never |
 | `access-changes` | a restore of a production environment that changes something, one that brings back revoked access, or one whose access changes cannot be listed; before the stop when the replica of the running app cannot be rebuilt | never |
-| `unreadable-current` | a restore over a replica without a generation or with one that cannot be rebuilt; before the stop when an instance of the app runs | never |
+| `unreadable-current` | a restore over a replica without a generation or with one that cannot be rebuilt; before the stop when an instance of the app runs. `update rollback`, `update abort` and an `update resume` that rolls back a started release ask it over such a replica too, always before the stop | never |
 | `prune-delete` | before prune deletes | answers yes |
 | `break-lock` | `--break-lock` finds a lock another run holds | never |
 | `update-stop` | before a deploy stops the app | answers yes |

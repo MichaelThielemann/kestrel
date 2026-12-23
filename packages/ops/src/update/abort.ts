@@ -3,7 +3,7 @@ import { messageOf, notesOf } from "../errors.ts";
 import { recordQuietly, startTarget } from "../context.ts";
 import { stableGenerations } from "../replica.ts";
 import { releaseUpdatePin } from "./cleanup.ts";
-import { guardRollback } from "./rollback.ts";
+import { guardRollback } from "./guard.ts";
 import { stoppedAfterRollback } from "./status.ts";
 import { readUpdateRun, reportOf } from "./journal.ts";
 import { OPEN_STATES, UPDATE_EXIT, type UpdateContext, type UpdateExitCode, type UpdateOutcome, type UpdateRun, type UpdateRunState } from "./types.ts";
@@ -26,9 +26,9 @@ async function placedAfterCutover(ctx: UpdateContext, run: UpdateRun): Promise<b
  * `update abort`: ends an open run without finishing it. Before the promotion it starts the previous release again on
  * the unchanged replica, releases the run's update pin on its cutover backup and records `abort` with `promoted: false`; after the promotion it rolls back first
  * (`RollbackReason` `abort`), so the old droplet never starts on a converted generation; once the new release started,
- * that rollback goes through `guardRollback` like `update rollback`: the stop first, the question when the new release
- * wrote since its start, and a verified `pre-restore` backup. A generation newer than the
- * cutover backup's source counts as promoted even when the journal did not record the promotion.
+ * that rollback goes through `guardRollback` like `update rollback`: the checks of the cutover backup and the replica,
+ * the stop, the question when the new release wrote since its start, and a verified `pre-restore` backup; over a
+ * replica that cannot be read every question comes before the stop. A generation newer than the cutover backup's source counts as promoted even when the journal did not record the promotion.
  */
 export async function abort(ctx: UpdateContext, run: UpdateRun): Promise<UpdateOutcome> {
   if (!OPEN_STATES.has(run.state)) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`run ${literal(run.runId)} is ${literal(run.state)}, not open; there is nothing to abort`, run.state);
@@ -37,7 +37,7 @@ export async function abort(ctx: UpdateContext, run: UpdateRun): Promise<UpdateO
     const manifest = await readManifest(ctx, run.cutoverBackup);
     if (manifest === null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the cutover backup ${literal(run.cutoverBackup)} of run ${literal(run.runId)} does not exist or is incomplete, so there is no state to go back to`, run.state);
     const guarded = await guardRollback(ctx, run, manifest, "ask");
-    if (!guarded.ok) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`not aborted: ${guarded.message}`, run.state);
+    if (!guarded.ok) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`not aborted: ${guarded.message}`, run.state, guarded.cause);
   }
   await ctx.journal.record("abort", "started", { phase: "abort", state: run.state });
   if (promoted) {

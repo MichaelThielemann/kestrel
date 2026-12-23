@@ -1,24 +1,29 @@
-import { writeFileSync } from "node:fs";
+import { copyFileSync, writeFileSync } from "node:fs";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { acceptSeal, createBackup, readManifest, readSeal } from "../backup.ts";
-import { READY_HINT, recordQuietly, reportUnchecked, startTarget, stopTarget } from "../context.ts";
-import { describeFailure, messageOf, notesOf, OpsError } from "../errors.ts";
+import { readManifest, readSeal } from "../backup.ts";
+import { READY_HINT, recordQuietly, startTarget, stopTarget } from "../context.ts";
+import { messageOf, notesOf, OpsError } from "../errors.ts";
 import { fromJsonl, hex, keys, parseJsonOrNull, type BlobEntry, type DerivedEntry, type Manifest, type SealState, type SiteEntry } from "../layout.ts";
-import { buildDatabase, checkBackupSite, completeGeneration, markerKey, promote, readAcknowledgement, refuseRuntimeBefore6, stableGenerations, type Promoted } from "../replica.ts";
-import { downloadDb, restoreDelivery, restoreOriginals } from "../restore.ts";
+import { checkBackupSite, markerKey, promote, readAcknowledgement, refuseRuntimeBefore6, stableGenerations, type Promoted } from "../replica.ts";
+import { restoreDelivery, restoreOriginals } from "../restore.ts";
 import { appClock, checkClockForPromotion, type ServerClock } from "../serverTime.ts";
-import { deleteSessions, hasAccessChanges, lossReport, sha256, type LossReport } from "../sqlite.ts";
+import { deleteSessions, sha256 } from "../sqlite.ts";
 import { stableList, type ObjectInfo } from "../store.ts";
 import { releaseUpdatePin } from "./cleanup.ts";
+import { cutoverDatabase } from "./cutover.ts";
+import { guardRollback } from "./guard.ts";
 import { holdsUpdatePin } from "./savedCode.ts";
-import { continueJournal, listUpdateRuns, readUpdateRun, reportOf, ROLLBACK_GUARD_STEP } from "./journal.ts";
+import { continueJournal, listUpdateRuns, readUpdateRun, reportOf } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
+import { stoppedVersions, type StartedPrevious } from "./previousStart.ts";
 import { runtimeOf } from "./plan.ts";
 import { stoppedAfterRollback } from "./status.ts";
 import type { ConfigurationRestore, ReadyProbe, RecordedConfiguration } from "./target.ts";
 import { OPEN_STATES, UPDATE_EXIT, type DerivedReport, type RollbackReason, type RollbackResult, type RollbackStep, type UpdateContext, type UpdateExitCode, type UpdateOutcome, type UpdateRecord, type UpdateRun, type UpdateRunState } from "./types.ts";
-import { fixedLines, fixedText, literal } from "../redact.ts";
+import { fixedText, literal } from "../redact.ts";
 import { restoreConfiguration } from "../secrets.ts";
+
+export { previousReleaseStart, startedPrevious, type StartedPrevious } from "./previousStart.ts";
 
 const DELIVERY_PASSES = 5;
 
@@ -108,11 +113,6 @@ function derivedRecord(derived: RollbackResult["derived"]): DerivedReport {
   return { added: derived.added.length, changed: derived.changed.length, missing: derived.missing.length, keys: { added: derived.added.slice(0, DERIVED_SAMPLE), changed: derived.changed.slice(0, DERIVED_SAMPLE), missing: derived.missing.slice(0, DERIVED_SAMPLE) } };
 }
 
-const stoppedVersions = (run: UpdateRun): Readonly<Record<string, string>> | null => {
-  const start = run.records.filter((r) => r.step === "start" && r.state === "started").at(-1);
-  return start?.phase === "deploy" ? (run.versions?.to ?? null) : (run.versions?.from ?? null);
-};
-
 async function stopAndSeal(ctx: UpdateContext, run: UpdateRun): Promise<SealState> {
   const running = stoppedVersions(run);
   const before = await ctx.target.status();
@@ -183,10 +183,11 @@ async function verifyPrevious(ctx: UpdateContext, promoted: Pick<Promoted, "gene
 }
 
 async function rollBackStopped(ctx: UpdateContext, run: UpdateRun, manifest: Manifest, progress: { started: boolean }): Promise<RollbackResult> {
+  const cutover = await cutoverDatabase(ctx, manifest);
   const seal = await stopAndSeal(ctx, run);
 
   const dbFile = ctx.workspace.path(`rollback-${hex(4)}.db`);
-  await downloadDb(ctx, manifest, dbFile);
+  copyFileSync(cutover, dbFile);
   const sessionsDeleted = deleteSessions(dbFile);
   const clock = await appClock(ctx);
   const promoted = await promote({ store: ctx.app, prefix: ctx.env.app.replicaPrefix, target: ctx.target, database: dbFile, origin: { kind: "restore", source: manifest.id }, signingKey: ctx.replicaSigningKey, siteId: manifest.siteId, serverNow: clock.now, skewMs: clock.skewMs, clock: ctx.clock, poll: ctx.poll });
@@ -237,7 +238,8 @@ async function rollBackStopped(ctx: UpdateContext, run: UpdateRun, manifest: Man
 /**
  * Brings back the cutover state of deploy run `run`, in the order of `ROLLBACK_STEPS`, opened by a `rollback`
  * started record and closed by `rollback` done. Its first step is `checkClockForPromotion`, so on a machine whose clock
- * a promotion would refuse it changes nothing but the journal, which reads `rolling-back` for `update resume`. Then it
+ * a promotion would refuse it changes nothing but the journal, which reads `rolling-back` for `update resume`. The
+ * database of the cutover backup is read next, so one that is missing or damaged stops nothing either. Then it
  * stops the app if it runs and waits for the seal after STOPPED;
  * promotes the cutover backup's database again (before any old droplet can start); copies back originals whose
  * key holds other bytes; sets the delivery prefix to the backup's and lists it again until no key is newer than the
@@ -269,51 +271,6 @@ export async function rollback(ctx: UpdateContext, run: UpdateRun, reason: Rollb
     ctx.out.error(fixedText`the rollback of run ${literal(run.runId)} did not finish: ${messageOf(error)}; ${progress.started ? literal("update resume verifies the started previous release again") : literal("update resume runs it again from its first step")}`);
     throw error;
   }
-}
-
-/** The previous release the last rollback attempt of a run started on the generation it promoted again. */
-export interface StartedPrevious {
-  /** The generation the attempt promoted from the cutover backup, with the nonce of its `origin.json`. */
-  generation: string;
-  nonce: string;
-  /** The droplet the attempt made current, or null when it recorded none. */
-  droplet: string | null;
-  /** When the attempt recorded the start, by the journal's clock. */
-  startedAt: number;
-}
-
-/**
- * The previous release the last rollback attempt of `run` started after it promoted the cutover state again: the
- * records after its newest `rollback` started record hold a `re-promote` done record and a `start` started record after
- * it. Null when that attempt did not get that far, or restarted the previous release without a promotion.
- */
-export function startedPrevious(run: Pick<UpdateRun, "records">): StartedPrevious | null {
-  const begun = run.records.map((r) => r.step === "rollback" && r.state === "started").lastIndexOf(true);
-  if (begun < 0) return null;
-  const attempt = run.records.slice(begun + 1);
-  const promotedAt = attempt.findIndex((r) => r.step === "re-promote" && r.state === "done");
-  const promoted = attempt[promotedAt];
-  if (promoted === undefined) return null;
-  const later = attempt.slice(promotedAt + 1);
-  const start = later.find((r) => r.step === "start" && r.state === "started");
-  const { generation, nonce } = promoted.data;
-  if (start === undefined || typeof generation !== "string" || typeof nonce !== "string") return null;
-  const droplet = later.filter((r) => r.step === "restore-droplet" && (r.state === "done" || r.state === "skipped")).at(-1)?.data.droplet;
-  return { generation, nonce, droplet: typeof droplet === "string" ? droplet : null, startedAt: start.at };
-}
-
-/**
- * How far the last rollback attempt of deploy run `run` got with the start of the previous release: `started` when the
- * platform took the start, shown by a `start` record in state `done` or `failed`, which the readiness wait following a
- * start writes; `starting` when the attempt holds only a `start` record in state `started`, so the start may have
- * failed; `none` when the attempt holds no `start` record in one of those states, or the run has no rollback attempt.
- */
-export function previousReleaseStart(run: Pick<UpdateRun, "records">): "none" | "starting" | "started" {
-  const begun = run.records.map((r) => r.step === "rollback" && r.state === "started").lastIndexOf(true);
-  if (begun < 0) return "none";
-  const starts = run.records.slice(begun + 1).filter((r) => r.step === "start");
-  if (starts.some((r) => r.state === "done" || r.state === "failed")) return "started";
-  return starts.some((r) => r.state === "started") ? "starting" : "none";
 }
 
 /**
@@ -387,156 +344,6 @@ async function outcome(ctx: UpdateContext, runId: string, exitCode: UpdateExitCo
 
 const ROLLBACK_FROM: ReadonlySet<UpdateRunState> = new Set(["down", "verifying", "halted", "verified", "accepted", "rolling-back"]);
 
-async function liveLoss(ctx: UpdateContext, manifest: Manifest): Promise<LossReport | null> {
-  try {
-    const newest = (await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)).at(-1);
-    if (newest === undefined) return null;
-    const current = ctx.workspace.path("current.db");
-    reportUnchecked(ctx, await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, await completeGeneration(ctx.app, ctx.env.app.replicaPrefix, newest, ctx.poll), current, undefined, ctx.replicaSigningKey));
-    const cutover = ctx.workspace.path("cutover.db");
-    await downloadDb(ctx, manifest, cutover);
-    return lossReport(current, cutover, manifest.source.lastFrameAt ?? manifest.createdAt);
-  } catch (cause) {
-    ctx.out.warn(`the current database could not be read for the loss report, so what the rollback discards is unknown: ${describeFailure(cause)}`, notesOf(cause));
-    return null;
-  }
-}
-
-async function writesSinceStart(ctx: UpdateContext, promoted: string, since: number): Promise<LossReport | null> {
-  try {
-    const prefix = ctx.env.app.replicaPrefix;
-    const gens = await stableGenerations(ctx.app, prefix, ctx.poll);
-    const placed = gens.find((g) => g.name === promoted);
-    const newest = gens.at(-1);
-    if (placed === undefined || newest === undefined) throw new OpsError(`the promoted generation ${promoted} is not in the replica any more`, 1, `gen/${promoted}`);
-    const current = ctx.workspace.path("current.db");
-    reportUnchecked(ctx, await buildDatabase(ctx.app, prefix, await completeGeneration(ctx.app, prefix, newest, ctx.poll), current, undefined, ctx.replicaSigningKey));
-    const start = ctx.workspace.path("promoted.db");
-    reportUnchecked(ctx, await buildDatabase(ctx.app, prefix, await completeGeneration(ctx.app, prefix, placed, ctx.poll), start, undefined, ctx.replicaSigningKey));
-    return lossReport(current, start, since);
-  } catch (cause) {
-    ctx.out.warn(`what the new release wrote since its start could not be read, so it counts as changed: ${describeFailure(cause)}`, notesOf(cause));
-    return null;
-  }
-}
-
-function lossLines(loss: LossReport | null, since: number): string[] {
-  if (loss === null) return [fixedText`what the rollback discards cannot be listed: the current database could not be read`];
-  const lines = [fixedText`changes since ${literal(new Date(since).toISOString())} that the rollback discards or reverts:`];
-  for (const [table, d] of Object.entries(loss.tables)) lines.push(fixedText`  ${table}: ${d.added} newer row(s) dropped, ${d.changed} changed row(s) reverted, ${d.removed} deleted row(s) back`);
-  if (loss.auditEntriesAfter > 0) lines.push(fixedText`  audit entries after the cutover: ${loss.auditEntriesAfter}`);
-  const a = loss.access;
-  lines.push(a.checked ? fixedText`access changes: ${hasAccessChanges(loss) ? literal("") : literal("none")}` : fixedText`access changes not checked: no authn_users table`);
-  for (const [label, users] of [["created", a.created], ["deleted", a.deleted], ["deactivated", a.deactivated], ["roles changed", a.rolesChanged], ["second factor reset", a.mfaReset]] as const) if (users.length > 0) lines.push(fixedText`  ${literal(label)}: ${users.join(", ")}`);
-  return lines;
-}
-
-async function typedName(ctx: UpdateContext, text: string): Promise<string | null> {
-  const given = ctx.answers.answers["rollback-accepted"];
-  if (given !== undefined) return given.trim();
-  if (ctx.answers.prompt === undefined) return null;
-  return (await ctx.answers.prompt(fixedText`${text}\nType the environment's name to roll back (rollback-accepted): `)).trim();
-}
-
-const startedRelease = (run: UpdateRun): boolean => run.records.some((r) => r.step === "accept" && r.state === "done") || (run.promoted !== null && run.records.some((r) => r.phase === "deploy" && r.step === "start")) || startedPrevious(run) !== null;
-
-async function lossAfterStop(ctx: UpdateContext, run: UpdateRun, manifest: Manifest): Promise<string[] | null> {
-  const sessions = fixedText`every login session ends; everyone signs in again`;
-  const previous = startedPrevious(run);
-  if (previous !== null) {
-    const loss = await writesSinceStart(ctx, previous.generation, previous.startedAt);
-    if (loss?.identical === true) return null;
-    return [fixedText`the previous release has run since ${literal(new Date(previous.startedAt).toISOString())} on generation ${literal(previous.generation)}, which the rollback of run ${literal(run.runId)} promoted; rolling back again discards what it wrote since then`, ...lossLines(loss, previous.startedAt), sessions];
-  }
-  const acceptRecord = run.records.filter((r) => r.step === "accept" && r.state === "done").at(-1);
-  if (acceptRecord !== undefined) return [fixedText`run ${literal(run.runId)} was accepted ${literal(new Date(acceptRecord.at).toISOString())}; rolling back discards everything written since the cutover backup ${literal(manifest.id)}`, ...lossLines(await liveLoss(ctx, manifest), manifest.source.lastFrameAt ?? manifest.createdAt), sessions];
-  const start = run.records.find((r) => r.phase === "deploy" && r.step === "start");
-  if (start === undefined || run.promoted === null) return null;
-  const since = typeof start.data.startedAt === "number" ? start.data.startedAt : start.at;
-  const loss = await writesSinceStart(ctx, run.promoted.generation, since);
-  if (loss?.identical === true) return null;
-  return [fixedText`the new release of run ${literal(run.runId)} has run since ${literal(new Date(since).toISOString())} and is not accepted; rolling back discards what it wrote since then`, ...lossLines(loss, since), sessions];
-}
-
-/**
- * True when the new release of deploy run `run`, which started, wrote more than login sessions since its start, or
- * when that cannot be read; the replica as it is now is compared with the promoted generation.
- */
-export async function wroteSinceStart(ctx: UpdateContext, run: UpdateRun): Promise<boolean> {
-  const start = run.records.find((r) => r.phase === "deploy" && r.step === "start");
-  if (start === undefined || run.promoted === null) return false;
-  const since = typeof start.data.startedAt === "number" ? start.data.startedAt : start.at;
-  return (await writesSinceStart(ctx, run.promoted.generation, since))?.identical !== true;
-}
-
-/** How {@link guardRollback} treats a loss: `ask` needs the environment's name as the answer to `rollback-accepted`, `backup` only reports it. */
-export type LossMode = "ask" | "backup";
-
-/**
- * Prepares the rollback of deploy run `run` once its new release started, the run was accepted, or its last rollback
- * attempt started the previous release ({@link startedPrevious}): refuses, with the app untouched, when the clock of
- * this machine would make the promotion refuse (`checkClockForPromotion`); stops the app and waits for the seal first, so nothing
- * is written between the report and the stop, then compares the sealed replica with the generation the release it
- * stops started on (the one that attempt promoted, else the one the deploy promoted; the cutover backup after
- * `accept`). When it differs in more than login sessions,
- * it prints what the rollback discards and, in mode `ask`, needs the environment's name as the answer to
- * `rollback-accepted`; without it the app is started again and the result names why. It always ends with a verified
- * `pre-restore` backup of the stopped app. Before the stop it records `ROLLBACK_GUARD_STEP` as started, so a process
- * that ends before the rollback records its own start leaves the run `rolling-back`, which `update rollback` continues;
- * it records the step `done` with the `pre-restore` backup, `skipped` when it ends without a rollback and the app runs
- * (again), and `failed` when it ends without a rollback and the app stays stopped. A run whose new release never
- * started needs none of this.
- */
-export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest: Manifest, mode: LossMode): Promise<{ ok: true } | { ok: false; message: string }> {
-  if (!startedRelease(run)) return { ok: true };
-  let stopped = false;
-  let opened = false;
-  const close = async (state: "skipped" | "failed", data: Record<string, unknown>): Promise<void> => {
-    if (opened) await ctx.journal.record(ROLLBACK_GUARD_STEP, state, { phase: "rollback", ...data }).catch((cause: unknown) => ctx.out.warn(`the journal entry ${ROLLBACK_GUARD_STEP}-${state} could not be written, so the journal shows the run as rolling back: ${messageOf(cause)}`, notesOf(cause)));
-  };
-  const end = async (why: string): Promise<{ ok: false; message: string }> => {
-    if (stopped) {
-      const failed = await startTarget(ctx).then(() => null, (cause: unknown) => ({ cause }));
-      if (failed === null) {
-        await close("skipped", { reason: why });
-        return { ok: false, message: fixedText`${why}; the app was started again` };
-      }
-      await close("failed", { reason: why, appStopped: true });
-      return { ok: false, message: fixedText`${why}; starting the app again failed: ${messageOf(failed.cause)}; the app may be down` };
-    }
-    const running = !opened || (await ctx.target.status().then((status) => status.state === "started", () => false));
-    await close(running ? "skipped" : "failed", { reason: why, ...(running ? {} : { appStopped: true }) });
-    return { ok: false, message: why };
-  };
-  try {
-    await checkClockForPromotion(ctx);
-    await ctx.journal.record(ROLLBACK_GUARD_STEP, "started", { phase: "rollback", mode });
-    opened = true;
-    const stop = await stopTarget(ctx);
-    stopped = stop.wasRunning;
-    const seal = await ctx.steps.waitForSeal(ctx, stop.stoppedAt, stoppedVersions(run));
-    await acceptSeal(ctx, seal, stop.stoppedAt);
-    const lines = await lossAfterStop(ctx, run, manifest);
-    if (lines !== null) {
-      for (const line of lines) ctx.out.info(line);
-      if (mode === "ask") {
-        const name = await typedName(ctx, fixedLines(lines));
-        if (name !== ctx.envName) {
-          const env = literal(ctx.envName);
-          const why = name === null ? fixedText`stopped: "rollback-accepted" needs the environment's name ${env} as its answer ("rollback-accepted": "${env}" in --answers; --yes does not answer it)` : fixedText`stopped: "rollback-accepted" was answered with "${name}", not the environment's name`;
-          return await end(why);
-        }
-      }
-    }
-    const safety = await createBackup(ctx, { kind: "pre-restore", mode: { kind: "stopped", seal, stoppedAt: stop.stoppedAt }, pinFor: ctx.run.id });
-    ctx.out.info(fixedText`pre-restore backup ${literal(safety.id)} written and verified`);
-    await ctx.journal.record(ROLLBACK_GUARD_STEP, "done", { phase: "rollback", backupId: safety.id });
-    return { ok: true };
-  } catch (error) {
-    return end(fixedText`the rollback stopped before it changed the store: ${messageOf(error)}`);
-  }
-}
-
 async function laterDeploys(ctx: UpdateContext, run: UpdateRun): Promise<UpdateRun[]> {
   const listed = await listUpdateRuns(ctx, ctx.envName);
   const at = listed.findIndex((entry) => entry.runId === run.runId);
@@ -559,8 +366,9 @@ async function supersededRefusal(ctx: UpdateContext, run: UpdateRun, later: read
 
 /**
  * `update rollback`: rolls deploy run `run` back on request, through {@link guardRollback} in mode `ask`: once the
- * new release started it stops the app first, asks for the environment's name when the stopped state holds more than
- * the promoted generation and login sessions (always after `accept`), and takes a verified `pre-restore` backup. A run that later deploys of the environment
+ * new release started it checks the cutover backup and the replica, stops the app, asks for the environment's name when
+ * the stopped state holds more than the promoted generation and login sessions (always after `accept`), and takes a
+ * verified `pre-restore` backup; over a replica that cannot be read it asks before the stop. A run that later deploys of the environment
  * superseded is rolled back only while it holds the update pin on its cutover backup (the way back across a major),
  * and never while one of them is open; each superseding run is then recorded as `superseded`, so it reads
  * `rolled-back`. Exit 0 once the previous release runs verified, 1 when the rollback could not finish or was refused.
@@ -573,7 +381,7 @@ export async function rollbackCommand(ctx: UpdateContext, run: UpdateRun): Promi
   const superseded = await supersededRefusal(ctx, run, later);
   if (superseded !== null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`refusing to roll back run ${literal(run.runId)}: ${superseded}`, run.state);
   const guarded = await guardRollback(ctx, run, manifest, "ask");
-  if (!guarded.ok) return outcome(ctx, run.runId, UPDATE_EXIT.refused, guarded.message, run.state);
+  if (!guarded.ok) return outcome(ctx, run.runId, UPDATE_EXIT.refused, guarded.message, run.state, guarded.cause);
   for (const other of later) await continueJournal(ctx, other).record("superseded", "done", { phase: "rollback", by: run.runId, cutoverBackup: manifest.id });
   try {
     const result = await ctx.steps.rollback(ctx, run, { kind: "requested" });

@@ -75,10 +75,16 @@ missing.
 kestrel update rollback --env prod --run <id>
 ```
 
-The app stops, the state from before the update comes back together with the previous release, and the app starts
-again. What editors wrote since the update is lost; the command names it and asks for the `rollback-accepted` answer
-after a run was accepted. `kestrel update status --env prod` shows the run id and whether the rollback left the app
-stopped, in which case it names the deploy of the previous release.
+The command checks the cutover backup and the replica while the app runs; when one of them cannot be used, the
+message ends in `nothing was stopped or changed`. Then the app stops, the state from before the update comes back
+together with the previous release, and the app starts again. What editors wrote since the update is lost; the
+command names it and asks for the `rollback-accepted` answer when the new release wrote anything, and always after a
+run was accepted. `kestrel update status --env prod` shows the run id and whether the rollback left the app stopped,
+in which case it names the deploy of the previous release.
+
+When the replica cannot be read, what is lost cannot be named and the backup of the current state holds no database.
+Take a new snapshot of the running app with `replication.snapshot` and run the command again; without one it goes on
+only with the answers `unreadable-current` and `rollback-accepted`.
 
 ## Break a lock
 

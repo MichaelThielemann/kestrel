@@ -1,18 +1,19 @@
-import { copyFileSync, existsSync, writeFileSync } from "node:fs";
+import { copyFileSync } from "node:fs";
 import { acceptSeal, createBackup, precopy, readManifest } from "../backup.ts";
 import { runsBeforeStop, stopTarget } from "../context.ts";
 import { describeFailure, messageOf, notesOf, OpsError } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
-import { hex, keys, unstamp } from "../layout.ts";
+import { hex, unstamp } from "../layout.ts";
 import { maskSecretEnv, secretEnvNames } from "../secrets.ts";
 import { recordPlacement } from "../placements.ts";
 import { fixedText, literal, type Redactor } from "../redact.ts";
 import { confirm } from "../questions.ts";
 import { checkReadableSite, majorOf, MAX_SKEW_MS, promote, refuseRuntimeBefore6, stableGenerations } from "../replica.ts";
 import { appClock, checkClockForPromotion, isClockRefusal, type ServerClock } from "../serverTime.ts";
-import { sha256, sha256File } from "../sqlite.ts";
+import { sha256File } from "../sqlite.ts";
 import { releaseUpdatePin } from "./cleanup.ts";
 import { checkAtCutover, checkAtGate, gateAccepted } from "./databaseCheck.ts";
+import { cutoverDatabase } from "./cutover.ts";
 import { checkGate } from "./gate.ts";
 import { continueJournal, listUpdateRuns, readUpdateRun } from "./journal.ts";
 import { UPDATE_PIN_PREFIX, updateKeys } from "./layout.ts";
@@ -41,17 +42,10 @@ const record = (ctx: UpdateContext, step: DeployStep, state: "started" | "done" 
 
 const sleeper = (ctx: UpdateContext) => ctx.poll.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
 
-async function cutoverDatabase(ctx: UpdateContext, backupId: string, file: string): Promise<{ file: string; sha256: string; siteId: string | undefined }> {
+async function cutoverCopy(ctx: UpdateContext, backupId: string, file: string): Promise<{ file: string; sha256: string; siteId: string | undefined }> {
   const manifest = await readManifest(ctx, backupId);
   if (manifest?.db === null || manifest === null) throw new OpsError(`the cutover backup ${backupId} holds no database, so there is nothing to migrate from`, 1, backupId);
-  const written = ctx.workspace.path(`${backupId}.db`);
-  if (existsSync(written) && sha256File(written) === manifest.db.sha256) {
-    copyFileSync(written, file);
-    return { file, sha256: manifest.db.sha256, siteId: manifest.siteId };
-  }
-  const data = await ctx.backups.get(ctx.location + keys.db(backupId));
-  if (data === null || sha256(data) !== manifest.db.sha256) throw new OpsError(`the database of the cutover backup ${backupId} is ${data === null ? "missing" : "damaged: it differs from its manifest"}`, 1, keys.db(backupId));
-  writeFileSync(file, data);
+  copyFileSync(await cutoverDatabase(ctx, manifest), file);
   return { file, sha256: manifest.db.sha256, siteId: manifest.siteId };
 }
 
@@ -224,7 +218,7 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
       step = "migrate";
       const cutover = flow.cutoverBackup;
       if (cutover === null) throw new OpsError("the run has no cutover backup to migrate from", 1, "migrate");
-      const start = await cutoverDatabase(ctx, cutover, ctx.workspace.path("cutover.db"));
+      const start = await cutoverCopy(ctx, cutover, ctx.workspace.path("cutover.db"));
       const plan = flow.plan ?? (await computePlan(ctx, planCopy(ctx, start.file)));
       flow.plan = plan;
       const accepted = gateAccepted((await readUpdateRun(ctx, ctx.run.id)).records.find((r) => r.phase === "deploy" && r.step === "gate" && r.state === "done")?.data);
@@ -369,7 +363,7 @@ export async function continueDeploy(ctx: UpdateContext, run: UpdateRun): Promis
     const recorded: unknown = gate?.data.planHash;
     const expected = run.receipt?.split("/")[0] ?? (typeof recorded === "string" ? recorded : null);
     if (expected !== null) {
-      const plan = await computePlan(ctx, (await cutoverDatabase(ctx, flow.cutoverBackup, ctx.workspace.path("cutover-plan.db"))).file);
+      const plan = await computePlan(ctx, (await cutoverCopy(ctx, flow.cutoverBackup, ctx.workspace.path("cutover-plan.db"))).file);
       const hash = planHash(plan);
       if (hash !== expected) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the plan of the cutover database (${hash.slice(0, 12)}) differs from the ${run.receipt === null ? literal("plan") : literal("receipt")} the gate ${run.receipt === null ? literal("recorded") : literal("matched")} (${expected.slice(0, 12)}), so the migrations were not rehearsed for this data; update rollback --env ${literal(ctx.envName)} --run ${literal(run.runId)} goes back to the previous release`);
       flow.plan = plan;

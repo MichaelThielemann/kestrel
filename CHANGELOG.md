@@ -437,8 +437,8 @@ section and later are checked against the rule reference.
   Upgrade rule: none, by hand
 - `ops`: removed from the API of `@michaelthielemann/kestrel-ops`: `SEALING_MAJOR`, `RunOptions.generationWaitMs`,
   `RestoreResult.ownGeneration`, `RestoreAtResult.ownGeneration` (also from the `kestrel-ops/restore@1` JSON of
-  `restore`), and the `storedMajor` parameter of `UpdateSteps.waitForSeal`, which no longer reads the target's
-  versions. `restore` no longer waits for or checks the order of the app's own first generation. Scripts that read
+  `restore`), `wroteSinceStart`, whose place `automaticRollbackHold` takes, and the `storedMajor` parameter of
+  `UpdateSteps.waitForSeal`, which no longer reads the target's versions. `restore` no longer waits for or checks the order of the app's own first generation. Scripts that read
   `ownGeneration`, pass `generationWaitMs` or import `SEALING_MAJOR` drop them.
 
   Upgrade rule: none, by hand
@@ -1593,6 +1593,18 @@ section and later are checked against the rule reference.
   stopped the app first, so with a damaged replica the backup failed, and on a disk that is empty at every start the app
   could not start again. Now the command ends with exit 1 and `nothing was stopped or changed`, and the hint names
   `replication.snapshot`. When the app writes nothing between the check and the stop, the generation is read only once.
+- `ops`: `update rollback`, `update abort` and an `update resume` that rolls back a started release check the clock,
+  the database of the cutover backup and the newest generation of the replica before they stop the app. They stopped
+  it first, so a damaged cutover backup left the app stopped, and a damaged replica refused the rollback only after
+  the stop, when an app on a disk that is empty at every start could not start again. Now a refusal ends with `nothing
+  was stopped or changed`. A rollback over a replica that cannot be read goes on with the answers `unreadable-current`
+  and `rollback-accepted`, both asked before the stop; its `pre-restore` backup then holds no database. A script that
+  answers the questions of a rollback with `--answers` can meet `unreadable-current` there.
+- `ops`: a failed verification of `update verify` or `update resume` holds the run, without a stop, when what the new
+  release wrote since its start cannot be read. It was held before as well, but the message gave a write of the
+  release as the reason. It now names the cause and the ways out: a new snapshot with `replication.snapshot` and
+  `update resume`, then `update rollback`. `update status` names `update resume` as the next command when an instance
+  of the release runs.
 - `replication-sqlite`: a replica stays right when the disk was full. In 6.0.0 to 6.1.0, a write that failed because the
   disk was full, and was rolled back, could reach the replica all the same. Later writes were then missing from the
   replica, and after the next checkpoint it could not be restored at all, while every sync reported success. Segments and

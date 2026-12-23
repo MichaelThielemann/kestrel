@@ -5,6 +5,7 @@ export * from "./command.ts";
 export * from "./contentMigrations.ts";
 export * from "./deploy.ts";
 export * from "./gate.ts";
+export * from "./guard.ts";
 export * from "./journal.ts";
 export * from "./layout.ts";
 export * from "./migrate.ts";

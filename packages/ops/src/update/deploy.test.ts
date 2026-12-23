@@ -1350,7 +1350,7 @@ describe("the cutover database a deploy without a migration promotes", { timeout
     expect(await promotedAsBackedUp(ctx, run.runId)).toBe(true);
   });
 
-  it("downloads it as before in a new process that resumes the run, plans on a copy of its own and promotes the download as it is", async () => {
+  it("downloads it once in a new process that resumes the run, plans on a copy of its own and promotes the download as it is", async () => {
     const c = counted();
     storageModule(c.h, 0);
     const { ctx, steps } = await started(c);
@@ -1359,7 +1359,7 @@ describe("the cutover database a deploy without a migration promotes", { timeout
     const resumed = await c.h.context({ run, answers: ANSWERS, steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy } });
     const outcome = await resume(resumed, run);
     expect(outcome, outcome.message).toMatchObject({ exitCode: 0, state: "verified" });
-    expect(c.gets() - before).toBe(2);
+    expect(c.gets() - before).toBe(1);
     expect(promoteVacuums()).toEqual([]);
     expect(await promotedAsBackedUp(resumed, run.runId)).toBe(true);
   });
