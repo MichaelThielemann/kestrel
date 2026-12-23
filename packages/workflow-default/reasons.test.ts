@@ -26,6 +26,6 @@ describe("workflow/default: details.reason", () => {
   });
 
   it("says for every reason what happened", () => {
-    expect(Object.values(WORKFLOW_REASONS).filter((situation) => situation === "")).toEqual([]);
+    expect(Object.values(WORKFLOW_REASONS).filter((situation) => situation.length === 0)).toEqual([]);
   });
 });

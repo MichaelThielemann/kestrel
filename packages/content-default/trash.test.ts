@@ -577,7 +577,7 @@ describe("the translation state of a restored locale", () => {
 describe("refusals of the trash steps", () => {
   it("keeps the config key of a missing trash out of the answer and hands it to the log", async () => {
     const { instance } = await boot({});
-    const result = await anonymizeTrashActorStep(instance)(createContext({ params: { id: "user-1" } }));
+    const result = await anonymizeTrashActorStep({ ...instance, maxLimit: 200, defaultLimit: 50 })(createContext({ trigger: { kind: "http", name: "t" }, params: { id: "user-1" } }));
     expect(result.ok ? null : result.error).toMatchObject({ message: "content.anonymizeTrashActor: the module has no trash", hint: "set trashRetentionDays in the content/default config" });
   });
 

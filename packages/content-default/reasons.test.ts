@@ -26,6 +26,6 @@ describe("content/default: details.reason", () => {
   });
 
   it("says for every reason what happened", () => {
-    expect(Object.values(CONTENT_REASONS).filter((situation) => situation === "")).toEqual([]);
+    expect(Object.values(CONTENT_REASONS).filter((situation) => situation.length === 0)).toEqual([]);
   });
 });

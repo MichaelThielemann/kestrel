@@ -26,6 +26,6 @@ describe("authn/multi: details.reason", () => {
   });
 
   it("says for every reason what happened", () => {
-    expect(Object.values(AUTHN_REASONS).filter((situation) => situation === "")).toEqual([]);
+    expect(Object.values(AUTHN_REASONS).filter((situation) => situation.length === 0)).toEqual([]);
   });
 });

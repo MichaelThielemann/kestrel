@@ -990,7 +990,8 @@ describe("authn/multi steps without a session", () => {
     for (const name of ["changePassword", "listSessions", "endOtherSessions", "loadSession", "confirmPassword"] as const) {
       const step = steps[name];
       if (typeof step !== "function") throw new Error(name);
-      expect(expectErr(await step(createContext({})), "UNAUTHENTICATED").message, name).toBe(message);
+      const result = await step(ctx());
+      expect(result.ok ? result : { code: result.error.code, message: result.error.message }, name).toEqual({ code: "UNAUTHENTICATED", message });
     }
   });
 });
