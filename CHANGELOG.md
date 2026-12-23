@@ -77,6 +77,11 @@ section and later are checked against the rule reference.
   `error` and the cause under `cause`; `worker tick failed` and `lane tick failed` say under `error` what the tick was
   doing, where it was the text of the database.
   Upgrade rule: none, by hand
+- `audit-persistence`: the lines of a security entry that was not stored and of entries that could not be counted are
+  `audit/persistence: the security entry <event> was not recorded` and
+  `audit/persistence: could not count the entries older than 90 days; the retention warning is skipped`, with the error,
+  its causes and, for the entry, `runId` and `requestId`, where they had other texts and the code only.
+  Upgrade rule: none, by hand
 - `replication-sqlite`, `backup-blobstore`: with both on one database file, the module set up first also applies
   what the other one staged for that file, even when that module has been removed from the config since; 6.1.0 left
   such a file alone. It logs a warning and shows a health note naming the `<file>.previous-<time>` that keeps the

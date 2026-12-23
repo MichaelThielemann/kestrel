@@ -391,6 +391,24 @@ describe("audit/persistence log lines", () => {
     expect(() => factory("audit")).toThrow(/security.*change/);
   });
 
+  it("names the run, the request and the cause when a security entry was not stored, and nobody", async () => {
+    const { instance, db, logger } = await bootLogged({ recordAttemptedUsername: true });
+    const errors: { message: string; data: Record<string, unknown> | undefined }[] = [];
+    logger.error = (message, data) => void errors.push({ message, data });
+    const end = attachTo(instance);
+    const denied = { status: 401, outcome: "fail" as const, code: "UNAUTHENTICATED", step: "authn.login", ip: "198.51.100.4", identityId: "u2", details: { username: "mallory" } };
+    db.failNext("TRANSIENT");
+    end({ ...denied, requestId: "req-7" });
+    await settle();
+    db.failNext("TRANSIENT");
+    end({ ...denied, runId: "r2", ip: "198.51.100.5" });
+    await settle();
+    const message = "audit/persistence: the security entry auth.failed was not recorded";
+    const known = { event: "auth.failed", error: expect.any(String) as unknown, code: "TRANSIENT" };
+    expect(errors).toEqual([{ message, data: { ...known, runId: "r", requestId: "req-7" } }, { message, data: { ...known, runId: "r2" } }]);
+    expect(JSON.stringify(errors)).not.toMatch(/mallory|u2|198\.51/);
+  });
+
   it("writes no line when the entry was not stored", async () => {
     const { instance, db, logger } = await bootLogged();
     db.failNext("TRANSIENT");
@@ -547,11 +565,12 @@ describe("audit/persistence retention warning", () => {
     const db = createFakePersistence();
     const errors: { message: string; data: Record<string, unknown> | undefined }[] = [];
     const logger: Logger = { ...silentLogger, error(message, data) { errors.push({ message, data }); } };
-    const failing = { ...db, count: async () => err(failure("TRANSIENT", "count failed")) };
+    const failing = { ...db, count: async () => err(failure("TRANSIENT", "count failed", { cause: new Error("database is locked"), details: { reason: "storage-busy" } })) };
     const instance = boundaryCast<Audit & { overdue: number }>(await module.setup(module.configSchema.parse({}), { ...makeDeps(db), get: () => boundaryCast<never>(failing, "host"), logger }), "host");
     expect(instance.overdue).toBe(0);
-    expect(errors.map((line) => line.data)).toEqual([{ code: "TRANSIENT" }]);
-    expect(errors[0]?.message).toContain("could not be counted");
+    expect(errors).toEqual([
+      { message: "audit/persistence: could not count the entries older than 90 days; the retention warning is skipped", data: { error: "count failed", cause: "database is locked", code: "TRANSIENT", reason: "storage-busy", stack: expect.stringContaining("database is locked") as unknown } },
+    ]);
   });
 
   it("stays silent when no entry is older than the default, and when retentionDays is set", async () => {

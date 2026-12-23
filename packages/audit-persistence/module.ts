@@ -3,7 +3,7 @@ import { PERSISTENCE, type PersistenceError } from "@michaelthielemann/kestrel-c
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
-import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
+import { errorData, logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { createAuditPersistence, DEFAULT_FAILED_STEPS, entryFromEventData, entryFromModuleEvent, securityThrottle, securityEntry, type Audit, type AuditEntry, type AuditQuery } from "./impl.ts";
 
 /** How many days an audit entry is kept when the config sets no `retentionDays`. */
@@ -116,7 +116,7 @@ export default defineModule({
   async setup(config, deps): Promise<Instance> {
     const audit = await createAuditPersistence(deps.get(PERSISTENCE));
     const counted = config.retentionDays === undefined ? await audit.countOlderThan(DEFAULT_RETENTION_DAYS) : null;
-    if (counted !== null && isErr(counted)) deps.logger.error("audit/persistence: the entries older than the default retention could not be counted, so the retention warning is skipped", { code: counted.error.code });
+    if (counted !== null && isErr(counted)) deps.logger.error(`audit/persistence: could not count the entries older than ${DEFAULT_RETENTION_DAYS} days; the retention warning is skipped`, errorData(counted.error));
     return { ...audit, securityEvents: config.securityEvents, recordAttemptedUsername: config.recordAttemptedUsername, failedSteps: config.failedSteps, logger: deps.logger, retentionDays: config.retentionDays ?? DEFAULT_RETENTION_DAYS, overdue: counted === null || isErr(counted) ? 0 : counted.value };
   },
 
@@ -138,8 +138,9 @@ export default defineModule({
       runEnd(event) {
         const entry = securityEntry(event, audit.failedSteps, { recordAttemptedUsername: audit.recordAttemptedUsername });
         if (entry === null || !keep(entry)) return;
+        const { runId, requestId } = event;
         void recordAndLog(audit, entry, "security").then((recorded) => {
-          if (isErr(recorded)) audit.logger.error("audit/persistence: a security entry was not recorded", { event: entry.event, code: recorded.error.code });
+          if (isErr(recorded)) audit.logger.error(`audit/persistence: the security entry ${entry.event} was not recorded`, { event: entry.event, runId, ...(requestId === undefined ? {} : { requestId }), ...errorData(recorded.error) });
         });
       },
     });
