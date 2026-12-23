@@ -25,7 +25,7 @@ describe("static delivery reserves the media path instead of rewriting it", () =
   it("configures reservedPaths on delivery-static, publicCopy on the media modules", async () => {
     const config = await loadConfig(join(root, "kestrel.config.ts"));
     const delivery = boundaryCast<{ reservedPaths?: string[] }>(config.modules.find((m) => m.use === "@michaelthielemann/kestrel-delivery-static")!.config, "json");
-    expect(delivery.reservedPaths).toEqual(["/media"]);
+    expect(delivery.reservedPaths).toEqual(["/media", "/_search"]);
     const media = boundaryCast<{ publicCopy?: { prefix: string } }>(config.modules.find((m) => m.use === "@michaelthielemann/kestrel-media-default")!.config, "json");
     expect(media.publicCopy).toEqual({ prefix: "site/" });
     const images = boundaryCast<{ publicCopy?: { prefix: string } }>(config.modules.find((m) => m.use === "@michaelthielemann/kestrel-images-default")!.config, "json");
@@ -193,6 +193,14 @@ describe("examples/minimal index file wiring", () => {
     expect(content.types.settings!.fields.description).toEqual({ type: "text", localized: true });
     expect(content.types.pages!.fields.seo).toEqual({ type: "json", localized: true });
   });
+  it("writes a search index and serves its files to anonymous callers", async () => {
+    const config = await loadConfig(join(root, "kestrel.config.ts"));
+    const delivery = boundaryCast<{ search?: { enabled: boolean } }>(config.modules.find((m) => m.use === "@michaelthielemann/kestrel-delivery-static")!.config, "json");
+    expect(delivery.search?.enabled).toBe(true);
+    expect(config.triggers).toContainEqual({ http: "GET /_search/:file", pipeline: "serveSearchIndex" });
+    const pipelines = new Map((await loadPipelines(root, "pipelines")).map((p) => [p.name, pipelineSteps(p.steps)]));
+    expect(pipelines.get("serveSearchIndex")).toEqual(["delivery.readSearchIndex", "authz.fields:indexFile?shape=file"]);
+  });
   it("asks for an index export after every publish, unpublish, settings change and publish-all, and never exports inline", async () => {
     const pipelines = new Map((await loadPipelines(root, "pipelines")).map((p) => [p.name, pipelineSteps(p.steps)]));
     for (const [name, after] of [["publishPage", "delivery.publish:pages"], ["unpublishPage", "delivery.unpublish:pages"], ["settingsDependents", "delivery.markDependents:settings"]] as const) {
@@ -206,6 +214,7 @@ describe("examples/minimal index file wiring", () => {
     for (const [name, steps] of pipelines) {
       expect(steps, name).not.toContain("delivery.exportIndexes");
       expect(steps, name).not.toContain("delivery.exportLlmsFull");
+      expect(steps, name).not.toContain("delivery.exportSearchIndex");
     }
   });
 });

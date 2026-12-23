@@ -269,8 +269,8 @@ function introspection(parts: { pipelines: Array<{ name: string; steps: string[]
   return { describe: () => manifest, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }) };
 }
 
-function checkEventsWiring(kestrel: Introspection, llmsFull = true): void {
-  module.attach!(boundaryCast<Delivery>({ render: "events", llmsFull }, "host"), kestrel);
+function checkEventsWiring(kestrel: Introspection, llmsFull = true, search = false): void {
+  module.attach!(boundaryCast<Delivery>({ render: "events", llmsFull, search }, "host"), kestrel);
 }
 
 describe("delivery/static: dependencies config and the events wiring", () => {
@@ -322,6 +322,13 @@ describe("delivery/static: dependencies config and the events wiring", () => {
 
   it("needs no delivery.llmsStale trigger without llms.full", () => {
     expect(() => checkEventsWiring(introspection({ ...wired, events: [wired.events[0]!, wired.events[1]!], hook: "events/queue" }), false)).not.toThrow();
+  });
+
+  it("needs a trigger that runs delivery.exportSearchIndex on delivery.searchStale only with search.enabled", () => {
+    const message = 'dependencies.render "events" needs a trigger that runs a pipeline with delivery.exportSearchIndex on "delivery.searchStale"';
+    expect(() => checkEventsWiring(introspection({ ...wired, hook: "events/queue" }), true, true)).toThrow(message);
+    const complete = { pipelines: [...wired.pipelines, { name: "refreshSearch", steps: ["delivery.exportSearchIndex"] }], events: [...wired.events, { event: "delivery.searchStale", pipeline: "refreshSearch" }] };
+    expect(() => checkEventsWiring(introspection({ ...complete, hook: "events/queue" }), true, true)).not.toThrow();
   });
 
   it("refuses an exportLlms subscriber in place of exportLlmsFull", () => {

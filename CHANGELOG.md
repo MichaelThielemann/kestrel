@@ -504,6 +504,16 @@ section and later are checked against the rule reference.
   deleted in the meantime, and `restore --to local --scrub-accounts` clears the account ids of pending events. An `events@1` provider of
   your own that requires `authn@1` now fails the boot with a dependency cycle. `helpers/events.recovery`
   holds the shared sending.
+- `delivery-static`: the option `search: { enabled, maxTextChars, warnBytes }` (off by default) writes a search index
+  file per delivered locale, `<prefix>_search/<locale>.json`, with the title, description, headings and plain text of
+  every page the index files list, for a site search that runs entirely in the browser. The new step
+  `delivery.exportSearchIndex` writes them; with `dependencies.render: "events"` it needs a trigger on the new event
+  `delivery.searchStale`, checked at boot, and in the background loop it runs once no render is due. The new step
+  `delivery.readSearchIndex` answers `GET /_search/:file`, and `delivery.readStaleStatus` gains `exports.search`.
+  `delivery.exportIndexes` takes a page that is unpublished, deleted, moved, redirected or set to `noindex` out of the
+  files and their gzip copies without waiting for a render. `seo.noindex` thereby also takes a page out of the site
+  search. `data-kestrel-search="off"` on an element keeps its text out. `examples/minimal` turns the option on and
+  serves the files.
 - `content-default`, `workflow-default`, `site-default`: the steps `content.translationRefusals`,
   `workflow.translationRefusals` and `site.translationRefusals`, each with `?deletedBy=<pipeline>`, say in a referrer
   answer asked with `?locale=` what removing that translation is refused for, under `translation`: `lastTranslation`,

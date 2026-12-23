@@ -5,6 +5,99 @@
     "version": "0.0.0"
   },
   "paths": {
+    "/_search/{file}": {
+      "get": {
+        "operationId": "serveSearchIndex",
+        "summary": "Answer the search index file params.file, `<locale>.json` of a delivered locale, as the last export stored it, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export → Keep only the indexFile fields the caller may see: anonymousFields.indexFile without an identity or a configured role; otherwise everything when one of its roles has no field grant for indexFile, else the union of its roles' grants and the anonymous one",
+        "tags": [
+          "_search"
+        ],
+        "x-kestrel-pipeline": "serveSearchIndex",
+        "x-kestrel-steps": [
+          "delivery.readSearchIndex",
+          "authz.fields:indexFile?shape=file"
+        ],
+        "parameters": [
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the file",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "x-kestrel-answers": {
+              "anonymous": {
+                "headers": [
+                  "cache-control",
+                  "etag"
+                ]
+              }
+            }
+          },
+          "403": {
+            "description": "no field grant on indexFile for a caller without an identity or a configured role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "the name is not the file of a delivered locale, the search is off or no export has written the file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "the blob store could not be read",
+            "headers": {
+              "Retry-After": {
+                "description": "seconds until the client may retry",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/audit": {
       "get": {
         "operationId": "listAudit",
@@ -9732,7 +9825,7 @@
     "/admin/publish-all/pages": {
       "post": {
         "operationId": "publishAllPages",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Re-render every pages → Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result) → Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full`) without running it here",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Re-render every pages → Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result) → Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here",
         "tags": [
           "admin"
         ],

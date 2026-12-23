@@ -6,11 +6,11 @@ import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { RENDERER } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { SITE } from "@michaelthielemann/kestrel-contracts/site";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { binaryResult, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
+import { binaryResult, stepFactory, type BinaryResult, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type Introspection } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { createDeliveryStatic, INDEX_FILE_NAMES, INDEXES_STALE, isIndexFileName, LLMS_STALE, normalizeSiteUrl, OUTPUT_STALE, type Delivery, type MovedPath, type WithheldReason } from "./impl.ts";
+import { createDeliveryStatic, INDEX_FILE_NAMES, INDEXES_STALE, isIndexFileName, LLMS_STALE, normalizeSiteUrl, OUTPUT_STALE, SEARCH_STALE, type Delivery, type MovedPath, type SearchIndexFile, type WithheldReason } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 const dependenciesSchema = z
@@ -125,9 +125,15 @@ function previousResult(ctx: Context): Record<string, unknown> {
   return isRecord(ctx.result) ? ctx.result : {};
 }
 
-type Instance = Delivery & { render: "events" | "background"; llmsFull: boolean };
+function exportedFile(file: SearchIndexFile): BinaryResult {
+  const result = binaryResult(file.data, file.contentType, file.name);
+  result.headers = { etag: `"${file.sha256}"`, "cache-control": "no-cache" };
+  return result;
+}
 
-function checkEventsWiring(kestrel: Introspection, llmsFull: boolean): void {
+type Instance = Delivery & { render: "events" | "background"; llmsFull: boolean; search: boolean };
+
+function checkEventsWiring(kestrel: Introspection, { llmsFull, search }: Pick<Instance, "llmsFull" | "search">): void {
   const manifest = kestrel.describe();
   const stepsOf = new Map(manifest.pipelines.map((p) => [p.name, p.steps.map((s) => s.name)]));
   const subscribed = (event: string, step: string): boolean => manifest.triggers.events.some((t) => t.event === event && (stepsOf.get(t.pipeline) ?? []).includes(step));
@@ -135,6 +141,7 @@ function checkEventsWiring(kestrel: Introspection, llmsFull: boolean): void {
     [OUTPUT_STALE, "delivery.republishOutput"],
     [INDEXES_STALE, "delivery.exportIndexes"],
     ...(llmsFull ? [[LLMS_STALE, "delivery.exportLlmsFull"] satisfies [string, string]] : []),
+    ...(search ? [[SEARCH_STALE, "delivery.exportSearchIndex"] satisfies [string, string]] : []),
   ];
   for (const [event, step] of required) if (!subscribed(event, step)) throw new Error(`delivery/static: dependencies.render "events" needs a trigger that runs a pipeline with ${step} on "${event}"`);
   const hook = manifest.modules.find((m) => m.eventHook);
@@ -192,7 +199,7 @@ const STALE_STATUS_SCHEMA = {
     unknown: { type: "integer" },
     oldestStaleAt: NULLABLE_NUMBER,
     abandoned: { type: "integer" },
-    exports: { type: "object", properties: { indexes: EXPORT_OUTCOME, llmsFull: EXPORT_OUTCOME }, required: ["indexes", "llmsFull"] },
+    exports: { type: "object", properties: { indexes: EXPORT_OUTCOME, llmsFull: EXPORT_OUTCOME, search: EXPORT_OUTCOME }, required: ["indexes", "llmsFull", "search"] },
     undelivered: { type: ["object", "null"], properties: { at: { type: "number" }, outputs: UNDELIVERED_COUNTS }, required: ["at", "outputs"] },
     orphans: { type: ["object", "null"], properties: { at: { type: "number" }, count: { type: "integer" }, paths: { type: "array", items: { type: "string" } } }, required: ["at", "count", "paths"] },
     withheld: {
@@ -216,16 +223,16 @@ export default defineModule({
   provides: [],
   requires: [CONTENT, RENDERER, BLOBSTORE, PERSISTENCE, SITE],
   optional: [EVENTS],
-  emits: [OUTPUT_STALE, INDEXES_STALE, LLMS_STALE],
+  emits: [OUTPUT_STALE, INDEXES_STALE, LLMS_STALE, SEARCH_STALE],
   configSchema,
 
   async setup(config, deps): Promise<Instance> {
     const delivery = await createDeliveryStatic(config, { content: deps.get(CONTENT), site: deps.get(SITE), renderer: deps.get(RENDERER), blobs: deps.get(BLOBSTORE), db: deps.get(PERSISTENCE), logger: deps.logger, events: deps.find(EVENTS) });
-    return { ...delivery, render: config.dependencies.render, llmsFull: config.llms.full };
+    return { ...delivery, render: config.dependencies.render, llmsFull: config.llms.full, search: config.search.enabled };
   },
 
   attach: (instance, kestrel) => {
-    if (instance.render === "events") checkEventsWiring(kestrel, instance.llmsFull);
+    if (instance.render === "events") checkEventsWiring(kestrel, instance);
   },
 
   teardown: async (instance) => {
@@ -288,6 +295,11 @@ export default defineModule({
       if (isErr(exported)) return ctx.fail("TRANSIENT", `delivery.exportLlmsFull: llms-full.txt was not written – try again (${exported.error.message})`);
       return ok({ ...ctx, result: { ...previousResult(ctx), _llmsFull: exported.value } });
     },
+    exportSearchIndex: async (ctx: Context) => {
+      const exported = await delivery.exportSearchIndex();
+      if (isErr(exported)) return ctx.fail("TRANSIENT", `delivery.exportSearchIndex: the search index was not written completely – try again (${exported.error.message})`);
+      return ok({ ...ctx, result: { ...previousResult(ctx), _searchIndex: exported.value } });
+    },
     markDependents: stepFactory((type: string) => async (ctx: Context) => {
       const marked = await delivery.markDependents(type, changedIds(ctx.payload));
       if (isErr(marked)) return ctx.fail(marked.error);
@@ -346,11 +358,15 @@ export default defineModule({
         const file = await delivery.readIndexFile(name);
         if (isErr(file)) return ctx.fail(file.error);
         if (file.value === null) return ctx.fail("NOT_FOUND", `delivery.readIndexFile: no ${name} has been exported`);
-        const result = binaryResult(file.value.data, file.value.contentType, name);
-        result.headers = { etag: `"${file.value.sha256}"`, "cache-control": "no-cache" };
-        return ok({ ...ctx, result });
+        return ok({ ...ctx, result: exportedFile(file.value) });
       };
     }),
+    readSearchIndex: async (ctx: Context) => {
+      const file = await delivery.readSearchIndex(ctx.params.file ?? "");
+      if (isErr(file)) return ctx.fail(file.error);
+      if (file.value === null) return ctx.fail("NOT_FOUND", "delivery.readSearchIndex: no search index of this name has been exported");
+      return ok({ ...ctx, result: exportedFile(file.value) });
+    },
   }),
 
   describe: () => ({
@@ -403,7 +419,7 @@ export default defineModule({
     }),
     exportIndexes: {
       effect: "write",
-      summary: "Write sitemap.xml, robots.txt and llms.txt from the outputs that serve a file (live or error) of every delivered type, skipping noindex pages (adds `_indexes: { entries }` to the result)",
+      summary: "Write sitemap.xml, robots.txt and llms.txt from the outputs that serve a file (live or error) of every delivered type, skipping noindex pages, and with `search.enabled` take the pages that are no longer among them out of the search index files, without waiting for a render (adds `_indexes: { entries }` to the result)",
       reads: [],
       writes: ["result._indexes"],
       extendsOutput: { type: "object", properties: { _indexes: ENTRIES }, required: ["_indexes"] },
@@ -416,6 +432,14 @@ export default defineModule({
       writes: ["result._llmsFull"],
       extendsOutput: { type: "object", properties: { _llmsFull: ENTRIES }, required: ["_llmsFull"] },
       errors: { 503: "the file could not be written or a dependency failed" },
+    },
+    exportSearchIndex: {
+      effect: "write",
+      summary: "Write one search index file per delivered locale, `_search/<locale>.json` under the prefix, from the stored HTML of the same entries when `search.enabled` is set (adds `_searchIndex: { entries }` to the result)",
+      reads: [],
+      writes: ["result._searchIndex"],
+      extendsOutput: { type: "object", properties: { _searchIndex: ENTRIES }, required: ["_searchIndex"] },
+      errors: { 503: "a file could not be written or a dependency failed" },
     },
     markDependents: (type: string) => ({
       effect: "write" as const,
@@ -463,7 +487,7 @@ export default defineModule({
     },
     requestIndexes: {
       effect: "write",
-      summary: "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full`) without running it here",
+      summary: "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here",
       reads: [],
       writes: [],
       errors: { 503: 'with dependencies.render "events": the export request could not be queued' },
@@ -484,7 +508,7 @@ export default defineModule({
     },
     readStaleStatus: {
       effect: "read",
-      summary: "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index and llms-full.txt exports, and the outputs unpublished because their type or locale is no longer delivered",
+      summary: "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt and search index exports, and the outputs unpublished because their type or locale is no longer delivered",
       reads: [],
       writes: ["result"],
       output: STALE_STATUS_SCHEMA,
@@ -498,5 +522,13 @@ export default defineModule({
       binary: true,
       errors: { 404: `no ${name} has been exported`, 503: "the blob store could not be read" },
     }),
+    readSearchIndex: {
+      effect: "read",
+      summary: "Answer the search index file params.file, `<locale>.json` of a delivered locale, as the last export stored it, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export",
+      reads: ["params.file"],
+      writes: ["result"],
+      binary: true,
+      errors: { 404: "the name is not the file of a delivered locale, the search is off or no export has written the file", 503: "the blob store could not be read" },
+    },
   }),
 });

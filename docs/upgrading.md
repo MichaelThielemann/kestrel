@@ -1352,7 +1352,7 @@ started only by an event, such as the one on `user.deleted`, is not named.
 `delivery.resumeStale`, a pipeline runs `delivery.checkBuild` without `delivery.requestIndexes` (a changed `siteUrl` or
 `robots.policy` then reaches the index files only after the next save), or `dependencies.render` is `"events"` without a trigger that runs
 `delivery.republishOutput` on `delivery.outputStale` (boot fails in that last case). The jobs on
-`delivery.indexesStale` and `delivery.llmsStale` are not part of this check; with `dependencies.render:
+`delivery.indexesStale`, `delivery.llmsStale` and `delivery.searchStale` are not part of this check; with `dependencies.render:
 "events"` boot fails without them.
 Without marking, a published page is re-rendered only
 when it is saved itself; a change to the settings, a document it shows or a page it links to leaves its

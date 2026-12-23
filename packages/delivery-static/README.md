@@ -34,7 +34,8 @@ output is stored exactly as the renderer returned it: this module never scans or
 any media reference it contains (a URL a media module already returned as data) reaches the export
 unchanged, in whatever spelling the renderer produced.
 `precompress: true` (default `false`) writes a gzip copy `<key>.gz` next to every text file this module writes: the
-pages, the assets the renderer returns, `robots.txt`, `sitemap.xml`, `llms.txt` and `llms-full.txt`. Images, PDF and
+pages, the assets the renderer returns, `robots.txt`, `sitemap.xml`, `llms.txt`, `llms-full.txt` and the search index
+files. Images, PDF and
 other binary content get none. A server that serves the export from the file system can hand the copy out as it is
 (nginx `gzip_static on;`) instead of compressing the file on every request; with a store behind another service, such
 as S3, the copies are written but nothing serves them, so leave the option off there. Set `gzip_static` only together
@@ -70,6 +71,7 @@ published. Only wiring bugs throw (unknown type, unconfigured type, an asset pat
 | `delivery.publishAll:<type>` | – | `result` | TRANSIENT |
 | `delivery.exportIndexes` | – | `result._indexes` | TRANSIENT |
 | `delivery.exportLlmsFull` | – | `result._llmsFull` | TRANSIENT |
+| `delivery.exportSearchIndex` | – | `result._searchIndex` | TRANSIENT |
 | `delivery.markDependents:<type>` | `payload.id`, `payload.ids` | `result._dependents` | TRANSIENT |
 | `delivery.markMoved` | `payload.moves` | `result._moved` | VALIDATION, TRANSIENT |
 | `delivery.markAll:<type>` | – | `result.marked` | TRANSIENT |
@@ -83,6 +85,7 @@ published. Only wiring bugs throw (unknown type, unconfigured type, an asset pat
 | `delivery.servedPaths` | – | `result` (`{ paths }`) | TRANSIENT |
 | `delivery.readStaleStatus` | – | `result` | TRANSIENT |
 | `delivery.readIndexFile:<file>` | – | `result` (the file) | NOT_FOUND (not exported), TRANSIENT |
+| `delivery.readSearchIndex` | `params.file` | `result` (the file) | NOT_FOUND (not exported, or not the file of a delivered locale), TRANSIENT |
 
 Status rows (`readStatus`, `_delivery`) also carry `stale` (marked for a re-render), `staleSince`, `staleFailed`
 (the re-render failed `dependencies.maxAttempts` times), `staleError` and `dependencies` (how many dependencies the
@@ -118,7 +121,7 @@ the file for a moment after a newer one was stored, before the output is marked 
 
 `renderer@2` can answer that an address is not shown as a page: `{ kind: "withheld", reason: "redirected", target }`
 or `{ kind: "withheld", reason: "gone" }`. That is no failure. The row gets `state: "withheld"` and keeps `path`; it
-is not retried, and `sitemap.xml`, `llms.txt` and `llms-full.txt` leave it out. `withheld` on the row holds
+is not retried, and `sitemap.xml`, `llms.txt`, `llms-full.txt` and the search index leave it out. `withheld` on the row holds
 `{ reason, target }` or `{ reason }`, the status reads add `filesKept`. When one format is rendered and another
 withheld, or two formats give different reasons, the render fails.
 
@@ -232,8 +235,8 @@ switch to keep one of the site's own.
 **Unchanged files** are not written again: each process keeps a hash of what it last wrote per file, so
 the first export after a start always writes. The result gains `_indexes: { entries }` or
 `_llmsFull: { entries }`; the outcome of each export (`at`, `entries`, `error`, `skipped`) is stored in `delivery_state`
-and answered by `delivery.readStaleStatus` as `exports: { indexes, llmsFull }`. Both exports answer
-`TRANSIENT` once the process is stopping.
+and answered by `delivery.readStaleStatus` as `exports: { indexes, llmsFull, search }`, with `search` as the outcome of
+the search index export (see below). Every export answers `TRANSIENT` once the process is stopping.
 
 **Reading a file back.** `delivery.readIndexFile:<file>` answers one of the four files, named by its argument
 (`sitemap.xml`, `robots.txt`, `llms.txt` or `llms-full.txt`), as a binary result: the bytes stored at
@@ -277,6 +280,102 @@ stays (`https://example.org/de/` → `https://example.org/de`), so the home page
 and every other page's has no trailing slash. `normalizeSiteUrl` and `pageUrl` from
 `@michaelthielemann/kestrel-delivery-static/site-url` give that same form, for a canonical link that has to
 equal the sitemap's `<loc>`; that subpath imports nothing, so page code that also runs in the browser can use it.
+
+## Search index
+
+With `search: { enabled: true }` (default `false`; needs `"html"` in `formats`) `delivery.exportSearchIndex` writes one
+JSON file per delivered locale, `<prefix>_search/<locale>.json`, with the text of every delivered page. The browser
+loads the file of its locale and searches it there: matching, ranking and highlighting belong to the site, and no
+search term reaches a server. A site without locales gets `_search/und.json`. The file is `application/json;
+charset=utf-8`, with a `.gz` copy under `precompress`:
+
+```json
+{ "version": 1, "locale": "de", "entries": [{ "url": "/leistungen", "title": "…", "description": "…", "headings": ["…"], "text": "…" }] }
+```
+
+- `url` is the path of the page from the root of the site, so the file needs no `siteUrl`; a base path of `siteUrl` is
+  not part of it. Entries are sorted by it.
+- `title` and `description` follow the rule of `llms.txt` (`seo.title`, else the title; `seo.description`), on one line.
+  An empty `description` is left out.
+- `headings` are the h1 to h6 of `<main>` in order, without one that equals `title`.
+- `text` is the rest of `<main>` as plain text: entities resolved, whitespace collapsed, soft hyphens removed. It can
+  contain `<` and `&` as characters, so insert it as text, never as HTML.
+- `version` rises only when an existing field changes its meaning or goes. A reader ignores fields it does not know and
+  treats another `version` as no index.
+
+The file has no timestamp, so the same content gives the same bytes.
+
+**What is in it.** The entries of the index files (see "Entries" above), with text from the stored HTML only, never from
+the document. A draft, a hidden block the renderer did not get, a withheld address and the text of another locale are
+therefore never in it. **`seo.noindex` also takes a page out of the site search**, not only out of search engines: a
+page that visitors should find with the site's own search must not be `noindex`, and there is no separate switch. A page
+whose delivered `<head>` has a robots meta with `noindex` or `none` is left out as well, and so is a page whose HTML
+file is missing; both are logged with their path, never with their text. The module has no access rules per page: a page
+that only a server in front of the export protects is in the file like any other unless it is `noindex`.
+
+**What is left out of a page**: scripts, styles, forms, buttons and the other elements `llms-full.txt` leaves out,
+`<nav>`, every element with a `hidden` attribute, and every element with `data-kestrel-search="off"`. Set that attribute
+on a block that repeats the text of other pages, such as a list of teasers, so that a search finds the page itself and
+not every page that shows its teaser. It also works on `<main>`. Images contribute no text, also not their `alt`.
+Without a `<main>` the whole `<body>` counts.
+
+**A page that is taken offline.** The export reads the stored HTML, so it runs after the re-renders. A withdrawn page does
+not wait for that: `delivery.exportIndexes`, which runs about a second after a save and before a backlog of renders,
+takes every page that is no longer listed out of the file and its `.gz` copy, and drops its text from memory. This
+covers a page that was unpublished, deleted, set to `noindex`, redirected or moved, and one whose path another page took
+over. If a file cannot be written, `delivery.exportIndexes` fails after writing the other index files and is retried
+like any failed index export. An export that was already reading pages reads the list again right before each write and
+leaves out what went meanwhile. The changed text of a page that stays online, and a robots meta that only the rendered
+page has, follow with the next `delivery.exportSearchIndex`.
+
+`delivery_state` keeps, per file, the sha256 of what was written and which page each entry belongs to, eight characters
+per entry. After a restart the first index export reads each file once and compares. Entries it cannot attribute to a
+page that is still listed, for example because the file is newer than a restored database, are taken out, and a full
+export is asked for.
+
+**When the option or a locale is turned off**, `delivery.exportIndexes` removes the files the module wrote and their
+copies, each only while it still holds what the module wrote; a file of the site's own is left alone. While the option
+is on, the module owns the file of every delivered locale and overwrites it.
+
+**Size.** The file is loaded as a whole, so its size bounds the number of pages. Measured with German texts of about
+1,750 (short) and 3,500 (long) characters per page:
+
+| Pages | JSON, short / long | gzip, short / long | gzip, long texts cut at 500 characters | gzip, no text |
+|---|---|---|---|---|
+| 200 | 0.44 / 0.81 MB | 0.16 / 0.29 MB | 0.06 MB | 0.03 MB |
+| 2,000 | 4.1 / 7.7 MB | 1.4 / 2.7 MB | 0.58 MB | 0.28 MB |
+| 10,000 | 20 / 39 MB | 6.9 / 13.7 MB | 2.9 MB | 1.4 MB |
+
+One file per locale works well up to about 2,000 pages. For more, `search.maxTextChars` bounds the text per page, cut at
+a word end; `0` keeps only titles, descriptions and headings. An export that writes a file above `search.warnBytes`
+(default 4 MiB, uncompressed) logs a warning that names the option.
+
+**Memory.** The extracted text of each page stays in memory, keyed by the status row's version and the key of its HTML
+file, so an export reads and converts only the pages rendered since the last one, under the same rules as the
+llms-full.txt export. The kept text is bounded to 16 Mi characters, about 16 to 32 MiB of memory; that holds about
+4,500 long pages of all locales together, and the pages beyond it are read from the blob store on every export. While an
+export runs it also holds the text of every page and the file it writes: in a test with 10,000 long pages the process
+grew by about 500 MB for that time, with 2,000 pages by about 100 MB. `maxTextChars` lowers all of these.
+
+**Serving the file.** A static host serves it like the pages. The file holds the text of all of them, so protect `/_search/` as strictly as
+the most protected page. Send
+`Cache-Control: no-cache` for it, so that a withdrawn page does not live on in caches, and compress
+`application/json`. An origin without a static host in front answers it with `delivery.readSearchIndex`:
+
+```ts
+triggers: [{ http: "GET /_search/:file", pipeline: "serveSearchIndex" }],
+```
+
+```ts
+definePipeline({ name: "serveSearchIndex", steps: ["delivery.readSearchIndex"] });
+```
+
+`params.file` must be `<locale>.json` of a delivered locale; every other name, a file no export has written yet and
+every file while the option is off answer `NOT_FOUND` (404). The answer has the caching headers of
+`delivery.readIndexFile`, and like that step it checks no permission and starts no export. In a composition with
+`authz-roles`, end the pipeline with `authz.fields:<resource>?shape=file` and grant that resource
+`headers.cache-control` and `headers.etag`, as `examples/minimal` does. Add `/_search` to `reservedPaths` when an origin
+answers it, so no page is delivered below it.
 
 ## Dependent outputs
 
@@ -335,11 +434,11 @@ definePipeline({ name: "pathsMovedDelivery", steps: ["delivery.markMoved"] });
 modules: [
   {
     use: "@michaelthielemann/kestrel-events-queue",
-    config: { lanes: { pages: ["republishOutput", "refreshLlms"], indexes: ["refreshIndexes"] }, delayMs: { refreshIndexes: 1000, refreshLlms: 3000 } },
+    config: { lanes: { pages: ["republishOutput", "refreshLlms", "refreshSearch"], indexes: ["refreshIndexes"] }, delayMs: { refreshIndexes: 1000, refreshLlms: 3000, refreshSearch: 3000 } },
   },
   {
     use: "@michaelthielemann/kestrel-delivery-static",
-    config: { types: { pages: {} }, siteUrl: "https://example.org", robots: { policy: "allow" }, llms: { full: true }, dependencies: { render: "events", rendererReadsDocument: true } },
+    config: { types: { pages: {} }, siteUrl: "https://example.org", robots: { policy: "allow" }, llms: { full: true }, search: { enabled: true }, dependencies: { render: "events", rendererReadsDocument: true } },
   },
 ],
 triggers: [
@@ -353,6 +452,7 @@ triggers: [
   { event: "delivery.outputStale", pipeline: "republishOutput" },
   { event: "delivery.indexesStale", pipeline: "refreshIndexes" },
   { event: "delivery.llmsStale", pipeline: "refreshLlms" },
+  { event: "delivery.searchStale", pipeline: "refreshSearch" },
   { cron: "*/5 * * * *", pipeline: "resumeStalePages" },
 ],
 ```
@@ -364,6 +464,7 @@ definePipeline({ name: "mediaDependents", steps: ["delivery.markDependents:media
 definePipeline({ name: "republishOutput", steps: ["delivery.republishOutput"] });
 definePipeline({ name: "refreshIndexes", steps: ["delivery.exportIndexes"] });
 definePipeline({ name: "refreshLlms", steps: ["delivery.exportLlmsFull"] });
+definePipeline({ name: "refreshSearch", steps: ["delivery.exportSearchIndex"] });
 definePipeline({ name: "resumeStalePages", steps: ["delivery.resumeStale"] });
 ```
 
@@ -375,7 +476,7 @@ trash pipelines; without a pipeline that raises them, boot warns about each.
 
 Boot fails with `"events"` unless a trigger runs `delivery.republishOutput` on `delivery.outputStale` and
 `delivery.exportIndexes` on `delivery.indexesStale`, and, with `llms.full`, `delivery.exportLlmsFull` on
-`delivery.llmsStale`; it also fails under `events-direct`, which would run every re-render inside the request that
+`delivery.llmsStale` and, with `search.enabled`, `delivery.exportSearchIndex` on `delivery.searchStale`; it also fails under `events-direct`, which would run every re-render inside the request that
 marked it.
 
 **Index exports.** `delivery.requestIndexes` belongs after every step that changes what the index files list:
@@ -384,25 +485,26 @@ pipeline that runs `delivery.checkBuild` at boot, so a changed `siteUrl` or `rob
 restart. It runs nothing itself:
 
 - With `"events"` it raises `delivery.indexesStale` (`coalesceKey: "indexes"`) and, with `llms.full`,
-  `delivery.llmsStale` (`coalesceKey: "llms"`). Both events carry no other data: coalescing keeps the first event of a
-  window, and both exports read the current state. With `events-queue`, `delayMs` holds each job back for a fixed
+  `delivery.llmsStale` (`coalesceKey: "llms"`), and with `search.enabled` `delivery.searchStale`
+  (`coalesceKey: "search"`). The events carry no other data: coalescing keeps the first event of a
+  window, and every export reads the current state. With `events-queue`, `delayMs` holds each job back for a fixed
   window, so one export follows a burst of saves; a delayed pipeline is never relayed into the request.
 - With `"background"` the loop exports the index files once `dependencies.indexesDelayMs` (default 1000) passed
   after the first request, before its next batch of at most five renders, so the files never wait for a re-render
   backlog. A later request inside that window joins it without moving it. A failed index export is logged and
   retried after `dependencies.backoffSeconds`, and the renders go on; a new request still exports once its own window
-  passed, so the first save after an outage is not held back by the backoff. llms-full.txt is exported once no render
-  is due and no index window is open, with the same retry, and while it reads the stored pages it lets an index
-  export that came due run between two of them.
+  passed, so the first save after an outage is not held back by the backoff. The search index files and llms-full.txt are exported once no render
+  is due and no index window is open, with the same retry, and while such an export reads the stored pages it lets an
+  index export that came due run between two of them.
 
-After each re-render, llms-full.txt is asked for again (it reads the HTML), and the index files only when the
+After each re-render, llms-full.txt and the search index are asked for again (they read the HTML), and the index files only when the
 output's path changed or the output started or stopped serving a file; a `live` output that fails and keeps its path
 asks for nothing. `delivery.resumeStale` asks for the index files only when they may be behind: the last index
 export failed, was cut off or never ran; a status row changed, or `delivery.requestIndexes` was called, since that
 export began (with `claimTtlSeconds` of margin); or the pass itself removed status rows or released expired claims,
 in which case it also records the request in `delivery_state`, so a restart before the export does not lose it. This
 repairs a lost or dead-lettered export and removes a deleted page that never got its export, and a pass with nothing
-to do writes nothing and starts no export. It asks for llms-full.txt again while its last export failed. A changed
+to do writes nothing and starts no export. It asks for llms-full.txt and for the search index again while the last export of each failed. A changed
 `siteUrl` or `robots.policy` changes no status row, so it reaches the files after a restart only through
 `delivery.requestIndexes` in the pipeline that runs `delivery.checkBuild`; the recovery pass does not repair a boot
 pipeline without it.
@@ -658,18 +760,20 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `delivery.unpublish:<arg>` | Remove rendered output of a <arg> | `params.id`, `payload` | – | object | – | 400 no document id in params or the event payload | – | no |
 | `delivery.readStatus:<arg>` | Publish status per locale of a <arg> | `params.id` | `result` | – | object[] | 400 missing id | – | yes |
 | `delivery.publishAll:<arg>` | Re-render every <arg> | – | `result` | – | { documents: number, live: number, errors: number, withheld: number, … } | – | – | no |
-| `delivery.exportIndexes` | Write sitemap.xml, robots.txt and llms.txt from the outputs that serve a file (live or error) of every delivered type, skipping noindex pages (adds `_indexes: { entries }` to the result) | – | `result._indexes` | – | { _indexes: object, … } | 503 a file could not be written or a dependency failed | – | no |
+| `delivery.exportIndexes` | Write sitemap.xml, robots.txt and llms.txt from the outputs that serve a file (live or error) of every delivered type, skipping noindex pages, and with `search.enabled` take the pages that are no longer among them out of the search index files, without waiting for a render (adds `_indexes: { entries }` to the result) | – | `result._indexes` | – | { _indexes: object, … } | 503 a file could not be written or a dependency failed | – | no |
 | `delivery.exportLlmsFull` | Write llms-full.txt from the stored HTML of the same entries when `llms.full` is set (adds `_llmsFull: { entries }` to the result) | – | `result._llmsFull` | – | { _llmsFull: object, … } | 503 the file could not be written or a dependency failed | – | no |
+| `delivery.exportSearchIndex` | Write one search index file per delivered locale, `_search/<locale>.json` under the prefix, from the stored HTML of the same entries when `search.enabled` is set (adds `_searchIndex: { entries }` to the result) | – | `result._searchIndex` | – | { _searchIndex: object, … } | 503 a file could not be written or a dependency failed | – | no |
 | `delivery.markDependents:<arg>` | Mark every published output whose last render read the changed <arg> (payload id and ids) for a re-render, and start it outside the request (adds `_dependents: { marked }` to the result) | `payload` | `result._dependents` | object | { _dependents: object, … } | 503 the marks or their jobs could not be written | – | no |
 | `delivery.markMoved` | Mark the outputs of every delivered locale of every document in payload.moves (site.pathsMoved) and every output linking to one of them for a re-render at its new path, and start it outside the request (adds `_moved: { marked }` to the result) | `payload` | `result._moved` | { moves: object[], … } | { _moved: object, … } | 400 payload.moves is missing or malformed; 503 the marks or their jobs could not be written | – | no |
 | `delivery.markAll:<arg>` | Mark every <arg> output for a re-render in the background, including documents that were never delivered (adds `marked` to the result) | – | `result` | – | { marked: integer, … } | 503 the marks or their jobs could not be written | – | no |
 | `delivery.checkBuild` | Mark every delivered output for a re-render when payload.build differs from the stored build or result._databaseRestoredAt, set by an earlier step, names a database restore not handled yet, then store both | `payload`, `result._databaseRestoredAt?` | `result` | { build: string, … } | { changed: boolean, restored: boolean, marked: integer, … } | 400 payload.build is missing; 503 the marks could not be written; the build is not stored | – | no |
 | `delivery.republishOutput` | Render one marked output (payload type, docId, locale) under a claim; a failed render is recorded on the output and answered as an error so the event delivery retries it | `payload` | `result` | { type: string, docId: string, locale: string, … } | { rendered: boolean, state: "live" \| "error" \| "draft" \| "withheld" \| null, … } | 400 payload needs type, docId and locale; 503 the render failed or another render holds the output | – | no |
-| `delivery.requestIndexes` | Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full`) without running it here | – | – | – | – | 503 with dependencies.render "events": the export request could not be queued | – | no |
+| `delivery.requestIndexes` | Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here | – | – | – | – | 503 with dependencies.render "events": the export request could not be queued | – | no |
 | `delivery.resumeStale` | Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export when the index files may be behind | – | `result` | – | { released: integer, swept: integer, dispatched: integer, aged: integer, orphans: integer, undelivered: object[], … } | – | – | no |
 | `delivery.retryStale` | Reset the attempts of every output whose re-render failed maxAttempts times and start it again (adds `retried` to the result) | – | `result` | – | { retried: integer, … } | – | – | no |
-| `delivery.readStaleStatus` | How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index and llms-full.txt exports, and the outputs unpublished because their type or locale is no longer delivered | – | `result` | – | { stale: integer, failed: integer, rendering: integer, unknown: integer, oldestStaleAt: number \| null, abandoned: integer, exports: object, undelivered: object \| null, orphans: object \| null, withheld: object, … } | – | – | yes |
+| `delivery.readStaleStatus` | How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt and search index exports, and the outputs unpublished because their type or locale is no longer delivered | – | `result` | – | { stale: integer, failed: integer, rendering: integer, unknown: integer, oldestStaleAt: number \| null, abandoned: integer, exports: object, undelivered: object \| null, orphans: object \| null, withheld: object, … } | – | – | yes |
 | `delivery.readIndexFile:<arg>` | Answer <arg> as the last export stored it under the prefix, with the content type the export writes it with, its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export | – | `result` | – | – | 404 no <arg> has been exported; 503 the blob store could not be read | – | no |
+| `delivery.readSearchIndex` | Answer the search index file params.file, `<locale>.json` of a delivered locale, as the last export stored it, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export | `params.file` | `result` | – | – | 404 the name is not the file of a delivered locale, the search is off or no export has written the file; 503 the blob store could not be read | – | no |
 
 Pipelines in `examples/minimal` using these steps:
 
@@ -680,6 +784,7 @@ Pipelines in `examples/minimal` using these steps:
 - **publishAllPages** (POST /admin/publish-all/pages): `authn.requireUser` → `authz.requireRole` → `authz.require:pages.manage` → **`delivery.publishAll:pages`** → `redirects.export` → **`delivery.requestIndexes`**
 - **publishPage** (event page.created, event page.updated, event page.restored, event page.translationRemoved): **`delivery.publish:pages`** → **`delivery.requestIndexes`**
 - **resumeStalePages** (cron */5 * * * *): **`delivery.resumeStale`**
+- **serveSearchIndex** (GET /_search/:file): **`delivery.readSearchIndex`** → `authz.fields:indexFile?shape=file`
 - **settingsDependents** (event settings.updated): **`delivery.markDependents:settings`** → **`delivery.requestIndexes`**
 - **unpublishPage** (event page.deleted): **`delivery.unpublish:pages`** → **`delivery.requestIndexes`**
 

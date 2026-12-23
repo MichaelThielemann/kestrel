@@ -931,7 +931,8 @@ path, since a failed render keeps its previous output online (except that a fail
 `types`: drafts are absent, and a language only appears once it is itself published. For each row,
 the document is read; an empty `seo`/title field is filled from the default language only when the
 default language is itself published, the same rule `GET /site/*path` and static delivery apply.
-`seo.noindex === true` excludes the page from `sitemap.xml` and both llms files. While published
+`seo.noindex === true` excludes the page from `sitemap.xml`, both llms files and the search index (see below), so it is
+not found by the site's own search either. While published
 pages exist but none has a rendered output yet, `sitemap.xml` and `llms.txt` are left as they are.
 
 `sitemap.xml`: one `<url>` per page with the absolute `<loc>` (`siteUrl` plus the path, `/` for the
@@ -982,6 +983,32 @@ Boot checks: `siteUrl` must be an absolute `http` or `https` URL without query o
 absent entirely, only the fallback heading is used); `full` requires `"html"` in `formats`. If
 `seoField` or `descriptionField` is missing from the model, only the filter or the blockquote is
 skipped, respectively.
+
+### Search index: `/_search/<locale>.json`
+
+With `search: { enabled: true }` (off by default, on in the example) `delivery-static` writes one JSON file per language
+next to the pages, `site/_search/de.json` and `site/_search/en.json` in the example, for a search that runs entirely in
+the browser. nginx serves them statically; the example also answers them itself:
+
+| Method | Path | Response |
+|---|---|---|
+| GET | `/_search/:file` | `<locale>.json` of a delivered language as `application/json; charset=utf-8`, public, with an `ETag` and `Cache-Control: no-cache`; 404 for any other name and before the first export |
+
+```json
+{ "version": 1, "locale": "de", "entries": [{ "url": "/leistungen", "title": "…", "description": "…", "headings": ["…"], "text": "…" }] }
+```
+
+`url` is the path from the root, `description` is absent when empty, and `headings` leaves out one that equals the
+title. `text` is plain text from the `<main>` of the delivered page and may contain `<` or `&`: show it as text, never as
+HTML. Ignore unknown fields, and treat a `version` other than `1` as no index.
+
+The files list the same pages as `sitemap.xml` and the llms files. **`seo.noindex` therefore also takes a page out of the
+site search**, not only out of search engines. A page that is unpublished, deleted, moved, redirected or set to
+`noindex` leaves the files about a second after the save, before any waiting re-render; new and changed text follows
+after the re-renders. `data-kestrel-search="off"` on an element keeps its text out, for blocks that repeat other pages.
+`search.maxTextChars` bounds the text per page and is worth setting above about 2,000 pages per language; a file above
+`search.warnBytes` (4 MiB) logs a warning. The outcome of the last export is `exports.search` of
+`delivery.readStaleStatus`. The sizes and the memory it takes are in the delivery-static README, "Search index".
 
 ## Database replication (admin, permission `system.manage`)
 

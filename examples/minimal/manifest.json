@@ -1740,6 +1740,10 @@
                 "pattern",
                 "target",
                 "status"
+              ],
+              "indexFile": [
+                "headers.cache-control",
+                "headers.etag"
               ]
             },
             "redacted": false,
@@ -2497,7 +2501,8 @@
             "set": true,
             "status": "set",
             "value": [
-              "/media"
+              "/media",
+              "/_search"
             ],
             "redacted": false,
             "default": []
@@ -3774,7 +3779,8 @@
             "set": true,
             "status": "set",
             "value": [
-              "/media"
+              "/media",
+              "/_search"
             ],
             "redacted": false,
             "default": []
@@ -3969,10 +3975,10 @@
             "type": "object",
             "required": false,
             "secret": false,
-            "set": false,
-            "status": "default",
+            "set": true,
+            "status": "set",
             "value": {
-              "enabled": false,
+              "enabled": true,
               "maxTextChars": null,
               "warnBytes": 4194304
             },
@@ -3984,9 +3990,9 @@
             "type": "boolean",
             "required": false,
             "secret": false,
-            "set": false,
-            "status": "default",
-            "value": false,
+            "set": true,
+            "status": "set",
+            "value": true,
             "redacted": false,
             "default": false
           },
@@ -4159,6 +4165,7 @@
         "delivery.publishAll",
         "delivery.exportIndexes",
         "delivery.exportLlmsFull",
+        "delivery.exportSearchIndex",
         "delivery.markDependents",
         "delivery.markMoved",
         "delivery.markAll",
@@ -4168,14 +4175,16 @@
         "delivery.resumeStale",
         "delivery.retryStale",
         "delivery.readStaleStatus",
-        "delivery.readIndexFile"
+        "delivery.readIndexFile",
+        "delivery.readSearchIndex"
       ],
       "eventHook": false,
       "atomicScope": false,
       "emits": [
         "delivery.outputStale",
         "delivery.indexesStale",
-        "delivery.llmsStale"
+        "delivery.llmsStale",
+        "delivery.searchStale"
       ]
     },
     {
@@ -18557,7 +18566,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Write sitemap.xml, robots.txt and llms.txt from the outputs that serve a file (live or error) of every delivered type, skipping noindex pages (adds `_indexes: { entries }` to the result)",
+        "summary": "Write sitemap.xml, robots.txt and llms.txt from the outputs that serve a file (live or error) of every delivered type, skipping noindex pages, and with `search.enabled` take the pages that are no longer among them out of the search index files, without waiting for a render (adds `_indexes: { entries }` to the result)",
         "reads": [],
         "writes": [
           "result._indexes"
@@ -18618,6 +18627,41 @@
         },
         "errors": {
           "503": "the file could not be written or a dependency failed"
+        }
+      }
+    },
+    {
+      "name": "delivery.exportSearchIndex",
+      "module": "delivery/static",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "Write one search index file per delivered locale, `_search/<locale>.json` under the prefix, from the stored HTML of the same entries when `search.enabled` is set (adds `_searchIndex: { entries }` to the result)",
+        "reads": [],
+        "writes": [
+          "result._searchIndex"
+        ],
+        "extendsOutput": {
+          "type": "object",
+          "properties": {
+            "_searchIndex": {
+              "type": "object",
+              "properties": {
+                "entries": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "entries"
+              ]
+            }
+          },
+          "required": [
+            "_searchIndex"
+          ]
+        },
+        "errors": {
+          "503": "a file could not be written or a dependency failed"
         }
       }
     },
@@ -18894,7 +18938,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full`) without running it here",
+        "summary": "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here",
         "reads": [],
         "writes": [],
         "errors": {
@@ -18995,7 +19039,7 @@
       "factory": false,
       "description": {
         "effect": "read",
-        "summary": "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index and llms-full.txt exports, and the outputs unpublished because their type or locale is no longer delivered",
+        "summary": "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt and search index exports, and the outputs unpublished because their type or locale is no longer delivered",
         "reads": [],
         "writes": [
           "result"
@@ -19084,11 +19128,41 @@
                     "error",
                     "skipped"
                   ]
+                },
+                "search": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "at": {
+                      "type": "number"
+                    },
+                    "entries": {
+                      "type": "integer"
+                    },
+                    "error": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "skipped": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "entries",
+                    "error",
+                    "skipped"
+                  ]
                 }
               },
               "required": [
                 "indexes",
-                "llmsFull"
+                "llmsFull",
+                "search"
               ]
             },
             "undelivered": {
@@ -19287,6 +19361,26 @@
         "binary": true,
         "errors": {
           "404": "no <arg> has been exported",
+          "503": "the blob store could not be read"
+        }
+      }
+    },
+    {
+      "name": "delivery.readSearchIndex",
+      "module": "delivery/static",
+      "factory": false,
+      "description": {
+        "effect": "read",
+        "summary": "Answer the search index file params.file, `<locale>.json` of a delivered locale, as the last export stored it, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export",
+        "reads": [
+          "params.file"
+        ],
+        "writes": [
+          "result"
+        ],
+        "binary": true,
+        "errors": {
+          "404": "the name is not the file of a delivered locale, the search is off or no export has written the file",
           "503": "the blob store could not be read"
         }
       }
@@ -36950,7 +37044,7 @@
           "module": "delivery/static",
           "description": {
             "effect": "write",
-            "summary": "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full`) without running it here",
+            "summary": "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here",
             "reads": [],
             "writes": [],
             "errors": {
@@ -37138,7 +37232,7 @@
           "module": "delivery/static",
           "description": {
             "effect": "write",
-            "summary": "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full`) without running it here",
+            "summary": "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here",
             "reads": [],
             "writes": [],
             "errors": {
@@ -43764,6 +43858,59 @@
       ]
     },
     {
+      "name": "serveSearchIndex",
+      "steps": [
+        {
+          "spec": "delivery.readSearchIndex",
+          "name": "delivery.readSearchIndex",
+          "module": "delivery/static",
+          "description": {
+            "effect": "read",
+            "summary": "Answer the search index file params.file, `<locale>.json` of a delivered locale, as the last export stored it, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export",
+            "reads": [
+              "params.file"
+            ],
+            "writes": [
+              "result"
+            ],
+            "binary": true,
+            "errors": {
+              "404": "the name is not the file of a delivered locale, the search is off or no export has written the file",
+              "503": "the blob store could not be read"
+            }
+          }
+        },
+        {
+          "spec": "authz.fields:indexFile?shape=file",
+          "name": "authz.fields",
+          "module": "authz/roles",
+          "description": {
+            "effect": "none",
+            "summary": "Keep only the indexFile fields the caller may see: anonymousFields.indexFile without an identity or a configured role; otherwise everything when one of its roles has no field grant for indexFile, else the union of its roles' grants and the anonymous one",
+            "reads": [
+              "identity?",
+              "result?"
+            ],
+            "writes": [
+              "result?"
+            ],
+            "errors": {
+              "403": "no field grant on indexFile for a caller without an identity or a configured role"
+            },
+            "narrows": {
+              "shape": "file",
+              "answers": {
+                "anonymous": [
+                  "headers.cache-control",
+                  "headers.etag"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "setMediaFraming",
       "steps": [
         {
@@ -45749,7 +45896,7 @@
           "module": "delivery/static",
           "description": {
             "effect": "write",
-            "summary": "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full`) without running it here",
+            "summary": "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here",
             "reads": [],
             "writes": [],
             "errors": {
@@ -47655,7 +47802,7 @@
           "module": "delivery/static",
           "description": {
             "effect": "write",
-            "summary": "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full`) without running it here",
+            "summary": "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here",
             "reads": [],
             "writes": [],
             "errors": {
@@ -51026,6 +51173,11 @@
         "method": "GET",
         "path": "/site/*path",
         "pipeline": "resolvePage"
+      },
+      {
+        "method": "GET",
+        "path": "/_search/:file",
+        "pipeline": "serveSearchIndex"
       },
       {
         "method": "GET",

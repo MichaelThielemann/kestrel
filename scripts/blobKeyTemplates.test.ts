@@ -111,7 +111,7 @@ describe.each(FIXTURE_VERSIONS)("the blob key templates of the modules, on the %
       fresh.id = boundaryCast<{ id: string }>(uploaded.result, "json").id;
       await variantsRendered(copy.db, fresh.id, manifest.imageSizes.length);
       expect((await kestrel.run("publishAllPages", { trigger, headers, payload: {} })).status).toBe(200);
-      await exportSettled(copy, templates.filter((t) => t.module.endsWith("delivery-static") && !t.pattern.includes("{")).map((t) => `${t.prefix}${t.pattern}`));
+      await exportSettled(copy, templates.filter((t) => t.module.endsWith("delivery-static")).map((t) => `${t.prefix}${t.pattern.replace("{locale}", "de")}`).filter((key) => !key.includes("{")));
     } finally {
       await kestrel.stop();
     }
@@ -127,7 +127,8 @@ describe.each(FIXTURE_VERSIONS)("the blob key templates of the modules, on the %
 
   it("describes every kind of key the modules write with the reference configuration and the options the fixture booted with", () => {
     const precompressed = bootedConfig(manifest, "@michaelthielemann/kestrel-delivery-static", {}).precompress === true;
-    const copies = precompressed ? ["gzip copy of a rendered output", "sitemap.xml.gz", "robots.txt.gz", "llms.txt.gz", "llms-full.txt.gz"].map((name) => `delivery-static: ${name}`) : [];
+    const searched = templates.some((template) => template.name === "search index");
+    const copies = precompressed ? ["gzip copy of a rendered output", "sitemap.xml.gz", "robots.txt.gz", "llms.txt.gz", "llms-full.txt.gz", ...(searched ? ["search index.gz"] : [])].map((name) => `delivery-static: ${name}`) : [];
     expect(templates.map((t) => `${t.module.replace("@michaelthielemann/kestrel-", "")}: ${t.name}`)).toEqual([
       "media-default: original",
       "media-default: public copy",
@@ -138,6 +139,7 @@ describe.each(FIXTURE_VERSIONS)("the blob key templates of the modules, on the %
       "delivery-static: robots.txt",
       "delivery-static: llms.txt",
       "delivery-static: llms-full.txt",
+      ...(searched ? ["delivery-static: search index"] : []),
       ...copies,
       "redirects-default: redirect list",
       ...(transferBooted ? ["transfer-default: part of an uploaded file", "transfer-default: part of an export archive", "transfer-default: media file staged by an import"] : []),
@@ -212,5 +214,13 @@ describe("the blob key templates of delivery-static with precompress", () => {
       expect(matching(`site/${file}.gz`)).toEqual([`${file}.gz`]);
       expect(matching(`site/${file}`)).toEqual([file]);
     }
+  });
+
+  it("lists the search index files of the locales, and their copies, only with search.enabled", () => {
+    const templates = deliveryTemplates({ ...base, precompress: true, search: { enabled: true } }).map((template) => ({ ...template, matcher: matcherOf(template, [], []) }));
+    const matching = (key: string): string[] => templates.filter((template) => template.matcher.test(key)).map((template) => template.name);
+    expect(matching("site/_search/de.json")).toEqual(["search index"]);
+    expect(matching("site/_search/de-CH.json.gz")).toEqual(["search index.gz"]);
+    expect(names(base)).not.toContain("search index");
   });
 });

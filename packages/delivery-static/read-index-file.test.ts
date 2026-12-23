@@ -98,6 +98,42 @@ async function setUp(options: { blobs?: Blobstore; config?: Record<string, unkno
 
 const sha256 = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
 
+describe("delivery.exportSearchIndex and delivery.readSearchIndex", () => {
+  const search = { search: { enabled: true } };
+  const run = (instance: Delivery, step: string, file?: string) => runPipeline(definePipeline({ name: "searchIndex", steps: [step] }), file === undefined ? {} : { params: { file } }, { modules: [{ module, instance }] });
+
+  it("exports the files and answers one with its exact bytes, type and caching headers", async () => {
+    const s = await setUp({ config: search });
+    await s.publishPage("kontakt", "Kontakt");
+    expect((await run(s.instance, "delivery.exportSearchIndex")).result).toEqual({ _searchIndex: { entries: 1 } });
+    const stored = await readFile(join(s.root, "site", "_search", "de.json"));
+    const response = responseForRun(await run(s.instance, "delivery.readSearchIndex", "de.json"), []);
+    expect(response.status).toBe(200);
+    expect(response.headers).toMatchObject({ "content-type": "application/json; charset=utf-8", etag: `"${sha256(stored)}"`, "cache-control": "no-cache" });
+    expect(Buffer.from(response.body).equals(stored)).toBe(true);
+  });
+
+  it("answers 404 before an export, for a locale that is not delivered, for any other name and while the search is off, and never repeats the name", async () => {
+    const s = await setUp({ config: search });
+    await s.publishPage("kontakt", "Kontakt");
+    expect((await run(s.instance, "delivery.readSearchIndex", "de.json")).status).toBe(404);
+    expectOk(await s.instance.exportSearchIndex());
+    for (const name of ["en.json", "de.json.gz", "../llms.txt", "de", "und.json", undefined]) {
+      const answer = await run(s.instance, "delivery.readSearchIndex", name);
+      expect([answer.status, answer.code], String(name)).toEqual([404, "NOT_FOUND"]);
+      expect(answer.error).toBe("delivery.readSearchIndex: no search index of this name has been exported");
+    }
+    const off = await setUp();
+    expect((await run(off.instance, "delivery.readSearchIndex", "de.json")).status).toBe(404);
+  });
+
+  it("answers 503 when the store fails", async () => {
+    const failing: Blobstore = { put: async () => ok(), get: async () => err(failure("TRANSIENT", "store unavailable")), remove: async () => ok(), move: async () => ok(), list: async () => ok([]) };
+    const s = await setUp({ blobs: failing, config: search });
+    expect((await run(s.instance, "delivery.readSearchIndex", "de.json")).status).toBe(503);
+  });
+});
+
 const EXPECTED_TYPES: Record<string, string> = {
   "sitemap.xml": "application/xml; charset=utf-8",
   "robots.txt": "text/plain; charset=utf-8",

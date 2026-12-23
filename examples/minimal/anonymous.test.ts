@@ -243,6 +243,15 @@ interface Seeded {
   variantFiles: string[];
 }
 
+async function searchIndexed(base: string, url: string): Promise<void> {
+  for (let i = 0; i < 400; i++) {
+    const { json } = await request(base, "GET", "/_search/de.json");
+    if (isRecord(json) && Array.isArray(json.entries) && json.entries.some((entry) => isRecord(entry) && entry.url === url)) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`${url} did not reach the search index`);
+}
+
 async function seed(base: string): Promise<Seeded> {
   const token = String((await ok(base, "POST", "/login", { json: { username: "admin", password: "kestrel-demo" } })).token);
   const form = new FormData();
@@ -259,6 +268,7 @@ async function seed(base: string): Promise<Seeded> {
   await ok(base, "PUT", "/settings", { token, json: { locale: "de", title: "Seite", description: "Beschreibung", navigation: [{ label: "Start", path: "/" }] } });
   await ok(base, "PUT", "/redirects", { token, json: { rules: [{ from: "/alt", to: "/programm" }] } });
   await ok(base, "PATCH", `/pages/${homeId}`, { token, json: { locale: "en", title: "SENTINEL-EN-DRAFT" } });
+  await searchIndexed(base, "/programm");
   const item = await ok(base, "GET", `/media/${mediaId}`, { token });
   const variants = boundaryCast<Array<{ path: string }>>(item.variants, "json");
   const fileOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -269,6 +279,7 @@ function requestsFor(s: Seeded): Record<string, string[]> {
   return {
     "GET /settings": ["/settings", "/settings?locale=en"],
     "GET /redirects.json": ["/redirects.json"],
+    "GET /_search/:file": ["/_search/de.json", "/_search/en.json"],
     "GET /site/*path": ["/site/", "/site/en", "/site/programm", "/site/alt", "/site/entwurf"],
     "GET /pages": ["/pages", "/pages?locale=en"],
     "GET /pages/:id": [`/pages/${s.homeId}`, `/pages/${s.homeId}?locale=en`, `/pages/${s.programmId}`, `/pages/${s.draftId}`],

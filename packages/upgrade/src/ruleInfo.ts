@@ -49,7 +49,7 @@ export const deliveryDependentsRule: Rule = {
     const dependencies = isRecord(entry.config) && isRecord(entry.config.dependencies) ? entry.config.dependencies : {};
     if (dependencies.render === "events" && !eventTriggers.some((t) => t.event === "delivery.outputStale" && runs(t.pipeline, "delivery.republishOutput"))) missing.push('dependencies.render is "events" but no trigger runs delivery.republishOutput on delivery.outputStale, which fails boot');
     if (missing.length === 0) return [];
-    return [infoFinding("delivery/dependents", "delivery/dependents", `delivery-static publishes on events, but ${missing.join("; ")}`, "add dependents pipelines (delivery.markDependents:<type>) on the change events of pages, settings, media and every collection a page shows, a resumeStale cron, and delivery.requestIndexes after delivery.checkBuild; with render \"events\", also the job triggers on delivery.outputStale, delivery.indexesStale and, with llms.full, delivery.llmsStale", { file: ctx.project.configFile }, upgradingDocs("delivery-dependents"))];
+    return [infoFinding("delivery/dependents", "delivery/dependents", `delivery-static publishes on events, but ${missing.join("; ")}`, "add dependents pipelines (delivery.markDependents:<type>) on the change events of pages, settings, media and every collection a page shows, a resumeStale cron, and delivery.requestIndexes after delivery.checkBuild; with render \"events\", also the job triggers on delivery.outputStale, delivery.indexesStale and, with llms.full, delivery.llmsStale and, with search.enabled, delivery.searchStale", { file: ctx.project.configFile }, upgradingDocs("delivery-dependents"))];
   },
 };
 

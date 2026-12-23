@@ -295,6 +295,7 @@ const UNDECLARED_READ_EXCEPTIONS = new Map<string, string>([
     "backup-blobstore/checkRestored",
     "delivery-static/exportIndexes",
     "delivery-static/exportLlmsFull",
+    "delivery-static/exportSearchIndex",
     "delivery-static/markAll",
     "delivery-static/markDependents",
     "delivery-static/markMoved",

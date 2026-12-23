@@ -152,7 +152,7 @@ async function bootExample(options: Options): Promise<Example> {
         },
       };
     }
-    if (queue && m.use === "@michaelthielemann/kestrel-events-direct") return { use: "@michaelthielemann/kestrel-events-queue", config: { pollMs: options.pollMs ?? 10, maxAttempts: 3, backoffSeconds: [1], relayMs: 5000, relayPipelines: options.relayPipelines ?? ["publishPage", "unpublishPage"], delayMs: { refreshIndexes: 1000, refreshLlms: 3000 }, lanes: options.lanes ?? { pages: ["republishOutput", "refreshLlms"], indexes: ["refreshIndexes"], variants: ["generateImageVariants"] } } };
+    if (queue && m.use === "@michaelthielemann/kestrel-events-direct") return { use: "@michaelthielemann/kestrel-events-queue", config: { pollMs: options.pollMs ?? 10, maxAttempts: 3, backoffSeconds: [1], relayMs: 5000, relayPipelines: options.relayPipelines ?? ["publishPage", "unpublishPage"], delayMs: { refreshIndexes: 1000, refreshLlms: 3000, refreshSearch: 3000 }, lanes: options.lanes ?? { pages: ["republishOutput", "refreshLlms", "refreshSearch"], indexes: ["refreshIndexes"], variants: ["generateImageVariants"] } } };
     return m;
   });
   const reading: ReadingRenderer = { calls: [], failPaths: new Set(), delayMs: 0, hold: () => ({ reached: Promise.resolve(), release() {} }) };
@@ -185,12 +185,13 @@ async function bootExample(options: Options): Promise<Example> {
   );
   if (queue) {
     triggers = triggers.filter((t) => !("event" in t && t.event === "media.uploaded"));
-    triggers.push({ event: "media.uploaded", pipeline: "planImageVariants" }, { event: "images.planned", pipeline: "generateImageVariants" }, { event: "delivery.outputStale", pipeline: "republishOutput" }, { event: "delivery.indexesStale", pipeline: "refreshIndexes" }, { event: "delivery.llmsStale", pipeline: "refreshLlms" });
+    triggers.push({ event: "media.uploaded", pipeline: "planImageVariants" }, { event: "images.planned", pipeline: "generateImageVariants" }, { event: "delivery.outputStale", pipeline: "republishOutput" }, { event: "delivery.indexesStale", pipeline: "refreshIndexes" }, { event: "delivery.llmsStale", pipeline: "refreshLlms" }, { event: "delivery.searchStale", pipeline: "refreshSearch" });
     pipelines.push(
       definePipeline({ name: "planImageVariants", steps: ["images.plan", "events.emit:images.planned"] }),
       definePipeline({ name: "republishOutput", steps: ["delivery.republishOutput"] }),
       definePipeline({ name: "refreshIndexes", steps: ["delivery.exportIndexes"] }),
       definePipeline({ name: "refreshLlms", steps: ["delivery.exportLlmsFull"] }),
+      definePipeline({ name: "refreshSearch", steps: ["delivery.exportSearchIndex"] }),
       definePipeline({ name: "queueStatus", steps: ["events.readQueueStatus"] }),
     );
   }
@@ -513,7 +514,7 @@ describe("examples/minimal dependent pages: lanes keep uploads ahead of re-rende
   }
 
   it("with the pages and variants lanes, the upload is insertable and its variants are done while the re-render backlog is still pending", async () => {
-    const { staleWhenAvailable, staleWhenDone } = await uploadDuringRerender({ pages: ["republishOutput", "refreshLlms"], variants: ["generateImageVariants"] });
+    const { staleWhenAvailable, staleWhenDone } = await uploadDuringRerender({ pages: ["republishOutput", "refreshLlms", "refreshSearch"], variants: ["generateImageVariants"] });
     expect(staleWhenAvailable).toBeGreaterThanOrEqual(15);
     expect(staleWhenDone).toBeGreaterThan(0);
   }, 40_000);
@@ -531,7 +532,7 @@ describe("examples/minimal dependent pages: lanes keep uploads ahead of re-rende
 });
 
 describe("examples/minimal save response: publishing in its own lane", () => {
-  const lanes = { render: ["publishPage", "unpublishPage"], pages: ["republishOutput", "refreshLlms"], indexes: ["refreshIndexes"], variants: ["generateImageVariants"] };
+  const lanes = { render: ["publishPage", "unpublishPage"], pages: ["republishOutput", "refreshLlms", "refreshSearch"], indexes: ["refreshIndexes"], variants: ["generateImageVariants"] };
 
   async function saveWhileRenderIsHeld(options: Pick<Options, "lanes" | "relayPipelines">) {
     const example = await bootExample({ mode: "queue", ...options });
