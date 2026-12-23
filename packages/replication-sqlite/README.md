@@ -250,8 +250,9 @@ write, and no snapshot is taken: a sync leaves out one that is due, and `replica
 with the cause in `details.reason`. Without a generation there is nothing to ship into, so the first sync fails with
 the same reason. The note names the cause, the size of the log and the time up to which the replica holds every
 change; a start on an empty disk loses the later ones unless the stop before it still ships them. The module tries
-again with every sync and between syncs at growing intervals of up to a minute; the note goes, and snapshots go on,
-once the whole log is written back. The log has one warning per cause, with `reason` and `hint`, and one info line at
+again with every sync and between syncs at growing intervals of up to a minute. Snapshots go on with the first attempt
+that works; when a connection that reads the database still holds a part of the log then, the note says so and has
+`failing: false`. The note goes once the whole log is written back. The log has one warning per cause, with `reason` and `hint`, and one info line at
 the end: `replication/sqlite: the write-ahead log is not written back into the database file; …` and
 `replication/sqlite: the write-ahead log is written back into the database file again`.
 

@@ -13,7 +13,7 @@ export const REPLICATION_NOTE_CODES = {
   "restore-rejected": "the prepared restore failed its check at the start and was set aside; the database is the one from before",
   "empty-start": "the replica held no snapshot at start, so the database started empty; expected on a first start, a wrong blobstore or prefix on any other",
   "sync-behind": "no sync has succeeded for several sync intervals",
-  "write-back-failed": "the write-ahead log cannot be written back into the database file, so it grows and no snapshot is taken; syncs still ship every change",
+  "write-back-failed": "the write-ahead log could not be written back into the database file, so it grows, and no snapshot is taken while that fails; syncs still ship every change",
   "other-writer": "another process writes into the same replica",
   "database-size": "the database file is larger than databaseSizeNoteBytes",
   "lock-check-failed": "the instance lock could not be checked",
@@ -22,14 +22,16 @@ export const REPLICATION_NOTE_CODES = {
 
 export type ReplicationNoteCode = keyof typeof REPLICATION_NOTE_CODES;
 
-/** The note while the write-ahead log cannot be written back into the database file. Times are epoch milliseconds. */
+/** The note from the first attempt that could not write the write-ahead log back into the database file until all of it is written back. Times are epoch milliseconds. */
 export interface WriteBackFailedNote {
   code: "write-back-failed";
   text: string;
   /** When the first attempt failed. */
   since: number;
-  /** Why the last attempt failed. */
+  /** Why the last attempt that failed did so. */
   reason: StorageReason;
+  /** Whether the last attempt failed, which pauses the snapshots; false while only a connection that reads the database holds a part of the log. */
+  failing: boolean;
   /** The size of the `-wal` file after the last attempt. */
   walBytes: number;
   /** The time up to which the replica holds every change; null before the first sync of the process that succeeded. */
@@ -96,7 +98,7 @@ const only = (value: boolean): object => ({ type: "boolean", enum: [value] });
 const RESTORE_FILES = { preparedBy: MODULE, preparedFile: STRING, markerFile: STRING };
 
 const FACTS: Record<NoteWithFacts["code"], ReadonlyArray<Record<string, object>>> = {
-  "write-back-failed": [{ since: NUMBER, reason: { type: "string", enum: Object.keys(STORAGE_REASONS) }, walBytes: NUMBER, shippedUntil: NUMBER_OR_NULL }],
+  "write-back-failed": [{ since: NUMBER, reason: { type: "string", enum: Object.keys(STORAGE_REASONS) }, failing: { type: "boolean" }, walBytes: NUMBER, shippedUntil: NUMBER_OR_NULL }],
   "restore-prepared": [
     { deferred: only(false), ...RESTORE_FILES, generation: STRING, restoreTo: NUMBER },
     { deferred: only(true), ...RESTORE_FILES },

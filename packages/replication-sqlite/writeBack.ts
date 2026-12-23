@@ -26,7 +26,7 @@ export class WriteBackError extends Error {
 export interface WriteBackSource {
   logger: Logger;
   now(): number;
-  /** The size of the WAL file in bytes, asked for after an attempt failed. */
+  /** The size of the WAL file in bytes, asked for after an attempt that did not copy back every frame. */
   walBytes(): number;
   /** The time up to which the replica holds every change, null before the first sync that succeeded. */
   shippedUntil(): number | null;
@@ -52,13 +52,14 @@ export interface WriteBack {
 
 /** Records whether the WAL can be copied back into the database file: one log line per cause, and one once every frame is copied back. */
 export function watchWriteBack(source: WriteBackSource): WriteBack {
-  let failed: { since: number; reason: StorageReason; walBytes: number; causes: Set<string> } | null = null;
+  let failed: { since: number; reason: StorageReason; failing: boolean; walBytes: number; causes: Set<string> } | null = null;
   let delay = 0;
   let notBefore = 0;
   const iso = (at: number): string => new Date(at).toISOString();
   const recordFailure = (error: WriteBackError): void => {
-    failed ??= { since: source.now(), reason: "storage-unknown", walBytes: 0, causes: new Set() };
+    failed ??= { since: source.now(), reason: "storage-unknown", failing: true, walBytes: 0, causes: new Set() };
     failed.reason = storageReasonOf(error.failure);
+    failed.failing = true;
     failed.walBytes = source.walBytes();
     delay = Math.min(delay === 0 ? source.retryMs : delay * 2, RETRY_LIMIT_MS);
     notBefore = performance.now() + delay;
@@ -69,7 +70,12 @@ export function watchWriteBack(source: WriteBackSource): WriteBack {
     logWarn(source.logger, FAILED, { since: iso(failed.since), walBytes: failed.walBytes, shippedUntil: shippedUntil === null ? null : iso(shippedUntil), ...errorData(error.failure) });
   };
   const recordSuccess = (state: WalState): void => {
-    if (failed === null || state.busy !== 0 || state.log < 0 || state.log !== state.checkpointed) return;
+    if (failed === null) return;
+    if (state.busy !== 0 || state.log < 0 || state.log !== state.checkpointed) {
+      failed.failing = false;
+      failed.walBytes = source.walBytes();
+      return;
+    }
     source.logger.info(RECOVERED, { since: iso(failed.since) });
     failed = null;
     delay = 0;
@@ -100,17 +106,18 @@ export function watchWriteBack(source: WriteBackSource): WriteBack {
     retryDue: () => performance.now() >= notBefore,
     note(startedAt, lastSyncError) {
       if (failed === null) return null;
-      const { since, reason, walBytes } = failed;
+      const { since, reason, failing, walBytes } = failed;
       const shippedUntil = source.shippedUntil();
       const text = [
         `replication/sqlite: the write-ahead log has not been written back into the database file since ${iso(since)}: ${STORAGE_REASONS[reason].text}`,
-        `The log holds ${walBytes} bytes and grows with every write, the database file lacks the changes in it, and no snapshot is taken`,
+        ...(failing ? [] : ["Writing works again, but a connection that reads the database holds a part of the log"]),
+        `The log holds ${walBytes} bytes and grows with every write, the database file lacks the changes in ${failing ? "it, and no snapshot is taken" : "that part, and snapshots are taken again"}`,
         shippedUntil === null
           ? `No sync of this process has succeeded since its start at ${iso(startedAt)}; a start on an empty disk loses every change since then, unless the stop before it still ships them`
           : `The replica holds every change up to ${iso(shippedUntil)}; a start on an empty disk loses the later ones, unless the stop before it still ships them`,
       ];
       if (lastSyncError !== null) text.push(`The last sync failed: ${lastSyncError}`);
-      return { code: "write-back-failed", text: text.join(". "), since, reason, walBytes, shippedUntil };
+      return { code: "write-back-failed", text: text.join(". "), since, reason, failing, walBytes, shippedUntil };
     },
   };
 }

@@ -179,10 +179,53 @@ describe("replication/sqlite sync while the log cannot be written back", () => {
         text: `replication/sqlite: the write-ahead log has not been written back into the database file since ${at(1)}: read or write failed; the stored data may be intact. The log holds ${walBytes} bytes and grows with every write, the database file lacks the changes in it, and no snapshot is taken. The replica holds every change up to ${at(2)}; a start on an empty disk loses the later ones, unless the stop before it still ships them`,
         since: START + MINUTE,
         reason: "storage-io-failed",
+        failing: true,
         walBytes,
         shippedUntil: START + 2 * MINUTE,
       },
     ]);
+  });
+
+  it("says that a reader holds the rest of the log and that snapshots go on once writing works again", async () => {
+    const run = setup({ snapshotSeconds: 120 });
+    await synced(run);
+    run.minutes(1);
+    disk.fault = DISK_FULL;
+    run.insert();
+    expectOk(await run.repl.sync());
+    const [refused] = run.repl.notes();
+    const reader = new DatabaseSync(run.file);
+    cleanups.push(() => reader.close());
+    reader.exec("BEGIN; SELECT count(*) FROM t");
+    run.insert(20);
+    disk.fault = null;
+    run.minutes(2);
+    expect(expectOk(await run.repl.sync())).toMatchObject({ checkpointed: false });
+    expect(await run.generations()).toHaveLength(2);
+    const { walBytes } = await run.repl.status();
+    expect(refused).toMatchObject({ failing: true });
+    expect(run.repl.notes()).toEqual([
+      {
+        code: "write-back-failed",
+        text: `replication/sqlite: the write-ahead log has not been written back into the database file since ${at(1)}: no space left. Writing works again, but a connection that reads the database holds a part of the log. The log holds ${walBytes} bytes and grows with every write, the database file lacks the changes in that part, and snapshots are taken again. The replica holds every change up to ${at(3)}; a start on an empty disk loses the later ones, unless the stop before it still ships them`,
+        since: START + MINUTE,
+        reason: "storage-full",
+        failing: false,
+        walBytes,
+        shippedUntil: START + 3 * MINUTE,
+      },
+    ]);
+    disk.fault = IO_FAILED;
+    run.minutes(1);
+    run.insert();
+    expectOk(await run.repl.sync());
+    expect(run.repl.notes()).toEqual([expect.objectContaining({ since: START + MINUTE, reason: "storage-io-failed", failing: true, text: expect.stringContaining("and no snapshot is taken") as unknown })]);
+    disk.fault = null;
+    reader.exec("COMMIT");
+    run.minutes(1);
+    expect(expectOk(await run.repl.sync())).toMatchObject({ checkpointed: true });
+    expect(run.codes()).toEqual([]);
+    expect(await run.restored()).toEqual({ rows: run.rows(), check: "ok" });
   });
 
   it("names the last sync that succeeded and why the last one failed when the store fails as well", async () => {

@@ -201,7 +201,7 @@ describe("the facts of the replication notes", () => {
     writer.exec("INSERT INTO t VALUES (2)");
     writer.close();
     await app.run("replication.sync");
-    expect((await app.status()).notes).toEqual([expect.objectContaining({ code: "write-back-failed", reason: "storage-full", since: expect.any(Number) as unknown, shippedUntil: expect.any(Number) as unknown })]);
+    expect((await app.status()).notes).toEqual([expect.objectContaining({ code: "write-back-failed", reason: "storage-full", failing: true, since: expect.any(Number) as unknown, shippedUntil: expect.any(Number) as unknown })]);
   });
 
   it("the schema refuses a note without the facts of its code", async () => {

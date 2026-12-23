@@ -665,6 +665,20 @@ section and later are checked against the rule reference.
   up deeper than `maxDepth` (parent field, `reason: "tooDeep"` with `maxDepth` and `count`, the pages below that
   would be too deep; a `tooDeep` for the saved page alone carries `count: 0`). Existing trees stay as they are.
   Upgrade rule: none, by hand
+- `replication-sqlite`: `lastSyncAt` goes on while the write-ahead log cannot be written back into the database file, for
+  example on a full disk: `replication.sync` succeeds when it shipped every change, with `checkpointed: false`, where it
+  failed. An alert that waits for `lastSyncAt` to stop, or for failed syncs, no longer notices a full disk of the
+  database: read `notes` of `replication.readStatus` as well and look for the code `write-back-failed`.
+  Upgrade rule: none, by hand
+- `replication-sqlite`: `replication.snapshot`, and a sync that has no generation yet, answer 503 `TRANSIENT` with the
+  cause in `details.reason` when the database files cannot be read or written, where the step threw and the request got 500.
+  Upgrade rule: none, by hand
+- `backup-blobstore`: `backup.run` answers 503 `TRANSIENT` with `retryable: false` and the cause in `details.reason` when
+  the disk refuses to read the file to back up, where it was 500 `INTERNAL`, and `backup.restore` when the disk refuses to
+  take the backup, where the step threw. A file that is not there stays 500, with `details.reason: "source-missing"`. The
+  answers name no path, and `details` has no `file` and `code` any more: the file, the error of the system and the fix are
+  in the log line. A start that cannot restore names the fix in its boot error.
+  Upgrade rule: none, by hand
 
 ### Added
 
@@ -1241,20 +1255,12 @@ section and later are checked against the rule reference.
 
 - `openapi`: where several steps of a pipeline declare a text for one error status, the response description names
   every distinct one, in the order of the steps and joined with `; `. It was the text of the last step only.
-- `replication-sqlite`: `replication.sync` succeeds when it shipped every change and only the write-ahead log could not
-  be written back into the database file, for example on a full disk; it failed before, and the health then spoke of
-  changes missing in the replica. The result has `checkpointed: false`, `lastSyncAt` goes on, a snapshot that is due
+- `replication-sqlite`: while the write-ahead log cannot be written back into the database file, a snapshot that is due
   waits, and changes the checkpoint had read are shipped in the same run. The new note `write-back-failed` in the health
   and in `notes` of `replication.readStatus` names the cause, the size of the log and the time up to which the replica
-  holds every change, with the fields `since`, `reason`, `walBytes` and `shippedUntil`; the log has one warning per cause
-  and one line once it works again. An alert on `lastSyncAt` alone does not notice a full disk any more: read `notes`.
-- `replication-sqlite`: `replication.snapshot`, and a sync that has no generation yet, answer `TRANSIENT` with the cause
-  in `details.reason` when the database files cannot be read or written, where the step threw and the request got 500.
-- `backup-blobstore`: `backup.run` answers 503 `TRANSIENT` with `retryable: false` and the cause in `details.reason` when
-  the disk refuses to read the file to back up, where it was 500 `INTERNAL`, and `backup.restore` when the disk refuses to
-  take the backup, where the step threw. A file that is not there stays 500, with `details.reason: "source-missing"`. The
-  answers name no path and `details` has no `file` and `code` any more: the file, the error of the system and the fix are
-  in the log line. A start that cannot restore names the fix in its boot error.
+  holds every change, with the fields `since`, `reason`, `failing`, `walBytes` and `shippedUntil`. `failing` is `false`
+  once writing works again and only a connection that reads the database holds a part of the log; snapshots go on then.
+  The log has one warning per cause and one line once the whole log is written back.
 - `replication-sqlite`: the note `sync-behind` names the reason the last sync failed for, where it could hold the text of
   an exception; that text is in the log line under `cause`. A start that the store keeps from reading the replica names
   the fix behind the reason in its boot error.

@@ -891,6 +891,13 @@ failed write again. When another write fails before the switch, start over at th
 new one stays wrong, so do not restore to a point in time between the failure and the snapshot. The three steps work on
 6.0.1 and on 6.1.0.
 
+### replication-sqlite: alerts on `lastSyncAt`
+
+`lastSyncAt` of `replication.readStatus` now goes on while the disk of the database is full, because the sync still ships
+every change; only the write-ahead log cannot be written back into the database file. An alert on an old `lastSyncAt` or
+on failed syncs does not notice that any more. Let it read `notes` as well: `write-back-failed` for a disk that needs
+space, `sync-behind` for a replica that lacks changes.
+
 ### replication-sqlite: `siteId` is required
 
 The config of `replication-sqlite` needs `siteId` from 7.0; a start without it fails with `invalid-module-config`.

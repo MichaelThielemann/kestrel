@@ -13380,6 +13380,9 @@
                                   "storage-unknown"
                                 ]
                               },
+                              "failing": {
+                                "type": "boolean"
+                              },
                               "walBytes": {
                                 "type": "number"
                               },
@@ -13395,6 +13398,7 @@
                               "text",
                               "since",
                               "reason",
+                              "failing",
                               "walBytes",
                               "shippedUntil"
                             ]
