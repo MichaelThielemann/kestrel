@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 import { errorData } from "./errorData.ts";
 import { customFailure, failure } from "./errors.ts";
@@ -46,13 +47,68 @@ describe("errorData", () => {
     expect(errorData(new AggregateError(members, "events: 2 handler(s) failed")).error).toBe("events: 2 handler(s) failed: connect ::1 (ECONNREFUSED); connect 127.0.0.1");
   });
 
-  it("describes a cause or a thrown value that is no error in one short line", () => {
+  it("names a thrown value that is no error by its text or its type", () => {
     expect(errorData(failure("TRANSIENT", "busy", { cause: "SQLITE_BUSY" })).cause).toBe("SQLITE_BUSY");
-    expect(errorData("gone")).toEqual({ error: "gone" });
-    const wide = errorData(failure("TRANSIENT", "busy", { cause: { status: 503, body: "x".repeat(5000) } })).cause;
-    expect(wide).toContain("status: 503");
-    expect(wide?.length).toBeLessThan(600);
-    expect(wide).not.toContain("\n");
+    expect([errorData("gone"), errorData(7), errorData(undefined), errorData(null)]).toEqual([{ error: "gone" }, { error: "7" }, { error: "undefined" }, { error: "null" }]);
+    expect(errorData(new Map([["a", 1]]))).toEqual({ error: "Map" });
+    expect(errorData(Object.create(null))).toEqual({ error: "object" });
+    expect(errorData(() => "secret")).toEqual({ error: "function" });
+  });
+
+  it("takes only a message and a code from an object that is no error, wherever it stands", () => {
+    const request = { message: "upstream said no", code: "E_UPSTREAM", token: "s3cret", headers: { authorization: "Bearer s3cret" }, hint: "s3cret", details: { reason: "s3cret" }, toString: () => "s3cret" };
+    const text = "Object: upstream said no (E_UPSTREAM)";
+    expect(errorData(request)).toEqual({ error: text });
+    expect(errorData({ token: "s3cret", message: { token: "s3cret" }, code: 7 })).toEqual({ error: "Object" });
+    expect(errorData(failure("TRANSIENT", "not sent", { cause: request }))).toEqual({ error: "not sent", cause: text, code: "TRANSIENT" });
+    expect(errorData(new AggregateError([request, { token: "s3cret" }])).error).toBe(`${text}; Object`);
+  });
+
+  it("names the request id a storage answered with", () => {
+    const denied = Object.assign(new Error("Access Denied"), { name: "AccessDenied", $metadata: { httpStatusCode: 403, requestId: "4442587FB7D0A2F9" }, $response: { headers: { authorization: "s3cret" } } });
+    expect(errorData(denied).error).toBe("Access Denied (request 4442587FB7D0A2F9)");
+    expect(errorData(Object.assign(denied, { code: "E_DENIED" })).error).toBe("Access Denied (E_DENIED, request 4442587FB7D0A2F9)");
+  });
+
+  describe("never throws", () => {
+    const thrower = () => {
+      throw new Error("from the getter");
+    };
+    const withGetter = (target: object, ...keys: string[]): object => Object.defineProperties(target, Object.fromEntries(keys.map((key) => [key, { get: thrower }])));
+
+    it("for an error with a getter that throws, and keeps what it can read", () => {
+      expect(errorData(withGetter(new Error("disk full"), "cause", "code", "$metadata", "details", "hint"))).toMatchObject({ error: "disk full", stack: expect.stringContaining("disk full") as unknown });
+      expect(errorData(withGetter(new TypeError("x"), "message", "stack"))).toEqual({ error: "TypeError" });
+      expect(errorData(withGetter(new Error("x"), "message", "stack", "name"))).toEqual({ error: "Error" });
+      expect(errorData(failure("TRANSIENT", "busy", { cause: withGetter({}, "message", "code", "cause") }))).toMatchObject({ error: "busy", cause: "Object" });
+    });
+
+    it("for a proxy that refuses every question, also as a cause and as a member", () => {
+      const refusing = new Proxy({}, { get: thrower, getPrototypeOf: thrower, has: thrower, ownKeys: thrower });
+      expect(errorData(refusing)).toEqual({ error: "unreadable value" });
+      expect(errorData(failure("TRANSIENT", "busy", { cause: refusing }))).toEqual({ error: "busy", cause: "unreadable value", code: "TRANSIENT" });
+      expect(errorData(new AggregateError([refusing, new Error("socket closed")])).error).toBe("unreadable value; socket closed");
+    });
+
+    it("for an object with its own way to print itself", () => {
+      expect(errorData({ [inspect.custom]: thrower, toString: thrower, toJSON: thrower })).toEqual({ error: "Object" });
+    });
+
+    it("for an AggregateError that contains itself, many times over", () => {
+      const all = new AggregateError([], "all failed");
+      all.errors = [all, new Error("one"), ...Array.from({ length: 50 }, () => all)];
+      const { error } = errorData(all);
+      expect(error.startsWith("all failed: ")).toBe(true);
+      expect(error.length).toBeLessThan(5000);
+    });
+  });
+
+  it("cuts a text and a stack of any length, and keeps the frames of the stack", () => {
+    const huge = new Error("y".repeat(200_000), { cause: new Error("z".repeat(200_000)) });
+    const data = errorData(huge);
+    expect(data.error).toMatch(/^y{100,}… \(\d+ more characters\)$/);
+    expect(data.stack).toContain("errorData.test.ts");
+    expect(JSON.stringify(data).length).toBeLessThan(60_000);
   });
 
   it("ends at a cause that leads back to an earlier one", () => {

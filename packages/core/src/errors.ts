@@ -1,3 +1,5 @@
+import { causeChain, memberOf, stringMember } from "./causes.ts";
+
 /**
  * One member per throw-site family in the boot engine (`boot.ts`, `sort.ts`, `dataflow.ts`,
  * `registry.ts`, `load.ts`), plus `instance-locked`, which a module's `setup()` throws when
@@ -146,13 +148,16 @@ export interface FailureOptions {
 type Mutable<C extends string> = { -readonly [K in keyof KestrelError<C>]: KestrelError<C>[K] };
 
 function transientCause(code: CoreCode, cause: unknown): KestrelError | undefined {
-  return code === "TRANSIENT" && isKestrelError(cause) && cause.code === "TRANSIENT" ? cause : undefined;
+  if (code !== "TRANSIENT") return undefined;
+  const inner = causeChain(cause).find(isKestrelError);
+  return inner?.code === "TRANSIENT" ? inner : undefined;
 }
 
 /**
- * Builds the failure of a core code. A `TRANSIENT` failure whose `cause` is itself a `TRANSIENT` failure keeps that
- * failure's `retryable` and `details.reason`, so a wrapper cannot turn a permanent cause into a retryable one. A
- * `reason` in the wrapper's own `details` comes first, and no other detail of the cause is taken over.
+ * Builds the failure of a core code. A `TRANSIENT` failure whose `cause` is itself a `TRANSIENT` failure, or an
+ * `Error` with one behind it, keeps that failure's `retryable` and `details.reason`, so a wrapper cannot turn a
+ * permanent cause into a retryable one. A `reason` in the wrapper's own `details` comes first, and no other detail of
+ * the cause is taken over.
  */
 export function failure<C extends CoreCode>(code: C, message: string, options: FailureOptions = {}): KestrelError<C> {
   const inner = transientCause(code, options.cause);
@@ -175,7 +180,5 @@ export function customFailure<C extends string>(code: C, status: number, message
 }
 
 export function isKestrelError(value: unknown): value is KestrelError {
-  if (typeof value !== "object" || value === null) return false;
-  const error = value as Partial<KestrelError>;
-  return typeof error.code === "string" && typeof error.status === "number" && typeof error.message === "string" && typeof error.retryable === "boolean";
+  return stringMember(value, "code") !== undefined && typeof memberOf(value, "status") === "number" && stringMember(value, "message") !== undefined && typeof memberOf(value, "retryable") === "boolean";
 }

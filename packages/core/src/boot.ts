@@ -12,7 +12,7 @@ import { eventsFromConfig, warnUnemittedEvents } from "./emits.ts";
 import { buildManifest, type Manifest } from "./describe.ts";
 import { pipelineSteps, type PipelineDefinition } from "./definePipeline.ts";
 import { resolveEntries } from "./resolveEntries.ts";
-import { errorData } from "./errorData.ts";
+import { errorData, thrownName } from "./errorData.ts";
 import { KestrelBootError, isKestrelBootError } from "./errors.ts";
 import { isRecord } from "./guards.ts";
 import { consoleLogger, logWarn, type Logger } from "./logger.ts";
@@ -656,7 +656,7 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
         healthThrew.add(mod);
         logger.error(`${mod.name}: health() threw`, { module: mod.name, ...errorData(error) });
       }
-      return { ok: false, reason: `health() threw ${error instanceof Error ? error.name : typeof error}; the server log has the error`, restartRequired: false };
+      return { ok: false, reason: `health() threw ${thrownName(error)}; the server log has the error`, restartRequired: false };
     }
   };
   const runs = createRunTracker();

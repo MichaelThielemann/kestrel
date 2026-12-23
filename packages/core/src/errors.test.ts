@@ -67,6 +67,24 @@ describe("failure", () => {
       expect(failure("TRANSIENT", "picture not stored", { cause: busy })).toMatchObject({ retryable: true, details: { reason: "storage-busy" } });
     });
 
+    it("finds the cause behind an Error, as deep as it stands, and stops at a failure of another code", () => {
+      const thrown = new Error("write failed", { cause: new Error("pool", { cause: permanent }) });
+      expect(failure("TRANSIENT", "picture not stored", { cause: thrown })).toMatchObject({ retryable: false, details: { reason: "storage-full" } });
+      const other = failure("INTERNAL", "unexpected", { cause: permanent });
+      expect(failure("TRANSIENT", "picture not stored", { cause: other })).toEqual({ code: "TRANSIENT", status: 503, message: "picture not stored", retryable: true, cause: other });
+    });
+
+    it("survives a cause that leads back to itself and one that cannot be read", () => {
+      const loop = new Error("a");
+      loop.cause = new Error("b", { cause: loop });
+      const unreadable = Object.defineProperty(new Error("c"), "cause", {
+        get() {
+          throw new Error("from the getter");
+        },
+      });
+      for (const cause of [loop, unreadable]) expect(failure("TRANSIENT", "x", { cause }).retryable).toBe(true);
+    });
+
     it("prefers its own reason, keeps its own details and copies no other detail of the cause", () => {
       expect(failure("TRANSIENT", "x", { cause: permanent, details: { reason: "export-stopped", id: "e1" } }).details).toEqual({ reason: "export-stopped", id: "e1" });
       const own = { id: "e1" };

@@ -1,5 +1,7 @@
+import { inspect } from "node:util";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { boundaryCast } from "./cast.ts";
+import { failure } from "./errors.ts";
 import { consoleLogger, localIso } from "./logger.ts";
 
 function logLine(calls: unknown[][], index: number): Record<string, unknown> {
@@ -68,6 +70,60 @@ describe("consoleLogger", () => {
     const error = Object.assign(new TypeError("no such file"), { code: "ENOENT", secret: "not printed" });
     consoleLogger.error("item could not be read", { error });
     expect(logLine(errorSpy.mock.calls, 0).error).toEqual({ name: "TypeError", message: "no such file", code: "ENOENT", stack: error.stack });
+  });
+
+  it("prints the system call, the path and the storage's request id of an Error, and no other member", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const missing = Object.assign(new Error("no such file"), { errno: -2, code: "ENOENT", syscall: "open", path: "/srv/files/a.jpg", dest: "x" });
+    const denied = Object.assign(new Error("denied"), { $metadata: { httpStatusCode: 403, requestId: "4442587FB7D0A2F9", attempts: 1 }, $response: { headers: { authorization: "s3cret" } }, config: { token: "s3cret" } });
+    consoleLogger.error("item could not be read", { error: missing, other: denied });
+    const line = logLine(errorSpy.mock.calls, 0);
+    expect(line.error).toEqual({ name: "Error", message: "no such file", code: "ENOENT", errno: -2, syscall: "open", path: "/srv/files/a.jpg", stack: missing.stack });
+    expect(line.other).toEqual({ name: "Error", message: "denied", $metadata: { httpStatusCode: 403, requestId: "4442587FB7D0A2F9" }, stack: denied.stack });
+  });
+
+  it("prints a cause that is no Error by its type, its message and its code, and a failure under its own keys", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const request = { message: "no", code: "E_NO", token: "s3cret" };
+    consoleLogger.error("item could not be sent", {
+      foreign: new Error("a", { cause: request }),
+      members: new AggregateError([request, "late"], "b"),
+      failed: new Error("c", { cause: failure("TRANSIENT", "store busy", { details: { reason: "storage-busy", path: "/srv" }, hint: "wait" }) }),
+    });
+    const line = logLine(errorSpy.mock.calls, 0);
+    expect(line.foreign).toMatchObject({ cause: "Object: no (E_NO)" });
+    expect(line.members).toMatchObject({ errors: ["Object: no (E_NO)", "late"] });
+    expect(boundaryCast<{ cause: unknown }>(line.failed, "json").cause).toEqual({ error: "store busy", code: "TRANSIENT", reason: "storage-busy", hint: "wait" });
+    expect(JSON.stringify(line)).not.toContain("s3cret");
+  });
+
+  it("writes a line of bounded length for causes in a circle and for texts of any length", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const first = new Error(`first ${"x".repeat(200_000)}`);
+    first.cause = new Error(`second ${"y".repeat(200_000)}`, { cause: first });
+    const all = new AggregateError([], "all failed");
+    all.errors = Array.from({ length: 50 }, () => all);
+    consoleLogger.error("item could not be saved", { error: first, runId: "r1" });
+    consoleLogger.error("item could not be saved", { error: all, runId: "r2" });
+    for (const [index, runId] of ["r1", "r2"].entries()) {
+      expect(logLine(errorSpy.mock.calls, index)).toMatchObject({ message: "item could not be saved", runId });
+      expect(String(errorSpy.mock.calls[index]?.[0]).length).toBeLessThan(400_000);
+    }
+    expect(logLine(errorSpy.mock.calls, 0)).toMatchObject({ error: { cause: { name: "Error" } } });
+  });
+
+  it("writes the line also when a value in the data throws while it is read", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const thrower = () => {
+      throw new Error("from the value");
+    };
+    const refusing = new Proxy({}, { get: thrower, getPrototypeOf: thrower, ownKeys: thrower });
+    const error = Object.defineProperty(new Error("disk full"), "cause", { get: thrower });
+    consoleLogger.error("item could not be saved", { error, runId: "r1" });
+    consoleLogger.error("item could not be saved", { error: Object.assign(new Error("denied"), { token: "s3cret" }), printed: { toJSON: thrower, [inspect.custom]: thrower }, refusing, runId: "r2" });
+    expect(logLine(errorSpy.mock.calls, 0)).toMatchObject({ runId: "r1", error: { message: "disk full" } });
+    expect(logLine(errorSpy.mock.calls, 1)).toMatchObject({ runId: "r2", error: { message: "denied" }, printed: "unreadable value", refusing: expect.any(String) as unknown });
+    expect(String(errorSpy.mock.calls[1]?.[0])).not.toContain("s3cret");
   });
 
   it("prints the causes of an Error, the members of an AggregateError and an Error deeper in the data", () => {

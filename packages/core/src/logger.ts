@@ -1,5 +1,7 @@
 import { inspect } from "node:util";
-import { boundaryCast } from "./cast.ts";
+import { isError, memberOf, stringMember } from "./causes.ts";
+import { errorData, limited, membersOf, stackOf, textOf, UNREADABLE } from "./errorData.ts";
+import { isKestrelError } from "./errors.ts";
 
 export { errorData, type ErrorData } from "./errorData.ts";
 
@@ -40,23 +42,57 @@ export function localIso(date: Date): string {
 
 const RESERVED = ["time", "level", "message"] as const;
 
-function errorFields(error: Error): Record<string, unknown> {
-  const code: unknown = Reflect.get(error, "code");
-  const { name, message, stack, cause } = error;
-  return {
-    name,
-    message,
-    ...(code === undefined ? {} : { code }),
-    stack,
-    ...(cause === undefined ? {} : { cause }),
-    ...(error instanceof AggregateError ? { errors: boundaryCast<unknown[]>(error.errors, "host") } : {}),
-  };
-}
-
-const withErrors = (_key: string, value: unknown): unknown => (value instanceof Error ? errorFields(value) : value);
+const ERRORS_PER_LINE = 20;
 
 function isFlat(value: unknown): boolean {
   return value === null || (typeof value !== "object" && typeof value !== "bigint");
+}
+
+function knownMembers(value: unknown, keys: readonly string[]): Record<string, unknown> {
+  const known: Record<string, unknown> = {};
+  for (const key of keys) {
+    const member = memberOf(value, key);
+    if (typeof member === "string" || typeof member === "number") known[key] = member;
+  }
+  return known;
+}
+
+function linkField(link: unknown): unknown {
+  if (isError(link)) return link;
+  return isKestrelError(link) ? errorData(link) : textOf(link);
+}
+
+function errorFields(error: Error): Record<string, unknown> {
+  const metadata = knownMembers(memberOf(error, "$metadata"), ["httpStatusCode", "requestId"]);
+  const cause = memberOf(error, "cause");
+  const members = membersOf(error);
+  return {
+    name: stringMember(error, "name"),
+    message: limited(stringMember(error, "message") ?? ""),
+    ...knownMembers(error, ["code", "errno", "syscall", "path"]),
+    ...(Object.keys(metadata).length === 0 ? {} : { $metadata: metadata }),
+    stack: stackOf(error),
+    ...(cause === undefined ? {} : { cause: linkField(cause) }),
+    ...(members.length === 0 ? {} : { errors: members.map(linkField) }),
+  };
+}
+
+function withErrors(): (key: string, value: unknown) => unknown {
+  let left = ERRORS_PER_LINE;
+  return (_key, value) => {
+    if (!isError(value)) return value;
+    left -= 1;
+    return left < 0 ? textOf(value) : errorFields(value);
+  };
+}
+
+function printed(value: unknown): unknown {
+  if (isFlat(value) || isError(value)) return value;
+  try {
+    return limited(inspect(value, { depth: 3 }));
+  } catch {
+    return UNREADABLE;
+  }
 }
 
 function allFlat(data: Record<string, unknown>): boolean {
@@ -73,15 +109,16 @@ function lineOf(level: string, message: string, data: Record<string, unknown>): 
   }
   if (allFlat(data)) return JSON.stringify(line);
   try {
-    return JSON.stringify(line, withErrors);
+    return JSON.stringify(line, withErrors());
   } catch {
-    return JSON.stringify(Object.fromEntries(Object.entries(line).map(([key, value]) => [key, isFlat(value) ? value : inspect(value, { depth: 3 })])));
+    return JSON.stringify(Object.fromEntries(Object.entries(line).map(([key, value]) => [key, printed(value)])), withErrors());
   }
 }
 
 /**
  * Writes one JSON line per call, `warn` and `error` to stderr and the rest to stdout. An `Error` in the data prints
- * with its name, message, code, stack and causes. Data under `time`, `level` or `message` stands under `data.time`,
+ * with its name, message, stack and causes, and of its other members `code`, `errno`, `syscall`, `path` and the
+ * request id in `$metadata` alone. Data under `time`, `level` or `message` stands under `data.time`,
  * `data.level` or `data.message`, so it never replaces what the line itself says.
  */
 export const consoleLogger: Logger = {

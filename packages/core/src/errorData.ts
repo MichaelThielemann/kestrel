@@ -1,6 +1,5 @@
-import { inspect } from "node:util";
+import { causeChain, isError, memberOf, stringMember } from "./causes.ts";
 import { isKestrelError } from "./errors.ts";
-import { isRecord } from "./guards.ts";
 
 /** What a log line says about a failure, read along its `cause` chain from the outside in. */
 export interface ErrorData extends Record<string, unknown> {
@@ -18,40 +17,86 @@ export interface ErrorData extends Record<string, unknown> {
   stack?: string;
 }
 
-const CHAIN_LIMIT = 10;
+const TEXT_LIMIT = 4000;
+const STACK_LIMIT = 12_000;
+const MEMBER_LIMIT = 10;
+const MEMBER_DEPTH = 2;
 
-function chainOf(outer: unknown): unknown[] {
-  const links = [outer];
-  for (let link = causeOf(outer); link !== undefined && link !== null && links.length < CHAIN_LIMIT && !links.includes(link); link = causeOf(link)) links.push(link);
-  return links;
+/** What stands in a log line for a value that throws while it is read. */
+export const UNREADABLE = "unreadable value";
+
+/** A text cut to `limit` characters, with the number of those left out. */
+export function limited(text: string, limit = TEXT_LIMIT): string {
+  return text.length > limit ? `${text.slice(0, limit)}… (${text.length - limit} more characters)` : text;
 }
 
-function causeOf(link: unknown): unknown {
-  return typeof link === "object" && link !== null ? Reflect.get(link, "cause") : undefined;
+/** The first members of an `AggregateError`, none for any other error. */
+export function membersOf(error: Error): unknown[] {
+  if (!(error instanceof AggregateError)) return [];
+  try {
+    const members = memberOf(error, "errors");
+    return Array.isArray(members) ? members.slice(0, MEMBER_LIMIT) : [];
+  } catch {
+    return [];
+  }
 }
 
-function errorText(error: Error): string {
-  const members = error instanceof AggregateError && Array.isArray(error.errors) ? error.errors.slice(0, CHAIN_LIMIT).map((member: unknown) => textOf(member)).join("; ") : "";
-  const text = [error.message, members].filter((part) => part !== "").join(": ") || error.name;
-  const code: unknown = Reflect.get(error, "code");
-  return typeof code === "string" && !text.includes(code) ? `${text} (${code})` : text;
+/** The name of a thrown `Error`, or the type of any other thrown value. */
+export function thrownName(thrown: unknown): string {
+  return isError(thrown) ? stringMember(thrown, "name") || "Error" : typeof thrown;
 }
 
-function textOf(link: unknown): string {
-  if (link instanceof Error) return errorText(link);
-  if (isKestrelError(link)) return link.message;
-  return typeof link === "string" ? link : inspect(link, { depth: 1, breakLength: Number.POSITIVE_INFINITY, maxStringLength: 200, maxArrayLength: 10 });
+/** The stack of an `Error` with its message and itself cut to a bounded length. */
+export function stackOf(error: Error): string | undefined {
+  const message = stringMember(error, "message") ?? "";
+  const stack = stringMember(error, "stack");
+  return stack === undefined ? undefined : limited(message.length > TEXT_LIMIT ? stack.replace(message, () => limited(message)) : stack, STACK_LIMIT);
+}
+
+function withKnown(text: string, known: readonly (string | undefined)[]): string {
+  const missing = known.filter((part) => part !== undefined && !text.includes(part));
+  return missing.length === 0 ? text : `${text} (${missing.join(", ")})`;
+}
+
+function errorText(error: Error, depth: number): string {
+  const members = depth < MEMBER_DEPTH ? membersOf(error).map((member) => textOf(member, depth + 1)).join("; ") : "";
+  const text = [stringMember(error, "message") ?? "", members].filter((part) => part !== "").join(": ") || thrownName(error);
+  const request = stringMember(memberOf(error, "$metadata"), "requestId");
+  return withKnown(limited(text), [stringMember(error, "code"), request === undefined ? undefined : `request ${request}`]);
+}
+
+function objectText(value: object): string {
+  const type = stringMember(memberOf(Object.getPrototypeOf(value), "constructor"), "name") || "object";
+  const message = stringMember(value, "message");
+  return withKnown(limited(message === undefined ? type : `${type}: ${message}`), [stringMember(value, "code")]);
+}
+
+/**
+ * The text of a failure or of anything that was thrown. Of an object that is neither an `Error` nor a `KestrelError`
+ * it names the type, the `message` and the `code` only, since the other members may hold what no log may.
+ */
+export function textOf(value: unknown, depth = 0): string {
+  try {
+    if (isError(value)) return errorText(value, depth);
+    if (isKestrelError(value)) return limited(value.message);
+    if (typeof value === "string") return limited(value);
+    if (typeof value === "object" && value !== null) return objectText(value);
+    return typeof value === "function" ? "function" : String(value);
+  } catch {
+    return UNREADABLE;
+  }
 }
 
 function namedText(link: unknown): string {
   const text = textOf(link);
-  return link instanceof Error && link.name !== "Error" && !text.startsWith(link.name) ? `${link.name}: ${text}` : text;
+  const name = thrownName(link);
+  return isError(link) && name !== "Error" && !text.startsWith(name) ? `${name}: ${text}` : text;
 }
 
-function firstString(links: readonly unknown[], pick: (link: Record<string, unknown>) => unknown): string | undefined {
+function firstString(links: readonly unknown[], pick: (link: unknown) => string | undefined): string | undefined {
   for (const link of links) {
-    const value = isRecord(link) ? pick(link) : undefined;
-    if (typeof value === "string") return value;
+    const value = isError(link) || isKestrelError(link) ? pick(link) : undefined;
+    if (value !== undefined) return value;
   }
   return undefined;
 }
@@ -59,17 +104,18 @@ function firstString(links: readonly unknown[], pick: (link: Record<string, unkn
 /**
  * The log data of a failure, a `KestrelError` or anything that was thrown, for the `data` of a `Logger` call beside
  * the ids. For the log alone: it holds the texts of the causes, the stacks and the hint, which no answer may carry.
+ * It never throws, whatever it is given, and every text it returns has a bounded length.
  */
 export function errorData(failure: unknown): ErrorData {
-  const links = chainOf(failure);
+  const links = causeChain(failure);
   const data: ErrorData = { error: textOf(failure) };
   if (links.length > 1) data.cause = links.slice(1).map(namedText).join(": ");
   if (isKestrelError(failure)) data.code = failure.code;
-  const reason = firstString(links, (link) => (isRecord(link.details) ? link.details.reason : undefined));
+  const reason = firstString(links, (link) => stringMember(memberOf(link, "details"), "reason"));
   if (reason !== undefined) data.reason = reason;
-  const hint = firstString(links, (link) => link.hint);
+  const hint = firstString(links, (link) => stringMember(link, "hint"));
   if (hint !== undefined) data.hint = hint;
-  const stacks = links.flatMap((link) => (link instanceof Error && typeof link.stack === "string" ? [link.stack] : []));
+  const stacks = links.flatMap((link) => (isError(link) ? (stackOf(link) ?? []) : []));
   if (stacks.length > 0) data.stack = stacks.join("\ncaused by: ");
   return data;
 }

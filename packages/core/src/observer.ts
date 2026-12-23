@@ -1,5 +1,5 @@
 import type { Trigger } from "./context.ts";
-import { errorData } from "./errorData.ts";
+import { errorData, thrownName } from "./errorData.ts";
 import type { Logger, StepLog } from "./logger.ts";
 
 export interface RunStartEvent {
@@ -67,8 +67,7 @@ interface ObservedRun {
 }
 
 function threwLine(method: keyof RunObserver, { runId, requestId, pipeline, step }: ObservedRun, thrown: unknown): [string, Record<string, unknown>] {
-  const type = thrown instanceof Error ? thrown.name : typeof thrown;
-  return [`run observer ${method} threw ${type}`, { runId, ...(requestId === undefined ? {} : { requestId }), pipeline, ...(step === undefined ? {} : { step }), ...errorData(thrown) }];
+  return [`run observer ${method} threw ${thrownName(thrown)}`, { runId, ...(requestId === undefined ? {} : { requestId }), pipeline, ...(step === undefined ? {} : { step }), ...errorData(thrown) }];
 }
 
 export function createObserverHub(logger: Logger): ObserverHub {
