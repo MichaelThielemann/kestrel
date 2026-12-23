@@ -83,10 +83,7 @@ function copyKey(collection: string, documentId: string, locale: string): string
 }
 
 function storageError(error: PersistenceError): RevisionsError {
-  const options: { details?: Record<string, unknown>; cause?: unknown } = {};
-  if (error.details !== undefined) options.details = error.details;
-  if (error.cause !== undefined) options.cause = error.cause;
-  return failure(error.code === "NOT_FOUND" ? "NOT_FOUND" : "TRANSIENT", error.message, options);
+  return failure(error.code === "NOT_FOUND" ? "NOT_FOUND" : "TRANSIENT", error.message, { cause: error, ...(error.details === undefined ? {} : { details: error.details }) });
 }
 
 function viewOf(row: CopyRow, callerId: string | null): WorkingCopy {

@@ -1,9 +1,11 @@
 import { describe, it, expect } from "vitest";
 import type { NewRevision } from "@michaelthielemann/kestrel-contracts/revisions";
+import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { revisionsContractTests } from "@michaelthielemann/kestrel-contracts/revisions.contract.test";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import { err } from "@michaelthielemann/kestrel/result";
 import { createRevisionsDefault, documentOf, keptRevisions, restoreReportOf, snapshotFields, statusOf, survivingParent, withoutDropped, type RevisionsConfig, type RevisionsDefault } from "./impl.ts";
 
 const AUTHOR = { id: "u1", name: "alice" };
@@ -131,6 +133,17 @@ describe("revisions/default", () => {
     expect(expectOk(await revisions.reassignAuthor("u1", null))).toBe(1);
     expect(expectOk(await revisions.reassignAuthor("u1", null))).toBe(0);
     expect(expectOk(await revisions.list("pages", "p1", "de")).items[0]?.author).toEqual({ id: null, name: null });
+  });
+
+  it("keeps a failure of the database that no repetition ends not retryable, with its reason and hint", async () => {
+    const db = createFakePersistence();
+    const revisions = await createRevisionsDefault(config({ workingCopies: ["pages"] }), { db, logger: silentLogger });
+    const full = storageFailure("persistence: could not read", Object.assign(new Error("disk full"), { code: "ENOSPC" }));
+    db.findMany = async () => err(full);
+    db.findOne = async () => err(full);
+    const permanent = { status: 503, retryable: false, details: { reason: "storage-full" }, cause: full };
+    expect(expectErr(await revisions.list("pages", "p1", "de"), "TRANSIENT")).toMatchObject(permanent);
+    expect(expectErr(await revisions.copies!.read("pages", "p1", "de", null), "TRANSIENT")).toMatchObject(permanent);
   });
 
   it("passes a storage failure through as TRANSIENT", async () => {
