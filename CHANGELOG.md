@@ -512,8 +512,9 @@ section and later are checked against the rule reference.
   `delivery.readSearchIndex` answers `GET /_search/:file`, and `delivery.readStaleStatus` gains `exports.search`.
   `delivery.exportIndexes` takes a page that is unpublished, deleted, moved, redirected or set to `noindex` out of the
   files and their gzip copies without waiting for a render. `seo.noindex` thereby also takes a page out of the site
-  search. `data-kestrel-search="off"` on an element keeps its text out. `examples/minimal` turns the option on and
-  serves the files.
+  search. `data-kestrel-search="off"` on an element keeps its text out; on `<main>` the address, title and description
+  of the page stay in the file. A page that only the web server protects is in the files like any other.
+  `examples/minimal` turns the option on and serves the files.
 - `content-default`, `workflow-default`, `site-default`: the steps `content.translationRefusals`,
   `workflow.translationRefusals` and `site.translationRefusals`, each with `?deletedBy=<pipeline>`, say in a referrer
   answer asked with `?locale=` what removing that translation is refused for, under `translation`: `lastTranslation`,

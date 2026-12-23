@@ -1,6 +1,6 @@
 import TurndownService from "turndown";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { bodyOf, REMOVED } from "./llms.ts";
+import { REMOVED } from "./llms.ts";
 
 /** One page of a search index file, as `<prefix>_search/<locale>.json` lists it. */
 export interface SearchIndexEntry {
@@ -29,53 +29,119 @@ export function searchFileName(locale: string): string {
 }
 
 interface SearchNode {
+  nodeType: number;
   nodeName: string;
+  nodeValue: string | null;
   parentNode: SearchNode | null;
-  isBlock?: boolean;
-  getAttribute?(name: string): string | null;
+  lastChild: SearchNode | null;
+  previousSibling: SearchNode | null;
 }
 
-const DROPPED = new Set([...REMOVED, "NAV", "TITLE"]);
-const SEPARATING = new Set(["BR", "CAPTION", "DETAILS", "DIALOG", "LEGEND", "OPTION", "SUMMARY"]);
-const HEADING = /^H[1-6]$/i;
-const MAIN = /<main\b[^>]*>[\s\S]*<\/main>/i;
+interface SearchElement extends SearchNode {
+  innerHTML: string;
+  getAttribute(name: string): string | null;
+  getElementsByTagName(name: string): ArrayLike<SearchElement>;
+}
+
+interface SearchDocument {
+  createElement(name: string): SearchElement;
+  implementation: { createHTMLDocument(title: string): SearchDocument };
+}
+
+const ELEMENT = 1;
+const TEXT = 3;
+const DROPPED = new Set([...REMOVED, "NAV", "TITLE", "HEAD"]);
+const SEPARATING = new Set(
+  "ADDRESS ARTICLE ASIDE AUDIO BLOCKQUOTE BR CAPTION CENTER DD DETAILS DIALOG DIR DIV DL DT FIELDSET FIGCAPTION FIGURE FOOTER H1 H2 H3 H4 H5 H6 HEADER HGROUP HR LEGEND LI MAIN MENU OL OPTION OUTPUT P PRE SEARCH SECTION SUMMARY TABLE TBODY TD TFOOT TH THEAD TR UL VIDEO".split(" "),
+);
+const HEADING = /^H[1-6]$/;
+const HTML_TAG = /<html\b((?:"[^"]*"|'[^']*'|[^'">])*)>/i;
+const HTML_TAG_CHARS = 4096;
+
+let factory: SearchDocument | undefined;
+
+function newDocument(): SearchDocument {
+  if (factory === undefined) {
+    const service = new TurndownService();
+    service.addRule("document", {
+      filter: "p",
+      replacement: (content, node) => {
+        factory = boundaryCast<{ ownerDocument: SearchDocument }>(node, "dom").ownerDocument;
+        return content;
+      },
+    });
+    service.turndown("<p>x</p>");
+  }
+  if (factory === undefined) throw new Error("delivery/static: turndown gives no document to parse a page with");
+  return factory.implementation.createHTMLDocument("");
+}
+
+function parsed(html: string, context: string): SearchElement {
+  const root = newDocument().createElement(context);
+  root.innerHTML = html;
+  return root;
+}
+
+function isElement(node: SearchNode): node is SearchElement {
+  return node.nodeType === ELEMENT;
+}
 
 function plain(value: string): string {
   return value.replace(/\u00AD/g, "").replace(/\s+/g, " ").trim();
 }
 
-function isDropped(node: SearchNode): boolean {
-  if (DROPPED.has(node.nodeName.toUpperCase())) return true;
-  if (node.getAttribute === undefined) return false;
-  return (node.getAttribute("hidden") ?? null) !== null || node.getAttribute("data-kestrel-search")?.trim().toLowerCase() === "off";
+function isDropped(element: SearchElement): boolean {
+  return DROPPED.has(element.nodeName.toUpperCase()) || (element.getAttribute("hidden") ?? null) !== null || element.getAttribute("data-kestrel-search")?.trim().toLowerCase() === "off";
 }
 
-function liesInDropped(node: SearchNode): boolean {
-  for (let parent = node.parentNode; parent !== null; parent = parent.parentNode) if (isDropped(parent)) return true;
-  return false;
+function isRootDropped(html: string): boolean {
+  const attributes = HTML_TAG.exec(html.slice(0, HTML_TAG_CHARS))?.[1];
+  const element = attributes === undefined ? null : parsed(`<div${attributes}></div>`, "div").lastChild;
+  return element !== null && isElement(element) && isDropped(element);
 }
 
-/** The headings and the text of the `<main>` of a delivered page, or of its `<body>` without one; elements that are hidden, navigation, forms, scripts or marked `data-kestrel-search="off"` are left out. */
-export function searchTextOf(html: string): SearchText {
-  const headings: string[] = [];
-  const service = new TurndownService();
-  service.escape = (value) => value;
-  service.addRule("search", {
-    filter: () => true,
-    replacement: (content, node) => {
-      const element = boundaryCast<SearchNode>(node, "dom");
-      const separates = element.isBlock === true || SEPARATING.has(element.nodeName.toUpperCase());
-      if (isDropped(element)) return separates ? " " : "";
-      if (HEADING.test(element.nodeName)) {
-        const heading = plain(content);
-        if (heading !== "" && !liesInDropped(element)) headings.push(heading);
-        return " ";
-      }
-      return separates ? ` ${content} ` : content;
-    },
-  });
-  const text = plain(service.turndown(MAIN.exec(html)?.[0] ?? bodyOf(html)));
-  return { headings, text };
+function keepsOut(meta: SearchElement): boolean {
+  if (meta.getAttribute("name")?.trim().toLowerCase() !== "robots" || meta.parentNode?.nodeName.toUpperCase() !== "HEAD") return false;
+  const directives = (meta.getAttribute("content") ?? "").toLowerCase().split(/[\s,]+/);
+  return directives.includes("noindex") || directives.includes("none");
+}
+
+/**
+ * The headings and the text of the `<main>` of a delivered page, or of its `<body>` without one. Elements that are
+ * hidden, navigation, forms, scripts or marked `data-kestrel-search="off"`, and everything inside one, are left out.
+ * `null` for a page whose `<head>` has a robots meta with `noindex` or `none`.
+ */
+export function searchTextOf(html: string): SearchText | null {
+  const root = parsed(html, "html");
+  if (Array.from(root.getElementsByTagName("meta")).some(keepsOut)) return null;
+  const hasMain = root.getElementsByTagName("main").length > 0;
+  const text: string[] = [];
+  const headings: string[][] = [];
+  const pending: Array<{ node: SearchNode | null; inMain: boolean; into: string[] }> = isRootDropped(html) ? [] : [{ node: root, inMain: false, into: text }];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const { node, into } = next;
+    const wanted = next.inMain || !hasMain;
+    if (node === null) {
+      into.push(" ");
+      continue;
+    }
+    if (node.nodeType === TEXT) {
+      if (wanted) into.push(node.nodeValue ?? "");
+      continue;
+    }
+    if (!isElement(node)) continue;
+    const name = node.nodeName.toUpperCase();
+    if (SEPARATING.has(name)) {
+      into.push(" ");
+      pending.push({ ...next, node: null });
+    }
+    if (isDropped(node)) continue;
+    const inMain = next.inMain || name === "MAIN";
+    const heading: string[] | undefined = HEADING.test(name) ? [] : undefined;
+    if (heading !== undefined) headings.push(heading);
+    for (let child = node.lastChild; child !== null; child = child.previousSibling) pending.push({ node: child, inMain, into: heading ?? into });
+  }
+  return { headings: headings.map((parts) => plain(parts.join(""))).filter((heading) => heading !== ""), text: plain(text.join("")) };
 }
 
 /** `text` with at most `max` code units, cut at the end of a word; the first word alone is cut inside when it is longer. */
@@ -86,22 +152,6 @@ export function cutAtWord(text: string, max: number | null): string {
   const end = cut.lastIndexOf(" ");
   if (end > 0) return cut.slice(0, end);
   return cut.replace(/[\uD800-\uDBFF]$/, "");
-}
-
-const HEAD_TOKEN = /<!--[\s\S]*?-->|<(script|style|template|title)\b[\s\S]*?<\/\1\s*>|<\/head\s*>|<body\b|<meta\b(?:"[^"]*"|'[^']*'|[^'">])*>/gi;
-const ATTRIBUTE = /([^\s"'<>/=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
-
-/** Whether the delivered `<head>` has a robots meta with `noindex` or `none`. */
-export function keepsOutOfSearch(html: string): boolean {
-  for (const [token] of html.matchAll(HEAD_TOKEN)) {
-    if (/^<(?:\/head|body)/i.test(token)) return false;
-    if (!/^<meta/i.test(token)) continue;
-    const attributes = new Map([...token.matchAll(ATTRIBUTE)].map((match) => [(match[1] ?? "").toLowerCase(), match[2] ?? match[3] ?? match[4] ?? ""]));
-    if (attributes.get("name")?.trim().toLowerCase() !== "robots") continue;
-    const directives = (attributes.get("content") ?? "").toLowerCase().split(/[\s,]+/);
-    if (directives.includes("noindex") || directives.includes("none")) return true;
-  }
-  return false;
 }
 
 /** The entry of a page: an empty description is left out, and so is a heading that repeats the title. */

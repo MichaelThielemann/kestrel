@@ -3602,7 +3602,7 @@
                 "enabled": {
                   "type": "boolean",
                   "default": false,
-                  "description": "Writes one search index file per locale, <prefix>_search/<locale>.json, from the delivered pages"
+                  "description": "Writes one search index file per locale, <prefix>_search/<locale>.json, from every delivered page that is not noindex, one that only the web server protects included"
                 },
                 "maxTextChars": {
                   "anyOf": [

@@ -22,15 +22,15 @@ export function createExportfiles(rt: Runtime) {
     return recordedHtml !== undefined && rt.removal.underPath(recordedHtml, path) ? recordedHtml : keyFor(config.prefix, path, "html");
   };
 
-  const candidateOf = (row: StatusRow, path: string, state: "live" | "error"): IndexCandidate => ({
+  const candidateOf = (row: StatusRow, path: string, rowState: "live" | "error"): IndexCandidate => ({
     rowId: row.id,
     type: row.type,
     docId: row.docId,
     locale: row.locale,
     path,
-    state,
+    state: rowState,
     htmlKey: htmlKeyOf(row, path),
-    ...(row.version === null ? {} : { revision: String(row.version) }),
+    ...(row.version === null ? {} : { revision: `${row.version}.${state.outputWrites.get(htmlKeyOf(row, path)) ?? 0}` }),
     html: async () => {
       const blob = await blobs.get(htmlKeyOf(row, path));
       if (isErr(blob)) return err(transientOnly(blob.error, "blobstore@1"));

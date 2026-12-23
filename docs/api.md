@@ -1005,7 +1005,9 @@ HTML. Ignore unknown fields, and treat a `version` other than `1` as no index.
 The files list the same pages as `sitemap.xml` and the llms files. **`seo.noindex` therefore also takes a page out of the
 site search**, not only out of search engines. A page that is unpublished, deleted, moved, redirected or set to
 `noindex` leaves the files about a second after the save, before any waiting re-render; new and changed text follows
-after the re-renders. `data-kestrel-search="off"` on an element keeps its text out, for blocks that repeat other pages.
+after the re-renders. `data-kestrel-search="off"` on an element keeps its text out, for blocks that repeat other pages;
+on `<main>` it leaves the address, title and description of the page in the file. **A page that only the web server
+protects, with a password for example, is in the file like any other**, because Kestrel knows no access rules per page.
 `search.maxTextChars` bounds the text per page and is worth setting above about 2,000 pages per language; a file above
 `search.warnBytes` (4 MiB) logs a warning. The outcome of the last export is `exports.search` of
 `delivery.readStaleStatus`. The sizes and the memory it takes are in the delivery-static README, "Search index".

@@ -120,6 +120,8 @@ export interface IndexEntry extends IndexCandidate {
   title: string;
   description?: string;
   updatedAt: number;
+  /** The status rows of other pages at the same URL, whose rendered output shares this file; absent without one. */
+  sharedWith?: readonly string[];
 }
 
 function preferred(a: IndexEntry, b: IndexEntry): IndexEntry {
@@ -129,12 +131,17 @@ function preferred(a: IndexEntry, b: IndexEntry): IndexEntry {
 
 /** One entry per URL, the `live` row first and then the lower row id, sorted by URL. */
 export function dedupeEntries(entries: readonly IndexEntry[]): IndexEntry[] {
-  const byUrl = new Map<string, IndexEntry>();
+  const byUrl = new Map<string, IndexEntry[]>();
   for (const entry of entries) {
     const seen = byUrl.get(entry.url);
-    byUrl.set(entry.url, seen === undefined ? entry : preferred(seen, entry));
+    if (seen === undefined) byUrl.set(entry.url, [entry]);
+    else seen.push(entry);
   }
-  return [...byUrl.values()].sort((a, b) => (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
+  const single = [...byUrl.values()].map((pages) => {
+    const listed = pages.reduce(preferred);
+    return pages.length === 1 ? listed : { ...listed, sharedWith: pages.filter((page) => page !== listed).map((page) => page.rowId).sort() };
+  });
+  return single.sort((a, b) => (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
 }
 
 /** The sitemap URLs of the entries: `lastmod` only for `live` entries, and the locales of one document as alternates of each other plus `x-default` for the default locale, when a document has more than one. */

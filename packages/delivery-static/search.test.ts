@@ -1,8 +1,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { cutAtWord, keepsOutOfSearch, searchEntryOf, searchFileName, searchIndexPieces, searchTextOf } from "./search.ts";
+import { cutAtWord, searchEntryOf, searchFileName, searchIndexPieces, searchTextOf as readPage, type SearchText } from "./search.ts";
 
 const fixture = readFileSync(new URL("./__fixtures__/search/de.json", import.meta.url), "utf8");
+
+function searchTextOf(html: string): SearchText {
+  const read = readPage(html);
+  if (read === null) throw new Error("the page keeps itself out of a search");
+  return read;
+}
 
 const page = (main: string): string => `<!doctype html><html lang="de"><head><title>Titel im Kopf</title></head><body><header><nav><a href="/">Menü</a></nav></header><main id="inhalt">${main}</main><footer>Impressum</footer></body></html>`;
 
@@ -86,6 +92,25 @@ describe("the text of a delivered page", () => {
     expect(searchTextOf("<body><main hidden><p>alt</p></main><main><p>neu</p></main></body>").text).toBe("neu");
   });
 
+  it("leaves out a <main> below a hidden or turned off element, and a page whose body is hidden", () => {
+    for (const markup of ['<body><div hidden><main><h1>A</h1>x</main></div></body>', '<body data-kestrel-search="off"><div><main><h1>A</h1>x</main></div></body>', "<body hidden><main><h1>A</h1>x</main></body>", "<body hidden>nur Text</body>", "<html hidden><body><h1>A</h1><p>x</p></body></html>", "<body><nav><main><h1>A</h1>x</main></nav></body>"]) expect(searchTextOf(markup), markup).toEqual({ headings: [], text: "" });
+  });
+
+  it("takes no <main> from a comment, a template or a script, and does not mistake an empty one for none", () => {
+    for (const markup of ["<!-- <main><h1>alt</h1></main> -->", "<template><main><h1>alt</h1></main></template>", `<script>const x = "<main><h1>alt</h1></main>"</script>`]) expect(searchTextOf(`<body>${markup}<p>Rand</p><main><h1>Neu</h1><p>neu</p></main>${markup}</body>`), markup).toEqual({ headings: ["Neu"], text: "neu" });
+    for (const markup of ["<main></main>", "<main>  <p></p></main>", "<main hidden></main>"]) expect(searchTextOf(`<body><h2>Rand</h2><p>Rand</p>${markup}</body>`), markup).toEqual({ headings: [], text: "" });
+    expect(searchTextOf("<body><main>a<main>b</main></main><p>Rand</p><main>c</main></body>").text).toBe("a b c");
+  });
+
+  it("reads a page with thousands of unclosed tags without blocking for seconds", () => {
+    const started = performance.now();
+    for (const tag of ["<main>", "<div>", "<h2><div>", "<!--", "<script>", '<meta "', "<title>"]) {
+      const html = tag.repeat(20_000);
+      readPage(html);
+    }
+    expect(performance.now() - started).toBeLessThan(3_000);
+  });
+
   it("takes the body when a page has no <main>, and never the title of the head", () => {
     expect(searchTextOf("<html><head><title>Kopf</title></head><body><nav>Menü</nav><h1>Titel</h1><p>Text</p></body></html>")).toEqual({ headings: ["Titel"], text: "Text" });
     expect(searchTextOf("<title>Kopf</title><p>Text</p>").text).toBe("Text");
@@ -110,12 +135,12 @@ describe("a page whose delivered head keeps it out of a search", () => {
   const head = (markup: string): string => `<!doctype html><html><head><meta charset="utf-8">${markup}</head><body><main>x</main></body></html>`;
 
   it("is recognised by noindex or none in a robots meta, in any spelling", () => {
-    for (const meta of ['<meta name="robots" content="noindex">', "<META CONTENT='NOFOLLOW, NoIndex' NAME='Robots'/>", "<meta name=robots content=none>", '<meta data-n="1" name="robots" content="max-snippet:20,noindex">', '<meta name="robots" content="index"><meta name="robots" content="noindex">', '<script>"<!--"</script><meta name="robots" content="noindex"><!-- x -->']) expect(keepsOutOfSearch(head(meta)), meta).toBe(true);
-    expect(keepsOutOfSearch('<!doctype html><meta name="robots" content="noindex"><p>x</p>')).toBe(true);
+    for (const meta of ['<meta name="robots" content="noindex">', "<META CONTENT='NOFOLLOW, NoIndex' NAME='Robots'/>", "<meta name=robots content=none>", '<meta data-n="1" name="robots" content="max-snippet:20,noindex">', '<meta name="robots" content="index"><meta name="robots" content="noindex">', '<script>"<!--"</script><meta name="robots" content="noindex"><!-- x -->']) expect(readPage(head(meta)), meta).toBeNull();
+    expect(readPage('<!doctype html><meta name="robots" content="noindex"><p>x</p>')).toBeNull();
   });
 
   it("is not any other page", () => {
-    for (const meta of ["", '<meta name="robots" content="index, follow">', '<meta name="description" content="noindex">', '<!-- <meta name="robots" content="noindex"> -->', `<script>const x = '<meta name="robots" content="noindex">'</script>`]) expect(keepsOutOfSearch(head(meta)), meta).toBe(false);
-    expect(keepsOutOfSearch('<html><head></head><body><meta name="robots" content="noindex"></body></html>')).toBe(false);
+    for (const meta of ["", '<meta name="robots" content="index, follow">', '<meta name="description" content="noindex">', '<!-- <meta name="robots" content="noindex"> -->', `<script>const x = '<meta name="robots" content="noindex">'</script>`]) expect(searchTextOf(head(meta)).text, meta).toBe("x");
+    expect(searchTextOf('<html><head></head><body><meta name="robots" content="noindex">x</body></html>').text).toBe("x");
   });
 });

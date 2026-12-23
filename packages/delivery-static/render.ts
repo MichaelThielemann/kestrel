@@ -94,6 +94,7 @@ export function createRender(rt: Runtime) {
       if (skipped.value) return ok("skipped");
     }
     const stored = await blobs.put(key, data, { contentType });
+    state.outputWrites.set(key, (state.outputWrites.get(key) ?? 0) + 1);
     if (isErr(stored)) return stored;
     if (packed === null) return ok("stored");
     noteCopy(copyKey);

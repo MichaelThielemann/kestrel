@@ -316,14 +316,17 @@ that only a server in front of the export protects is in the file like any other
 **What is left out of a page**: scripts, styles, forms, buttons and the other elements `llms-full.txt` leaves out,
 `<nav>`, every element with a `hidden` attribute, and every element with `data-kestrel-search="off"`. Set that attribute
 on a block that repeats the text of other pages, such as a list of teasers, so that a search finds the page itself and
-not every page that shows its teaser. It also works on `<main>`. Images contribute no text, also not their `alt`.
-Without a `<main>` the whole `<body>` counts.
+not every page that shows its teaser. Both attributes also count on `<main>` and on every element around it. They keep text
+and headings out, never the page: with `data-kestrel-search="off"` on `<main>` its address, title and description are
+still in the file, and only `noindex` takes those out. Images contribute no text, also not their `alt`. Without a `<main>`
+the whole `<body>` counts; one in a comment, a `<template>` or a script does not count as one.
 
 **A page that is taken offline.** The export reads the stored HTML, so it runs after the re-renders. A withdrawn page does
 not wait for that: `delivery.exportIndexes`, which runs about a second after a save and before a backlog of renders,
 takes every page that is no longer listed out of the file and its `.gz` copy, and drops its text from memory. This
 covers a page that was unpublished, deleted, set to `noindex`, redirected or moved, and one whose path another page took
-over. If a file cannot be written, `delivery.exportIndexes` fails after writing the other index files and is retried
+over. When two pages were delivered at one path, the entry goes as soon as one of them does, and the full export that
+follows reads it again. If a file cannot be written, `delivery.exportIndexes` fails after writing the other index files and is retried
 like any failed index export. An export that was already reading pages reads the list again right before each write and
 leaves out what went meanwhile. The changed text of a page that stays online, and a robots meta that only the rendered
 page has, follow with the next `delivery.exportSearchIndex`.
@@ -331,7 +334,7 @@ page has, follow with the next `delivery.exportSearchIndex`.
 `delivery_state` keeps, per file, the sha256 of what was written and which page each entry belongs to, eight characters
 per entry. After a restart the first index export reads each file once and compares. Entries it cannot attribute to a
 page that is still listed, for example because the file is newer than a restored database, are taken out, and a full
-export is asked for.
+export is asked for. After `precompress` was turned on, the first index export writes the missing copies.
 
 **When the option or a locale is turned off**, `delivery.exportIndexes` removes the files the module wrote and their
 copies, each only while it still holds what the module wrote; a file of the site's own is left alone. While the option
@@ -354,13 +357,14 @@ a word end; `0` keeps only titles, descriptions and headings. An export that wri
 file, so an export reads and converts only the pages rendered since the last one, under the same rules as the
 llms-full.txt export. The kept text is bounded to 16 Mi characters, about 16 to 32 MiB of memory; that holds about
 4,500 long pages of all locales together, and the pages beyond it are read from the blob store on every export. While an
-export runs it also holds the text of every page and the file it writes: in a test with 10,000 long pages the process
-grew by about 500 MB for that time, with 2,000 pages by about 100 MB. `maxTextChars` lowers all of these.
+export runs it also holds the text of every page and the file it writes. In a test the first export of 2,000 long pages
+let the process grow by about 130 MB for that time, one of 10,000 long pages by about 370 MB. `maxTextChars` lowers
+both, since only the cut text is held: with 500 characters the 10,000 pages kept 15 MB instead of 37 MB and needed about
+210 MB during the export; the rest is the HTML that is read.
 
 **Serving the file.** A static host serves it like the pages. The file holds the text of all of them, so protect `/_search/` as strictly as
-the most protected page. Send
-`Cache-Control: no-cache` for it, so that a withdrawn page does not live on in caches, and compress
-`application/json`. An origin without a static host in front answers it with `delivery.readSearchIndex`:
+the most protected page. Send `Cache-Control: no-cache` for it, so that a withdrawn page does not live on in caches, and
+compress `application/json`. An origin without a static host in front answers it with `delivery.readSearchIndex`:
 
 ```ts
 triggers: [{ http: "GET /_search/:file", pipeline: "serveSearchIndex" }],

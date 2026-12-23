@@ -6,7 +6,7 @@ import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { copyKeyOf, gzipBytes } from "./compress.ts";
 import { encodePieces, joined, nextTurn, sha256, sha256InSlices } from "./encoding.ts";
 import type { ExportCount, IndexEntry } from "./indexes.ts";
-import { cutAtWord, keepsOutOfSearch, SEARCH_CONTENT_TYPE, SEARCH_DIRECTORY, searchEntryOf, searchFileName, searchLinePieces, searchLinesOf, searchTextOf, type SearchText } from "./search.ts";
+import { cutAtWord, SEARCH_CONTENT_TYPE, SEARCH_DIRECTORY, searchEntryOf, searchFileName, searchLinePieces, searchLinesOf, searchTextOf, type SearchText } from "./search.ts";
 
 const gunzipAsync = promisify(gunzip);
 
@@ -107,8 +107,12 @@ function charsOf(page: SearchText): number {
   return page.headings.reduce((sum, heading) => sum + heading.length, page.text.length);
 }
 
-function ownerOf(entry: Pick<IndexEntry, "type" | "docId" | "path">): string {
-  return sha256(`${entry.path}\u0000${entry.type}\u0000${entry.docId}`).slice(0, OWNER_CHARS);
+function copied(text: string): string {
+  return Buffer.from(text).toString();
+}
+
+function ownerOf(entry: IndexEntry): string {
+  return sha256([entry.path, entry.type, entry.docId, ...(entry.sharedWith ?? [])].join("\u0000")).slice(0, OWNER_CHARS);
 }
 
 function ownerAt(owners: string, index: number): string {
@@ -151,6 +155,31 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     return result;
   };
 
+  const hashOf = async (key: string, unpack: boolean): Promise<Result<string | null, KestrelError>> => {
+    const stored = await blobs.get(key);
+    if (isErr(stored)) return stored.error.code === "NOT_FOUND" ? ok(null) : stored;
+    if (stored.value === null) return ok(null);
+    if (!unpack) return ok(await sha256InSlices(stored.value));
+    try {
+      return ok(await sha256InSlices(await gunzipAsync(stored.value)));
+    } catch {
+      return ok(null);
+    }
+  };
+
+  const storedHashes = async (key: string): Promise<Result<Array<string | null>, KestrelError>> => {
+    const file = await hashOf(key, false);
+    if (isErr(file)) return file;
+    const copy = await hashOf(copyKeyOf(key), true);
+    return isErr(copy) ? copy : ok([file.value, copy.value]);
+  };
+
+  const removeIfOwn = async (key: string, unpack: boolean, record: SearchFileRecord): Promise<Result<void, KestrelError>> => {
+    const hash = await hashOf(key, unpack);
+    if (isErr(hash)) return hash;
+    return record.some((version) => version.hash === hash.value) ? blobs.remove(key) : ok();
+  };
+
   const put = async (name: string, locale: string, lines: readonly string[], owners: string): Promise<Result<{ stored: boolean; bytes: number }, KestrelError>> => {
     const encoded = await encodePieces(searchLinePieces(locale, lines), () => deps.stopping());
     if (encoded === null) return err(stopped());
@@ -181,10 +210,15 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
       const ready = await deps.copiesReady?.();
       if (ready !== undefined && isErr(ready)) return ready;
     }
-    const others = recorded.value.filter((other) => other.hash !== hash);
-    const noted = await records.write(name, [version, ...(others.length < KEPT_VERSIONS ? others : [...others.slice(0, KEPT_VERSIONS - 2), ...others.slice(-1)])]);
-    if (isErr(noted)) return noted;
     const key = keyOf(name);
+    let others: SearchFileRecord = recorded.value.filter((other) => other.hash !== hash);
+    if (others.length >= KEPT_VERSIONS) {
+      const current = await storedHashes(key);
+      if (isErr(current)) return current;
+      others = others.filter((other) => current.value.includes(other.hash));
+    }
+    const noted = await records.write(name, [version, ...others]);
+    if (isErr(noted)) return noted;
     const copyGone = await blobs.remove(copyKeyOf(key));
     if (isErr(copyGone)) return copyGone;
     const stored = await blobs.put(key, body, { contentType: SEARCH_CONTENT_TYPE });
@@ -223,10 +257,9 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
       const stored = await entry.html();
       if (isErr(stored)) return stored;
       if (stored.value === null) return ok(null);
-      const excluded = keepsOutOfSearch(stored.value);
-      if (excluded) logger.info("delivery/static: the delivered page has a robots meta with noindex, the search index leaves it out", { type: entry.type, id: entry.docId, locale: entry.locale, path: entry.path });
-      const { headings, text } = excluded ? { headings: [], text: "" } : searchTextOf(stored.value);
-      const page: PageText = { headings, text: cutAtWord(text, config.maxTextChars), excluded, revision: entry.revision, key: entry.htmlKey, size: Buffer.byteLength(stored.value) };
+      const found = searchTextOf(stored.value);
+      if (found === null) logger.info("delivery/static: the delivered page has a robots meta with noindex, the search index leaves it out", { type: entry.type, id: entry.docId, locale: entry.locale, path: entry.path });
+      const page: PageText = { headings: (found?.headings ?? []).map(copied), text: copied(cutAtWord(found?.text ?? "", config.maxTextChars)), excluded: found === null, revision: entry.revision, key: entry.htmlKey, size: Buffer.byteLength(stored.value) };
       read.set(entry.rowId, page);
       await nextTurn();
       return ok(page);
@@ -290,34 +323,15 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     return ok({ entries });
   };
 
-  const holdsOwn = async (key: string, record: SearchFileRecord, unpack: boolean): Promise<Result<boolean, KestrelError>> => {
-    const stored = await blobs.get(key);
-    if (isErr(stored)) return stored.error.code === "NOT_FOUND" ? ok(false) : stored;
-    if (stored.value === null) return ok(false);
-    let body: Uint8Array = stored.value;
-    if (unpack) {
-      try {
-        body = await gunzipAsync(body);
-      } catch {
-        return ok(false);
-      }
-    }
-    const hash = await sha256InSlices(body);
-    return ok(record.some((version) => version.hash === hash));
-  };
-
   const removeOwned = async (name: string): Promise<Result<void, KestrelError>> => {
     const record = await records.read(name);
     if (isErr(record)) return record;
     if (record.value.length === 0) return ok();
     held.delete(name);
-    for (const [key, unpack] of [[copyKeyOf(keyOf(name)), true], [keyOf(name), false]] as const) {
-      const own = await holdsOwn(key, record.value, unpack);
-      if (isErr(own)) return own;
-      if (!own.value) continue;
-      const removed = await blobs.remove(key);
-      if (isErr(removed)) return removed;
-    }
+    const copyGone = await removeIfOwn(copyKeyOf(keyOf(name)), true, record.value);
+    if (isErr(copyGone)) return copyGone;
+    const fileGone = await removeIfOwn(keyOf(name), false, record.value);
+    if (isErr(fileGone)) return fileGone;
     return records.write(name, []);
   };
 
@@ -332,6 +346,13 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     }
     leftoversGone = true;
     return ok();
+  };
+
+  const hasCopy = async (name: string): Promise<Result<boolean, KestrelError>> => {
+    if (!config.precompress) return ok(true);
+    const key = copyKeyOf(keyOf(name));
+    const listed = await blobs.list(key);
+    return isErr(listed) ? listed : ok(listed.value.some((file) => file.key === key));
   };
 
   const pruneLocale = async (locale: string, listed: readonly IndexEntry[], relist: () => Promise<Result<readonly IndexEntry[], KestrelError>>): Promise<Result<{ behind: boolean }, KestrelError>> => {
@@ -356,7 +377,10 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     const hash = await sha256InSlices(body);
     const version = record.value.find((candidate) => candidate.hash === hash);
     const lines = searchLinesOf(new TextDecoder().decode(body), locale);
-    if (lines === null && version === undefined) return ok({ behind: false });
+    if (lines === null && version === undefined) {
+      const copyGone = await removeIfOwn(copyKeyOf(keyOf(name)), true, record.value);
+      return isErr(copyGone) ? copyGone : ok({ behind: false });
+    }
     const kept = (entries: readonly IndexEntry[]): { lines: string[]; owners: string; behind: boolean } => {
       const current = ownersOf(entries, locale);
       const result = { lines: [] as string[], owners: "", behind: lines === null };
@@ -374,7 +398,9 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     };
     let left = kept(listed);
     if (version !== undefined && lines !== null && left.lines.length === lines.length) {
-      if (record.value.length > 1) {
+      const copied = await hasCopy(name);
+      if (isErr(copied)) return copied;
+      if (record.value.length > 1 || !copied.value) {
         const settled = await put(name, locale, left.lines, left.owners);
         return isErr(settled) ? settled : ok({ behind: false });
       }

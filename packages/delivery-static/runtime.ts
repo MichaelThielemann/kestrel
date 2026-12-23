@@ -44,6 +44,8 @@ export interface RuntimeState {
   orphansSkipLogged: boolean;
   undeliveredWaitLogged: boolean;
   copiesRecorded: boolean;
+  /** How often this process wrote each output file; part of what names a stored HTML file. */
+  outputWrites: Map<string, number>;
   loop: BackgroundLoop | undefined;
 }
 
@@ -63,6 +65,7 @@ export function createState(): RuntimeState {
     orphansSkipLogged: false,
     undeliveredWaitLogged: false,
     copiesRecorded: false,
+    outputWrites: new Map(),
     loop: undefined,
   };
 }

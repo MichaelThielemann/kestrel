@@ -1,3 +1,5 @@
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
@@ -43,6 +45,7 @@ interface Files extends Blobstore {
   puts: string[];
   htmlReads: string[];
   failPut: Set<string>;
+  failRemove: Set<string>;
   beforeGet?: (key: string) => Promise<void>;
   beforePut?: (key: string) => Promise<void>;
 }
@@ -53,6 +56,7 @@ function memoryBlobs(files = new Map<string, Uint8Array>()): Files {
     puts: [],
     htmlReads: [],
     failPut: new Set(),
+    failRemove: new Set(),
     async put(key, data) {
       await store.beforePut?.(key);
       if (store.failPut.has(key)) return err(failure("TRANSIENT", `cannot write ${key}`));
@@ -66,6 +70,7 @@ function memoryBlobs(files = new Map<string, Uint8Array>()): Files {
       return ok(files.get(key) ?? null);
     },
     async remove(key) {
+      if (store.failRemove.has(key)) return err(failure("TRANSIENT", `cannot remove ${key}`));
       files.delete(key);
       return ok();
     },
@@ -293,6 +298,16 @@ describe("what a search index file holds", () => {
     expect(h.entries().map((entry) => entry.text)).toEqual(["Eins"]);
   });
 
+  it("writes the gzip copies with the next index export after precompress was turned on", async () => {
+    const h = await harness({ config: { precompress: false } });
+    await h.save({ slug: "eins", text: "Eins" });
+    expectOk(await h.delivery.exportSearchIndex());
+    expect(h.blobs.files.has("site/_search/de.json.gz")).toBe(false);
+    const on = await h.restart({ config: { precompress: true } });
+    expectOk(await on.delivery.exportIndexes());
+    for (const locale of ["de", "en"]) expect(on.text(`site/_search/${locale}.json.gz`)).toBe(on.text(`site/_search/${locale}.json`));
+  });
+
   it("refuses to start without the html format", async () => {
     await expect(harness({ config: { formats: ["pdf"] } })).rejects.toThrow(/search\.enabled needs "html"/);
   });
@@ -488,6 +503,107 @@ describe("a page that is taken offline", () => {
     expect(plain.blobs.files.has("site/_search/de.json.gz")).toBe(false);
   });
 
+  it("is taken out although the other index files cannot be written", async () => {
+    const h = await harness();
+    const id = await h.save({ slug: "geheim", text: SECRET });
+    await h.save({ slug: "offen", text: "Bleibt" });
+    expectOk(await h.delivery.exportSearchIndex());
+    expectOk(await h.delivery.unpublish("pages", id));
+    h.blobs.failPut.add("site/llms.txt");
+    expectErr(await h.delivery.exportIndexes(), "TRANSIENT");
+    expect(h.everywhere()).not.toContain(SECRET);
+  });
+
+  it("is taken out when the export that wrote its text failed after the file itself was stored", async () => {
+    const h = await harness();
+    await h.save({ slug: "offen", text: "Bleibt" });
+    expectOk(await h.delivery.exportSearchIndex());
+    const id = await h.save({ slug: "geheim", text: SECRET });
+    h.blobs.failPut.add("site/_search/de.json.gz");
+    expectErr(await h.delivery.exportSearchIndex(), "TRANSIENT");
+    expect(h.everywhere()).toContain(SECRET);
+    h.blobs.failPut.clear();
+    expectOk(await h.delivery.unpublish("pages", id));
+    expectOk(await h.delivery.exportIndexes());
+    expect(h.everywhere()).not.toContain(SECRET);
+    expect(h.urls()).toEqual(["/offen"]);
+  });
+
+  it("loses the gzip copy before the file itself is replaced, so no reader gets a copy older than the file", async () => {
+    const h = await harness();
+    const id = await h.save({ slug: "geheim", text: SECRET });
+    expectOk(await h.delivery.exportSearchIndex());
+    expectOk(await h.delivery.unpublish("pages", id));
+    const copies: boolean[] = [];
+    h.blobs.beforePut = async (key) => {
+      if (key === "site/_search/de.json") copies.push(h.blobs.files.has("site/_search/de.json.gz"));
+    };
+    expectOk(await h.delivery.exportIndexes());
+    expect(copies).toEqual([false]);
+  });
+
+  it("does not stay in the gzip copy when the file beside it is missing or was replaced by the site", async () => {
+    for (const replacement of [undefined, "eigene Datei"]) {
+      const h = await harness();
+      const id = await h.save({ slug: "geheim", text: SECRET });
+      expectOk(await h.delivery.exportSearchIndex());
+      if (replacement === undefined) h.blobs.files.delete("site/_search/de.json");
+      else h.blobs.files.set("site/_search/de.json", new TextEncoder().encode(replacement));
+      expectOk(await h.delivery.unpublish("pages", id));
+      const next = await h.restart();
+      expectOk(await next.delivery.exportIndexes());
+      expect(next.blobs.files.has("site/_search/de.json.gz")).toBe(false);
+      expect(next.text("site/_search/de.json")).toBe(replacement);
+    }
+  });
+
+  it("leaves a gzip copy of the site's own beside a file of the site's own", async () => {
+    const h = await harness();
+    await h.save({ slug: "offen", text: "Bleibt" });
+    expectOk(await h.delivery.exportSearchIndex());
+    h.blobs.files.set("site/_search/de.json", new TextEncoder().encode("eigene Datei"));
+    h.blobs.files.set("site/_search/de.json.gz", gzipSync("eigene Datei"));
+    expectOk(await (await h.restart()).delivery.exportIndexes());
+    expect(h.text("site/_search/de.json.gz")).toBe("eigene Datei");
+  });
+
+  describe("that shared its path with other pages", () => {
+    const shared: ContentModel = { types: { pages: { kind: "multi", fields: { slug: { type: "slug", required: true }, title: { type: "text" }, text: { type: "text" }, body: { type: "json" }, status: { type: "enum", options: ["draft", "published"] } } } } };
+    const length = SECRET.length;
+
+    async function threePages() {
+      const h = await harness({ model: shared });
+      const ids: string[] = [];
+      for (let i = 0; i < 3; i++) ids.push(expectOk(await h.content.create("pages", { slug: "x", title: "Titel", status: "draft" })).id);
+      const [first = "", second = "", third = ""] = ids.sort();
+      const publish = async (id: string, text: string): Promise<void> => {
+        expectOk(await h.content.update("pages", id, { text, status: "published" }));
+        expectOk(await h.delivery.publish("pages", id));
+      };
+      await publish(first, "a".repeat(length));
+      await publish(second, SECRET);
+      expectOk(await h.delivery.exportSearchIndex());
+      expect(h.everywhere("und")).toContain(SECRET);
+      expectOk(await h.delivery.unpublish("pages", second));
+      await publish(third, "c".repeat(length));
+      return h;
+    }
+
+    it("is gone with the next index export, and a full export is asked for", async () => {
+      const h = await threePages();
+      h.emitted.length = 0;
+      expectOk(await h.delivery.exportIndexes());
+      expect(h.everywhere("und")).not.toContain(SECRET);
+      expect(h.emitted.map((event) => event.name)).toEqual([SEARCH_STALE]);
+    });
+
+    it("does not come back from the text kept in memory when the file at the path has the same size", async () => {
+      const h = await threePages();
+      expectOk(await h.delivery.exportSearchIndex());
+      expect(h.entries("und").map((entry) => entry.text)).toEqual(["c".repeat(length)]);
+    });
+  });
+
   it("removes the files of a locale that is no longer delivered, and leaves one the site put there", async () => {
     const run = async (replace: boolean) => {
       const h = await harness();
@@ -543,13 +659,13 @@ describe("the text kept in memory", () => {
   const html = (text: string): string => `<main><p>${text}</p></main>`;
   const page = (id: string, text: string): IndexEntry => ({ rowId: id, type: "pages", docId: id, locale: "de", path: `/${id}`, url: `/${id}`, title: id, state: "live", updatedAt: 0, htmlKey: `${id}/index.html`, revision: "1", html: async () => ok(html(text)) });
 
-  function setUp(pages: IndexEntry[], limit?: number) {
+  function setUp(pages: IndexEntry[], limit?: number, maxTextChars: number | null = null) {
     const cache = new SearchTextCache(limit);
     const stored = new Map<string, SearchFileRecord>();
     const state = { pages, collects: 0, failCollectAt: 0 };
     const blobs = memoryBlobs();
     const files = createSearchFiles(
-      { enabled: true, maxTextChars: null, warnBytes: 1_000_000, prefix: "", precompress: false },
+      { enabled: true, maxTextChars, warnBytes: 1_000_000, prefix: "", precompress: false },
       {
         blobs,
         logger: { step() {}, info() {}, error() {} },
@@ -635,6 +751,19 @@ describe("the text kept in memory", () => {
     expect(failing.cache.chars).toBe(0);
   });
 
+  it("does not keep the text beyond maxTextChars in memory", async () => {
+    setFlagsFromString("--expose_gc");
+    const collect = boundaryCast<() => void>(runInNewContext("gc"), "host");
+    const pages = Array.from({ length: 100 }, (_, i) => ({ ...page(`p${i}`, ""), html: async () => ok(html(`Anfang von Seite ${i} ${String.fromCharCode(97 + (i % 26)).repeat(400_000)}`)) }));
+    const s = setUp(pages, undefined, 24);
+    collect();
+    const before = process.memoryUsage().heapUsed;
+    expectOk(await s.files.exportAll());
+    collect();
+    expect(process.memoryUsage().heapUsed - before).toBeLessThan(10_000_000);
+    expect(s.cache.get("p7")?.text).toBe("Anfang von Seite 7");
+  });
+
   it("stays below its bound, and a page beyond the bound is still in the file", async () => {
     const s = setUp([page("a", "x".repeat(8)), page("b", "y".repeat(8))], 10);
     expect(expectOk(await s.files.exportAll())).toEqual({ entries: 2 });
@@ -700,6 +829,57 @@ describe("a site with the search turned off", () => {
   });
 });
 
+describe("a search index file after a run of failed writes", () => {
+  async function failedWrites() {
+    const h = await harness();
+    const id = await h.save({ slug: "eins", text: "Eins" });
+    expectOk(await h.delivery.exportSearchIndex());
+    await h.save({ text: SECRET }, "de", id);
+    h.blobs.failPut.add("site/_search/de.json.gz");
+    expectErr(await h.delivery.exportSearchIndex(), "TRANSIENT");
+    h.blobs.failPut.add("site/_search/de.json");
+    for (let i = 0; i < 8; i++) {
+      await h.save({ text: `Fassung ${i}` }, "de", id);
+      expectErr(await h.delivery.exportSearchIndex(), "TRANSIENT");
+    }
+    expect(h.everywhere()).toContain(SECRET);
+    h.blobs.failPut.clear();
+    expectOk(await h.delivery.unpublish("pages", id));
+    return h;
+  }
+
+  it("is still removed once the search is turned off", async () => {
+    const off = await (await failedWrites()).restart({ config: { search: {} } });
+    expectOk(await off.delivery.exportIndexes());
+    expect([...off.blobs.files.keys()].filter((key) => key.includes("_search/de"))).toEqual([]);
+  });
+
+  it("is still removed once its locale is no longer delivered", async () => {
+    const h = await failedWrites();
+    const next = await h.restart({ content: await createContentDefault({ ...model, locales: ["en"], defaultLocale: "en" }, h.db) });
+    expectOk(await next.delivery.exportIndexes());
+    expect([...next.blobs.files.keys()].filter((key) => key.includes("_search/de"))).toEqual([]);
+  });
+
+  it("keeps the record of what may be stored short", async () => {
+    const h = await failedWrites();
+    const row = expectOk(await h.db.findOne(STATE, { id: "search-file:de.json" }));
+    expect(boundaryCast<unknown[]>(JSON.parse(String(row?.value)), "json").length).toBeLessThanOrEqual(5);
+  });
+
+  it("is removed with the next index export when removing it failed", async () => {
+    const h = await harness();
+    await h.save({ slug: "eins", text: SECRET });
+    expectOk(await h.delivery.exportSearchIndex());
+    const off = await h.restart({ config: { search: {} } });
+    off.blobs.failRemove.add("site/_search/de.json");
+    expectErr(await off.delivery.exportIndexes(), "TRANSIENT");
+    off.blobs.failRemove.clear();
+    expectOk(await off.delivery.exportIndexes());
+    expect([...off.blobs.files.keys()].filter((key) => key.includes("_search"))).toEqual([]);
+  });
+});
+
 describe("when the search index is exported", () => {
   it("a failed export leaves the last file, records the error, and the recovery pass asks for it again until one succeeds", async () => {
     const h = await harness();
@@ -761,6 +941,26 @@ describe("when the search index is exported", () => {
     expectOk(await h.delivery.requestIndexes());
     await until(() => h.urls().length === 7);
     await until(async () => expectOk(await h.delivery.readStaleStatus()).exports.search?.error === null);
+  });
+
+  it("the background loop sleeps while a retry is due and an index export waits for its window", async () => {
+    const h = await harness({ render: "background", config: { dependencies: { render: "background", indexesDelayMs: 400, backoffSeconds: [60] } } });
+    await h.save({ slug: "eins", text: "Eins" });
+    h.blobs.failPut.add("site/_search/de.json");
+    expectOk(await h.delivery.requestIndexes());
+    await until(() => h.lines.some((line) => line.message === "delivery/static: the search index export failed and is retried"));
+    h.advance(61_000);
+    let passes = 0;
+    const updateMany = h.db.updateMany.bind(h.db);
+    h.db.updateMany = async (collection, filter, patch) => {
+      if (Object.keys(filter).join() === "claimedAt") passes += 1;
+      return updateMany(collection, filter, patch);
+    };
+    expectOk(await h.delivery.requestIndexes());
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(passes).toBeLessThan(5);
+    h.blobs.failPut.clear();
+    await until(() => h.urls().length === 1);
   });
 
   it("answers TRANSIENT once the process is stopping and leaves the file", async () => {

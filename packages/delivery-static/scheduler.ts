@@ -158,6 +158,8 @@ export function createScheduler(rt: Runtime) {
 
   const deferredDue = (deferred: DeferredExport): boolean => !state.stopping && deferred.requested && state.indexesWindowAt === null && (deferred.retryAt === null || now() >= deferred.retryAt);
 
+  const deferredWakeAt = (deferred: DeferredExport): number | null => (deferred.requested && state.indexesWindowAt === null ? deferred.retryAt : null);
+
   const pass = async (): Promise<PassOutcome> => {
     unwrap(await releaseExpiredClaims());
     if (indexesDue()) await runIndexesWindow();
@@ -194,7 +196,7 @@ export function createScheduler(rt: Runtime) {
     }
     const next = await db.findMany<StatusRow>(STATUS, { staleRetryAt: { gt: at }, staleAttempts: { lt: dependencies.maxAttempts } }, { sort: { staleRetryAt: "asc" }, limit: 1 });
     if (isErr(next)) throw new Error(next.error.message);
-    const wakeAts = [next.value.items[0]?.staleRetryAt ?? null, indexesDueAt(), state.llmsFull.requested ? state.llmsFull.retryAt : null, state.search.requested ? state.search.retryAt : null].filter((v): v is number => v !== null);
+    const wakeAts = [next.value.items[0]?.staleRetryAt ?? null, indexesDueAt(), deferredWakeAt(state.llmsFull), deferredWakeAt(state.search)].filter((v): v is number => v !== null);
     if (wakeAts.length === 0) return { busy: false, sleepMs: null };
     return { busy: false, sleepMs: Math.max(0, Math.min(...wakeAts) - now()) };
   };
