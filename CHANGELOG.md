@@ -1193,8 +1193,8 @@ section and later are checked against the rule reference.
   no longer part of the text of the answer of `content.anonymizeTrashActor`, of an oversized working copy
   (`details.maxSnapshotBytes` stays) and of a path save over `maxDepth` or `maxCascade`, and the text of a
   storage error no longer of the answers of `site-default` and `workflow-default`. Status and `code` are the same.
-- `content-default`: the import check of a document that clashes on a unique value names the other document in
-  `existingId`, where it named the entry's own.
+- `content-default`: the refusal of a restore whose unique value another document holds names that document, in the
+  text and in `details.existingId`, where it named the entry's own.
 - `workflow-default`: `workflow.status` of a locale the content model does not declare answers with `details.reason`
   `unknown-locale`.
 - `authn-multi`, `mfa-totp`, `site-default`: the warnings about a recovery password hash, a rehash that could not be
