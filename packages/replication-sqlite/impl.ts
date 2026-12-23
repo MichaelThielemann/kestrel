@@ -66,7 +66,7 @@ export interface ReplicationOptions {
   onAcknowledged?: () => void;
   /** The note, coded `empty-start`, that the health carries until the instance is closed because the start found nothing to restore. */
   startNote?: string;
-  rejectedRestoreNote?: string;
+  restoreNote?: ReplicationNote;
   /** The note, coded `earlier-loss`, that the health carries because an earlier process lost files of the database. */
   lossNote?: string;
   /**
@@ -1285,7 +1285,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     const unchecked = guard.checkFailure();
     if (unchecked !== null) found.push({ code: "files-check-failed", text: unchecked });
     if (restorePrepared) found.push({ code: "restore-prepared", text: "replication/sqlite: a restore is prepared; restart the process on this disk to apply it (a new instance on an empty disk never sees it)" });
-    if (options.rejectedRestoreNote !== undefined) found.push({ code: "restore-rejected", text: options.rejectedRestoreNote });
+    if (options.restoreNote !== undefined) found.push(options.restoreNote);
     if (options.startNote !== undefined) found.push({ code: "empty-start", text: options.startNote });
     if (options.lossNote !== undefined) found.push({ code: "earlier-loss", text: options.lossNote });
     const behind = syncBehind();

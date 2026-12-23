@@ -85,8 +85,9 @@ backups and replicas" of the operations guide.
 setup applies both on the next start (it keeps the replaced file as described below, renames
 the staged file into place and removes the marker) and logs `applied pending restore`. A marker
 without a staged file – an interrupted download – is dropped instead of applied. The step result is
-`{ key, size, file, pending: true, appliedOnRestart: true }`; **restart the process** for it to take
-effect. Preparing a restore twice keeps the newer one. The staged file and the marker live on the local disk,
+`{ key, size, file, pending: true, appliedOnRestart }`; **restart the process** for it to take
+effect. `appliedOnRestart` is `false` while a restore of `replication-sqlite` is prepared for the same file, which the
+next start applies instead. Preparing a restore twice keeps the newer one. The staged file and the marker live on the local disk,
 so only a start on the same disk applies them. On an ephemeral disk, such as Cloud Foundry, a restart is a new
 instance with an empty disk: the staged restore is gone and `restoreOnStart` brings back the latest backup
 instead. Restore a deployed app there with `kestrel restore --backup <id>` of `kestrel-ops`.
@@ -98,10 +99,12 @@ shows a health note, and without a current file it is refused, naming the staged
 renamed to `<file>.previous-<time>` with its `-wal`, and a symlinked `<file>` is followed to its target. The newest
 three previous and three rejected files are kept, so the disk needs room for up to four copies besides the staged one.
 
-With `replication-sqlite` on the same `file`, list `backup-blobstore` before it in
-`kestrel.config.modules`. Set up after it, this module finds the database open and applies nothing:
-`.restore-pending` and `.restore-marker` stay, the start goes on with the current file, and the log and
-a health note say that a restore is waiting. A start on the same disk with the order corrected applies it.
+With `replication-sqlite` on the same `file`, whichever of the two modules is set up first applies the prepared
+restores of both, before the database is opened; each module reports its own. With both prepared, the one of
+`replication-sqlite` is applied and `.restore-pending` is renamed to `<file>.restore-superseded-<time>`, which the log
+and a health note name and which is not removed; when the other file fails its check, this module's is applied.
+Where something else in the process already has the database open, nothing is applied, `.restore-pending` and
+`.restore-marker` stay, and the log and a health note say how to discard them; with no database, the start is refused.
 
 **One process per file.** The first thing `setup()` does is take the instance lock on `file`, the
 lock `<file>.instance-lock` next to it, which the operating system holds for the process: before it applies a pending restore or restores a missing file.
@@ -154,7 +157,7 @@ Not included: continuous replication (see `replication-sqlite`), restore without
 |---|---|---|---|---|---|---|---|---|
 | `backup.checkRestored` | When the latest restore of the file was a prepared restore or a restore of a missing file from a periodic backup, by this module or another one (adds `_databaseRestoredAt`, the start of the boot that wrote it or null, to the result) | – | `result._databaseRestoredAt` | – | { _databaseRestoredAt: number \| null, … } | – | – | no |
 | `backup.run` | Back up the file | – | `result` | – | { key: string, size: number, versions: string[], … } | 500 source names file itself and its -wal file holds data, so nothing was uploaded | – | no |
-| `backup.restore` | Stage the latest or a chosen version next to the file; applied on the next start on the same disk, lost on an ephemeral disk | – | `result` | { key?: string } | { key: string, size: number, file: string, pending: true, appliedOnRestart: true, … } | 400 unknown version; 404 no backup; 409 the backup has no checksum, does not match it or, with signingKey, carries no valid signature | – | no |
+| `backup.restore` | Stage the latest or a chosen version next to the file; applied on the next start on the same disk (unless appliedOnRestart is false), lost on an ephemeral disk | – | `result` | { key?: string } | { key: string, size: number, file: string, pending: true, appliedOnRestart: boolean, … } | 400 unknown version; 404 no backup; 409 the backup has no checksum, does not match it or, with signingKey, carries no valid signature | – | no |
 | `backup.listVersions` | List backup versions | – | `result` | – | { versions: string[], … } | – | – | no |
 
 <!-- kestrel-docs:end -->

@@ -11,7 +11,7 @@ async function hasBackup(blobs: Blobstore, key: string): Promise<boolean> {
 }
 
 function freshRestoreError(file: string): string {
-  return `the file ${file} was created during this start-up while the backup holds a restore point, so restore-on-start was about to be skipped over an intact backup. Another module opened the file before this one: list backup-blobstore before the persistence module in kestrel.config.modules, and before replication-sqlite. Move ${file} aside and start again — an ephemeral disk clears it for you on the next restart, a persistent volume does not, so move it by hand there; ${file}.restore-pending and ${file}.restore-marker are left untouched. Set restoreOnStart: false to start from the local file instead.`;
+  return `the file ${file} was created during this start-up while the backup holds a restore point, so restore-on-start was about to be skipped over an intact backup. Something else in this process created it before this module ran, so it does not hold the backup. To start from the backup, stop the app, download it from the blobstore to ${file}, with no ${file}-wal or ${file}-shm beside it, and start again; ${file}.restore-pending and ${file}.restore-marker are left untouched. On an ephemeral disk restore the deployed app with kestrel restore of kestrel-ops instead. Set restoreOnStart: false to start from the local file.`;
 }
 
 /**

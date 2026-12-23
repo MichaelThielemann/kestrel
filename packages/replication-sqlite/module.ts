@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { announceRestoreModule, applyPreparedRestores } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import { databaseLossState, withoutRestartWhileUnsaved, type DatabaseLossState } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { lockDatabaseFile, withLockHealth, type ProcessLock } from "@michaelthielemann/kestrel-contracts/helpers/process-lock";
 import { markRestoredThisBoot, reportedRestoreAt } from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
@@ -12,7 +13,7 @@ import { defineModule, type Deps } from "@michaelthielemann/kestrel/defineModule
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { applyPendingRestore, restoreMarker, createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, signingOf, UNSIGNED_RESTORE, unplacedNewerGenerations, REPLICATION_NOTE_CODES, type Config, type GenerationMarker, type ReplicationNoteCode, type ReplicationNote, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
+import { restoreMarker, createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, signingOf, UNSIGNED_RESTORE, unplacedNewerGenerations, REPLICATION_NOTE_CODES, type Config, type GenerationMarker, type ReplicationNoteCode, type ReplicationNote, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
 import { checkSkippedRestore, unacknowledgedRestore } from "./restoreFreshness.ts";
 import { segmentGapError } from "./segmentGap.ts";
 import { databasePath, lossWarning, moveInto, removeLossNote } from "./lossNote.ts";
@@ -193,14 +194,18 @@ async function start(config: Config & { siteId: string }, deps: Deps, lock: Proc
   const blobs = deps.get(BLOBSTORE);
   const bootStartedAt = deps.bootStartedAt ?? Date.now();
   await checkSiteMarker(config, blobs, deps.logger);
-  let rejected: string | undefined;
-  const restoredFromMarker = applyPendingRestore(config.file, () => markRestoredThisBoot(config.file, bootStartedAt, true), (result) => {
-    if (result.outcome === "applied") deps.logger.info("replication/sqlite: applied the prepared restore", { file: result.file, previous: result.previous });
-    if (result.outcome === "deferred") logWarn(deps.logger, `replication/sqlite: the prepared restore ${restoreMarker(config.file)} is waiting and was not applied, because this process already has ${config.file} open; it is applied by a start on which this module is set up first`, { file: config.file });
-    if (result.outcome !== "rejected") return;
-    rejected = `replication/sqlite: the prepared restore ${restoreMarker(config.file)} failed its check (${result.reason}) and was not applied; this start uses ${config.file}, and the rejected file is ${result.setAside}. This note goes away with the next start`;
-    deps.logger.error(rejected, { file: config.file });
-  }, (message, details) => logWarn(deps.logger, `replication/sqlite: ${message}`, details));
+  let note: ReplicationNote | undefined;
+  const prepared = await applyPreparedRestores(config.file, "replication", bootStartedAt, { log: (message, details) => logWarn(deps.logger, `replication/sqlite: ${message}`, details) });
+  if (prepared.outcome === "applied") deps.logger.info("replication/sqlite: applied the prepared restore", { file: prepared.file, previous: prepared.previous });
+  if (prepared.outcome === "deferred") {
+    note = { code: "restore-prepared", text: `replication/sqlite: the prepared restore ${restoreMarker(config.file)} is waiting and was not applied, because something else in this process already has the database open. Everything written until it is applied will be replaced by it; the replaced database is then kept as ${config.file}.previous-<time>. To discard the restore, delete ${restoreMarker(config.file)}` };
+    logWarn(deps.logger, note.text, { file: config.file });
+  }
+  if (prepared.outcome === "rejected") {
+    note = { code: "restore-rejected", text: `replication/sqlite: the prepared restore ${restoreMarker(config.file)} failed its check (${prepared.reason}) and was not applied; this start uses ${config.file}, and the rejected file is ${prepared.setAside}. This note goes away with the next start` };
+    deps.logger.error(note.text, { file: config.file });
+  }
+  const restoredFromMarker = prepared.outcome === "applied";
   let restore: MissingFileRestore | undefined;
   if (config.restoreOnStart) {
     if (!existsSync(config.file)) restore = await restoreMissingFile(config, blobs, deps.logger, bootStartedAt);
@@ -209,7 +214,7 @@ async function start(config: Config & { siteId: string }, deps: Deps, lock: Proc
   const placed = restore === undefined ? unacknowledgedRestore(config.file) : (restore.placed ?? null);
   let kestrelVersion: string | undefined;
   const options: ReplicationOptions = { logger: deps.logger, kestrelVersion: () => kestrelVersion };
-  if (rejected !== undefined) options.rejectedRestoreNote = rejected;
+  if (note !== undefined) options.restoreNote = note;
   if (restore !== undefined) options.listedBefore = restore.listedBefore;
   if (restore?.empty === true) options.startNote = emptyStartNote(config.prefix);
   if (restoredFromMarker || (restore !== undefined && restore.empty !== true)) removeLossNote(config.file);
@@ -231,6 +236,8 @@ async function start(config: Config & { siteId: string }, deps: Deps, lock: Proc
   };
   return { ...replication, loss: databaseLossState(config.file), logger: deps.logger, lock, reportedRestoreAt: () => reportedRestoreAt(config.file), reportRuns: placed === null ? null : new Set<string>(), useKestrelVersion };
 }
+
+announceRestoreModule("replication");
 
 export default defineModule({
   name: "replication/sqlite",

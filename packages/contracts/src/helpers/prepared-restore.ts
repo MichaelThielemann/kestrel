@@ -1,8 +1,11 @@
-import { closeSync, copyFileSync, fsyncSync, lstatSync, openSync, readdirSync, readlinkSync, readSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { closeSync, copyFileSync, fsyncSync, lstatSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
-import { databaseLossState } from "./database-file.ts";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { instanceLockFile } from "@michaelthielemann/kestrel/instanceLock";
+import { databaseLossState, openDatabaseFile } from "./database-file.ts";
+import { markRestoredThisBoot } from "./restore-sidecar.ts";
 
 /** How {@link applyPreparedRestore} treats what was prepared. */
 export interface PreparedRestoreOptions {
@@ -157,12 +160,17 @@ function copyBeside(prepared: string, target: string): string {
  * files are kept, and as many rejected ones. A stop at any point leaves a state the next call
  * completes. A folder that cannot be listed only throws while something is prepared. While an entry of
  * `databaseLossState(file).savers` shows that this process has the database open, it moves nothing and
- * answers `deferred`, or `none` without a prepared file.
+ * answers `deferred`, or `none` without a prepared file; it throws when there is a prepared file and no
+ * database.
  */
 export function applyPreparedRestore(file: string, prepared: string, options: PreparedRestoreOptions = {}): PreparedRestoreOutcome {
   const target = linkTarget(file);
   const log: Log = options.log ?? (() => {});
-  if (databaseLossState(file).savers.size > 0) return sizeOf(prepared) === null ? { outcome: "none" } : { outcome: "deferred" };
+  if (databaseLossState(file).savers.size > 0) {
+    if (sizeOf(prepared) === null) return { outcome: "none" };
+    if (sizeOf(target) === null) throw new Error(`the prepared restore ${prepared} is waiting, but there is no database at ${target} while this process has it open; stop the process and start it again`);
+    return { outcome: "deferred" };
+  }
   settle(target, prepared, log);
   if (sizeOf(prepared) === null) return { outcome: "none" };
   const reason = faultOf(prepared, options.databaseOnly ?? true);
@@ -194,4 +202,146 @@ export function applyPreparedRestore(file: string, prepared: string, options: Pr
   if (incoming !== prepared) rmSync(prepared);
   prune(target, ".previous-", log);
   return { outcome: "applied", file: target, previous };
+}
+
+/** A module that prepares restores of a database file: `replication/sqlite` or `backup/blobstore`. */
+export type RestoreModule = "replication" | "backup";
+
+/**
+ * What a start did with the restore one module had prepared. `key` and `size` name the backup of an
+ * applied restore of `backup`. `superseded`: the restore `replication` had prepared took its place, and
+ * the prepared file of `backup` is at `setAside`.
+ */
+export type ModuleRestoreOutcome =
+  | Exclude<PreparedRestoreOutcome, { outcome: "applied" }>
+  | { outcome: "applied"; file: string; previous: string | null; key?: string; size?: number }
+  | { outcome: "superseded"; setAside: string };
+
+/** How {@link applyModuleRestore} and {@link applyPreparedRestores} treat what was prepared. */
+export interface ModuleRestoreOptions {
+  /** Runs once a prepared file passed its check, before the database is moved. */
+  beforeSwap?: () => void;
+  /** As `log` of {@link PreparedRestoreOptions}; also gets a line for a prepared file that is set aside. */
+  log?: (message: string, details: Record<string, unknown>) => void;
+}
+
+/** The line of the marker of `backup` that says the prepared file has to be a database. */
+export const DATABASE_MARKER_LINE = "sqlite";
+
+/** The prepared restore of `module` next to `file`, and for `backup` the marker without which it is none. */
+export function preparedRestoreFiles(file: string, module: "backup"): { prepared: string; marker: string };
+export function preparedRestoreFiles(file: string, module: RestoreModule): { prepared: string; marker: string | null };
+export function preparedRestoreFiles(file: string, module: RestoreModule): { prepared: string; marker: string | null } {
+  return module === "replication" ? { prepared: `${file}.restore`, marker: null } : { prepared: `${file}.restore-pending`, marker: `${file}.restore-marker` };
+}
+
+interface RestoreModules {
+  loaded: Set<RestoreModule>;
+  reports: Map<string, ModuleRestoreOutcome>;
+}
+
+const MODULES_KEY = Symbol.for("kestrel.preparedRestores");
+
+function restoreModules(): RestoreModules {
+  const existing: unknown = Reflect.get(globalThis, MODULES_KEY);
+  if (typeof existing === "object" && existing !== null && "loaded" in existing) return boundaryCast<RestoreModules>(existing, "host");
+  const created: RestoreModules = { loaded: new Set(), reports: new Map() };
+  Reflect.set(globalThis, MODULES_KEY, created);
+  return created;
+}
+
+/** Says that `module` is loaded in this process, so that {@link applyPreparedRestores} of the other one applies its restores too. */
+export function announceRestoreModule(module: RestoreModule): void {
+  restoreModules().loaded.add(module);
+}
+
+/** Whether `replication` is loaded and has a restore of `file` prepared, which the next start applies in place of one of `backup`. */
+export function hasOutrankingRestore(file: string): boolean {
+  return restoreModules().loaded.has("replication") && sizeOf(preparedRestoreFiles(file, "replication").prepared) !== null;
+}
+
+async function holdsDatabase(file: string): Promise<boolean> {
+  const reader = await openDatabaseFile(file);
+  if (reader === null) return false;
+  try {
+    const head = new Uint8Array(MAGIC.length);
+    await reader.handle.read(head, 0, head.length, 0);
+    return Buffer.from(head).toString("latin1") === MAGIC;
+  } finally {
+    await reader.release();
+  }
+}
+
+/**
+ * Applies the restore `module` prepared for `file` as {@link applyPreparedRestore} does. One of
+ * `backup` needs its marker, without which it is left alone; it has to be a database when the marker
+ * says so or `file` is one. A `deferred` one keeps its prepared file and marker.
+ */
+export async function applyModuleRestore(file: string, module: RestoreModule, options: ModuleRestoreOptions = {}): Promise<ModuleRestoreOutcome> {
+  const { prepared, marker } = preparedRestoreFiles(file, module);
+  if (marker === null) {
+    for (const suffix of ["", "-wal", "-shm"]) rmSync(`${prepared}.part${suffix}`, { force: true });
+    return applyPreparedRestore(file, prepared, options);
+  }
+  const size = sizeOf(prepared);
+  if (size === null) applyPreparedRestore(file, prepared, options.log === undefined ? {} : { log: options.log });
+  if (size === null || sizeOf(marker) === null) {
+    rmSync(marker, { force: true });
+    return { outcome: "none" };
+  }
+  const [key = "", content] = readFileSync(marker, "utf8").trim().split("\n");
+  const result = applyPreparedRestore(file, prepared, { ...options, databaseOnly: content === DATABASE_MARKER_LINE || (await holdsDatabase(file)) });
+  if (result.outcome !== "deferred") rmSync(marker, { force: true });
+  return result.outcome === "applied" ? { ...result, key, size } : result;
+}
+
+function setAsideBackupRestore(file: string, log: Log): ModuleRestoreOutcome | null {
+  const { prepared, marker } = preparedRestoreFiles(file, "backup");
+  if (sizeOf(prepared) === null || sizeOf(marker) === null) return null;
+  const superseded = `${resolve(file)}.restore-superseded-`;
+  const setAside = superseded + freeStamp(superseded);
+  renameSync(prepared, setAside);
+  rmSync(marker, { force: true });
+  log(`the restore prepared by replication replaces the one prepared by backup, which is at ${setAside}`, { file, setAside });
+  return { outcome: "superseded", setAside };
+}
+
+/**
+ * Applies, at the start of the boot `bootStartedAt` and before `module` opens a connection on `file`,
+ * the restores prepared by `module` and by the other module that {@link announceRestoreModule} named,
+ * records the restore in the `restoreSidecar`, and answers what happened to the one of `module`; the
+ * other module gets its answer from its own call. With both prepared, the one of `replication` is
+ * applied and the one of `backup` set aside, unless the former fails its check.
+ */
+export async function applyPreparedRestores(file: string, module: RestoreModule, bootStartedAt: number, options: ModuleRestoreOptions = {}): Promise<ModuleRestoreOutcome> {
+  const { loaded, reports } = restoreModules();
+  const report = (of: RestoreModule): string => `${instanceLockFile(file) ?? file}\n${String(bootStartedAt)}\n${of}`;
+  const earlier = reports.get(report(module));
+  if (earlier !== undefined) {
+    reports.delete(report(module));
+    return earlier;
+  }
+  const log: Log = options.log ?? (() => {});
+  const record = (): void => markRestoredThisBoot(file, bootStartedAt, true);
+  const apply = (of: RestoreModule, beforeSwap: () => void): Promise<ModuleRestoreOutcome> => applyModuleRestore(file, of, { log, beforeSwap });
+  const other: RestoreModule = module === "replication" ? "backup" : "replication";
+  if (!loaded.has(other)) return apply(module, record);
+  if (databaseLossState(file).savers.size > 0) {
+    if (sizeOf(linkTarget(file)) === null) await apply(other, record);
+    return apply(module, record);
+  }
+  const replica = preparedRestoreFiles(file, "replication").prepared;
+  const backupFirst = sizeOf(linkTarget(file)) === null && sizeOf(replica) !== null && faultOf(replica, true) !== null;
+  const done = new Map<RestoreModule, ModuleRestoreOutcome>();
+  for (const next of backupFirst ? (["backup", "replication"] as const) : (["replication", "backup"] as const)) {
+    if (done.has(next)) continue;
+    done.set(next, await apply(next, () => {
+      const superseded = next === "replication" ? setAsideBackupRestore(file, log) : null;
+      if (superseded !== null) done.set("backup", superseded);
+      record();
+    }));
+  }
+  const theirs = done.get(other);
+  if (theirs !== undefined && theirs.outcome !== "none") reports.set(report(other), theirs);
+  return done.get(module) ?? { outcome: "none" };
 }

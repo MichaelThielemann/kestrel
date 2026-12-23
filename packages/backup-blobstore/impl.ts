@@ -1,8 +1,8 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { openDatabaseFile } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
-import { applyPreparedRestore, type PreparedRestoreOptions, type PreparedRestoreOutcome } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
+import { applyModuleRestore, DATABASE_MARKER_LINE, preparedRestoreFiles, type ModuleRestoreOutcome, type PreparedRestoreOptions } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
@@ -96,51 +96,24 @@ function signedBy(signingKey: string, key: string, objectKey: string, stored: St
 const UNSIGNED_RESTORE = "backup/blobstore: restored a backup whose checksum carries no signature of signingKey, as requireSignatures: false allows while a key is introduced or replaced; set requireSignatures back to true once backup.run wrote a backup signed with the key";
 
 export function pendingRestoreFile(file: string): string {
-  return `${file}.restore-pending`;
+  return preparedRestoreFiles(file, "backup").prepared;
 }
 
 export function restoreMarker(file: string): string {
-  return `${file}.restore-marker`;
+  return preparedRestoreFiles(file, "backup").marker;
 }
-
-const DATABASE_LINE = "sqlite";
 
 const isDatabaseContent = (data: Uint8Array): boolean => Buffer.from(data.subarray(0, 16)).toString("latin1") === "SQLite format 3\0";
 
-async function holdsDatabase(file: string): Promise<boolean> {
-  const reader = await openDatabaseFile(file);
-  if (reader === null) return false;
-  try {
-    const head = new Uint8Array(16);
-    await reader.handle.read(head, 0, head.length, 0);
-    return isDatabaseContent(head);
-  } finally {
-    await reader.release();
-  }
-}
-
 /**
- * Moves a restore staged by `prepareRestore` into place as `applyPreparedRestore` does; null when
- * none was applied. A `deferred` one keeps its staged file and marker for a later start. It has to be a database when `prepareRestore` staged one or `file` is one;
- * otherwise any non-empty file is taken. `beforeSwap` runs before the old file is renamed, while the restore can
+ * Moves a restore staged by `prepareRestore` into place as `applyModuleRestore` does; null when
+ * none was applied. `beforeSwap` runs before the old file is renamed, while the restore can
  * still be applied again, `report` gets the outcome and `log` what is removed.
  */
-export async function applyPendingRestore(file: string, beforeSwap: () => void = () => {}, report: (outcome: PreparedRestoreOutcome) => void = () => {}, log?: PreparedRestoreOptions["log"]): Promise<{ key: string; size: number } | null> {
-  const marker = restoreMarker(file);
-  const pending = pendingRestoreFile(file);
-  const staged = await exists(pending);
-  const logged = log === undefined ? {} : { log };
-  if (!staged) applyPreparedRestore(file, pending, logged);
-  if (!staged || !(await exists(marker))) {
-    await rm(marker, { force: true });
-    return null;
-  }
-  const [key = "", content] = (await readFile(marker, "utf8")).trim().split("\n");
-  const size = (await stat(pending)).size;
-  const result = applyPreparedRestore(file, pending, { beforeSwap, databaseOnly: content === DATABASE_LINE || (await holdsDatabase(file)), ...logged });
+export async function applyPendingRestore(file: string, beforeSwap: () => void = () => {}, report: (outcome: ModuleRestoreOutcome) => void = () => {}, log?: PreparedRestoreOptions["log"]): Promise<{ key: string; size: number } | null> {
+  const result = await applyModuleRestore(file, "backup", { beforeSwap, ...(log === undefined ? {} : { log }) });
   report(result);
-  if (result.outcome !== "deferred") await rm(marker, { force: true });
-  return result.outcome === "applied" ? { key, size } : null;
+  return result.outcome === "applied" ? { key: result.key ?? "", size: result.size ?? 0 } : null;
 }
 
 export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () => number = Date.now, logger: Logger = silentLogger): Backup {
@@ -270,7 +243,7 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
       const downloaded = await download(key, pending, "Restore another version, or run backup.run again to write a new backup");
       if (isErr(downloaded)) return downloaded;
       if (downloaded.value === null) return err(failure("NOT_FOUND", `no backup at ${key}`));
-      await writeFile(restoreMarker(config.file), downloaded.value.database ? `${key}\n${DATABASE_LINE}` : key);
+      await writeFile(restoreMarker(config.file), downloaded.value.database ? `${key}\n${DATABASE_MARKER_LINE}` : key);
       return ok({ prepared: true as const, key, size: downloaded.value.size, file: pending });
     },
     async restoreWhenMissing(beforeCommit) {

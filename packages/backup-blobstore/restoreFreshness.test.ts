@@ -138,7 +138,7 @@ describe("backup/blobstore module setup: restore-on-start skip check", () => {
     const message = thrown.message;
     expect(message).toContain(file);
     expect(message).toMatch(/was created during this start-up while the backup holds a restore point/);
-    expect(message).toMatch(/list backup-blobstore before the persistence module/);
+    expect(message).toMatch(/download it from the blobstore/);
     expect(message).toContain(`${file}.restore-pending`);
     expect(message).toContain(`${file}.restore-marker`);
   });
