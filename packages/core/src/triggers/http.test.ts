@@ -361,6 +361,13 @@ describe("http error format", () => {
     expect(responseForRun(fractional).headers["retry-after"]).toBe("1");
   });
 
+  it("answers a permanent failure of status 503 with its reason and retryable: false, without Retry-After", () => {
+    const full: RunResult = { runId: "run-9", status: 503, error: "disk full", code: "TRANSIENT", retryable: false, details: { reason: "storage-full" } };
+    const response = responseForRun(full);
+    expect(JSON.parse(String(response.body))).toEqual({ error: "disk full", code: "TRANSIENT", retryable: false, runId: "run-9", details: { reason: "storage-full" } });
+    expect(response.headers["retry-after"]).toBeUndefined();
+  });
+
   it("omits Retry-After when not retryable, even on 429/503, and on any other status", () => {
     expect(responseForRun({ runId: "run-7", status: 429, error: "x", code: "RATE_LIMITED", retryable: false }).headers["retry-after"]).toBeUndefined();
     expect(responseForRun(failed).headers["retry-after"]).toBeUndefined();
