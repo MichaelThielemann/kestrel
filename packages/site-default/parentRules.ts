@@ -90,6 +90,12 @@ export function treeRefusal({ type, id, parent, ownDefault, route, rows, mounts,
   }
   if (depth <= maxDepth && count === 0) return undefined;
   const pages = `${count} ${count === 1 ? "page" : "pages"} below this one`;
-  const message = depth > maxDepth ? `the parent chain would be deeper than ${maxDepth} (maxDepth)${count === 0 ? "" : `, also for ${pages}`}` : `${pages} would lie deeper than ${maxDepth} (maxDepth)`;
+  const message = depth > maxDepth ? `the parent chain would be deeper than ${maxDepth}${count === 0 ? "" : `, also for ${pages}`}` : `${pages} would lie deeper than ${maxDepth}`;
   return { on: "parent", reason: "tooDeep", message, values: { maxDepth, count } };
+}
+
+/** The `hint` of a refusal whose limit is a setting; nothing for any other reason. */
+export function limitHint(reason: PathRefusal["reason"]): { hint?: string } {
+  const key = reason === "tooDeep" ? "maxDepth" : reason === "cascadeTooLarge" ? "maxCascade" : undefined;
+  return key === undefined ? {} : { hint: `raise ${key} of site/default (preset option paths.${key})` };
 }

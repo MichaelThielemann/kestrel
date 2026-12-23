@@ -6,6 +6,7 @@ import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { PAGES_ROUTE, recordingEvents, routedContent, routedSite } from "./__fixtures__/routed.ts";
+import { claimedConcurrently } from "./blockers.ts";
 import { createSiteDefault } from "./impl.ts";
 import { createSitePaths } from "./paths.ts";
 import { checkRoutedModel } from "./wiring.ts";
@@ -517,5 +518,14 @@ describe("site/default routed paths: a unique slug", () => {
     const model: ContentModel = { ...MODEL, types: { pages: { kind: "multi", fields: { slug: { type: "slug", required: true, unique: true }, title: { type: "text", required: true } } } } };
     checkRoutedModel(routesConfig({ routes: { pages: { slugField: "slug" } } }), model, { ...silentLogger, warn: (message) => warnings.push(message) });
     expect(warnings).toEqual(['site/default: "pages.slug" is unique; remove unique, the public path is already unique and names the occupant']);
+  });
+});
+
+describe("site/default routed paths: a lost write of several paths", () => {
+  it("names none of them, since the store does not say which was claimed", () => {
+    const format = { defaultLocale: "de", locales: ["de"], config: routesConfig({ routes: { pages: PAGES_ROUTE } }) };
+    const rows = [{ id: "a", locale: "de", tail: "a" }, { id: "b", locale: "de", tail: "a/b" }];
+    const error = claimedConcurrently(format, rows, failure("CONFLICT", "duplicate"));
+    expect([error.message, error.details]).toEqual(["site/default: a path of this change was claimed by a concurrent save; save again", { reason: "claimed-concurrently", paths: [] }]);
   });
 });

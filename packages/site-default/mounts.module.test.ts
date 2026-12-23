@@ -119,7 +119,7 @@ describe("site/default mounted collections in pipelines", () => {
     await post(200);
     const refused = await kestrel.run("setSettings", { trigger, payload: { mounts: { posts: magazin } } });
     expect(refused.status).toBe(400);
-    expect(refused.error).toContain("more than the limit of 1000 (config key maxCascade");
+    expect(refused.error).toContain("more than the limit of 1000; a larger change");
     await kestrel.stop();
   }, 120_000);
 });

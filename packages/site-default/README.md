@@ -333,14 +333,15 @@ Used by 17 of 145 pipelines in `examples/minimal`.
 ## Reasons
 
 `SITE_REASONS` lists the values that stand in `details.reason`, in `details.fields[].reason` and as the `reason` of a refused delete. A value is never renamed, a minor release may add some,
-and a client treats one it does not know as `unknown`.
+and a client treats one it does not know as `unknown`. A `TRANSIENT` failure of the storage behind the module carries the
+storage reason in `details.reason`, which is none of these.
 
 | Reason | Situation |
 |---|---|
 | `taken` | another document holds the path |
 | `reserved` | the path lies under a reserved path |
 | `locale` | the path starts with a locale code |
-| `claimed-concurrently` | another save claimed the path at the same time; the same call succeeds on a second try unless the path is now held |
+| `claimed-concurrently` | another save claimed a path of the change at the same time; once that save is committed, the same call answers `taken` |
 | `ownParent` | a page is named as its own parent |
 | `parentMissing` | the parent does not exist or has no path |
 | `homeHasNoChildren` | the named parent is the home page |

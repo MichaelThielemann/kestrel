@@ -34,9 +34,10 @@ export function blockedRemoval(type: string, id: string, { children, mounted }: 
   return failure("CONFLICT", `${type}/${id} still has subpages or mounted collections: ${named.join(", ")}`, { details: { children: children.map((c) => ({ type, id: c })), mounted } });
 }
 
-/** The refusal of a path write that another save won, naming up to three of the paths the write claimed. */
+/** The refusal of a path write that another save won, naming the path only when the write held exactly one: the store does not say which of several was claimed. */
 export function claimedConcurrently(format: Formatter, rows: readonly Document[], cause: KestrelError): KestrelError<"CONFLICT"> {
-  const paths = [...new Set(rows.flatMap((row) => (typeof row.tail === "string" && typeof row.locale === "string" ? [pathOfTail(format, row.tail, row.locale)] : [])))].slice(0, 3);
-  const named = paths.length === 0 ? "a path" : `${paths.length === 1 ? "path" : "paths"} ${paths.join(", ")}`;
+  const only = rows.length === 1 ? rows[0] : undefined;
+  const paths = typeof only?.tail === "string" && typeof only.locale === "string" ? [pathOfTail(format, only.tail, only.locale)] : [];
+  const named = paths.length === 0 ? "a path of this change" : `path ${paths.join("")}`;
   return failure("CONFLICT", `site/default: ${named} was claimed by a concurrent save; save again`, { details: { reason: "claimed-concurrently" satisfies SiteReason, paths }, cause });
 }

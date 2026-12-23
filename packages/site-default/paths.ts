@@ -6,7 +6,7 @@ import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { blockedRemoval, blockersIn, type PathBlockers, claimedConcurrently } from "./blockers.ts";
-import { collectionNewlyOnHome, treeRefusal } from "./parentRules.ts";
+import { collectionNewlyOnHome, limitHint, treeRefusal } from "./parentRules.ts";
 import { descendants, liveWithoutSlug, lostRows, needsTranslation, translationBlockers, type TranslationBlockers } from "./translationRemoval.ts";
 import { defaultLocaleKey, localeKeys, PATHS_MOVED, routesHash, tailOf, type Mounts, type Move, type Route, type RoutesConfig } from "./routes.ts";
 import {
@@ -409,7 +409,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
 
   function fieldError(field: string, message: string, reason: PathRefusal["reason"], values: Omit<PathRefusal, "field" | "message" | "reason"> = {}): Abort {
     const refusal: PathRefusal = { field, message, reason, ...values };
-    return new Abort(failure("VALIDATION", message, { details: { fields: [refusal] } }));
+    return new Abort(failure("VALIDATION", message, { details: { fields: [refusal] }, ...limitHint(reason) }));
   }
 
   function ancestorWithoutSlug(rows: ReadonlyMap<string, DocRow>, row: DocRow, mounts: Mounts): { type: string; id: string } | undefined {
@@ -473,7 +473,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const change = diff(current, current.flatMap((r) => claimOf(r) ?? []), rows);
     const cost = cascadeCost(change, rows, saved);
     if (cost > config.maxCascade) {
-      const stall = `this change moves ${cost} paths (documents × locales), more than the limit of ${config.maxCascade} (config key maxCascade, preset option paths.maxCascade); a larger change blocks every request while it runs`;
+      const stall = `this change moves ${cost} paths (documents × locales), more than the limit of ${config.maxCascade}; a larger change blocks every request while it runs`;
       throw fieldError(cascade.field, stall, "cascadeTooLarge", { cost, maxCascade: config.maxCascade });
     }
     return apply(change, runId, true);

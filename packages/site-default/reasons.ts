@@ -3,7 +3,7 @@ export const SITE_REASONS = {
   taken: "another document holds the path",
   reserved: "the path lies under a reserved path",
   locale: "the path starts with a locale code",
-  "claimed-concurrently": "another save claimed the path at the same time; the same call succeeds on a second try unless the path is now held",
+  "claimed-concurrently": "another save claimed a path of the change at the same time; once that save is committed, the same call answers `taken`",
   ownParent: "a page is named as its own parent",
   parentMissing: "the parent does not exist or has no path",
   homeHasNoChildren: "the named parent is the home page",
