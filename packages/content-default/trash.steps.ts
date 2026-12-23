@@ -8,6 +8,7 @@ import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import type { ContentDefault } from "./impl.ts";
 import { TRASH_MAX_IDS, type ContentTrash, type TrashActor, type TrashEntry } from "./trash.ts";
 import type { ContentReason } from "./reasons.ts";
+import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 
 type Instance = ContentDefault & { maxLimit: number; defaultLimit: number };
@@ -130,8 +131,19 @@ export function loadTrashStep(content: Instance) {
   });
 }
 
-function conflictCause(check: ImportCheck): string {
-  if (check.reason !== "path") return `${check.existingId ?? "another entry"} holds a value that must be unique`;
+async function holderOf(content: Instance, entry: TrashEntry): Promise<string | undefined> {
+  for (const [field, raw] of Object.entries(content.model().types[entry.type]?.fields ?? {})) {
+    const value = entry.fields[field];
+    if (value === undefined || value === null || !contentFieldDefinition(raw).unique) continue;
+    const page = await content.list(entry.type, { [field]: value }, entry.locale === null ? { limit: 2 } : { limit: 2, locale: entry.locale });
+    const other = isErr(page) ? undefined : page.value.items.find((doc) => doc.id !== entry.documentId);
+    if (other !== undefined) return other.id;
+  }
+  return undefined;
+}
+
+function conflictCause(check: ImportCheck, holder: string | undefined): string {
+  if (check.reason !== "path") return `${holder ?? "another entry"} holds a value that must be unique`;
   const path = check.path?.path;
   const named = typeof path === "string" ? `path ${path}` : "its public path";
   const conflict = check.path?.conflict;
@@ -153,7 +165,11 @@ export function requireRestorableStep(content: Instance) {
       const entry: TrashEntry | null = read.value;
       if (entry === null || entry.type !== type) return ctx.fail("NOT_FOUND", `the trash of ${type} has no entry "${entryId}"`);
       const check: ImportCheck = ctx.importCheck ?? { status: "new" };
-      if (check.status === "conflict") return ctx.fail("CONFLICT", `${type}/${entry.documentId} cannot be restored: ${conflictCause(check)}`, { reason: check.reason ?? "conflict", ...(check.existingId === undefined ? {} : { existingId: check.existingId }), ...(typeof check.path?.path === "string" ? { path: check.path.path } : {}), ...(check.path?.conflict ? { pathReason: check.path.conflict.reason } : {}), ...(check.path?.conflict?.id === undefined ? {} : { holderId: check.path.conflict.id }) });
+      if (check.status === "conflict") {
+        const holder = check.reason !== "path" && check.existingId === entry.documentId ? await holderOf(content, entry) : check.existingId;
+        const existingId = holder ?? check.existingId;
+        return ctx.fail("CONFLICT", `${type}/${entry.documentId} cannot be restored: ${conflictCause(check, holder)}`, { reason: check.reason ?? "conflict", ...(existingId === undefined ? {} : { existingId }), ...(typeof check.path?.path === "string" ? { path: check.path.path } : {}), ...(check.path?.conflict ? { pathReason: check.path.conflict.reason } : {}), ...(check.path?.conflict?.id === undefined ? {} : { holderId: check.path.conflict.id }) });
+      }
       if (entry.kind === "document" && check.status !== "new") {
         const same = check.existingId === undefined || check.existingId === entry.documentId;
         return ctx.fail("CONFLICT", `${type}/${entry.documentId} cannot be restored: ${same ? "it exists again" : `${String(check.existingId)} holds a value that must be unique`}`, { reason: (same ? "exists" : "unique") satisfies ContentReason, existingId: check.existingId ?? entry.documentId });

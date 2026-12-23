@@ -605,3 +605,20 @@ describe("a multi type without an id", () => {
     expect(expectErr(await instance.translations.state("notes"), "VALIDATION").message).toBe(`content/default: "notes" is a multi type and needs an id`);
   });
 });
+
+describe("a refused restore of an entry whose unique value another document holds", () => {
+  it("names that document, also when the check compared the entry with itself", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance);
+    await run(["content.trash:notes"], { params: { id } }, instance);
+    const entry = expectOk(await instance.trash!.selectAll("notes")).entries[0]!.id;
+    expectOk(await instance.remove("notes", id));
+    const holder = await seed(instance, { title: "Zweite" });
+    const res = await runPipeline(definePipeline({ name: "test", steps: ["test.check", "content.requireRestorable:notes"] }), { params: { entry } }, {
+      modules: [{ module, instance }],
+      steps: { "test.check": async (ctx: Context) => ok({ ...ctx, importCheck: { status: "conflict" as const, reason: "unique", existingId: id } }) },
+      writes: { "test.check": ["importCheck"] },
+    });
+    expect([res.error, res.details]).toEqual([`notes/${id} cannot be restored: ${holder} holds a value that must be unique`, { reason: "unique", existingId: holder }]);
+  });
+});
