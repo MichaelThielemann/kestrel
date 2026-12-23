@@ -1587,8 +1587,10 @@ section and later are checked against the rule reference.
   that is set to draft, deleted or moved no longer stays online with its old file. Before, the file was not known any
   more, and the publish status said `draft` or had no entry. The start now records the stored files of each published
   page without a status row, marks the page for its render and logs one warning with the code `status-rows-missing`. The
-  files are removed with the page, and the publish status shows a removal the store refuses. No other file is touched. A
-  page that was withdrawn, deleted or moved before that start is still named by the scan for orphaned outputs only.
+  files are removed with the page, and the publish status shows a removal the store refuses. A file placed by hand at the
+  address of a published page goes with it as well; files at other addresses and those of another site below `prefix` are
+  not touched. A page that was withdrawn, deleted or moved before that start is still named by the scan for orphaned
+  outputs only.
 - `delivery-static`: a page that was withdrawn leaves `sitemap.xml`, `llms.txt` and `llms-full.txt` also while the only
   other published pages wait for their first render, and with a new database over the same store, where these files stayed
   as they were until a page was rendered. `llms-full.txt` lists rendered pages only: while no page is rendered, it is

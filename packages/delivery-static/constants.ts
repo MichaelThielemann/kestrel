@@ -62,6 +62,8 @@ export const KEPT_HASHES = 5;
 export const DELIVERED_CONFIG = "delivered-config";
 export const DELIVERED_SWEEP = 1;
 export const INDEX_FILE = /^index\.([A-Za-z0-9]+)(?:\.gz)?$/;
+/** The published pages without a row the last search for their files ended with, per type and language. */
+export const FOUND_FILES = "found-files";
 export const SITE_FILES = new Set([ROBOTS_KEY, SITEMAP_KEY, LLMS_KEY]);
 export const SEQUENCE = "changes";
 export const SEQUENCE_WIDTH = 16;

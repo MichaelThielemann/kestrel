@@ -14,10 +14,10 @@ type Visit = (page: IndexCandidate[]) => Promise<Result<void, KestrelError>>;
 
 /**
  * Visits each published page of `type` that still waits for its first render while a file of a configured format is
- * stored at the address the render would have. It waits while it has no status row or has attempts left, and as long as no page has a
- * rendered output at all. Pages that are withheld or were unpublished are not among them, nor is one at the address of
- * another output. Visits nothing once an index export has listed rendered pages only. With `only`, it visits the pages
- * of one locale, or those of them in `ids`.
+ * stored at the address the render would have. It waits while it has no status row or has attempts left, and as long as
+ * no page has a rendered output at all. Pages that are withheld or were unpublished are not among them, nor is one at
+ * the address of another output, or at or below the directory of another site. Visits nothing once an index export has
+ * listed rendered pages only. With `only`, it visits the pages of one locale, or those of them in `ids`.
  */
 export type VisitWaiting = (type: string, visit: Visit, only?: { locale: string; ids: readonly string[] | undefined }) => Promise<Result<void, DeliveryError>>;
 
@@ -31,6 +31,8 @@ export interface WaitingPages {
   walk(): VisitWaiting;
   /** The stored files at the address of a page the last walk visited, in the form of `StatusRow.writtenKeys`. */
   filesAt(path: string): Record<string, string>;
+  /** Whether the last walk found any stored page of this site. */
+  listsPages(): boolean;
 }
 
 interface ServedPages {
@@ -54,11 +56,12 @@ export function createWaitingPages(rt: Runtime): WaitingPages {
     if (stored !== undefined) return ok(stored);
     const listed = await blobs.list(config.prefix);
     if (isErr(listed)) return err(transientOnly(listed.error, "blobstore@1"));
+    const otherSites = rt.orphans.otherSitesIn(listed.value.map(({ key }) => key));
     const files = new Map<string, Record<string, string>>();
     const paths = new Set<string>();
     for (const { key } of listed.value) {
       const file = pageFileOf(config.prefix, key);
-      if (file === null || !config.formats.includes(file.extension)) continue;
+      if (file === null || !config.formats.includes(file.extension) || reservedMatch(file.path, otherSites) !== undefined) continue;
       const isCopy = key.endsWith(COPY_SUFFIX);
       files.set(file.path, { ...files.get(file.path), [isCopy ? copyKeyOf(file.extension) : file.extension]: key });
       if (!isCopy) paths.add(file.path);
@@ -145,5 +148,5 @@ export function createWaitingPages(rt: Runtime): WaitingPages {
     };
   };
 
-  return { walk, filesAt: (path) => stored?.files.get(path) ?? {} };
+  return { walk, filesAt: (path) => stored?.files.get(path) ?? {}, listsPages: () => (stored?.paths.size ?? 0) > 0 };
 }

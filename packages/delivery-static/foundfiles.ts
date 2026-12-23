@@ -2,20 +2,23 @@ import { randomUUID } from "node:crypto";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
-import { STATUS } from "./constants.ts";
+import { FOUND_FILES, STATE, STATUS } from "./constants.ts";
 import type { IndexCandidate } from "./entries.ts";
 import { filesKept, transientOnly } from "./helpers.ts";
 import { pendingOf } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
-import type { DeliveryError, StatusRow } from "./types.ts";
+import type { DeliveryError, StateRow, StatusRow } from "./types.ts";
 import { createWaitingPages, type WaitingPages } from "./waitingpages.ts";
+
+const NONE = "{}";
 
 /** Records the files of published pages that are online without a status row, so that they go when the page goes. */
 export interface FoundFiles {
   /**
    * Looks for such pages while there are more published pages than rendered ones, until an index export has listed
    * rendered pages only. After that it looks once per process, when there are more published pages than rows of them,
-   * and asks for another index export. A failure is logged, and the next call looks again.
+   * and asks for another index export, unless the last search ended with the same numbers. A failure is logged, and the
+   * next call looks again.
    */
   record(): Promise<void>;
   /** Looks for them in a database that was restored, also when no row seems to be missing, and asks for another index export. */
@@ -24,20 +27,39 @@ export interface FoundFiles {
 
 export function createFoundFiles(rt: Runtime): FoundFiles {
   const { content, db, logger, now, deliveredTypes, deliveredLocales, state } = rt.env;
-  const { dbFailure } = rt.base;
+  const { dbFailure, logged, writeState } = rt.base;
   let isCompared = false;
 
-  const lacksRows = async (recovered: boolean): Promise<Result<boolean, DeliveryError>> => {
+  const missingRows = async (recovered: boolean): Promise<Result<string, DeliveryError>> => {
+    const missing: Record<string, number> = {};
     for (const type of deliveredTypes) {
       for (const locale of deliveredLocales) {
         const published = await content.list(type, rt.exportfiles.filterFor(type), { ...(locale === "" ? {} : { locale }), limit: 1 });
         if (isErr(published)) return err(transientOnly(published.error, "content@1"));
         const rows = await db.count(STATUS, { type, locale, state: { in: ["live", "error", "withheld"] }, ...(recovered ? {} : { path: { ne: null } }) });
         if (isErr(rows)) return err(dbFailure(rows.error));
-        if (published.value.total > rows.value) return ok(true);
+        if (published.value.total > rows.value) missing[`${type}/${locale}`] = published.value.total - rows.value;
       }
     }
-    return ok(false);
+    return ok(JSON.stringify(missing));
+  };
+
+  const wasSearched = async (missing: string): Promise<Result<boolean, DeliveryError>> => {
+    const last = await db.findOne<StateRow>(STATE, { id: FOUND_FILES });
+    if (isErr(last)) return err(dbFailure(last.error));
+    if (missing !== NONE || last.value === null) return ok(last.value?.value === missing);
+    const cleared = await db.deleteMany(STATE, { id: FOUND_FILES });
+    return isErr(cleared) ? err(dbFailure(cleared.error)) : ok(false);
+  };
+
+  const isNeeded = async (recovered: boolean): Promise<Result<boolean, DeliveryError>> => {
+    if (recovered && isCompared) return ok(false);
+    const missing = await missingRows(recovered);
+    if (isErr(missing)) return missing;
+    const searched = recovered ? await wasSearched(missing.value) : ok(false);
+    if (isErr(searched)) return searched;
+    isCompared ||= recovered;
+    return ok(missing.value !== NONE && !searched.value);
   };
 
   const recordPages = async (pages: readonly IndexCandidate[], found: WaitingPages, taken: Set<string>): Promise<Result<number, DeliveryError>> => {
@@ -90,12 +112,9 @@ export function createFoundFiles(rt: Runtime): FoundFiles {
   const recordAll = async (restored: boolean): Promise<Result<number, DeliveryError>> => {
     const recovered = await rt.exportfiles.hasRecovered();
     if (isErr(recovered)) return recovered;
-    if (!restored) {
-      const lacking = recovered.value && isCompared ? ok(false) : await lacksRows(recovered.value);
-      if (isErr(lacking)) return lacking;
-      isCompared ||= recovered.value;
-      if (!lacking.value) return ok(0);
-    }
+    const needed = restored ? ok(true) : await isNeeded(recovered.value);
+    if (isErr(needed)) return needed;
+    if (!needed.value) return ok(0);
     const forgotten = recovered.value ? await rt.exportfiles.forgetRecovered() : ok();
     if (isErr(forgotten)) return forgotten;
     const found = createWaitingPages(rt);
@@ -110,6 +129,10 @@ export function createFoundFiles(rt: Runtime): FoundFiles {
         return ok();
       });
       if (isErr(visited)) return visited;
+    }
+    if (recovered.value && found.listsPages()) {
+      const left = await missingRows(true);
+      logged("could not note that the files of pages without a status row were searched, the next start searches them again", {})(isErr(left) ? left : await writeState(FOUND_FILES, left.value));
     }
     return ok(count);
   };

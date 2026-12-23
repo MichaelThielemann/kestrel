@@ -12,7 +12,7 @@ import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-
 import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { CHANGES } from "./constants.ts";
-import { createDeliveryStatic, DEPENDENCIES, DEPENDENCY_SETS, STATE, STATUS, type Delivery, type PublishStatus, type StatusRow } from "./impl.ts";
+import { createDeliveryStatic, DEPENDENCIES, DEPENDENCY_SETS, INDEXES_STALE, STATE, STATUS, type Delivery, type PublishStatus, type StatusRow } from "./impl.ts";
 import { configSchema } from "./module.ts";
 
 const HOUR = 3_600_000;
@@ -66,10 +66,12 @@ async function site(more: Record<string, unknown> = {}, db: Persistence = create
     },
   };
   const redirected = new Set<string>();
+  const gone = new Set<string>();
   const renderer: Renderer = {
     formats: () => ["html", "pdf"],
     async render({ path, format }) {
       if (state.down) throw new Error("renderer unavailable");
+      if (gone.has(path)) return ok({ kind: "withheld", reason: "gone" });
       if (redirected.has(path)) return ok({ kind: "withheld", reason: "redirected", target: "/ziel" });
       return ok({ kind: "rendered", data: `${format} of ${path}`, contentType: format === "pdf" ? "application/pdf" : "text/html", extension: format });
     },
@@ -77,10 +79,11 @@ async function site(more: Record<string, unknown> = {}, db: Persistence = create
   const lines: Array<{ message: string; data: unknown }> = [];
   const note = (message: string, data?: unknown): void => void lines.push({ message, data });
   const logger: Logger = { step() {}, info() {}, warn: note, error: note };
+  const asked: string[] = [];
   let offset = 0;
   const start = async (changed: Record<string, unknown> = {}): Promise<Delivery> => {
     const config = configSchema.parse({ types: { pages: {}, news: {} }, prefix: "site/", siteUrl: "https://example.org", precompress: true, dependencies: { render: "events" }, ...more, ...changed });
-    const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer, blobs, db, logger, events: { emit: async () => {}, on: () => () => {} } }, () => Date.now() + offset);
+    const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer, blobs, db, logger, events: { emit: async (name) => void asked.push(name), on: () => () => {} } }, () => Date.now() + offset);
     instances.push(delivery);
     return delivery;
   };
@@ -102,6 +105,8 @@ async function site(more: Record<string, unknown> = {}, db: Persistence = create
     lines,
     told: () => lines.filter(({ message }) => message.includes("no status row names")),
     redirected,
+    gone,
+    asked,
     now: () => delivery,
     publish,
     pages: (): string[] => [...files.keys()].filter((key) => /index\.(html|pdf)(\.gz)?$/.test(key)).sort(),
@@ -315,6 +320,39 @@ describe("a file that is not the withdrawn page's", () => {
     expect(s.pages().filter((key) => at("/b", "/en/b").includes(key))).toEqual([]);
   });
 
+  it.each<[string, Record<string, unknown>, ((s: Site) => Set<string>)?]>([
+    ["redirected, with redirectedFiles remove", { redirectedFiles: "remove" }, (s) => s.redirected],
+    ["redirected, with redirectedFiles keep", { redirectedFiles: "keep" }, (s) => s.redirected],
+    ["gone", {}, (s) => s.gone],
+    ["not rendered yet", {}],
+  ])("stays when it is the home page of another site at the address of a page that is %s", async (_what, config, answered) => {
+    for (const file of ["robots.txt", "sitemap.xml", "llms.txt"]) {
+      const { s } = await twoPages(config);
+      const { id: shop } = expectOk(await s.content.create("pages", { slug: "shop", title: "shop", status: "published" }, { locale: "de" }));
+      const own = [`site/shop/${file}`, "site/shop/index.html", "site/shop/index.html.gz", "site/shop/kasse/index.html"];
+      for (const key of own) s.files.set(key, "own");
+      await s.loseAll();
+      if (answered !== undefined) {
+        s.state.down = false;
+        answered(s).add("/shop");
+        await s.publish(shop);
+      }
+      await s.pass();
+      expect(own.filter((key) => s.files.get(key) !== "own"), file).toEqual([]);
+      await s.remove(shop);
+      await s.pass();
+      expect(own.filter((key) => s.files.get(key) !== "own"), file).toEqual([]);
+    }
+  });
+
+  it("stays when it lies below the directory of another site", async () => {
+    const { s, b } = await twoPages();
+    s.files.set("site/en/robots.txt", "own");
+    await s.loseAll();
+    await s.remove(b);
+    expect(s.pages()).toEqual(at("/a", "/en/b"));
+  });
+
   it("stays when another published page was rendered at the address", async () => {
     const { s, b } = await twoPages();
     const { id: twin } = expectOk(await s.content.create("news", { slug: "b", title: "Zwilling", status: "published" }, { locale: "de" }));
@@ -393,6 +431,49 @@ describe("the start", () => {
     expect(s.reads.listings).toBe(0);
     expect(s.reads.documents).toBeLessThanOrEqual(2);
     expect(await s.row(b)).toMatchObject({ state: "live" });
+  });
+
+  it("looks once for the file of a published page that was never published by the delivery, and again when more rows are missing", async () => {
+    const { s, b } = await twoPages();
+    const { id: saved } = expectOk(await s.content.create("pages", { slug: "gespeichert", title: "Gespeichert", status: "published" }, { locale: "de" }));
+    const starts = async (): Promise<{ listings: number; exports: number }> => {
+      Object.assign(s.reads, { listings: 0 });
+      s.asked.length = 0;
+      await s.restart();
+      const { listings } = s.reads;
+      await s.pass();
+      expectOk(await s.now().exportIndexes());
+      return { listings, exports: s.asked.filter((name) => name === INDEXES_STALE).length };
+    };
+    await starts();
+    expect(await starts()).toEqual({ listings: 0, exports: 0 });
+    expect(await starts()).toEqual({ listings: 0, exports: 0 });
+    await s.loseRows(b);
+    await s.remove(b);
+    expect(s.pages()).toEqual(at("/a"));
+    await s.pass();
+    expectOk(await s.now().exportIndexes());
+    s.state.down = false;
+    await s.publish(saved);
+    await starts();
+    await s.loseRows(saved);
+    await s.remove(saved);
+    expect(s.pages()).toEqual(at("/a"));
+  });
+
+  it("looks again at every start while the store lists no page at all", async () => {
+    const { s, b } = await twoPages();
+    const stored = new Map(s.files);
+    s.files.clear();
+    await s.loseRows(b);
+    for (let starts = 0; starts < 2; starts++) {
+      await s.restart();
+      expectOk(await s.now().exportIndexes());
+    }
+    for (const [key, data] of stored) s.files.set(key, data);
+    await s.restart();
+    await s.remove(b);
+    expect(s.pages()).toEqual(at("/a"));
   });
 
   it("looks for the files again when the restore of the database is reported, also when no row is missing by number", async () => {

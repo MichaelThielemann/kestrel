@@ -265,15 +265,23 @@ is removed until the first page is rendered, and each page comes back with its r
 
 A database that was restored without the rows of some pages is treated the same. The start compares the number of
 published pages with the number of their rows, which costs two counts per type and language, and it reads the pages and
-lists the store only when rows are missing. When as many rows are left over from deleted pages as are missing, the
-numbers do not show it, so tell `delivery.checkBuild` of a restore: then it always looks. Files can be copied into the
-store after the start: each recovery pass looks again until an index export has run while no page waited for its first
-render. The search index has the text of such a page again after its render, unless its own files are copied in as well.
+lists the store only when rows are missing. It remembers the numbers a search ended with, so a page that was saved as
+published but never published by the delivery is searched for once and not at every start. A loss that leaves the same
+numbers, as when as many rows are left over from deleted pages as are missing, does not show in them, so tell
+`delivery.checkBuild` of a restore: then it always looks. Files can be copied into the store after the start: each
+recovery pass looks again until an index export has run while no page waited for its first render. The search index has
+the text of such a page again after its render, unless its own files are copied in as well.
+
+A file at the address of a published page counts as its file, also one that was placed there by hand, since the next
+render would replace it. The paths at and below a directory that holds a `robots.txt`, `sitemap.xml` or `llms.txt` belong
+to another site and are left alone, as are `reservedPaths`.
 
 Two kinds of pages have no entry that names their file, so they stay online: a page that was withdrawn, deleted or moved
-between the loss and the start that finds the others, and a page of a type or language that is no longer
-delivered. The scan for orphaned outputs (`orphanScanSeconds`, see below) names their addresses in a warning; delete
-these files in the store.
+between the loss and the start that finds the others, and a page of a type or language that is no longer delivered. The
+scan for orphaned outputs (`orphanScanSeconds`, see below) counts them and names the first 20 addresses in a warning. It
+leaves out the root page and does not run with a `prefix` that does not end in `/`, the default empty one included.
+Without it, look for the `index.<ext>` keys under `prefix` at paths that no `delivery.readStatus` row reports. Delete
+these files by hand.
 
 **sitemap.xml** (`application/xml; charset=utf-8`) lists one `<url>` per entry: `<loc>`, `<lastmod>` from the
 document's own `updatedAt` for `live` entries only, and, for a document with more than one listed locale, an
