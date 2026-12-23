@@ -444,3 +444,9 @@ storage reason in `details.reason`, which is none of these.
 | `unsupported-filter-operator` | a field does not take the filter operator |
 | `conflicting-filter-operators` | one field is filtered by two operators |
 | `unknown` | the failure names no reason of this list |
+
+## Instance state
+The module keeps nothing but instance state in `content_model`: every row comes from other stored data, the
+configuration or the build, and is written again after a start on an earlier state. `CONTENT_INSTANCE_STATE` names the
+table with what is in it. A host passes the names on in `instanceStateTables` of its `ops` hook, so the rollback of an
+update discards such rows without a question.

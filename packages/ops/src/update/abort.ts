@@ -33,19 +33,21 @@ async function placedAfterCutover(ctx: UpdateContext, run: UpdateRun): Promise<b
 export async function abort(ctx: UpdateContext, run: UpdateRun): Promise<UpdateOutcome> {
   if (!OPEN_STATES.has(run.state)) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`run ${literal(run.runId)} is ${literal(run.state)}, not open; there is nothing to abort`, run.state);
   const promoted = run.promoted !== null || (await placedAfterCutover(ctx, run));
+  let discarded = "";
   if (promoted && run.cutoverBackup !== null) {
     const manifest = await readManifest(ctx, run.cutoverBackup);
     if (manifest === null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the cutover backup ${literal(run.cutoverBackup)} of run ${literal(run.runId)} does not exist or is incomplete, so there is no state to go back to`, run.state);
     const guarded = await guardRollback(ctx, run, manifest, "ask");
     if (!guarded.ok) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`not aborted: ${guarded.message}`, run.state, guarded.cause);
+    discarded = guarded.discarded;
   }
   await ctx.journal.record("abort", "started", { phase: "abort", state: run.state });
   if (promoted) {
     try {
       const result = await ctx.steps.rollback(ctx, run, { kind: "abort" });
       await ctx.journal.record("abort", "done", { phase: "abort", promoted: true, ended: result.ended });
-      if (result.ended === "stopped") return outcome(ctx, run.runId, UPDATE_EXIT.refused, stoppedAfterRollback(ctx, fixedText`run ${literal(run.runId)} was aborted`, run.versions?.from ?? null), "rolled-back");
-      return outcome(ctx, run.runId, UPDATE_EXIT.done, fixedText`aborted: the cutover state is promoted again and the previous release runs on generation ${literal(result.generation)}`, "rolled-back");
+      if (result.ended === "stopped") return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`${stoppedAfterRollback(ctx, fixedText`run ${literal(run.runId)} was aborted`, run.versions?.from ?? null)}${discarded}`, "rolled-back");
+      return outcome(ctx, run.runId, UPDATE_EXIT.done, fixedText`aborted: the cutover state is promoted again and the previous release runs on generation ${literal(result.generation)}${discarded}`, "rolled-back");
     } catch (error) {
       await recordQuietly(ctx, "abort", "failed", { phase: "abort", promoted: true, message: messageOf(error) });
       return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the abort did not finish its rollback: ${messageOf(error)}; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} runs it again`, "rolling-back", error);

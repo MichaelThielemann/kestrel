@@ -27,6 +27,8 @@ const text = (data: unknown, name: string): string | null => {
   return typeof value === "string" ? value : null;
 };
 
+const names = (value: unknown): string[] => (Array.isArray(value) ? value.filter((name): name is string => typeof name === "string") : []);
+
 const isVersionSet = (value: unknown): value is Record<string, string> => typeof value === "object" && value !== null && !Array.isArray(value) && Object.values(value).every((v) => typeof v === "string");
 
 function versionChange(value: unknown): VersionChange | null {
@@ -97,7 +99,7 @@ export async function readUpdateRun(ctx: Pick<OpsContext, "backups" | "location"
 function summarize(runId: string, env: string, firstCommand: string | null, records: UpdateRecord[]): UpdateRun {
   const prepare = phaseOfCommand(firstCommand) === "prepare";
   let state: UpdateRunState = prepare ? "untouched" : "deploying";
-  const run: UpdateRun = { runId, env, records, state, lastDone: null, lastSeq: records.at(-1)?.seq ?? 0, receipt: null, stagedDroplet: null, previousDroplet: null, cutoverBackup: null, promoted: null, versions: null, startedAt: records[0]?.at ?? 0, lastAt: records.at(-1)?.at ?? 0 };
+  const run: UpdateRun = { runId, env, records, state, lastDone: null, lastSeq: records.at(-1)?.seq ?? 0, receipt: null, stagedDroplet: null, previousDroplet: null, cutoverBackup: null, promoted: null, versions: null, instanceState: [], startedAt: records[0]?.at ?? 0, lastAt: records.at(-1)?.at ?? 0 };
   let stopping = false;
   let beforeGuard: UpdateRunState | null = null;
   for (const r of records) {
@@ -131,6 +133,7 @@ function summarize(runId: string, env: string, firstCommand: string | null, reco
       case "gate":
         run.receipt = text(r.data, "receipt");
         run.versions = versionChange(field(r.data, "versions"));
+        run.instanceState = names(field(r.data, "instanceStateTables"));
         break;
       case "stage":
         run.stagedDroplet = text(r.data, "droplet");

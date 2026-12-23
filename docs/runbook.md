@@ -93,7 +93,7 @@ saved anything, or the replication stands still and a stop could lose what was s
 ## A deploy failed and the new release still runs
 
 The new release serves from its start on, also while the deploy verifies it. When its verification fails and it already
-wrote more than login sessions, the deploy does not roll back: it ends with exit 1, the run reads `halted`, and the
+wrote stored content, the deploy does not roll back: it ends with exit 1, the run reads `halted`, and the
 message lists the tables the release wrote to.
 
 ```

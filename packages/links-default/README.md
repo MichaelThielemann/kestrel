@@ -105,3 +105,9 @@ Pipelines in `examples/minimal` using these steps:
 - **updatePage** (PATCH /pages/:id): `authn.requireUser` → `authz.requireRole` → `authz.require:pages.write` → `validate.check:pages.body` → `validate.sanitize:pages.body` → `validate.check:pages.body` → [ `references.check:pages` → `content.complete:pages?status=published&initial=draft` → `content.update:pages` → `revisions.record:pages` → `references.index:pages` → **`links.extract:pages`** → `site.indexPath:pages` ] → `site.announcePaths` → `events.emit:page.updated` → `events.relay`
 
 <!-- kestrel-docs:end -->
+
+## Instance state
+The module keeps nothing but instance state in its table: every row comes from other stored data, the configuration or
+the build, and is written again after a start on an earlier state. `LINKS_INSTANCE_STATE` names the table with what is
+in it. A host passes the names on in `instanceStateTables` of its `ops` hook, so the rollback of an update discards
+such rows without a question.

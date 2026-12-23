@@ -33,6 +33,7 @@ import { assertSortableFields, filterNames, filterQuery, filterSpec, readFilter,
 import { checkLiveWhenWiring, liveWhenConfigProblems, type LiveWhenConfig } from "./live-when.ts";
 import { IDS_INPUT, IDS_REFUSAL, ITEM_SCHEMA, PURGED_SCHEMA, SELECTION_SCHEMA, trashStep, trashTranslationStep, listTrashStep, loadTrashStep, requireRestorableStep, dropTrashStep, anonymizeTrashActorStep, selectTrashStep, selectAllTrashStep, selectExpiredTrashStep, purgeTrashStep } from "./trash.steps.ts";
 export { CONTENT_REASONS, type ContentReason } from "./reasons.ts";
+export { CONTENT_INSTANCE_STATE } from "./instanceState.ts";
 
 const LOCALE_ISSUE = { error: (issue: { input?: unknown }) => `locale "${String(issue.input)}" is no valid code: a code may only contain letters, digits, "_" and "-"` };
 

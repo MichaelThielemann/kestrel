@@ -179,3 +179,9 @@ collections of the content model, whether or not that collection has a row to re
 Used by 18 of 148 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->
+
+## Instance state
+The module keeps nothing but instance state in its tables: every row comes from other stored data, the configuration
+or the build, and is written again after a start on an earlier state. `REFERENCES_INSTANCE_STATE` names the tables
+with what is in them. A host passes the names on in `instanceStateTables` of its `ops` hook, so the rollback of an
+update discards such rows without a question.

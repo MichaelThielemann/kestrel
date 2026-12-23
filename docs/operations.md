@@ -749,8 +749,8 @@ the time of each transfer; a migration adds its own.
 
 Verification has three outcomes. **Passed**: every hard check held; the run ends with exit 0. **Failed**: a hard
 check failed. The new release serves from its start on, so the automatic rollback begins only when that release wrote
-nothing but login sessions. It then brings back the cutover state and verifies it; exit 3, or exit 1 when it had no
-previous release to start and the app stays stopped. When the release wrote anything else, or when what it wrote
+no [stored content](#what-counts-as-stored-content). It then brings back the cutover state and verifies it; exit 3, or exit 1 when it had no
+previous release to start and the app stays stopped. When the release wrote stored content, or when what it wrote
 cannot be read, the run is held: the state is `halted`, the release is not stopped, and the command ends with exit 1
 (see [Automatic rollback](#automatic-rollback)). **Unverifiable**:
 the readiness check could not tell (403, 401, 404, a timeout or no connection), the release still answers that it
@@ -837,9 +837,9 @@ window, and it does not ask.
 
 Then the command stops the app and waits for the seal, so nothing is written between the report and the stop. It
 compares the stopped state with the promoted generation, after `accept` with the cutover backup. When the new
-release wrote more than login sessions, or after `accept` always, it shows what would be lost and needs the
-environment's name as the answer to `rollback-accepted`; without it the app is started again and the run stays as it
-was. When the replica can no longer be read after the stop, the report and the backup take the state rebuilt before
+release wrote [stored content](#what-counts-as-stored-content), or after `accept` always, it shows what would be lost and
+needs the environment's name as the answer to `rollback-accepted`; without it the app is started again and the run stays
+as it was. Otherwise it asks nothing, and its message names what it discarded and the backup that holds it. When the replica can no longer be read after the stop, the report and the backup take the state rebuilt before
 it, and a warning names the time where that ends. Every such rollback takes a verified `pre-restore` backup of the
 stopped app before it changes the store; once the command ended, its retention keeps it like any other `pre-restore`
 backup. `kestrel update abort` of a run whose new release started goes through the same steps.
@@ -856,8 +856,8 @@ keeps it `rolling-back`.
 A deploy that fails before the start of its new release is rolled back at once: the app was stopped all the time, so
 nothing can have been written. Once the journal holds the `start` step, one rule applies to a failed verification, a
 failed start step, a deploy that `update resume` continues, `verify` and `update resume` of a halted run: nobody
-answers a question there, so the tool rolls back only after it has read that the new release wrote nothing but login
-sessions since its start.
+answers a question there, so the tool rolls back only after it has read that the new release wrote no
+[stored content](#what-counts-as-stored-content) since its start.
 
 1. While the release runs, the tool checks this machine's clock, the database and the lists of the cutover backup and
    the recorded configuration, rebuilds the newest generation of the replica and compares it with the promoted one. The
@@ -866,7 +866,8 @@ sessions since its start.
    waits up to that window for both and then compares again.
 2. It stops the app, waits for the seal and compares once more, since the replica of a running app is behind by up to
    one sync interval.
-3. It takes a verified `pre-restore` backup of the stopped app and rolls back. The message names the backup.
+3. It takes a verified `pre-restore` backup of the stopped app and rolls back. The message names what was discarded,
+   with the number of rows per table, and the backup that holds it.
 
 In every other case the run is held: it reads `halted`, the command ends with exit 1 and the new release keeps running.
 What the first step finds stops nothing. When the second step finds a write, or cannot read what was written, the app
@@ -876,7 +877,7 @@ holds what the release wrote. When the app does not start, the run stays `rollin
 
 | Why the run is held | Next command |
 |---|---|
-| The release wrote. The message lists the tables with the number of rows. | `update resume`, which verifies the release again; once that passes, `update accept` keeps what it wrote. `update rollback` gives it up: it shows what would be lost, asks `rollback-accepted` and takes a `pre-restore` backup. |
+| The release wrote stored content. The message lists the tables with the number of rows. | `update resume`, which verifies the release again; once that passes, `update accept` keeps what it wrote. `update rollback` gives it up: it shows what would be lost, asks `rollback-accepted` and takes a `pre-restore` backup. |
 | The replica of the running release is not current. | A new snapshot with `replication.snapshot`, then `update resume` and `update accept` as above. `update rollback` neither lists nor backs up what never reached the replica. |
 | The replica of the running release cannot be read, or whether an instance runs is not known. | A new snapshot with `replication.snapshot` when an object of the replica is damaged, then `update resume` and `update accept` as above. After that `update rollback`; while the replica cannot be read, it cannot list what is lost. When no instance runs, no snapshot can be taken, and `update rollback` is the next command. |
 | The clock of this machine is off, or an object of the cutover backup or the recorded configuration is missing or damaged. | `update resume` from a machine within the limit, or once the object is back, from an earlier version of it or from a copy of the backup location. A release that passes its verification by then can be accepted. |
@@ -894,9 +895,30 @@ state the release started on. After any other stop without a seal nobody can tel
 started again and the run is held, also when the answers of the deploy hold `unsealed-stop` for the stop of the previous
 release.
 
-The release writes on its own too: a schedule that is due, or the state a module keeps in the database. Such rows count as
-written. For a script that deploys: exit 1 with the state `halted` can mean that a release that failed its
-verification still serves.
+For a script that deploys: exit 1 with the state `halted` can mean that a release that failed its verification still
+serves.
+
+#### What counts as stored content
+
+A release writes on its own from its start on: the outcome of a render, an index of references, a schedule that is due.
+Every rollback of an update judges what it finds table by table, with the same rule for the automatic one and for
+`update rollback`, `update abort` and `update resume`. A changed table counts as stored content unless it is one of these:
+
+- `authn_sessions`: a rollback ends every login session anyway.
+- `audit_entries`, while entries were only added or removed. Visitors add some without signing in, through failed logins.
+  A changed entry counts, since entries change when a person is made anonymous.
+- a table the project names in `instanceStateTables` of its `ops` hook (see the
+  [upgrade guide](upgrading.md#kestrel-ops-name-the-tables-that-hold-only-instance-state)). Such a table holds only
+  instance state: each row comes from other stored data, the configuration or the build, and the app writes it again after
+  a start on the earlier state.
+
+The gate of the deploy records the names in the journal, so every later command judges by those of the release it rolls
+back. Without the hook, for a table nobody named and for a table that only one of the two compared databases has, any
+difference counts as stored content. So does everything the previous release wrote after a rollback started it, apart
+from login sessions and added audit entries.
+
+A table that a release adds and fills at its first start is on one side only. The first update to such a release is
+therefore held when its verification fails, also when the table is named.
 
 ### Migrating the cutover copy
 

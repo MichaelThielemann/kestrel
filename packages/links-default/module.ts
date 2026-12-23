@@ -9,6 +9,7 @@ import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { createLinksDefault, type LinkEntry, type Links } from "./impl.ts";
 import { missingWriteCompanions } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
+export { LINKS_INSTANCE_STATE } from "./instanceState.ts";
 
 export const configSchema = z
   .object({

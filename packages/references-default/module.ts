@@ -17,6 +17,7 @@ import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { DELETE_REFUSAL_SCHEMA, deletePipelineSteps, type DeletePipelineRuns, type DeleteRefusal } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { missingWriteCompanions } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
+export { REFERENCES_INSTANCE_STATE } from "./instanceState.ts";
 
 export const configSchema = z
   .object({

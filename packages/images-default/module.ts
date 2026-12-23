@@ -133,6 +133,7 @@ const FRAMING_VIEW_SCHEMA = { type: "object", properties: { ...FRAMING_PROPERTIE
 const PUBLIC_SYNC_SCHEMA = { type: "object", properties: { written: { type: "number" }, removed: { type: "number" }, planned: { type: "number" }, missing: { type: "number" } }, required: ["written", "removed", "planned", "missing"] };
 
 export { IMAGE_FAILURE_CODES, type ImageFailureCode };
+export { IMAGES_INSTANCE_STATE } from "./instanceState.ts";
 
 export default defineModule({
   name: "images/default",

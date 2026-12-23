@@ -23,6 +23,7 @@ import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { checkHiddenBlockOrder, hiddenBlockFields, omitHiddenBlocksFromResult } from "./hidden-blocks.ts";
 import type { SiteReason } from "./reasons.ts";
 export { SITE_REASONS, type SiteReason } from "./reasons.ts";
+export { SITE_INSTANCE_STATE } from "./instanceState.ts";
 
 const routeSchema = z
   .object({

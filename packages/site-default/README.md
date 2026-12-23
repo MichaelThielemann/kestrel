@@ -362,3 +362,9 @@ storage reason in `details.reason`, which is none of these.
 | `child` | a page to delete has subpages |
 | `mount` | a collection is mounted on the page to delete |
 | `unknown` | the failure names no reason of this list |
+
+## Instance state
+The module keeps nothing but instance state in its tables: every row comes from other stored data, the configuration
+or the build, and is written again after a start on an earlier state. `SITE_INSTANCE_STATE` names the tables with what
+is in them. A host passes the names on in `instanceStateTables` of its `ops` hook, so the rollback of an update
+discards such rows without a question.

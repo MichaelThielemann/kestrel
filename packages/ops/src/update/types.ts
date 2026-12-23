@@ -106,6 +106,8 @@ export interface UpdateRun {
   cutoverBackup: string | null;
   promoted: { generation: string; nonce: string } | null;
   versions: VersionChange | null;
+  /** The tables that hold only instance state, as the gate recorded them from {@link HostFacts.instanceStateTables}; empty when the host names none. */
+  instanceState: readonly string[];
   startedAt: number;
   lastAt: number;
 }
@@ -201,8 +203,8 @@ export interface ReleaseFacts {
 
 /**
  * Facts the host project contributes through its upgrade plugin, written into `bundle.json`: environment names
- * whose values are secrets, those among them the stored data depends on, environment values (no secrets) of a local start and the ids of the release's content
- * migrations.
+ * whose values are secrets, those among them the stored data depends on, environment values (no secrets) of a local start,
+ * the ids of the release's content migrations and the tables that hold only instance state.
  */
 export interface HostFacts {
   secretEnvNames?: readonly string[];
@@ -211,6 +213,8 @@ export interface HostFacts {
   localBootEnv?: Readonly<Record<string, string>>;
   /** Ids of the content migrations the release brings; a deploy applies those the database's ledger does not hold. */
   contentMigrations?: readonly string[];
+  /** Tables in which the release keeps nothing but instance state: each row is derived from other stored data, the configuration or the build, and the app writes it again after a start on an earlier state. A rollback may discard them without a question; a table that is not listed counts as stored content. */
+  instanceStateTables?: readonly string[];
 }
 
 /** A condition a check of a database copy found that stops a deploy: the module that reported it, its stable check name and its text. */

@@ -899,6 +899,37 @@ devices) makes the restore ask: it stops unless the answer `secrets-changed` acc
 a script that restores a backup after such a key changed has to supply the answer in its answers file. Any other
 differing key is only a warning, and without `storedDataSecretEnvNames` every differing key is. Backups written before
 7.0 carry no fingerprints and are reported as not checkable.
+
+### kestrel-ops: name the tables that hold only instance state
+
+An update whose verification fails goes back on its own only when the new release wrote no stored content since its start.
+A release also writes for itself, such as the outcome of a render, and without more knowledge the tool has to count that as
+content too. A host plugin names the tables that hold nothing else in the new `instanceStateTables` of its `ops` hook, from
+the lists its modules export:
+
+```ts
+import { CONTENT_INSTANCE_STATE } from "@michaelthielemann/kestrel-content-default";
+import { DELIVERY_INSTANCE_STATE } from "@michaelthielemann/kestrel-delivery-static";
+
+ops: () => ({
+  instanceStateTables: [CONTENT_INSTANCE_STATE, DELIVERY_INSTANCE_STATE].flatMap((tables) => Object.keys(tables)),
+});
+```
+
+| Module | Export |
+|---|---|
+| `content-default` | `CONTENT_INSTANCE_STATE` |
+| `delivery-static` | `DELIVERY_INSTANCE_STATE` |
+| `images-default` | `IMAGES_INSTANCE_STATE` |
+| `links-default` | `LINKS_INSTANCE_STATE` |
+| `references-default` | `REFERENCES_INSTANCE_STATE` |
+| `site-default` | `SITE_INSTANCE_STATE` |
+
+A module of your own belongs in the list only when every row of the table comes from other stored data, the configuration
+or the build and the module writes it again after a start on an earlier state. A table in which one row is there because a
+person entered or decided something does not: a rollback discards named tables without a question. A host that names nothing
+changes nothing: every table but the login sessions and added audit entries holds the rollback.
+
 ### Restores need a checksum
 
 From 7.0, `replication-sqlite` and `backup-blobstore` refuse to restore a snapshot, WAL segment or backup that has no
@@ -2223,9 +2254,10 @@ classification never imports a plugin.
   the project has rendered again), `blobstoreFromEnv(env)` and `databaseFile(env)` (the blob store
   entry and the database file the project builds from an environment passed as a plain map, never
   `process.env`), `secretEnvNames` (variables the tooling never prints, logs or puts on a command line),
-  `migrationSwitches` (the variables that switch content and storage migrations at start-up) and
+  `migrationSwitches` (the variables that switch content and storage migrations at start-up),
   `contentMigrations` (the ids of the content migrations the project's release brings, which an update
-  rehearses and applies).
+  rehearses and applies) and `instanceStateTables` (the tables that hold only instance state, which a
+  rollback discards without a question).
   `readyPath`, `exportChecks` and `migrationSwitches` are deprecated: the operations tooling passes them on
   and reads none of them. The readiness path of a local start is `update.localBoot.readyPath` of the
   environment file.

@@ -9,7 +9,8 @@ import { describeFailure, LocalDiskFull, OpsError } from "./errors.ts";
 export const SESSIONS_TABLE = "authn_sessions";
 const USERS_TABLE = "authn_users";
 const FACTORS_TABLE = "mfa_factors";
-const AUDIT_TABLE = "audit_entries";
+/** The table the audit log lives in. */
+export const AUDIT_TABLE = "audit_entries";
 const QUEUE_TABLE = "events_queue";
 const RECOVERY_TABLES = ["authn_recoveries", "mfa_recoveries"];
 
@@ -264,6 +265,13 @@ function requireAuthPair(current: string[]): void {
   if (users === current.includes(SESSIONS_TABLE)) return;
   const missing = users ? SESSIONS_TABLE : USERS_TABLE;
   throw new OpsError(`the current database has no ${missing} table although the login module creates it together with ${users ? USERS_TABLE : SESSIONS_TABLE}, so its accounts cannot be compared`);
+}
+
+/** The names of the tables that both databases have. */
+export function sharedTables(currentFile: string, backupFile: string): ReadonlySet<string> {
+  const names = (file: string): string[] => withDb(file, true, (db) => tables(db));
+  const backup = names(backupFile);
+  return new Set(names(currentFile).filter((table) => backup.includes(table)));
 }
 
 /**

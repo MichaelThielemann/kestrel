@@ -728,6 +728,15 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `ops`, `upgrade`, `cli`: the optional `instanceStateTables` in what the `ops` hook of a host plugin returns names the
+  tables that hold only instance state, such as the outcome of a render. When an update fails its verification and the new
+  release changed nothing but these, login sessions and added audit entries, it goes back on its own, where any such row
+  held it. `update rollback`, `update abort` and `update resume` judge by the same rule and then ask nothing. The message
+  names the rows per table and the backup that holds them. A table that nobody names, or that only one side has, still
+  counts as stored content. See `docs/operations.md` § What counts as stored content.
+- `content-default`, `delivery-static`, `images-default`, `links-default`, `references-default`, `site-default`: each
+  exports the list of its tables that hold only instance state: `CONTENT_INSTANCE_STATE`, `DELIVERY_INSTANCE_STATE`,
+  `IMAGES_INSTANCE_STATE`, `LINKS_INSTANCE_STATE`, `REFERENCES_INSTANCE_STATE`, `SITE_INSTANCE_STATE`.
 - `contracts`: `helpers/storage-reason` names the cause of a storage error in one of thirteen words (`storageReasonOf`,
   `STORAGE_REASONS`), builds the failure a store answers (`storageFailure`) and says whether a failed write left nothing
   behind (`wroteNothing`). `helpers/entry-failure` runs a loop over entries (`createEntryLoop`, with `countWrites` and

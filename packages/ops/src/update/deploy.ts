@@ -113,7 +113,7 @@ function stopQuestion(ctx: UpdateContext, plan: UpdatePlan): string {
  * database), and `promote`, `swap` and `start` as one step without a question between them. `verify` decides: passed
  * runs `retire` and ends with exit 0; failed runs the automatic rollback ({@link rollBackAutomatically}) and ends with
  * exit 3 once it verified the cutover state, or halts with exit 1 and leaves the new release running when that release
- * wrote more than login sessions or what it wrote cannot be read; unverifiable halts the same way.
+ * wrote stored content (`compareWritten`) or what it wrote cannot be read; unverifiable halts the same way.
  */
 export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
   let step: DeployStep = "gate";
@@ -128,7 +128,7 @@ export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
     refuseRuntimeBefore6(runtimeOf(plan.versions.from));
     const databaseCheck = await checkAtGate(ctx, ctx.workspace.path("plan.db"), plan, gate.receipt);
     if (gate.accepts !== null) await acceptImplicitly(ctx, gate.accepts);
-    await record(ctx, "gate", "done", { receipt: gate.receipt === null ? null : `${gate.planHash}/${gate.receipt.runId}`, versions: plan.versions, planHash: gate.planHash, ordinary: gate.ordinary, pin: pinsCutover(plan), releaseContent: releaseContentMigrations(ctx), configuration: gate.configuration, databaseCheck });
+    await record(ctx, "gate", "done", { receipt: gate.receipt === null ? null : `${gate.planHash}/${gate.receipt.runId}`, versions: plan.versions, planHash: gate.planHash, ordinary: gate.ordinary, pin: pinsCutover(plan), releaseContent: releaseContentMigrations(ctx), configuration: gate.configuration, instanceStateTables: [...(ctx.host.instanceStateTables ?? [])], databaseCheck });
 
     step = "stage";
     await record(ctx, "stage", "started");

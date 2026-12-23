@@ -349,7 +349,7 @@ async function supersededRefusal(ctx: UpdateContext, run: UpdateRun, later: read
 /**
  * `update rollback`: rolls deploy run `run` back on request, through {@link guardRollback} in mode `ask`: once the
  * new release started it checks the cutover backup and the replica, stops the app, asks for the environment's name when
- * the stopped state holds more than the promoted generation and login sessions (always after `accept`), and takes a
+ * the stopped release wrote stored content (`compareWritten`; always after `accept`), and takes a
  * verified `pre-restore` backup; over a replica that cannot be read it asks before the stop. A run that later deploys of the environment
  * superseded is rolled back only while it holds the update pin on its cutover backup (the way back across a major),
  * and never while one of them is open; each superseding run is then recorded as `superseded`, so it reads
@@ -367,8 +367,8 @@ export async function rollbackCommand(ctx: UpdateContext, run: UpdateRun): Promi
   for (const other of later) await continueJournal(ctx, other).record("superseded", "done", { phase: "rollback", by: run.runId, cutoverBackup: manifest.id });
   try {
     const result = await ctx.steps.rollback(ctx, run, { kind: "requested" });
-    if (result.ended === "stopped") return outcome(ctx, run.runId, UPDATE_EXIT.refused, stoppedAfterRollback(ctx, fixedText`run ${literal(run.runId)} was rolled back to the cutover backup ${literal(manifest.id)}`, run.versions?.from ?? null), "rolled-back");
-    return outcome(ctx, run.runId, UPDATE_EXIT.done, fixedText`rolled back to the cutover backup ${literal(manifest.id)}; the previous release runs on generation ${literal(result.generation)}`, "rolled-back");
+    if (result.ended === "stopped") return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`${stoppedAfterRollback(ctx, fixedText`run ${literal(run.runId)} was rolled back to the cutover backup ${literal(manifest.id)}`, run.versions?.from ?? null)}${guarded.discarded}`, "rolled-back");
+    return outcome(ctx, run.runId, UPDATE_EXIT.done, fixedText`rolled back to the cutover backup ${literal(manifest.id)}; the previous release runs on generation ${literal(result.generation)}${guarded.discarded}`, "rolled-back");
   } catch (error) {
     return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the rollback did not finish: ${messageOf(error)}; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} runs it again`, "rolling-back", error);
   }

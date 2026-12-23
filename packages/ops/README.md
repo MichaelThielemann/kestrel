@@ -478,7 +478,7 @@ the ones it listed, so the generation the app starts sorts after the promoted on
 | Command | What it does |
 |---|---|
 | `update prepare [--full-media]` | Preflight, plan and rehearsal on a copy of the newest replica generation; writes the receipt a deploy with a version change or a pending storage migration needs. |
-| `deploy` | In the deploy job: gate, staging while the app runs, recorded configuration, precopy, stop, seal, verified cutover backup, migration of a copy of its database, promotion, swap and start as one step, verification; after a passed verification the older releases are deleted, after a failed one the cutover state comes back when the new release wrote nothing but login sessions, otherwise the run is `halted` and the release keeps running. |
+| `deploy` | In the deploy job: gate, staging while the app runs, recorded configuration, precopy, stop, seal, verified cutover backup, migration of a copy of its database, promotion, swap and start as one step, verification; after a passed verification the older releases are deleted, after a failed one the cutover state comes back when the new release wrote no stored content (login sessions, added audit entries and the tables of `instanceStateTables` are none), otherwise the run is `halted` and the release keeps running. |
 | `verify` | Verifies the running release of a halted run again. |
 | `update accept`, `rollback`, `resume`, `abort` | Close, roll back, continue or end the newest deploy run, or the one `--run <id>` names. |
 | `update status` | Every update run of the environment from the backup location, with its hosts, state, next command and the time and downtime of each step, and the saved code and recorded configuration of earlier releases that a retire could not delete and `backup prune` removes. Takes no lock. |
@@ -505,7 +505,7 @@ migrations through `update.localBoot` with an environment of exactly its configu
 | `prune-delete` | before prune deletes | answers yes |
 | `break-lock` | `--break-lock` finds a lock another run holds | never |
 | `update-stop` | before a deploy stops the app | answers yes |
-| `rollback-accepted` | `update rollback` or `update abort` after accept, or before it once the stopped new release holds what it wrote since its start; `update resume`, `update rollback` or `update abort` of a rollback that already started the previous release, once the stopped replica holds what that release wrote since; the answer is the environment's name | never |
+| `rollback-accepted` | `update rollback` or `update abort` after accept, or before it once the stopped new release holds stored content it wrote since its start; `update resume`, `update rollback` or `update abort` of a rollback that already started the previous release, once the stopped replica holds what that release wrote since; the answer is the environment's name | never |
 | `cleanup-delete` | before `update cleanup` removes originals | never |
 | `other-major` | a restore of a backup another Kestrel major wrote than the environment runs | never |
 | `secrets-changed` | a restore of a backup taken with another value of a secret variable the host names in `storedDataSecretEnvNames` than the app has now, before the stop; the `--json` result lists the variables in `secrets` | never |

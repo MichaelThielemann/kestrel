@@ -10,18 +10,20 @@ import { rebuildOnce } from "../rebuilt.ts";
 import { fixedLines, fixedText, literal } from "../redact.ts";
 import { completeGeneration, markerKey, readAcknowledgement, stableGenerations, type SealReport } from "../replica.ts";
 import { checkClockForPromotion } from "../serverTime.ts";
-import { hasAccessChanges, integrityProblem, lossReport, SESSIONS_TABLE, type LossReport } from "../sqlite.ts";
+import { hasAccessChanges, integrityProblem, type LossReport } from "../sqlite.ts";
 import { cutoverDatabase, cutoverEntries, recordedConfiguration } from "./cutover.ts";
 import { ROLLBACK_GUARD_STEP } from "./journal.ts";
 import { startedPrevious, stoppedVersions } from "./previousStart.ts";
 import { replicaLag, type StartedOn } from "./replicaLag.ts";
 import type { UpdateContext, UpdateRun } from "./types.ts";
+import { compareWritten, discardedText, rowsOf, type Written } from "./written.ts";
 
 interface Discard {
   text: string;
   since: number;
   startedOn: string | null;
   running: StartedOn | null;
+  instanceState: readonly string[];
 }
 
 const SESSIONS_END = fixedText`every login session ends; everyone signs in again`;
@@ -37,27 +39,27 @@ export function newReleaseStart(run: UpdateRun): { generation: string; since: nu
 
 function discardOf(run: UpdateRun, manifest: Manifest): Discard | null {
   const previous = startedPrevious(run);
-  if (previous !== null) return { text: fixedText`the previous release has run since ${isoOf(previous.startedAt)} on generation ${literal(previous.generation)}, which the rollback of run ${literal(run.runId)} promoted; rolling back again discards what it wrote since then`, since: previous.startedAt, startedOn: previous.generation, running: { generation: previous.generation, nonce: previous.nonce } };
+  if (previous !== null) return { text: fixedText`the previous release has run since ${isoOf(previous.startedAt)} on generation ${literal(previous.generation)}, which the rollback of run ${literal(run.runId)} promoted; rolling back again discards what it wrote since then`, since: previous.startedAt, startedOn: previous.generation, running: { generation: previous.generation, nonce: previous.nonce }, instanceState: [] };
   const accepted = run.records.filter((r) => r.step === "accept" && r.state === "done").at(-1);
-  if (accepted !== undefined) return { text: fixedText`run ${literal(run.runId)} was accepted ${isoOf(accepted.at)}; rolling back discards everything written since the cutover backup ${literal(manifest.id)}`, since: manifest.source.lastFrameAt ?? manifest.createdAt, startedOn: null, running: run.promoted === null ? null : { generation: run.promoted.generation, nonce: null } };
+  if (accepted !== undefined) return { text: fixedText`run ${literal(run.runId)} was accepted ${isoOf(accepted.at)}; rolling back discards everything written since the cutover backup ${literal(manifest.id)}`, since: manifest.source.lastFrameAt ?? manifest.createdAt, startedOn: null, running: run.promoted === null ? null : { generation: run.promoted.generation, nonce: null }, instanceState: [] };
   const start = newReleaseStart(run);
   if (start === null) return null;
-  return { text: fixedText`the new release of run ${literal(run.runId)} has run since ${isoOf(start.since)} and is not accepted; rolling back discards what it wrote since then`, since: start.since, startedOn: start.generation, running: run.promoted };
+  return { text: fixedText`the new release of run ${literal(run.runId)} has run since ${isoOf(start.since)} and is not accepted; rolling back discards what it wrote since then`, since: start.since, startedOn: start.generation, running: run.promoted, instanceState: run.instanceState };
 }
 
-/** Compares the database `current` with the generation `startedOn` a release started on at `since`. */
-export async function writtenSince(ctx: UpdateContext, current: string, startedOn: string, since: number): Promise<LossReport> {
+/** Compares the database `current` with the generation `startedOn` a release started on at `since`; `instanceState` names the tables of that release that hold only instance state ({@link compareWritten}). */
+export async function writtenSince(ctx: UpdateContext, current: string, startedOn: string, since: number, instanceState: readonly string[]): Promise<Written> {
   const prefix = ctx.env.app.replicaPrefix;
   const placed = (await stableGenerations(ctx.app, prefix, ctx.poll)).find((g) => g.name === startedOn);
   if (placed === undefined) throw new OpsError(`the promoted generation ${startedOn} is not in the replica any more`, 1, `gen/${startedOn}`);
   const start = await rebuildOnce(ctx, await completeGeneration(ctx.app, prefix, placed, ctx.poll));
-  return lossReport(current, start.file, since);
+  return compareWritten(current, start.file, since, instanceState);
 }
 
-async function lossSince(ctx: UpdateContext, manifest: Manifest, discard: Discard, current: string): Promise<LossReport | null> {
+async function lossSince(ctx: UpdateContext, manifest: Manifest, discard: Discard, current: string): Promise<Written | null> {
   try {
-    if (discard.startedOn !== null) return await writtenSince(ctx, current, discard.startedOn, discard.since);
-    return lossReport(current, await cutoverDatabase(ctx, manifest), discard.since);
+    if (discard.startedOn !== null) return await writtenSince(ctx, current, discard.startedOn, discard.since, discard.instanceState);
+    return compareWritten(current, await cutoverDatabase(ctx, manifest), discard.since, discard.instanceState);
   } catch (cause) {
     if (cause instanceof Interrupted) throw cause;
     ctx.out.warn(fixedText`the report on what the rollback discards could not be built: ${describeFailure(cause)}`, notesOf(cause));
@@ -89,9 +91,10 @@ export type LossMode = "ask" | "backup";
 /**
  * What {@link guardRollback} ended with: the `pre-restore` backup it took, null for a run whose new release never
  * started, and whether it was `neverSynced`: no instance ran and the replica shows no sync of the release since its start;
+ * `discarded` ends a message with what it discards when nobody was asked about it, and is empty otherwise;
  * or why it refused, with the hint in `cause`, whether the app `runs` as before, and whether the release `wrote`.
  */
-export type GuardResult = { ok: true; backupId: string | null; neverSynced: boolean } | { ok: false; message: string; cause?: unknown; runs: boolean; wrote: boolean };
+export type GuardResult = { ok: true; backupId: string | null; neverSynced: boolean; discarded: string } | { ok: false; message: string; cause?: unknown; runs: boolean; wrote: boolean };
 
 async function nameRefusal(ctx: UpdateContext, lines: readonly string[]): Promise<string | null> {
   const given = ctx.answers.answers["rollback-accepted"] ?? (await ctx.answers.prompt?.(fixedText`${fixedLines(lines)}\nType the environment's name to roll back (rollback-accepted): `));
@@ -136,7 +139,7 @@ async function checkRollback(ctx: UpdateContext, run: UpdateRun, manifest: Manif
 interface StoppedState {
   neverSynced: boolean;
   backup: BackupMode;
-  loss: LossReport | null;
+  written: Written | null;
   report: boolean;
   open: string | null;
   unreadable: boolean;
@@ -162,26 +165,15 @@ async function stoppedState(ctx: UpdateContext, run: UpdateRun, manifest: Manife
     ({ file } = await rebuildOnce(ctx, seal.listed));
   } catch (cause) {
     if (!(cause instanceof OpsError) || mode === "backup") throw cause;
-    if (before.unreadable !== null) return { neverSynced: false, backup: { kind: "unreadable", reason: messageOf(cause), stoppedAt }, loss: null, report: false, open, unreadable: true };
+    if (before.unreadable !== null) return { neverSynced: false, backup: { kind: "unreadable", reason: messageOf(cause), stoppedAt }, written: null, report: false, open, unreadable: true };
     ({ seal, file } = before);
     open = fixedText`the replica could not be read again after the stop, so the loss report and the pre-restore backup hold the state rebuilt before it, which ends at ${isoOf(seal.lastFrameAt)}; what the app saved after that can be neither listed nor backed up: ${messageOf(cause)}`;
     ctx.out.warn(open, notesOf(cause));
   }
   const unsynced = mode === "backup" && before.unreadable === null && !before.running && (await showsNoSync(ctx, run, seal));
   if (open === null && before.unreadable === null && !unsynced) await (mode === "backup" ? refuseUnsealed(ctx, seal) : acceptSeal(ctx, seal, stoppedAt));
-  const loss = await lossSince(ctx, manifest, discard, file);
-  return { neverSynced: unsynced, backup: { kind: "stopped", seal, stoppedAt }, loss, report: loss?.identical !== true || discard.startedOn === null || open !== null, open, unreadable: open !== null };
-}
-
-const listed = (parts: readonly string[]): string => parts.reduce((text, part) => (text === "" ? part : fixedText`${text}, ${part}`), "");
-
-/** The tables of `loss` a release wrote to since its start, with the number of rows, leaving out login sessions. */
-export function writtenRows(loss: LossReport): string {
-  const tables = Object.entries(loss.tables).filter(([table]) => table !== SESSIONS_TABLE);
-  return listed(tables.map(([table, d]) => {
-    const counts = ([["added", d.added], ["changed", d.changed], ["removed", d.removed]] as const).filter(([, rows]) => rows > 0);
-    return fixedText`${table} (${listed(counts.map(([what, rows]) => fixedText`${rows} ${literal(what)}`))})`;
-  }));
+  const written = await lossSince(ctx, manifest, discard, file);
+  return { neverSynced: unsynced, backup: { kind: "stopped", seal, stoppedAt }, written, report: written === null || written.content.length > 0 || discard.startedOn === null || open !== null, open, unreadable: open !== null };
 }
 
 /**
@@ -196,7 +188,7 @@ export function writtenRows(loss: LossReport): string {
  *
  * Then it stops the app and waits for the seal, so nothing is written between the report and the stop, and compares the
  * stopped replica with the generation the release it stops started on (the one that attempt promoted, else the one the
- * deploy promoted; the cutover backup after `accept`). When it differs in more than login sessions, mode `ask` prints
+ * deploy promoted; the cutover backup after `accept`). When it differs in stored content ({@link compareWritten}), mode `ask` prints
  * what the rollback discards and needs the environment's name as the answer to `rollback-accepted`; without it the app
  * is started again and the result names why. Mode `backup` starts the app again and refuses, also when the comparison
  * cannot be made; when the app does not start or is not ready, it takes the backup all the same and names it. A replica
@@ -213,7 +205,7 @@ export function writtenRows(loss: LossReport): string {
  */
 export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest: Manifest, mode: LossMode): Promise<GuardResult> {
   const discard = discardOf(run, manifest);
-  if (discard === null) return { ok: true, backupId: null, neverSynced: false };
+  if (discard === null) return { ok: true, backupId: null, neverSynced: false, discarded: "" };
   let opened = false;
   let stopping = false;
   let stopped = false;
@@ -265,11 +257,11 @@ export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest
     const state = await stoppedState(ctx, run, manifest, discard, replica, stop.stoppedAt, mode);
     unreadable ||= state.unreadable;
     if (state.report && mode === "backup") {
-      const why = state.loss === null ? fixedText`what the new release wrote until the stop could not be read` : fixedText`the new release wrote between the check and the stop: ${writtenRows(state.loss)}`;
+      const why = state.written === null ? fixedText`what the new release wrote until the stop could not be read` : fixedText`the new release wrote between the check and the stop: ${rowsOf(state.written.loss, state.written.content)}`;
       return await end(why, undefined, () => backUp(state).then((id) => fixedText`the pre-restore backup ${literal(id)} holds it`, (cause: unknown) => fixedText`the pre-restore backup of it failed: ${messageOf(cause)}`));
     }
     if (state.report && mode === "ask") {
-      const lines = [discard.text, ...lossLines(state.loss, discard.since), ...(state.open === null ? [] : [state.open]), SESSIONS_END];
+      const lines = [discard.text, ...lossLines(state.written?.loss ?? null, discard.since), ...(state.open === null ? [] : [state.open]), SESSIONS_END];
       for (const line of lines) ctx.out.info(line);
       const refusal = replica.unreadable === null ? await nameRefusal(ctx, lines) : null;
       if (refusal !== null) return await end(refusal);
@@ -277,7 +269,7 @@ export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest
     const backupId = await backUp(state);
     const generation = state.backup.kind === "stopped" ? state.backup.seal.generation : ((await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)).at(-1)?.name ?? null);
     await ctx.journal.record(ROLLBACK_GUARD_STEP, "done", { phase: "rollback", backupId, generation });
-    return { ok: true, backupId, neverSynced: state.neverSynced };
+    return { ok: true, backupId, neverSynced: state.neverSynced, discarded: state.report || state.written === null ? "" : discardedText(state.written, backupId) };
   } catch (error) {
     return end(stopping ? fixedText`the rollback stopped before it changed the store: ${messageOf(error)}` : messageOf(error), error);
   }

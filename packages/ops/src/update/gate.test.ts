@@ -38,7 +38,7 @@ async function writeReceipt(ctx: UpdateContext, of: UpdatePlan, runId = "prep01"
   return receipt;
 }
 
-const run = (state: UpdateRunState): UpdateRun => ({ runId: "earlier1", env: "prod", records: [], state, lastDone: null, lastSeq: 0, receipt: null, stagedDroplet: null, previousDroplet: null, cutoverBackup: null, promoted: null, versions: null, startedAt: 0, lastAt: 0 });
+const run = (state: UpdateRunState): UpdateRun => ({ runId: "earlier1", env: "prod", records: [], state, lastDone: null, lastSeq: 0, receipt: null, stagedDroplet: null, previousDroplet: null, cutoverBackup: null, promoted: null, versions: null, instanceState: [], startedAt: 0, lastAt: 0 });
 
 async function refusal(promise: Promise<unknown>): Promise<OpsError> {
   const error = await promise.then(

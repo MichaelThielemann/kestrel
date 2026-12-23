@@ -5,14 +5,14 @@ import { Interrupted } from "../interrupt.ts";
 import { fixedText, literal } from "../redact.ts";
 import { leavesReplicaOpen, MAX_SKEW_MS } from "../replica.ts";
 import { isClockRefusal } from "../serverTime.ts";
-import type { LossReport } from "../sqlite.ts";
-import { checkCutover, guardRollback, newReleaseStart, scopeOf, writtenSince, writtenRows } from "./guard.ts";
+import { checkCutover, guardRollback, newReleaseStart, scopeOf, writtenSince } from "./guard.ts";
 import { readUpdateRun } from "./journal.ts";
 import { outcomeOf } from "./outcome.ts";
 import { previousReleaseStart, startedPrevious } from "./previousStart.ts";
 import { replicaLag } from "./replicaLag.ts";
 import { stoppedAfterRollback } from "./status.ts";
 import { UPDATE_EXIT, type RollbackResult, type UpdateContext, type UpdateOutcome, type UpdatePhase, type UpdateRun, type VerifyResult } from "./types.ts";
+import { rowsOf, type Written } from "./written.ts";
 
 /** Why an automatic rollback holds its run instead of going back. */
 export interface RollbackHold {
@@ -51,7 +51,7 @@ function unread(ctx: UpdateContext, cause: unknown, running: boolean | null, wha
   return { reason: new OpsError(message, 1, undefined, lasting ? {} : { cause }), resumable };
 }
 
-async function writtenNow(ctx: UpdateContext, start: { generation: string; since: number }): Promise<{ hold: RollbackHold } | { hold: null; running: boolean }> {
+async function writtenNow(ctx: UpdateContext, start: { generation: string; since: number }, instanceState: readonly string[]): Promise<{ hold: RollbackHold } | { hold: null; running: boolean }> {
   let replica: ReplicaCheck;
   try {
     replica = await readReplica(ctx, "rollback");
@@ -61,22 +61,22 @@ async function writtenNow(ctx: UpdateContext, start: { generation: string; since
   }
   if (replica.unreadable !== null) return { hold: unread(ctx, replica.unreadable.cause, replica.unreadable.running, "newest") };
   const { running } = replica;
-  let written: LossReport;
+  let written: Written;
   try {
-    written = await writtenSince(ctx, replica.file, start.generation, start.since);
+    written = await writtenSince(ctx, replica.file, start.generation, start.since, instanceState);
   } catch (cause) {
     if (cause instanceof Interrupted) throw cause;
     return { hold: unread(ctx, cause, running, "promoted") };
   }
-  if (written.identical) return { hold: null, running };
-  return { hold: { reason: new OpsError(fixedText`, but the new release wrote since its start: ${writtenRows(written)}; ${UNTOUCHED}; ${running ? literal("") : literal("once an instance of the release runs again, ")}${keeps(ctx)}; ${discards(ctx)}`), resumable: true } };
+  if (written.content.length === 0) return { hold: null, running };
+  return { hold: { reason: new OpsError(fixedText`, but the new release wrote since its start: ${rowsOf(written.loss, written.content)}; ${UNTOUCHED}; ${running ? literal("") : literal("once an instance of the release runs again, ")}${keeps(ctx)}; ${discards(ctx)}`), resumable: true } };
 }
 
 /**
  * Decides whether an automatic rollback of deploy run `run` may begin, before anything is stopped. It holds the run when
  * the clock, the cutover backup or the recorded configuration would refuse the rollback, when the new release wrote
- * anything but login sessions since its start, which the newest generation of the replica shows against the promoted
- * one, and when that cannot be read, whatever the release answers. The replica of a running release counts as read only
+ * stored content since its start ({@link writtenSince}), which the newest generation of the replica shows against the
+ * promoted one, and when that cannot be read, whatever the release answers. The replica of a running release counts as read only
  * once it is current ({@link replicaLag}); a release that saves nothing for longer than `update.syncWindowSeconds` is
  * held therefore. The result says which of these it is, and names the ways out in the order in which they lose least.
  * Null when the rollback may begin, also for a run whose new release never started.
@@ -94,7 +94,7 @@ export async function automaticRollbackHold(ctx: UpdateContext, run: UpdateRun):
       return blocked(ctx, cause);
     }
   }
-  const first = await writtenNow(ctx, start);
+  const first = await writtenNow(ctx, start, run.instanceState);
   if (first.hold !== null || !first.running || run.promoted === null) return first.hold;
   try {
     const lag = await replicaLag(ctx, run.promoted, true);
@@ -103,7 +103,7 @@ export async function automaticRollbackHold(ctx: UpdateContext, run: UpdateRun):
     if (cause instanceof Interrupted) throw cause;
     return unread(ctx, cause, null, "newest");
   }
-  return (await writtenNow(ctx, start)).hold;
+  return (await writtenNow(ctx, start, run.instanceState)).hold;
 }
 
 /** A deploy run that failed after its stop, as {@link rollBackAutomatically} takes it. */
@@ -124,8 +124,7 @@ export function failedStart(failure: string): VerifyResult {
   return { verdict: "failed", checks: [{ name: "instance", hard: true, ok: false, detail: failure }], ready: { outcome: "not-ready", status: 0 }, ownGeneration: null };
 }
 
-function discarded(backupId: string, neverSynced: boolean): string {
-  if (!neverSynced) return fixedText`; it discarded nothing but login sessions, and the pre-restore backup ${literal(backupId)} holds the stopped state`;
+function neverSynced(backupId: string): string {
   return fixedText`; no instance ran and the replica shows no sync of the release since its start: what it saved before its first sync is in no backup, and the pre-restore backup ${literal(backupId)} holds the state it started on`;
 }
 
@@ -155,8 +154,8 @@ async function unfinished(ctx: UpdateContext, failed: FailedRun, run: UpdateRun,
 
 /**
  * Rolls a failed deploy run back without a question and returns the outcome of the command; every automatic rollback goes
- * through it. Once the new release started, it goes back only after it has read that the release wrote nothing but login
- * sessions: {@link automaticRollbackHold} reads that while the release runs, and `guardRollback` in mode `backup` again
+ * through it. Once the new release started, it goes back only after it has read that the release wrote no stored
+ * content: {@link automaticRollbackHold} reads that while the release runs, and `guardRollback` in mode `backup` again
  * once it is stopped, and takes a `pre-restore` backup. Otherwise the run is held, without a stop or with the release
  * started again: it reads `halted` and ends with exit 1. Exit 3 once the cutover state is back, with what was discarded
  * and the backup in the message. Exit 1 when the rollback did not finish or had no previous droplet to start, so the app
@@ -184,7 +183,7 @@ export async function rollBackAutomatically(ctx: UpdateContext, failed: FailedRu
         : fixedText`${guard.wrote ? keeps(ctx) : fixedText`update resume ${scope} verifies the release again and rolls it back when that fails and it wrote nothing`}; ${discards(ctx)}`;
       return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`${what} and the automatic rollback did not begin: ${guard.message}; ${next}`, guard.cause);
     }
-    if (guard.backupId !== null) kept = discarded(guard.backupId, guard.neverSynced);
+    if (guard.backupId !== null) kept = guard.neverSynced ? neverSynced(guard.backupId) : guard.discarded;
   }
   let ended: RollbackResult["ended"];
   try {

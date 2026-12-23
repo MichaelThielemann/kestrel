@@ -21,6 +21,7 @@ import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { ENTRIES, MARKED, STALE_STATUS_SCHEMA, STATUS_SCHEMA, TYPE_STATUS_SCHEMA, UNDELIVERED_COUNTS } from "./schemas.ts";
 import { searchCollectionsSchema } from "./searchplan.ts";
 import { checkDataWiring, checkEventsWiring, type Wired } from "./wiring.ts";
+export { DELIVERY_INSTANCE_STATE } from "./instanceState.ts";
 
 export { DELIVERY_REASONS, type DeliveryReason } from "./reasons.ts";
 
