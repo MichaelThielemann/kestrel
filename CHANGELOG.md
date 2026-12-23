@@ -698,6 +698,7 @@ section and later are checked against the rule reference.
   another account, without counting the request as activity, and `401` when there is no session. Without the header
   nothing changes. `contracts`: `helpers/session` exports `ACCOUNT_HEADER`, `accountHeaderValue` and
   `OTHER_ACCOUNT_REASON`.
+  A browser client takes them and `BACKGROUND_HEADER` from `helpers/session-headers`, which has no imports.
 - `core`: a `KestrelError` may carry a `hint`, what the operator can do about the cause, given to `failure()` and
   `customFailure()`. It is written to the log line only; no answer, run result or observer event carries it.
 - `core`: every line of a run carries `requestId` beside `runId` when it goes back to a request. A run an event starts

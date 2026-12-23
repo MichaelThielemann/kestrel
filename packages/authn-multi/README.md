@@ -161,8 +161,9 @@ same-origin`, or an `Origin` matching `Host`); otherwise `authn.identifyUser` an
 page was loaded for, percent-encoded as by `encodeURIComponent`. `authn.identifyUser` and `authn.requireUser` then
 answer `CONFLICT` (409, `details.reason` `otherAccount`) when the session belongs to another account or the value is not
 validly encoded, without counting the request as activity, and `UNAUTHENTICATED` (401) when there is no valid session.
-An absent or empty header changes nothing. `@michaelthielemann/kestrel-contracts/helpers/session` exports the name as
-`ACCOUNT_HEADER`, the encoding as `accountHeaderValue(id)` and the reason as `OTHER_ACCOUNT_REASON`. The core's CORS
+An absent or empty header changes nothing. A browser client takes the name (`ACCOUNT_HEADER`), the encoding
+(`accountHeaderValue(id)`) and the reason (`OTHER_ACCOUNT_REASON`) from
+`@michaelthielemann/kestrel-contracts/helpers/session-headers`. The core's CORS
 answer does not allow the header, so a cross-origin client cannot send it.
 
 **Idle limit.** A session lasts `sessionTtlSeconds` from its login, however much it is used; nothing
@@ -182,7 +183,8 @@ A request that no person made, such as a page polling for a status in the backgr
 keep a session alive. When it carries the header `x-kestrel-background` with any non-empty value,
 `authn.identifyUser` and `authn.requireUser` check the session as always, fixed end and idle limit
 alike, but leave `lastSeenAt` as it is; the header can only shorten a session, never extend it.
-`@michaelthielemann/kestrel-contracts/helpers/session` exports its name as `BACKGROUND_HEADER`, and
+A browser client takes its name, `BACKGROUND_HEADER`, from
+`@michaelthielemann/kestrel-contracts/helpers/session-headers`, and
 `resolveWithoutActivity` is the same check on the instance; `authn@1`'s `resolve` always counts. The core's CORS answer allows only `content-type`,
 `authorization` and `x-request-id`, so a cross-origin client cannot send the header; it is meant for
 a client on the same origin.

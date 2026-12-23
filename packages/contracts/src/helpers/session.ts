@@ -3,6 +3,9 @@ import type { StepDescription } from "@michaelthielemann/kestrel/defineModule";
 import { err, isErr, ok } from "@michaelthielemann/kestrel/result";
 import type { Authn, AuthnError, Identity } from "../authn.ts";
 import { failure, type KestrelError, type Result } from "../errors.ts";
+import { ACCOUNT_HEADER, BACKGROUND_HEADER, OTHER_ACCOUNT_REASON } from "./session-headers.ts";
+
+export { ACCOUNT_HEADER, accountHeaderValue, BACKGROUND_HEADER, OTHER_ACCOUNT_REASON } from "./session-headers.ts";
 
 /** The name of the session cookie when it is not marked `Secure` (plain-HTTP development only). */
 export const SESSION_COOKIE = "kestrel_token";
@@ -90,34 +93,10 @@ export function crossOriginRefusal(trigger: Trigger, headers: Record<string, str
   return host !== undefined && candidates.includes(host) ? undefined : `a ${method} authenticated by the session cookie must come from the same origin (origin: ${origin})`;
 }
 
-/**
- * The request header that marks a request no person made, such as a page polling for a status in the background.
- * `identifyUser` and `requireUser` then resolve the token through `resolveWithoutActivity` when the module has it,
- * so a session with an idle limit is checked as always but the request does not keep it alive.
- */
-export const BACKGROUND_HEADER = "x-kestrel-background";
-
 /** Whether the request carries `BACKGROUND_HEADER` with a value that is not empty. */
 export function isBackgroundRequest(headers: Record<string, string>): boolean {
   const value = headers[BACKGROUND_HEADER];
   return value !== undefined && value.trim() !== "";
-}
-
-/**
- * The optional request header naming the id of the account the caller expects to act as, as `loadIdentity` answered
- * it, percent-encoded as by `encodeURIComponent` (`accountHeaderValue`), since an id may hold what a header cannot
- * carry. `identifyUser` and `requireUser` then answer `CONFLICT` with `OTHER_ACCOUNT_REASON` when the session belongs
- * to another account or the value is not validly encoded, and `UNAUTHENTICATED` when there is no session. An empty
- * value counts as no header. The header only ever refuses a request.
- */
-export const ACCOUNT_HEADER = "x-kestrel-account";
-
-/** The `details.reason` of the `CONFLICT` answered when the session belongs to another account than `ACCOUNT_HEADER` names. */
-export const OTHER_ACCOUNT_REASON = "otherAccount";
-
-/** The value of `ACCOUNT_HEADER` for the account with this id. */
-export function accountHeaderValue(id: string): string {
-  return encodeURIComponent(id);
 }
 
 function namesAccount(value: string, id: string): boolean {

@@ -234,8 +234,9 @@ account. A session of another account answers `409 CONFLICT` with `details.reaso
 `retryable: false`, and does not count as activity of that session. A request with the header and no valid session
 answers `401`, also on a route that anonymous callers may use. The check runs after the same-origin check of a cookie
 request. An absent or empty header changes nothing, and the header only ever refuses a request. No answer names an
-account. `@michaelthielemann/kestrel-contracts/helpers/session` exports the name as `ACCOUNT_HEADER`, the encoding as
-`accountHeaderValue(id)` and the reason as `OTHER_ACCOUNT_REASON`. The CORS answer does not allow the header, so a
+account. A browser client takes the name (`ACCOUNT_HEADER`), the encoding (`accountHeaderValue(id)`) and the reason
+(`OTHER_ACCOUNT_REASON`) from `@michaelthielemann/kestrel-contracts/helpers/session-headers`.
+The CORS answer does not allow the header, so a
 client from another origin cannot send it. With `authn-single` the id is the login name, so a proxy that logs request
 headers then logs login names; leave this header out of such a log.
 

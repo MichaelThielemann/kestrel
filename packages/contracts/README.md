@@ -78,6 +78,9 @@ state-changing HTTP request authenticated by the cookie may not act — it must 
 `Sec-Fetch-Site: same-origin` or an `Origin` matching its `Host`. `sessionSteps` builds the four
 session steps every authn module registers the same way (`identifyUser`, `requireUser`, `loadIdentity`,
 `logout`) on an `Authn`, and `sessionStepDescriptions` holds their `describe` entries.
+`helpers/session-headers` holds the names of the request headers those steps read (`BACKGROUND_HEADER`,
+`ACCOUNT_HEADER`), `OTHER_ACCOUNT_REASON` and `accountHeaderValue`; the file has no imports, so a browser client takes
+them from there, and `helpers/session` re-exports them.
 `helpers/password` holds the scrypt password hashes the authn modules share: `hashPassword` and
 `hashPasswordAsync` write `scrypt2$<N>$<r>$<p>$<salt>$<hash>` or, with `{ format: "scrypt" }`, the three-part
 `scrypt$<salt>$<hash>`; `checkPasswordHash` reads either without throwing and says why a hash checks no password,
@@ -225,6 +228,7 @@ lockout recovery raises), `helpers/persistence.owned` (`ownedPersistence`),
 `helpers/session` (`SESSION_COOKIE`, `SECURE_SESSION_COOKIE`, `sessionCookieName`, `requestToken`, `sessionCookie`,
 `clearedSessionCookie`, `crossOriginRefusal`, `sessionSteps`, `sessionStepDescriptions`, `BACKGROUND_HEADER`,
 `isBackgroundRequest`, `ACCOUNT_HEADER`, `accountHeaderValue`, `OTHER_ACCOUNT_REASON`),
+`helpers/session-headers` (`BACKGROUND_HEADER`, `ACCOUNT_HEADER`, `accountHeaderValue`, `OTHER_ACCOUNT_REASON`),
 `helpers/transfer` (`GENERATED_ID`, `isGeneratedId` — the lower-case UUID form every module generates its ids in,
 the only form a step that takes an id from outside accepts — and `actorSteps`, `actorStepDescriptions`,
 the `authn.identifyActor` step an authn module builds on its own user lookup),
