@@ -1,17 +1,17 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { STORAGE_REASONS } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
+import type { BlobHead } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { checksumDocument, checksumKey, markerKey, readSiteId, restoreFromBlobs, siteMarkerKey, type Applied, type Origin, type Seal } from "@michaelthielemann/kestrel-replication-sqlite/impl";
-import { failure } from "@michaelthielemann/kestrel/errors";
-import { err, isErr, ok } from "@michaelthielemann/kestrel/result";
+import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { REPLICATION_PACKAGE, type OpsContext } from "./context.ts";
-import { messageOf, OpsError } from "./errors.ts";
-import { fixedText } from "./redact.ts";
+import { LocalDiskFull, messageOf, OpsError } from "./errors.ts";
+import { fixedText, literal } from "./redact.ts";
 import { hex, jsonBytes, parseJsonOrNull, stamp, unstamp, type SealState } from "./layout.ts";
 import { integrityCheck, sha256, sha256File, vacuumInto } from "./sqlite.ts";
-import type { ObjectInfo, ObjectStore } from "./store.ts";
+import { StoreError, type ObjectInfo, type ObjectStore } from "./store.ts";
 import type { Target, TargetStatus } from "./target.ts";
 
 /** One replica generation as listed: its snapshot, its WAL segments and the side files next to them. */
@@ -84,30 +84,47 @@ export async function stableGenerations(store: ObjectStore, prefix: string, opti
     if (same >= agree) return gens;
     await sleep(options.delayMs ?? 1000);
   }
-  throw new OpsError(`the replica listing under ${prefix} did not settle after ${attempts} listings`, 1, prefix);
+  throw new OpsError(`the replica listing under ${prefix} did not settle after ${attempts} listings: two in a row never showed the same newest generation`, 1, prefix, { hint: fixedText`run the command again; when it stays so, look for a second process that writes to this replica` });
+}
+
+/** The refusal of a replica prefix that holds no generation; `besides` names what it holds instead. */
+export function noGeneration(prefix: string, besides = ""): OpsError {
+  return new OpsError(`the replica under ${prefix} has no generation${besides}, so there is no database to read`, 1, prefix, { hint: fixedText`check that the app replicates and that app.replicaPrefix names the prefix it writes to` });
+}
+
+/** Runs a call of an {@link ObjectStore} as a storage answer; a failure keeps the store's own words, or names `what` failed. */
+export async function storeResult<T>(what: string, run: () => Promise<T>): Promise<Result<T, BlobstoreError>> {
+  try {
+    return ok(await run());
+  } catch (cause) {
+    return err(failure("TRANSIENT", cause instanceof StoreError ? cause.message : `could not ${what}: ${messageOf(cause)}`, { cause }));
+  }
+}
+
+/** The size of the object at `key` as storage migrations read it, null when there is none; its checksum is not known. */
+export function headOf(store: ObjectStore, key: string): Promise<Result<BlobHead | null, BlobstoreError>> {
+  return storeResult(`look up ${key}`, async () => {
+    const info = await store.head(key);
+    return info === null ? null : { size: info.size, sha256: null };
+  });
 }
 
 /** `blobstore@1` reads over an {@link ObjectStore}, for the replication module's own restore code. */
 export function blobstoreOf(store: ObjectStore): Blobstore {
-  const wrap = async <T>(what: string, run: () => Promise<T>) => {
-    try {
-      return ok(await run());
-    } catch (cause) {
-      return err(failure("TRANSIENT", `could not ${what}: ${messageOf(cause)}`, { cause }));
-    }
-  };
   return {
-    put: (key, data, options) => wrap(`put ${key}`, () => store.put(key, data, options?.contentType === undefined ? {} : { contentType: options.contentType })),
-    get: (key) => wrap(`get ${key}`, () => store.get(key)),
-    remove: (key) => wrap(`remove ${key}`, () => store.delete(key)),
+    put: (key, data, options) => storeResult(`write ${key}`, () => store.put(key, data, options?.contentType === undefined ? {} : { contentType: options.contentType })),
+    get: (key) => storeResult(`read ${key}`, () => store.get(key)),
+    remove: (key) => storeResult(`remove ${key}`, () => store.delete(key)),
     move: async (from, to) => {
-      const copied = await wrap(`copy ${from}`, () => store.copy(from, to));
+      const copied = await storeResult(`copy ${from}`, () => store.copy(from, to));
       if (isErr(copied)) return copied;
-      return wrap(`remove ${from}`, () => store.delete(from));
+      return storeResult(`remove ${from}`, () => store.delete(from));
     },
-    list: (prefix) => wrap(`list ${prefix}`, async () => (await store.list(prefix)).map((i) => ({ key: i.key, size: i.size }))),
+    list: (prefix) => storeResult(`list ${prefix}`, async () => (await store.list(prefix)).map((i) => ({ key: i.key, size: i.size }))),
   };
 }
+
+const reasonOf = (error: KestrelError): string => error.message.replace(/^replication\/sqlite: /, "");
 
 /**
  * Rebuilds the database of `generation` from its snapshot and exactly the segments that listing shows into `outFile`,
@@ -123,10 +140,10 @@ export function blobstoreOf(store: ObjectStore): Blobstore {
 export async function buildDatabase(store: ObjectStore, prefix: string, generation: Generation, outFile: string, at?: number, signingKey?: string): Promise<{ generation: string; at: number; segments: number; unverified: number }> {
   const sealed = await store.get(markerKey(prefix, generation.name, "sealed"));
   const seal = sealed === null ? null : sealFrom(parseJsonOrNull(sealed));
-  if (sealed !== null && seal === null) throw new OpsError(`${markerKey(prefix, generation.name, "sealed")} cannot be read as a seal, so it is not known whether generation ${generation.name} must be rebuilt only from objects with a checksum; repair it, or remove it to rebuild the generation as one that no Kestrel version sealed`, 1, `${prefix}gen/${generation.name}`);
+  if (sealed !== null && seal === null) throw new OpsError(`${markerKey(prefix, generation.name, "sealed")} cannot be read as a seal, so it is not known whether generation ${generation.name} must be rebuilt only from objects with a checksum`, 1, `${prefix}gen/${generation.name}`, { hint: fixedText`repair it, or remove it to rebuild the generation as one that no Kestrel version sealed, where a segment missing at the end goes unnoticed` });
   const strict = seal?.kestrelVersion !== undefined;
   const gap = missingSegments(generation, at === undefined ? numbered(generation) : numberedBefore(generation, at));
-  if (gap.length > 0) throw new OpsError(at === undefined ? gapMessage(generation, gap) : gapUntilMessage(generation, gap, at), 1, `${prefix}gen/${generation.name}`);
+  if (gap.length > 0) throw new OpsError(at === undefined ? gapMessage(generation, gap) : gapUntilMessage(generation, gap, at), 1, `${prefix}gen/${generation.name}`, { hint: beforeGapHint(generation, gap) });
   const listed = [generation.snapshot, ...generation.segments].filter((info): info is ObjectInfo => info !== null).map((info) => ({ key: info.key, size: info.size }));
   const thrown: { key: string; cause: unknown }[] = [];
   const reads: ObjectStore = {
@@ -146,8 +163,8 @@ export async function buildDatabase(store: ObjectStore, prefix: string, generati
   const order = new Map(listed.map((info, index) => [info.key, index]));
   const first = thrown.reduce<{ key: string; cause: unknown } | undefined>((lowest, next) => (lowest === undefined || (order.get(next.key) ?? 0) < (order.get(lowest.key) ?? 0) ? next : lowest), undefined);
   if (first !== undefined) throw first.cause;
-  if (isErr(result) && result.error.details?.diskFull === true) throw new Error(`${result.error.message} in ${dirname(outFile)}; ${STORAGE_REASONS["storage-full"].hint}`, { cause: result.error });
-  if (isErr(result)) throw new OpsError(`cannot rebuild generation ${generation.name}: ${result.error.message}`, 1, `${prefix}gen/${generation.name}`);
+  if (isErr(result) && result.error.details?.diskFull === true) throw new LocalDiskFull(`cannot rebuild generation ${generation.name}: ${reasonOf(result.error)} in ${dirname(outFile)}`, { cause: result.error });
+  if (isErr(result)) throw new OpsError(`cannot rebuild generation ${generation.name}: ${reasonOf(result.error)}`, 1, `${prefix}gen/${generation.name}`, { cause: result.error });
   return { generation: result.value.generation, at: result.value.at, segments: result.value.segments, unverified: result.value.unverified.length };
 }
 
@@ -233,13 +250,15 @@ const gapMessage = (generation: Generation, missing: readonly number[]): string 
 
 const gapUntilMessage = (generation: Generation, missing: readonly number[], at: number): string => `generation ${generation.name} lacks segment${missing.length > 1 ? "s" : ""} ${missing.join(", ")} up to ${new Date(at).toISOString()}`;
 
+const beforeGapHint = (generation: Generation, missing: readonly number[]): string => fixedText`run the command again, since a store may list new keys late; when it stays so, go back to the state before the gap with restore --at ${literal(new Date(segmentsBelow(generation, missing[0] ?? 0).lastFrameAt).toISOString())}, which loses what was saved after it`;
+
 async function listUntilComplete(store: ObjectStore, prefix: string, generation: Generation, segments: (listed: Generation) => number, refuse: (missing: number[], listings: number, listed: Generation) => string, poll: PollOptions): Promise<Generation> {
   const sleep = poll.sleep ?? defaultSleep;
   let listed = generation;
   for (let i = 0; ; i++) {
     const missing = missingSegments(listed, segments(listed));
     if (missing.length === 0) return listed;
-    if (i >= (poll.attempts ?? 30)) throw new OpsError(refuse(missing, i, listed), 1, `${prefix}gen/${generation.name}`);
+    if (i >= (poll.attempts ?? 30)) throw new OpsError(refuse(missing, i, listed), 1, `${prefix}gen/${generation.name}`, { hint: beforeGapHint(listed, missing) });
     await sleep(poll.delayMs ?? 1000);
     listed = (await listGenerations(store, prefix)).find((g) => g.name === generation.name) ?? listed;
   }
@@ -274,7 +293,7 @@ export async function completeUntil(store: ObjectStore, prefix: string, generati
     if (missing.length === 0) return { generation: listed, cut: [] };
     if (i >= (poll.attempts ?? 30)) {
       const inside = missing.filter((seq) => seq < numberedUntil(listed, at));
-      if (inside.length > 0) throw new OpsError(`${gapUntilMessage(listed, inside, at)} after ${i} listings`, 1, `${prefix}gen/${generation.name}`);
+      if (inside.length > 0) throw new OpsError(`${gapUntilMessage(listed, inside, at)} after ${i} listings`, 1, `${prefix}gen/${generation.name}`, { hint: beforeGapHint(listed, inside) });
       return { generation: listed, cut: missing };
     }
     await sleep(poll.delayMs ?? 1000);
@@ -353,8 +372,8 @@ export const MAX_SKEW_MS = 30_000;
 
 /** Throws unless the target is stopped with no running instance and `skewMs` is within {@link MAX_SKEW_MS}. */
 export function checkPromotable(status: TargetStatus, skewMs: number): void {
-  if (status.state !== "stopped" || status.instances > 0) throw new OpsError(`refusing to promote: the target is ${status.state} with ${status.instances} running instance(s); it must be stopped`, 1, "target");
-  if (Math.abs(skewMs) > MAX_SKEW_MS) throw new OpsError(`refusing to promote: this machine's clock is ${Math.round(skewMs / 1000)} s off the store's (limit ${MAX_SKEW_MS / 1000} s)`, 1, "clock");
+  if (status.state !== "stopped" || status.instances > 0) throw new OpsError(`refusing to promote: the target is ${status.state} with ${status.instances} running instance(s); it must be stopped, since a running app never reads the placed database`, 1, "target");
+  if (Math.abs(skewMs) > MAX_SKEW_MS) throw new OpsError(`refusing to promote: this machine's clock is ${Math.round(skewMs / 1000)} s off the store's (limit ${MAX_SKEW_MS / 1000} s), and the name of a generation is a time`, 1, "clock", { hint: fixedText`set the clock of this machine, or run the command on another one` });
 }
 
 /**
@@ -364,7 +383,7 @@ export function checkPromotable(status: TargetStatus, skewMs: number): void {
  */
 export function promotionName(existing: readonly Generation[], serverNow: number): { generation: string; at: number } {
   const newest = existing.at(-1);
-  if (newest && newest.at - serverNow > MAX_SKEW_MS) throw new OpsError(`refusing to promote: generation ${newest.name} is stamped ${Math.round((newest.at - serverNow) / 1000)} s after the store's time (limit ${MAX_SKEW_MS / 1000} s); a runtime whose clock ran ahead wrote it`, 1, `gen/${newest.name}`);
+  if (newest && newest.at - serverNow > MAX_SKEW_MS) throw new OpsError(`refusing to promote: generation ${newest.name} is stamped ${Math.round((newest.at - serverNow) / 1000)} s after the store's time (limit ${MAX_SKEW_MS / 1000} s); a runtime whose clock ran ahead wrote it, and a start would still take it for the newest state`, 1, `gen/${newest.name}`, { hint: fixedText`correct the clock of the machine the app runs on, then wait until the store's time has passed ${literal(new Date(newest.at).toISOString())}` });
   const floor = newest ? newest.at + 1000 : 0;
   const at = Math.ceil(Math.max(serverNow, floor) / 1000) * 1000;
   return { generation: stamp(at), at };
@@ -382,7 +401,7 @@ export async function readReplicaSite(store: ObjectStore, prefix: string): Promi
 }
 
 const siteRefusal = (what: string, found: string, expected: string | null, key: string, backup: string | null): OpsError =>
-  new OpsError(`refusing to place ${what}: ${key} ${found}${expected === null ? "" : `, but ${backup === null ? "the backup" : `backup ${backup}`} was taken from siteId ${JSON.stringify(expected)}`}, so the replica belongs to another site. Check the bucket and prefix of the environment; after a deliberate move of the site, replace ${key} with ${JSON.stringify({ siteId: expected ?? "<new siteId>" })}`, 1, key);
+  new OpsError(`refusing to place ${what}: ${key} ${found}${expected === null ? "" : `, but ${backup === null ? "the backup" : `backup ${backup}`} was taken from siteId ${JSON.stringify(expected)}`}, so the replica belongs to another site, whose content the placement would replace`, 1, key, { hint: fixedText`correct the bucket and the prefix of the environment; only after a deliberate move of the site, replace ${key} with ${JSON.stringify({ siteId: expected ?? "<new siteId>" })}` });
 
 /**
  * Refuses unless the replica of the environment may receive a generation of `manifest`'s backup: a marker that names
@@ -430,7 +449,7 @@ export async function promote(input: PromoteInput): Promise<Promoted> {
   if (input.siteId !== undefined) await checkSiteMarker(input.store, input.prefix, input.siteId);
   const existing = await stableGenerations(input.store, input.prefix, input.poll);
   const { generation, at } = promotionName(existing, input.serverNow());
-  if (existing.some((g) => g.name.startsWith(generation))) throw new OpsError(`refusing to promote: generation ${generation} already exists`, 1, generation);
+  if (existing.some((g) => g.name.startsWith(generation))) throw new OpsError(`refusing to promote: generation ${generation} already exists, so another process writes to this replica`, 1, generation, { hint: fixedText`look for a second app or a second run on this environment, then run the command again` });
   const work = mkdtempSync(join(tmpdir(), "kestrel-ops-promote-"));
   try {
     let bytes: Uint8Array;
@@ -439,7 +458,7 @@ export async function promote(input: PromoteInput): Promise<Promoted> {
       const copy = join(work, "snapshot.db");
       vacuumInto(input.database, copy);
       const verdict = integrityCheck(copy);
-      if (verdict !== "ok") throw new OpsError(`refusing to promote: the database fails integrity_check: ${verdict}`, 1, "db.sqlite");
+      if (verdict !== "ok") throw new OpsError(`refusing to promote: the database fails integrity_check, so it is damaged: ${verdict}`, 1, "db.sqlite");
       bytes = new Uint8Array(readFileSync(copy));
     }
     const digest = sha256(bytes);
@@ -454,15 +473,18 @@ export async function promote(input: PromoteInput): Promise<Promoted> {
     for (let i = 0; ; i++) {
       const gens = await stableGenerations(input.store, input.prefix, input.poll);
       if (gens.at(-1)?.name === generation && gens.at(-1)?.files["origin.json"] !== undefined) break;
-      if (i >= (input.poll?.attempts ?? 30)) throw new OpsError(`promoted generation ${generation} is not the newest in the listing`, 1, generation);
+      if (i >= (input.poll?.attempts ?? 30)) {
+        const newest = gens.at(-1)?.name;
+        throw new OpsError(`promoted generation ${generation} is not the newest in the listing${newest === undefined || newest === generation ? ", which lacks it or its origin.json" : `, where ${newest} follows it`}; a start would not take the placed database`, 1, generation, { hint: newest === undefined || newest === generation ? fixedText`run the command again, since a store may list new keys late` : fixedText`look for a second app that writes to this replica, stop it, then run the command again` });
+      }
       await sleep(input.poll?.delayMs ?? 1000);
     }
     const back = await input.store.get(`${base}snapshot.db`);
-    if (back === null || sha256(back) !== digest) throw new OpsError(`promoted snapshot ${generation} reads back with a different hash`, 1, `${base}snapshot.db`);
+    if (back === null || sha256(back) !== digest) throw new OpsError(`promoted snapshot ${generation} reads back ${back === null ? "as missing" : "with a different hash"}, so the store did not keep what was written`, 1, `${base}snapshot.db`, { hint: fixedText`run the command again` });
     const reread = join(work, "reread.db");
     writeFileSync(reread, back);
     const reverdict = integrityCheck(reread);
-    if (reverdict !== "ok") throw new OpsError(`promoted snapshot ${generation} fails integrity_check after reading it back: ${reverdict}`, 1, `${base}snapshot.db`);
+    if (reverdict !== "ok") throw new OpsError(`promoted snapshot ${generation} fails integrity_check after reading it back: ${reverdict}`, 1, `${base}snapshot.db`, { hint: fixedText`run the command again` });
     return { generation, at, nonce: origin.nonce, sha256: digest, bytes: bytes.byteLength };
   } finally {
     rmSync(work, { recursive: true, force: true });

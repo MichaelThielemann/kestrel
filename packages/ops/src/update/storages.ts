@@ -6,6 +6,7 @@ import { err, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { orderStorages, type ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { exportsStorage, SANITIZE_SVG_PACKAGE } from "../bundle.ts";
 import { messageOf, OpsError } from "../errors.ts";
+import { fixedText } from "../redact.ts";
 import { installedPackageDir, packageDir } from "../packages.ts";
 import type { UpdateContext } from "./types.ts";
 
@@ -57,7 +58,7 @@ export async function importReleasePackage(ctx: Pick<UpdateContext, "release">, 
   try {
     return await import(pathToFileURL(join(dir, entry)).href);
   } catch (cause) {
-    throw new OpsError(`cannot load ${name}${subpath.slice(1)} of the release on ${process.platform}-${process.arch}: ${messageOf(cause)}`, 2, name);
+    throw new OpsError(`cannot load ${name}${subpath.slice(1)} of the release on ${process.platform}-${process.arch}: ${messageOf(cause)}`, 2, name, { cause, hint: fixedText`bundle the release for this platform, with its dependencies installed` });
   }
 }
 
@@ -92,7 +93,7 @@ export async function releaseStorages(ctx: UpdateContext): Promise<ModuleStorage
     if (dir === null || !exportsStorage(dir)) continue;
     const mod = await importReleasePackage(ctx, name, "./storage");
     const factory: unknown = typeof mod === "object" && mod !== null ? Reflect.get(mod, "storage") : undefined;
-    if (typeof factory !== "function") throw new OpsError(`${name}/storage of the release exports no storage()`, 2, name);
+    if (typeof factory !== "function") throw new OpsError(`${name}/storage of the release exports no storage(), so its stored data cannot be planned`, 2, name, { hint: fixedText`install the version of the package that belongs to the release` });
     const build = boundaryCast<(config: Record<string, unknown>, deps: Record<string, unknown>) => ModuleStorage>(factory, "host");
     storages.push(name === MEDIA_PACKAGE ? build({ prefix: ctx.env.app.mediaPrefix }, sanitizeSvg === null ? {} : { sanitizeSvg }) : build({}, {}));
   }

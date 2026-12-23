@@ -352,7 +352,7 @@ describe("status", () => {
       await h.app.start();
       await h.app.seed();
       const report = await h.run(["status", "--json"], { stores: (config) => (config.bucket === "backup-protect" ? backups : app) });
-      expect(report.json).toMatchObject({ protectedFromApp: "no", problems: ["the app's credentials can delete backups"] });
+      expect(report.json).toMatchObject({ protectedFromApp: "no", problems: [expect.stringMatching(/^the app's credentials can delete backups, so whoever takes over the app can remove every way back/)] });
     } finally {
       await h.dispose();
     }

@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { LocalBootConfig } from "../environments.ts";
-import { OpsError } from "../errors.ts";
+import { notesOf, OpsError } from "../errors.ts";
 import { ledgerIds, runContentMigrations } from "./contentMigrations.ts";
 import { createUpdateHarness, type UpdateHarness } from "./harness.fixture.ts";
 
@@ -141,7 +141,7 @@ describe("content migrations through a local start of the release", () => {
     expect(error instanceof OpsError ? [error.exitCode, error.element] : []).toEqual([1, "content-migrations"]);
     const message = error instanceof Error ? error.message : "";
     expect(message).toContain("became ready without applying count-hits");
-    expect(message).toContain("update.localBoot.env switches the content migrations to apply");
-    expect(message).toContain("the migrations module is given the list of the project's migration files");
+    expect(message).toContain("so the stored documents are not converted");
+    expect(notesOf(error).hint).toBe("check that update.localBoot.env switches the content migrations to apply, and that the migrations module is given the list of the project's migration files");
   });
 });

@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { OpsError } from "./errors.ts";
+import { messageOf, OpsError } from "./errors.ts";
+import { fixedText } from "./redact.ts";
 import { isEnvName } from "./layout.ts";
 
 /** The file, in the project root, that describes each environment the tool works on. It holds no secret values. */
@@ -113,12 +114,12 @@ export function updateSettings(env: Environment): UpdateSettings {
 /** Reads and validates `kestrel.environments.json` in `root`; a missing or invalid file is a configuration error (exit 2). */
 export function loadEnvironments(root: string): Record<string, Environment> {
   const path = join(root, ENVIRONMENTS_FILE);
-  if (!existsSync(path)) throw new OpsError(`${ENVIRONMENTS_FILE} not found in ${root}; see the kestrel-ops README for its format`, 2, ENVIRONMENTS_FILE);
+  if (!existsSync(path)) throw new OpsError(`${ENVIRONMENTS_FILE} not found in ${root}`, 2, ENVIRONMENTS_FILE, { hint: fixedText`run the command in the project, or create the file; the README of kestrel-ops describes it` });
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(path, "utf8"));
   } catch (cause) {
-    throw new OpsError(`${ENVIRONMENTS_FILE} is not valid JSON: ${cause instanceof Error ? cause.message : String(cause)}`, 2, ENVIRONMENTS_FILE);
+    throw new OpsError(`${ENVIRONMENTS_FILE} is not valid JSON: ${messageOf(cause)}`, 2, ENVIRONMENTS_FILE);
   }
   const parsed = file.safeParse(raw);
   if (!parsed.success) throw new OpsError(`${ENVIRONMENTS_FILE}: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`, 2, ENVIRONMENTS_FILE);

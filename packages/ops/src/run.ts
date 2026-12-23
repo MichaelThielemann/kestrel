@@ -8,7 +8,7 @@ import { projectFacts } from "./bundle.ts";
 import type { OpsContext, UncheckedRebuild } from "./context.ts";
 import { resolveCredential, type CommandRunner } from "./credentials.ts";
 import { ENVIRONMENTS_FILE, environmentProblems, loadEnvironments, updateSettings, type Environment, type StorageConfig } from "./environments.ts";
-import { messageOf, OpsError } from "./errors.ts";
+import { describeFailure, messageOf, notesOf, OpsError } from "./errors.ts";
 import { Journal } from "./journal.ts";
 import { Interrupt, interruptible, type SignalSource } from "./interrupt.ts";
 import { hex, parseBackupId, parseJson, type BackupKind } from "./layout.ts";
@@ -248,12 +248,12 @@ async function loadTarget(env: Environment, options: RunOptions, root: string, c
   const factory = options.targets?.[adapter] ?? (adapter === "local" ? localTarget : null);
   if (factory) return factory(config, { root, clock });
   const dir = packageDir(adapter, root) ?? packageDir(adapter, fileURLToPath(new URL("..", import.meta.url)));
-  if (dir === null) throw new OpsError(`target adapter ${adapter} is not installed`, 2, "target");
+  if (dir === null) throw new OpsError(`target adapter ${adapter} is not installed`, 2, "target", { hint: fixedText`install it as a development dependency: pnpm add -D ${literal(adapter)}` });
   let mod: unknown;
   try {
     mod = await import(pathToFileURL(packageEntry(dir)).href);
   } catch (cause) {
-    throw new OpsError(`cannot load target adapter ${adapter}: ${messageOf(cause)}`, 2, "target");
+    throw new OpsError(`cannot load target adapter ${adapter}: ${messageOf(cause)}`, 2, "target", { cause });
   }
   const create: unknown = typeof mod === "object" && mod !== null ? Reflect.get(mod, "createTarget") : undefined;
   if (typeof create !== "function") throw new OpsError(`target adapter ${adapter} exports no createTarget`, 2, "target");
@@ -266,7 +266,7 @@ function readAnswers(file: string | null): Record<string, string> {
   try {
     value = parseJson(new Uint8Array(readFileSync(resolve(file))));
   } catch (cause) {
-    throw new OpsError(`${file}: cannot read the answers file: ${cause instanceof Error ? cause.message : String(cause)}`, 2, "--answers");
+    throw new OpsError(`${file}: cannot read the answers file: ${describeFailure(cause)}`, 2, "--answers", { cause });
   }
   if (typeof value !== "object" || value === null || Array.isArray(value) || !Object.values(value).every((v) => typeof v === "string")) throw new OpsError(`${file}: answers must map question ids to strings`, 2, "--answers");
   return boundaryCast<Record<string, string>>(value, "json");
@@ -447,7 +447,7 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
     const { journal } = ctx;
     const appStore = (): Promise<ObjectStore | null> => opened?.appStore() ?? Promise.resolve(null);
     const finish = async (ok: boolean, data: Record<string, unknown>): Promise<void> => {
-      await journal.finish(ok, data).catch((cause: unknown) => out.warn(`the end entry of the journal could not be written: ${messageOf(cause)}; the run counts as open for two hours`));
+      await journal.finish(ok, data).catch((cause: unknown) => out.warn(`the end entry of the journal could not be written: ${messageOf(cause)}; the run counts as open for two hours`, notesOf(cause)));
     };
     writes = writing;
     if (writes) {
@@ -508,7 +508,7 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
       }
       case "restore": {
         const result = await restoreBackup(ctx, { backupId: cmd.backupId, noSafetyBackup: cmd.noSafetyBackup });
-        if (result.safetyBackup !== null) await unpin(ctx, result.safetyBackup, runId).catch((cause: unknown) => out.warn(`the pre-restore backup ${result.safetyBackup ?? ""} could not be released: ${messageOf(cause)}`));
+        if (result.safetyBackup !== null) await unpin(ctx, result.safetyBackup, runId).catch((cause: unknown) => out.warn(`the pre-restore backup ${result.safetyBackup ?? ""} could not be released, so backup prune keeps it until this run no longer counts as open: ${messageOf(cause)}`, notesOf(cause)));
         out.info(result.noop ? `restore of ${cmd.backupId}: nothing to do` : `restored ${cmd.backupId}: ${result.originalsRestored.length} original(s) copied back, delivery ${result.delivery.written.length} written / ${result.delivery.removed.length} removed, ${result.sessionsDeleted} session(s) ended${result.promoted ? `, generation ${result.promoted.generation} (${result.acknowledgement ?? "unconfirmed"})` : ""}`);
         await finish(true, { backupId: cmd.backupId });
         emit("restore", { ok: true, ...result });
@@ -516,7 +516,7 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
       }
       case "restore-at": {
         const result = await restoreAt(ctx, { ...cmd.point, noSafetyBackup: cmd.noSafetyBackup });
-        if (result.safetyBackup !== null) await unpin(ctx, result.safetyBackup, runId).catch((cause: unknown) => out.warn(`the pre-restore backup ${result.safetyBackup ?? ""} could not be released: ${messageOf(cause)}`));
+        if (result.safetyBackup !== null) await unpin(ctx, result.safetyBackup, runId).catch((cause: unknown) => out.warn(`the pre-restore backup ${result.safetyBackup ?? ""} could not be released, so backup prune keeps it until this run no longer counts as open: ${messageOf(cause)}`, notesOf(cause)));
         out.info(`restored generation ${result.point.generation} up to ${new Date(result.point.lastFrameAt).toISOString()}: ${result.sessionsDeleted} session(s) ended${result.promoted ? `, generation ${result.promoted.generation} (${result.acknowledgement ?? "unconfirmed"})` : ""}`);
         await finish(true, { generation: result.point.generation, at: result.point.lastFrameAt });
         emit("restore", { ok: true, ...result });

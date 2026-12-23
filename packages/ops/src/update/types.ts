@@ -3,6 +3,7 @@ import type { OpsContext } from "../context.ts";
 import type { UpdateSettings } from "../environments.ts";
 import type { Journal } from "../journal.ts";
 import type { SealState } from "../layout.ts";
+import type { FailureNotes } from "../errors.ts";
 import type { SealReport } from "../replica.ts";
 import type { ReadyProbe, UpdateTarget } from "./target.ts";
 
@@ -353,6 +354,8 @@ export interface UpdateOutcome {
   state: UpdateRunState;
   /** One line for the operator, such as the next command to run. */
   message: string;
+  /** The fix and the output of another program for a failure the message names; the terminal shows them below it, and no `--json` document holds them. */
+  notes?: FailureNotes;
   report: UpdateReport;
 }
 

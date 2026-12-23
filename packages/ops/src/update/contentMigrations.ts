@@ -57,18 +57,21 @@ async function freePort(): Promise<number> {
   });
 }
 
+/** The fix for an environment without a local start of the release. */
+export const LOCAL_BOOT_HINT = fixedText`set update.localBoot of the environment (command, dir, env, readyPath)`;
+
 function executable(command: string, dir: string): string {
   if (command === "node") return process.execPath;
   if (command.includes("/") || command.includes("\\")) return isAbsolute(command) ? command : resolve(dir, command);
   for (const entry of (process.env.PATH ?? "").split(delimiter)) {
     if (entry !== "" && existsSync(join(entry, command))) return join(entry, command);
   }
-  throw new OpsError(`update.localBoot.command: ${command} is not found on PATH`, 2, "update.localBoot.command");
+  throw new OpsError(`update.localBoot.command: ${command} is not found on PATH, so the release cannot be started on this machine`, 2, "update.localBoot.command", { hint: fixedText`install it, or give its path` });
 }
 
 const fill = (value: string, places: Readonly<Record<string, string>>): string => value.replace(/\{(database|blobs|port|build)\}/g, (_, name: string) => places[name] ?? "");
 
-async function ready(url: string, deadline: number, exited: () => string | null, element: string): Promise<void> {
+async function ready(url: string, started: number, timeoutSeconds: number, exited: () => string | null, element: string): Promise<void> {
   for (;;) {
     const ended = exited();
     if (ended !== null) throw new OpsError(`the local start of the release ended before it was ready (${ended})`, 1, element);
@@ -80,7 +83,7 @@ async function ready(url: string, deadline: number, exited: () => string | null,
       () => null,
     );
     if (status === 200) return;
-    if (Date.now() > deadline) throw new OpsError(`the local start of the release did not answer ${url} with 200 in time`, 1, element);
+    if (Date.now() > started + timeoutSeconds * 1000) throw new OpsError(`the local start of the release did not answer ${url} with 200 within ${timeoutSeconds} s (update.localBoot.timeoutSeconds); its last answer was ${status === null ? "none" : `status ${status}`}`, 1, element, { hint: fixedText`look at what the release logs at its start; when it only takes longer, raise update.localBoot.timeoutSeconds` });
     await new Promise((done) => setTimeout(done, 200));
   }
 }
@@ -131,11 +134,11 @@ export async function startLocally(ctx: UpdateContext, boot: NonNullable<UpdateC
     });
   });
   try {
-    await ready(`http://127.0.0.1:${port}${boot.readyPath}`, started + boot.timeoutSeconds * 1000, () => ended, input.element);
+    await ready(`http://127.0.0.1:${port}${boot.readyPath}`, started, boot.timeoutSeconds, () => ended, input.element);
     return Date.now() - started;
   } catch (error) {
     const last = ctx.redactor.apply(stderr.trim().split("\n").slice(-3).join(" | "));
-    if (last !== "" && error instanceof OpsError) throw new OpsError(`${error.message}; its last output: ${last}`, error.exitCode, error.element);
+    if (last !== "" && error instanceof OpsError) throw new OpsError(`${error.message}; its last output: ${last}`, error.exitCode, error.element, { cause: error });
     throw error;
   } finally {
     if (ended === null) {
@@ -161,12 +164,12 @@ export async function runContentMigrations(ctx: UpdateContext, input: ContentMig
   const pending = input.expected.filter((id) => !before.has(id));
   if (pending.length === 0) return { ran: false, applied: [], bootMs: null };
   const boot = ctx.update.localBoot;
-  if (boot === undefined) throw new OpsError(fixedText`content migrations ${pending.join(", ")} are pending, and update.localBoot of ${literal(ctx.envName)} names no local start of the release to apply them with`, 2, "update.localBoot");
+  if (boot === undefined) throw new OpsError(fixedText`content migrations ${pending.join(", ")} are pending, and update.localBoot of ${literal(ctx.envName)} names no local start of the release to apply them with`, 2, "update.localBoot", { hint: LOCAL_BOOT_HINT });
   const bootMs = await startLocally(ctx, boot, { database: input.database, blobsDir: input.blobsDir, element: "content-migrations" });
   const after = ledgerIds(input.database).filter((id) => !before.has(id));
   const unplanned = after.filter((id) => !input.expected.includes(id));
-  if (unplanned.length > 0) throw new OpsError(`the local start applied content migrations the plan does not name: ${unplanned.join(", ")}`, 1, "content-migrations");
+  if (unplanned.length > 0) throw new OpsError(`the local start applied content migrations the plan does not name: ${unplanned.join(", ")}; the plan is older than the release or than the stored data`, 1, "content-migrations", { hint: fixedText`run update prepare again for this release` });
   const missing = pending.filter((id) => !after.includes(id));
-  if (missing.length > 0) throw new OpsError(`the local start became ready without applying ${missing.join(", ")}; check that update.localBoot.env switches the content migrations to apply, and that the migrations module is given the list of the project's migration files`, 1, "content-migrations");
+  if (missing.length > 0) throw new OpsError(`the local start became ready without applying ${missing.join(", ")}, so the stored documents are not converted`, 1, "content-migrations", { hint: fixedText`check that update.localBoot.env switches the content migrations to apply, and that the migrations module is given the list of the project's migration files` });
   return { ran: true, applied: pending.filter((id) => after.includes(id)), bootMs };
 }

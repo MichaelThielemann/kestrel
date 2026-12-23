@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import type { UncheckedRebuild } from "../context.ts";
 import { projectFacts, releaseVersions, writeBundle } from "../bundle.ts";
 import { updateSettings } from "../environments.ts";
-import { messageOf, OpsError } from "../errors.ts";
+import { messageOf, notesOf, OpsError } from "../errors.ts";
 import { hex } from "../layout.ts";
 import { acquireLock, breakLocks, type Lock } from "../lock.ts";
 import { createOutput, reportFailure } from "../output.ts";
@@ -221,11 +221,12 @@ export async function runUpdate(argv: readonly string[], options: RunOptions = {
       default:
         outcome = await commands[sub](ctx, continued ?? (await openRun(ctx, null)));
     }
-    if (outcome.message !== "") out.info(outcome.message);
+    const { notes, ...document } = outcome;
+    if (outcome.message !== "") out.info(outcome.message, notes);
     if (outcome.report.downtimeMs !== null && outcome.report.downtimeMs > 0) out.info(fixedText`downtime ${literal(formatMs(outcome.report.downtimeMs))}`);
     const done = outcome.exitCode === 0 || outcome.exitCode === 3;
-    await ctx.journal.finish(done, { exitCode: outcome.exitCode, state: outcome.state }).catch((cause: unknown) => out.warn(fixedText`the end entry of the journal could not be written: ${messageOf(cause)}`));
-    emit(schema, { ok: outcome.exitCode === 0, ...outcome, ...(receipt === null ? {} : { receipt }) });
+    await ctx.journal.finish(done, { exitCode: outcome.exitCode, state: outcome.state }).catch((cause: unknown) => out.warn(fixedText`the end entry of the journal could not be written, so the journal shows this command as unfinished: ${messageOf(cause)}`, notesOf(cause)));
+    emit(schema, { ok: outcome.exitCode === 0, ...document, ...(receipt === null ? {} : { receipt }) });
     return outcome.exitCode;
   } catch (error) {
     const { message, element, exitCode } = reportFailure(out, error, `update ${sub}`);

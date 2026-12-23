@@ -1,5 +1,6 @@
 import type { OpsContext } from "./context.ts";
 import { Interrupted } from "./interrupt.ts";
+import { fixedText } from "./redact.ts";
 import type { ObjectStore } from "./store.ts";
 
 /** A clock or protection probe older than this was left behind by a delete that failed; `prune` removes it. */
@@ -25,5 +26,5 @@ export async function removeStaleProbes(ctx: OpsContext, now: number): Promise<v
       for (const info of listed) if (now - info.lastModified >= PROBE_MAX_AGE_MS) await store.delete(info.key).catch(failure(info.key));
     }
   }
-  if (left.length > 0) ctx.out.warn(`${left.length} stale probe(s) could not be listed or removed with the tool's credentials, such as ${left[0] ?? ""}; prune went on without them, and they stay until credentials that may delete there run backup prune`);
+  if (left.length > 0) ctx.out.warn(`${left.length} stale probe(s) could not be listed or removed with the tool's credentials, such as ${left[0] ?? ""}; prune went on without them, and they stay in the store`, { hint: fixedText`run backup prune with credentials that may list and delete there` });
 }

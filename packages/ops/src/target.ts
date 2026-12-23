@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { REPLICATION_PACKAGE } from "./context.ts";
 import { OpsError } from "./errors.ts";
+import { fixedText, literal } from "./redact.ts";
 import { packageDir, packageVersion } from "./packages.ts";
 
 /** What a target reports about the app it runs. */
@@ -203,12 +204,12 @@ export const localTarget: TargetFactory = (raw, deps) => {
     },
     async stop() {
       const app = running();
-      if (app?.state === "foreign") throw new OpsError(`pid ${app.pid} in ${pidFile} belongs to another user; stop the app as that user`, 1, "target");
-      if (app?.state === "unverified") throw new OpsError(`cannot tell whether pid ${app.pid} in ${pidFile} is the app: the start time of that process is unknown; stop the app yourself and remove ${pidFile}`, 1, "target");
+      if (app?.state === "foreign") throw new OpsError(`pid ${app.pid} in ${pidFile} belongs to another user, so this run may not stop it`, 1, "target", { hint: fixedText`stop the app as that user` });
+      if (app?.state === "unverified") throw new OpsError(`cannot tell whether pid ${app.pid} in ${pidFile} is the app: the start time of that process is unknown, and a wrong one would be killed`, 1, "target", { hint: fixedText`stop the app yourself and remove ${literal(pidFile)}` });
       if (app !== null) {
         signalGroup(app.pid, "SIGTERM");
         for (let waited = 0; liveness(app.pid) !== "gone" || groupLiveness(app.pid) !== "gone"; waited += 100) {
-          if (waited >= 60_000) throw new OpsError(`the app (pid ${app.pid}) did not stop within 60 s`, 1, "target");
+          if (waited >= 60_000) throw new OpsError(`the app (pid ${app.pid}) did not stop within 60 s after SIGTERM and may still write`, 1, "target", { hint: fixedText`look for what it waits for in its log, then stop it yourself` });
           await sleep(100);
         }
       }
@@ -216,7 +217,7 @@ export const localTarget: TargetFactory = (raw, deps) => {
       return { stoppedAt: deps.clock() };
     },
     async start() {
-      if (running() !== null) throw new OpsError("the app is already running", 1, "target");
+      if (running() !== null) throw new OpsError(`the app is already running: ${pidFile} names a live process`, 1, "target");
       if (config.disk === "ephemeral") for (const suffix of ["", "-wal", "-shm"]) rmSync(database + suffix, { force: true });
       const [file, ...args] = config.command;
       if (file === undefined) throw new OpsError("target local: empty command", 2, "target");
@@ -229,7 +230,7 @@ export const localTarget: TargetFactory = (raw, deps) => {
         });
         if (failure !== null || child.pid === undefined) {
           const code: unknown = failure === null ? undefined : Reflect.get(failure, "code");
-          throw new OpsError(`cannot start ${file} in ${dir}: ${failure?.message ?? "no process"}`, code === "ENOENT" || code === "EACCES" ? 2 : 1, "target");
+          throw new OpsError(`cannot start ${file} in ${dir}: ${code === "ENOENT" ? "it does not exist" : code === "EACCES" ? "it may not be executed" : `cause unknown (${failure?.message ?? "no process"})`}`, code === "ENOENT" || code === "EACCES" ? 2 : 1, "target", { cause: failure ?? undefined, ...(code === "ENOENT" || code === "EACCES" ? { hint: fixedText`correct target.command of the environment` } : {}) });
         }
         writeFileSync(pidFile, JSON.stringify({ pid: child.pid, started: startedAt(child.pid) }));
         child.unref();
@@ -253,7 +254,7 @@ export const localTarget: TargetFactory = (raw, deps) => {
       return false;
     },
     async installDatabase(file) {
-      if (running() !== null) throw new OpsError("refusing to place a database while the app runs", 1, "target");
+      if (running() !== null) throw new OpsError("refusing to place a database while the app runs, since the app would write into the replaced file", 1, "target");
       mkdirSync(dirname(database), { recursive: true });
       const part = `${database}.restore.${randomBytes(4).toString("hex")}.part`;
       try {

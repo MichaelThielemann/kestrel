@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createBackup } from "../backup.ts";
-import { OpsError } from "../errors.ts";
+import { notesOf, OpsError } from "../errors.ts";
 import { PREFIXES } from "../harness.fixture.ts";
 import { stamp } from "../layout.ts";
 import { allRows, copyFixtureDatabase, FIXTURE, fixture } from "../upgradeFixture.fixture.ts";
@@ -192,7 +192,8 @@ describe("the migration of the cutover copy", () => {
     expect(error instanceof OpsError ? [error.exitCode, error.message] : error).toEqual([1, expect.stringContaining("media-default:id-key-layout")]);
     expect(h.bucket?.writes.slice(writes).filter((w) => !w.key.startsWith("kestrel-backups/"))).toEqual([]);
     for (const secret of ["update", "prepare", "layout"]) ctx.redactor.add(secret);
-    expect(ctx.redactor.apply(error instanceof Error ? error.message : "")).toMatch(/media-default:id-key-\[redacted\].*; run update prepare again$/);
+    expect(ctx.redactor.apply(error instanceof Error ? error.message : "")).toMatch(/^the copy needs storage migrations the plan does not name: .*media-default:id-key-\[redacted\]$/);
+    expect(ctx.redactor.apply(notesOf(error).hint ?? "")).toBe("run update prepare again");
   }, 120_000);
 
   it("refuses a cutover backup whose database differs from its manifest", async () => {

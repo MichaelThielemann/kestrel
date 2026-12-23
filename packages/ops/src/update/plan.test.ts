@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ok } from "@michaelthielemann/kestrel-contracts/errors";
-import { OpsError } from "../errors.ts";
+import { notesOf, OpsError } from "../errors.ts";
 import type { ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { createUpdateHarness, type UpdateHarness } from "./harness.fixture.ts";
 import { computePlan, pinsCutover, planHash, versionSet } from "./plan.ts";
@@ -150,7 +150,8 @@ describe("planning an update on a replica copy", () => {
     storages.list = [{ ...base, migrations: base.migrations.map((m) => ({ ...m, plan: async () => ok({ counts: { items: 3, typeDemoted: 2 }, notes }) })) }];
     const ctx = await h.context();
     await computePlan(ctx, database(join(h.root, "copy.db")));
-    expect(h.output.warn).toEqual(["2 stored item(s) of a type media/default does not publish as itself would be kept as .bin downloads and served as application/octet-stream: m1, m3; upload them again as a listed type after the update to serve them as their own type"]);
+    expect(h.output.warn).toEqual(["2 stored item(s) of a type media/default does not publish as itself would be kept as .bin downloads and served as application/octet-stream: m1, m3"]);
+    expect(h.output.hints).toEqual(["upload them again as a listed type after the update to serve them as their own type"]);
   });
 
   it("does not warn when the conversion keeps no item as a .bin download", async () => {
@@ -171,7 +172,8 @@ describe("planning an update on a replica copy", () => {
     installPersistence(h.releaseDir);
     storages.list = [keepingSvgs()];
     const error = await computePlan(await h.context(), database(join(h.root, "copy.db"))).catch((caught: unknown) => caught);
-    expect(error instanceof OpsError ? [error.exitCode, error.message] : error).toEqual([2, "2 stored SVG(s) would be kept as downloads, because the release has no @michaelthielemann/kestrel-sanitize-svg to clean them with; install it in the project and bundle again"]);
+    expect(error instanceof OpsError ? [error.exitCode, error.message] : error).toEqual([2, "2 stored SVG(s) would be kept as downloads, because the release has no @michaelthielemann/kestrel-sanitize-svg to clean them with, and visitors would get a download in place of the picture"]);
+    expect(notesOf(error).hint).toBe("install it in the project and bundle again");
   });
 
   it("plans the same conversion once the release has the SVG sanitizer installed", async () => {

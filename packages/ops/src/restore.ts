@@ -1,8 +1,9 @@
 import { closeSync, existsSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { acceptSeal, createBackup, entryCountMismatch, readManifest, verifyBackup, type BackupMode } from "./backup.ts";
-import { recordQuietly, reportUnchecked, runtimeVersion, startTarget, stopTarget, type OpsContext } from "./context.ts";
-import { messageOf, OpsError } from "./errors.ts";
+import { acceptSeal, createBackup, entryCountMismatch, verifyBackup, type BackupMode } from "./backup.ts";
+import { OTHER_BACKUP_HINT, readManifest } from "./manifest.ts";
+import { recordQuietly, reportUnchecked, runtimeVersion, startAfterFailure, startTarget, stopTarget, type OpsContext } from "./context.ts";
+import { describeFailure, messageOf, notesOf, OpsError } from "./errors.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
 import { Interrupted } from "./interrupt.ts";
 import { fromJsonl, hex, keys, type BlobEntry, type Manifest, type SiteEntry } from "./layout.ts";
@@ -11,7 +12,7 @@ import { checkMajor } from "./major.ts";
 import { checkSecrets, type SecretMismatch } from "./secrets.ts";
 import { placedUnstarted, recordPlacement, unfinishedPlacements } from "./placements.ts";
 import { buildable, cutWarnings, replicaPoint, type PointTarget } from "./point.ts";
-import { buildDatabase, checkBackupSite, checkPromotable, completeGeneration, markerKey, promote, promotionName, readAcknowledgement, refuseRuntimeBefore6, sealOf, stableGenerations, type Acknowledgement, type Generation, type Promoted, type SealReport } from "./replica.ts";
+import { buildDatabase, checkBackupSite, checkPromotable, completeGeneration, markerKey, noGeneration, promote, promotionName, readAcknowledgement, refuseRuntimeBefore6, sealOf, stableGenerations, type Acknowledgement, type Generation, type Promoted, type SealReport } from "./replica.ts";
 import { updateSettings } from "./environments.ts";
 import { appClock, type ServerClock } from "./serverTime.ts";
 import { describeLoss } from "./lossText.ts";
@@ -47,19 +48,23 @@ export interface RestoreResult {
 
 async function entries<T>(ctx: OpsContext, key: string): Promise<T[]> {
   const data = await ctx.backups.get(key);
-  if (data === null) throw new OpsError(`${key} is missing`, 1, key);
+  if (data === null) throw new OpsError(`${key} is missing, so the backup is incomplete`, 1, key, { hint: OTHER_BACKUP_HINT });
   return boundaryCast<T[]>(fromJsonl(data), "json");
 }
 
+function missingBackup(id: string): OpsError {
+  return new OpsError(`backup ${id} does not exist or is incomplete: the backup location holds no manifest.json for it`, 1, id, { hint: OTHER_BACKUP_HINT });
+}
+
 function noDatabase(manifest: Manifest): OpsError {
-  return new OpsError(`backup ${manifest.id} holds no database: it was taken while the replica could not be read; blobs.jsonl and site.jsonl list its originals and delivery keys`, 1, manifest.id);
+  return new OpsError(`backup ${manifest.id} holds no database: it was taken while the replica could not be read; blobs.jsonl and site.jsonl list its originals and delivery keys`, 1, manifest.id, { hint: OTHER_BACKUP_HINT });
 }
 
 /** Downloads `db.sqlite` of a backup into `file` and refuses one that is missing or does not hash to its manifest. */
 export async function downloadDb(ctx: OpsContext, manifest: Manifest, file: string): Promise<void> {
   if (manifest.db === null) throw noDatabase(manifest);
   const data = await ctx.backups.get(ctx.location + keys.db(manifest.id));
-  if (data === null || sha256(data) !== manifest.db.sha256) throw new OpsError(`backup ${manifest.id}: db.sqlite is missing or differs from its manifest`, 1, "db.sqlite");
+  if (data === null || sha256(data) !== manifest.db.sha256) throw new OpsError(`backup ${manifest.id}: db.sqlite is ${data === null ? "missing" : "damaged: it differs from its manifest"}`, 1, "db.sqlite", { hint: OTHER_BACKUP_HINT });
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, data);
 }
@@ -116,7 +121,7 @@ export async function restoreDelivery(ctx: OpsContext, site: readonly SiteEntry[
   }
   if (!dryRun) for (const key of written) {
     const entry = wanted.get(key);
-    if (entry && !(await waitForVersion(ctx, entry, live.get(key)?.etag ?? null))) ctx.out.warn(`${key} does not read back with the restored version yet`);
+    if (entry && !(await waitForVersion(ctx, entry, live.get(key)?.etag ?? null))) ctx.out.warn(`${key} does not read back with the restored version yet, so visitors may still see the replaced one`, { hint: fixedText`look at the page again later; when it stays as it was, publish the document again` });
   }
   const removed = [...live.keys()].filter((key) => !wanted.has(key));
   if (!dryRun) for (const key of removed) {
@@ -139,16 +144,16 @@ export async function restoreDelivery(ctx: OpsContext, site: readonly SiteEntry[
  */
 export async function restoreBackup(ctx: OpsContext, options: RestoreOptions): Promise<RestoreResult> {
   const manifest = await readManifest(ctx, options.backupId);
-  if (manifest === null) throw new OpsError(`backup ${options.backupId} does not exist or is incomplete`, 1, options.backupId);
-  if (manifest.env !== ctx.envName) throw new OpsError(`backup ${options.backupId} belongs to environment ${manifest.env}, not ${ctx.envName}`, 1, options.backupId);
+  if (manifest === null) throw missingBackup(options.backupId);
+  if (manifest.env !== ctx.envName) throw new OpsError(`backup ${options.backupId} belongs to environment ${manifest.env}, not ${ctx.envName}`, 1, options.backupId, { hint: OTHER_BACKUP_HINT });
   await checkBackupSite(ctx, manifest);
   if (manifest.db === null) throw noDatabase(manifest);
-  if (manifest.site.prefix !== ctx.env.app.deliveryPrefix) throw new OpsError(`backup ${manifest.id} holds the delivery prefix ${manifest.site.prefix}, the environment names ${ctx.env.app.deliveryPrefix}; restoring it would write under the old prefix and empty the current one`, 1, "deliveryPrefix");
+  if (manifest.site.prefix !== ctx.env.app.deliveryPrefix) throw new OpsError(`backup ${manifest.id} holds the delivery prefix ${manifest.site.prefix}, the environment names ${ctx.env.app.deliveryPrefix}; restoring it would write under the old prefix and empty the current one`, 1, "deliveryPrefix", { hint: fixedText`choose a backup taken since the prefix changed, or set the prefix back in the app and in app.deliveryPrefix` });
   refuseRuntimeBefore6(runtimeVersion(await ctx.target.describe()));
   await checkMajor(ctx, manifest);
   const secrets = await checkSecrets(ctx, manifest);
   const check = await verifyBackup(ctx, manifest.id);
-  if (!check.ok) throw new OpsError(`backup ${manifest.id} failed verification: ${check.problems.map((p) => `${p.element}: ${p.message}`).join("; ")}`, 1, check.problems[0]?.element);
+  if (!check.ok) throw new OpsError(`backup ${manifest.id} failed verification: ${check.problems.map((p) => `${p.element}: ${p.message}`).join("; ")}; nothing was changed`, 1, check.problems[0]?.element, { hint: OTHER_BACKUP_HINT });
   await ctx.journal.record("restore", "started", { backupId: manifest.id });
 
   await confirm(ctx.answers, "confirm", fixedText`restore ${literal(manifest.id)} (${literal(new Date(manifest.createdAt).toISOString())}) over ${literal(ctx.envName)}: the app stops now`);
@@ -173,14 +178,14 @@ export async function whileStopped<T>(ctx: OpsContext, stop: { wasRunning: boole
   try {
     return await work(state);
   } catch (error) {
-    const undo = state.safetyBackup === null ? "" : `, or restore the pre-restore backup ${state.safetyBackup}`;
-    if (state.started) ctx.out.error(`the restore ${state.changed ? "changed the store and " : ""}started the app again; check it${undo}`);
-    else if (state.changed) ctx.out.error(`the restore stopped after it changed the store; the app stays stopped. Run the restore again${undo}`);
+    const undo = state.safetyBackup === null ? literal("") : literal(`, or restore the pre-restore backup ${state.safetyBackup}, which discards what was saved since`);
+    if (state.started) ctx.out.error(`the restore ${state.changed ? "changed the store and " : ""}started the app again before it failed`, { hint: fixedText`check the site${undo}` });
+    else if (state.changed) ctx.out.error("the restore stopped after it changed the store: a part of the restored state is in place, and the app stays stopped", { hint: fixedText`run the restore again${undo}` });
     else {
       ctx.out.error(`the restore stopped before it changed the store${stop.wasRunning ? "; starting the app again" : ""}`);
-      if (stop.wasRunning) await startTarget(ctx).catch((cause: unknown) => ctx.out.error(`starting the app again failed: ${messageOf(cause)}`));
+      if (stop.wasRunning) await startAfterFailure(ctx);
     }
-    if (state.safetyBackup !== null) throw new OpsError(messageOf(error), error instanceof OpsError ? error.exitCode : 1, error instanceof OpsError ? error.element : undefined, state.safetyBackup);
+    if (state.safetyBackup !== null) throw new OpsError(describeFailure(error, "the restore"), error instanceof OpsError ? error.exitCode : 1, error instanceof OpsError ? error.element : undefined, { backupId: state.safetyBackup, cause: error });
     throw error;
   }
 }
@@ -266,7 +271,7 @@ async function restoreStopped(ctx: OpsContext, manifest: Manifest, stop: { stopp
  */
 export async function reportLoss(ctx: OpsContext, current: Current, restoredDb: string, since: number, point: string, needsConsent: (loss: LossReport) => boolean): Promise<LossReport | null> {
   if (current.kind === "unreadable") {
-    const lines = [fixedText`the current database cannot be read: ${current.reason}`, fixedText`the restore cannot report what it discards, and its pre-restore backup holds the originals and delivery keys but no database`];
+    const lines = [fixedText`the current database cannot be read: ${current.reason}`, fixedText`what was saved after the restored state is discarded: it cannot be listed, and the pre-restore backup holds the originals and delivery keys but no database`];
     for (const line of lines) ctx.out.warn(line);
     await ctx.journal.record("loss-report", "failed", { error: current.reason });
     await confirm(ctx.answers, "unreadable-current", fixedLines(lines));
@@ -277,8 +282,8 @@ export async function reportLoss(ctx: OpsContext, current: Current, restoredDb: 
   try {
     loss = lossReport(current.file, restoredDb, since);
   } catch (cause) {
-    const reason = cause instanceof Error ? cause.message : String(cause);
-    const lines = [fixedText`the loss report cannot be built: ${reason}`, fixedText`access changes cannot be listed; every login session ends; everyone signs in again`];
+    const reason = describeFailure(cause, "comparing the two databases");
+    const lines = [fixedText`the loss report cannot be built, so what this restore discards is unknown: ${reason}`, fixedText`access changes cannot be listed; every login session ends; everyone signs in again`];
     for (const line of lines) ctx.out.warn(line);
     await ctx.journal.record("loss-report", "failed", { error: reason });
     await confirm(ctx.answers, "access-changes", fixedLines(lines));
@@ -288,6 +293,10 @@ export async function reportLoss(ctx: OpsContext, current: Current, restoredDb: 
   await ctx.journal.record("loss-report", "done", { tables: loss.tables, auditEntriesAfter: loss.auditEntriesAfter, access: loss.access });
   if (needsConsent(loss) && (ctx.env.production || hasAccessChanges(loss))) await confirm(ctx.answers, "access-changes", fixedLines([...lines, fixedText`every login session ends; everyone signs in again`]));
   return loss;
+}
+
+function noTransport(ctx: OpsContext): OpsError {
+  return new OpsError(`the target adapter ${ctx.env.target.adapter} can take neither a promoted generation nor a database file`, 2, "target", { hint: fixedText`use a target adapter with the transport "promote" or with installDatabase` });
 }
 
 /**
@@ -300,14 +309,14 @@ export async function transportClock(ctx: OpsContext): Promise<ServerClock | nul
   if (clock !== null) {
     checkPromotable(await ctx.target.status(), clock.skewMs);
     promotionName(await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll), clock.now());
-  } else if (!ctx.target.installDatabase) throw new OpsError("the target can take neither a promoted generation nor a database file", 2, "target");
+  } else if (!ctx.target.installDatabase) throw noTransport(ctx);
   return clock;
 }
 
 /** Writes and verifies the `pre-restore` backup of the stopped state into `state`, or warns and resolves to null when `skip` is set. */
 export async function writeSafetyBackup(ctx: OpsContext, current: Current, stoppedAt: number, state: RestoreState, skip: boolean): Promise<string | null> {
   if (skip) {
-    ctx.out.warn("no pre-restore backup: --no-safety-backup");
+    ctx.out.warn("no pre-restore backup is written (--no-safety-backup), so nothing brings back the state this restore replaces");
     return null;
   }
   const mode: BackupMode = current.kind === "unreadable" ? { kind: "unreadable", reason: current.reason, stoppedAt } : { kind: "stopped", seal: current.seal, stoppedAt };
@@ -315,7 +324,7 @@ export async function writeSafetyBackup(ctx: OpsContext, current: Current, stopp
   try {
     safetyBackup = (await createBackup(ctx, { kind: "pre-restore", mode, pinFor: ctx.runId })).id;
   } catch (cause) {
-    if (!(cause instanceof Interrupted)) ctx.out.error("the pre-restore backup failed; --no-safety-backup restores without one");
+    if (!(cause instanceof Interrupted)) ctx.out.error("the pre-restore backup failed, so nothing was restored; with --no-safety-backup the restore runs without one, and then nothing brings back the state it replaces");
     throw cause;
   }
   state.safetyBackup = safetyBackup;
@@ -343,7 +352,7 @@ export async function placeAndStart(ctx: OpsContext, restoredDb: string, clock: 
   const prepared = ctx.workspace.path("restore.db");
   vacuumInto(restoredDb, prepared);
   const verdict = integrityCheck(prepared);
-  if (verdict !== "ok") throw new OpsError(`the database to restore fails integrity_check: ${verdict}`, 1, "db.sqlite");
+  if (verdict !== "ok") throw new OpsError(`the database to restore fails integrity_check, so it is damaged: ${verdict}`, 1, "db.sqlite", { hint: fixedText`choose another backup or an earlier time` });
   let promoted: Promoted | null = null;
   let ack: Acknowledgement | null = null;
   if (clock !== null) {
@@ -354,7 +363,7 @@ export async function placeAndStart(ctx: OpsContext, restoredDb: string, clock: 
     await ctx.journal.record("promote", "done", { generation: promoted.generation, sha256: promoted.sha256 });
     await waitUntilStartable(ctx, promoted.at, clock);
   } else {
-    if (!ctx.target.installDatabase) throw new OpsError("the target can take neither a promoted generation nor a database file", 2, "target");
+    if (!ctx.target.installDatabase) throw noTransport(ctx);
     beforeWrite();
     await ctx.target.installDatabase(prepared);
     await ctx.journal.record("install-database", "done", {});
@@ -369,7 +378,7 @@ export async function placeAndStart(ctx: OpsContext, restoredDb: string, clock: 
     } catch (cause) {
       if (cause instanceof Interrupted) throw cause;
       ack = "unconfirmed";
-      ctx.out.warn(`the restore is done and the app started again, but checking whether it acknowledged ${promoted.generation} failed: ${messageOf(cause)}`);
+      ctx.out.warn(`the restore is done and the app started again, but checking whether it acknowledged ${promoted.generation} failed: ${messageOf(cause)}`, notesOf(cause));
     }
   }
   return { sessionsDeleted, promoted, acknowledgement: ack };
@@ -400,7 +409,7 @@ async function awaitAcknowledgement(ctx: OpsContext, promoted: Promoted): Promis
     if (ctx.clock() >= deadline) break;
     await sleep(Math.min(ctx.poll.delayMs ?? 1000, Math.max(0, deadline - ctx.clock())));
   }
-  ctx.out.warn(`the app did not acknowledge ${promoted.generation} within ${seconds} s (update.syncWindowSeconds) after it became ready: a runtime writes ${markerKey(prefix, promoted.generation, "applied")} at the end of its first successful replication.sync after a boot run that reported the restore, and reports the restore again at every start until it is written. Look for that key later; when it does not appear, check the app's log for a failed boot run or replication.sync`);
+  ctx.out.warn(`the app did not acknowledge ${promoted.generation} within ${seconds} s (update.syncWindowSeconds) after it became ready: a runtime writes ${markerKey(prefix, promoted.generation, "applied")} at the end of its first successful replication.sync after a boot run that reported the restore, and reports the restore again at every start until it is written`, { hint: fixedText`look for that key later; when it does not appear, look for a failed boot run or replication.sync in the log of the app` });
   return "unconfirmed";
 }
 
@@ -449,7 +458,7 @@ export async function restoreToLocal(ctx: OpsContext, options: LocalRestoreOptio
   const dir = resolve(options.dir);
   const file = join(dir, "kestrel.db");
   if (options.withMedia && options.backupId === null) throw new OpsError("--with-media needs --backup <id>", 2, "--with-media");
-  if (existsSync(file)) throw new OpsError(`${file} exists; choose an empty directory`, 1, file);
+  if (existsSync(file)) throw new OpsError(`${file} exists already, and a local copy replaces nothing`, 1, file, { hint: fixedText`choose an empty directory` });
   const source = ctx.workspace.path("local-source.db");
   let blobs: BlobEntry[] = [];
   if (options.backupId === null && options.point !== undefined) {
@@ -463,21 +472,21 @@ export async function restoreToLocal(ctx: OpsContext, options: LocalRestoreOptio
     const unfinished = await unfinishedPlacements(ctx, gens);
     for (const name of unfinished) ctx.out.warn(`generation ${name} is an unfinished placement of a restore that failed (a snapshot without origin.json); the copy holds the generation before it`);
     const newest = gens[gens.length - unfinished.length - 1];
-    if (!newest) throw new OpsError(`the replica under ${ctx.env.app.replicaPrefix} has no generation${unfinished.length > 0 ? " besides the unfinished placement" : ""}`, 1, ctx.env.app.replicaPrefix);
+    if (!newest) throw noGeneration(ctx.env.app.replicaPrefix, unfinished.length > 0 ? " besides the unfinished placement" : "");
     reportUnchecked(ctx, await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, await completeGeneration(ctx.app, ctx.env.app.replicaPrefix, newest, ctx.poll), source, undefined, ctx.replicaSigningKey));
   } else {
     const manifest = await readManifest(ctx, options.backupId);
-    if (manifest === null) throw new OpsError(`backup ${options.backupId} does not exist or is incomplete`, 1, options.backupId);
+    if (manifest === null) throw missingBackup(options.backupId);
     await downloadDb(ctx, manifest, source);
     blobs = await entries<BlobEntry>(ctx, ctx.location + keys.blobs(manifest.id));
-    if (options.withMedia && blobs.length !== manifest.blobs.count) throw new OpsError(`blobs.jsonl of backup ${manifest.id} ${entryCountMismatch(blobs.length, manifest.blobs.count)}, so the originals it lists are incomplete; the backup fails verification`, 1, "blobs.jsonl");
+    if (options.withMedia && blobs.length !== manifest.blobs.count) throw new OpsError(`blobs.jsonl of backup ${manifest.id} ${entryCountMismatch(blobs.length, manifest.blobs.count)}, so the originals it lists are incomplete; the backup fails verification`, 1, "blobs.jsonl", { hint: OTHER_BACKUP_HINT });
   }
   const sessionsDeleted = options.keepSessions ? 0 : deleteSessions(source);
   const scrubbed = options.scrubAccounts === true ? scrubAccounts(source) : null;
   if (options.withMedia) {
     const twins = caseTwins(blobs);
     const first = twins[0];
-    if (first !== undefined && ignoresCase(dir)) throw new OpsError(`${dir} does not tell apart names that differ only in case, and the backup holds originals whose keys do: ${twins.map((pair) => pair.join(" and ")).join("; ")}; restore them into a directory on a case-sensitive file system`, 1, first[0]);
+    if (first !== undefined && ignoresCase(dir)) throw new OpsError(`${dir} does not tell apart names that differ only in case, and the backup holds originals whose keys do: ${twins.map((pair) => pair.join(" and ")).join("; ")}`, 1, first[0], { hint: fixedText`restore into a directory on a case-sensitive file system` });
     const bytes = blobs.reduce((n, b) => n + b.size, 0);
     await confirm(ctx.answers, "confirm", fixedText`download ${blobs.length} original(s), ${literal((bytes / 1024 / 1024).toFixed(1))} MiB, into ${dir}/blobs`);
   }
@@ -495,9 +504,9 @@ export async function restoreToLocal(ctx: OpsContext, options: LocalRestoreOptio
     if (options.withMedia) {
       for (const entry of blobs) {
         const data = await ctx.backups.get(ctx.location + entry.object);
-        if (data === null) throw new OpsError(`backup object ${entry.object} is missing`, 1, entry.key);
+        if (data === null) throw new OpsError(`backup object ${entry.object} is missing, so the copy would lack original ${entry.key}`, 1, entry.key, { hint: OTHER_BACKUP_HINT });
         const out = join(dir, "blobs", entry.key);
-        if (!resolve(out).startsWith(join(dir, "blobs") + "/")) throw new OpsError(`refusing to write ${entry.key} outside ${dir}/blobs`, 1, entry.key);
+        if (!resolve(out).startsWith(join(dir, "blobs") + "/")) throw new OpsError(`refusing to write ${entry.key} outside ${dir}/blobs: the key leads out of the directory`, 1, entry.key);
         makeDir(dirname(out));
         writeFileSync(out, data, { mode: 0o600, flag: "wx" });
         written.push(out);

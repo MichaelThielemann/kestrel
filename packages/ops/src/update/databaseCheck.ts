@@ -44,7 +44,7 @@ export async function checkAtGate(ctx: UpdateContext, database: string, plan: Up
   const accepted: DatabaseProblem[] = [];
   if (receipt !== null) {
     const fromReceipt = receiptAccepted(receipt);
-    if (fromReceipt === null) throw new OpsError(fixedText`the receipt of update prepare (run ${literal(receipt.runId)}) holds no passed database-check; run update prepare --env ${literal(ctx.envName)} again for this release`, 1, "gate");
+    if (fromReceipt === null) throw new OpsError(fixedText`the receipt of update prepare (run ${literal(receipt.runId)}) holds no passed database-check, so it is not known whether the release starts on the stored data`, 1, "gate", { hint: fixedText`run update prepare --env ${literal(ctx.envName)} again for this release` });
     accepted.push(...fromReceipt);
   }
   if (plan.storage.length > 0) return { problems: [], accepted };
@@ -64,7 +64,7 @@ export async function checkAtGate(ctx: UpdateContext, database: string, plan: Up
 export async function checkAtCutover(ctx: UpdateContext, accepted: readonly DatabaseProblem[], database: string): Promise<DatabaseVerdict> {
   const problems = (await checkCopy(ctx, database)).problems.map((problem) => ({ ...problem }));
   const unaccepted = problems.filter((problem) => !contains(accepted, problem));
-  if (unaccepted.length > 0) throw new OpsError(fixedText`the stored data of the cutover copy differs from what the release declares in a way the gate did not accept: ${literal(unaccepted.map(describeProblem).join("; "))}`, 1, "database-check");
+  if (unaccepted.length > 0) throw new OpsError(fixedText`the stored data of the cutover copy differs from what the release declares in a way the gate did not accept: ${literal(unaccepted.map(describeProblem).join("; "))}`, 1, "database-check", { hint: fixedText`change what the release declares, or deploy again and accept the differences with the answer "database-check"` });
   return { problems, accepted: [...accepted] };
 }
 

@@ -1,6 +1,7 @@
 import type { OpsContext } from "./context.ts";
 import { jsonBytes, keys } from "./layout.ts";
 import { OpsError } from "./errors.ts";
+import { fixedText } from "./redact.ts";
 import { markerKey, type Generation } from "./replica.ts";
 import { stableList } from "./store.ts";
 
@@ -63,10 +64,10 @@ export async function placedUnstarted(ctx: OpsContext, generation: string): Prom
 export async function refuseUnfinishedPlacement(ctx: OpsContext, gens: readonly Generation[]): Promise<void> {
   const unfinished = await unfinishedPlacements(ctx, gens);
   const newest = unfinished.at(-1);
-  if (newest !== undefined) throw new OpsError(unfinishedMessage(newest), 1, `${ctx.env.app.replicaPrefix}gen/${newest}`);
+  if (newest !== undefined) throw new OpsError(unfinishedMessage(newest), 1, `${ctx.env.app.replicaPrefix}gen/${newest}`, { hint: fixedText`run that restore again` });
 }
 
 /** The problem `status` and a refused backup name for an unfinished placement. */
 export function unfinishedMessage(generation: string): string {
-  return `generation ${generation} is an unfinished placement of a restore that failed; run that restore again`;
+  return `generation ${generation} is an unfinished placement of a restore that failed, and nothing confirmed that it is complete; running that restore again completes it`;
 }

@@ -1,5 +1,6 @@
 import type { OpsContext } from "../context.ts";
 import { OpsError } from "../errors.ts";
+import { fixedText } from "../redact.ts";
 import type { Journal } from "../journal.ts";
 import { parseJsonOrNull } from "../layout.ts";
 import { inGroups, stableList } from "../store.ts";
@@ -59,7 +60,7 @@ export async function readUpdateRun(ctx: Pick<OpsContext, "backups" | "location"
     const seen = new Set(listed.map((entry) => entry.seq));
     const highest = Math.max(0, ...seen);
     if (listed.length > 0 && seen.size === highest) break;
-    if (attempt >= (ctx.poll.attempts ?? 30)) throw new OpsError(listed.length === 0 ? `update run ${runId} has no journal` : `the journal of update run ${runId} lacks entries below ${highest}`, 1, runId);
+    if (attempt >= (ctx.poll.attempts ?? 30)) throw new OpsError(listed.length === 0 ? `update run ${runId} has no journal` : `the journal of update run ${runId} lacks entries below ${highest}, so its state is not known`, 1, runId, { hint: listed.length === 0 ? fixedText`take the run id update status names` : fixedText`run the command again, since a store may list new keys late` });
     await sleep(ctx.poll.delayMs ?? 1000);
     listed = await listJournal();
   }
@@ -78,7 +79,7 @@ export async function readUpdateRun(ctx: Pick<OpsContext, "backups" | "location"
     const state = field(value, "state");
     const at = field(value, "at");
     const payload = field(value, "data");
-    if (step === null || !isState(state) || typeof at !== "number") throw new OpsError(`journal entry ${entry.key} cannot be read`, 1, entry.key);
+    if (step === null || !isState(state) || typeof at !== "number") throw new OpsError(`journal entry ${entry.key} cannot be read: it holds no step, state and time, so the state of the run is not known`, 1, entry.key);
     const body = typeof payload === "object" && payload !== null && !Array.isArray(payload) ? Object.fromEntries(Object.entries(payload)) : {};
     if (step === RUN_STEP) {
       const command = text(body, "command");

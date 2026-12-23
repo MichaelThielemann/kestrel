@@ -55,7 +55,7 @@ describe("copies between two stores", () => {
       appBucket.tamper(`${PREFIXES.media}m2/plan.pdf`, new TextEncoder().encode("other bytes"));
       const backup = await h.run(["backup", "create"], stores);
       expect(backup.code).toBe(1);
-      expect(backup.stderr).toContain(`the copy of ${PREFIXES.media}m2/plan.pdf does not hash to the checksum of its media row`);
+      expect(backup.stderr).toMatch(/original \S+m2\/plan\.pdf does not hash to the checksum of its media row: the file in the store is damaged or was replaced from outside\nhint: put back the file of an earlier backup, or upload it again/);
     } finally {
       await h.dispose();
     }

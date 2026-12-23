@@ -144,7 +144,7 @@ describe("command hints when a credential equals a word of them", { timeout: 60_
       const runId = (await s.update(["status"], { credentials })).json;
       const id = String(Reflect.get(Object(runId.run), "runId"));
       expect(deployed.stdout).toContain(`answered CF-NotAuthorized: token of ${MASK} with secret ${MASK} expired; `);
-      expect(deployed.stdout).toContain(`; run update resume --env prod --run ${id} to retire them`);
+      expect(deployed.stdout).toContain(`; their droplets can still be started by the platform on the converted data until update resume --env prod --run ${id} has retired them`);
       expect(deployed.stdout).not.toContain("token of kestrel");
       expect(deployed.stdout).not.toContain("secret update");
     } finally {
@@ -209,7 +209,7 @@ describe("questions and refusals when a credential equals a word of them", { tim
       });
       const failed = await s.update(["deploy"], { credentials, json: false, store: denied });
       expect(failed.code).toBe(UPDATE_EXIT.refused);
-      expect(failed.stdout).toContain(`the deploy stopped at configuration before the app was stopped; production is unchanged: AccessDenied: key ${MASK} with secret ${MASK} may not write here`);
+      expect(failed.stdout).toContain(`the deploy stopped at configuration before the app was stopped; production is unchanged: cause unknown (AccessDenied: key ${MASK} with secret ${MASK} may not write here)`);
     } finally {
       await s.dispose();
     }
@@ -226,7 +226,7 @@ describe("questions and refusals when a credential equals a word of them", { tim
       const held = await h.run(["backup", "create"], { env });
       expect(held.code).toBe(1);
       expect(held.stderr).toContain(`error: another run holds the lock: busy (restore) on ${MASK}, pid 7, since `);
-      expect(held.stderr).toContain(`; once that process no longer runs, run the command again with --break-lock and the answer "break-lock": "accept"`);
+      expect(held.stderr).toContain(`hint: wait until that process has ended; only when it no longer runs, run the command again with --break-lock and the answer "break-lock": "accept", since two runs at once can mix their states in the store`);
       const asked = await h.run(["backup", "create", "--break-lock", "--yes"], { env });
       expect(asked.code).toBe(1);
       expect(asked.stderr).toContain(`"break-lock" needs an answer ("break-lock": "accept" in --answers; --yes does not answer it). release the lock of run busy (restore) on ${MASK}, pid 7, last heartbeat `);

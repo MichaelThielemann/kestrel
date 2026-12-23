@@ -214,7 +214,7 @@ describe("the readiness check of the running app in the gate", () => {
     expect((await checkGate(ctx, ordinary, [])).ordinary).toBe(true);
     expect(h.output.warn).toHaveLength(1);
     expect(h.output.warn[0]).toContain(probe.outcome === "unverifiable" ? probe.reason : "");
-    expect(h.output.warn[0]).toContain("refuseUnreachableReadiness");
+    expect(h.output.hints).toEqual(["make the readiness check reachable from here, or set update.refuseUnreachableReadiness to true, which ends such a deploy before the stop"]);
   });
 
   it.each(passing)("lets the gate through without a warning when the check answers %s, also with the option set", async (_name, probe) => {

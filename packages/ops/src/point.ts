@@ -3,7 +3,7 @@ import type { OpsContext } from "./context.ts";
 import { OpsError } from "./errors.ts";
 import { fixedText, literal } from "./redact.ts";
 import { unfinishedPlacements } from "./placements.ts";
-import { completeGeneration, completeUntil, segmentsBelow, stableGenerations, type Generation } from "./replica.ts";
+import { completeGeneration, completeUntil, noGeneration, segmentsBelow, stableGenerations, type Generation } from "./replica.ts";
 
 /** Where a restore from the replica goes: the state at the time `at`, in epoch milliseconds, or the whole generation named `generation`. */
 export type PointTarget = { at: number } | { generation: string };
@@ -39,15 +39,15 @@ export async function replicaPoint(ctx: OpsContext, target: PointTarget): Promis
   const range = eligible.length === 0 ? "holds no generation" : `holds ${eligible.length} generation(s), from ${eligible[0]?.name ?? ""} (snapshot ${iso(snapshotTime(eligible[0]?.name ?? ""))}) to ${eligible.at(-1)?.name ?? ""}`;
   let index: number;
   if ("generation" in target) {
-    if (unfinished.has(target.generation)) throw new OpsError(`generation ${target.generation} is an unfinished placement of an earlier restore (a snapshot without origin.json), not a state the app ran with`, 1, "--generation");
+    if (unfinished.has(target.generation)) throw new OpsError(`generation ${target.generation} is an unfinished placement of an earlier restore (a snapshot without origin.json), not a state the app ran with`, 1, "--generation", { hint: fixedText`choose another generation of the replica` });
     index = eligible.findIndex((g) => g.name === target.generation);
-    if (index < 0) throw new OpsError(`generation ${target.generation} is not under ${prefix}gen/ or has no snapshot; the replica ${range}`, 1, "--generation");
+    if (index < 0) throw new OpsError(`generation ${target.generation} is not under ${prefix}gen/ or has no snapshot; the replica ${range}`, 1, "--generation", { hint: fixedText`choose a generation of that range` });
   } else {
     index = eligible.map((g) => snapshotTime(g.name) <= target.at).lastIndexOf(true);
-    if (index < 0) throw new OpsError(`no generation under ${prefix}gen/ holds a snapshot taken at or before ${iso(target.at)}; the replica ${range}. It reaches back as far as replication-sqlite's retentionSeconds keeps generations`, 1, "--at");
+    if (index < 0) throw new OpsError(`no generation under ${prefix}gen/ holds a snapshot taken at or before ${iso(target.at)}; the replica ${range} and reaches back as far as replication-sqlite's retentionSeconds keeps generations`, 1, "--at", { hint: fixedText`choose a later time, or a backup from before it` });
   }
   const chosen = eligible[index];
-  if (chosen === undefined) throw new OpsError(`no generation under ${prefix}gen/ fits`, 1, prefix);
+  if (chosen === undefined) throw noGeneration(prefix);
   const listed = "at" in target ? await completeUntil(ctx.app, prefix, chosen, target.at, ctx.poll) : { generation: await completeGeneration(ctx.app, prefix, chosen, ctx.poll), cut: [] };
   return { generation: listed.generation, at: "at" in target ? target.at : null, earlier: eligible.slice(0, index), later: eligible.slice(index + 1), cut: listed.cut };
 }

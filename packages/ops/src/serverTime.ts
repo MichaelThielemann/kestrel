@@ -1,5 +1,6 @@
 import type { OpsContext } from "./context.ts";
 import { OpsError } from "./errors.ts";
+import { fixedText } from "./redact.ts";
 import { Interrupted } from "./interrupt.ts";
 import { keys } from "./layout.ts";
 import type { Output } from "./output.ts";
@@ -20,7 +21,7 @@ const warned = new WeakSet<Output>();
 export function leftoverProbe(out: Output | undefined, key: string, kind: "clock" | "protection" = "clock"): void {
   if (out === undefined || warned.has(out)) return;
   warned.add(out);
-  out.warn(`the ${kind} probe ${key} could not be deleted with the tool's credentials; the ${kind === "clock" ? "measurement" : "result"} holds, and backup prune removes stale probes with credentials that may delete there`);
+  out.warn(`the ${kind} probe ${key} could not be deleted with the tool's credentials; the ${kind === "clock" ? "measurement" : "result"} holds, and the probe stays in the store`, { hint: fixedText`run backup prune with credentials that may delete there; it removes stale probes` });
 }
 
 /**
@@ -56,7 +57,7 @@ export async function serverClock(store: ObjectStore, location: string, runId: s
       leftoverProbe(out, key);
     });
   }
-  if (measured === null) throw new OpsError(`the probe ${key} did not appear in the listing; cannot read the store's clock`, 1, key);
+  if (measured === null) throw new OpsError(`the store's clock cannot be read: the probe ${key} was written, but ${poll.attempts ?? 30} listings did not show it`, 1, key, { hint: fixedText`run the command again; when it stays so, check that the credentials may list there` });
   return measured;
 }
 
@@ -70,9 +71,6 @@ export function appClock(ctx: Pick<OpsContext, "app" | "env" | "location" | "run
   return serverClock(ctx.app, location, ctx.runId, ctx.clock, ctx.poll, ctx.out);
 }
 
-/** The text a refused clock check of {@link checkClockForPromotion} ends with. */
-export const CLOCK_ADVICE = `run it from a machine whose clock is within ${MAX_SKEW_MS / 1000} s of the store's`;
-
 /**
  * Measures the clock of the app's store ({@link appClock}) and refuses with exit 1 what a promotion from this machine
  * would refuse later: a clock more than {@link MAX_SKEW_MS} off the store's (element `clock`), or a newest replica
@@ -81,7 +79,7 @@ export const CLOCK_ADVICE = `run it from a machine whose clock is within ${MAX_S
  */
 export async function checkClockForPromotion(ctx: Pick<OpsContext, "app" | "env" | "location" | "runId" | "clock" | "poll" | "out">): Promise<ServerClock> {
   const clock = await appClock(ctx);
-  if (Math.abs(clock.skewMs) > MAX_SKEW_MS) throw new OpsError(`this machine's clock is ${Math.round(Math.abs(clock.skewMs) / 1000)} s off the store's (limit ${MAX_SKEW_MS / 1000} s), so it cannot promote a generation; ${CLOCK_ADVICE}`, 1, "clock");
+  if (Math.abs(clock.skewMs) > MAX_SKEW_MS) throw new OpsError(`this machine's clock is ${Math.round(Math.abs(clock.skewMs) / 1000)} s off the store's (limit ${MAX_SKEW_MS / 1000} s), so it cannot promote a generation, whose name is a time`, 1, "clock", { hint: fixedText`set the clock of this machine, or run the command from one whose clock is within ${MAX_SKEW_MS / 1000} s of the store's` });
   promotionName(await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll), clock.now());
   return clock;
 }

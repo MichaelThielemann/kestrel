@@ -1,11 +1,11 @@
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { readManifest } from "../backup.ts";
-import { messageOf } from "../errors.ts";
+import { describeFailure, messageOf, notesOf, OpsError } from "../errors.ts";
 import { recordQuietly, reportUnchecked } from "../context.ts";
 import { fromJsonl, jsonBytes, keys, type BlobEntry } from "../layout.ts";
 import { Interrupted } from "../interrupt.ts";
 import { confirm } from "../questions.ts";
-import { buildDatabase, completeGeneration, stableGenerations } from "../replica.ts";
+import { buildDatabase, completeGeneration, noGeneration, stableGenerations } from "../replica.ts";
 import { referencedBlobs } from "../sqlite.ts";
 import { stableList } from "../store.ts";
 import { listUpdateRuns, readUpdateRun, reportOf } from "./journal.ts";
@@ -22,20 +22,20 @@ export interface CleanupOptions {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-async function outcome(ctx: UpdateContext, runId: string, exitCode: UpdateExitCode, message: string, fallback: UpdateRunState): Promise<UpdateOutcome> {
+async function outcome(ctx: UpdateContext, runId: string, exitCode: UpdateExitCode, message: string, fallback: UpdateRunState, cause?: unknown): Promise<UpdateOutcome> {
   const run = await readUpdateRun(ctx, runId).catch(() => null);
-  return { exitCode, runId, state: run?.state ?? fallback, message, report: run === null ? { runId, steps: [], downtimeMs: null } : reportOf(run) };
+  return { exitCode, runId, state: run?.state ?? fallback, message, report: run === null ? { runId, steps: [], downtimeMs: null } : reportOf(run), ...(cause === undefined ? {} : { notes: notesOf(cause) }) };
 }
 
 async function orphans(ctx: UpdateContext, cutover: string): Promise<BlobEntry[]> {
   const prefix = ctx.env.app.replicaPrefix;
   const newest = (await stableGenerations(ctx.app, prefix, ctx.poll)).at(-1);
-  if (newest === undefined) throw new Error(`the replica under ${prefix} has no generation`);
+  if (newest === undefined) throw noGeneration(prefix);
   const file = ctx.workspace.path("cleanup-current.db");
   reportUnchecked(ctx, await buildDatabase(ctx.app, prefix, await completeGeneration(ctx.app, prefix, newest, ctx.poll), file, undefined, ctx.replicaSigningKey));
   const referenced = new Set(referencedBlobs(file, ctx.env.app.media).map((ref) => ref.key));
   const data = await ctx.backups.get(ctx.location + keys.blobs(cutover));
-  if (data === null) throw new Error(`blobs.jsonl of the cutover backup ${cutover} is missing`);
+  if (data === null) throw new OpsError(`blobs.jsonl of the cutover backup ${cutover} is missing, so the originals it holds are unknown`, 1, "blobs.jsonl");
   const held = boundaryCast<BlobEntry[]>(fromJsonl(data), "json");
   const live = new Map((await stableList(ctx.app, ctx.env.app.mediaPrefix, ctx.poll)).map((info) => [info.key, info]));
   const objects = new Map((await stableList(ctx.backups, `${ctx.location}objects/`, ctx.poll)).map((info) => [info.key, info]));
@@ -80,12 +80,12 @@ export async function cleanup(ctx: UpdateContext, run: UpdateRun, options: Clean
   const earliest = accept.at + ctx.update.cleanupAfterDays * DAY_MS;
   if (ctx.clock() < earliest) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`run ${literal(run.runId)} was accepted ${new Date(accept.at).toISOString()}; cleanup runs ${ctx.update.cleanupAfterDays} day(s) after that, from ${new Date(earliest).toISOString()}`, run.state);
   const cutover = run.cutoverBackup;
-  if (cutover === null || (await readManifest(ctx, cutover)) === null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the cutover backup ${literal(cutover ?? "(none)")} of run ${literal(run.runId)} does not exist or is incomplete; cleanup deletes nothing it cannot bring back`, run.state);
+  if (cutover === null || (await readManifest(ctx, cutover)) === null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the cutover backup ${literal(cutover ?? "(none)")} of run ${literal(run.runId)} does not exist or is incomplete, so an original deleted now could not come back; nothing was deleted`, run.state);
   let candidates: BlobEntry[];
   try {
     candidates = await orphans(ctx, cutover);
   } catch (error) {
-    return outcome(ctx, run.runId, UPDATE_EXIT.refused, `cleanup cannot tell which originals are unreferenced: ${messageOf(error)}`, run.state);
+    return outcome(ctx, run.runId, UPDATE_EXIT.refused, `cleanup cannot tell which originals are unreferenced, so it deleted nothing: ${messageOf(error)}`, run.state, error);
   }
   const bytes = candidates.reduce((n, entry) => n + entry.size, 0);
   const summary = fixedText`${candidates.length} original(s), ${literal((bytes / 1024 / 1024).toFixed(1))} MiB, that no row references and the cutover backup ${literal(cutover)} holds`;
@@ -99,7 +99,7 @@ export async function cleanup(ctx: UpdateContext, run: UpdateRun, options: Clean
     await ctx.journal.record("cleanup-delete", "done", { deleted: candidates.map((entry) => entry.key) });
   } catch (error) {
     await recordQuietly(ctx, "cleanup-delete", "failed", { message: messageOf(error) });
-    return outcome(ctx, run.runId, UPDATE_EXIT.refused, messageOf(error), run.state);
+    return outcome(ctx, run.runId, UPDATE_EXIT.refused, describeFailure(error, "cleanup"), run.state, error);
   }
   await releaseUpdatePin(ctx, cutover, run.runId);
   const bits = await removeSavedDroplets(ctx, run.runId);
@@ -107,7 +107,7 @@ export async function cleanup(ctx: UpdateContext, run: UpdateRun, options: Clean
     (key) => key !== null,
     (error: unknown) => {
       if (error instanceof Interrupted) throw error;
-      ctx.out.warn(fixedText`the recorded configuration of run ${literal(run.runId)} stays: deleting it failed (${messageOf(error)}); kestrel backup prune --env ${literal(ctx.envName)} removes it with credentials that may delete under ${ctx.location}${literal("updates/")} once it is a day old`);
+      ctx.out.warn(fixedText`the recorded configuration of run ${literal(run.runId)} stays, since deleting it failed: ${messageOf(error)}; kestrel backup prune --env ${literal(ctx.envName)} removes it with credentials that may delete under ${ctx.location}${literal("updates/")} once it is a day old`);
       return false;
     },
   );

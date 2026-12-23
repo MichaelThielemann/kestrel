@@ -2,7 +2,8 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { ENVIRONMENTS_FILE, loadEnvironments } from "./environments.ts";
-import { messageOf, OpsError } from "./errors.ts";
+import { describeFailure, messageOf, OpsError } from "./errors.ts";
+import { fixedText, literal } from "./redact.ts";
 import { installedPackageDir, packageDir, packagesBroughtBy } from "./packages.ts";
 import { sha256File } from "./sqlite.ts";
 import type { HostFacts, VersionSet } from "./update/types.ts";
@@ -41,7 +42,7 @@ function readJsonFile(file: string): unknown {
   try {
     return JSON.parse(readFileSync(file, "utf8"));
   } catch (cause) {
-    throw new OpsError(`${file} is not valid JSON: ${messageOf(cause)}`, 2, file);
+    throw new OpsError(cause instanceof SyntaxError ? `${file} is not valid JSON: ${messageOf(cause)}` : `${file} cannot be read: ${describeFailure(cause)}`, 2, file, { cause });
   }
 }
 
@@ -144,9 +145,9 @@ process.exitCode = update === null ? await runOps(argv, options) : await (await 
  */
 export function writeBundle(projectRoot: string, outDir: string, hostFacts: HostFacts = {}, clock: () => number = Date.now): { dir: string; packages: Record<string, string> } {
   const ops = packageDir(OPS_PACKAGE, projectRoot);
-  if (ops === null) throw new OpsError(`${OPS_PACKAGE} is not installed in ${projectRoot}`, 2, OPS_PACKAGE);
+  if (ops === null) throw new OpsError(`${OPS_PACKAGE} is not installed in ${projectRoot}, so a bundle cannot carry it`, 2, OPS_PACKAGE, { hint: fixedText`install it as a development dependency: pnpm add -D ${literal(OPS_PACKAGE)}` });
   const environments = join(projectRoot, ENVIRONMENTS_FILE);
-  if (!existsSync(environments)) throw new OpsError(`${ENVIRONMENTS_FILE} not found in ${projectRoot}`, 2, ENVIRONMENTS_FILE);
+  if (!existsSync(environments)) throw new OpsError(`${ENVIRONMENTS_FILE} not found in ${projectRoot}`, 2, ENVIRONMENTS_FILE, { hint: fixedText`run the command in the project, or create the file; the README of kestrel-ops describes it` });
   const manifests = manifestFiles(projectRoot);
   const facts = projectFacts(projectRoot);
   const release = releaseVersions(facts.versions);
@@ -172,7 +173,7 @@ export function writeBundle(projectRoot: string, outDir: string, hostFacts: Host
     if (next === undefined || packages[next.name] !== undefined) continue;
     const source = next.name === OPS_PACKAGE ? ops : (next.dir ?? packageDir(next.name, next.from));
     if (source === null && next.optional) continue;
-    if (source === null) throw new OpsError(`cannot resolve ${next.name} from ${next.from}`, 2, next.name);
+    if (source === null) throw new OpsError(`package ${next.name} is not installed for ${next.from}, so a bundle cannot carry it`, 2, next.name, { hint: fixedText`install the dependencies of the project again` });
     const manifest = boundaryCast<Manifest>(JSON.parse(readFileSync(join(source, "package.json"), "utf8")), "json");
     packages[next.name] = manifest.version;
     cpSync(source, join(dir, "node_modules", next.name), { recursive: true, dereference: true, filter: (path) => !/[\\/]node_modules([\\/]|$)/.test(path.slice(source.length)) });

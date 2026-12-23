@@ -8,6 +8,7 @@ import { nextCommand } from "./status.ts";
 import type { TargetPreflight } from "./target.ts";
 import { OPEN_STATES, type UpdateContext, type UpdatePlan, type UpdateReceipt, type UpdateRun } from "./types.ts";
 import { fixedText, literal } from "../redact.ts";
+import { LOCAL_BOOT_HINT } from "./contentMigrations.ts";
 
 /** What the gate let through. */
 export interface GateResult {
@@ -77,27 +78,27 @@ export async function findReceipt(ctx: UpdateContext, planHash: string, to: Read
  */
 export async function checkGate(ctx: UpdateContext, plan: UpdatePlan, earlier: readonly UpdateRun[]): Promise<GateResult> {
   const preflight = await ctx.target.preflight();
-  if (preflight.instances > 1 || preflight.running > 1) throw new OpsError(`the app is scaled to ${Math.max(preflight.instances, preflight.running)} instances; an update needs exactly one`, 1, "gate");
-  if (preflight.activeDeployment !== null) throw new OpsError(`a deployment of the platform is in progress (${preflight.activeDeployment}), such as a rolling push; wait until it ends`, 1, "gate");
+  if (preflight.instances > 1 || preflight.running > 1) throw new OpsError(`the app is scaled to ${Math.max(preflight.instances, preflight.running)} instances; an update needs exactly one, since a second one would go on writing`, 1, "gate", { hint: fixedText`scale the app to one instance` });
+  if (preflight.activeDeployment !== null) throw new OpsError(`a deployment of the platform is in progress (${preflight.activeDeployment}), such as a rolling push`, 1, "gate", { hint: fixedText`wait until it has ended` });
   if (preflight.readinessChecked === false) throw new OpsError(UNCHECKED_READINESS, 2, "gate");
-  if (plan.content.length > 0 && ctx.update.localBoot === undefined) throw new OpsError(`${plan.content.length} content migration(s) are pending (${plan.content.join(", ")}), but update.localBoot is not set, so the deploy could not apply them after the stop`, 2, "gate");
+  if (plan.content.length > 0 && ctx.update.localBoot === undefined) throw new OpsError(`${plan.content.length} content migration(s) are pending (${plan.content.join(", ")}), but update.localBoot is not set, so the deploy could not apply them after the stop`, 2, "gate", { hint: LOCAL_BOOT_HINT });
   const configuration = (await ctx.target.checkReleaseConfiguration?.({ dir: ctx.release.dir }, { resolveSources: true }))?.fingerprint ?? null;
   const unreachable = await unreachableReadiness(ctx, preflight);
   if (unreachable !== null) {
-    if (ctx.update.refuseUnreachableReadiness === true) throw new OpsError(`${unreachable}; update.refuseUnreachableReadiness is set`, 1, "gate");
-    ctx.out.warn(`${unreachable}; set update.refuseUnreachableReadiness to true in the environment's update block to refuse such a deploy before the stop`);
+    if (ctx.update.refuseUnreachableReadiness === true) throw new OpsError(`${unreachable}; update.refuseUnreachableReadiness is set, so the deploy ends before the stop`, 1, "gate");
+    ctx.out.warn(unreachable, { hint: fixedText`make the readiness check reachable from here, or set update.refuseUnreachableReadiness to true, which ends such a deploy before the stop` });
   }
   const open = earlier.find((run) => OPEN_STATES.has(run.state));
-  if (open !== undefined) throw new OpsError(fixedText`update run ${literal(open.runId)} is ${literal(open.state)}; finish it first with ${nextCommand(open, "update deploy") ?? fixedText`kestrel update abort --env ${literal(ctx.envName)} --run ${literal(open.runId)}`}`, 1, "gate");
+  if (open !== undefined) throw new OpsError(fixedText`update run ${literal(open.runId)} is ${literal(open.state)}, and a second one beside it would mix the states of both; ${nextCommand(open, "update deploy") ?? fixedText`kestrel update abort --env ${literal(ctx.envName)} --run ${literal(open.runId)}`} ends it`, 1, "gate");
   const retiring = earlier.find(retirePending);
-  if (retiring !== undefined) throw new OpsError(fixedText`update run ${literal(retiring.runId)} is ${literal(retiring.state)}, but its previous releases are not retired, so they can still start on its data; retire them first with kestrel update resume --env ${literal(ctx.envName)} --run ${literal(retiring.runId)}`, 1, "gate");
+  if (retiring !== undefined) throw new OpsError(fixedText`update run ${literal(retiring.runId)} is ${literal(retiring.state)}, but its previous releases are not retired, so they can still start on its data; kestrel update resume --env ${literal(ctx.envName)} --run ${literal(retiring.runId)} retires them`, 1, "gate");
   const previous = earlier.filter((run) => run.state !== "untouched").at(-1) ?? null;
   const planHash = hashOf(plan);
   const ordinary = !needsReceipt(plan);
   const receipt = ordinary ? null : await findReceipt(ctx, planHash, plan.versions.to);
   if (!ordinary && receipt === null) {
     const why = plan.storage.length > 0 ? `${plan.storage.length} storage migration(s) pending` : "the versions change";
-    throw new OpsError(fixedText`no receipt of update prepare matches this deploy (${why}, plan ${planHash.slice(0, 12)}); run update prepare --env ${literal(ctx.envName)} for this release and commit it`, 1, "gate");
+    throw new OpsError(fixedText`no receipt of update prepare matches this deploy (${why}, plan ${planHash.slice(0, 12)}), so nothing shows that its migrations run on the stored data`, 1, "gate", { hint: fixedText`run update prepare --env ${literal(ctx.envName)} for this release, then deploy what it was run with` });
   }
   return { receipt, ordinary, planHash, preflight, accepts: previous?.state === "verified" ? previous.runId : null, configuration };
 }

@@ -107,7 +107,7 @@ async function refuseOtherRelease(ctx: OpsContext, chosen: ReplicaPoint): Promis
   const running = releaseOf(placements, newest);
   if (sameRelease(point, running)) return;
   const by = first.runId === null ? "an update this backup location's journal does not record" : `update run ${first.runId}`;
-  throw new OpsError(`generation ${chosen.generation.name} holds the data of ${releaseName(point)}, but the environment runs ${releaseName(running)} since ${by} placed generation ${first.generation}; choose a point after ${first.generation}, or restore a backup of the release that runs`, 1, `gen/${first.generation}`);
+  throw new OpsError(`generation ${chosen.generation.name} holds the data of ${releaseName(point)}, but the environment runs ${releaseName(running)} since ${by} placed generation ${first.generation}, and data of another release does not fit it`, 1, `gen/${first.generation}`, { hint: fixedText`choose a point after ${literal(first.generation)}, or restore a backup of the release that runs` });
 }
 
 function leftAsIs(until: number): string[] {
@@ -142,11 +142,13 @@ export async function restoreAt(ctx: OpsContext, options: RestoreAtOptions): Pro
   return whileStopped(ctx, stop, (state) => restoreStopped(ctx, target, chosen, warnings, stop.stoppedAt, state, options.noSafetyBackup === true));
 }
 
+const AGAIN_HINT = fixedText`run the restore again, which shows the new point before it asks`;
+
 async function restoreStopped(ctx: OpsContext, target: PointTarget, confirmed: ReplicaPoint, warnings: string[], stoppedAt: number, state: RestoreState, noSafetyBackup: boolean): Promise<RestoreAtResult> {
   const current = await readCurrent(ctx, stoppedAt);
   const chosen = await replicaPoint(ctx, target);
-  if (chosen.generation.name !== confirmed.generation.name) throw new OpsError(`the replica changed while the app stopped: the point is now in generation ${chosen.generation.name}, not ${confirmed.generation.name}; run the restore again`, 1, flagOf(target));
-  if (chosen.cut.join(",") !== confirmed.cut.join(",")) throw new OpsError(`the replica changed while the app stopped: generation ${chosen.generation.name} now lacks segment number(s) ${chosen.cut.join(", ") || "none"} right after the point, not ${confirmed.cut.join(", ") || "none"}; run the restore again`, 1, flagOf(target));
+  if (chosen.generation.name !== confirmed.generation.name) throw new OpsError(`the replica changed while the app stopped: the point is now in generation ${chosen.generation.name}, not ${confirmed.generation.name}, which was confirmed`, 1, flagOf(target), { hint: AGAIN_HINT });
+  if (chosen.cut.join(",") !== confirmed.cut.join(",")) throw new OpsError(`the replica changed while the app stopped: generation ${chosen.generation.name} now lacks segment number(s) ${chosen.cut.join(", ") || "none"} right after the point, not ${confirmed.cut.join(", ") || "none"}`, 1, flagOf(target), { hint: AGAIN_HINT });
   const restoredDb = ctx.workspace.path("point.db");
   const built = await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, buildable(chosen), restoredDb, chosen.at ?? undefined, ctx.replicaSigningKey);
   reportUnchecked(ctx, built);

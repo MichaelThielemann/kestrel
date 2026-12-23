@@ -78,7 +78,7 @@ export async function status(ctx: OpsContext, appCredentialStore: ObjectStore | 
   const clock = await appClock(ctx);
   const problems = environmentProblems(ctx.env);
   const protectedFromApp = await probeProtection(ctx.backups, appCredentialStore, ctx.location, ctx.runId, ctx.out);
-  if (protectedFromApp === "no") problems.push("the app's credentials can delete backups");
+  if (protectedFromApp === "no") problems.push(fixedText`the app's credentials can delete backups, so whoever takes over the app can remove every way back; app.credentials need no right to delete below ${literal(ctx.location)}`);
   const unfinished = (await unfinishedPlacements(ctx, gens)).at(-1);
   if (unfinished !== undefined) problems.push(unfinishedMessage(unfinished));
   if (targetStatus.instances > 1) problems.push(`the target runs ${targetStatus.instances} instances; backup and restore need exactly one writer`);

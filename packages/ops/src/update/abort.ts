@@ -1,5 +1,5 @@
 import { readManifest } from "../backup.ts";
-import { messageOf } from "../errors.ts";
+import { messageOf, notesOf } from "../errors.ts";
 import { recordQuietly, startTarget } from "../context.ts";
 import { stableGenerations } from "../replica.ts";
 import { releaseUpdatePin } from "./cleanup.ts";
@@ -9,9 +9,9 @@ import { readUpdateRun, reportOf } from "./journal.ts";
 import { OPEN_STATES, UPDATE_EXIT, type UpdateContext, type UpdateExitCode, type UpdateOutcome, type UpdateRun, type UpdateRunState } from "./types.ts";
 import { fixedText, literal } from "../redact.ts";
 
-async function outcome(ctx: UpdateContext, runId: string, exitCode: UpdateExitCode, message: string, fallback: UpdateRunState): Promise<UpdateOutcome> {
+async function outcome(ctx: UpdateContext, runId: string, exitCode: UpdateExitCode, message: string, fallback: UpdateRunState, cause?: unknown): Promise<UpdateOutcome> {
   const run = await readUpdateRun(ctx, runId).catch(() => null);
-  return { exitCode, runId, state: run?.state ?? fallback, message, report: run === null ? { runId, steps: [], downtimeMs: null } : reportOf(run) };
+  return { exitCode, runId, state: run?.state ?? fallback, message, report: run === null ? { runId, steps: [], downtimeMs: null } : reportOf(run), ...(cause === undefined ? {} : { notes: notesOf(cause) }) };
 }
 
 async function placedAfterCutover(ctx: UpdateContext, run: UpdateRun): Promise<boolean> {
@@ -35,7 +35,7 @@ export async function abort(ctx: UpdateContext, run: UpdateRun): Promise<UpdateO
   const promoted = run.promoted !== null || (await placedAfterCutover(ctx, run));
   if (promoted && run.cutoverBackup !== null) {
     const manifest = await readManifest(ctx, run.cutoverBackup);
-    if (manifest === null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the cutover backup ${literal(run.cutoverBackup)} of run ${literal(run.runId)} does not exist or is incomplete`, run.state);
+    if (manifest === null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the cutover backup ${literal(run.cutoverBackup)} of run ${literal(run.runId)} does not exist or is incomplete, so there is no state to go back to`, run.state);
     const guarded = await guardRollback(ctx, run, manifest, "ask");
     if (!guarded.ok) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`not aborted: ${guarded.message}`, run.state);
   }
@@ -48,7 +48,7 @@ export async function abort(ctx: UpdateContext, run: UpdateRun): Promise<UpdateO
       return outcome(ctx, run.runId, UPDATE_EXIT.done, fixedText`aborted: the cutover state is promoted again and the previous release runs on generation ${literal(result.generation)}`, "rolled-back");
     } catch (error) {
       await recordQuietly(ctx, "abort", "failed", { phase: "abort", promoted: true, message: messageOf(error) });
-      return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the abort did not finish its rollback: ${messageOf(error)}; run update resume`, "rolling-back");
+      return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the abort did not finish its rollback: ${messageOf(error)}; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} runs it again`, "rolling-back", error);
     }
   }
   try {
@@ -64,7 +64,7 @@ export async function abort(ctx: UpdateContext, run: UpdateRun): Promise<UpdateO
     }
   } catch (error) {
     await recordQuietly(ctx, "abort", "failed", { phase: "abort", promoted: false, message: messageOf(error) });
-    return outcome(ctx, run.runId, UPDATE_EXIT.refused, `the abort could not start the previous release: ${messageOf(error)}`, run.state);
+    return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the abort could not start the previous release, so the app may be down: ${messageOf(error)}; update abort --env ${literal(ctx.envName)} --run ${literal(run.runId)} tries it again`, run.state, error);
   }
   if (run.cutoverBackup !== null && (await releaseUpdatePin(ctx, run.cutoverBackup, run.runId))) await recordQuietly(ctx, "unpin", "done", { backupId: run.cutoverBackup });
   await ctx.journal.record("abort", "done", { phase: "abort", promoted: false });

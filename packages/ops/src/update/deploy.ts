@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, writeFileSync } from "node:fs";
 import { acceptSeal, createBackup, precopy, readManifest } from "../backup.ts";
 import { stopTarget } from "../context.ts";
-import { messageOf, OpsError } from "../errors.ts";
+import { describeFailure, messageOf, notesOf, OpsError } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
 import { hex, keys, unstamp } from "../layout.ts";
 import { maskSecretEnv, secretEnvNames } from "../secrets.ts";
@@ -43,14 +43,14 @@ const sleeper = (ctx: UpdateContext) => ctx.poll.sleep ?? ((ms: number) => new P
 
 async function cutoverDatabase(ctx: UpdateContext, backupId: string, file: string): Promise<{ file: string; sha256: string; siteId: string | undefined }> {
   const manifest = await readManifest(ctx, backupId);
-  if (manifest?.db === null || manifest === null) throw new OpsError(`the cutover backup ${backupId} holds no database`, 1, backupId);
+  if (manifest?.db === null || manifest === null) throw new OpsError(`the cutover backup ${backupId} holds no database, so there is nothing to migrate from`, 1, backupId);
   const written = ctx.workspace.path(`${backupId}.db`);
   if (existsSync(written) && sha256File(written) === manifest.db.sha256) {
     copyFileSync(written, file);
     return { file, sha256: manifest.db.sha256, siteId: manifest.siteId };
   }
   const data = await ctx.backups.get(ctx.location + keys.db(backupId));
-  if (data === null || sha256(data) !== manifest.db.sha256) throw new OpsError(`the database of the cutover backup ${backupId} is missing or differs from its manifest`, 1, keys.db(backupId));
+  if (data === null || sha256(data) !== manifest.db.sha256) throw new OpsError(`the database of the cutover backup ${backupId} is ${data === null ? "missing" : "damaged: it differs from its manifest"}`, 1, keys.db(backupId));
   writeFileSync(file, data);
   return { file, sha256: manifest.db.sha256, siteId: manifest.siteId };
 }
@@ -80,13 +80,13 @@ function fingerprintSecrets(redactor: Redactor, recorded: RecordedConfiguration,
     ["health check endpoint", "healthCheck.endpoint", recorded.healthCheck.endpoint],
   ];
   for (const [field, element, value] of verbatim) {
-    if (value !== null && redactor.holds(value)) throw new OpsError(fixedText`the ${literal(field)} of the app holds a credential of the tool; the recorded configuration would keep it in the backup location, and a rollback restores it verbatim, so no fingerprint can stand in for it; move the credential into an environment variable of the app and deploy again`, 2, element);
+    if (value !== null && redactor.holds(value)) throw new OpsError(fixedText`the ${literal(field)} of the app holds a credential of the tool; the recorded configuration would keep it in the backup location, and a rollback restores it verbatim, so no fingerprint can stand in for it`, 2, element, { hint: fixedText`move the credential into an environment variable of the app and deploy again` });
   }
   return { ...recorded, env: maskSecretEnv(redactor, recorded, secretNames) };
 }
 
 async function putOnce(ctx: UpdateContext, key: string, text: string): Promise<void> {
-  if ((await ctx.backups.head(key)) !== null) throw new OpsError(`refusing to overwrite ${key}`, 1, key);
+  if ((await ctx.backups.head(key)) !== null) throw new OpsError(`refusing to overwrite ${key}: this run recorded the configuration already`, 1, key);
   await ctx.backups.put(key, new TextEncoder().encode(text), { contentType: "application/json" });
 }
 
@@ -163,27 +163,31 @@ export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
     const { stoppedAt } = await stopTarget(ctx);
     flow = { plan, from: plan.versions.from, pin: pinsCutover(plan), staged: staged.droplet, stoppedAt, cutoverBackup: null, promoted: null, startedAt: null, startedBefore: false };
   } catch (error) {
-    if (error instanceof Interrupted) throw stopBegun ? new Interrupted(error.signal, fixedText`the stop began, so the app may be stopped; do not start it by hand; run update abort --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)}`) : error;
+    if (error instanceof Interrupted) throw stopBegun ? new Interrupted(error.signal, fixedText`the stop began, so the app may be stopped; ${abortEndsRun(ctx)}`) : error;
     if (stopBegun) return failedStop(ctx, error);
     await record(ctx, step, "failed", { error: messageOf(error) }).catch(() => undefined);
     const exitCode = error instanceof OpsError && error.exitCode === 2 ? UPDATE_EXIT.usage : UPDATE_EXIT.refused;
-    return outcomeOf(ctx, exitCode, fixedText`the deploy stopped at ${literal(step)} before the app was stopped; production is unchanged: ${messageOf(error)}`);
+    return outcomeOf(ctx, exitCode, fixedText`the deploy stopped at ${literal(step)} before the app was stopped; production is unchanged: ${describeFailure(error)}`, error);
   }
   return afterStop(ctx, flow, "seal");
 }
+
+const abortEndsRun = (ctx: UpdateContext): string => fixedText`update abort --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)} starts the previous release and ends the run, while a start by hand leaves the run open, and an open run refuses every later deploy`;
+
+const LOST_BY_HAND = fixedText`what the app saves after a start by hand is lost once the run goes on`;
 
 async function failedStop(ctx: UpdateContext, error: unknown): Promise<UpdateOutcome> {
   const now = await ctx.target.status().catch(() => null);
   const runs = now?.state === "started";
   await record(ctx, "stop", "failed", { error: messageOf(error), appStopped: !runs }).catch(() => undefined);
-  if (runs) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the deploy stopped at stop: ${messageOf(error)}; the previous release runs, nothing else changed`);
-  return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the deploy failed at stop: ${messageOf(error)}; the app ${now === null ? literal("may be stopped (its state cannot be read)") : literal("is stopped")} and did not start again; do not start it by hand while the run is open; run update abort --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)}`);
+  if (runs) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the deploy stopped at stop: ${messageOf(error)}; the previous release runs, nothing else changed`, error);
+  return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the deploy failed at stop: ${messageOf(error)}; the app ${now === null ? literal("may be stopped (its state cannot be read)") : literal("is stopped")} and did not start again; ${abortEndsRun(ctx)}`, error);
 }
 
 function interruptedAfterStop(ctx: UpdateContext, step: DeployStep): string {
   const scope = fixedText`--env ${literal(ctx.envName)} --run ${literal(ctx.run.id)}`;
-  const state = step === "verify" ? "the new release runs and is not verified" : step === "start" ? "the new release may be starting and is not verified" : "the app is stopped; do not start it by hand";
-  return fixedText`${state}; run update resume ${scope} to continue the run, or update abort ${scope} to end it`;
+  const state = step === "verify" ? fixedText`the new release runs and is not verified` : step === "start" ? fixedText`the new release may be starting and is not verified` : fixedText`the app is stopped, and ${LOST_BY_HAND}`;
+  return fixedText`${state}; update resume ${scope} continues the run, update abort ${scope} ends it`;
 }
 
 function known(run: UpdateRun, flow: Pick<Flow, "staged" | "cutoverBackup" | "promoted">): UpdateRun {
@@ -241,7 +245,7 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
       step = "promote";
       if (!(await readUpdateRun(ctx, ctx.run.id)).records.some((r) => r.phase === "deploy" && r.step === "database-check" && r.state === "done")) throw new OpsError("the run holds no database-check that passed, so the migrated copy is not promoted", 1, "promote");
       await record(ctx, "promote", "started");
-      if (database === start.file && sha256File(start.file) !== start.sha256) throw new OpsError(fixedText`the database of the cutover backup ${literal(cutover)} changed on disk before its promotion`, 1, "promote");
+      if (database === start.file && sha256File(start.file) !== start.sha256) throw new OpsError(fixedText`the database of the cutover backup ${literal(cutover)} changed on disk before its promotion, so it is no longer what the backup holds`, 1, "promote");
       const clock = await appClock(ctx);
       const placing = { ...ctx, runId: ctx.run.id };
       const promoted = await promote({ store: ctx.app, prefix: ctx.env.app.replicaPrefix, target: ctx.target, database, ...(database === start.file ? { verifiedSha256: start.sha256 } : {}), origin: { kind: "upgrade", source: cutover }, signingKey: ctx.replicaSigningKey, siteId: start.siteId, serverNow: clock.now, skewMs: clock.skewMs, clock: ctx.clock, poll: ctx.poll, beforePlace: (generation) => recordPlacement(placing, generation) });
@@ -272,22 +276,22 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
     result = await ctx.steps.verify(ctx, { promoted: { generation: promoted.generation, nonce: promoted.nonce }, startedAt: flow.startedAt ?? ctx.clock(), cutoverBackup: flow.cutoverBackup });
   } catch (error) {
     if (error instanceof Interrupted) throw new Interrupted(error.signal, interruptedAfterStop(ctx, step));
-    const failure = fixedText`${literal(step)}: ${messageOf(error)}`;
+    const failure = fixedText`${literal(step)}: ${describeFailure(error)}`;
     await record(ctx, step, "failed", { error: messageOf(error) }).catch(() => undefined);
     if (step === "cutover-backup" && flow.cutoverBackup === null) await readUpdateRun(ctx, ctx.run.id).then((run) => releaseUnfinishedBackups(ctx, run)).catch(() => undefined);
     if (flow.startedBefore) return concludeVerify(ctx, "deploy", failedStart(failure), (run) => known(run, flow), true);
-    ctx.out.error(fixedText`the deploy failed after the stop at ${failure}; rolling back`);
+    ctx.out.error(fixedText`the deploy failed after the stop at ${failure}; rolling back`, notesOf(error));
     let ended: RollbackResult["ended"];
     try {
       ended = (await ctx.steps.rollback(ctx, known(await readUpdateRun(ctx, ctx.run.id), flow), { kind: "automatic", failure })).ended;
     } catch (cause) {
       const scope = fixedText`--env ${literal(ctx.envName)} --run ${literal(ctx.run.id)}`;
-      if (isClockRefusal(cause)) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the deploy failed at ${failure}, and the automatic rollback stopped before it changed anything: ${messageOf(cause)}; the app stays stopped; do not start it by hand; run update resume ${scope} from a machine whose clock is within ${MAX_SKEW_MS / 1000} s of the store's, which rolls back${flow.promoted === null ? fixedText`, or update abort ${scope}, which starts the previous release on the unchanged replica` : literal("")}`);
+      if (isClockRefusal(cause)) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the deploy failed at ${failure}, and the automatic rollback stopped before it changed anything: ${messageOf(cause)}; the app stays stopped, and ${LOST_BY_HAND}; update resume ${scope} rolls back from a machine whose clock is within ${MAX_SKEW_MS / 1000} s of the store's${flow.promoted === null ? fixedText`, update abort ${scope} starts the previous release on the unchanged replica` : literal("")}`, cause);
       const attempt = await readUpdateRun(ctx, ctx.run.id).catch(() => null);
       const reached = attempt === null ? "none" : previousReleaseStart(attempt);
-      if (attempt !== null && reached === "started") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the deploy failed at ${failure}, and the automatic rollback did not finish: ${messageOf(cause)}; the rollback started the previous release, which runs unverified; do not stop it by hand; run update resume ${scope}, which ${startedPrevious(attempt) === null ? literal("runs the rollback again") : literal("verifies it again")}`);
-      if (reached === "starting") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the deploy failed at ${failure}, and the automatic rollback did not finish: ${messageOf(cause)}; it was starting the previous release, so the app may run or be stopped (the status of the target shows which); do not start or stop it by hand; run update resume ${scope}, which continues the rollback`);
-      return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the deploy failed at ${failure}, and the automatic rollback did not finish: ${messageOf(cause)}; the app stays stopped; do not start it by hand; run update resume ${scope}, which runs the rollback again`);
+      if (attempt !== null && reached === "started") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the deploy failed at ${failure}, and the automatic rollback did not finish: ${messageOf(cause)}; the rollback started the previous release, which runs unverified; update resume ${scope} ${startedPrevious(attempt) === null ? literal("runs the rollback again") : literal("verifies it again; once that release is stopped by hand, it runs the whole rollback again, which discards what was saved since, after a question")}`, cause);
+      if (reached === "starting") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the deploy failed at ${failure}, and the automatic rollback did not finish: ${messageOf(cause)}; it was starting the previous release, so the app may run or be stopped (the status of the target shows which); update resume ${scope} continues the rollback: it verifies that release while it runs, and otherwise runs the rollback again`, cause);
+      return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the deploy failed at ${failure}, and the automatic rollback did not finish: ${messageOf(cause)}; the app stays stopped, and ${LOST_BY_HAND}; update resume ${scope} runs the rollback again`, cause);
     }
     if (ended === "stopped") return outcomeOf(ctx, UPDATE_EXIT.refused, stoppedAfterRollback(ctx, fixedText`the deploy failed at ${failure}`, flow.from));
     return outcomeOf(ctx, UPDATE_EXIT.rolledBack, flow.cutoverBackup === null ? fixedText`the deploy failed at ${failure} before its cutover backup; nothing was promoted, and the previous release runs again on the unchanged replica` : fixedText`the deploy failed at ${failure}; rolled back to the cutover state`);
@@ -340,21 +344,21 @@ const startedStep = (run: UpdateRun, step: string): boolean => run.records.some(
  * backup.
  */
 export async function continueDeploy(ctx: UpdateContext, run: UpdateRun): Promise<UpdateOutcome> {
-  if (run.state !== "down" && run.state !== "verifying") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`update run ${literal(run.runId)} is ${literal(run.state)}; only a deploy that stopped the app and has not concluded can be continued${run.state === "deploying" ? fixedText`; ${startedStep(run, "stop") ? literal("its stop began, so the app may be stopped") : literal("nothing changed yet")}: run update abort --env ${literal(ctx.envName)} --run ${literal(run.runId)} and deploy again` : literal("")}`);
+  if (run.state !== "down" && run.state !== "verifying") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`update run ${literal(run.runId)} is ${literal(run.state)}; only a deploy that stopped the app and has not concluded can be continued${run.state === "deploying" ? fixedText`; ${startedStep(run, "stop") ? literal("its stop began, so the app may be stopped") : literal("nothing changed yet")}; update abort --env ${literal(ctx.envName)} --run ${literal(run.runId)} ends it, then a new deploy can start` : literal("")}`);
   const stop = run.records.find((r) => r.phase === "deploy" && r.step === "stop" && r.state === "done");
   const stoppedAt = stop?.data.stoppedAt;
-  if (run.stagedDroplet === null || typeof stoppedAt !== "number") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`update run ${literal(run.runId)} records no staged droplet or no completed stop; run update ${run.cutoverBackup === null ? literal("abort") : literal("rollback")} --env ${literal(ctx.envName)} --run ${literal(run.runId)}`);
+  if (run.stagedDroplet === null || typeof stoppedAt !== "number") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`update run ${literal(run.runId)} records no staged droplet or no completed stop, so it cannot be continued; update ${run.cutoverBackup === null ? literal("abort") : literal("rollback")} --env ${literal(ctx.envName)} --run ${literal(run.runId)} ends it`);
   const startRecord = [...run.records].reverse().find((r) => r.phase === "deploy" && r.step === "start");
   const recordedStart = startRecord?.data.startedAt;
   const gate = run.records.find((r) => r.phase === "deploy" && r.step === "gate" && r.state === "done");
   const mismatch = releaseMismatch(ctx, run, gate) ?? (doneStep(run, "swap") ? null : await configurationMismatch(ctx, gate));
-  if (mismatch !== null) return outcomeOf(ctx, UPDATE_EXIT.usage, fixedText`refusing to continue update run ${literal(run.runId)}: ${mismatch}; continue it with the bundle or checkout that started it (node .kestrel-ops/run.mjs update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)}), or roll it back`);
+  if (mismatch !== null) return outcomeOf(ctx, UPDATE_EXIT.usage, fixedText`refusing to continue update run ${literal(run.runId)}: ${mismatch}; the bundle or checkout that started it continues it (node .kestrel-ops/run.mjs update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)}), and update rollback goes back to the previous release`);
   const pin = gate?.data.pin;
   const flow: Flow = { plan: null, from: run.versions?.from ?? null, pin: pin !== false, staged: run.stagedDroplet, stoppedAt, cutoverBackup: run.cutoverBackup, promoted: run.promoted === null ? null : { ...run.promoted, at: unstamp(run.promoted.generation) }, startedAt: typeof recordedStart === "number" ? recordedStart : null, startedBefore: startedStep(run, "start") };
   if (flow.promoted !== null) {
     if (!startedStep(run, "start")) {
       const newest = (await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)).at(-1);
-      if (newest?.name !== flow.promoted.generation) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the promoted generation ${literal(flow.promoted.generation)} is not the newest any more (${newest?.name ?? literal("none")} is); starting the release now would restore other data; run update rollback --env ${literal(ctx.envName)} --run ${literal(run.runId)}`);
+      if (newest?.name !== flow.promoted.generation) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the promoted generation ${literal(flow.promoted.generation)} is not the newest any more (${newest?.name ?? literal("none")} is); starting the release now would restore other data; update rollback --env ${literal(ctx.envName)} --run ${literal(run.runId)} goes back to the cutover state`);
       return afterStop(ctx, flow, doneStep(run, "swap") ? "start" : "swap");
     }
     return afterStop(ctx, flow, doneStep(run, "start") ? "verify" : "start");
@@ -365,7 +369,7 @@ export async function continueDeploy(ctx: UpdateContext, run: UpdateRun): Promis
     if (expected !== null) {
       const plan = await computePlan(ctx, (await cutoverDatabase(ctx, flow.cutoverBackup, ctx.workspace.path("cutover-plan.db"))).file);
       const hash = planHash(plan);
-      if (hash !== expected) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the plan of the cutover database (${hash.slice(0, 12)}) differs from the ${run.receipt === null ? literal("plan") : literal("receipt")} the gate ${run.receipt === null ? literal("recorded") : literal("matched")} (${expected.slice(0, 12)}); run update rollback --env ${literal(ctx.envName)} --run ${literal(run.runId)}`);
+      if (hash !== expected) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the plan of the cutover database (${hash.slice(0, 12)}) differs from the ${run.receipt === null ? literal("plan") : literal("receipt")} the gate ${run.receipt === null ? literal("recorded") : literal("matched")} (${expected.slice(0, 12)}), so the migrations were not rehearsed for this data; update rollback --env ${literal(ctx.envName)} --run ${literal(run.runId)} goes back to the previous release`);
       flow.plan = plan;
     }
     return afterStop(ctx, flow, "migrate");

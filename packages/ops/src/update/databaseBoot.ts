@@ -2,7 +2,7 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { OpsError } from "../errors.ts";
 import { fixedText, literal } from "../redact.ts";
-import { startLocally } from "./contentMigrations.ts";
+import { LOCAL_BOOT_HINT, startLocally } from "./contentMigrations.ts";
 import type { DatabaseCheck, DatabaseCheckResult, DatabaseProblem, UpdateContext } from "./types.ts";
 
 /** The variable that makes a host write the report of its boot into the file it names. */
@@ -10,7 +10,7 @@ export const BOOT_REPORT_ENV = "KESTREL_BOOT_REPORT";
 
 /** The refusal of a command that needs `update.localBoot` and finds none. */
 export function noLocalBoot(envName: string): OpsError {
-  return new OpsError(fixedText`update.localBoot of ${literal(envName)} names no local start of the release, which update prepare and deploy need to check the stored data against what the release declares; set it (command, dir, env, readyPath)`, 2, "update.localBoot");
+  return new OpsError(fixedText`update.localBoot of ${literal(envName)} names no local start of the release, which update prepare and deploy need to check the stored data against what the release declares`, 2, "update.localBoot", { hint: LOCAL_BOOT_HINT });
 }
 
 function problemsOf(report: string): DatabaseProblem[] | null {

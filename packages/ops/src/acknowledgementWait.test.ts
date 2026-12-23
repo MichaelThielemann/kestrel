@@ -78,7 +78,7 @@ describe("the wait of a restore for the app's acknowledgement", () => {
       const promoted = promotedOf(restored.json);
       expect(restored.stderr).toContain(`the app did not acknowledge ${promoted} within 1 s (update.syncWindowSeconds) after it became ready`);
       expect(restored.stderr).toContain(markerKey(PREFIXES.replica, promoted, "applied"));
-      expect(restored.stderr).toContain("check the app's log for a failed boot run or replication.sync");
+      expect(restored.stderr).toContain("hint: look for that key later; when it does not appear, look for a failed boot run or replication.sync in the log of the app");
       expect(restored.stderr).not.toContain("does not report its replication runtime version");
       expect(restored.stderr).not.toContain("without restore reporting");
     } finally {

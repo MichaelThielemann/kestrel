@@ -7,10 +7,11 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { runShapeMigrations, STORAGE_VERSIONS, type BlobOps, type ModuleRun, type ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { readManifest } from "../backup.ts";
-import { messageOf, OpsError } from "../errors.ts";
+import { OpsError } from "../errors.ts";
 import { fixedText } from "../redact.ts";
 import { keys } from "../layout.ts";
 import { sha256, sha256File, tables } from "../sqlite.ts";
+import { headOf, storeResult } from "../replica.ts";
 import type { ObjectStore } from "../store.ts";
 import { runContentMigrations } from "./contentMigrations.ts";
 import { openDatabase, refuseUnsanitizedSvgs } from "./plan.ts";
@@ -22,14 +23,6 @@ const FINISHED = new Set<ModuleRun["state"]>(["current", "recorded", "unrecorded
 
 const refused = (message: string): Result<never, BlobstoreError> => err(failure("TRANSIENT", `expand-only: ${message}`));
 
-async function guarded<T>(what: string, run: () => Promise<T>): Promise<Result<T, BlobstoreError>> {
-  try {
-    return ok(await run());
-  } catch (cause) {
-    return err(failure("TRANSIENT", `${what} failed: ${messageOf(cause)}`, { cause }));
-  }
-}
-
 /**
  * The app's store as the storage migrations of an update reach it: they read every key, and write only keys that do
  * not exist yet, copies server-side; a write over an existing key, a removal and a move are refused, so the old
@@ -37,7 +30,7 @@ async function guarded<T>(what: string, run: () => Promise<T>): Promise<Result<T
  */
 export function expandOnlyStore(store: ObjectStore): { blobs: Blobstore; blobOps: BlobOps } {
   const fresh = async (key: string): Promise<Result<void, BlobstoreError>> => {
-    const head = await guarded(`head ${key}`, () => store.head(key));
+    const head = await storeResult(`look up ${key}`, () => store.head(key));
     if (isErr(head)) return head;
     return head.value === null ? ok(undefined) : refused(`${key} exists and is never overwritten`);
   };
@@ -45,27 +38,23 @@ export function expandOnlyStore(store: ObjectStore): { blobs: Blobstore; blobOps
     put: async (key, data, options) => {
       const free = await fresh(key);
       if (isErr(free)) return free;
-      return guarded(`put ${key}`, () => store.put(key, data, options?.contentType === undefined ? {} : { contentType: options.contentType }));
+      return storeResult(`write ${key}`, () => store.put(key, data, options?.contentType === undefined ? {} : { contentType: options.contentType }));
     },
-    get: (key) => guarded(`get ${key}`, () => store.get(key)),
+    get: (key) => storeResult(`read ${key}`, () => store.get(key)),
     remove: async (key) => refused(`removing ${key} is refused`),
     move: async (from) => refused(`moving ${from} is refused`),
-    list: (prefix) => guarded(`list ${prefix}`, async () => (await store.list(prefix)).map((info) => ({ key: info.key, size: info.size }))),
+    list: (prefix) => storeResult(`list ${prefix}`, async () => (await store.list(prefix)).map((info) => ({ key: info.key, size: info.size }))),
   };
   const blobOps: BlobOps = {
     copy: async (from, to) => {
       const free = await fresh(to);
       if (isErr(free)) return free;
-      const source = await guarded(`head ${from}`, () => store.head(from));
+      const source = await storeResult(`look up ${from}`, () => store.head(from));
       if (isErr(source)) return source;
       if (source.value === null) return err(failure("NOT_FOUND", `${from} does not exist`));
-      return guarded(`copy ${from}`, () => store.copy(from, to, { ifMatch: source.value?.etag ?? "" }));
+      return storeResult(`copy ${from}`, () => store.copy(from, to, { ifMatch: source.value?.etag ?? "" }));
     },
-    head: async (key) => {
-      const head = await guarded(`head ${key}`, () => store.head(key));
-      if (isErr(head)) return head;
-      return ok(head.value === null ? null : { size: head.value.size, sha256: null });
-    },
+    head: (key) => headOf(store, key),
   };
   return { blobs, blobOps };
 }
@@ -130,7 +119,7 @@ async function shapeRun(ctx: UpdateContext, storages: readonly ModuleStorage[], 
     const { blobs, blobOps } = expandOnlyStore(ctx.app);
     const answers = ctx.answers.answers;
     const report = await runShapeMigrations({ storages, db, blobs, blobOps, apply, blobWrites: true, answers, now: ctx.clock });
-    if (isErr(report)) throw new OpsError(`the storage migrations of the release failed on the copy: ${report.error.message}; nothing outside the copy was removed or overwritten, so the migration starts again from the cutover backup`, 1, "storage-migrations");
+    if (isErr(report)) throw new OpsError(`the storage migrations of the release failed on the copy: ${report.error.message}; nothing outside the copy was removed or overwritten, so the migration starts again from the cutover backup`, 1, "storage-migrations", { cause: report.error });
     return report.value.modules;
   } finally {
     db.close();
@@ -156,10 +145,10 @@ export async function migrateCopy(ctx: UpdateContext, input: MigrateInput): Prom
 
   await record("copy", "started", { backupId: input.cutoverBackup });
   const manifest = await readManifest(ctx, input.cutoverBackup);
-  if (manifest === null) throw new OpsError(`the cutover backup ${input.cutoverBackup} has no manifest`, 1, input.cutoverBackup);
-  if (manifest.db === null) throw new OpsError(`the cutover backup ${input.cutoverBackup} holds no database`, 1, input.cutoverBackup);
+  if (manifest === null) throw new OpsError(`the cutover backup ${input.cutoverBackup} has no manifest, so there is nothing to migrate from`, 1, input.cutoverBackup);
+  if (manifest.db === null) throw new OpsError(`the cutover backup ${input.cutoverBackup} holds no database, so there is nothing to migrate from`, 1, input.cutoverBackup);
   const data = await ctx.backups.get(ctx.location + keys.db(manifest.id));
-  if (data === null || sha256(data) !== manifest.db.sha256) throw new OpsError(`the cutover backup ${input.cutoverBackup}: db.sqlite is missing or differs from its manifest`, 1, "db.sqlite");
+  if (data === null || sha256(data) !== manifest.db.sha256) throw new OpsError(`the cutover backup ${input.cutoverBackup}: db.sqlite is ${data === null ? "missing" : "damaged: it differs from its manifest"}`, 1, "db.sqlite");
   mkdirSync(dirname(outFile), { recursive: true });
   for (const file of [outFile, cutover]) for (const suffix of ["", "-wal", "-shm", "-journal", ".instance", ".instance-lock", ".instance-lock.info"]) rmSync(file + suffix, { force: true });
   writeFileSync(cutover, data, { mode: 0o600 });
@@ -171,7 +160,7 @@ export async function migrateCopy(ctx: UpdateContext, input: MigrateInput): Prom
   const planned = new Set(input.plan.storage.map((m) => m.id));
   const preview = await shapeRun(ctx, storages, outFile, false);
   const unplanned = pendingIds(preview).filter((id) => !planned.has(id));
-  if (unplanned.length > 0) throw new OpsError(fixedText`the copy needs storage migrations the plan does not name: ${unplanned.join(", ")}; run update prepare again`, 1, "storage-migrations");
+  if (unplanned.length > 0) throw new OpsError(fixedText`the copy needs storage migrations the plan does not name: ${unplanned.join(", ")}`, 1, "storage-migrations", { hint: fixedText`run update prepare again` });
   await refuseUnsanitizedSvgs(ctx, storages, preview);
   const storage = await shapeRun(ctx, storages, outFile, true);
   const unfinished = storage.filter((m) => !FINISHED.has(m.state));

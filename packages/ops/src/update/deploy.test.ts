@@ -282,7 +282,7 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
     expect(outcome.exitCode).toBe(1);
     expect(outcome.message).toContain("the automatic rollback did not finish: the previous release started but its readiness answers not-ready (503)");
     expect(outcome.message).toContain("the rollback started the previous release, which runs unverified");
-    expect(outcome.message).toContain(`update resume --env prod --run ${s.ctx.run.id}, which verifies it again`);
+    expect(outcome.message).toContain(`update resume --env prod --run ${s.ctx.run.id} verifies it again; once that release is stopped by hand, it runs the whole rollback again, which discards what was saved since, after a question`);
     expect(outcome.message).not.toContain("stays stopped");
   });
 
@@ -298,7 +298,7 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
     const outcome = await deploy(s.ctx);
     expect(outcome.exitCode).toBe(1);
     expect(outcome.message).toContain("it was starting the previous release, so the app may run or be stopped");
-    expect(outcome.message).toContain(`update resume --env prod --run ${s.ctx.run.id}, which continues the rollback`);
+    expect(outcome.message).toContain(`update resume --env prod --run ${s.ctx.run.id} continues the rollback`);
     expect(outcome.message).not.toContain("runs unverified");
     expect(outcome.message).not.toContain("stays stopped");
   });
@@ -313,8 +313,8 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
     const outcome = await deploy(s.ctx);
     expect(outcome.exitCode).toBe(1);
     expect(outcome.message).toContain("the automatic rollback did not finish: cf curl /v3/apps/app-guid/processes/web answered no JSON");
-    expect(outcome.message).toContain("the app stays stopped; do not start it by hand");
-    expect(outcome.message).toContain("which runs the rollback again");
+    expect(outcome.message).toContain("the app stays stopped, and what the app saves after a start by hand is lost once the run goes on");
+    expect(outcome.message).toContain("runs the rollback again");
   });
 
   it("ends with exit 1 and says the app stays stopped when the rollback after a failed step could start no previous droplet", async () => {
@@ -869,7 +869,7 @@ describe("the next command a failed deploy names", { timeout: 30_000 }, () => {
     const outcome = await deploy(ctx);
     expect(outcome.exitCode, outcome.message).toBe(1);
     expect(outcome.state, outcome.message).toBe("rolling-back");
-    expect(outcome.message).toContain(`run update resume --env prod --run ${ctx.run.id}`);
+    expect(outcome.message).toContain(`; update resume --env prod --run ${ctx.run.id} continues the rollback`);
     expect(outcome.message).not.toContain("update rollback");
     expect((await updateStatus(ctx, ctx.run.id)).run?.next).toBe(`kestrel update resume --env prod --run ${ctx.run.id}`);
     const run = await readUpdateRun(ctx, ctx.run.id);

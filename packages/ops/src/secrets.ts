@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { OpsContext } from "./context.ts";
-import { messageOf } from "./errors.ts";
+import { messageOf, notesOf } from "./errors.ts";
 import { updateSettings, type UpdateSettings } from "./environments.ts";
 import { confirm } from "./questions.ts";
 import { fixedText, literal, type Redactor } from "./redact.ts";
@@ -44,7 +44,7 @@ export async function recordSecrets(ctx: OpsContext): Promise<Pick<Manifest, "se
     for (const [name, value] of Object.entries(maskSecretEnv(ctx.redactor, recorded, names))) if ("fingerprint" in value) fingerprints[name] = value.fingerprint;
     return { secrets: { salt: recorded.salt, fingerprints } };
   } catch (cause) {
-    ctx.out.warn(fixedText`the secret variables of the app could not be fingerprinted for the backup, so a restore cannot check them against it: ${messageOf(cause)}`);
+    ctx.out.warn(fixedText`the secret variables of the app could not be fingerprinted for the backup, so a restore cannot check them against it: ${messageOf(cause)}`, notesOf(cause));
     return {};
   }
 }
@@ -79,12 +79,12 @@ export async function checkSecrets(ctx: OpsContext, manifest: Pick<Manifest, "id
   try {
     comparison = await target.compareSecrets(manifest.secrets.salt, manifest.secrets.fingerprints);
   } catch (cause) {
-    ctx.out.warn(fixedText`the secret variables of the app could not be compared with backup ${id}: ${messageOf(cause)}`);
+    ctx.out.warn(fixedText`the secret variables of the app could not be compared with backup ${id}, so the restore cannot check that they still match: ${messageOf(cause)}`, notesOf(cause));
     return none;
   }
   const bound = new Set(ctx.host?.storedDataSecretEnvNames ?? []);
   const mismatch: SecretMismatch = { bound: comparison.differing.filter((name) => bound.has(name)), other: comparison.differing.filter((name) => !bound.has(name)) };
-  if (mismatch.other.length > 0) ctx.out.warn(fixedText`${literal(mismatch.other.join(", "))} hold(s) another value than when backup ${id} was taken, or none; whatever the old value protects stays unreadable after the restore, so set the old value again before restoring if the app still needs it`);
+  if (mismatch.other.length > 0) ctx.out.warn(fixedText`${literal(mismatch.other.join(", "))} hold(s) another value than when backup ${id} was taken, or none; whatever the old value protects stays unreadable after the restore`, { hint: fixedText`set the old value again before restoring if the app still needs it` });
   if (mismatch.bound.length === 0) return mismatch;
   const names = literal(mismatch.bound.join(", "));
   const question = fixedText`${names} hold(s) another value than when backup ${id} was taken, or none, and the stored data depends on it: after the restore the second factors and known devices of every account stop working, and a single administrator is locked out. Put the earlier value back first, then restore. The values are not shown`;
@@ -95,8 +95,8 @@ export async function checkSecrets(ctx: OpsContext, manifest: Pick<Manifest, "id
 function reportUnrestorable(ctx: Pick<OpsContext, "out" | "host">, names: readonly string[]): void {
   const bound = new Set(ctx.host?.storedDataSecretEnvNames ?? []);
   for (const name of names) {
-    if (bound.has(name)) ctx.out.error(fixedText`${literal(name)} holds another value than when the update began, and the stored data depends on it: second factors and known devices of every account stop working, and a single administrator is locked out; its old value is not known and was not restored, so put the earlier value back and restart the app`);
-    else ctx.out.warn(fixedText`${literal(name)} holds another value than when the update began; its old value is not known and was not restored`);
+    if (bound.has(name)) ctx.out.error(fixedText`${literal(name)} holds another value than when the update began, and the stored data depends on it: second factors and known devices of every account stop working, and a single administrator is locked out; its old value is not known and was not restored`, { hint: fixedText`put the earlier value back and restart the app` });
+    else ctx.out.warn(fixedText`${literal(name)} holds another value than when the update began; its old value is not known and was not restored`, { hint: fixedText`put the earlier value back if the app still needs it` });
   }
 }
 

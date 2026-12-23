@@ -6,6 +6,7 @@ import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { Journal } from "../journal.ts";
 import { hex } from "../layout.ts";
 import { MemoryBucket, memoryStore } from "../memoryStore.ts";
+import type { FailureNotes } from "../errors.ts";
 import type { Output } from "../output.ts";
 import { Redactor } from "../redact.ts";
 import type { ObjectStore } from "../store.ts";
@@ -46,6 +47,8 @@ export interface CollectedOutput {
   info: string[];
   warn: string[];
   error: string[];
+  /** The fixes printed below lines of any stream. */
+  hints: string[];
 }
 
 /** A project with an environment `prod` on a {@link FakeUpdateTarget}, and contexts for update commands against it. */
@@ -85,7 +88,7 @@ export function createUpdateHarness(options: UpdateHarnessOptions = {}): UpdateH
     },
   };
   writeFileSync(join(root, "kestrel.environments.json"), JSON.stringify(environments, null, 2));
-  const output: CollectedOutput = { info: [], warn: [], error: [] };
+  const output: CollectedOutput = { info: [], warn: [], error: [], hints: [] };
   const workspaces: Array<{ dispose(): void }> = [];
   return {
     root,
@@ -103,7 +106,11 @@ export function createUpdateHarness(options: UpdateHarnessOptions = {}): UpdateH
       workspaces.push(workspace);
       const run = ctxOptions.run ?? { runId, lastSeq: 0 };
       const journal = new Journal(run.runId, store, LOCATION, redactor, Date.now, workspace.path("journal.jsonl"), run.lastSeq);
-      const out: Output = { info: (line) => output.info.push(redactor.apply(line)), warn: (line) => output.warn.push(redactor.apply(line)), error: (line) => output.error.push(redactor.apply(line)) };
+      const collect = (lines: string[]) => (line: string, notes?: FailureNotes): void => {
+        lines.push(redactor.apply(line));
+        if (notes?.hint !== undefined) output.hints.push(redactor.apply(notes.hint));
+      };
+      const out: Output = { info: collect(output.info), warn: collect(output.warn), error: collect(output.error) };
       const ctx: UpdateContext = {
         envName: "prod",
         env,

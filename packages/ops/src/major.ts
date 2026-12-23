@@ -46,11 +46,11 @@ export async function checkMajor(ctx: OpsContext, manifest: Manifest): Promise<v
   const running = await runningMajor(ctx);
   const id = literal(manifest.id);
   if (running.major === null) {
-    ctx.out.warn(fixedText`the restore cannot tell which Kestrel major the environment runs (${running.unknown}), so it cannot check that backup ${id} matches it; restore only a backup of the major that runs`);
+    ctx.out.warn(fixedText`the restore cannot tell which Kestrel major the environment runs (${running.unknown}), so it cannot check that backup ${id} matches it; a backup of another major does not start under the one that runs`, { hint: fixedText`restore only a backup of the major that runs` });
     return;
   }
   if (data === null) {
-    ctx.out.warn(fixedText`backup ${id} names no Kestrel version, so the restore cannot check that it matches Kestrel ${running.major}, which the environment runs`);
+    ctx.out.warn(fixedText`backup ${id} names no Kestrel version, so the restore cannot check that it matches Kestrel ${running.major}, which the environment runs; a backup of another major does not start under it`, { hint: fixedText`restore only a backup of the major that runs` });
     return;
   }
   if (data === running.major) return;

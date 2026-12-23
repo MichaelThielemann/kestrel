@@ -91,7 +91,7 @@ describe("a backup over a restore that failed while it placed its generation", (
       for (const args of [["backup", "create", "--freeze", "--yes", "--answers", h.answers({ "unsealed-stop": "accept" })], ["backup", "create", "--yes"]]) {
         const refused = await h.run(args);
         expect(refused.code, args.join(" ")).toBe(1);
-        expect(refused.stderr).toMatch(/generation \d{8}T\d{6}Z is an unfinished placement of a restore that failed; run that restore again/);
+        expect(refused.stderr).toMatch(/generation \d{8}T\d{6}Z is an unfinished placement of a restore that failed, and nothing confirmed that it is complete;.*\nhint: run that restore again\n/);
         expect(refused.stderr).not.toContain("stop went without teardown");
       }
       expect((await h.store.list(LOCATION)).filter((info) => info.key.endsWith("/manifest.json")).length).toBe(before);
@@ -197,7 +197,7 @@ describe("a restore that fails after it changed the store", () => {
       expect(restored.code).toBe(1);
       expect(restored.stderr).not.toContain("stays stopped");
       expect(restored.stderr).toContain("did not become ready");
-      expect(restored.stderr).toMatch(/started the app again; check it, or restore the pre-restore backup prod-\d{8}T\d{6}Z-pre-restore-[0-9a-f]{4}/);
+      expect(restored.stderr).toMatch(/started the app again before it failed\nhint: check the site, or restore the pre-restore backup prod-\d{8}T\d{6}Z-pre-restore-[0-9a-f]{4}, which discards what was saved since\n/);
       expect((await h.app.status()).state).toBe("started");
     } finally {
       await h.dispose();
@@ -240,7 +240,7 @@ describe("a restore that fails after it changed the store", () => {
       failNext((key) => key.endsWith("-blobs-done.json"));
       const restored = await h.run(["restore", "--backup", id, "--no-safety-backup", "--yes", "--answers", h.answers({ "access-changes": "accept" })]);
       expect(restored.code).toBe(1);
-      expect(restored.stderr).toContain("the app stays stopped. Run the restore again");
+      expect(restored.stderr).toContain("the app stays stopped\nhint: run the restore again\n");
       expect(restored.stderr).not.toContain("or restore the pre-restore backup");
       expect((await h.app.status()).state).toBe("stopped");
     } finally {

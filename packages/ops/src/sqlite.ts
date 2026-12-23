@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { OpsError } from "./errors.ts";
+import { storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import { describeFailure, LocalDiskFull, OpsError } from "./errors.ts";
 
 /** The persistence collection that holds login sessions; a restore empties it. */
 export const SESSIONS_TABLE = "authn_sessions";
@@ -25,7 +26,12 @@ function withDb<T>(file: string, readOnly: boolean, use: (db: DatabaseSync) => T
 
 /** Writes a compact, self-contained copy of `source` to `target` (no `-wal`); `target` must not exist. */
 export function vacuumInto(source: string, target: string): void {
-  withDb(source, false, (db) => db.prepare("VACUUM INTO ?").run(target));
+  try {
+    withDb(source, false, (db) => db.prepare("VACUUM INTO ?").run(target));
+  } catch (cause) {
+    if (storageReasonOf(cause) === "storage-full") throw new LocalDiskFull(`could not write a compact copy of the database to ${target}: no space left`, { cause });
+    throw new OpsError(`the database ${source} cannot be copied: ${describeFailure(cause, "VACUUM INTO")}`, 1, "db.sqlite", { cause });
+  }
   for (const suffix of ["-wal", "-shm"]) rmSync(target + suffix, { force: true });
 }
 
@@ -38,7 +44,7 @@ export function integrityCheck(file: string): string {
         .join("; "),
     );
   } catch (cause) {
-    return cause instanceof Error ? cause.message : String(cause);
+    return describeFailure(cause, "PRAGMA integrity_check");
   }
 }
 
@@ -232,7 +238,7 @@ function requireAuthPair(current: string[]): void {
   const users = current.includes(USERS_TABLE);
   if (users === current.includes(SESSIONS_TABLE)) return;
   const missing = users ? SESSIONS_TABLE : USERS_TABLE;
-  throw new OpsError(`the current database has no ${missing} table although the login module creates it together with ${users ? USERS_TABLE : SESSIONS_TABLE}`);
+  throw new OpsError(`the current database has no ${missing} table although the login module creates it together with ${users ? USERS_TABLE : SESSIONS_TABLE}, so its accounts cannot be compared`);
 }
 
 /**

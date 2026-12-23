@@ -1,9 +1,9 @@
 import { copyFileSync, mkdirSync } from "node:fs";
-import { failure, err, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
+import { failure, err, isErr } from "@michaelthielemann/kestrel-contracts/errors";
 import { runShapeMigrations, type BlobOps } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
-import { messageOf, OpsError } from "../errors.ts";
+import { describeFailure, messageOf, OpsError } from "../errors.ts";
 import { MemoryBucket, memoryStore } from "../memoryStore.ts";
-import { blobstoreOf, MAX_SKEW_MS, refuseRuntimeBefore6 } from "../replica.ts";
+import { blobstoreOf, headOf, MAX_SKEW_MS, refuseRuntimeBefore6, storeResult } from "../replica.ts";
 import { serverClock } from "../serverTime.ts";
 import { integrityCheck, referencedBlobs, sha256 } from "../sqlite.ts";
 import { listMap, type ObjectInfo, type ObjectStore } from "../store.ts";
@@ -99,22 +99,12 @@ export function overlayStore(base: ObjectStore): ObjectStore {
 function overlayOps(store: ObjectStore): BlobOps {
   return {
     copy: async (from, to) => {
-      try {
-        if ((await store.head(from)) === null) return err(failure("NOT_FOUND", `${from} does not exist`));
-        await store.copy(from, to);
-        return ok(undefined);
-      } catch (cause) {
-        return err(failure("TRANSIENT", `copy ${from} failed`, { cause }));
-      }
+      const source = await headOf(store, from);
+      if (isErr(source)) return source;
+      if (source.value === null) return err(failure("NOT_FOUND", `${from} does not exist`));
+      return storeResult(`copy ${from}`, () => store.copy(from, to));
     },
-    head: async (key) => {
-      try {
-        const info = await store.head(key);
-        return ok(info === null ? null : { size: info.size, sha256: null });
-      } catch (cause) {
-        return err(failure("TRANSIENT", `head ${key} failed`, { cause }));
-      }
-    },
+    head: (key) => headOf(store, key),
   };
 }
 
@@ -201,7 +191,7 @@ async function rehearse(ctx: UpdateContext, plan: UpdatePlan, copy: string, opti
 async function preflightProblems(ctx: UpdateContext): Promise<{ problems: string[]; data: Record<string, unknown> }> {
   const pre = await ctx.target.preflight();
   const problems: string[] = [];
-  if (pre.instances > 1 || pre.running > 1) problems.push(`the app is scaled to ${Math.max(pre.instances, pre.running)} instances; an update needs exactly one`);
+  if (pre.instances > 1 || pre.running > 1) problems.push(`the app is scaled to ${Math.max(pre.instances, pre.running)} instances; an update needs exactly one, since a second one would go on writing`);
   if (pre.activeDeployment !== null) problems.push(`a deployment of the platform is in progress (${pre.activeDeployment})`);
   if (pre.healthCheck !== "http") ctx.out.warn(`the app's health check is ${pre.healthCheck}; an http check on a liveness path that answers while the release boots lets the platform replace an instance that stops answering, without restarting one that is still booting`);
   const unreachable = await unreachableReadiness(ctx, pre);
@@ -213,12 +203,12 @@ async function preflightProblems(ctx: UpdateContext): Promise<{ problems: string
 
 function checkRunningRelease(ctx: UpdateContext, plan: UpdatePlan): void {
   refuseRuntimeBefore6(runtimeOf(plan.versions.from));
-  if (plan.versions.from === null) ctx.out.warn(fixedText`the running versions are unknown: neither an earlier deploy nor the target outside the release's own installation names them, so the update cannot check that the app runs a release from 6 on; to name them, point the target's dir at an installation of the running release and run update prepare again`);
+  if (plan.versions.from === null) ctx.out.warn(fixedText`the running versions are unknown: neither an earlier deploy nor the target outside the release's own installation names them, so the update cannot check that the app runs a release from 6 on, and an earlier one seals no replica at its stop`, { hint: fixedText`point the target's dir at an installation of the running release and run update prepare again` });
 }
 
-async function failed(ctx: UpdateContext, step: PrepareStep, message: string, exitCode: 1 | 2 = 1): Promise<never> {
+async function failed(ctx: UpdateContext, step: PrepareStep, message: string, exitCode: 1 | 2 = 1, cause?: unknown): Promise<never> {
   await record(ctx, step, "failed", { error: message }).catch(() => undefined);
-  throw new OpsError(message, exitCode, step);
+  throw new OpsError(message, exitCode, step, { cause });
 }
 
 /**
@@ -244,7 +234,7 @@ export async function prepare(ctx: UpdateContext, options: PrepareOptions): Prom
     try {
       await ctx.target.checkReleaseConfiguration?.({ dir: ctx.release.dir }, { resolveSources: false });
     } catch (error) {
-      return await failed(ctx, "preflight", `preflight: the configuration of the release: ${messageOf(error)}`, error instanceof OpsError ? error.exitCode : 1);
+      return await failed(ctx, "preflight", `preflight: the configuration of the release: ${describeFailure(error)}`, error instanceof OpsError ? error.exitCode : 1, error);
     }
     await record(ctx, "preflight", "done", pre.data);
 
@@ -270,13 +260,13 @@ export async function prepare(ctx: UpdateContext, options: PrepareOptions): Prom
     step = "receipt";
     const receipt: UpdateReceipt = { schema: "kestrel-ops/update-receipt@1", env: ctx.envName, runId: ctx.run.id, createdAt: ctx.clock(), tool: ctx.tool, versions: plan.versions, planHash: hash, plan, rehearsal };
     const key = updateKeys.receipt(ctx.envName, hash, ctx.run.id);
-    if ((await ctx.backups.head(ctx.location + key)) !== null) return await failed(ctx, "receipt", `refusing to overwrite ${key}`);
+    if ((await ctx.backups.head(ctx.location + key)) !== null) return await failed(ctx, "receipt", `refusing to overwrite ${key}: this run wrote its receipt already`);
     await ctx.backups.put(ctx.location + key, new TextEncoder().encode(ctx.redactor.document(receipt, 2) + "\n"), { contentType: "application/json" });
     await record(ctx, "receipt", "done", { planHash: hash, key });
     const outcome = await outcomeOf(ctx, UPDATE_EXIT.done, fixedText`receipt written (versions and plan ${literal(hash.slice(0, 12))}). Next: commit the update and run the deploy pipeline`);
     return { receipt, outcome };
   } catch (error) {
     if (error instanceof OpsError && error.element === step) throw error;
-    return failed(ctx, step, `${step}: ${messageOf(error)}`, error instanceof OpsError ? error.exitCode : 1);
+    return failed(ctx, step, `${step}: ${describeFailure(error)}`, error instanceof OpsError ? error.exitCode : 1, error);
   }
 }

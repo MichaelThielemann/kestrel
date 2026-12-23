@@ -1,9 +1,9 @@
 import type { Environment, UpdateSettings } from "./environments.ts";
-import { messageOf, OpsError } from "./errors.ts";
+import { messageOf, notesOf, OpsError } from "./errors.ts";
 import type { Journal } from "./journal.ts";
 import type { Output } from "./output.ts";
 import type { AnswerSource } from "./questions.ts";
-import type { Redactor } from "./redact.ts";
+import { fixedText, type Redactor } from "./redact.ts";
 import type { PollOptions } from "./replica.ts";
 import type { ObjectStore } from "./store.ts";
 import type { Target, TargetFacts } from "./target.ts";
@@ -71,6 +71,14 @@ export function runtimeVersion(facts: TargetFacts): string | null {
   return facts.packages[REPLICATION_PACKAGE] ?? null;
 }
 
+/** Starts the app a failed step stopped; a start that fails is printed, since the error of the step ends the command. */
+export async function startAfterFailure(ctx: OpsContext): Promise<void> {
+  await startTarget(ctx).catch((cause: unknown) => ctx.out.error(fixedText`starting the app again failed: ${messageOf(cause)}; the app may be down`, notesOf(cause)));
+}
+
+/** The fix for an app that started but did not pass its readiness check in time. */
+export const READY_HINT = fixedText`look for the reason in the log of the app; when its start only takes longer, raise update.readyTimeoutSeconds of the environment`;
+
 async function startAgain(ctx: OpsContext): Promise<void> {
   const now = await ctx.target.status().catch(() => null);
   if (now?.state === "started") {
@@ -78,7 +86,7 @@ async function startAgain(ctx: OpsContext): Promise<void> {
     return;
   }
   ctx.out.error(now === null ? "the state of the app cannot be read after the stop; starting it again" : "the app was stopped; starting it again");
-  await startTarget(ctx).catch((cause: unknown) => ctx.out.error(`starting the app again failed: ${messageOf(cause)}`));
+  await startAfterFailure(ctx);
 }
 
 /**
@@ -103,7 +111,7 @@ export async function stopTarget(ctx: OpsContext): Promise<{ stoppedAt: number; 
 
 /** Records a journal entry, reporting a failure to write it as a warning instead of failing the step it describes. */
 export async function recordQuietly(ctx: OpsContext, step: string, state: "done" | "failed", data: Record<string, unknown>): Promise<void> {
-  await ctx.journal.record(step, state, data).catch((cause: unknown) => ctx.out.warn(`the journal entry ${step}-${state} could not be written: ${messageOf(cause)}`));
+  await ctx.journal.record(step, state, data).catch((cause: unknown) => ctx.out.warn(fixedText`the journal entry ${step}-${state} could not be written, so the journal of the run lacks it: ${messageOf(cause)}`, notesOf(cause)));
 }
 
 /** Starts the target and waits for its readiness check; `started` is called once the start resolved, before the wait. */
@@ -112,5 +120,5 @@ export async function startTarget(ctx: OpsContext, started?: () => void): Promis
   started?.();
   const ready = await ctx.target.waitReady(ctx.readyTimeoutMs);
   await recordQuietly(ctx, "start", ready ? "done" : "failed", { ready });
-  if (!ready) throw new OpsError(`the app did not become ready within ${Math.round(ctx.readyTimeoutMs / 1000)} s`, 1, "target");
+  if (!ready) throw new OpsError(`the app did not become ready within ${Math.round(ctx.readyTimeoutMs / 1000)} s: its readiness check did not pass`, 1, "target", { hint: READY_HINT });
 }

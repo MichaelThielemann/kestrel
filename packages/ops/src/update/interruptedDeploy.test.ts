@@ -80,7 +80,7 @@ describe("a deploy interrupted after the stop", { timeout: 60_000 }, () => {
     expect(run.state).toBe("down");
     expect((await h.target.status()).state).toBe("stopped");
     expect(stderr).toContain("interrupted by SIGTERM");
-    expect(stderr).toContain("the app is stopped; do not start it by hand");
+    expect(stderr).toContain("the app is stopped, and what the app saves after a start by hand is lost once the run goes on");
     expect(stderr).toContain(`update resume --env prod --run ${run.runId}`);
     expect(stderr).toContain(`update abort --env prod --run ${run.runId}`);
   });

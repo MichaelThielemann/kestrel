@@ -24,9 +24,14 @@ function refusingProbeDeletes(store: ObjectStore): ObjectStore {
   };
 }
 
-function collecting(): { out: Output; warnings: string[] } {
+function collecting(): { out: Output; warnings: string[]; hints: (string | undefined)[] } {
   const warnings: string[] = [];
-  return { out: { info: () => undefined, warn: (line) => warnings.push(line), error: () => undefined }, warnings };
+  const hints: (string | undefined)[] = [];
+  const warn: Output["warn"] = (line, notes) => {
+    warnings.push(line);
+    hints.push(notes?.hint);
+  };
+  return { out: { info: () => undefined, warn, error: () => undefined }, warnings, hints };
 }
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -54,7 +59,7 @@ describe("the clock probe of a key that may not delete it", () => {
   it("still measures the store's clock and warns once per command, naming the probe and backup prune", async () => {
     const bucket = new MemoryBucket("clock-probe");
     const store = refusingProbeDeletes(memoryStore(bucket));
-    const { out, warnings } = collecting();
+    const { out, warnings, hints } = collecting();
     const h = createHarness({ store });
     const env = loadEnvironments(h.root).prod;
     await h.dispose();
@@ -66,7 +71,7 @@ describe("the clock probe of a key that may not delete it", () => {
     expect(Math.abs(second.skewMs)).toBeLessThan(5_000);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain(`${LOCATION}probes/a1b2c3-`);
-    expect(warnings[0]).toContain("backup prune");
+    expect(hints).toEqual(["run backup prune with credentials that may delete there; it removes stale probes"]);
     expect([...bucket.objects.keys()].filter(isProbe)).toHaveLength(2);
   });
 
@@ -95,7 +100,7 @@ describe("the clock probe of a key that may not delete it", () => {
       expect(report.json).toMatchObject({ protectedFromApp: "yes", problems: [] });
       const warnings = report.stderr.split("\n").filter((line) => line.startsWith("warning: "));
       expect(warnings).toHaveLength(1);
-      expect(warnings[0]).toContain("backup prune");
+      expect(report.stderr).toContain("hint: run backup prune with credentials that may");
       expect([...bucket.objects.keys()].filter(isProbe)).toHaveLength(2);
     } finally {
       await h.dispose();
@@ -141,7 +146,7 @@ describe("the clock probe of a key that may not delete it", () => {
       expect(warnings).toHaveLength(1);
       expect(warnings[0]).toContain("2 stale probe(s)");
       expect(warnings[0]).toContain(`${LOCATION}probes/0a1b2c-9f8e`);
-      expect(warnings[0]).toContain("backup prune");
+      expect(pruned.stderr).toContain("hint: run backup prune with credentials that may list and delete there");
     } finally {
       await h.dispose();
     }

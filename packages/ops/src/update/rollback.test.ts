@@ -564,7 +564,7 @@ describe("update rollback", () => {
     const { ctx, run } = await continueRun(s, deployed.runId, "update rollback", { yes: false });
     const refused = await rollbackCommand(ctx, run);
     expect(refused.exitCode).toBe(UPDATE_EXIT.refused);
-    expect(refused.message).toContain("starting it again failed");
+    expect(refused.message).toContain("starting the app again failed: start refused; the app may be down");
     const after = await runOf(s, deployed.runId);
     expect(after.state).toBe("rolling-back");
     expect(nextCommand(after, "update deploy")).toBe(`kestrel update rollback --env prod --run ${deployed.runId}`);

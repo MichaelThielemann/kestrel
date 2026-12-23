@@ -170,7 +170,7 @@ describe("the running release prepare checks", { timeout: 30_000 }, () => {
     const { outcome } = await prepare(await h.context({ command: "update prepare" }), { fullMedia: false });
     expect(outcome.exitCode, outcome.message).toBe(0);
     expect(warned(h)).toContain("the running versions are unknown");
-    expect(warned(h)).toContain("point the target's dir at an installation of the running release");
+    expect(h.output.hints).toContain("point the target's dir at an installation of the running release and run update prepare again");
   });
 
   it("gives no warning when the target names the running versions", async () => {

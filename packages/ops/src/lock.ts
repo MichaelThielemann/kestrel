@@ -64,7 +64,7 @@ export interface Lock {
 export async function acquireLock(store: ObjectStore, location: string, runId: string, command: string, clock: () => number): Promise<Lock> {
   const others = (await heldLocks(store, location, clock())).filter((l) => l.runId !== runId);
   const other = others[0];
-  if (other) throw new OpsError(fixedText`another run holds the lock: ${holder(other)}, since ${literal(new Date(other.since).toISOString())}; once that process no longer runs, run the command again with --break-lock and the answer "break-lock": "accept"`, 1, "lock");
+  if (other) throw new OpsError(fixedText`another run holds the lock: ${holder(other)}, since ${literal(new Date(other.since).toISOString())}`, 1, "lock", { hint: fixedText`wait until that process has ended; only when it no longer runs, run the command again with --break-lock and the answer "break-lock": "accept", since two runs at once can mix their states in the store` });
   await store.put(location + keys.lock(runId, clock(), "start"), jsonBytes({ runId, command, host: hostname(), pid: process.pid, at: clock() }), { contentType: "application/json" });
   const timer = setInterval(() => {
     store.put(location + keys.lock(runId, clock(), "beat"), jsonBytes({ runId, at: clock() }), { contentType: "application/json" }).catch(() => undefined);

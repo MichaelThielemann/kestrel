@@ -17,7 +17,7 @@ async function saveBits(ctx: UpdateContext, run: UpdateRun, guid: string): Promi
   const file = ctx.workspace.path(`droplet-${guid}`);
   if (!(await ctx.target.saveDroplet(guid, file))) return null;
   await ctx.backups.put(ctx.location + key, new Uint8Array(readFileSync(file)), { contentType: "application/octet-stream" });
-  if ((await ctx.backups.head(ctx.location + key)) === null) throw new OpsError(fixedText`the bits of droplet ${literal(guid)} do not read back from ${key}`, 1, key);
+  if ((await ctx.backups.head(ctx.location + key)) === null) throw new OpsError(fixedText`the bits of droplet ${literal(guid)} do not read back from ${key}, so a rollback would lack them`, 1, key);
   return key;
 }
 
@@ -55,7 +55,7 @@ async function removeObsoleteCode(ctx: UpdateContext, runIds: readonly string[])
     for (const key of saved) await ctx.backups.delete(key).catch((error: unknown) => leave(key, error));
     await removeRecordedConfiguration(ctx, runId).catch((error: unknown) => leave(ctx.location + updateKeys.configuration(ctx.envName, runId), error));
   }
-  if (refusal !== null) ctx.out.warn(fixedText`what earlier releases saved (code and recorded configuration), which no rollback needs any more, stays: deleting it failed (${refusal}); kestrel backup prune --env ${literal(ctx.envName)} removes it with credentials that may delete under ${ctx.location}${literal("updates/")} once it is a day old: ${left.join(", ")}`);
+  if (refusal !== null) ctx.out.warn(fixedText`what earlier releases saved (code and recorded configuration), which no rollback needs any more, stays, since deleting it failed: ${refusal}; kestrel backup prune --env ${literal(ctx.envName)} removes it with credentials that may delete under ${ctx.location}${literal("updates/")} once it is a day old: ${left.join(", ")}`);
   return left;
 }
 
@@ -85,7 +85,7 @@ export async function retire(ctx: UpdateContext, run: UpdateRun): Promise<Retire
       savedDroplet = await saveBits(ctx, run, previous);
       if (savedDroplet === null) ctx.out.warn(fixedText`the target hands out no bits of droplet ${literal(previous)}; once it is deleted, a rollback of run ${literal(run.runId)} brings back the cutover state but leaves the app stopped`);
     } catch (error) {
-      ctx.out.warn(fixedText`saving the bits of droplet ${literal(previous)} failed (${messageOf(error)}); it is deleted all the same, so no old release starts on the converted data, and a rollback of run ${literal(run.runId)} brings back the cutover state but leaves the app stopped`);
+      ctx.out.warn(fixedText`saving the bits of droplet ${literal(previous)} failed: ${messageOf(error)}; it is deleted all the same, so no old release starts on the converted data, and a rollback of run ${literal(run.runId)} brings back the cutover state but leaves the app stopped`);
     }
   }
   const revisions = await ctx.target.listRevisions();

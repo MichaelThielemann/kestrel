@@ -1,6 +1,6 @@
 import { isKestrelError } from "@michaelthielemann/kestrel/errors";
-import { storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
-import { fixedText } from "./redact.ts";
+import { STORAGE_REASONS, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import { fixedText, literal } from "./redact.ts";
 
 /** What stands beside the message of an {@link OpsError}. */
 export interface OpsErrorOptions {
@@ -70,6 +70,23 @@ export function notesOf(cause: unknown): FailureNotes {
   const hint = firstText(cause, "hint") ?? (storageReasonOf(cause) === "storage-full" ? FULL_DISK_HINT : undefined);
   const output = firstText(cause, "output");
   return { ...(hint === undefined ? {} : { hint }), ...(output === undefined ? {} : { output }) };
+}
+
+const WRITTEN_FOR_THE_OPERATOR: ReadonlySet<string> = new Set(["OpsError", "StoreError", "LocalDiskFull", "PreconditionFailed", "ObjectMissing", "Interrupted"]);
+
+/** The disk of this machine took no more bytes; it says nothing about the replica or the backup that was read. */
+export class LocalDiskFull extends Error {
+  override readonly name = "LocalDiskFull";
+  readonly hint = FULL_DISK_HINT;
+}
+
+/** The message of a caught value when a part of the tool wrote it for the operator, otherwise the cause as far as it is known with the text of the error, after `<what> failed:` when `what` is given. */
+export function describeFailure(error: unknown, what?: string): string {
+  const message = messageOf(error);
+  if (isKestrelError(error) || (error instanceof Error && WRITTEN_FOR_THE_OPERATOR.has(error.name))) return message;
+  const name = error instanceof Error && error.name !== "Error" ? `${error.name}: ` : "";
+  const reason = error instanceof Error && Reflect.get(error, "code") === "ENOENT" ? "no such file or folder" : STORAGE_REASONS[storageReasonOf(error)].text;
+  return fixedText`${literal(what === undefined ? "" : `${what} failed: `)}${literal(reason)} (${name}${message})`;
 }
 
 /** The message of a caught value; one without a message is named by its code or its name. */

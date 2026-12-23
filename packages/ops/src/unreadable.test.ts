@@ -73,3 +73,49 @@ describe("restore over a replica that cannot be read", { timeout: 30_000 }, () =
     });
   }
 });
+
+describe("a backup of the running app over a replica that cannot be read", { timeout: 30_000 }, () => {
+  const NEW_SNAPSHOT = "hint: the running app may still hold a sound database: take a new snapshot there with replication.snapshot, then run the backup again\n";
+
+  it("names a missing generation and where to look for it", async () => {
+    const bucket = new MemoryBucket("live-empty");
+    const h = createHarness({ store: memoryStore(bucket) });
+    try {
+      await h.app.start();
+      await h.app.seed();
+      for (const key of [...bucket.objects.keys()]) if (key.startsWith(PREFIXES.replica)) bucket.objects.delete(key);
+      const refused = await h.run(["backup", "create", "--yes"]);
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain(`the replica under ${PREFIXES.replica} has no generation, so there is no database to read\nhint: check that the app replicates and that app.replicaPrefix names the prefix it writes to\n`);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  for (const [label, damage] of [
+    ["a segment is missing", (bucket: MemoryBucket, segments: readonly string[]) => void bucket.objects.delete(segments.at(0) ?? "")],
+    ["a segment is damaged", (bucket: MemoryBucket, segments: readonly string[]) => bucket.tamper(segments.at(0) ?? "", new TextEncoder().encode("no frames"))],
+  ] as const) {
+    it(`says that no backup was written when ${label}, and names the snapshot that can still save the state`, async () => {
+      const bucket = new MemoryBucket(`live-${label}`);
+      const h = createHarness({ store: memoryStore(bucket) });
+      try {
+        await h.app.start();
+        await h.app.seed();
+        h.app.run(`INSERT INTO pages VALUES ('late', 'Late', 'saved later')`);
+        await h.app.sync();
+        const segments = (await listGenerations(h.store, PREFIXES.replica)).at(-1)?.segments.map((segment) => segment.key) ?? [];
+        expect(segments.length).toBeGreaterThan(1);
+        damage(bucket, segments);
+        const refused = await h.run(["backup", "create", "--yes", "--json"]);
+        expect(refused.code).toBe(1);
+        expect(refused.stderr).toContain("; no backup was written, and a start on an empty disk cannot take this generation either\n");
+        expect(refused.stderr).toContain(NEW_SNAPSHOT);
+        expect(JSON.stringify(refused.json)).not.toContain("take a new snapshot");
+        expect((await h.app.status()).state).toBe("started");
+      } finally {
+        await h.dispose();
+      }
+    });
+  }
+});

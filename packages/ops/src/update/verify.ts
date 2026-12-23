@@ -1,8 +1,8 @@
-import { messageOf } from "../errors.ts";
+import { describeFailure, messageOf, notesOf } from "../errors.ts";
 import { recordQuietly } from "../context.ts";
 import { Interrupted } from "../interrupt.ts";
 import { listGenerations, readAcknowledgement, type Generation } from "../replica.ts";
-import { readManifest, siteKeys } from "../backup.ts";
+import { readManifest, siteKeys } from "../manifest.ts";
 import { readUpdateRun, reportOf } from "./journal.ts";
 import { guardRollback, wroteSinceStart } from "./rollback.ts";
 import { stoppedAfterRollback } from "./status.ts";
@@ -65,9 +65,9 @@ export async function verifyRelease(ctx: UpdateContext, input: VerifyInput): Pro
     return await checkRelease(ctx, input, checks);
   } catch (error) {
     if (error instanceof Interrupted) throw error;
-    const reason = `a check could not read the store or the target: ${messageOf(error)}`;
+    const reason = `a check could not read the store or the target: ${describeFailure(error)}`;
     checks.push(check("readable", false, reason));
-    ctx.out.error(`verify readable: ${reason}`);
+    ctx.out.error(`verify readable: ${reason}`, notesOf(error));
     return { verdict: "unverifiable", checks, ready: { outcome: "unverifiable", status: null, reason }, ownGeneration: null };
   }
 }
@@ -99,7 +99,7 @@ async function checkRelease(ctx: UpdateContext, input: VerifyInput, checks: Veri
     checks.push(check("first-snapshot", first !== undefined, first === undefined ? `no generation after ${promoted} shows a snapshot within ${ctx.update.syncWindowSeconds} s` : `generation ${first.name} holds its first snapshot`));
     if (first !== undefined) {
       const later = await until(ctx, ctx.update.syncWindowSeconds, () => listGenerations(ctx.app, prefix), (g) => advanced(g, first));
-      checks.push(check("sync-advances", advanced(later, first), advanced(later, first) ? `generation ${first.name} was synced after its first snapshot` : `nothing reached generation ${first.name} after its first snapshot within ${ctx.update.syncWindowSeconds} s; the replication stands`));
+      checks.push(check("sync-advances", advanced(later, first), advanced(later, first) ? `generation ${first.name} was synced after its first snapshot` : `nothing reached generation ${first.name} after its first snapshot within ${ctx.update.syncWindowSeconds} s (update.syncWindowSeconds); the replication stands still, and what editors save now is lost with the next restart on an empty disk`));
     }
     const delivery = ctx.env.app.deliveryPrefix;
     const backupKeys = input.cutoverBackup == null ? null : await siteKeys(ctx, input.cutoverBackup);
@@ -111,7 +111,7 @@ async function checkRelease(ctx: UpdateContext, input: VerifyInput, checks: Veri
       const fresh = (list: readonly { key: string; lastModified: number }[]): number => list.filter((info) => info.lastModified >= input.startedAt && isPageKey(delivery, info.key)).length;
       const rendered = await until(ctx, ctx.update.renderTimeoutSeconds, () => ctx.app.list(delivery), (list) => fresh(list) > 0);
       const pages = fresh(rendered);
-      checks.push(check("render-started", pages > 0, pages > 0 ? `${pages} page(s) under ${delivery} written since the start` : `no page under ${delivery} (index.html at the prefix or below a path) was written within ${ctx.update.renderTimeoutSeconds} s of the start; the release did not render again`));
+      checks.push(check("render-started", pages > 0, pages > 0 ? `${pages} page(s) under ${delivery} written since the start` : `no page under ${delivery} (index.html at the prefix or below a path) was written within ${ctx.update.renderTimeoutSeconds} s of the start (update.renderTimeoutSeconds); the release did not render again`));
       checks.push(check("pages", rendered.length > 0, `${rendered.length} key(s) under ${delivery}`, false));
     }
   }
@@ -129,9 +129,9 @@ async function checkRelease(ctx: UpdateContext, input: VerifyInput, checks: Veri
 }
 
 /** The outcome of a command on run `ctx.run.id`, with its state and report read back from the journal; the command line prints its message. */
-export async function outcomeOf(ctx: UpdateContext, exitCode: UpdateExitCode, message: string): Promise<UpdateOutcome> {
+export async function outcomeOf(ctx: UpdateContext, exitCode: UpdateExitCode, message: string, cause?: unknown): Promise<UpdateOutcome> {
   const run = await readUpdateRun(ctx, ctx.run.id);
-  return { exitCode, runId: run.runId, state: run.state, message, report: reportOf(run) };
+  return { exitCode, runId: run.runId, state: run.state, message, report: reportOf(run), ...(cause === undefined ? {} : { notes: notesOf(cause) }) };
 }
 
 /**
@@ -148,22 +148,22 @@ export async function outcomeOf(ctx: UpdateContext, exitCode: UpdateExitCode, me
 export async function concludeVerify(ctx: UpdateContext, phase: UpdatePhase, result: VerifyResult, known: (run: UpdateRun) => UpdateRun = (run) => run, guarded = phase === "verify"): Promise<UpdateOutcome> {
   const held = result.verdict === "failed" && guarded && (await wroteSinceStart(ctx, known(await readUpdateRun(ctx, ctx.run.id))));
   await ctx.journal.record("verify", "done", { phase, verdict: result.verdict, checks: result.checks, ownGeneration: result.ownGeneration, ...(held ? { held: true } : {}) });
-  if (held) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`verification failed (${result.checks.filter((c) => c.hard && !c.ok).map((c) => fixedText`${c.name}: ${c.detail}`).join("; ")}), but the new release wrote since its start, so nothing was rolled back automatically and it keeps running; run update rollback --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)}, which reports what it discards, asks and takes a safety backup first`);
-  if (result.verdict === "unverifiable" && result.ready.outcome === "starting") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the new release still boots after ${ctx.update.readyTimeoutSeconds} s (update.readyTimeoutSeconds); it keeps running and nothing was rolled back. Once it is ready, run update resume --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)}, which verifies it, or update rollback`);
-  if (result.verdict === "unverifiable") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`verification could not tell (${describeProbe(result.ready)}); the new release keeps running and nothing was rolled back. Once its readiness can be checked, run update resume --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)}, or update rollback`);
+  if (held) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`verification failed (${result.checks.filter((c) => c.hard && !c.ok).map((c) => fixedText`${c.name}: ${c.detail}`).join("; ")}), but the new release wrote since its start, so nothing was rolled back automatically and it keeps running; update rollback --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)} reports what it discards, asks and takes a safety backup before it rolls back`);
+  if (result.verdict === "unverifiable" && result.ready.outcome === "starting") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the new release still boots after ${ctx.update.readyTimeoutSeconds} s (update.readyTimeoutSeconds); it keeps running and nothing was rolled back; update resume --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)} verifies it once it is ready, and update rollback goes back to the previous release`);
+  if (result.verdict === "unverifiable") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`verification could not tell (${describeProbe(result.ready)}); the new release keeps running and nothing was rolled back; update resume --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)} verifies it once its readiness can be checked, and update rollback goes back to the previous release`);
   const run = known(await readUpdateRun(ctx, ctx.run.id));
   if (result.verdict === "failed") {
     const failure = result.checks.filter((c) => c.hard && !c.ok).map((c) => `${c.name}: ${c.detail}`).join("; ");
     if (guarded && run.cutoverBackup !== null) {
       const manifest = await readManifest(ctx, run.cutoverBackup);
       const guard = manifest === null ? { ok: false as const, message: fixedText`the cutover backup ${literal(run.cutoverBackup)} does not exist or is incomplete` } : await guardRollback(ctx, run, manifest, "backup");
-      if (!guard.ok) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`verification failed (${failure}) and the automatic rollback did not begin: ${guard.message}; run update resume --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)}, which stops the app again, asks before it discards what the release wrote and takes a safety backup first`);
+      if (!guard.ok) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`verification failed (${failure}) and the automatic rollback did not begin: ${guard.message}; update resume --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)} stops the app again, asks before it discards what the release wrote and takes a safety backup before it rolls back`);
     }
     let ended: RollbackResult["ended"];
     try {
       ended = (await ctx.steps.rollback(ctx, run, { kind: "automatic", failure })).ended;
     } catch (cause) {
-      return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`verification failed (${failure}) and the automatic rollback did not finish: ${messageOf(cause)}; run update resume --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)}, which runs the rollback again`);
+      return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`verification failed (${failure}) and the automatic rollback did not finish: ${messageOf(cause)}; update resume --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)} runs the rollback again`, cause);
     }
     if (ended === "stopped") return outcomeOf(ctx, UPDATE_EXIT.refused, stoppedAfterRollback(ctx, fixedText`verification failed (${failure})`, run.versions?.from ?? null));
     return outcomeOf(ctx, UPDATE_EXIT.rolledBack, fixedText`verification failed (${failure}); rolled back to the cutover state`);
@@ -174,7 +174,7 @@ export async function concludeVerify(ctx: UpdateContext, phase: UpdatePhase, res
 }
 
 function retireFailed(ctx: UpdateContext, error: string): string {
-  return fixedText`the new release is verified, but retiring the previous releases failed: ${error}; their droplets can still be started by the platform on the converted data until they are retired; run update resume --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)} to retire them`;
+  return fixedText`the new release is verified, but retiring the previous releases failed: ${error}; their droplets can still be started by the platform on the converted data until update resume --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)} has retired them`;
 }
 
 /**
@@ -196,7 +196,7 @@ export async function retireStep(ctx: UpdateContext, run: UpdateRun, again = fal
   } catch (cause) {
     await recordQuietly(ctx, "retire", "failed", { phase: "deploy", error: messageOf(cause) });
     if (cause instanceof Interrupted) throw new Interrupted(cause.signal, retireFailed(ctx, "it was interrupted"));
-    ctx.out.error(`retiring the previous releases failed: ${messageOf(cause)}`);
+    ctx.out.error(`retiring the previous releases failed: ${messageOf(cause)}`, notesOf(cause));
     return { ok: false, error: messageOf(cause) };
   }
 }

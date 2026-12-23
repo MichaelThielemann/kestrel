@@ -212,6 +212,23 @@ describe("kestrel update on the command line", () => {
     expect(missing.code).toBe(2);
   });
 
+  it("prints the fix and the program output of an outcome below its message on stderr, and keeps both out of the document and the journal", async () => {
+    const h = harness();
+    const runId = await deployRun(h);
+    const commands: Partial<UpdateCommands> = {
+      verify: async (ctx) => ({ ...outcome(ctx, 1, "the new release is not verified"), notes: { hint: "look at the log of the app", output: "app crashed" } }),
+    };
+    const shown = await run(h, ["verify"], { updateCommands: commands });
+    expect(shown.stdout).toContain("the new release is not verified\n");
+    expect(shown.stdout).not.toContain("look at the log");
+    expect(shown.stderr).toBe("output: app crashed\nhint: look at the log of the app\n");
+    const document = await run(h, ["verify", "--json"], { updateCommands: commands });
+    expect(document.stderr).toBe("output: app crashed\nhint: look at the log of the app\n");
+    expect(document.json).toMatchObject({ ok: false, exitCode: 1, message: "the new release is not verified" });
+    expect(Object.keys(document.json).sort()).toEqual(["exitCode", "message", "ok", "report", "runId", "schema", "state"]);
+    expect(JSON.stringify((await readUpdateRun(reader(h), runId)).records)).not.toMatch(/look at the log|app crashed/);
+  });
+
   it("refuses with exit 1 a later command for an environment without a deploy run", async () => {
     const h = harness();
     const result = await run(h, ["accept", "--json"], { updateCommands: { accept: async (ctx) => outcome(ctx, 0) } });

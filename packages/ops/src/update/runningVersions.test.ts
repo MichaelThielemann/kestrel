@@ -58,7 +58,7 @@ describe("the running versions of an update", { timeout: 60_000 }, () => {
     const h = await running({ update: { sealTimeoutSeconds: 2 } });
     h.target.reported = {};
     await prepare(await h.context({ command: "update prepare" }), { fullMedia: false });
-    expect(h.output.warn.join("\n")).toContain("point the target's dir at an installation of the running release");
+    expect(h.output.hints).toContain("point the target's dir at an installation of the running release and run update prepare again");
     const ctx = await h.context();
     const outcome = await deploy(ctx);
     expect(outcome.exitCode, outcome.message).toBe(UPDATE_EXIT.done);
