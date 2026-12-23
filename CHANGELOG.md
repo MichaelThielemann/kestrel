@@ -696,6 +696,11 @@ section and later are checked against the rule reference.
   answers name no path, and `details` has no `file` and `code` any more: the file, the error of the system and the fix are
   in the log line. A start that cannot restore names the fix in its boot error.
   Upgrade rule: none, by hand
+- `ops`, `target-cloudfoundry`, `cli`, `upgrade`: the texts of errors and warnings changed, so a pipeline that searches
+  the terminal output, or the `message` of `kestrel-ops/error@1`, for a text needs a look. The fix stands on a line
+  `hint: …` below the message, on stderr only, where many messages ended in it. The exit codes, the schemas and the
+  fields of every `--json` document and of the journal are the same.
+  Upgrade rule: none, by hand
 
 ### Added
 
@@ -1302,6 +1307,12 @@ section and later are checked against the rule reference.
   `claimed-concurrently`; `details.paths` holds the path when the write held exactly one, and is empty otherwise.
 - `authn-multi`: a taken name on `createUser` and on a rename has `details.reason` `username`, next to `field`.
 - `contracts`: `helpers/session` exports `NOT_AUTHENTICATED`.
+- `ops`: `OpsError` takes `hint`, `output` and `cause` beside `backupId` in a fourth argument, still also the backup id
+  alone; the tool prints the first hint and the first output along the causes. `warn`, `error` and `info` of the output
+  take the same two as notes. A target adapter hands on the fix of its own refusals this way.
+- `target-cloudfoundry`: what `cf` wrote to standard error about a failed call is shown on a line `output: …` of the
+  terminal, masked and cut to 300 characters, for the calls whose output holds no value of the app; it was dropped. The
+  README lists the calls.
 
 ### Changed
 
@@ -1445,6 +1456,26 @@ section and later are checked against the rule reference.
   `unknown-locale`.
 - `authn-multi`, `mfa-totp`, `site-default`: the warnings about a recovery password hash, a rehash that could not be
   stored and a unique slug field say what failed and what to do.
+- `ops`, `target-cloudfoundry`: every refusal and failure names the call, the cause and, where the app was stopped or
+  the store changed, the state left behind. A failure of the store names the object and the reason, such as
+  `access denied (AccessDenied, HTTP 403)` or `no space left`, where the text of the SDK stood alone; a failure no part
+  of the tool described reads `<command> failed: cause unknown (…)`. A fix that can lose something names what: the way
+  back to a pre-restore backup, a start by hand after an interrupted deploy, `--break-lock` over a run that still works.
+- `ops`: the finding of an old replica generation in `status` and `backup create` names its three causes, each with its
+  sign in the server's own status and its fix: the sync stands still, the disk of the database takes no write while every
+  change is still shipped (`write-back-failed`), or the limit or the prefix does not fit the app. It said that the sync
+  has stopped. The other text of `problems`, that the app's credentials can delete backups, names what that means.
+- `ops`: a live backup of a replica that cannot be rebuilt says that no backup was written, that a start on an empty disk
+  cannot take this generation either, and that a new snapshot of the running app may still save the state. A backup,
+  a restore and the plan of an update over an empty replica name the prefix to check.
+- `target-cloudfoundry`: an answer of the platform in another shape than expected is named by its fields, without the
+  values, and a manifest without the app by the applications it does hold.
+- `cli`: a failed request of `kestrel transfer` names the address without its credentials and why it was not reached;
+  one that ended without an answer says that the job may run all the same. `kestrel user` names the module that did not
+  shut down in time, and a command that finds no usable export of the project names the ones it looked for.
+- `upgrade`: a copy that fails `quick_check`, an answers file that cannot be read or holds an answer outside the choices,
+  and a failed `git status` name the cause and the fix; the answers of the choices are listed. A command that fails
+  outside a rule ends with `<command> failed: …`.
 
 ### Fixed
 

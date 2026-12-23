@@ -47,6 +47,13 @@ failure, such as a frozen backup whose app does not become ready again), usage e
 entry that cannot be written after the work is done is a warning on stderr and changes neither the document
 nor the exit code.
 
+An error or a warning names what failed and the cause; `cause unknown`, followed by the technical text, stands for a
+cause the tool does not know. Where the app was stopped or the store changed, it also says what state is left behind.
+Below it follow, on stderr only, `hint: …` with the fix when one is known, and `output: …` with what a program said,
+for a target that hands it on. A fix that can lose something names it: `hint: check the site, or restore the
+pre-restore backup prod-…, which discards what was saved since`. Neither line is part of the `--json` document or the
+journal, so read the `message` there and stderr for the fix.
+
 Every rebuild of a replica generation (a backup, a restore, the plan and the loss reports of an update) checks the
 snapshot and segments against their checksums. A generation whose `sealed.json` names a Kestrel version is rebuilt
 only from objects with a checksum and refused otherwise; in any other generation, which a release before 6.1 or a

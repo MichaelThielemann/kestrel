@@ -981,7 +981,7 @@ fields `message`, `error`, `failure`, `detail` and `problems` are masked. In a m
 states) stays as written, also when a credential equals one of its words: with the access key `update` and the
 environment `prod`, a verified deploy still reads `verified; accept it with update accept --env prod, …`,
 `update status` still ends with `next: kestrel update accept --env prod --run …`, and a deploy without `--yes`
-or an answer stops with `"update-stop" needs an answer (--yes or --answers). stop prod now …`. A credential is
+or an answer stops with `stopped: "update-stop" needs an answer (--yes or --answers). stop prod now …`. A credential is
 masked wherever it occurs in text that comes from elsewhere: an answer to a question, an error of the store, an
 answer of the platform, the output of a command, or a name read from the data, such as a table, a user or the
 host that holds the lock. A credential of 16 characters or more is masked everywhere. A pipeline takes the next command from `run.next` of
