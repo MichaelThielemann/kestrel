@@ -44,12 +44,12 @@ async function migrateCopy(ctx: UpdateContext, input: MigrateInput): Promise<Mig
   return { sha256: sha256File(input.outFile), storage: [], content: [], changedTables: [] };
 }
 
-async function deploying(verify: (h: UpdateHarness) => Promise<VerifyResult>, options: UpdateHarnessOptions = {}): Promise<{ h: UpdateHarness; ctx: UpdateContext }> {
-  const h = createUpdateHarness({ from: { renders: false }, to: { renders: false }, ...options });
+async function deploying(verify: (h: UpdateHarness) => Promise<VerifyResult>, options: UpdateHarnessOptions = {}, answers: Record<string, string> = {}): Promise<{ h: UpdateHarness; ctx: UpdateContext }> {
+  const h = createUpdateHarness({ from: { renders: false }, update: { syncWindowSeconds: 30 }, ...options, to: { renders: false, ...options.to } });
   harnesses.push(h);
   await h.target.start();
   await h.target.app?.seed();
-  const ctx = await h.context({ answers: {}, steps: { migrateCopy, verify: () => verify(h) } });
+  const ctx = await h.context({ answers, steps: { migrateCopy, verify: () => verify(h) } });
   await receiptFor(ctx);
   return { h, ctx };
 }
@@ -78,11 +78,11 @@ async function safetyBackups(h: UpdateHarness): Promise<string[]> {
 
 const stops = (h: UpdateHarness): number => h.target.actions.filter((action) => action === "stop").length;
 
-async function expectHeld(h: UpdateHarness, ctx: UpdateContext, outcome: UpdateOutcome, next: "update resume" | "update rollback"): Promise<void> {
+async function expectHeld(h: UpdateHarness, ctx: UpdateContext, outcome: UpdateOutcome): Promise<void> {
   expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
   expect((await h.target.status()).state).toBe("started");
   expect(h.target.release.runtime).toBe("7.0.0");
-  expect(nextCommand(await readUpdateRun(ctx, ctx.run.id), "update deploy")).toBe(`kestrel ${next} --env prod --run ${ctx.run.id}`);
+  expect(nextCommand(await readUpdateRun(ctx, ctx.run.id), "update deploy")).toBe(`kestrel update resume --env prod --run ${ctx.run.id}`);
 }
 
 describe("the automatic rollback inside the deploy that started the release", { timeout: 60_000 }, () => {
@@ -94,9 +94,9 @@ describe("the automatic rollback inside the deploy that started the release", { 
       return FAILED;
     });
     const outcome = await deploy(ctx);
-    await expectHeld(h, ctx, outcome, "update rollback");
+    await expectHeld(h, ctx, outcome);
     expect(stops(h)).toBe(before);
-    expect(outcome.message).toBe(`verification failed (ready: answers 503), but the new release wrote since its start: pages (1 added); nothing was rolled back automatically: the release was not stopped and nothing was changed; update rollback --env prod --run ${ctx.run.id} reports what it discards, asks and takes a safety backup before it rolls back`);
+    expect(outcome.message).toBe(`verification failed (ready: answers 503), but the new release wrote since its start: pages (1 added); nothing was rolled back automatically: the release was not stopped and nothing was changed; update resume --env prod --run ${ctx.run.id} verifies the release again, and once that passes, update accept --env prod --run ${ctx.run.id} keeps what it wrote; update rollback --env prod --run ${ctx.run.id} reports what it discards, asks and takes a safety backup before it rolls back`);
     expect(JSON.stringify(h.target.app?.rows("pages"))).toContain("Saved while the deploy verified");
     expect(await safetyBackups(h)).toEqual([]);
   });
@@ -109,7 +109,7 @@ describe("the automatic rollback inside the deploy that started the release", { 
       throw new Error("the probe crashed");
     });
     const outcome = await deploy(ctx);
-    await expectHeld(h, ctx, outcome, "update rollback");
+    await expectHeld(h, ctx, outcome);
     expect(stops(h)).toBe(before);
     expect(outcome.message).toMatch(/^the deploy failed at verify: .*the probe crashed.*, but the new release wrote since its start: pages \(1 added\); /s);
   });
@@ -126,7 +126,7 @@ describe("the automatic rollback inside the deploy that started the release", { 
       throw new Error("the platform answered 502");
     };
     const outcome = await deploy(ctx);
-    await expectHeld(h, ctx, outcome, "update rollback");
+    await expectHeld(h, ctx, outcome);
     expect(stops(h)).toBe(before);
     expect(outcome.message).toMatch(/^the deploy failed at start: .*the platform answered 502.*, but the new release wrote since its start: pages \(1 added\); /s);
   });
@@ -165,8 +165,8 @@ describe("the automatic rollback inside the deploy that started the release", { 
       return FAILED;
     });
     const outcome = await deploy(ctx);
-    await expectHeld(h, ctx, outcome, "update rollback");
-    expect(outcome.message).toContain("the new release wrote between the check and the stop: pages (1 added); the app was started again; update rollback --env prod");
+    await expectHeld(h, ctx, outcome);
+    expect(outcome.message).toContain("the new release wrote between the check and the stop: pages (1 added); the app was started again; update resume --env prod");
     expect(JSON.stringify(h.target.app?.rows("pages"))).toContain("Saved right before the stop");
   });
 
@@ -187,29 +187,99 @@ describe("the automatic rollback inside the deploy that started the release", { 
     const { h, ctx } = await deploying(async () => FAILED, { to: { crashes: true } });
     const outcome = await deploy(ctx);
     expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.rolledBack, state: "rolled-back" });
-    expect(outcome.message).toContain("the stopped replica has no seal and shows nothing that was discarded but login sessions; the pre-restore backup ");
+    const [safety] = await safetyBackups(h);
+    expect(outcome.message).toBe(`verification failed (ready: answers 503); rolled back to the cutover state; no instance ran and the replica shows no sync of the release since its start: what it saved before its first sync is in no backup, and the pre-restore backup ${safety} holds the state it started on`);
     expect(h.target.release.runtime).toBe("6.0.0");
     expect((await h.target.status()).state).toBe("started");
   });
 
-  it("starts the release again and holds the run when it came up and left no seal, since nobody answers for what is missing", async () => {
+  for (const [what, to, verdict, cause] of [
+    ["never synced", { syncs: 0 }, { ...FAILED, checks: [{ name: "provenance", ok: false, hard: true, detail: "no applied.json" }] }, /^verification failed \(provenance: no applied\.json\), and what the new release wrote since its start could not be read: the running release has not acknowledged generation \S+ within 1 s \(update\.syncWindowSeconds\)/],
+    ["never synced and answers 503", { syncs: 0 }, FAILED, /could not be read: the running release has not acknowledged generation /],
+    ["wrote its first snapshot and then stood still", { syncs: 1 }, FAILED, /could not be read: the newest object of the running release in the replica is from \d{4}-\S+Z, more than 1 s ago \(update\.syncWindowSeconds\)/],
+  ] as const) {
+    it(`stops nothing when the replication of a release that leaves no seal ${what}`, async () => {
+      let before = 0;
+      const { h, ctx } = await deploying(async (harness) => {
+        await savePage(harness, "unsynced");
+        before = stops(harness);
+        await new Promise((done) => setTimeout(done, 1200));
+        return { ...verdict, checks: [...verdict.checks] };
+      }, { to: { ...to, seals: false }, update: { syncWindowSeconds: 1 } });
+      const outcome = await deploy(ctx);
+      await expectHeld(h, ctx, outcome);
+      expect(outcome.message).toMatch(cause);
+      expect(outcome.message).toContain(`; after a new snapshot of the running app with replication.snapshot, update resume --env prod --run ${ctx.run.id} verifies the release again, and once that passes, update accept --env prod --run ${ctx.run.id} keeps what it wrote; update rollback --env prod --run ${ctx.run.id} `);
+      expect(outcome.message).toMatch(/; what never reached the replica is neither listed nor in the backup$/);
+      expect(outcome.message).not.toContain("nothing that was discarded");
+      expect(stops(h)).toBe(before);
+      expect(JSON.stringify(h.target.app?.rows("pages"))).toContain("Saved while the deploy verified");
+    });
+  }
+
+  it("waits for the first sync of a release that was verified before it, and goes back when it wrote nothing", async () => {
     const { h, ctx } = await deploying(async (harness) => {
-      await harness.target.app?.export(false);
-      await harness.target.app?.sync();
-      const stop = harness.target.stop.bind(harness.target);
-      harness.target.stop = async () => {
-        harness.target.stop = stop;
-        harness.target.app?.kill();
-        harness.target.app = null;
-        return stop();
-      };
+      const { app } = harness.target;
+      if (app === null) throw new Error("the new release does not run");
+      app.options.syncs = Number.POSITIVE_INFINITY;
+      setTimeout(() => void app.sync(), 300);
+      return FAILED;
+    }, { to: { syncs: 0 } });
+    const outcome = await deploy(ctx);
+    expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.rolledBack, state: "rolled-back" });
+    expect(outcome.message).toContain("it discarded nothing but login sessions");
+    expect(h.output.info.filter((line) => line === "the replica does not show yet what the running release wrote until now; waiting up to 30 s for its next sync")).toHaveLength(1);
+  });
+
+  it("goes back from a release whose instance ended without a sync, and says that what it saved is in no backup", async () => {
+    const { h, ctx } = await deploying(async (harness) => {
+      harness.target.app?.kill();
+      harness.target.app = null;
+      harness.target.instances = 0;
+      return FAILED;
+    }, { to: { syncs: 0, seals: false } });
+    const outcome = await deploy(ctx);
+    expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.rolledBack, state: "rolled-back" });
+    expect(outcome.message).toContain("what it saved before its first sync is in no backup");
+    expect(h.target.release.runtime).toBe("6.0.0");
+  });
+
+  it("holds the run when a release saved a page and ended, and names the way that keeps the page first", async () => {
+    let before = 0;
+    const { h, ctx } = await deploying(async (harness) => {
+      await savePage(harness, "during");
+      harness.target.app?.kill();
+      harness.target.app = null;
+      harness.target.instances = 0;
+      before = stops(harness);
       return FAILED;
     });
     const outcome = await deploy(ctx);
-    await expectHeld(h, ctx, outcome, "update resume");
-    expect(outcome.message).toContain('"unsealed-stop" needs an answer');
-    expect(outcome.message).toContain("; the app was started again; update resume --env prod");
+    expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
+    expect(outcome.message).toContain(`pages (1 added); nothing was rolled back automatically: the release was not stopped and nothing was changed; once an instance of the release runs again, update resume --env prod --run ${ctx.run.id} verifies the release again, and once that passes, update accept --env prod --run ${ctx.run.id} keeps what it wrote; update rollback --env prod `);
+    expect(nextCommand(await readUpdateRun(ctx, ctx.run.id), "update deploy")).toBe(`kestrel update resume --env prod --run ${ctx.run.id}`);
+    expect(stops(h)).toBe(before);
   });
+
+  for (const [what, answers] of [["without an answer", {}], ["also when the answers of the deploy accept a stop without a seal", { "unsealed-stop": "accept" }]] as const) {
+    it(`starts the release again and holds the run when it came up and left no seal, ${what}`, async () => {
+      const { h, ctx } = await deploying(async (harness) => {
+        const stop = harness.target.stop.bind(harness.target);
+        harness.target.stop = async () => {
+          harness.target.stop = stop;
+          harness.target.app?.kill();
+          harness.target.app = null;
+          return stop();
+        };
+        return FAILED;
+      }, {}, answers);
+      const outcome = await deploy(ctx);
+      await expectHeld(h, ctx, outcome);
+      expect(outcome.message).toMatch(/: the release left no seal when it stopped, so what it saved after its last shipped segment of \d{4}-\S+Z is not known and in no backup; the app was started again; update resume --env prod/);
+      expect(h.output.warn.join("\n")).toContain("stand-in platform: no events");
+      expect(await safetyBackups(h)).toEqual([]);
+    });
+  }
 
   it("keeps a run held whose release is started again and not ready, and names the backup of what it wrote", async () => {
     const { h, ctx } = await deploying(async (harness) => {
@@ -223,7 +293,7 @@ describe("the automatic rollback inside the deploy that started the release", { 
       return FAILED;
     });
     const outcome = await deploy(ctx);
-    await expectHeld(h, ctx, outcome, "update rollback");
+    await expectHeld(h, ctx, outcome);
     const [safety] = await safetyBackups(h);
     expect(await pagesIn(h, safety ?? "")).toContain("Saved right before the stop");
     expect(outcome.message).toContain(`the pre-restore backup ${safety} holds it; the app was started again and is not ready: `);
@@ -264,7 +334,7 @@ describe("the automatic rollback inside the deploy that started the release", { 
       return FAILED;
     });
     const outcome = await deploy(ctx);
-    await expectHeld(h, ctx, outcome, "update resume");
+    await expectHeld(h, ctx, outcome);
     expect(outcome.message).toContain("what the new release wrote since its start could not be read: ");
     expect(stops(h)).toBe(before);
   });

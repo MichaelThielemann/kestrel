@@ -180,7 +180,7 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
     ["crashes at boot", { crashes: true }],
     ["answers 503", { ready: "not-ready" as const }],
   ])("rolls back automatically with exit 3 when the new release %s", async (_name, to) => {
-    const s = await scenario({ to });
+    const s = await scenario({ update: { syncWindowSeconds: 30 }, to });
     const outcome = await deploy(s.ctx);
     expect(outcome.exitCode).toBe(3);
     expect(s.steps.rollback).toHaveBeenCalledTimes(1);
@@ -212,7 +212,7 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
   });
 
   it("ends with exit 1, says the app stays stopped and names a deploy of the previous release when the automatic rollback could start no previous droplet", async () => {
-    const s = await scenario({ to: { ready: "not-ready" } });
+    const s = await scenario({ update: { syncWindowSeconds: 30 }, to: { ready: "not-ready" } });
     s.steps.rollback.mockImplementation(async (ctx: UpdateContext): Promise<RollbackResult> => {
       await ctx.journal.record("rollback", "started", { phase: "rollback", reason: "automatic" });
       await ctx.journal.record("rollback", "done", { phase: "rollback", ended: "stopped" });
@@ -229,7 +229,7 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
   });
 
   it("names a deploy of the previous release through its bundle when that release brings kestrel-ops", async () => {
-    const s = await scenario({ from: { runtime: "6.0.0", versions: { "@michaelthielemann/kestrel": "6.0.0", "@michaelthielemann/kestrel-ops": "6.0.0" } }, to: { runtime: "6.0.1", ready: "not-ready" } });
+    const s = await scenario({ from: { runtime: "6.0.0", versions: { "@michaelthielemann/kestrel": "6.0.0", "@michaelthielemann/kestrel-ops": "6.0.0" } }, to: { runtime: "6.0.1", ready: "not-ready" }, update: { syncWindowSeconds: 30 } });
     s.steps.rollback.mockImplementation(async (ctx: UpdateContext): Promise<RollbackResult> => {
       await ctx.journal.record("rollback", "started", { phase: "rollback", reason: "automatic" });
       await ctx.journal.record("rollback", "done", { phase: "rollback", ended: "stopped" });
@@ -997,7 +997,7 @@ describe("the configuration a deploy records", { timeout: 30_000 }, () => {
   const SHARED = "shared-bucket-secret-7f2a";
 
   it("keeps a plain variable whose value holds a secret of the tool only as a fingerprint, so the rollback leaves its value as it is", async () => {
-    const h = createUpdateHarness({ to: { ready: "not-ready" } });
+    const h = createUpdateHarness({ update: { syncWindowSeconds: 30 }, to: { ready: "not-ready" } });
     harnesses.push(h);
     Object.assign(h.target.configuration.env, { STORAGE_SECRET: SHARED, STORAGE_URL: `https://user:${SHARED}@store.example.net`, SITE_NAME: "Studio" });
     await h.target.start();
@@ -1019,7 +1019,7 @@ describe("the configuration a deploy records", { timeout: 30_000 }, () => {
   });
 
   async function recordedEnv(prepare: (ctx: UpdateContext) => void, env: Record<string, string>): Promise<{ env: unknown; text: string; harness: ReturnType<typeof createUpdateHarness> }> {
-    const h = createUpdateHarness({ to: { ready: "not-ready" } });
+    const h = createUpdateHarness({ update: { syncWindowSeconds: 30 }, to: { ready: "not-ready" } });
     harnesses.push(h);
     Object.assign(h.target.configuration.env, env);
     await h.target.start();
@@ -1069,7 +1069,7 @@ describe("the configuration a deploy records", { timeout: 30_000 }, () => {
   });
 
   it("records a plain value that only contains a short credential of the tool verbatim, so the automatic rollback restores it", async () => {
-    const h = createUpdateHarness({ to: { ready: "not-ready", env: { S3_BUCKET: "kestrel-media-next" } } });
+    const h = createUpdateHarness({ update: { syncWindowSeconds: 30 }, to: { ready: "not-ready", env: { S3_BUCKET: "kestrel-media-next" } } });
     harnesses.push(h);
     Object.assign(h.target.configuration.env, { S3_BUCKET: "kestrel-media", STORAGE_KEY_ID: "kestrel" });
     await h.target.start();
@@ -1090,7 +1090,7 @@ describe("the configuration a deploy records", { timeout: 30_000 }, () => {
   });
 
   it("keeps a plain value in which a short credential of the tool stands as a token of its own only as a fingerprint", async () => {
-    const h = createUpdateHarness({ to: { ready: "not-ready" } });
+    const h = createUpdateHarness({ update: { syncWindowSeconds: 30 }, to: { ready: "not-ready" } });
     harnesses.push(h);
     const plain = { DB_DSN: "kestrel:Sh0rtPass!@db.example.net:5432/app", S3_JSON: `{"accessKeyId":"kestrel","secretAccessKey":"Sh0rtPass!"}`, AUTH_HEADER: "Bearer Sh0rtPass!", S3_CREDENTIALS: "minio:minioadmin", S3_ARGS: "--password minioadmin" };
     Object.assign(h.target.configuration.env, plain, { S3_BUCKET: "kestrel-media" });

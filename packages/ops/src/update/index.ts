@@ -6,7 +6,7 @@ export * from "./command.ts";
 export * from "./contentMigrations.ts";
 export * from "./deploy.ts";
 export * from "./gate.ts";
-export { guardRollback, type GuardResult, type LossMode } from "./guard.ts";
+export { guardRollback, guardStillHolds, type GuardResult, type LossMode } from "./guard.ts";
 export * from "./journal.ts";
 export * from "./layout.ts";
 export * from "./migrate.ts";

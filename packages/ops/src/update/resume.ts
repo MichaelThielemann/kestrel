@@ -1,8 +1,9 @@
 import { readManifest } from "../backup.ts";
 import { messageOf, notesOf } from "../errors.ts";
+import { Interrupted } from "../interrupt.ts";
 import { readUpdateRun, reportOf } from "./journal.ts";
 import { begunRollback, failedAfterStop, resumeAction } from "./resumeAction.ts";
-import { guardRollback } from "./guard.ts";
+import { guardRollback, guardStillHolds } from "./guard.ts";
 import { startedPrevious, type StartedPrevious } from "./previousStart.ts";
 import { finishStartedRollback } from "./rollback.ts";
 import { stoppedAfterRollback } from "./status.ts";
@@ -53,6 +54,16 @@ async function guardedAgain(ctx: UpdateContext, run: UpdateRun, reason: Rollback
   return rollBackAgain(ctx, run, reason);
 }
 
+async function rollbackPrepared(ctx: UpdateContext, run: UpdateRun): Promise<boolean> {
+  try {
+    const status = await ctx.target.status();
+    return status.state === "stopped" && status.instances === 0 && (await guardStillHolds(ctx, run));
+  } catch (cause) {
+    if (cause instanceof Interrupted) throw cause;
+    return false;
+  }
+}
+
 async function guardAgain(ctx: UpdateContext, run: UpdateRun): Promise<{ message: string; cause?: unknown } | null> {
   if (run.cutoverBackup === null) return null;
   const manifest = await readManifest(ctx, run.cutoverBackup);
@@ -64,18 +75,19 @@ async function guardAgain(ctx: UpdateContext, run: UpdateRun): Promise<{ message
 /**
  * `update resume`: continues an interrupted run where its journal ended, after a `resume` record. A deploy continues
  * through `continueDeploy`; a rollback that did not finish runs again from its first step (every rollback step can be
- * repeated), and when the app still runs, since that rollback ended before its stop, it goes through `guardRollback` in
- * mode `ask` first. When it already started the previous release on the generation it promoted, while the app runs that
- * release's droplet, only its verification runs again (`finishStartedRollback`), and a failed verification refuses with
- * the release left running; otherwise the rollback runs again through `guardRollback` in mode `ask`, which compares
- * the stopped replica with that generation. A run whose verification failed before its rollback began is rolled back through `guardRollback` in mode
- * `ask`, since its new release may have served since: the checks of the cutover backup and the replica, the stop, the
- * `rollback-accepted` question when it wrote, and a `pre-restore` backup; so is a deploy whose last step after the stop
- * failed before its automatic rollback began. A halted run is verified again, and when that fails
- * `rollBackAutomatically` decides. The ending is that of
- * the step it continued: exit 0 verified, 3 rolled back, 1 halted or refused. A verified or accepted run whose retire
- * of the previous releases did not end (`retirePending`) retires them again: exit 0 once they are, 1 otherwise. A rollback that began only as a command
- * refused after `accept` is not resumed.
+ * repeated). It goes through `guardRollback` in mode `ask` first when the app runs, since that rollback ended before its
+ * stop, and when the stopped replica is not the one the last guard backed up (`guardStillHolds`), since the app was
+ * started by hand meanwhile. When the rollback already started the previous release on the generation it promoted, while
+ * the app runs that release's droplet, only its verification runs again (`finishStartedRollback`), and a failed
+ * verification refuses with the release left running; otherwise the rollback runs again through `guardRollback` in mode
+ * `ask`, which compares the stopped replica with that generation. A run whose verification failed before its rollback
+ * began is rolled back through `guardRollback` in mode `ask`, since its new release may have served since: the checks of
+ * the cutover backup and the replica, the stop, the `rollback-accepted` question when it wrote, and a `pre-restore`
+ * backup; so is a deploy whose last step after the stop failed before its automatic rollback began. A halted run is
+ * verified again, and when that fails `rollBackAutomatically` decides. The ending is that of the step it continued: exit
+ * 0 verified, 3 rolled back, 1 halted or refused. A verified or accepted run whose retire of the previous releases did
+ * not end (`retirePending`) retires them again: exit 0 once they are, 1 otherwise. A rollback that began only as a
+ * command refused after `accept` is not resumed.
  */
 export async function resume(ctx: UpdateContext, run: UpdateRun): Promise<UpdateOutcome> {
   const action = resumeAction(run);
@@ -87,8 +99,7 @@ export async function resume(ctx: UpdateContext, run: UpdateRun): Promise<Update
       const reason: RollbackReason = begun === undefined ? { kind: "automatic", failure: "verification failed" } : reasonOf(begun);
       const started = startedPrevious(run);
       if (started !== null) return finishOrGuard(ctx, run, started, reason);
-      const stopped = await ctx.target.status().then((status) => status.state === "stopped" && status.instances === 0, () => false);
-      return stopped ? rollBackAgain(ctx, run, reason) : guardedAgain(ctx, run, reason);
+      return (await rollbackPrepared(ctx, run)) ? rollBackAgain(ctx, run, reason) : guardedAgain(ctx, run, reason);
     }
     case "rollback-failed-verify":
     case "rollback-failed-step": {

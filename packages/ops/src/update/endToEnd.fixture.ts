@@ -163,7 +163,7 @@ export function updateEndToEnd(fresh: () => ScenarioStore): void {
     scenarioTest(`rolls back automatically to the cutover state and exits 3 when the new release ${what}`, async (task) => {
       const s = await scenario(task, { version: "6.0.0" }, to);
       expectOk(await s.update(["prepare"]));
-      const deployed = await s.update(["deploy"]);
+      const deployed = await s.update(["deploy"], { update: { syncWindowSeconds: 30 } });
       expectOk(deployed, UPDATE_EXIT.rolledBack);
       await expectCutoverState(s, await s.run(ids(deployed)));
       expect(s.current().version).toBe("6.0.0");
@@ -240,7 +240,7 @@ export function updateEndToEnd(fresh: () => ScenarioStore): void {
   scenarioTest("rolls back through one HTML answer of the platform, and after three in a row ends the rollback before it stops the new release until resume finishes it", async (task) => {
     const s = await scenario(task, { version: "6.0.0" }, { version: "6.0.1", ready: "not-ready" });
     expectOk(await s.update(["prepare"]));
-    const unfinished = await s.update(["deploy"], { store: gatewayPages(s, /-rollback-started\.json$/, "/v3/deployments", 3) });
+    const unfinished = await s.update(["deploy"], { update: { syncWindowSeconds: 30 }, store: gatewayPages(s, /-rollback-started\.json$/, "/v3/deployments", 3) });
     expectOk(unfinished, UPDATE_EXIT.refused);
     expect(unfinished.stderr + unfinished.stdout).toContain("the automatic rollback did not finish");
     expect((await s.run(ids(unfinished))).state).toBe("rolling-back");

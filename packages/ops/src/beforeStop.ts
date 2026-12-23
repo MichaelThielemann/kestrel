@@ -87,8 +87,8 @@ export interface UnreadableReplica {
   notes: FailureNotes;
 }
 
-/** What {@link readReplica} found: the newest generation with the `file` it was rebuilt into, which nobody changes, or why it cannot be rebuilt. */
-export type ReplicaCheck = { seal: SealReport; file: string; unreadable: null } | { unreadable: UnreadableReplica };
+/** What {@link readReplica} found: the newest generation with the `file` it was rebuilt into, which nobody changes, and whether an instance of the app ran then; or why it cannot be rebuilt. */
+export type ReplicaCheck = { seal: SealReport; file: string; running: boolean; unreadable: null } | { unreadable: UnreadableReplica };
 
 /**
  * Rebuilds the newest generation of the replica before `command`, `restore` or `rollback`, stops the app, since an app
@@ -104,7 +104,7 @@ export async function readReplica(ctx: OpsContext, command: "restore" | "rollbac
     if (newest === undefined) throw noGeneration(prefix, unfinished.length > 0 ? " besides the unfinished placement" : "");
     const listed = await completeGeneration(ctx.app, prefix, newest, ctx.poll);
     const { file } = await rebuildOnce(ctx, listed);
-    return { file, seal: { state: "live", generation: newest.name, lastFrameAt: listed.lastFrameAt, seal: null, runtime: null, listed }, unreadable: null };
+    return { file, running, seal: { state: "live", generation: newest.name, lastFrameAt: listed.lastFrameAt, seal: null, runtime: null, listed }, unreadable: null };
   } catch (cause) {
     if (!(cause instanceof OpsError)) throw cause;
     const open = leavesReplicaOpen(cause);

@@ -1,16 +1,15 @@
 import { copyFileSync, writeFileSync } from "node:fs";
-import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { readManifest, readSeal } from "../backup.ts";
 import { READY_HINT, recordQuietly, startTarget, stopTarget } from "../context.ts";
 import { messageOf, notesOf, OpsError } from "../errors.ts";
-import { fromJsonl, hex, keys, parseJsonOrNull, type BlobEntry, type DerivedEntry, type Manifest, type SealState, type SiteEntry } from "../layout.ts";
+import { hex, parseJsonOrNull, type Manifest, type SealState, type SiteEntry } from "../layout.ts";
 import { checkBackupSite, markerKey, promote, readAcknowledgement, refuseRuntimeBefore6, stableGenerations, type Promoted } from "../replica.ts";
 import { restoreDelivery, restoreOriginals } from "../restore.ts";
 import { appClock, checkClockForPromotion, type ServerClock } from "../serverTime.ts";
 import { deleteSessions, sha256 } from "../sqlite.ts";
 import { stableList, type ObjectInfo } from "../store.ts";
 import { releaseUpdatePin } from "./cleanup.ts";
-import { cutoverDatabase } from "./cutover.ts";
+import { cutoverDatabase, cutoverEntries, recordedConfiguration } from "./cutover.ts";
 import { guardRollback } from "./guard.ts";
 import { holdsUpdatePin } from "./savedCode.ts";
 import { continueJournal, listUpdateRuns, readUpdateRun, reportOf } from "./journal.ts";
@@ -34,23 +33,6 @@ const record = (ctx: UpdateContext, step: RollbackJournalStep, state: UpdateReco
 const recordFailure = (ctx: UpdateContext, step: RollbackJournalStep, data: Record<string, unknown>): Promise<void> => recordQuietly(ctx, step, "failed", data);
 
 const sleepOf = (ctx: UpdateContext): ((ms: number) => Promise<void>) => ctx.poll.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
-
-async function jsonl<T>(ctx: UpdateContext, key: string): Promise<T[]> {
-  const data = await ctx.backups.get(ctx.location + key);
-  if (data === null) throw new OpsError(`${key} is missing, so the cutover backup is incomplete`, 1, key);
-  return boundaryCast<T[]>(fromJsonl(data), "json");
-}
-
-function isRecordedConfiguration(value: unknown): value is RecordedConfiguration {
-  return typeof value === "object" && value !== null && Reflect.get(value, "schema") === "kestrel-ops/configuration@1" && typeof Reflect.get(value, "env") === "object" && typeof Reflect.get(value, "salt") === "string";
-}
-
-async function recordedConfiguration(ctx: UpdateContext, runId: string): Promise<RecordedConfiguration | null> {
-  const data = await ctx.backups.get(ctx.location + updateKeys.configuration(ctx.envName, runId));
-  const value: unknown = data === null ? null : parseJsonOrNull(data);
-  if (data !== null && !isRecordedConfiguration(value)) throw new OpsError(fixedText`the recorded configuration of run ${literal(runId)} cannot be read: ${value === null ? literal("it is no valid JSON") : literal("it has an unknown format")}; the rollback cannot put the variables of the app back`, 1, "configuration.json");
-  return isRecordedConfiguration(value) ? value : null;
-}
 
 async function waitUntilStartable(ctx: UpdateContext, at: number, clock: ServerClock): Promise<void> {
   const sleep = sleepOf(ctx);
@@ -92,8 +74,8 @@ async function replaceDelivery(ctx: UpdateContext, site: readonly SiteEntry[], c
 
 const DERIVED_SAMPLE = 20;
 
-async function compareDerived(ctx: UpdateContext, backupId: string): Promise<RollbackResult["derived"]> {
-  const recorded = new Map((await jsonl<DerivedEntry>(ctx, keys.derived(backupId))).map((entry) => [entry.key, entry]));
+async function compareDerived(ctx: UpdateContext, manifest: Manifest): Promise<RollbackResult["derived"]> {
+  const recorded = new Map((await cutoverEntries(ctx, manifest, "derived")).map((entry) => [entry.key, entry]));
   const added = new Set<string>();
   const changed = new Set<string>();
   const seen = new Set<string>();
@@ -193,12 +175,12 @@ async function rollBackStopped(ctx: UpdateContext, run: UpdateRun, manifest: Man
   const promoted = await promote({ store: ctx.app, prefix: ctx.env.app.replicaPrefix, target: ctx.target, database: dbFile, origin: { kind: "restore", source: manifest.id }, signingKey: ctx.replicaSigningKey, siteId: manifest.siteId, serverNow: clock.now, skewMs: clock.skewMs, clock: ctx.clock, poll: ctx.poll });
   await record(ctx, "re-promote", "done", { generation: promoted.generation, nonce: promoted.nonce, sha256: promoted.sha256, sessionsDeleted });
 
-  const blobs = await jsonl<BlobEntry>(ctx, keys.blobs(manifest.id));
+  const blobs = await cutoverEntries(ctx, manifest, "blobs");
   const originalsRestored = await restoreOriginals(ctx, blobs, false);
   await record(ctx, "restore-originals", "done", { restored: originalsRestored });
 
-  const delivery = await replaceDelivery(ctx, await jsonl<SiteEntry>(ctx, keys.site(manifest.id)), clock);
-  const derived = await compareDerived(ctx, manifest.id);
+  const delivery = await replaceDelivery(ctx, await cutoverEntries(ctx, manifest, "site"), clock);
+  const derived = await compareDerived(ctx, manifest);
   await record(ctx, "restore-delivery", "done", { written: delivery.written.length, removed: delivery.removed.length, relisted: delivery.relisted, derived: derivedRecord(derived) });
   const differing = [...derived.added, ...derived.changed, ...derived.missing];
   if (differing.length > 0) ctx.out.warn(fixedText`derived keys differ from the cutover backup ${literal(manifest.id)}: ${derived.added.length} added, ${derived.changed.length} changed, ${derived.missing.length} missing, such as ${differing.slice(0, 5).join(", ")}; the release renders them again`);

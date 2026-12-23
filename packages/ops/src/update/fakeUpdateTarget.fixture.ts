@@ -25,6 +25,10 @@ export interface FakeRelease {
   renders: boolean;
   /** Records each render in its database; false leaves the database as its first snapshot holds it, as an idle site does. */
   records: boolean;
+  /** Syncs that reach the replica, the first of them at the start; the replication stands still after them. */
+  syncs: number;
+  /** A stop runs the teardown, which syncs and seals the replica; false ends the instance as a kill does. */
+  seals: boolean;
   /** Environment changes its configuration brings; `null` removes a variable. */
   env: Record<string, string | null>;
 }
@@ -51,10 +55,10 @@ export interface FakeUpdateTargetOptions {
   configuration?: Partial<FakeConfiguration>;
 }
 
-/** A release with every field given a default: runtime 6.0.0, ready, no crash, renders and records, no environment change. */
+/** A release with every field given a default: runtime 6.0.0, ready, no crash, renders and records, syncs and seals, no environment change. */
 export function fakeRelease(overrides: Partial<FakeRelease> = {}): FakeRelease {
   const runtime = overrides.runtime ?? "6.0.0";
-  return { runtime, versions: { "@michaelthielemann/kestrel": runtime, "@michaelthielemann/kestrel-replication-sqlite": runtime }, ready: "ready", crashes: false, renders: true, records: true, env: {}, ...overrides };
+  return { runtime, versions: { "@michaelthielemann/kestrel": runtime, "@michaelthielemann/kestrel-replication-sqlite": runtime }, ready: "ready", crashes: false, renders: true, records: true, syncs: Number.POSITIVE_INFINITY, seals: true, env: {}, ...overrides };
 }
 
 
@@ -134,6 +138,7 @@ export class FakeUpdateTarget implements UpdateTarget {
   async stop(): Promise<{ stoppedAt: number }> {
     this.actions.push("stop");
     const app = this.app;
+    const { seals } = this.release;
     this.app = null;
     this.#state = "stopped";
     this.#crashed = false;
@@ -141,7 +146,8 @@ export class FakeUpdateTarget implements UpdateTarget {
     if (app !== null) {
       const teardown = async (): Promise<void> => {
         if (this.sealDelayMs > 0) await new Promise((done) => setTimeout(done, this.sealDelayMs));
-        await app.stop();
+        if (seals) await app.stop();
+        else app.kill();
       };
       this.#shutdown = teardown();
       if (this.sealDelayMs === 0) await this.#shutdown;
@@ -174,7 +180,7 @@ export class FakeUpdateTarget implements UpdateTarget {
       this.crashes.push({ at: Date.now(), type: "audit.app.process.crash", reason: "APP/PROC/WEB: Exited with status 1" });
       return;
     }
-    const app = new FakeApp({ store: this.options.store, dir: this.options.dir, prefixes: this.options.prefixes, runtime: release.runtime, kestrelVersion: release.kestrelVersion === undefined ? (release.versions["@michaelthielemann/kestrel"] ?? release.runtime) : release.kestrelVersion });
+    const app = new FakeApp({ store: this.options.store, dir: this.options.dir, prefixes: this.options.prefixes, runtime: release.runtime, kestrelVersion: release.kestrelVersion === undefined ? (release.versions["@michaelthielemann/kestrel"] ?? release.runtime) : release.kestrelVersion, syncs: release.syncs });
     await app.start();
     this.app = app;
     if (release.renders) {

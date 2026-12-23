@@ -4,6 +4,7 @@ import { abort } from "./abort.ts";
 import { resume } from "./resume.ts";
 import { rollbackCommand } from "./rollback.ts";
 import { waitForSeal } from "./seal.ts";
+import type { UpdateHarnessOptions } from "./harness.fixture.ts";
 import { continueRun, createScenario, deployUntil, guardStarts, rowsOf, runOf, scenarioContinue, type Scenario } from "./scenario.fixture.ts";
 import { nextCommand } from "./status.ts";
 import { UPDATE_EXIT, type DeployStep, type VerifyResult, type VerifyVerdict } from "./types.ts";
@@ -13,8 +14,8 @@ afterEach(async () => {
   for (const s of scenarios.splice(0)) await s.h.dispose();
 });
 
-async function scenario(): Promise<Scenario> {
-  const s = await createScenario({ from: { renders: false } });
+async function scenario(options: UpdateHarnessOptions = {}): Promise<Scenario> {
+  const s = await createScenario({ from: { renders: false }, ...options });
   scenarios.push(s);
   return s;
 }
@@ -119,7 +120,7 @@ describe("update resume", () => {
     expect(s.h.target.droplets.has(s.previousDroplet)).toBe(true);
   });
 
-  it("holds a halted run whose new release wrote since its start when verification fails again, keeps the release running and names update rollback", async () => {
+  it("holds a halted run whose new release wrote since its start when verification fails again, keeps the release running and names update resume before update rollback", async () => {
     const s = await scenario();
     const deployed = await deployUntil(s, "start");
     await deployed.ctx.journal.record("verify", "done", { phase: "deploy", verdict: "unverifiable" });
@@ -131,14 +132,14 @@ describe("update resume", () => {
     const failed = await continueRun(s, deployed.runId, "update resume", { steps: { verify: verdict("failed") } });
     const outcome = await resume(failed.ctx, failed.run);
     expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
-    expect(outcome.message).toContain(`update rollback --env prod --run ${deployed.runId}`);
+    expect(outcome.message).toMatch(/; update resume --env prod --run \S+ verifies the release again, and once that passes, update accept --env prod --run \S+ keeps what it wrote; update rollback --env prod --run \S+ reports/);
     expect(s.h.target.release.runtime).toBe("7.0.0");
     expect((await s.h.target.status()).state).toBe("started");
     expect(JSON.stringify(rowsOf(s.h.target.app?.file ?? ""))).toContain("Written while halted");
-    expect(nextCommand(await runOf(s, deployed.runId), "update deploy")).toBe(`kestrel update rollback --env prod --run ${deployed.runId}`);
+    expect(nextCommand(await runOf(s, deployed.runId), "update deploy")).toBe(`kestrel update resume --env prod --run ${deployed.runId}`);
   });
 
-  it("holds a verifying run whose new release wrote since its start when the resumed verification fails, keeps the release running and names update rollback", async () => {
+  it("holds a verifying run whose new release wrote since its start when the resumed verification fails, keeps the release running and names update resume before update rollback", async () => {
     const s = await scenario();
     const deployed = await deployUntil(s, "start");
     await writeRow(s, "resumed");
@@ -146,12 +147,12 @@ describe("update resume", () => {
     expect(run.state).toBe("verifying");
     const outcome = await resume(ctx, run);
     expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
-    expect(outcome.message).toContain(`update rollback --env prod --run ${deployed.runId}`);
+    expect(outcome.message).toMatch(/; update resume --env prod --run \S+ verifies the release again, and once that passes, update accept --env prod --run \S+ keeps what it wrote; update rollback --env prod --run \S+ reports/);
     expect(s.h.target.release.runtime).toBe("7.0.0");
     expect((await s.h.target.status()).state).toBe("started");
     expect(JSON.stringify(rowsOf(s.h.target.app?.file ?? ""))).toContain("Written by the new release");
     expect((await listBackups(ctx)).filter((b) => b.kind === "pre-restore")).toEqual([]);
-    expect(nextCommand(await runOf(s, deployed.runId), "update deploy")).toBe(`kestrel update rollback --env prod --run ${deployed.runId}`);
+    expect(nextCommand(await runOf(s, deployed.runId), "update deploy")).toBe(`kestrel update resume --env prod --run ${deployed.runId}`);
   });
 
   it("holds a verifying run whose new release wrote since its start when the resumed verification throws", async () => {
@@ -247,7 +248,7 @@ describe("update resume", () => {
   });
 
   it("runs an interrupted rollback again from its first step", async () => {
-    const s = await scenario();
+    const s = await scenario({ update: { syncWindowSeconds: 30 } });
     const violations = guardStarts(s);
     const deployed = await deployUntil(s, "start");
     const target = s.h.target;
@@ -257,8 +258,10 @@ describe("update resume", () => {
       if (failures-- > 0) throw new Error("connection reset");
       return restore(recorded);
     };
-    const first = await continueRun(s, deployed.runId, "update rollback");
-    await expect(first.ctx.steps.rollback(first.ctx, first.run, { kind: "automatic", failure: "verify failed" })).rejects.toThrow("connection reset");
+    const first = await continueRun(s, deployed.runId, "update resume", { steps: { verify: verdict("failed") } });
+    const ended = await resume(first.ctx, first.run);
+    expect(ended, ended.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
+    expect(ended.message).toContain("connection reset");
     expect((await target.status()).state).toBe("stopped");
     const { ctx, run } = await continueRun(s, deployed.runId, "update resume");
     expect(run.state).toBe("rolling-back");

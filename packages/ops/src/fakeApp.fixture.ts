@@ -44,6 +44,8 @@ export interface FakeAppOptions {
   kestrelVersion?: string | null;
   /** Whether the app writes the checksums of the replica and refuses to restore an object without one, as releases from 6.1 on do; default true. */
   checksums?: boolean;
+  /** Syncs that reach the replica before the replication stands still; default all. */
+  syncs?: number;
 }
 
 const TABLES = [
@@ -124,6 +126,7 @@ export class FakeApp implements Target {
   /** What the boot run of the last start answered: `replication.checkRestored` and `delivery.checkBuild`; null for a runtime before the sealing major. */
   lastBoot: { databaseRestoredAt: number | null; checkBuild: { changed: boolean; restored: boolean; marked: number } } | null = null;
   failNextBoot = false;
+  private synced = 0;
   private readonly deliveryState = createFakePersistence();
   private readonly observers = new Set<RunObserver>();
   private detach: (() => void) | null = null;
@@ -250,6 +253,8 @@ export class FakeApp implements Target {
   }
 
   async sync(): Promise<void> {
+    if (this.synced >= (this.options.syncs ?? Number.POSITIVE_INFINITY)) return;
+    this.synced += 1;
     const synced = await this.replication?.sync();
     if (synced && isErr(synced)) throw new Error(synced.error.message);
   }

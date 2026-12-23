@@ -3,6 +3,7 @@ import { listBackups, readManifest } from "../backup.ts";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { Interrupt } from "../interrupt.ts";
 import { keys } from "../layout.ts";
+import { updateKeys } from "./layout.ts";
 import { listGenerations } from "../replica.ts";
 import type { ObjectStore } from "../store.ts";
 import { abort } from "./abort.ts";
@@ -47,7 +48,7 @@ interface Started {
 }
 
 async function started(command: Command): Promise<Started> {
-  const s = await createScenario({ from: { renders: false } });
+  const s = await createScenario({ from: { renders: false }, update: { syncWindowSeconds: 30 } });
   scenarios.push(s);
   const deployed = await deployUntil(s, "start");
   if (command === "update resume") await deployed.ctx.journal.record("verify", "done", { phase: "deploy", verdict: "failed" });
@@ -88,6 +89,14 @@ async function damageCutover({ s, runId }: Started): Promise<void> {
   s.h.bucket?.tamper(LOCATION + keys.db((await runOf(s, runId)).cutoverBackup ?? ""), NO_FRAMES);
 }
 
+const parts: Record<string, (run: Started) => Promise<{ key: string; change: (run: Started, key: string) => void; problem: RegExp }>> = {
+  "no list of the originals": async (run) => ({ key: LOCATION + keys.blobs((await runOf(run.s, run.runId)).cutoverBackup ?? ""), change: (r, key) => void r.s.h.bucket?.objects.delete(key), problem: /blobs\.jsonl of the cutover backup \S+ is missing/ }),
+  "a damaged list of the originals": async (run) => ({ key: LOCATION + keys.blobs((await runOf(run.s, run.runId)).cutoverBackup ?? ""), change: (r, key) => r.s.h.bucket?.tamper(key, NO_FRAMES), problem: /blobs\.jsonl of the cutover backup \S+ is damaged: / }),
+  "a shorter list of the delivery keys": async (run) => ({ key: LOCATION + keys.site((await runOf(run.s, run.runId)).cutoverBackup ?? ""), change: (r, key) => r.s.h.bucket?.tamper(key, new Uint8Array()), problem: /site\.jsonl of the cutover backup \S+ is damaged: / }),
+  "no list of the derived keys": async (run) => ({ key: LOCATION + keys.derived((await runOf(run.s, run.runId)).cutoverBackup ?? ""), change: (r, key) => void r.s.h.bucket?.objects.delete(key), problem: /derived\.jsonl of the cutover backup \S+ is missing/ }),
+  "a damaged recorded configuration": async (run) => ({ key: LOCATION + updateKeys.configuration("prod", run.runId), change: (r, key) => r.s.h.bucket?.tamper(key, NO_FRAMES), problem: /the recorded configuration of run \S+ cannot be read: it is no valid JSON/ }),
+};
+
 async function damageReplica({ s }: Started): Promise<void> {
   s.h.bucket?.tamper((await newest(s)).snapshot, NO_FRAMES);
 }
@@ -103,6 +112,23 @@ describe("a rollback by hand of a started release", { timeout: 60_000 }, () => {
       expect(refused.message).toContain("is damaged: it differs from its manifest; nothing was stopped or changed");
       await expectRunning(run.s, before);
     });
+
+    for (const [what, part] of Object.entries(parts)) {
+      it(`stops nothing when ${command} meets ${what} in the cutover backup, and names the object to bring back`, async () => {
+        const run = await started(command);
+        const { key, change, problem } = await part(run);
+        change(run, key);
+        const before = stops(run.s);
+        const { state } = await runOf(run.s, run.runId);
+        const refused = await run.begin({ "rollback-accepted": "prod" });
+        expect(refused.exitCode, refused.message).toBe(UPDATE_EXIT.refused);
+        expect(refused.message).toMatch(problem);
+        expect(refused.message).toContain("; nothing was stopped or changed");
+        expect(refused.notes?.hint).toContain(`bring the object ${key} back`);
+        expect((await runOf(run.s, run.runId)).state).toBe(state);
+        await expectRunning(run.s, before);
+      });
+    }
 
     it(`stops nothing when the clock refuses ${command}`, async () => {
       const run = await started(command);
@@ -316,6 +342,58 @@ describe("update resume of a rollback that ended before it stopped the release",
   });
 });
 
+describe("update resume of a rollback that ended after it stopped the release", { timeout: 60_000 }, () => {
+  async function broken(step: "re-promote" | "restore-originals"): Promise<Started> {
+    const run = await started("update rollback");
+    const { ctx, run: read } = await continueRun(run.s, run.runId, "update rollback", { answers: { "rollback-accepted": "prod" } });
+    const record = ctx.journal.record.bind(ctx.journal);
+    ctx.journal.record = async (name, state, data) => {
+      if (name === step && state === "done") throw new Error("the store answered 500");
+      return record(name, state, data);
+    };
+    const ended = await rollbackCommand(ctx, read);
+    expect(ended, ended.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
+    expect((await run.s.h.target.status()).state).toBe("stopped");
+    return { ...run, begin: async (answers = {}) => {
+      const next = await continueRun(run.s, run.runId, "update resume", { answers: { "unsealed-stop": "accept", ...answers }, yes: false });
+      return resume(next.ctx, next.run);
+    } };
+  }
+
+  const safety = async (s: Scenario): Promise<string[]> => (await listBackups({ envName: "prod", backups: s.h.store, location: LOCATION })).filter((b) => b.kind === "pre-restore").map((b) => b.id);
+
+  for (const step of ["re-promote", "restore-originals"] as const) {
+    it(`asks about what the app saved after a start by hand and a stop by hand, and backs it up, when the rollback ended at ${step}`, async () => {
+      const run = await broken(step);
+      const backups = await safety(run.s);
+      await run.s.h.target.start();
+      await writeRow(run.s, "by-hand");
+      await run.s.h.target.stop();
+      const refused = await run.begin();
+      expect(refused, refused.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
+      expect(refused.message).toContain('"rollback-accepted" needs the environment\'s name');
+      expect(run.s.h.output.info.join("\n")).toMatch(/pages: 1 newer row\(s\) dropped/);
+      expect(await safety(run.s)).toEqual(backups);
+
+      const outcome = await run.begin({ "rollback-accepted": "prod" });
+      expect(outcome, outcome.message).toMatchObject({ state: "rolled-back" });
+      expect(run.s.h.target.release.runtime).toBe("6.0.0");
+      const added = (await safety(run.s)).filter((id) => !backups.includes(id));
+      expect(added).toHaveLength(1);
+      const data = await run.s.h.store.get(LOCATION + keys.db(added[0] ?? ""));
+      expect(Buffer.from(data ?? new Uint8Array()).toString("latin1")).toContain("by-hand");
+    });
+
+    it(`goes on without a question when nothing started since the rollback ended at ${step}`, async () => {
+      const run = await broken(step);
+      const backups = await safety(run.s);
+      const outcome = await run.begin();
+      expect(outcome, outcome.message).toMatchObject({ state: "rolled-back" });
+      expect(await safety(run.s)).toEqual(backups);
+    });
+  }
+});
+
 describe("an automatic rollback after a verification that failed", { timeout: 60_000 }, () => {
   for (const command of ["update verify", "update deploy"] as const) {
     const continued = command === "update deploy" ? "a continued deploy" : "a halted run verified again";
@@ -331,7 +409,7 @@ describe("an automatic rollback after a verification that failed", { timeout: 60
       const scope = `--env prod --run ${run.runId}`;
       expect(held.message.indexOf(`update resume ${scope}`)).toBeGreaterThan(0);
       expect(held.message.indexOf(`update rollback ${scope}`)).toBeGreaterThan(held.message.indexOf(`update resume ${scope}`));
-      expect(held.message).toContain(`; after a new snapshot of the running app with replication.snapshot, update resume ${scope} verifies the release again; update rollback ${scope} asks before it goes back; `);
+      expect(held.message).toContain(`; after a new snapshot of the running app with replication.snapshot, update resume ${scope} verifies the release again, and once that passes, update accept ${scope} keeps what it wrote; update rollback ${scope} asks before it goes back; `);
       expect(held.message).toMatch(/while the replica cannot be read, it cannot list what is lost, and its safety backup holds no database$/);
       expect(nextCommand(await runOf(run.s, run.runId), "update deploy")).toBe(`kestrel update resume ${scope}`);
       await expectRunning(run.s, before);
@@ -357,7 +435,7 @@ describe("an automatic rollback after a verification that failed", { timeout: 60
       const before = stops(run.s);
       const off = await run.begin({}, skewed);
       expect(off, off.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
-      expect(off.message).toMatch(/60 s off the store's.*; nothing was stopped or changed; update resume/s);
+      expect(off.message).toMatch(/60 s off the store's.*; nothing was stopped or changed; once the cause is gone, update resume/s);
       expect(nextCommand(await runOf(run.s, run.runId), "update deploy")).toBe(`kestrel update resume --env prod --run ${run.runId}`);
       await expectRunning(run.s, before);
     });
@@ -369,7 +447,7 @@ describe("an automatic rollback after a verification that failed", { timeout: 60
       await damageCutover(run);
       const held = await run.begin();
       expect(held, held.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
-      expect(held.message).toContain("is damaged: it differs from its manifest; nothing was stopped or changed; update resume");
+      expect(held.message).toContain("is damaged: it differs from its manifest; nothing was stopped or changed; once the cause is gone, update resume");
       expect(held.notes?.hint).toContain(`bring the object ${key} back`);
       expect(nextCommand(await runOf(run.s, run.runId), "update deploy")).toBe(`kestrel update resume --env prod --run ${run.runId}`);
       await expectRunning(run.s, before);
@@ -383,16 +461,31 @@ describe("an automatic rollback after a verification that failed", { timeout: 60
       expect(accepted, accepted.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "accepted" });
     });
 
+    for (const [what, part] of Object.entries(parts)) {
+      it(`holds ${continued} without a stop when the cutover backup has ${what}`, async () => {
+        const run = await started(command);
+        const { key, change, problem } = await part(run);
+        change(run, key);
+        const before = stops(run.s);
+        const held = await run.begin();
+        expect(held, held.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
+        expect(held.message).toMatch(problem);
+        expect(held.notes?.hint).toContain(`bring the object ${key} back`);
+        expect(nextCommand(await runOf(run.s, run.runId), "update deploy")).toBe(`kestrel update resume --env prod --run ${run.runId}`);
+        await expectRunning(run.s, before);
+      });
+    }
+
     it(`starts the release of ${continued} again and holds the run when it wrote between the check and the stop`, async () => {
       const run = await started(command);
       writesAtStop(run.s, "late");
       const held = await run.begin();
       expect(held, held.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
-      expect(held.message).toContain("the new release wrote between the check and the stop: pages (1 added); the app was started again; update rollback --env prod");
+      expect(held.message).toContain("the new release wrote between the check and the stop: pages (1 added); the app was started again; update resume --env prod");
       expect((await run.s.h.target.status()).state).toBe("started");
       expect(run.s.h.target.release.runtime).toBe("7.0.0");
       expect(JSON.stringify(run.s.h.target.app?.rows("pages"))).toContain("late");
-      expect(nextCommand(await runOf(run.s, run.runId), "update deploy")).toBe(`kestrel update rollback --env prod --run ${run.runId}`);
+      expect(nextCommand(await runOf(run.s, run.runId), "update deploy")).toBe(`kestrel update resume --env prod --run ${run.runId}`);
     });
   }
 
@@ -447,7 +540,7 @@ describe("an automatic rollback after a verification that failed", { timeout: 60
     const before = stops(run.s);
     const held = await run.begin();
     expect(held, held.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
-    expect(held.message).toContain("verification failed (ready: answers 503), but the new release wrote since its start: pages (1 added); nothing was rolled back automatically: the release was not stopped and nothing was changed; update rollback");
+    expect(held.message).toContain("verification failed (ready: answers 503), but the new release wrote since its start: pages (1 added); nothing was rolled back automatically: the release was not stopped and nothing was changed; update resume");
     expect(held.message).not.toContain("could not be read");
     await expectRunning(run.s, before);
   });
@@ -460,7 +553,8 @@ describe("an automatic rollback after a verification that failed", { timeout: 60
     const held = await run.begin();
     expect(held, held.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
     expect(held.message).toContain("what the new release wrote since its start could not be read: ");
-    expect(held.message).not.toContain("update resume");
+    expect(held.message).toContain(`; update resume --env prod --run ${run.runId} verifies the release again, and once that passes, update accept --env prod --run ${run.runId} keeps what it wrote; update rollback `);
+    expect(held.message).not.toContain("replication.snapshot");
     expect(held.notes?.hint ?? "").not.toContain("replication.snapshot");
     await expectRunning(run.s, before);
   });

@@ -437,9 +437,10 @@ section and later are checked against the rule reference.
   Upgrade rule: none, by hand
 - `ops`: removed from the API of `@michaelthielemann/kestrel-ops`: `SEALING_MAJOR`, `RunOptions.generationWaitMs`,
   `RestoreResult.ownGeneration`, `RestoreAtResult.ownGeneration` (also from the `kestrel-ops/restore@1` JSON of
-  `restore`), `wroteSinceStart`, whose place `automaticRollbackHold` takes, and the `storedMajor` parameter of
-  `UpdateSteps.waitForSeal`, which no longer reads the target's versions. `restore` no longer waits for or checks the order of the app's own first generation. Scripts that read
-  `ownGeneration`, pass `generationWaitMs` or import `SEALING_MAJOR` drop them.
+  `restore`), `wroteSinceStart`, whose place `automaticRollbackHold` takes, the `storedMajor` parameter of
+  `UpdateSteps.waitForSeal`, which no longer reads the target's versions, and the `guarded` parameter of
+  `concludeVerify`, which checks after every failed verification what the new release wrote. `restore` no longer waits for or checks the order of the app's own first generation. Scripts that read
+  `ownGeneration`, pass `generationWaitMs` or `guarded`, or import `SEALING_MAJOR` drop them.
 
   Upgrade rule: none, by hand
 - `audit-persistence`: **`retentionDays` defaults to 90 days.** Without the key, `audit.prune` removes every entry
@@ -1594,8 +1595,8 @@ section and later are checked against the rule reference.
   could not start again. Now the command ends with exit 1 and `nothing was stopped or changed`, and the hint names
   `replication.snapshot`. When the app writes nothing between the check and the stop, the generation is read only once.
 - `ops`: `update rollback`, `update abort` and an `update resume` that rolls back a started release check the clock,
-  the database of the cutover backup and the newest generation of the replica before they stop the app. They stopped
-  it first, so a damaged cutover backup left the app stopped, and a damaged replica refused the rollback only after
+  the cutover backup, the recorded configuration and the newest generation of the replica before they stop the app. They
+  stopped it first, so a damaged cutover backup left the app stopped, and a damaged replica refused the rollback only after
   the stop, when an app on a disk that is empty at every start could not start again. Now a refusal ends with `nothing
   was stopped or changed`. A rollback over a replica that cannot be read goes on with the answers `unreadable-current`
   and `rollback-accepted`, both asked before the stop; its `pre-restore` backup then holds no database. A script that
@@ -1604,18 +1605,24 @@ section and later are checked against the rule reference.
   start on, and a verification or a start step that failed rolled back at once: what editors saved in that time was lost
   without a word and without a backup. Now the automatic rollback begins only after the tool has read that the release
   wrote nothing but login sessions; it reads that before the stop and again after it, takes a `pre-restore` backup and
-  names it. Otherwise the run is held: it reads `halted`, the release keeps running, the message lists the tables it wrote
-  to, and `update rollback` asks before it goes back. The run is held as well when the replica cannot be read. `update
-  verify` and `update resume` follow the same rule. **For scripts:** a deploy whose verification failed can end with exit 1
+  names it. Otherwise the run is held: it reads `halted`, the release keeps running, and the message lists the tables it
+  wrote to. `update resume` verifies the release again, and `update accept` then keeps what it wrote; `update rollback` asks
+  before it goes back. The run is held as well when the replica cannot be read, or when nothing shows within
+  `update.syncWindowSeconds` that a running release still writes to it. `update verify` and `update resume` follow the
+  same rule. **For scripts:** a deploy whose verification failed can end with exit 1
   and the state `halted` while the new release serves; up to 6.1.0 it ended with exit 3 and the previous release.
 - `ops`: a write that shows only after the stop of an automatic rollback is kept. `update verify` and `update resume`
-  printed it and went on; now the app is started again and the run is held.
+  printed it and went on; now the app is started again and the run is held. The same happens when the release leaves no
+  seal, also when the answers hold `unsealed-stop`: that answer no longer counts for an automatic rollback.
 - `ops`: a clock more than 30 s off or a damaged cutover backup holds a run whose verification failed as `halted`. The run
   read `rolling-back`: no command could end it while the backup stayed damaged, and every later deploy was refused. Now
-  `update resume` verifies the release again, and a release that passes can be accepted. The hint for a damaged database
-  names the object to bring back.
+  `update resume` verifies the release again, and a release that passes can be accepted. The hint for a missing or damaged
+  object of the backup, or for a recorded configuration that cannot be read, names the object to bring back.
 - `ops`: `update resume` of a rollback that ended before it stopped the app checks, asks and backs up like
-  `update rollback`. It went back at once, although the new release had kept running and editors could have saved.
+  `update rollback`. It went back at once, although the new release had kept running and editors could have saved. It
+  asks and backs up as well when the app was started by hand and stopped again after that rollback had stopped it.
+- `target-cloudfoundry`: a crashed instance no longer counts as running, so `kestrel status` shows 0 instances until the
+  platform starts it again, and a release that crashes during its boot is rolled back automatically.
 - `ops`: a failed verification of `update verify` or `update resume` holds the run, without a stop, when what the new
   release wrote since its start cannot be read. It was held before as well, but the message gave a write of the
   release as the reason. It now names the cause and the ways out: a new snapshot with `replication.snapshot` and

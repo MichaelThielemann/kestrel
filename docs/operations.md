@@ -816,9 +816,10 @@ promoted cutover state: its `applied.json` names the generation and its nonce, w
 the release.
 
 `kestrel update rollback` of a run whose new release started first checks what it needs while the app runs: this
-machine's clock, the database of the cutover backup, by its hash and SQLite's `integrity_check`, and that the newest
-generation of the replica can be rebuilt. What fails there leaves the app running, and the message ends in `nothing
-was stopped or changed`.
+machine's clock, the database of the cutover backup, by its hash and SQLite's `integrity_check`, the backup's lists of
+originals, delivery keys and derived keys, the recorded configuration, and that the newest generation of the replica can
+be rebuilt. What fails there leaves the app running, and the message ends in `nothing was stopped or changed`; the hint
+names the object to bring back when one of the backup is missing or damaged.
 
 When the newest generation cannot be rebuilt, the running app may hold the only sound copy of the database. Take a
 new snapshot with `replication.snapshot` first, so that the current state can be compared and backed up. Without one
@@ -851,8 +852,11 @@ failed start step, a deploy that `update resume` continues, `verify` and `update
 answers a question there, so the tool rolls back only after it has read that the new release wrote nothing but login
 sessions since its start.
 
-1. While the release runs, the tool checks this machine's clock and the database of the cutover backup, rebuilds the
-   newest generation of the replica and compares it with the promoted one.
+1. While the release runs, the tool checks this machine's clock, the database and the lists of the cutover backup and
+   the recorded configuration, rebuilds the newest generation of the replica and compares it with the promoted one. The
+   replica counts only while it is current: the release has acknowledged the promoted generation with `applied.json`,
+   and the newest snapshot or WAL segment of its own generation is no older than `update.syncWindowSeconds`. The tool
+   waits up to that window for both and then compares again.
 2. It stops the app, waits for the seal and compares once more, since the replica of a running app is behind by up to
    one sync interval.
 3. It takes a verified `pre-restore` backup of the stopped app and rolls back. The message names the backup.
@@ -865,12 +869,21 @@ holds what the release wrote. When the app does not start, the run stays `rollin
 
 | Why the run is held | Next command |
 |---|---|
-| The release wrote. The message lists the tables with the number of rows. | `update rollback`, which shows what would be lost, asks `rollback-accepted` and takes a `pre-restore` backup |
-| The replica of the running release cannot be read, or whether an instance runs is not known. | A new snapshot with `replication.snapshot` when an object of the replica is damaged, then `update resume`, which verifies the release again. After that `update rollback`; while the replica cannot be read, it cannot list what is lost. When no instance runs, no snapshot can be taken, and `update rollback` is the next command. |
-| The clock of this machine is off, or the cutover backup cannot be read or is damaged. | `update resume` from a machine within the limit, or once the object of the backup is back, from an earlier version of it or from a copy of the backup location. A release that passes its verification by then can be accepted. |
+| The release wrote. The message lists the tables with the number of rows. | `update resume`, which verifies the release again; once that passes, `update accept` keeps what it wrote. `update rollback` gives it up: it shows what would be lost, asks `rollback-accepted` and takes a `pre-restore` backup. |
+| The replica of the running release is not current. | A new snapshot with `replication.snapshot`, then `update resume` and `update accept` as above. `update rollback` neither lists nor backs up what never reached the replica. |
+| The replica of the running release cannot be read, or whether an instance runs is not known. | A new snapshot with `replication.snapshot` when an object of the replica is damaged, then `update resume` and `update accept` as above. After that `update rollback`; while the replica cannot be read, it cannot list what is lost. When no instance runs, no snapshot can be taken, and `update rollback` is the next command. |
+| The clock of this machine is off, or an object of the cutover backup or the recorded configuration is missing or damaged. | `update resume` from a machine within the limit, or once the object is back, from an earlier version of it or from a copy of the backup location. A release that passes its verification by then can be accepted. |
 
-A release that never wrote into its generation, such as one that ends during its boot, leaves a replica without a seal.
-The automatic rollback goes on then without the `unsealed-stop` answer.
+A release on which nothing is saved writes nothing into the replica either, from its second sync until its next
+snapshot. When its verification fails later than `update.syncWindowSeconds` after that sync, the replica does not show
+whether nothing was saved or the replication stands still, and the run is held. A new snapshot settles it.
+
+A release that ends during its boot leaves a replica without a seal. When no instance ran at the check and the replica
+shows no sync of the release since its start, the automatic rollback goes on without the `unsealed-stop` answer. What
+such a release saved before its first sync is in no backup: the message says so, and the `pre-restore` backup holds the
+state the release started on. After any other stop without a seal nobody can tell what the release saved last, so it is
+started again and the run is held, also when the answers of the deploy hold `unsealed-stop` for the stop of the previous
+release.
 
 The release writes on its own too: a schedule that is due, or the state a module keeps in the database. Such rows count as
 written. For a script that deploys: exit 1 with the state `halted` can mean that a release that failed its
@@ -950,7 +963,7 @@ of the Kestrel version the seal names, or, when the seal names none, neither, wi
 migration starts again from the cutover backup, a promotion whose generation is no longer the newest is refused, after `promote` it swaps and starts, after `start` it verifies. A rollback that
 ended before it stopped the app goes through the checks, the stop, the `rollback-accepted` question and the `pre-restore`
 backup of `update rollback` first; one that ended after the stop and before it started the previous release runs again
-from its first step. A rollback that already started the
+from its first step, and goes through the same question and backup when the app was started by hand since. A rollback that already started the
 previous release on the promoted cutover state is not promoted again while the app runs that release: `update
 resume` waits for its readiness and verifies it again, and when that still fails it refuses with exit 1 and leaves
 the release running, so what editors wrote on it since stays. When the app is stopped or runs other code, the

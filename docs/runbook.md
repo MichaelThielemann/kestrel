@@ -96,9 +96,23 @@ message lists the tables the release wrote to.
 kestrel update status --env prod
 ```
 
-names the next command. After a write it is `update rollback`, which shows what would be lost and asks before it goes
-back. When the clock, the cutover backup or the replica could not be checked, it is `update resume`, which verifies the
-release again.
+names the next command. While the new release runs, it is `update resume`, which verifies the release again:
+
+```
+kestrel update resume --env prod --run <id>
+```
+
+When the message says that the replica is damaged or shows nothing recent, take a new snapshot of the running app with
+`replication.snapshot` first. When it names the clock or an object of the cutover backup, that has to be put right first.
+
+Once the verification passes, `update accept` ends the run and keeps everything the new release saved:
+
+```
+kestrel update accept --env prod --run <id>
+```
+
+When the release cannot be made to pass, [roll back the update](#roll-back-an-update). That command shows what would be
+lost, asks, and takes a backup before it goes back.
 
 ## Break a lock
 
