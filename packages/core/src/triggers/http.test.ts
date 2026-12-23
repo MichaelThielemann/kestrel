@@ -3,7 +3,8 @@ import { afterEach, describe, it, expect, vi } from "vitest";
 import { binaryResult, type ContextInput } from "../context.ts";
 import { silentLogger } from "../logger.ts";
 import type { RunResult, Runner } from "../runner.ts";
-import { BodyTooLarge, DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_JSON_BODY_BYTES, bodyRefusal, buildResponse, clientIpResolver, forwardingWarner, createHttpServer, disposition, errorResponse, handleHttp, hasDotSegment, jsonBodyLimit, listen, matchRoute, parseQuery, parseRequestBody, parseRoute, readRequestBody, responseForRun, routePattern, UnsupportedMediaType, type HttpRequestInput } from "./http.ts";
+import { BodyTooLarge, DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_JSON_BODY_BYTES, bodyRefusal, buildResponse, clientIpResolver, forwardingWarner, createHttpServer, disposition, errorResponse, handleHttp, hasDotSegment, jsonBodyLimit, matchRoute, parseQuery, parseRequestBody, parseRoute, readRequestBody, responseForRun, routePattern, UnsupportedMediaType, type HttpRequestInput } from "./http.ts";
+import { listen } from "./listen.ts";
 
 describe("http routes", () => {
   const routes = [parseRoute("GET /pages/:id", "readPage"), parseRoute("POST /pages", "createPage"), parseRoute("GET /", "home")];

@@ -3,7 +3,8 @@ import { connect } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Logger } from "../logger.ts";
 import type { Runner } from "../runner.ts";
-import { createHttpServer, listen, parseRoute, type HttpOptions } from "./http.ts";
+import { createHttpServer, parseRoute, type HttpOptions } from "./http.ts";
+import { listen } from "./listen.ts";
 
 interface Line {
   message: string;

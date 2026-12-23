@@ -1,9 +1,8 @@
-import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { AtomicScope } from "./atomic.ts";
 import { boundaryCast } from "./cast.ts";
-import { requestIdOf, type ContextInput, type StepMap } from "./context.ts";
+import type { ContextInput, StepMap } from "./context.ts";
 import { missingMethods, type Contract } from "./defineContract.ts";
 import { checkDataflow, checkDataflowCollecting } from "./dataflow.ts";
 import { configSchema, type KestrelConfig, type KestrelConfigInput } from "./defineConfig.ts";
@@ -14,7 +13,7 @@ import { buildManifest, type Manifest } from "./describe.ts";
 import { pipelineSteps, type PipelineDefinition } from "./definePipeline.ts";
 import { resolveEntries } from "./resolveEntries.ts";
 import { errorData } from "./errorData.ts";
-import { KestrelBootError, failure, isKestrelBootError } from "./errors.ts";
+import { KestrelBootError, isKestrelBootError } from "./errors.ts";
 import { isRecord } from "./guards.ts";
 import { consoleLogger, logWarn, type Logger } from "./logger.ts";
 import { createObserverHub } from "./observer.ts";
@@ -22,14 +21,15 @@ import { PLACEHOLDER_ARG, StepRegistry, type ResolvedStep, type Steps } from "./
 import { findMissingRequired, resolveOutputSchema } from "./schema.ts";
 import { checkUnsupportedSchemaKeywords } from "./schemaKeywordCheck.ts";
 import { ok } from "./result.ts";
-import { createRunTracker, runPipeline, type ActiveRunTracker, type ResolvedPipeline, type RunResult } from "./runner.ts";
+import { createRunTracker, runPipeline, tornDownResult, type ActiveRunTracker, type ResolvedPipeline, type RunResult } from "./runner.ts";
 import { collectSink, throwSink, type BootProblem, type Sink } from "./sink.ts";
 import { CONTEXT_KEYS, satisfied, stripOptional, writeRoot } from "./writes.ts";
 import { describeConfigIssue, effectiveModuleConfig, unionIssues, zodSchemaProblem, type ConfigDefaults } from "./zodSchema.ts";
 import { sortModules } from "./sort.ts";
 import { createCronEntry, startCron, type CronEntry } from "./triggers/cron.ts";
 import { createAllowlist } from "./triggers/allowlist.ts";
-import { createHttpServer, listen, parseRoute, routePattern, type Route } from "./triggers/http.ts";
+import { createHttpServer, parseRoute, routePattern, type Route } from "./triggers/http.ts";
+import { listen } from "./triggers/listen.ts";
 
 export type { BootProblem } from "./sink.ts";
 export type { BootWarning, ModuleWarning, UnemittedEventWarning, UnwrittenOptionalReadWarning } from "./bootWarning.ts";
@@ -693,14 +693,6 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
   }
 
   return { introspection, contracts, steps, pipelines, routes, crons, events, eventHook, atomicScope, warnings, config, root, hub, stoppers, runs };
-}
-
-function tornDownResult(pipeline: string, input: ContextInput, logger: Logger): RunResult {
-  const error = failure("TRANSIENT", `pipeline "${pipeline}" did not run: stop() has completed and the modules are torn down`);
-  const requestId = requestIdOf(input.headers?.["x-request-id"]) ?? requestIdOf(input.requestId);
-  const ids = { runId: randomUUID(), ...(requestId === undefined ? {} : { requestId }) };
-  logger.error(`pipeline "${pipeline}" did not run`, { ...ids, pipeline, ...errorData(error) });
-  return { ...ids, status: error.status, error: error.message, code: error.code, retryable: error.retryable };
 }
 
 export async function boot(input: BootInput): Promise<Kestrel> {

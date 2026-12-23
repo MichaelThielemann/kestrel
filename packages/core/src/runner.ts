@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto";
 import type { AtomicScope } from "./atomic.ts";
-import { createContext, DONE, type Context, type ContextInput, type Trigger } from "./context.ts";
+import { createContext, DONE, requestIdOf, type Context, type ContextInput, type Trigger } from "./context.ts";
 import { errorData } from "./errorData.ts";
 import { logWarn, type Logger, type StepLog } from "./logger.ts";
 import type { RunEndEvent, RunObserver, RunStartEvent, StepStartEvent } from "./observer.ts";
@@ -383,6 +384,15 @@ function errorResult(runId: string, step: string, error: KestrelError): RunResul
 function runIds(runId: string, requestId: string | undefined, parentRunId: string | undefined, pipeline: string): RunIds {
   if (requestId === undefined && parentRunId === undefined) return { runId, pipeline };
   return { runId, ...(requestId === undefined ? {} : { requestId }), ...(parentRunId === undefined ? {} : { parentRunId }), pipeline };
+}
+
+/** The answer of a run started after `stop()` has torn the modules down; it writes the run's log line. */
+export function tornDownResult(pipeline: string, input: ContextInput, logger: Logger): RunResult {
+  const error = failure("TRANSIENT", `pipeline "${pipeline}" did not run: stop() has completed and the modules are torn down`);
+  const requestId = requestIdOf(input.headers?.["x-request-id"]) ?? requestIdOf(input.requestId);
+  const ids = { runId: randomUUID(), ...(requestId === undefined ? {} : { requestId }) };
+  logger.error(`pipeline "${pipeline}" did not run`, { ...ids, pipeline, ...errorData(error) });
+  return { ...ids, status: error.status, error: error.message, code: error.code, retryable: error.retryable };
 }
 
 const requestOfRun = new Map<string, string>();

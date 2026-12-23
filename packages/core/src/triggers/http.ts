@@ -1,18 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
-import { boundaryCast } from "../cast.ts";
 import { isBinaryResult, requestIdOf, type ContextInput, type UploadedFile } from "../context.ts";
 import type { InstanceHealth } from "../defineModule.ts";
-import { errorData } from "../errorData.ts";
-import { failure, KestrelBootError, type CoreCode } from "../errors.ts";
+import { failure, type CoreCode } from "../errors.ts";
 import { logWarn, type Logger } from "../logger.ts";
 import type { RunResult, Runner } from "../runner.ts";
 import { createAllowlist } from "./allowlist.ts";
 import { BodyReadTimeout, BodyTooLarge, DEFAULT_MAX_BODY_BYTES, jsonBodyLimit, readRequestBody } from "./bodyRead.ts";
+import { httpLogLine, logHttpCrash, logHttpLine } from "./httpLog.ts";
 import { isRecord } from "../guards.ts";
 
 export { BodyTooLarge, readRequestBody, DEFAULT_MAX_JSON_BODY_BYTES, DEFAULT_MAX_BODY_BYTES, jsonBodyLimit } from "./bodyRead.ts";
+export { httpLogLine, logHttpCrash, logHttpLine, type HttpLogEntry } from "./httpLog.ts";
 
 export interface Route {
   method: string;
@@ -595,70 +594,6 @@ interface Answer {
   path?: string;
 }
 
-const REASON_LIMIT = 200;
-
-/** One request as its `http` log line records it. */
-export interface HttpLogEntry {
-  /** The `X-Kestrel-Run-Id` of the response. */
-  runId: string | undefined;
-  requestId?: string | undefined;
-  method: string | undefined;
-  /** The URL path, without the query string. */
-  path: string;
-  pipeline?: string | undefined;
-  status: number;
-  /** The `performance.now()` at which the request arrived; `ms` runs from it. */
-  begin: number;
-  ip?: string | undefined;
-  reason?: string | undefined;
-  declaredBytes?: number | undefined;
-}
-
-/**
- * The fields of the `http` line both HTTP paths log for one request: absent values are left out,
- * `reason` is cut to 200 characters and `ms` is the time since `begin`, rounded to 0.01.
- */
-export function httpLogLine(entry: HttpLogEntry): Record<string, unknown> {
-  const { runId, requestId, method, path, pipeline, status, begin, ip, reason, declaredBytes } = entry;
-  return {
-    runId,
-    ...(requestId === undefined ? {} : { requestId }),
-    method,
-    path,
-    ...(pipeline === undefined ? {} : { pipeline }),
-    status,
-    ms: Math.round((performance.now() - begin) * 100) / 100,
-    ...(ip === undefined ? {} : { ip }),
-    ...(reason === undefined ? {} : { reason: reason.length > REASON_LIMIT ? `${reason.slice(0, REASON_LIMIT)}…` : reason }),
-    ...(declaredBytes === undefined ? {} : { declaredBytes }),
-  };
-}
-
-/** Writes the `http` line of {@link httpLogLine}: through `logger.error` from status 500, through `logger.info` below. */
-export function logHttpLine(logger: Logger, entry: HttpLogEntry): void {
-  logger[entry.status >= 500 ? "error" : "info"]("http", httpLogLine(entry));
-}
-
-/**
- * Writes the `http handler failed` line of a request whose handler threw, beside its `http` line: the error with its
- * causes and stack, under the ids of the answer.
- */
-export function logHttpCrash(logger: Logger, entry: Pick<HttpLogEntry, "runId" | "requestId" | "method" | "path" | "pipeline">, thrown: unknown): void {
-  const { runId, requestId, method, path, pipeline } = entry;
-  const { error, stack, ...known } = errorData(thrown);
-  logger.error("http handler failed", {
-    ...(runId === undefined ? {} : { runId }),
-    ...(requestId === undefined ? {} : { requestId }),
-    method,
-    path,
-    ...(pipeline === undefined ? {} : { pipeline }),
-    error,
-    ...known,
-    code: "INTERNAL",
-    ...(stack === undefined ? {} : { stack }),
-  });
-}
-
 /** A request whose body could not be read or parsed, as both HTTP paths answer and log it. */
 export interface BodyRefusal {
   response: HttpResponse;
@@ -869,27 +804,4 @@ export function createHttpServer(routes: readonly Route[], run: Runner, logger: 
     const { response, pipeline, reason, declaredBytes } = answer;
     logHttpLine(logger, { runId: response.headers["x-kestrel-run-id"], requestId, method: req.method, path: answer.path ?? rawPath(req), pipeline, status: response.status, begin, ip, reason, declaredBytes });
   }
-}
-
-const LISTEN_CAUSES: Readonly<Record<string, string>> = {
-  EADDRINUSE: "port in use; stop the other process or change http.port",
-  EACCES: "the account may not open this port; set http.port to 1024 or higher, or grant the right",
-  EADDRNOTAVAIL: "no network interface of this machine has the address; change http.host",
-  ENOTFOUND: "host name not found; change http.host",
-};
-
-function listenError(cause: Error, port: number, host: string): KestrelBootError {
-  const known = LISTEN_CAUSES[errorCode(cause) ?? ""];
-  return new KestrelBootError("kestrel", `http: cannot listen on ${host.includes(":") ? `[${host}]` : host}:${port}: ${known ?? `cause unknown: ${errorData(cause).error}`}`, "listen-failed", { cause });
-}
-
-export function listen(server: Server, port: number, host: string): Promise<AddressInfo> {
-  return new Promise((resolve, reject) => {
-    const refused = (cause: Error) => reject(listenError(cause, port, host));
-    server.once("error", refused);
-    server.listen(port, host, () => {
-      server.off("error", refused);
-      resolve(boundaryCast<AddressInfo>(server.address(), "host"));
-    });
-  });
 }
