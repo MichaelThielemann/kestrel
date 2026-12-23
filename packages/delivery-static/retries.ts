@@ -3,7 +3,7 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contract
 import { COPY_SUFFIX, FAILURES_LISTED, ROW_PAGE, STATUS, UNPUBLISH_TRIES } from "./constants.ts";
 import { chunks, hashesKnown } from "./helpers.ts";
 import { statusIdOf, type OutputRef } from "./keys.ts";
-import { isRemovalMark, isWithdrawn, pendingOf, refusedText, removalMark, UNMARKED } from "./leftfiles.ts";
+import { filesPathOf, isRemovalMark, isWithdrawn, pendingOf, refusedText, removalMark, UNMARKED } from "./leftfiles.ts";
 import type { RefusedRemoval } from "./removal.ts";
 import type { Runtime } from "./runtime.ts";
 import type { DeliveryError, PendingRemoval, RenderUpload, StatusRow } from "./types.ts";
@@ -21,7 +21,7 @@ export type Settled = { error: DeliveryError; left: PendingRemoval[] } | null;
 
 /** Removes the files outputs left, records what the store refused as a failure of the output, and tries it again. */
 export function createRetries(rt: Runtime) {
-  const { db, logger, now, claimTtlMs, startedAt, dependencies, deliveredTypes, state } = rt.env;
+  const { config, db, logger, now, claimTtlMs, startedAt, dependencies, deliveredTypes, state } = rt.env;
   const { dbFailure, attemptsOf, backoffMs, pagedRows, readRow } = rt.base;
 
   const abandonedBefore = (at: number): number => Math.max(at - claimTtlMs, startedAt - 1);
@@ -35,7 +35,8 @@ export function createRetries(rt: Runtime) {
 
   const withdrawn = (row: StatusRow) => {
     const keys = Object.values(rt.removal.recordedKeys(row));
-    const own = row.path === null ? [] : rt.removal.leftBehind(row.path, keys, { own: false, ...(hashesKnown(row, keys) ? { hashed: true } : {}) });
+    const path = filesPathOf(config.prefix, row);
+    const own = path === null ? [] : rt.removal.leftBehind(path, keys, { own: false, ...(hashesKnown(row, keys) ? { hashed: true } : {}) });
     const left = [...(pendingOf(row) ?? []), ...own];
     return { state: "deleted" as const, ...FILELESS, version: (row.version ?? 0) + 1, updatedAt: now(), depSet: null, depCount: null, ...UNMARKED, claimedBy: null, claimedAt: null, pendingRemoval: left.length === 0 ? null : left };
   };

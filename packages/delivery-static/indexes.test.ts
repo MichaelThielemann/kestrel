@@ -1138,7 +1138,7 @@ describe("a database restored from a backup", () => {
     expectOk(await first.delivery.checkBuild("b1"));
     await first.delivery.close();
     const content = first.content;
-    let failList = true;
+    let failList = false;
     const flaky: Content = {
       ...content,
       list: (type, filter, options) => {
@@ -1150,6 +1150,7 @@ describe("a database restored from a backup", () => {
       },
     };
     const restored = await harness({ db, blobs, content: flaky });
+    failList = true;
     expectErr(await restored.delivery.checkBuild("b1", 1_000), "TRANSIENT");
     await restored.delivery.close();
     const next = await harness({ db, blobs, content });
@@ -1333,7 +1334,7 @@ describe("the one-time removal of orphaned output files", () => {
     const list = content.list.bind(content);
     let armed = true;
     content.list = async (type, filter, options) => {
-      if (armed) {
+      if (armed && options?.limit !== 1) {
         armed = false;
         expectOk(await h.delivery.publish("pages", kontakt));
       }
@@ -1498,6 +1499,7 @@ describe("the recurring scan for orphaned output files", () => {
     await seed(h);
     expectOk(await h.db.createOne(STATE, { id: "build", value: "b1", seq: null, updatedAt: 0 }));
     expect(expectOk(await h.delivery.checkBuild("b1"))).toMatchObject({ changed: false, marked: 0 });
+    expectOk(await h.delivery.exportIndexes());
     let lists = 0;
     const list = h.blobs.list.bind(h.blobs);
     h.blobs.list = async (prefix) => {

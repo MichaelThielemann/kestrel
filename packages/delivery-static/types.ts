@@ -41,7 +41,13 @@ export interface StatusRow extends Document {
   locale: string;
   state: RowState;
   path: string | null;
-  /** The blob key each format wrote for this row's live or error output; `null` when they are not recorded yet. */
+  /**
+   * The blob key each format wrote for this row's live or error output; `null` when they are not recorded yet. On a
+   * `draft` or `error` row without a `path` that has some, they are the files the start found at the address of a
+   * published page without a status row, as after the delivery state was lost: this row did not write them, no address
+   * is served by it, and they go when the page is withdrawn, deleted or rendered at another address. A failed render
+   * keeps them.
+   */
   writtenKeys: Record<string, string> | null;
   /** Per key of `writtenKeys` the sha256 (hex) its content can have as this row's own last render left it, of the unpacked content for a gzip copy: several after a write that failed, none when the file is known to hold the output of another page. A key without an entry, and `null` on a row stored without the column, is unknown. Read it with `hashesOf`, since it holds only while `sourceRowVersion` equals `version`. */
   writtenHashes?: Record<string, string[]> | null;

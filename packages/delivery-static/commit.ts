@@ -3,8 +3,8 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contract
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import type { DeliveryError, Flight, RenderOutcome, StatusRow, Target, Work } from "./types.ts";
 import { ALL_OUTPUTS, DEPENDENCY_SETS, REMARKABLE, STATUS } from "./constants.ts";
-import { hashesKnown, hashesOf, readsOf, sourceOf } from "./helpers.ts";
-import { isRemovalMark, pendingOf, removalMark, UNMARKED } from "./leftfiles.ts";
+import { filesKept, hashesKnown, hashesOf, readsOf, sourceOf } from "./helpers.ts";
+import { filesPathOf, isRemovalMark, pendingOf, removalMark, UNMARKED } from "./leftfiles.ts";
 import type { Settled } from "./retries.ts";
 import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
@@ -21,7 +21,7 @@ export function createCommit(rt: Runtime) {
   };
 
   const write = async (flight: Flight, output: OutputRef, before: StatusRow | null, renderId: string, target: Target, work: Work, uploads: { settled: boolean }): Promise<Result<RenderOutcome, DeliveryError>> => {
-    const mayKeep = target.state === "withheld" && target.withheld.reason === "redirected" && config.redirectedFiles === "keep" && before !== null && before.path === target.path;
+    const mayKeep = target.state === "withheld" && target.withheld.reason === "redirected" && config.redirectedFiles === "keep" && before !== null && filesPathOf(config.prefix, before) === target.path;
     const own = mayKeep ? await rt.removal.ownFiles(before) : ok({ kept: {}, hashes: {}, foreign: {}, unknown: [] });
     if (isErr(own)) return own;
     const masked = before === null ? ok() : await maskEarlierError(before);
@@ -40,9 +40,10 @@ export function createCommit(rt: Runtime) {
     };
     const at = now();
     const version = (before?.version ?? 0) + 1;
-    const oldPath = before === null ? null : before.path;
+    const staysFound = before !== null && before.path === null && target.path === null && work.failure !== null && filesKept(before);
+    const oldPath = before === null || staysFound ? null : filesPathOf(config.prefix, before);
     const withheld = target.state === "withheld" ? target.withheld : null;
-    const newKeys: Record<string, string> | null = target.state === "live" ? work.written : target.state === "withheld" ? kept : target.path === null ? {} : null;
+    const newKeys: Record<string, string> | null = target.state === "live" ? work.written : target.state === "withheld" ? kept : target.path === null && !staysFound ? {} : null;
     const failedAtPath = target.state === "error" && target.path !== null && work.renderPath === target.path && work.hashes !== undefined;
     const beforeHashes = before === null ? undefined : hashesOf(before);
     const errorHashes = failedAtPath ? { ...beforeHashes, ...work.hashes } : (beforeHashes ?? null);

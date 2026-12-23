@@ -149,6 +149,13 @@ export function createExportfiles(rt: Runtime) {
     return ok(recovered);
   };
 
+  const forgetRecovered = async (): Promise<Result<void, DeliveryError>> => {
+    recovered = false;
+    const last = await readRecorded(INDEXES_OUTCOME);
+    if (isErr(last)) return last;
+    return last.value?.recovered === true ? writeState(INDEXES_OUTCOME, JSON.stringify({ ...last.value, key: undefined, recovered: false })) : ok();
+  };
+
   const awaitsFirstRender = async (): Promise<boolean> => {
     const waiting = await db.count(STATUS, { type: { in: deliveredTypes }, state: { in: ["draft", "error"] }, path: null, pendingRemoval: null, staleToken: { ne: null }, staleAttempts: { lt: dependencies.maxAttempts } });
     return isErr(waiting) || waiting.value > 0;
@@ -321,5 +328,5 @@ export function createExportfiles(rt: Runtime) {
     return ok(due);
   };
 
-  return { filterFor, htmlKeyOf, candidateOf, indexFiles, isOutcome, readRecorded, hasRecovered, readOutcome, recorded, exportIndexesNow, exportLlmsFullNow, exportSearchIndexNow, recordIndexesRequest, optionsChanged, outdated };
+  return { filterFor, htmlKeyOf, candidateOf, indexFiles, isOutcome, readRecorded, hasRecovered, forgetRecovered, readOutcome, recorded, exportIndexesNow, exportLlmsFullNow, exportSearchIndexNow, recordIndexesRequest, optionsChanged, outdated };
 }

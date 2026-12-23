@@ -1,5 +1,6 @@
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
+import { copyKeyOf } from "./compress.ts";
 import { COPY_SUFFIX, MARKABLE, PAGE, STATUS } from "./constants.ts";
 import { nextTurn } from "./encoding.ts";
 import type { IndexCandidate } from "./entries.ts";
@@ -28,6 +29,8 @@ export interface WaitingPages {
    * copied in later.
    */
   walk(): VisitWaiting;
+  /** The stored files at the address of a page the last walk visited, in the form of `StatusRow.writtenKeys`. */
+  filesAt(path: string): Record<string, string>;
 }
 
 interface ServedPages {
@@ -36,6 +39,7 @@ interface ServedPages {
 }
 
 interface StoredPages {
+  files: ReadonlyMap<string, Record<string, string>>;
   paths: ReadonlySet<string>;
   found: boolean;
   missed: boolean;
@@ -50,12 +54,16 @@ export function createWaitingPages(rt: Runtime): WaitingPages {
     if (stored !== undefined) return ok(stored);
     const listed = await blobs.list(config.prefix);
     if (isErr(listed)) return err(transientOnly(listed.error, "blobstore@1"));
+    const files = new Map<string, Record<string, string>>();
     const paths = new Set<string>();
     for (const { key } of listed.value) {
-      const file = key.endsWith(COPY_SUFFIX) ? null : pageFileOf(config.prefix, key);
-      if (file !== null && config.formats.includes(file.extension)) paths.add(file.path);
+      const file = pageFileOf(config.prefix, key);
+      if (file === null || !config.formats.includes(file.extension)) continue;
+      const isCopy = key.endsWith(COPY_SUFFIX);
+      files.set(file.path, { ...files.get(file.path), [isCopy ? copyKeyOf(file.extension) : file.extension]: key });
+      if (!isCopy) paths.add(file.path);
     }
-    stored = { paths, found: false, missed: false };
+    stored = { files, paths, found: false, missed: false };
     return ok(stored);
   };
 
@@ -137,5 +145,5 @@ export function createWaitingPages(rt: Runtime): WaitingPages {
     };
   };
 
-  return { walk };
+  return { walk, filesAt: (path) => stored?.files.get(path) ?? {} };
 }

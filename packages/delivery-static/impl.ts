@@ -21,6 +21,7 @@ const INDEX_OUTCOMES = [INDEXES_OUTCOME, LLMS_FULL_OUTCOME, SEARCH_OUTCOME];
 
 export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, now: () => number = Date.now): Promise<Delivery> {
   const rt = new Runtime(await prepareEnv(config, deps, now));
+  await rt.foundfiles.record();
   rt.scheduler.start();
   const { content, blobs, db, logger, dependencies, claimTtlMs, uploadedAssets, deliveredTypes, state } = rt.env;
   const { typeConfig, dbFailure, toPublic, readRow, pagedRows, logged, writeState } = rt.base;
@@ -139,6 +140,8 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
         if (isErr(recorded) && recorded.error.code !== "CONFLICT") return err(dbFailure(recorded.error));
         state.orphansDone = true;
       }
+      const found = restored ? await rt.foundfiles.recordRestored() : ok();
+      if (isErr(found)) return found;
       let marked = 0;
       if (changed || restored) {
         for (const type of deliveredTypes) {
@@ -203,6 +206,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       if (isErr(settled)) logger.error("delivery/static: could not settle the precompressed copies, the next recovery pass tries again", errorData(settled.error));
       const released = await rt.scheduler.releaseExpiredClaims();
       if (isErr(released)) return released;
+      await rt.foundfiles.record();
       const at = now();
       let swept = 0;
       const resumed = await rt.retries.resumePending(at);

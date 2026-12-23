@@ -5,7 +5,7 @@ import type { OutputRef } from "./keys.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { DeliveredSet, DeliveryError, StateRow, StatusRow, UndeliveredCount } from "./types.ts";
 import { DELIVERED_CONFIG, DELIVERED_SWEEP, STATE, STATUS, UNPUBLISH_TRIES } from "./constants.ts";
-import { transient, withheldWithoutFiles } from "./helpers.ts";
+import { transient } from "./helpers.ts";
 import { isStoreFailure, pendingOf } from "./leftfiles.ts";
 import { tombstoneOf } from "./retries.ts";
 import type { Runtime } from "./runtime.ts";
@@ -123,7 +123,7 @@ export function createUndelivered(rt: Runtime) {
           continue;
         }
         if (row.depSet !== null) logged("could not remove the dependency set of an output that is no longer delivered, the sweep removes it", output)(await rt.depsets.retireSet(row.depSet, false));
-        if (row.path !== null && !withheldWithoutFiles(row)) addCounts(retired, [{ type: row.type, locale: row.locale, count: 1 }]);
+        if (Object.keys(rt.removal.recordedKeys(row)).length > 0) addCounts(retired, [{ type: row.type, locale: row.locale, count: 1 }]);
       }
       return ok();
     });

@@ -251,15 +251,29 @@ no sitemap.xml (one found there is removed, since the sitemaps.org schema needs 
 without a `Sitemap:` line, and an llms.txt without sections.
 
 **After the delivery state was lost**, as with a new database over the same store, the pages stay online with the files
-of the lost state until each is rendered again. Until then a page also stays listed in sitemap.xml, without `<lastmod>`,
-in llms.txt and in the search index, as long as it is published, a file of one of the configured `formats` is stored at
-its address, and its first render is still ahead: it has no status row, or it has attempts left. A page that fails
-`dependencies.maxAttempts` times leaves them, unless no page has been rendered at all. A page without a status row waits
-until a render is asked for, so run `delivery.checkBuild` at the start, as the boot pipeline does. A page that was
-withdrawn meanwhile leaves them with the next export, also while no page is rendered. llms-full.txt lists rendered pages
-only: it is removed until the first page is rendered, and each page comes back with its render. Files can be copied into
-the store after the start: the next recovery pass finds them and asks for the exports. The search index has the text of
-such a page again after its render, unless its own files are copied in as well.
+of the lost state until each is rendered again. The start finds each published page without a status row that has a file
+of one of the configured `formats` stored at its address: it creates the row, records the files on it and marks the page
+for its render, and logs one warning with the number of pages (`code: "status-rows-missing"`). From then on the files go
+with the page: when it is set to draft, deleted or rendered at another address, they are removed, and the publish status
+shows it when the store refuses. A failed render leaves them online.
+
+Until its render such a page also stays listed in sitemap.xml, without `<lastmod>`, in llms.txt and in the search index,
+as long as it is published, a file is stored at its address and it has attempts left. A page that fails
+`dependencies.maxAttempts` times leaves them, unless no page has been rendered at all. A page that was withdrawn
+meanwhile leaves them with the next export, also while no page is rendered. llms-full.txt lists rendered pages only: it
+is removed until the first page is rendered, and each page comes back with its render.
+
+A database that was restored without the rows of some pages is treated the same. The start compares the number of
+published pages with the number of their rows, which costs two counts per type and language, and it reads the pages and
+lists the store only when rows are missing. When as many rows are left over from deleted pages as are missing, the
+numbers do not show it, so tell `delivery.checkBuild` of a restore: then it always looks. Files can be copied into the
+store after the start: each recovery pass looks again until an index export has run while no page waited for its first
+render. The search index has the text of such a page again after its render, unless its own files are copied in as well.
+
+Two kinds of pages have no entry that names their file, so they stay online: a page that was withdrawn, deleted or moved
+between the loss and the start that finds the others, and a page of a type or language that is no longer
+delivered. The scan for orphaned outputs (`orphanScanSeconds`, see below) names their addresses in a warning; delete
+these files in the store.
 
 **sitemap.xml** (`application/xml; charset=utf-8`) lists one `<url>` per entry: `<loc>`, `<lastmod>` from the
 document's own `updatedAt` for `live` entries only, and, for a document with more than one listed locale, an

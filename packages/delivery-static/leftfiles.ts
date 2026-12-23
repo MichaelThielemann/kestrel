@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { KestrelError } from "@michaelthielemann/kestrel-contracts/errors";
 import { STORAGE_REASONS, storageFailure, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
-import { hashesOf, sourceOf } from "./helpers.ts";
+import { hashesOf, pageFileOf, sourceOf } from "./helpers.ts";
 import type { DeliveryError, PendingRemoval, StatusRow } from "./types.ts";
 
 const REMOVAL_MARK = "removal:";
@@ -42,6 +42,12 @@ export function adoption(row: StatusRow): Pick<StatusRow, "error" | "writtenHash
 /** The files a row left that are not removed yet, oldest address first. */
 export function pendingOf(row: Pick<StatusRow, "pendingRemoval">): PendingRemoval[] | null {
   return row.pendingRemoval === undefined || row.pendingRemoval === null || row.pendingRemoval.length === 0 ? null : row.pendingRemoval;
+}
+
+/** The address under which the files of a row lie: its `path`, or that of the files the start found for a page without a row. */
+export function filesPathOf(prefix: string, row: Pick<StatusRow, "path" | "writtenKeys">): string | null {
+  const [found] = row.path === null ? Object.values(row.writtenKeys ?? {}) : [];
+  return found === undefined ? row.path : (pageFileOf(prefix, found)?.path ?? null);
 }
 
 /** Whether the document has no output any more, so that a file still stored for it is a page that should be offline. */

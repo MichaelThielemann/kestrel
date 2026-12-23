@@ -18,6 +18,7 @@ import type { DataSource } from "./dataplan.ts";
 import { createDependents } from "./dependents.ts";
 import { createDepsets } from "./depsets.ts";
 import { createExportfiles } from "./exportfiles.ts";
+import { createFoundFiles } from "./foundfiles.ts";
 import { createMarking } from "./marking.ts";
 import { createMediaChanges } from "./mediachanges.ts";
 import { createOrphans } from "./orphans.ts";
@@ -135,6 +136,7 @@ export class Runtime {
   readonly render: ReturnType<typeof createRender>;
   readonly copies: ReturnType<typeof createCopies>;
   readonly waitingpages: ReturnType<typeof createWaitingPages>;
+  readonly foundfiles: ReturnType<typeof createFoundFiles>;
   readonly exportfiles: ReturnType<typeof createExportfiles>;
   readonly datafiles: ReturnType<typeof createDatafiles>;
   readonly mediachanges: ReturnType<typeof createMediaChanges>;
@@ -158,6 +160,7 @@ export class Runtime {
     this.copies = createCopies(this);
     this.render = createRender(this);
     this.waitingpages = createWaitingPages(this);
+    this.foundfiles = createFoundFiles(this);
     this.exportfiles = createExportfiles(this);
     this.datafiles = createDatafiles(this);
     this.mediachanges = createMediaChanges(this);

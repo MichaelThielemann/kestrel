@@ -77,7 +77,10 @@ export function createRemoval(rt: Runtime) {
     if (path === null || row.writtenKeys === null) return null;
     return Object.values(row.writtenKeys).some((key) => underPath(key, path)) ? row.writtenKeys : null;
   };
-  const recordedKeys = (row: Pick<StatusRow, "path" | "writtenKeys" | "withheld">): Record<string, string> => (row.path === null || withheldWithoutFiles(row) ? {} : (keysUnderOwnPath(row) ?? legacyKeysFor(row.path)));
+  const recordedKeys = (row: Pick<StatusRow, "path" | "writtenKeys" | "withheld">): Record<string, string> => {
+    if (row.path === null) return row.writtenKeys ?? {};
+    return withheldWithoutFiles(row) ? {} : (keysUnderOwnPath(row) ?? legacyKeysFor(row.path));
+  };
 
   const ownedKeys = async (row: Pick<StatusRow, "id" | "path" | "writtenKeys" | "withheld">): Promise<Record<string, string>> => {
     const path = row.path;
