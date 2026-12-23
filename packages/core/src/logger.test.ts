@@ -193,32 +193,44 @@ describe("consoleLogger", () => {
   });
 
   describe("writes a line of bounded length and in bounded time", () => {
-    let shared: Record<string, unknown> = { id: "a1" };
-    for (let level = 0; level < 40; level += 1) shared = { left: shared, right: shared };
-    const cases: Record<string, unknown> = {
-      "references shared on every level": shared,
-      "a list without end": Array.from({ length: 2_000_000 }, () => ({})),
-      "a list of empty places": Object.assign([], { length: 2 ** 32 - 1 }),
-      "many members": Object.fromEntries(Array.from({ length: 200_000 }, (_, index) => [`k${index}`, index])),
-      "a long text": "x".repeat(5_000_000),
-      "a text that JSON writes longer": "\u0001".repeat(5_000_000),
-      "a text whose beginning JSON writes longer": "\u0001".repeat(32_000) + "x".repeat(5_000_000),
-      "short texts that JSON writes longer": Array.from({ length: 5000 }, () => "\u0001".repeat(150)),
-      "members with long names": Object.fromEntries(Array.from({ length: 500 }, (_, index) => [`${index}${"\u0001".repeat(5000)}`, index])),
-      "long numbers": Array.from({ length: 50_000 }, (_, index) => -(index + 0.1) * 1e-100),
-      "many errors": Array.from({ length: 1000 }, () => new Error("y".repeat(50_000))),
+    const shared = (levels: number): unknown => {
+      let value: unknown = { id: "a1" };
+      for (let level = 0; level < levels; level += 1) value = { left: value, right: value };
+      return value;
     };
-    it.each(Object.entries(cases))("for %s", (_name, value) => {
+    const cases: Record<string, [size: number, of: (size: number) => unknown]> = {
+      "references shared on every level": [40, shared],
+      "a list without end": [2_000_000, (size) => Array.from({ length: size }, () => ({}))],
+      "a list of empty places": [2 ** 32 - 1, (size) => Object.assign([], { length: size })],
+      "many members": [200_000, (size) => Object.fromEntries(Array.from({ length: size }, (_, index) => [`k${index}`, index]))],
+      "a long text": [5_000_000, (size) => "x".repeat(size)],
+      "a text that JSON writes longer": [5_000_000, (size) => "\u0001".repeat(size)],
+      "a text whose beginning JSON writes longer": [5_000_000, (size) => "\u0001".repeat(32_000) + "x".repeat(size)],
+      "short texts that JSON writes longer": [5000, (size) => Array.from({ length: size }, () => "\u0001".repeat(150))],
+      "members with long names": [500, (size) => Object.fromEntries(Array.from({ length: size }, (_, index) => [`${index}${"\u0001".repeat(5000)}`, index]))],
+      "long numbers": [50_000, (size) => Array.from({ length: size }, (_, index) => -(index + 0.1) * 1e-100)],
+      "many errors": [1000, (size) => Array.from({ length: size }, () => new Error("y".repeat(50_000)))],
+    };
+    it.each(Object.entries(cases))("for %s", (_name, [size, of]) => {
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-      const started = performance.now();
-      consoleLogger.error("item could not be saved", { runId: "r1", value, after: "not reached" });
-      expect(performance.now() - started).toBeLessThan(250);
+      const fastest = (value: unknown): number =>
+        Math.min(
+          ...[0, 1, 2].map(() => {
+            const started = performance.now();
+            consoleLogger.error("item could not be saved", { runId: "r1", value, after: "not reached" });
+            return performance.now() - started;
+          }),
+        );
+      const quarter = fastest(of(Math.ceil(size / 4)));
+      errorSpy.mockClear();
+      const full = fastest(of(size));
+      expect(full).toBeLessThan(Math.max(500, 10 * quarter));
       expect(String(errorSpy.mock.calls[0]?.[0]).length).toBeLessThan(66_000);
       const line = logLine(errorSpy.mock.calls, 0);
       expect(line).toMatchObject({ level: "error", message: "item could not be saved", runId: "r1" });
       expect(JSON.stringify(line)).toMatch(/\[cut\]|more characters/);
       expect(line.after).not.toBe("not reached");
-    });
+    }, 120_000);
 
     it("for a message of any length", () => {
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});

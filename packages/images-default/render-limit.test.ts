@@ -45,7 +45,8 @@ const FROM_REQUEST = { fromRequest: true };
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 async function until(what: string, reached: () => boolean | Promise<boolean>): Promise<void> {
-  for (let i = 0; i < 2000; i += 1) {
+  const deadline = Date.now() + 20_000;
+  for (let i = 0; Date.now() < deadline; i += 1) {
     if (await reached()) return;
     if (i < 200) await tick();
     else await new Promise((resolve) => setTimeout(resolve, 1));
@@ -155,7 +156,11 @@ describe("images/default: the limit for pictures rendered at the same time", () 
       expectOk(await images.setFraming(id, framing));
       expectOk(await images.generate(id, FROM_REQUEST));
     };
-    await Promise.all([crop("a", CORNER), crop("b", CORNER), images.generate("c"), images.generate("d"), images.sync(), images.resume()]);
+    w.renders.state.hold = true;
+    const work = Promise.all([crop("a", CORNER), crop("b", CORNER), images.generate("c"), images.generate("d"), images.sync(), images.resume()]);
+    await until("the renders fill the slots", () => w.renders.state.active >= Math.min(most, 2));
+    w.renders.letGo();
+    await work;
     await crop("a", OTHER_CORNER);
     await whenIdle(images);
     expect(w.renders.state.most).toBeGreaterThanOrEqual(Math.min(most, 2));

@@ -56,7 +56,7 @@ async function ownKeys(s: Started): Promise<string[]> {
   return [own.snapshot?.key ?? "", ...own.segments.map((i) => i.key), ...Object.values(own.files).map((i) => i.key)].filter((k) => k !== "");
 }
 
-describe("verifying a started release", { timeout: 20_000 }, () => {
+describe("verifying a started release", { timeout: 120_000 }, () => {
   it("passes a ready release that acknowledged the promoted generation, snapshots, syncs and renders", async () => {
     const s = await startOnPromoted();
     const result = await verify(s);

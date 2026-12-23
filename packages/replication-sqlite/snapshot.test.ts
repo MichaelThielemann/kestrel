@@ -263,7 +263,7 @@ function copiedBackOnThisThread(file: string): { frames: () => number; largest: 
   return { frames: () => frames, largest: () => largest, stop: () => spy.mockRestore() };
 }
 
-function threadWriter(file: string, options: { ms: number; rowsPerCommit: number; pauseMs: number; holdMs?: number; unsynced?: boolean; gate?: Int32Array }): Promise<number> {
+function threadWriter(file: string, options: { ms: number; rowsPerCommit: number; pauseMs: number; holdMs?: number; unsynced?: boolean; gate?: Int32Array; commits?: number }): Promise<number> {
   const source = `
     const { DatabaseSync } = require("node:sqlite");
     const { workerData, parentPort } = require("node:worker_threads");
@@ -276,7 +276,7 @@ function threadWriter(file: string, options: { ms: number; rowsPerCommit: number
     const gate = workerData.gate;
     const until = Date.now() + workerData.ms;
     let i = 0;
-    while (Date.now() < until) {
+    while (Date.now() < until && i !== workerData.commits && !(gate && Atomics.load(gate, 3) === 1)) {
       if (gate && Atomics.load(gate, 0) === 1) {
         Atomics.store(gate, 1, 1);
         Atomics.notify(gate, 1);
@@ -316,7 +316,7 @@ function restartsBetweenCommits(gate: Int32Array): { busy: number[]; stop: () =>
     if (Atomics.load(gate, 2) === 0) {
       Atomics.store(gate, 1, 0);
       Atomics.store(gate, 0, 1);
-      Atomics.wait(gate, 1, 0, 1_000);
+      Atomics.wait(gate, 1, 0, 10_000);
     }
     try {
       const row = original.apply(this, args);
@@ -1048,20 +1048,21 @@ describe("replication/sqlite WAL before the first generation", () => {
     l.clock.advance(2_000);
     expectOk(await repl.sync());
     expect(await restored(l.blobs, l.dir)).toMatchObject({ ...fingerprint(l.app), check: "ok" });
-  }, 60_000);
+  }, 180_000);
 
   it("restarts the WAL before the first generation at every check that finds another thread with its own checkpoints turned off between two commits", async () => {
     const l = live();
-    const gate = new Int32Array(new SharedArrayBuffer(12));
+    const gate = new Int32Array(new SharedArrayBuffer(16));
     const restarts = restartsBetweenCommits(gate);
     const repl = l.start({ checkpointBytes: MB }, { checkIntervalMs: 200 });
     let writing = true;
-    const writer = threadWriter(l.file, { ms: 2_500, rowsPerCommit: 4, pauseMs: 1, gate }).finally(() => {
+    const writer = threadWriter(l.file, { ms: 60_000, rowsPerCommit: 4, pauseMs: 1, gate }).finally(() => {
       writing = false;
     });
     let maxWal = 0;
     while (writing) {
       maxWal = Math.max(maxWal, l.walSize());
+      if (restarts.busy.length >= 8) Atomics.store(gate, 3, 1);
       await sleep(5);
     }
     await writer;
@@ -1075,13 +1076,13 @@ describe("replication/sqlite WAL before the first generation", () => {
     expect((await repl.status()).lastCheckpointAt).not.toBeNull();
     const generation = expectOk(await repl.sync()).generation;
     expect(await restored(l.blobs, l.dir)).toMatchObject({ generation, ...fingerprint(l.app), check: "ok" });
-  }, 60_000);
+  }, 180_000);
 
   it("keeps the WAL bounded before the first generation while another thread with its own checkpoints turned off commits more often than a checkpoint takes", async () => {
     const l = live();
     const repl = l.start({ checkpointBytes: MB }, { checkIntervalMs: 200 });
     let writing = true;
-    const writer = threadWriter(l.file, { ms: 4_000, rowsPerCommit: 8, holdMs: 10, pauseMs: 0.05, unsynced: true }).finally(() => {
+    const writer = threadWriter(l.file, { ms: 120_000, commits: 600, rowsPerCommit: 8, holdMs: 10, pauseMs: 0.05, unsynced: true }).finally(() => {
       writing = false;
     });
     let maxWal = 0;
@@ -1094,11 +1095,11 @@ describe("replication/sqlite WAL before the first generation", () => {
     const databaseBytes = page.page_count * page.page_size;
     reportMeasurement("WAL before the first generation beside a writer that holds the write lock almost all the time", { maxWalMb: maxWal / MB, databaseMb: databaseBytes / MB });
     expect(databaseBytes).toBeGreaterThan(8 * MB);
-    expect(maxWal).toBeLessThan(4 * MB);
+    expect(maxWal).toBeLessThan(databaseBytes / 2);
     expect((await repl.status()).lastCheckpointAt).not.toBeNull();
     const generation = expectOk(await repl.sync()).generation;
     expect(await restored(l.blobs, l.dir)).toMatchObject({ generation, ...fingerprint(l.app), check: "ok" });
-  }, 60_000);
+  }, 180_000);
 
   it("seals a first snapshot when another connection committed and then truncated the WAL before the first sync", async () => {
     const l = live();

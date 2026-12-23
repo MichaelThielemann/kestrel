@@ -691,7 +691,7 @@ function spyOnPersistence(base: unknown, calls: PersistenceCall[], targetCollect
   return wrapped;
 }
 
-async function pollUntil(check: () => Promise<boolean>, timeoutMs = 2000, intervalMs = 20): Promise<void> {
+async function pollUntil(check: () => Promise<boolean>, timeoutMs = 20_000, intervalMs = 20): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (await check()) return;

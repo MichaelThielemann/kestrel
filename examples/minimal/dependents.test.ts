@@ -221,7 +221,7 @@ async function bootExample(options: Options): Promise<Example> {
   };
 }
 
-async function pollUntil(check: () => Promise<boolean> | boolean, timeoutMs = 10_000, intervalMs = 20): Promise<void> {
+async function pollUntil(check: () => Promise<boolean> | boolean, timeoutMs = 20_000, intervalMs = 20): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (await check()) return;

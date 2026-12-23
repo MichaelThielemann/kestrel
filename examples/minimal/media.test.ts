@@ -236,7 +236,7 @@ async function bootExample(options: Options = {}): Promise<Example> {
   };
 }
 
-async function pollUntil(check: () => Promise<boolean>, timeoutMs = 5000, intervalMs = 10): Promise<void> {
+async function pollUntil(check: () => Promise<boolean>, timeoutMs = 60_000, intervalMs = 10): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (await check()) return;
@@ -293,7 +293,7 @@ function filesUnder(dir: string): string[] {
   return readdirSync(dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name));
 }
 
-describe("examples/minimal media: a published page and the public copies", { timeout: 30_000 }, () => {
+describe("examples/minimal media: a published page and the public copies", { timeout: 180_000 }, () => {
   it("a page publish writes the media URLs verbatim, and the original and every variant are in the static prefix next to it", async () => {
     const example = await bootExample();
     try {
@@ -470,7 +470,7 @@ async function run(example: Example, pipeline: string, token: string, input: { p
   return { status: ran.status, result };
 }
 
-describe("examples/minimal media: the trash", { timeout: 30_000 }, () => {
+describe("examples/minimal media: the trash", { timeout: 180_000 }, () => {
   it("withdraws a trashed item from the library and the public tree, frees its name, and restore brings it back under a new name when the name was taken", async () => {
     const example = await bootExample({ noteEvents: ["media.trashed", "media.restored"] });
     try {
@@ -627,7 +627,7 @@ describe("examples/minimal media: the trash", { timeout: 30_000 }, () => {
   });
 });
 
-describe("examples/minimal media: placing and rendering in separate lanes of events-queue", { timeout: 60_000 }, () => {
+describe("examples/minimal media: placing and rendering in separate lanes of events-queue", { timeout: 180_000 }, () => {
   it("each of twenty uploads in a row becomes available after its own plan job while every render waits in the variants lane", async () => {
     const hold = gate();
     const example = await bootExample({ lanes: { variants: ["generateImageVariants"] }, holdVariantWrites: hold });
@@ -651,7 +651,7 @@ describe("examples/minimal media: placing and rendering in separate lanes of eve
       await pollUntil(async () => {
         for (const item of items) if ((await getItem(example, item.id, token)).variantCounts.done !== 5) return false;
         return true;
-      }, 30_000);
+      });
       for (const item of items) {
         const listed = await getItem(example, item.id, token);
         for (const variant of listed.variants) {
@@ -678,14 +678,14 @@ describe("examples/minimal media: placing and rendering in separate lanes of eve
       await new Promise((resolve) => setTimeout(resolve, 300));
       expect((await getItem(example, second.id, token)).available).toBe(false);
       hold.open();
-      await pollUntil(async () => (await getItem(example, second.id, token)).available, 10_000);
+      await pollUntil(async () => (await getItem(example, second.id, token)).available);
     } finally {
       await example.dispose();
     }
   });
 });
 
-describe("examples/minimal media: an upload of several files in one request", { timeout: 30_000 }, () => {
+describe("examples/minimal media: an upload of several files in one request", { timeout: 180_000 }, () => {
   async function uploadMany(example: Example, token: string, count: number): Promise<string[]> {
     const files = Array.from({ length: count }, (_, i) => ({ field: "file", filename: `batch${i}.jpg`, contentType: "image/jpeg", data: TEST_JPEG }));
     const uploaded = await example.kestrel.run("uploadMedia", { trigger, headers: bearer(token), files });

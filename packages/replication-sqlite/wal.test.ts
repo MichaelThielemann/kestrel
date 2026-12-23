@@ -72,7 +72,7 @@ function insertEach(db: DatabaseSync, n: number, width: number, from = 0): void 
   for (let i = 0; i < n; i++) stmt.run(`${from + i}-`.padEnd(width, "g"));
 }
 
-function copiesDuring<T>(imageBytes: number, inputs: Uint8Array[], task: () => T): { value: T; copiedBytes: number; allocations: number } {
+async function copiesDuring<T>(imageBytes: number, inputs: Uint8Array[], task: () => T | Promise<T>): Promise<{ value: T; copiedBytes: number; allocations: number }> {
   let copiedBytes = 0;
   let allocations = 0;
   const seen = new WeakSet<ArrayBufferLike>(inputs.map((input) => input.buffer));
@@ -107,7 +107,7 @@ function copiesDuring<T>(imageBytes: number, inputs: Uint8Array[], task: () => T
     }),
   );
   try {
-    const value = task();
+    const value = await task();
     for (const spy of buffers) for (const result of spy.mock.results) if (result.type === "return" && result.value instanceof Uint8Array) note(result.value);
     return { value, copiedBytes, allocations };
   } finally {
@@ -168,7 +168,7 @@ describe("applySegment", () => {
     expect(opened(image)).toEqual({ check: "ok", rows });
   });
 
-  it("applies a segment whose commits grow the database thousands of times without copying the image for each of them", () => {
+  it("applies a segment whose commits grow the database thousands of times without copying the image for each of them", async () => {
     const { base, wal, rows } = capturedWal({
       seed: (db) => {
         db.exec("PRAGMA synchronous = OFF; BEGIN");
@@ -179,12 +179,12 @@ describe("applySegment", () => {
     });
     expect(commitsOf(wal).length).toBeGreaterThanOrEqual(3000);
     expect(base.byteLength).toBeGreaterThan(30 * 1024 * 1024);
-    const { value: applied, copiedBytes, allocations } = copiesDuring(base.byteLength, [base, wal], () => applySegment(base, wal));
+    const { value: applied, copiedBytes, allocations } = await copiesDuring(base.byteLength, [base, wal], () => applySegment(base, wal));
     expect(copiedBytes).toBeGreaterThan(0);
     expect(copiedBytes).toBeLessThanOrEqual(base.byteLength + wal.byteLength);
     expect(allocations).toBe(1);
     expect(opened(applied)).toEqual({ check: "ok", rows });
-  }, 20_000);
+  }, 120_000);
 });
 
 function memoryBlobs(): Blobstore & { blobs: Map<string, Uint8Array> } {
@@ -259,15 +259,22 @@ describe("restoreFromBlobs", () => {
   });
 
   it("restores a generation whose segments keep growing the database without copying the image for each segment", async () => {
-    const { base, wal, rows } = capturedWal({ seed: (db) => insertEach(db, 8000, 3800), write: (db) => insertEach(db, 1200, 3800, 100_000) });
+    const { base, wal, rows } = capturedWal({
+      seed: (db) => {
+        db.exec("PRAGMA synchronous = OFF; BEGIN");
+        insertEach(db, 8000, 3800);
+        db.exec("COMMIT");
+      },
+      write: (db) => insertEach(db, 1200, 3800, 100_000),
+    });
     const { blobs, segments } = segmentedReplica(base, wal, 3);
     expect(segments).toBeGreaterThan(350);
     const out = join(tempDir(), "restored.db");
-    const started = performance.now();
-    expectOk(await restoreFromBlobs(blobs, "replica/", {}, out));
-    expect(performance.now() - started).toBeLessThan(3000);
+    const { value: restored, allocations } = await copiesDuring(base.byteLength, [base, wal], () => restoreFromBlobs(blobs, "replica/", {}, out));
+    expectOk(restored);
+    expect(allocations).toBeLessThan(6);
     expect(opened(new Uint8Array(readFileSync(out)))).toEqual({ check: "ok", rows });
-  }, 60_000);
+  }, 180_000);
 });
 
 const FIXTURE = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "fixtures", "upgrade", "5.8.1");

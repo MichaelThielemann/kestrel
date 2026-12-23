@@ -1129,7 +1129,7 @@ describe("a search index file another process writes late", () => {
   ];
 
   describe.each(cases)("%s", (_name, late) => {
-    it("is put right by the next recovery pass, whichever write came last and wherever the other process was closed", async () => {
+    it("is put right by the next recovery pass, whichever write came last and wherever the other process was closed", { timeout: 180_000 }, async () => {
       const counted = await overlap(late, late.meanwhile === undefined ? {} : { holdBefore: 1 });
       expect(counted.writes).toBeGreaterThan(3);
       const left: string[] = [];

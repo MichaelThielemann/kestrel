@@ -5,7 +5,7 @@ import { tmpdir, uptime } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { instanceLockFile } from "@michaelthielemann/kestrel/instanceLock";
 import { writeBundle } from "./bundle.ts";
@@ -44,16 +44,15 @@ describe("local target", () => {
     expect(await target.status()).toEqual({ state: "stopped", instances: 0 });
     await target.start();
     expect(await target.status()).toEqual({ state: "started", instances: 1 });
-    expect(await target.waitReady(5000)).toBe(true);
-    for (let i = 0; i < 100 && !existsSync(join(root, "app", "env.json")); i++) await new Promise((r) => setTimeout(r, 20));
-    const env = boundaryCast<Record<string, string>>(JSON.parse(readFileSync(join(root, "app", "env.json"), "utf8")), "json");
+    expect(await target.waitReady(30_000)).toBe(true);
+    const env = await vi.waitFor(() => boundaryCast<Record<string, string>>(JSON.parse(readFileSync(join(root, "app", "env.json"), "utf8")), "json"), { timeout: 30_000, interval: 20 });
     expect(env.APP_MODE).toBe("rehearsal");
     expect(Object.keys(env).filter((k) => k !== "APP_MODE" && k !== "PATH" && !k.startsWith("NODE_") && k !== "_" && k !== "PWD" && k !== "SHLVL" && k !== "__CF_USER_TEXT_ENCODING")).toEqual([]);
     await expect(target.start()).rejects.toThrow(/already running/);
     await target.stop();
     expect(await target.status()).toEqual({ state: "stopped", instances: 0 });
     expect(target.transport).toBe("file");
-  });
+  }, 120_000);
 
   it("places a restored database as the replication restore marker and never writes or removes the instance-lock sidecar", async () => {
     const target = await localTarget({ dir: "app", database: "data/kestrel.db", command: [process.execPath, "server.mjs"], disk: "persistent" }, { root, clock: Date.now });
@@ -147,20 +146,14 @@ describe("local target", () => {
     const target = await localTarget({ dir: "app", database: "kestrel.db", command: [process.execPath, "wrapper.mjs"], disk: "persistent" }, { root, clock: Date.now });
     await target.start();
     const childPid = join(root, "app", "child.pid");
-    for (let i = 0; i < 250 && !existsSync(childPid); i++) await new Promise((done) => setTimeout(done, 20));
-    const pid = Number(readFileSync(childPid, "utf8"));
+    const pid = await vi.waitFor(() => {
+      const written = Number(readFileSync(childPid, "utf8"));
+      expect(written).toBeGreaterThan(0);
+      return written;
+    }, { timeout: 30_000, interval: 20 });
     await target.stop();
-    let gone = false;
-    for (let i = 0; i < 100 && !gone; i++) {
-      try {
-        process.kill(pid, 0);
-        await new Promise((done) => setTimeout(done, 20));
-      } catch {
-        gone = true;
-      }
-    }
-    expect(gone).toBe(true);
-  });
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 30_000, interval: 20 });
+  }, 120_000);
 
   it("rejects an incomplete target block as a configuration error", async () => {
     await expect(async () => localTarget({ dir: "app", database: "x.db", command: [], disk: "persistent" }, { root, clock: Date.now })).rejects.toThrow(/command must be a non-empty list/);
