@@ -46,7 +46,11 @@ A failure in a run leaves one line, an `error` from status 500. Below, the calle
 line only when the failure has a cause or a hint or rolls an atomic group back, and it leaves `error` out, since that
 text may repeat what the caller sent. A second line follows when a second thing went wrong or nobody has the answer: an
 atomic group that ran out of time or could not be rolled back has a line of its own beside that of its step, and a cron
-run that was refused has the `error` line `cron "…" pipeline "…" ended with <status>` as well. To follow an error id an editor reads out, search for it in `requestId` and `runId`.
+run that was refused has the `error` line `cron "…" pipeline "…" ended with <status>` as well. A refused event run has
+the line `event "…" pipeline "…" ended with <status>` from `events-direct`; `events-queue` adds a line to every failed
+event run, with its `runId`, that says whether the event is retried, superseded by a newer one or a dead letter.
+To follow an error id an editor reads out, search for it in `requestId` and `runId`; the first also finds the runs that
+events of the request started later.
 
 ## Backups and restore
 
