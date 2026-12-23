@@ -61,6 +61,17 @@ describe("blobstoreStandIn", () => {
     expect(!isErr(afterRemove) && afterRemove.value).toBeNull();
   });
 
+  it("names the key and the cause when a file cannot be read or moved", async () => {
+    const mod = blobstoreStandIn("blobstore/s3", dir, blobstoreS3.configSchema);
+    const store = boundaryCast<Blobstore>(await mod.setup(VALID_S3_CONFIG, FAKE_DEPS), "host");
+    await store.put("media/a.png/part", new Uint8Array([1]));
+    const read = await store.get("media/a.png");
+    expect(isErr(read) && read.error.message).toBe('blobstore stand-in: could not read "media/a.png": cause unknown (EISDIR)');
+    const long = "x".repeat(300);
+    const moved = await store.move(long, "b");
+    expect(isErr(moved) && moved.error.message).toBe(`blobstore stand-in: could not move "${long}": cause unknown (ENAMETOOLONG)`);
+  });
+
   it("writes under the scratch directory, never the project's own storage", async () => {
     const mod = blobstoreStandIn("blobstore/s3", dir, blobstoreS3.configSchema);
     const store = boundaryCast<Blobstore>(await mod.setup(VALID_S3_CONFIG, FAKE_DEPS), "host");

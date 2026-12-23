@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { isRecord, isString } from "./guards.ts";
+import { errorText, isRecord, isString } from "./guards.ts";
 import type { AskFix, Finding } from "./report.ts";
 
 export type PromptFn = (question: string, choices: readonly string[], defaultValue: string | undefined) => Promise<string>;
@@ -19,8 +21,28 @@ export const ttyPrompt: PromptFn = async (question, choices, defaultValue) => {
   }
 };
 
+function parsedAnswers(source: string): unknown {
+  try {
+    return boundaryCast<unknown>(JSON.parse(source), "json");
+  } catch (cause) {
+    throw new Error(`the --answers file is no valid JSON: ${errorText(cause)}`, { cause });
+  }
+}
+
+/** Reads the `--answers` file at `path`; an error names the file and why it could not be read. */
+export function readAnswersFile(path: string): Map<string, string> {
+  let source: string;
+  try {
+    source = readFileSync(resolve(path), "utf8");
+  } catch (cause) {
+    const missing = isRecord(cause) && cause.code === "ENOENT";
+    throw new Error(`the --answers file "${path}" cannot be read: ${missing ? "it does not exist" : errorText(cause)}`, { cause });
+  }
+  return parseAnswersFile(source);
+}
+
 export function parseAnswersFile(source: string): Map<string, string> {
-  const parsed = boundaryCast<unknown>(JSON.parse(source), "json");
+  const parsed = parsedAnswers(source);
   if (!isRecord(parsed)) throw new Error("--answers file must contain a JSON object of { id: value }");
   const map = new Map<string, string>();
   for (const [id, value] of Object.entries(parsed)) {
@@ -90,11 +112,11 @@ export function staleAnswerIds(fromFile: ReadonlyMap<string, string>, everAsked:
 }
 
 /** Every answers-file value that named an asked, closed-choice question but does not match its choices: `--answers` refuses these (exit 2), naming the id and the value, instead of leaving the question silently open. */
-export function invalidClosedAnswers(fromFile: ReadonlyMap<string, string>, askedFixes: ReadonlyMap<string, AskFix>): Array<{ id: string; value: string }> {
-  const invalid: Array<{ id: string; value: string }> = [];
+export function invalidClosedAnswers(fromFile: ReadonlyMap<string, string>, askedFixes: ReadonlyMap<string, AskFix>): Array<{ id: string; value: string; choices: readonly string[] }> {
+  const invalid: Array<{ id: string; value: string; choices: readonly string[] }> = [];
   for (const [id, value] of fromFile) {
     const fix = askedFixes.get(id);
-    if (fix !== undefined && fix.closedChoices === true && !fix.choices.includes(value)) invalid.push({ id, value });
+    if (fix !== undefined && fix.closedChoices === true && !fix.choices.includes(value)) invalid.push({ id, value, choices: fix.choices });
   }
   return invalid;
 }

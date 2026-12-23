@@ -115,6 +115,27 @@ describe("--answers resolves a question without a TTY", () => {
     expect(lines.some((l) => l.includes("pnpm install"))).toBe(false);
   });
 
+  it("names the choices of the question when the answers file holds another value", async () => {
+    const answersFile = join(dir, "answers.json");
+    await writeFile(answersFile, JSON.stringify({ [QUESTION]: "somewhere" }));
+    const errored: string[] = [];
+    const code = await run(["fix", "--root", dir, "--write", "--yes", "--answers", answersFile], { stdout: () => undefined, stderr: (l) => errored.push(l), isInteractive: false });
+    expect(code).toBe(2);
+    expect(errored).toContain(`--answers: "${QUESTION}" is "somewhere", which is not one of its choices: reassignTo, result.reassignTo`);
+  });
+
+  it("names the answers file and why it cannot be read", async () => {
+    const errored: string[] = [];
+    const answers = async (path: string): Promise<number> => run(["fix", "--root", dir, "--write", "--yes", "--answers", path], { stdout: () => undefined, stderr: (l) => errored.push(l), isInteractive: false });
+    const absent = join(dir, "absent.json");
+    expect(await answers(absent)).toBe(2);
+    expect(errored.at(-1)).toBe(`fix failed: the --answers file "${absent}" cannot be read: it does not exist`);
+    const torn = join(dir, "torn.json");
+    await writeFile(torn, "{");
+    expect(await answers(torn)).toBe(2);
+    expect(errored.at(-1)).toMatch(/^fix failed: the --answers file is no valid JSON: \S/);
+  });
+
   it("warns, and still runs, when the answers file names an id this run never asked", async () => {
         const answersFile = join(dir, "answers.json");
     await writeFile(answersFile, JSON.stringify({ "nope:not-a-real-question": "yes" }));

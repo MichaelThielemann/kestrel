@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { checkBoot, type BootCheck, type BootProblem } from "@michaelthielemann/kestrel";
 import { applyEdits } from "./apply.ts";
-import { askFindings, invalidClosedAnswers, parseAnswersFile, resolveAnswer, staleAnswerIds, ttyPrompt, unknownAnswerIds, type PromptFn } from "./answers.ts";
+import { askFindings, invalidClosedAnswers, readAnswersFile, resolveAnswer, staleAnswerIds, ttyPrompt, unknownAnswerIds, type PromptFn } from "./answers.ts";
 import { boolFlag, parseArgs, stringFlag, type ParsedArgs } from "./args.ts";
 import { flagWarnings } from "./flags.ts";
 import { unifiedDiff } from "./diff.ts";
@@ -13,7 +13,7 @@ import { renderMigrate, runMigrateStep } from "./migrate.ts";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import type { ModelFieldsLocator, StepListLocator } from "./edits.ts";
-import { isRecord } from "./guards.ts";
+import { errorText, isRecord } from "./guards.ts";
 import { mergeUnsetEnv, startEnvRecording, type UnsetEnvRead } from "./envReads.ts";
 import { loadBackendProject, loadIssuesAsFindings, unsetEnvFinding, type LoadIssue, type LoadResult } from "./project.ts";
 import type { AskFix, LoadedProject, MediaWiring, Rule, RuleContext, RunUpgradeCliOptions, SourceRuleContext, SwitchEditsResult, UpgradePlugin } from "./plugin.ts";
@@ -638,13 +638,13 @@ function isInsideGitTree(dir: string): boolean {
   }
 }
 
-async function isDirty(file: string, root: string): Promise<boolean | undefined> {
+async function isDirty(file: string, root: string): Promise<boolean | { unknown: string }> {
   try {
     const relFile = relative(root, file);
     const { stdout } = await execFileAsync("git", ["status", "--porcelain", "--", relFile], { cwd: root });
     return stdout.trim() !== "";
-  } catch {
-    return isInsideGitTree(root) ? undefined : false;
+  } catch (error) {
+    return isInsideGitTree(root) ? { unknown: errorText(error).trim() } : false;
   }
 }
 
@@ -774,7 +774,7 @@ interface AskLoopResult {
   previewBoot?: (edits: readonly Edit[]) => Promise<BootPreview | undefined>;
 }
 
-async function resolveQuestions(root: string, entry: string | undefined, runSetupUses: readonly string[], dataReport: Record<string, unknown> | undefined, fromFile: ReadonlyMap<string, string> | undefined, yes: boolean, interactive: boolean, prompt: PromptFn, forceMajor: number | undefined, plugins: readonly UpgradePlugin[] | undefined, hosts: HostScan, range: RuleRange, known: ReadonlyMap<string, string> = new Map()): Promise<AskLoopResult & { unknownIds: string[]; staleIds: string[]; invalidAnswers: Array<{ id: string; value: string }> }> {
+async function resolveQuestions(root: string, entry: string | undefined, runSetupUses: readonly string[], dataReport: Record<string, unknown> | undefined, fromFile: ReadonlyMap<string, string> | undefined, yes: boolean, interactive: boolean, prompt: PromptFn, forceMajor: number | undefined, plugins: readonly UpgradePlugin[] | undefined, hosts: HostScan, range: RuleRange, known: ReadonlyMap<string, string> = new Map()): Promise<AskLoopResult & { unknownIds: string[]; staleIds: string[]; invalidAnswers: ReturnType<typeof invalidClosedAnswers> }> {
   const answers = new Map<string, string>(known);
   const everAsked = new Set<string>();
   const askedFixes = new Map<string, AskFix>();
@@ -832,7 +832,7 @@ async function runFix(args: ParsedArgs, stdout: (line: string) => void, stderr: 
   const runSetupUses = args.repeated.get("run-setup") ?? [];
   const dataReport = readDataReport(stringFlag(args, "data-report"));
   const answersFile = stringFlag(args, "answers");
-  const fromFile = answersFile === undefined ? undefined : parseAnswersFile(readFileSync(resolve(answersFile), "utf8"));
+  const fromFile = answersFile === undefined ? undefined : readAnswersFile(answersFile);
   const range = ruleRangeOf(args);
   const interactive = options.isInteractive ?? process.stdin.isTTY === true;
   const prompt = options.prompt ?? ttyPrompt;
@@ -883,7 +883,7 @@ async function runFix(args: ParsedArgs, stdout: (line: string) => void, stderr: 
     unknownIds = unknownIds === undefined ? pass.unknownIds : unknownIds.filter((id) => pass!.unknownIds.includes(id));
     staleIds = staleIds === undefined ? pass.staleIds : staleIds.filter((id) => pass!.staleIds.includes(id));
     if (pass.invalidAnswers.length > 0) {
-      for (const { id, value } of pass.invalidAnswers) stderr(`--answers: "${id}" is "${value}", which is not one of its choices`);
+      for (const { id, value, choices } of pass.invalidAnswers) stderr(`--answers: "${id}" is "${value}", which is not one of its choices: ${choices.join(", ")}`);
       return abort();
     }
     const fresh = pass.report.findings.filter((f) => !seen.has(f.id));
@@ -901,12 +901,12 @@ async function runFix(args: ParsedArgs, stdout: (line: string) => void, stderr: 
       for (const [file] of changed) {
         if (writtenByUs.has(file)) continue;
         const dirty = await isDirty(file, root);
-        if (dirty === undefined) {
-          stderr(`could not check "${relative(root, file)}" for uncommitted changes; pass --allow-dirty once you have confirmed it by hand`);
+        if (typeof dirty === "object") {
+          stderr(`git status failed for "${relative(root, file)}", so uncommitted changes in it cannot be ruled out: ${dirty.unknown}\nhint: check the file by hand, then pass --allow-dirty`);
           return abort();
         }
         if (dirty) {
-          stderr(`"${relative(root, file)}" has uncommitted changes; pass --allow-dirty or commit first`);
+          stderr(`"${relative(root, file)}" has uncommitted changes, which this run would mix with its own\nhint: commit them first, or pass --allow-dirty`);
           return abort();
         }
       }
@@ -1046,7 +1046,7 @@ async function runMigrate(args: ParsedArgs, stdout: (line: string) => void, stde
     return 2;
   }
   const answersFile = stringFlag(args, "answers");
-  const answers = answersFile === undefined ? undefined : Object.fromEntries(parseAnswersFile(readFileSync(resolve(answersFile), "utf8")));
+  const answers = answersFile === undefined ? undefined : Object.fromEntries(readAnswersFile(answersFile));
   const mediaPrefix = stringFlag(args, "media-prefix");
   if (mediaPrefix !== undefined && !/^([A-Za-z0-9._-]+\/)+$/.test(mediaPrefix)) {
     stderr(`--media-prefix must be one or more "<segment>/" parts, as media-default's prefix, e.g. "media/"; got "${mediaPrefix}"`);
@@ -1083,7 +1083,7 @@ export async function runCli(argv: readonly string[], options: InternalRunOption
     if (command === "data") return await runData(args, stdout, stderr, options);
     if (command === "migrate") return await runMigrate(args, stdout, stderr, options);
   } catch (err) {
-    stderr(err instanceof Error ? err.message : String(err));
+    stderr(`${command ?? ""} failed: ${errorText(err)}`);
     return 2;
   }
   stderr(`unknown command "${command ?? ""}"; expected check, fix, data or migrate`);

@@ -74,5 +74,6 @@ describe("runDataStep still works normally without a mocked persistence module",
     await writeFile(file, "not sqlite");
     const result = await runDataStep(file, PROJECT_ROOT);
     expect(result.exitCode).toBe(2);
+    expect(result.error).toContain("did not pass PRAGMA quick_check (file is not a database), so nothing was checked\nhint: take the copy again");
   });
 });

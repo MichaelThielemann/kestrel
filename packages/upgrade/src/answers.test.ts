@@ -100,7 +100,7 @@ describe("invalidClosedAnswers", () => {
   it("flags a value that does not match its question's closed choices", () => {
     const fromFile = new Map([["binary:x", "maybe"]]);
     const askedFixes = new Map([["binary:x", fix]]);
-    expect(invalidClosedAnswers(fromFile, askedFixes)).toEqual([{ id: "binary:x", value: "maybe" }]);
+    expect(invalidClosedAnswers(fromFile, askedFixes)).toEqual([{ id: "binary:x", value: "maybe", choices: fix.choices }]);
   });
 
   it("never flags a question whose choices are not closed", () => {

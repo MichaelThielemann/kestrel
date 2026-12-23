@@ -3,8 +3,9 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import type { ZodTypeAny } from "zod";
 import type { ModuleDefinition } from "@michaelthielemann/kestrel";
 import { failure } from "@michaelthielemann/kestrel/errors";
-import { err, ok } from "@michaelthielemann/kestrel/result";
-import { BLOBSTORE, type BlobInfo, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { err, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { STORAGE_REASONS, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import { BLOBSTORE, type BlobInfo, type Blobstore, type BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 
 function isErrno(cause: unknown): cause is NodeJS.ErrnoException {
   return cause instanceof Error;
@@ -12,6 +13,12 @@ function isErrno(cause: unknown): cause is NodeJS.ErrnoException {
 
 function isEnoent(cause: unknown): boolean {
   return isErrno(cause) && cause.code === "ENOENT";
+}
+
+function refused(action: string, cause: unknown): Result<never, BlobstoreError> {
+  const reason = storageReasonOf(cause);
+  const code = isErrno(cause) && cause.code !== undefined ? ` (${cause.code})` : "";
+  return err(failure("TRANSIENT", `blobstore stand-in: could not ${action}: ${reason === undefined ? "cause unknown" : STORAGE_REASONS[reason].text}${code}`, { cause }));
 }
 
 function createStandInBlobstore(root: string): Blobstore {
@@ -28,7 +35,7 @@ function createStandInBlobstore(root: string): Blobstore {
         return ok(new Uint8Array(await readFile(pathOf(key))));
       } catch (cause) {
         if (isEnoent(cause)) return ok(null);
-        return err(failure("TRANSIENT", "blobstore stand-in: read failed", { cause }));
+        return refused(`read ${JSON.stringify(key)}`, cause);
       }
     },
     async remove(key) {
@@ -41,7 +48,7 @@ function createStandInBlobstore(root: string): Blobstore {
         await stat(source);
       } catch (cause) {
         if (isEnoent(cause)) return err(failure("NOT_FOUND", `blobstore stand-in: ${JSON.stringify(from)} not found`, { cause }));
-        return err(failure("TRANSIENT", "blobstore stand-in: move failed", { cause }));
+        return refused(`move ${JSON.stringify(from)}`, cause);
       }
       const target = pathOf(to);
       await mkdir(dirname(target), { recursive: true });

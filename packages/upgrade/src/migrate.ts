@@ -1,14 +1,14 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, type Result } from "@michaelthielemann/kestrel/result";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { runShapeMigrations, type ModuleRun } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
-import { isRecord } from "./guards.ts";
+import { errorText, isRecord } from "./guards.ts";
 import { importInstalled } from "./installed.ts";
 import type { UpgradePlugin } from "./plugin.ts";
+import { CONSISTENT_COPY_HINT, quickCheck } from "./quickCheck.ts";
 import { projectStorages, type ProjectStorages } from "./storages.ts";
 import { toolVersion } from "./versions.ts";
 
@@ -60,34 +60,6 @@ interface BlobstoreFilesystemModule {
   createBlobstoreFilesystem(config: { root: string }): Blobstore;
 }
 
-const UNREADABLE_CODES = new Set([3, 5, 6, 8, 10, 13, 14]);
-
-function unreadable(thrown: unknown): boolean {
-  if (!isRecord(thrown)) return false;
-  if (typeof thrown.errcode === "number") return UNREADABLE_CODES.has(thrown.errcode & 0xff);
-  return thrown.code === "ENOSPC" || thrown.code === "EACCES" || thrown.code === "EPERM" || thrown.code === "EROFS";
-}
-
-type QuickCheck = { ok: true } | { ok: false; unreadable: boolean; reason: string };
-
-function quickCheck(file: string): QuickCheck {
-  const failed = (thrown: unknown): QuickCheck => ({ ok: false, unreadable: unreadable(thrown), reason: thrown instanceof Error ? thrown.message : String(thrown) });
-  let db: DatabaseSync;
-  try {
-    db = new DatabaseSync(file, { readOnly: true });
-  } catch (thrown) {
-    return failed(thrown);
-  }
-  try {
-    const rows = boundaryCast<Array<Record<string, unknown>>>(db.prepare("PRAGMA quick_check").all(), "host");
-    return rows.length === 1 && Object.values(rows[0]!)[0] === "ok" ? { ok: true } : { ok: false, unreadable: false, reason: "PRAGMA quick_check did not answer ok" };
-  } catch (thrown) {
-    return failed(thrown);
-  } finally {
-    db.close();
-  }
-}
-
 async function persistenceOf(root: string): Promise<PersistenceSqliteModule | undefined> {
   const mod = await importInstalled(root, "@michaelthielemann/kestrel-persistence-sqlite/impl");
   return isRecord(mod) && typeof mod.createPersistenceSqlite === "function" ? boundaryCast<PersistenceSqliteModule>(mod, "host") : undefined;
@@ -103,7 +75,7 @@ async function guarded<T>(task: () => Promise<Result<T, { message: string }>>): 
     const result = await task();
     return isErr(result) ? err(result.error.message) : result;
   } catch (thrown) {
-    return err(thrown instanceof Error ? thrown.message : String(thrown));
+    return err(errorText(thrown));
   }
 }
 
@@ -242,12 +214,12 @@ export async function runMigrateStep(options: MigrateStepOptions): Promise<Migra
   if (!existsSync(dbFile) || !statSync(dbFile).isFile()) return { exitCode: 2, error: `--db "${dbFile}" is not a file` };
   if (!existsSync(blobsDir) || !statSync(blobsDir).isDirectory()) return { exitCode: 2, error: `--blobs-dir "${blobsDir}" is not a directory` };
   const checked = quickCheck(dbFile);
-  if (!checked.ok && checked.unreadable) return { exitCode: 2, error: `"${dbFile}" could not be opened (${checked.reason}); SQLite writes its -wal and -shm files next to the database, so give its directory free space and write access, then run migrate again; nothing was converted` };
-  if (!checked.ok) return { exitCode: 2, error: `"${dbFile}" did not pass PRAGMA quick_check (${checked.reason}); take a consistent copy ("sqlite3 <db> .backup <copy>", a replication snapshot) and run migrate on that` };
+  if (!checked.ok && checked.unreadable) return { exitCode: 2, error: `"${dbFile}" could not be opened (${checked.reason}), so nothing was converted: SQLite writes its -wal and -shm files next to the database\nhint: give its directory free space and write access, then run migrate again` };
+  if (!checked.ok) return { exitCode: 2, error: `"${dbFile}" did not pass PRAGMA quick_check (${checked.reason}), so nothing was converted\nhint: ${CONSISTENT_COPY_HINT}` };
   const persistence = await persistenceOf(root);
-  if (persistence === undefined) return { exitCode: 2, error: "the project's own @michaelthielemann/kestrel-persistence-sqlite could not be resolved; install the project's dependencies first" };
+  if (persistence === undefined) return { exitCode: 2, error: "the project's own @michaelthielemann/kestrel-persistence-sqlite could not be resolved from it, so nothing was converted\nhint: install the project's dependencies first" };
   const filesystem = await blobstoreOf(root);
-  if (filesystem === undefined) return { exitCode: 2, error: "the project's own @michaelthielemann/kestrel-blobstore-filesystem could not be resolved; install the project's dependencies first" };
+  if (filesystem === undefined) return { exitCode: 2, error: "the project's own @michaelthielemann/kestrel-blobstore-filesystem could not be resolved from it, so nothing was converted\nhint: install the project's dependencies first" };
   const { storages, unresolved, configFrom, configProblem, configMissing, mediaPrefix, svgSanitizer } = await projectStorages(root, dbFile, { sanitizeSvg: true, ...(options.plugins === undefined ? {} : { plugins: options.plugins }), ...(options.mediaPrefix === undefined ? {} : { mediaPrefix: options.mediaPrefix }) });
   if (unresolved.length > 0) {
     return { exitCode: 2, error: unresolved.map((u) => `the database holds ${u.collections.join(", ")}, but ${u.package}/storage could not be loaded from the project; install the project's 6.x dependencies first`).join("; ") };

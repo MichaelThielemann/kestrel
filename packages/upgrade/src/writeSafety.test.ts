@@ -319,7 +319,8 @@ describe("fix --write runs the dirty guard for every touched file before writing
       process.env.PATH = originalPath;
     }
     expect(code).toBe(2);
-    expect(errored).toContain("touched.ts");
+    expect(errored).toMatch(/^git status failed for "touched\.ts", so uncommitted changes in it cannot be ruled out: .*ENOENT/);
+    expect(errored).toContain("\nhint: check the file by hand, then pass --allow-dirty");
     expect(readFileSync(touchedFile, "utf8")).toBe("export const touched = 1;\n");
   });
 

@@ -1,4 +1,3 @@
-import { DatabaseSync } from "node:sqlite";
 import { copyFile, mkdtemp, readdir, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -21,10 +20,11 @@ import { redirectReservedPathFindings } from "./dataRedirects.ts";
 import { reservedFieldCounts, reservedFieldFindings } from "./dataReservedFields.ts";
 import { undeliveredOutputFindings } from "./dataUndeliveredOutputs.ts";
 import { accountFindings } from "./dataUsernameFold.ts";
-import { isRecord } from "./guards.ts";
+import { errorText, isRecord } from "./guards.ts";
 import type { DataContentField, DataContentModel, DataContentType, DataRoute, UpgradePlugin } from "./plugin.ts";
 import { detectPlugin } from "./pluginRules.ts";
 import { loadIssuesAsFindings } from "./project.ts";
+import { CONSISTENT_COPY_HINT, quickCheck } from "./quickCheck.ts";
 import type { Finding, UpgradeReport } from "./report.ts";
 import { summarize } from "./report.ts";
 import { hookFailedFinding, upgradingDocs } from "./ruleHelpers.ts";
@@ -64,23 +64,6 @@ async function copyWithSiblings(file: string, dir: string): Promise<string> {
     if (existsSync(`${file}${suffix}`)) await copyFile(`${file}${suffix}`, `${dest}${suffix}`);
   }
   return dest;
-}
-
-function quickCheckOk(file: string): boolean {
-  let db: DatabaseSync;
-  try {
-    db = new DatabaseSync(file, { readOnly: true });
-  } catch {
-    return false;
-  }
-  try {
-    const rows = db.prepare("PRAGMA quick_check").all() as Array<Record<string, unknown>>;
-    return rows.length === 1 && Object.values(rows[0]!)[0] === "ok";
-  } catch {
-    return false;
-  } finally {
-    db.close();
-  }
 }
 
 interface PersistenceSqliteModule {
@@ -544,10 +527,6 @@ function errorCode(thrown: unknown): string | undefined {
   return isRecord(thrown) && typeof thrown.code === "string" ? thrown.code : undefined;
 }
 
-function errorText(thrown: unknown): string {
-  return thrown instanceof Error ? thrown.message : String(thrown);
-}
-
 async function siteMediaLeftoversFindings(root: string, blobstore: BlobstoreFilesystemInfo, deliveryConfig: Record<string, unknown>, mediaIds: ReadonlySet<string>): Promise<Finding[]> {
   const deliveryPrefix = typeof deliveryConfig.prefix === "string" ? deliveryConfig.prefix : "";
   const media = deliveryConfig.media;
@@ -659,13 +638,13 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
     try {
       copy = await copyWithSiblings(dbFile, dir);
     } catch (err) {
-      return { exitCode: 2, error: `cannot copy "${dbFile}": ${err instanceof Error ? err.message : String(err)}` };
+      return { exitCode: 2, error: `cannot copy "${dbFile}", so nothing was checked: ${errorText(err)}` };
     }
-    if (!quickCheckOk(copy)) {
-      return { exitCode: 2, error: `the copy of "${dbFile}" did not pass PRAGMA quick_check; take a consistent snapshot (persistence.snapshot, a replication snapshot, or "sqlite3 <db> .backup <copy>") and try again` };
-    }
+    const checked = quickCheck(copy);
+    if (!checked.ok && checked.unreadable) return { exitCode: 2, error: `the copy of "${dbFile}" could not be opened (${checked.reason}), so nothing was checked\nhint: free space in ${tmpdir()}, where the copy is written, or set TMPDIR to a directory with room` };
+    if (!checked.ok) return { exitCode: 2, error: `the copy of "${dbFile}" did not pass PRAGMA quick_check (${checked.reason}), so nothing was checked\nhint: ${CONSISTENT_COPY_HINT}` };
     const mod = await loadProjectPersistenceSqlite(root);
-    if (mod === undefined) return { exitCode: 2, error: "the project's own @michaelthielemann/kestrel-persistence-sqlite could not be resolved; install the project's dependencies first" };
+    if (mod === undefined) return { exitCode: 2, error: "the project's own @michaelthielemann/kestrel-persistence-sqlite could not be resolved from it, so nothing was checked\nhint: install the project's dependencies first" };
     const db = mod.createPersistenceSqlite({ file: copy, incompatibleColumns: "warn" }, { logger: silentLogger });
     let queued: { findings: Finding[]; error?: string };
     let counts: Record<string, Record<string, number | null>>;
