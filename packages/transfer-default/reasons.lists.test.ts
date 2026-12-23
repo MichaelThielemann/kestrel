@@ -6,21 +6,20 @@ import { describe, expect, it } from "vitest";
 import { TRANSFER_ENTRY_REASONS, TRANSFER_JOB_REASONS, TRANSFER_REQUEST_REASONS } from "./module.ts";
 
 const dir = dirname(fileURLToPath(import.meta.url));
-const sourcesOf = (folder: string): string[] =>
-  readdirSync(folder)
-    .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && file !== "reasons.ts")
-    .map((file) => readFileSync(join(folder, file), "utf8"));
-const SOURCES = sourcesOf(dir);
+const SOURCES = readdirSync(dir)
+  .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && file !== "reasons.ts")
+  .map((file) => ({ file, source: readFileSync(join(dir, file), "utf8") }));
+const EXPORT_FILES: readonly string[] = ["exports.ts", "failedExport.ts", "pack.ts"];
 
 const SETS = { TRANSFER_REQUEST_REASONS, TRANSFER_JOB_REASONS, TRANSFER_ENTRY_REASONS };
 type SetName = keyof typeof SETS;
 const NOT_REASONS: readonly string[] = ["lost", "string"];
 
-const nodesOf = (sources: readonly string[]): ts.Node[] =>
-  sources.flatMap((source) => {
+const nodesOf = (sources: typeof SOURCES): ts.Node[] =>
+  sources.flatMap(({ file, source }) => {
     const found: ts.Node[] = [];
     const visit = (node: ts.Node): void => void (found.push(node), ts.forEachChild(node, visit));
-    visit(ts.createSourceFile("source.ts", source, ts.ScriptTarget.Latest, true));
+    visit(ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true));
     return found;
   });
 const property = (object: ts.ObjectLiteralExpression, name: string): ts.ObjectLiteralElementLike | undefined => object.properties.find((member) => member.name !== undefined && ts.isIdentifier(member.name) && member.name.text === name);
@@ -49,7 +48,8 @@ const textsOf = (node: ts.Node | undefined): string[] => {
 const setsOf = (object: ts.ObjectLiteralExpression): SetName[] => {
   if (ts.isPropertyAssignment(object.parent) && object.parent.name.getText() === "details") return ["TRANSFER_REQUEST_REASONS"];
   if (property(object, "message") === undefined || property(object, "code") !== undefined) return ["TRANSFER_ENTRY_REASONS"];
-  return calleeOf(object.parent) === "refused" ? ["TRANSFER_REQUEST_REASONS"] : ["TRANSFER_JOB_REASONS"];
+  if (calleeOf(object.parent) === "refused") return ["TRANSFER_REQUEST_REASONS"];
+  return EXPORT_FILES.includes(object.getSourceFile().fileName) ? ["TRANSFER_JOB_REASONS"] : ["TRANSFER_REQUEST_REASONS", "TRANSFER_JOB_REASONS"];
 };
 const CALLS = new Map<string, { argument: number; sets: SetName[] }>([
   ["skip", { argument: 0, sets: ["TRANSFER_ENTRY_REASONS"] }],
