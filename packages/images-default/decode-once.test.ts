@@ -261,25 +261,57 @@ describe("images/default: the budget for decoded pictures", () => {
 });
 
 describe("images/default: a decode that fails", () => {
-  it.each<[string, Decoder, Partial<Config>, RegExp, string]>([
-    ["fails", async () => { throw new Error("broken pixels"); }, {}, /^broken pixels$/, "render-failed"],
-    ["hangs", () => new Promise(() => {}), { renderTimeoutMs: 100 }, /^render timed out after 100ms$/, "render-timeout"],
-  ])("records the attempt at the first open size and ends the run when it %s", async (_how, broken, config, message, code) => {
-    const { decode, count } = counting(broken);
-    const w = await setup({ m1: await jpeg() }, { decode, config });
+  const throws: Decoder = async () => { throw new Error("broken pixels"); };
+
+  it("renders every size from the original in the same run", async () => {
+    const { decode, count } = counting(throws);
+    const w = await setup({ m1: await jpeg() }, { decode });
+    expectOk(await w.images.generate("m1"));
+    expect(count()).toBe(1);
+    for (const row of (await w.rows()).values()) expect(row).toMatchObject({ state: "done", attempts: 1, error: null });
+  });
+
+  it("records an attempt and the own error at every size of a picture that cannot be decoded", async () => {
+    const data = (await jpeg()).slice(0, 400);
+    const { decode, count } = counting();
+    const w = await setup({ m1: data }, { decode });
+    expectOk(await w.images.plan(["m1"]));
+    expectOk(await w.images.generate("m1"));
+    expect(count()).toBe(1);
+    for (const row of (await w.rows()).values()) expect(row).toMatchObject({ state: "error", attempts: 1, errorCode: "render-failed" });
+  });
+
+  it("has given the budget back before it renders from the original", async () => {
+    const data = await jpeg();
+    const { decode, count } = counting(async (input, options) => {
+      if (count() === 1) throw new Error("broken pixels");
+      return decodePixels(input, options);
+    });
+    const w = await setup({ m1: data, m2: data }, { decode, config: { decodeOnceMaxBytes: PICTURE } });
+    const others: Array<Promise<unknown>> = [];
+    w.blobs.onPut.current = (key) => {
+      if (key.includes("/m1/") && others.length === 0) others.push(w.images.generate("m2"));
+    };
+    expectOk(await w.images.generate("m1"));
+    await Promise.all(others);
+    expect(count()).toBe(2);
+  });
+
+  it("records the attempt at the first open size and ends the run when it hangs", async () => {
+    const { decode, count } = counting(() => new Promise(() => {}));
+    const w = await setup({ m1: await jpeg() }, { decode, config: { renderTimeoutMs: 100 } });
     expectOk(await w.images.plan(["m1"]));
     expectOk(await w.images.generate("m1"));
     expect(count()).toBe(1);
     const rows = await w.rows();
-    expect(rows.get("thumb")).toMatchObject({ state: "error", attempts: 1, errorCode: code });
-    expect(rows.get("thumb")!.error).toMatch(message);
+    expect(rows.get("thumb")).toMatchObject({ state: "error", attempts: 1, errorCode: "render-timeout", error: "render timed out after 100ms" });
     expect(rows.get("small")).toMatchObject({ state: "pending", attempts: 0 });
     expect(w.blobs.blobs.size).toBe(0);
   });
 
-  it("goes on to the next size when the failed attempt was the size's last", async () => {
-    const { decode, count } = counting(async () => { throw new Error("broken pixels"); });
-    const w = await setup({ m1: await jpeg() }, { decode, config: { maxAttempts: 1 } });
+  it("goes on to the next size when the timed-out attempt was the size's last", async () => {
+    const { decode, count } = counting(() => new Promise(() => {}));
+    const w = await setup({ m1: await jpeg() }, { decode, config: { maxAttempts: 1, renderTimeoutMs: 100 } });
     expectOk(await w.images.plan(["m1"]));
     expectOk(await w.images.generate("m1"));
     expect(count()).toBe(2);

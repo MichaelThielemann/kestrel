@@ -535,8 +535,10 @@ A run with two or more different renders open decodes the original once and rend
 if the picture is 8 bit, not CMYK, and its decoded size (width × height × channels, at least three channels) fits
 into what `decodeOnceMaxBytes` has left over all running renders. The default of 80000000 holds one picture of 26
 megapixels, or 20 with transparency; `0` turns it off. A run that does not fit reads the original for every size, at
-once and without waiting, and so does a renderer of its own. The decode has its own `renderTimeoutMs`; if it fails
-or times out, the first open size records the attempt and the run ends, unless that attempt was the size's last.
+once and without waiting, and so does a renderer of its own. If the decode fails, what it reserved is given back and
+the run reads the original for every size, so each size records its own attempt and error. The decode has its own
+`renderTimeoutMs`; if it times out, the first open size records the attempt and the run ends, unless that attempt
+was the size's last.
 
 A variant rendered this way can differ slightly from one read per size, because a JPEG is read at full size, not at reduced
 scale (mean difference 0 to 5 of 255, largest at 320 px). Variants that exist are not rendered again for it.

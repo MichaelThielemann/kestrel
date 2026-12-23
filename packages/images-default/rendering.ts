@@ -55,7 +55,7 @@ export function createRendering(rt: Runtime) {
     original: Original;
     decodeOnce: boolean;
     session: RenderSession | null;
-    /** Set when opening the session failed, until the run has dealt with it. */
+    /** Set when opening the session timed out or failed for good, until the run has dealt with it. */
     openFailed: boolean;
   }
 
@@ -291,13 +291,18 @@ export function createRendering(rt: Runtime) {
     const attempts = row.state === "planned" ? row.attempts + 1 : row.attempts;
     const { original } = run;
     if (run.session === null && contentMatchesMediaType(original.data, item.contentType)) {
-      const opened = await open(run);
+      let opened = await open(run);
+      const decodeFailed = isErr(opened) && renderFailureCodeOf(opened.error) !== "render-timeout";
+      if (decodeFailed) {
+        run.decodeOnce = false;
+        opened = await open(run);
+      }
       if (isErr(opened)) {
         run.openFailed = true;
         return recordFailure(row, size, attempts, opened.error.message, renderFailureCodeOf(opened.error));
       }
       run.session = opened.value;
-      if (opened.value.decoded) {
+      if (opened.value.decoded || decodeFailed) {
         const held = await rt.leases.mayWrite(lease, false);
         if (isErr(held) || !held.value) return isErr(held) ? held : refundAttempt(row, read);
       }
