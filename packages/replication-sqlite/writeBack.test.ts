@@ -380,6 +380,22 @@ describe("replication/sqlite without a generation while the log cannot be writte
   });
 });
 
+describe("replication/sqlite stop while the log cannot be written back", () => {
+  it("ships what the syncs before it could not, so a start on an empty disk loses nothing", async () => {
+    const run = setup();
+    await synced(run);
+    disk.fault = IO_FAILED;
+    run.hooks.refuses = () => true;
+    run.minutes(1);
+    run.insert(5);
+    expectErr(await run.repl.sync(), "TRANSIENT");
+    run.hooks.refuses = () => false;
+    expect(expectOk(await run.repl.seal())).toMatchObject({ generation: (await run.generations())[0] });
+    run.close();
+    expect(await run.restored()).toEqual({ rows: run.rows(), check: "ok" });
+  });
+});
+
 describe("replication/sqlite snapshot while the log cannot be written back", () => {
   it("answers an error with the reason and keeps the generation", async () => {
     const run = setup();
