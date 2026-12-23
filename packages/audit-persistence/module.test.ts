@@ -409,6 +409,20 @@ describe("audit/persistence log lines", () => {
     expect(JSON.stringify(errors)).not.toMatch(/mallory|u2|198\.51/);
   });
 
+  it("writes the same line when the store throws instead of answering, and rejects nothing", async () => {
+    const db = createFakePersistence();
+    const errors: { message: string; data: Record<string, unknown> | undefined }[] = [];
+    const logger: Logger = { ...silentLogger, error: (message, data) => void errors.push({ message, data }) };
+    const full = { ...db, createOne: () => Promise.reject(new Error("database or disk is full")) };
+    const deps: Deps = { ...makeDeps(db), get: () => boundaryCast<never>(full, "host"), logger };
+    const instance = boundaryCast<Audit>(await module.setup(module.configSchema.parse({}), deps), "host");
+    attachTo(instance)({ status: 401, outcome: "fail", code: "UNAUTHENTICATED", step: "authn.login", ip: "198.51.100.4", requestId: "req-7" });
+    await settle();
+    expect(errors).toEqual([
+      { message: "audit/persistence: the security entry auth.failed was not recorded", data: { event: "auth.failed", runId: "r", requestId: "req-7", error: "database or disk is full", stack: expect.any(String) as unknown } },
+    ]);
+  });
+
   it("writes no line when the entry was not stored", async () => {
     const { instance, db, logger } = await bootLogged();
     db.failNext("TRANSIENT");

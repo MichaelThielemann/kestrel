@@ -13,6 +13,7 @@ import { omitHiddenBlocksIn } from "@michaelthielemann/kestrel-contracts/helpers
 import type { Actor } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { TransferConfig } from "./config.ts";
 import { scheduledEvent, type ExportRoute } from "./derive.ts";
+import { failureLine } from "./failureLine.ts";
 import { contentMember, MEDIA_MEMBER, USERS_MEMBER } from "./format.ts";
 import { exportBlockFields } from "./hidden-blocks.ts";
 import { packExport } from "./pack.ts";
@@ -282,10 +283,11 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     if (stopped) return;
     setImmediate(() => {
       if (stopped) return;
+      const failed = failureLine(deps.logger, "transfer/default: advancing the exports failed; the next transfer.advance tries again");
       track(
         advance().then((result) => {
-          if (isErr(result)) deps.logger?.error("transfer/default: advancing the exports failed; the next transfer.advance tries again", { error: result.error.message });
-        }),
+          if (isErr(result)) failed(result.error);
+        }, failed),
       );
     });
   };
@@ -482,6 +484,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     /** Records the end of a run of an export chunk: a failed run is tried again or fails the export, naming what it could not read. */
     runEnded(event: RunEndEvent): void {
       if (stopped || event.trigger.kind !== "event" || !eventNames.has(event.trigger.name)) return;
+      const notRecorded = failureLine(deps.logger, "transfer/default: recording the end of an export chunk failed; transfer.advance retries it after stuckAfterSeconds", event);
       const recording = (async (): Promise<KestrelError | null> => {
         if (event.status < 400) return null;
         const found = await db.findOne<JobRow>(JOBS, { runId: event.runId, kind: "export" });
@@ -496,10 +499,9 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
         }
         const reason = event.code === "FORBIDDEN" || event.code === "UNAUTHENTICATED" ? event.code.toLowerCase() : "read";
         return fail(job, { reason, message: `reading ${task === undefined ? "the export" : memberOf(task)} failed${event.step === undefined ? "" : ` at ${event.step}`}: ${event.message ?? event.code ?? String(event.status)}`, ...(task === undefined ? {} : { member: memberOf(task) }) });
-      })().then((failed) => {
-        if (failed !== null) deps.logger?.error("transfer/default: recording the end of an export chunk failed; transfer.advance retries it after stuckAfterSeconds", { runId: event.runId, error: failed.message });
-        nudge();
-      });
+      })().then((refused) => {
+        if (refused !== null) notRecorded(refused);
+      }, notRecorded).then(nudge);
       track(recording);
     },
 

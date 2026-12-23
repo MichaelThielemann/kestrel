@@ -1375,6 +1375,11 @@ section and later are checked against the rule reference.
   the write lock only if it was free at that instant and otherwise waited for the next check, so the WAL could grow
   with every commit until the first sync succeeded; a missed `RESTART` now goes to a worker thread that tries again
   without blocking the event loop.
+- `audit-persistence`: a store that throws while a security entry is written, as `persistence-sqlite` does when the disk
+  is full, leaves the line `audit/persistence: the security entry <event> was not recorded`. The rejection was not
+  handled and ended a server that `kestrel start` runs, so a refused sign-in on a full disk could stop it.
+- `transfer-default`: the same for the end of a run and for the advance of the jobs and exports, which `transfer.advance`
+  makes up for. The four lines carry the error with its causes and code, those of a run also `requestId`.
 
 ## 6.1.0 – 2026-12-12
 

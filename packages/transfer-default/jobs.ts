@@ -13,6 +13,7 @@ import { omitHiddenBlocksIn } from "@michaelthielemann/kestrel-contracts/helpers
 import type { FoundRef, ImportCheck, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { TransferConfig } from "./config.ts";
 import { checkPipelineOf, CONTENT_KINDS, scheduledEvent, type RouteKind, type TransferRoute } from "./derive.ts";
+import { failureLine } from "./failureLine.ts";
 import { omittedFields, storedHiddenBlocks } from "./hidden-blocks.ts";
 import { completeChecks, outsideRefs, planImport, planOverwrite, summarize, targetKey, type Decision, type OverwritePlan } from "./plan.ts";
 import { compactRows, requestOf, storedKeys, type LoadedEntry } from "./rows.ts";
@@ -470,9 +471,10 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (stopped) return;
     setImmediate(() => {
       if (stopped) return;
+      const failed = failureLine(deps.logger, "transfer/default: advancing the jobs failed; the next transfer.advance tries again");
       const advancing = advance().then((result) => {
-        if (isErr(result)) deps.logger?.error("transfer/default: advancing the jobs failed; the next transfer.advance tries again", { error: result.error.message });
-      });
+        if (isErr(result)) failed(result.error);
+      }, failed);
       pending.add(advancing);
       void advancing.finally(() => pending.delete(advancing));
     });
@@ -526,10 +528,8 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       const lines = reported.get(event.runId) ?? [];
       reported.delete(event.runId);
       if (stopped || event.trigger.kind !== "event" || !event.trigger.name.startsWith("transfer.") || !event.trigger.name.endsWith(".scheduled")) return;
-      const recording = recordEnd(event, lines).then((failed) => {
-        if (failed !== null) deps.logger?.error("transfer/default: recording the end of an entry's run failed; transfer.advance retries the entry after stuckAfterSeconds", { runId: event.runId, error: failed.message });
-        nudge();
-      });
+      const failed = failureLine(deps.logger, "transfer/default: recording the end of an entry's run failed; transfer.advance retries the entry after stuckAfterSeconds", event);
+      const recording = recordEnd(event, lines).then((refused) => (refused === null ? undefined : failed(refused)), failed).then(nudge);
       pending.add(recording);
       void recording.finally(() => pending.delete(recording));
     },

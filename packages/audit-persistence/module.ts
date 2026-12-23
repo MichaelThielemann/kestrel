@@ -139,9 +139,12 @@ export default defineModule({
         const entry = securityEntry(event, audit.failedSteps, { recordAttemptedUsername: audit.recordAttemptedUsername });
         if (entry === null || !keep(entry)) return;
         const { runId, requestId } = event;
+        const notRecorded = (cause: unknown): void => {
+          audit.logger.error(`audit/persistence: the security entry ${entry.event} was not recorded`, { event: entry.event, runId, ...(requestId === undefined ? {} : { requestId }), ...errorData(cause) });
+        };
         void recordAndLog(audit, entry, "security").then((recorded) => {
-          if (isErr(recorded)) audit.logger.error(`audit/persistence: the security entry ${entry.event} was not recorded`, { event: entry.event, runId, ...(requestId === undefined ? {} : { requestId }), ...errorData(recorded.error) });
-        });
+          if (isErr(recorded)) notRecorded(recorded.error);
+        }, notRecorded);
       },
     });
   },
