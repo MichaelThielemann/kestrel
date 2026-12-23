@@ -870,16 +870,16 @@ on with `versions: 0`.
 
 ### replication-sqlite: a full disk under 6.x
 
-Switching to 7.0 restarts the app. Where the next start or `kestrel-ops` works from the replica, such as on a disk that is
-empty at every start, the replica has to be right before that. On 6.0.0 to 6.1.0 it can be wrong once the disk was full:
-a write that failed for that reason is in the replica, the writes after it are missing, and after the next checkpoint
-the replica cannot be restored. Every sync reports success all the while, and neither the health nor the log says so.
+On 6.0.0 to 6.1.0 a full disk can make the replica wrong. A write that failed for that reason and was rolled back is in
+the replica all the same, the writes after it are missing, and after the next checkpoint the replica cannot be restored
+at all. Every sync reports success, and neither the health nor the log says that the replica is wrong.
 
-When the disk was full since the last start of the app, or a write failed with a disk error, put a right generation into
-the replica while the app still runs. Do not restart it before, and do not open its database with another program.
+**Before the switch.** Switching to 7.0 restarts the app. Where the next start or `kestrel-ops` works from the replica,
+such as on a disk that is empty at every start, do these three steps before every switch to 7.0, also when you know of no
+failure. Do them while the app still runs, do not restart it before, and do not open its database with another program.
 
-1. Make room on the disk.
-2. Save something in the app, such as an entry in the admin, and check that it was saved. This write replaces what the
+1. Make room on the disk if it is full.
+2. Save something in the app, such as an entry in the admin, and check that it was saved. This write replaces what a
    failed one left in the write-ahead log.
 3. Call `replication.snapshot`. It answers the name of the new `generation`.
 
@@ -890,6 +890,25 @@ Then switch. The order matters: a snapshot taken before such a write does not he
 failed write again. When another write fails before the switch, start over at the first step. The generation before the
 new one stays wrong, so do not restore to a point in time between the failure and the snapshot. The three steps work on
 6.0.1 and on 6.1.0.
+
+**After a restart on an empty disk.** When the app has already restarted from a wrong replica, one of two things happened:
+
+- **It runs, and what was saved last is missing.** The database lacks every write after the failed one and holds the
+  failed one, and its integrity check passes, so nothing reports it. Compare the newest entries with what the editors
+  remember. The missing writes are in no generation of the replica, and going back to an earlier time does not bring them
+  back. Only a backup that `backup.run` uploaded between the failure and the restart holds them; `kestrel backup create`
+  copies the database out of the replica, so its backups lack them too. The first sync after the restart writes a new
+  generation, and from then on the replica matches the database.
+- **It does not start.** The boot error says that the database rebuilt from the newest generation fails SQLite's
+  `quick_check`. 6.x says `failed quick_check`. Go back to a time before the failure; what was saved after it is lost
+  unless a backup of `backup.run` holds it. The log line of the failed write has the time.
+  - With `kestrel-ops`: `kestrel restore --at <time>`. It asks for the answer `unreadable-current`, because it cannot read
+    the newest generation. `kestrel restore --to local <dir> --at <time>` writes the same state into a directory first,
+    without touching the app, so you can look for the right time.
+  - Without `kestrel-ops`: rebuild the database with `restoreFromBlobs` of
+    `@michaelthielemann/kestrel-replication-sqlite/impl` and `{ at: <time in milliseconds> }`, with
+    `{ acceptMissingChecksums: true }` for a replica of 6.0. Then place it as in
+    [Put the rescued database back](operations.md#put-the-rescued-database-back).
 
 ### replication-sqlite: alerts on `lastSyncAt`
 
