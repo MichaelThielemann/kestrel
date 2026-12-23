@@ -168,6 +168,7 @@ export function createDependents(rt: Runtime) {
               publishedAt: null,
               updatedAt: at,
               version: 0,
+              sourceRowVersion: 0,
               depSet: null,
               depCount: null,
               ...mark,

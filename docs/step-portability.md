@@ -211,6 +211,7 @@ prefix).
 | `delivery.resumeStale` | none |
 | `delivery.retryStale` | none |
 | `delivery.readStaleStatus` | none |
+| `delivery.readTypeStatus` | none |
 | `delivery.readIndexFile` | none |
 | `delivery.readSearchIndex` | none |
 | `delivery.readData` | none |

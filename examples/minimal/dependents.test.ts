@@ -655,7 +655,8 @@ for (const redirectedFiles of ["keep", "remove"] as const) {
         await call(example, "setRedirects", { token, body: { rules: [{ from: "/info", to: "/programm" }] } });
         await call(example, "requeueRedirectCoverage");
         await settled(example);
-        expect(await stale(example)).toMatchObject({ failed: 0, withheld: { redirected: 1, outputs: [{ path: "/info", reason: "redirected", target: "/programm" }] } });
+        expect(await stale(example)).toMatchObject({ failed: 0, withheld: { redirected: 1 } });
+        expect(await call(example, "pagesDeliveryStatus", { token })).toMatchObject({ withheld: { redirected: 1, outputs: [{ path: "/info", reason: "redirected", target: "/programm" }] } });
         expect(page(example, "/info") === null).toBe(redirectedFiles === "remove");
         await call(example, "setRedirects", { token, body: { rules: [] } });
         await call(example, "requeueRedirectCoverage");

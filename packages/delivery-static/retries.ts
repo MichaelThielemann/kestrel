@@ -1,6 +1,6 @@
 import { errorData } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { COPY_SUFFIX, ROW_PAGE, STATUS, UNPUBLISH_TRIES } from "./constants.ts";
+import { COPY_SUFFIX, FAILURES_LISTED, ROW_PAGE, STATUS, UNPUBLISH_TRIES } from "./constants.ts";
 import { chunks, hashesKnown } from "./helpers.ts";
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import { isRemovalMark, isWithdrawn, pendingOf, refusedText, removalMark, UNMARKED } from "./leftfiles.ts";
@@ -80,7 +80,7 @@ export function createRetries(rt: Runtime) {
   };
 
   const resumeRowRemovals = async (at: number): Promise<Result<void, DeliveryError>> => {
-    const givenUp: string[] = [];
+    const givenUp: Array<OutputRef & { path: string }> = [];
     let untried = 0;
     let last: DeliveryError | undefined;
     const walked = await pagedRows({ pendingRemoval: { ne: null }, claimedBy: null, updatedAt: { lte: abandonedBefore(at) } }, async (rows) => {
@@ -91,13 +91,14 @@ export function createRetries(rt: Runtime) {
         const settled = due ? await retry(row) : await settle(row, false);
         if (isErr(settled)) logger.error("delivery/static: could not record what became of the files an output left, the next recovery pass tries again", { id: row.id, ...errorData(settled.error) });
         else if (settled.value !== null && !due) {
-          givenUp.push(...settled.value.left.map(({ path }) => path));
+          givenUp.push(...settled.value.left.map(({ path }) => ({ type: row.type, docId: row.docId, locale: row.locale, path })));
           last = settled.value.error;
         }
       }
       return ok();
     });
-    if (last !== undefined) logger.error("delivery/static: files that have to go still could not be deleted; every recovery pass tries again", { count: givenUp.length, paths: givenUp.slice(0, 20), ...errorData(last) });
+    const listed = [...givenUp.filter(({ type }) => !rt.failures.isModelType(type)), ...givenUp.filter(({ type }) => rt.failures.isModelType(type))].slice(0, FAILURES_LISTED);
+    if (last !== undefined) logger.error("delivery/static: files that have to go still could not be deleted, so they are still online; every recovery pass tries again", { count: givenUp.length, outputs: listed, ...errorData(last) });
     return walked;
   };
 

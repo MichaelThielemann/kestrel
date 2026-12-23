@@ -235,20 +235,22 @@ describe("delivery/static: a withheld address", () => {
     expect(h.blobs.files.get("site/llms.txt")).not.toContain("https://site.example/");
   });
 
-  it("is counted by reason, with the switch position and the first outputs of each reason, in the stale status", async () => {
+  it("is counted by reason, with the switch position in the stale status and the first outputs of each reason in the status of its type", async () => {
     const h = await harness();
     for (let i = 0; i < 25; i++) {
       h.put(`p${String(i).padStart(2, "0")}`, `s${i}`);
       h.answers.at.set(`/s${i}`, i === 0 ? GONE : MOVED);
       await h.publish(`p${String(i).padStart(2, "0")}`);
     }
-    const status = expectOk(await h.delivery.readStaleStatus());
-    expect(status.withheld).toMatchObject({ redirected: 24, gone: 1, redirectedFiles: "keep" });
+    expect(expectOk(await h.delivery.readStaleStatus()).withheld).toEqual({ redirected: 24, gone: 1, redirectedFiles: "keep" });
+    const status = expectOk(await h.delivery.readTypeStatus("pages"));
+    expect(status.withheld).toMatchObject({ redirected: 24, gone: 1 });
     expect(status.withheld.outputs).toHaveLength(21);
     expect(status.withheld.outputs[0]).toEqual({ type: "pages", docId: "p00", locale: "", path: "/s0", reason: "gone", filesKept: false });
     expect(status.withheld.outputs[1]).toEqual({ type: "pages", docId: "p01", locale: "", path: "/s1", reason: "redirected", target: "/elsewhere", filesKept: false });
     const removing = await harness({ redirectedFiles: "remove" });
-    expect(expectOk(await removing.delivery.readStaleStatus()).withheld).toEqual({ redirected: 0, gone: 0, redirectedFiles: "remove", outputs: [] });
+    expect(expectOk(await removing.delivery.readStaleStatus()).withheld).toEqual({ redirected: 0, gone: 0, redirectedFiles: "remove" });
+    expect(expectOk(await removing.delivery.readTypeStatus("pages")).withheld).toEqual({ redirected: 0, gone: 0, outputs: [] });
   });
 
   it("lists up to 20 outputs of each reason in id order, however many of the other reason come first", async () => {
@@ -259,7 +261,7 @@ describe("delivery/static: a withheld address", () => {
       h.answers.at.set(`/${id}`, i < 25 ? MOVED : GONE);
       await h.publish(id);
     }
-    const { withheld } = expectOk(await h.delivery.readStaleStatus());
+    const { withheld } = expectOk(await h.delivery.readTypeStatus("pages"));
     expect(withheld).toMatchObject({ redirected: 25, gone: 22 });
     expect(withheld.outputs.map((output) => [output.docId, output.reason])).toEqual([...ids.slice(0, 20).map((id) => [id, "redirected"]), ...ids.slice(25, 45).map((id) => [id, "gone"])]);
   });
@@ -368,7 +370,8 @@ describe("delivery/static: a withheld address", () => {
     expect(h.pageFiles()).not.toContain("site/old/index.html");
     h.clock.at += 10 * 60_000;
     expectOk(await h.delivery.resumeStale());
-    expect(expectOk(await h.delivery.readStaleStatus())).toMatchObject({ orphans: { count: 0 }, withheld: { redirected: 1, outputs: [{ filesKept: false }] } });
+    expect(expectOk(await h.delivery.readStaleStatus())).toMatchObject({ orphans: { count: 0 }, withheld: { redirected: 1 } });
+    expect(expectOk(await h.delivery.readTypeStatus("pages")).withheld).toMatchObject({ outputs: [{ filesKept: false }] });
   });
 
   it("does not own its path once its files are removed", async () => {

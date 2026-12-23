@@ -7,6 +7,7 @@ import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Delivery, DeliveryError, ExportOutcome, StateRow, StatusRow } from "./types.ts";
 import { APPLIED_OPTIONS, INDEXES_OUTCOME, INDEXES_REQUESTED, LLMS_FULL_OUTCOME, MARKABLE, PENDING_OPTIONS, SEARCH_FILE, SEARCH_OUTCOME, STATE, STATUS } from "./constants.ts";
 import { failedOutcome, hashesOf, keyFor, sourceOf, transientOnly } from "./helpers.ts";
+import { EARLIER_EXPORT_ERROR } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
 
 /** The stored outcome of an export, with what tells whether its files still hold. */
@@ -122,7 +123,7 @@ export function createExportfiles(rt: Runtime) {
     if (raw === null || raw === undefined) return ok(null);
     try {
       const parsed: unknown = JSON.parse(raw);
-      return ok(isOutcome(parsed) ? { at: parsed.at, entries: parsed.entries, error: parsed.error, ...(typeof parsed.reason === "string" ? { reason: parsed.reason } : {}), skipped: parsed.skipped === true, ms: typeof parsed.ms === "number" ? parsed.ms : 0, startedAt: typeof parsed.startedAt === "number" ? parsed.startedAt : 0, key: textOf(parsed.key), seen: textOf(parsed.seen), files: textOf(parsed.files), wrote: parsed.wrote === true || (parsed.error === null && parsed.skipped !== true) } : null);
+      return ok(isOutcome(parsed) ? { at: parsed.at, entries: parsed.entries, error: parsed.error === null || typeof parsed.startedAt === "number" ? parsed.error : EARLIER_EXPORT_ERROR, ...(typeof parsed.reason === "string" ? { reason: parsed.reason } : {}), skipped: parsed.skipped === true, ms: typeof parsed.ms === "number" ? parsed.ms : 0, startedAt: typeof parsed.startedAt === "number" ? parsed.startedAt : 0, key: textOf(parsed.key), seen: textOf(parsed.seen), files: textOf(parsed.files), wrote: parsed.wrote === true || (parsed.error === null && parsed.skipped !== true) } : null);
     } catch {
       return ok(null);
     }

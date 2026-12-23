@@ -709,7 +709,8 @@ describe("a withdrawal whose deletion has no answer yet", () => {
     expect(await stored()).toMatchObject({ state: "deleted", path: null, pendingRemoval: [{ path, keys: [file], own: false }] });
     if (type === "pages") expect(await s.status(id, locale)).toMatchObject({ state: "live", path, stale: true, error: null });
     await s.recover(10 * MINUTE);
-    expect(expectOk(await s.now().readStaleStatus()).failures).toMatchObject({ total: 1, outputs: [{ type, docId: id, locale, path, what: "removal" }] });
+    expect(expectOk(await s.now().readStaleStatus())).toMatchObject({ failures: { total: 1, withoutType: type === "old" ? 1 : 0 }, removals: 1 });
+    if (type === "pages") expect(expectOk(await s.now().readTypeStatus(type)).failures).toMatchObject({ total: 1, outputs: [{ type, docId: id, locale, path, what: "removal" }] });
     s.refused.clear();
     await s.recover(10 * MINUTE);
     expect(s.files.has(file)).toBe(false);
@@ -746,9 +747,9 @@ describe("a deleted page whose last render had failed", () => {
       if (refuse) s.refused.set(FILE, denied);
       await WITHDRAWALS["is deleted"]!(s, id);
       expect((await s.row(id))?.error).toBeNull();
-      const { failures } = expectOk(await s.now().readStaleStatus());
+      const { failures } = expectOk(await s.now().readTypeStatus("pages"));
       if (!refuse) {
-        expect(failures).toEqual({ total: 0, retrying: 0, outputs: [] });
+        expect(failures).toEqual({ total: 0, outputs: [] });
         continue;
       }
       expectReadable((await s.status(id))?.error);
@@ -764,7 +765,7 @@ describe("a deleted page whose last render had failed", () => {
     await WITHDRAWALS["is deleted"]!(s, id);
     expectOk(await s.db.updateMany<StatusRow>(STATUS, { docId: id }, { error: "a block failed" }));
     expectReadable((await s.status(id))?.error);
-    expect(expectOk(await s.now().readStaleStatus()).failures).toMatchObject({ total: 1, outputs: [{ what: "removal" }] });
+    expect(expectOk(await s.now().readTypeStatus("pages")).failures).toMatchObject({ total: 1, outputs: [{ what: "removal" }] });
   });
 });
 
@@ -870,7 +871,7 @@ describe("the compressed copy of a page the store refuses to delete", () => {
     s.unwritable.add(key);
     await s.publish(id);
     const seen = await s.status(id);
-    const listed = expectOk(await s.now().readStaleStatus()).failures.outputs;
+    const listed = expectOk(await s.now().readTypeStatus("pages")).failures.outputs;
     expect(listed).toMatchObject([{ what: "render", docId: id }]);
     for (const text of [seen?.error, seen?.staleError, listed[0]?.error]) {
       expect(text).toMatch(/access denied/);
@@ -885,8 +886,11 @@ describe("the compressed copy of a page the store refuses to delete", () => {
   });
 });
 
-describe("the failures the delivery overview lists", () => {
-  const failures = async (s: Site) => expectOk(await s.now().readStaleStatus()).failures;
+describe("the failures of a type", () => {
+  const failures = async (s: Site) => {
+    const { retrying } = expectOk(await s.now().readStaleStatus()).failures;
+    return { ...expectOk(await s.now().readTypeStatus("pages")).failures, retrying };
+  };
   const EVENTS = { dependencies: { render: "events", maxAttempts: 3, backoffSeconds: [60] } };
 
   it("are failed renders and refused deletions, newest first, each with its address, cause, start and the attempts left", async () => {
@@ -953,7 +957,8 @@ describe("the failures the delivery overview lists", () => {
     expectOk(await s.content.update("pages", leaving, { status: "draft" }));
     void s.now().publish("pages", leaving);
     await asked.opened;
-    expect(expectOk(await s.now().readStaleStatus())).toMatchObject({ failed: 0, failures: { total: 0, retrying: 0, outputs: [] } });
+    expect(expectOk(await s.now().readStaleStatus())).toMatchObject({ failed: 0, failures: { total: 0, retrying: 0 }, removals: 1 });
+    expect(await failures(s)).toMatchObject({ total: 0, outputs: [] });
     expect(expectOk(await s.now().readStaleStatus()).stale).toBeGreaterThan(0);
   });
 
@@ -965,10 +970,9 @@ describe("the failures the delivery overview lists", () => {
     expect(await failures(s)).toMatchObject({ total: 1, retrying: 0, outputs: [{ docId: id, locale: "en", path: null, what: "render", error: "no public path", attemptsLeft: 0 }] });
   });
 
-  it("are the 20 newest with the number of all, and a long error is cut", async () => {
+  it("are the 20 newest with the number of all", async () => {
     const s = await setUp();
     s.answers.broken = true;
-    s.answers.error = `first line ${"x".repeat(1000)}\n    at secondLine`;
     const ids: string[] = [];
     for (let n = 0; n < 23; n++) {
       s.clock.at += 1000;
@@ -978,6 +982,5 @@ describe("the failures the delivery overview lists", () => {
     const { total, retrying, outputs } = await failures(s);
     expect([total, retrying]).toEqual([23, 23]);
     expect(outputs.map(({ docId }) => docId)).toEqual(ids.slice(3).reverse());
-    for (const { error } of outputs) expect(error).toMatch(/^first line x{1,300}…$/);
   });
 });

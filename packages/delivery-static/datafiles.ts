@@ -282,7 +282,7 @@ export function createDatafiles(rt: Runtime): Datafiles {
     const recordFailed = async (failed: DeliveryError): Promise<void> => {
       const ms = msSoFar();
       const last = await rt.exportfiles.readRecorded(id);
-      await record({ ...failedOutcome(now(), failed), ms, files: isErr(last) ? null : (last.value?.files ?? null) });
+      await record({ ...failedOutcome(now(), failed), startedAt, ms, files: isErr(last) ? null : (last.value?.files ?? null) });
     };
     const pages = comparedPages(source).length === 0 ? ok(null) : await rt.exportfiles.indexFiles.seen(comparedPages(source));
     const exported = isErr(pages) ? err(transientOnly(pages.error, "data export")) : await recordingThrow(() => exportCollection(source), recordFailed);

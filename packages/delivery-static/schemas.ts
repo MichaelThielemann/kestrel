@@ -51,21 +51,20 @@ export const STALE_STATUS_SCHEMA = {
     exports: { type: "object", properties: { indexes: EXPORT_OUTCOME, llmsFull: EXPORT_OUTCOME, search: EXPORT_OUTCOME, data: EXPORT_OUTCOME }, required: ["indexes", "llmsFull", "search", "data"] },
     undelivered: { type: ["object", "null"], properties: { at: { type: "number" }, outputs: UNDELIVERED_COUNTS }, required: ["at", "outputs"] },
     orphans: { type: ["object", "null"], properties: { at: { type: "number" }, count: { type: "integer" }, paths: { type: "array", items: { type: "string" } } }, required: ["at", "count", "paths"] },
-    withheld: {
-      type: "object",
-      properties: {
-        redirected: { type: "integer" },
-        gone: { type: "integer" },
-        redirectedFiles: { type: "string", enum: ["keep", "remove"] },
-        outputs: { type: "array", items: { anyOf: withheldVariants({ type: { type: "string" }, docId: { type: "string" }, locale: { type: "string" }, path: { type: "string" } }, ["type", "docId", "locale", "path"]) } },
-      },
-      required: ["redirected", "gone", "redirectedFiles", "outputs"],
-    },
+    withheld: { type: "object", properties: { redirected: { type: "integer" }, gone: { type: "integer" }, redirectedFiles: { type: "string", enum: ["keep", "remove"] } }, required: ["redirected", "gone", "redirectedFiles"] },
+    failures: { type: "object", properties: { total: { type: "integer" }, retrying: { type: "integer" }, withoutType: { type: "integer" } }, required: ["total", "retrying", "withoutType"] },
+    removals: { type: "integer" },
+  },
+  required: ["stale", "failed", "rendering", "unknown", "oldestStaleAt", "abandoned", "exports", "undelivered", "orphans", "withheld", "failures", "removals"],
+};
+
+export const TYPE_STATUS_SCHEMA = {
+  type: "object",
+  properties: {
     failures: {
       type: "object",
       properties: {
         total: { type: "integer" },
-        retrying: { type: "integer" },
         outputs: {
           type: "array",
           items: {
@@ -84,10 +83,19 @@ export const STALE_STATUS_SCHEMA = {
           },
         },
       },
-      required: ["total", "retrying", "outputs"],
+      required: ["total", "outputs"],
+    },
+    withheld: {
+      type: "object",
+      properties: {
+        redirected: { type: "integer" },
+        gone: { type: "integer" },
+        outputs: { type: "array", items: { anyOf: withheldVariants({ type: { type: "string" }, docId: { type: "string" }, locale: { type: "string" }, path: { type: "string" } }, ["type", "docId", "locale", "path"]) } },
+      },
+      required: ["redirected", "gone", "outputs"],
     },
   },
-  required: ["stale", "failed", "rendering", "unknown", "oldestStaleAt", "abandoned", "exports", "undelivered", "orphans", "withheld", "failures"],
+  required: ["failures", "withheld"],
 };
 
 export const ENTRIES = { type: "object", properties: { entries: { type: "integer" } }, required: ["entries"] };

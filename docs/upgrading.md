@@ -1040,7 +1040,7 @@ affected. [`contracts/insights-v2`](#contracts-insights-v2) lists the modules of
 
 A withheld answer is not a failure. The page gets the state `withheld`, is not retried, and leaves `sitemap.xml`,
 `llms.txt` and `llms-full.txt`. `PublishStatus` has the new member `withheld`, `delivery.readStaleStatus` answers
-`withheld: { redirected, gone, redirectedFiles, outputs }`, and `delivery.publishAll` counts `withheld`. Code that
+`withheld: { redirected, gone, redirectedFiles }`, and `delivery.publishAll` counts `withheld`. Code that
 switches over the state of a page or compares these results literally needs the new members.
 
 The files of a redirected address stay as they are by default, so nothing changes at the address on a static host.
@@ -1063,9 +1063,13 @@ online:
   store has answered, the state is `live` and `error` is `null`.
 - **`error` on a `live` page.** A page that moved, or whose compressed copy has to go, stays `live` and carries `error`
   while the old file is online. Show `error` whatever the state is.
-- **`failures` in `delivery.readStaleStatus`.** `{ total, retrying, outputs }` lists the newest failed renders and refused
-  deletions, also of entries that no longer exist. It names the type, the id, the address and the error of entries of
-  every type, so protect the route like the publish status of all types.
+- **`failures` and `removals` in `delivery.readStaleStatus`** count the failed renders, the refused deletions and the
+  addresses that still have a file that has to go. The entries, also those that no longer exist, are listed by the new
+  step `delivery.readTypeStatus:<type>`, one type at a time; put `authz.require:<type>.manage` before it.
+- **Errors stored by 6.x are not shown.** They can hold the text of the blob store with its keys and accounts, so the
+  publish status and the list say `the render failed: cause unknown, because an earlier release recorded it`, and
+  `exports` says the same of an export. Run `delivery.retryStale` once after the update: it repeats the renders whose
+  attempts were used up and records the cause. The next export replaces its own outcome.
 - **`delivery.unpublish` succeeds** when the store refuses a deletion, and the steps after it run. It failed before, with
   503 or, when the store threw, with 500. It still answers 503 when the database fails. A pipeline that has to know reads
   the publish status.
@@ -1074,10 +1078,17 @@ The deletions are repeated on their own, and `delivery.retryStale` repeats them 
 
 ### delivery-static: going back to 6.x
 
-- **Check for files that still wait to be deleted.** 6.1.0 deletes them in its recovery pass and reports the page as
-  `draft` until then. 6.0.x does not know them and removes the row of a deleted entry with its record, so the file stays
-  online. Go back to 6.0.x only when `delivery.readStaleStatus` lists no `"removal"` in `failures`, or delete the listed
-  files by hand.
+- **Go back only when no file waits to be deleted.** 6.0.x does not know these files, so a page that was withdrawn or
+  deleted stays online for good. 6.1.0 knows them, but while the store refuses with an error it throws, such as
+  `AccessDenied`, every recovery pass of 6.1.0 stops there, and it reports the page as `draft` although it is online. So,
+  on 7.0:
+  1. Repair the rights or whatever else makes the blob store refuse deletions.
+  2. Wait `dependencies.claimTtlSeconds` after the last save, then let one recovery pass (`delivery.resumeStale`) run. It
+     also removes the files of a render that ended after its page was withdrawn; `removals` counts them only once the
+     store has refused to delete them.
+  3. Go back only when `delivery.readStaleStatus` answers `removals: 0`. This number holds the refused deletions and those
+     the store has not answered for. `failures.total` need not be 0, since it also counts failed renders, which 6.x
+     repeats itself.
 - **A 6.x process beside a 7.0 process**, as in a rolling deploy, takes every row whose next attempt is due and leaves the
   due time of a deleted entry as it is, so it would take that row again for ever. 7.0 therefore gives a deleted entry no
   due time: its deletion is repeated by the recovery pass alone, not after `dependencies.backoffSeconds`.

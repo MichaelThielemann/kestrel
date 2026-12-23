@@ -11,7 +11,7 @@ import { statusIdOf, type OutputRef } from "./keys.ts";
 import { KEPT_HASHES, STATUS } from "./constants.ts";
 import type { Delivery, DeliveryError, Flight, PublishStatus, RenderOutcome, RenderUpload, StatusRow, Withheld, Work } from "./types.ts";
 import { bytes, errorText, filesKept, hashesOf, keyFor, reservedMatch, transientOnly } from "./helpers.ts";
-import { failureText, pendingOf, storeFailure } from "./leftfiles.ts";
+import { failureText, NO_PUBLIC_PATH, pendingOf, storeFailure } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createRender(rt: Runtime) {
@@ -155,7 +155,7 @@ export function createRender(rt: Runtime) {
       const outcome = await rt.commit.commit(flight, output, before, renderId, { state: "error", path: keptPath, error: message }, { ...work, set: { kind: "failure", reads }, failure: message });
       return isErr(outcome) || cause === undefined ? outcome : ok({ ...outcome.value, cause });
     };
-    if (path === null) return rt.commit.commit(flight, output, before, renderId, { state: "error", path: null, error: "no public path" }, { renderPath: null, written: {}, set: { kind: "empty" }, failure: null });
+    if (path === null) return rt.commit.commit(flight, output, before, renderId, { state: "error", path: null, error: NO_PUBLIC_PATH }, { renderPath: null, written: {}, set: { kind: "empty" }, failure: null });
     const reservedPage = reservedMatch(path, config.reservedPaths);
     if (reservedPage !== undefined) return failed(`path ${path} is reserved (${reservedPage})`, { renderPath: null, written: {} }, linkScope.reads);
 

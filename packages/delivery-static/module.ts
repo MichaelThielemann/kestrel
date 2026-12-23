@@ -18,7 +18,7 @@ import { planData } from "./dataplan.ts";
 import { transient, unlistedPathProblem } from "./helpers.ts";
 import { createDeliveryStatic, DATA_STALE, INDEX_FILE_NAMES, INDEXES_STALE, isIndexFileName, LLMS_STALE, normalizeSiteUrl, OUTPUT_STALE, SEARCH_STALE, type Delivery, type MovedPath, type SearchIndexFile, type WithheldReason } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import { ENTRIES, MARKED, STALE_STATUS_SCHEMA, STATUS_SCHEMA, UNDELIVERED_COUNTS } from "./schemas.ts";
+import { ENTRIES, MARKED, STALE_STATUS_SCHEMA, STATUS_SCHEMA, TYPE_STATUS_SCHEMA, UNDELIVERED_COUNTS } from "./schemas.ts";
 import { searchCollectionsSchema } from "./searchplan.ts";
 import { checkDataWiring, checkEventsWiring, type Wired } from "./wiring.ts";
 
@@ -318,6 +318,14 @@ export default defineModule({
       if (isErr(status)) return ctx.fail(status.error);
       return ok({ ...ctx, result: status.value });
     },
+    readTypeStatus: stepFactory((type: string) => {
+      if (!delivery.hasType(type)) throw new KestrelBootError("delivery/static", `delivery.readTypeStatus:${type}: the content model has no type "${type}"`, "step-argument");
+      return async (ctx: Context) => {
+        const status = await delivery.readTypeStatus(type);
+        if (isErr(status)) return ctx.fail(status.error);
+        return ok({ ...ctx, result: status.value });
+      };
+    }),
     readIndexFile: stepFactory((name: string) => {
       if (!isIndexFileName(name)) throw new KestrelBootError("delivery/static", `delivery.readIndexFile reads one of ${INDEX_FILE_NAMES.join(", ")}, not "${name}"`, "step-argument");
       return async (ctx: Context) => {
@@ -489,12 +497,20 @@ export default defineModule({
     },
     readStaleStatus: {
       effect: "read",
-      summary: "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, the outputs unpublished because their type or locale is no longer delivered, and the newest failed renders and refused file deletions with their address, error and attempts left",
+      summary: "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, the outputs unpublished because their type or locale is no longer delivered, and how many renders and file deletions failed. Counts over every type; it names no entry and no address of one",
       reads: [],
       writes: ["result"],
       output: STALE_STATUS_SCHEMA,
       atomicSafe: true,
     },
+    readTypeStatus: (type: string) => ({
+      effect: "read" as const,
+      summary: `The outputs of ${type} that need a look: the newest failed renders and file deletions with their address, error and attempts left, and the redirected and gone ones, each with the number of all. It names entries, so guard it with the permission of the type`,
+      reads: [],
+      writes: ["result"],
+      output: TYPE_STATUS_SCHEMA,
+      atomicSafe: true,
+    }),
     readIndexFile: (name: string) => ({
       effect: "read" as const,
       summary: `Answer ${name} as the last export stored it under the prefix, with the content type the export writes it with, its sha256 as ETag and \`cache-control: no-cache\`; no permission check (the file is public) and it never starts an export`,

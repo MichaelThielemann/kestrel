@@ -104,6 +104,8 @@ export default defineConfig({
     { http: "GET /admin/audit", pipeline: "listAudit" },
     { http: "POST /users/:id/deactivate", pipeline: "deactivateUser" },
     { http: "POST /users/:id/activate", pipeline: "activateUser" },
+    { http: "GET /admin/publish-status", pipeline: "deliveryOverview" },
+    { http: "GET /admin/publish-status/pages", pipeline: "pagesDeliveryStatus" },
     { http: "GET /admin/publish-status/pages/:id", pipeline: "pagePublishStatus" },
     { http: "POST /admin/publish-all/pages", pipeline: "publishAllPages" },
     { http: "GET /admin/references/broken", pipeline: "brokenReferences" },

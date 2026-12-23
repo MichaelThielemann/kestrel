@@ -311,7 +311,9 @@ persistenceContractTests(async () => createPersistenceSqlite({ file: ":memory:" 
 `blobstore@1.move(from, to)` against a missing `from` key fails with an error message that
 contains `not found` (pinned by the contract test) — an adapter must not let a technical error
 (e.g. `NoSuchKey`) through untranslated. Every other failure of an IO call is an `Err(TRANSIENT)` with a
-[storage reason](#storage-reasons), never a rejection.
+[storage reason](#storage-reasons), never a rejection. That holds for a refused request as well: a store that answers
+"missing" (`Ok(null)`, or `Ok` for `remove`) where it refuses turns a refused deletion into a finished one, and the file
+of a withdrawn page stays online unnoticed.
 
 ## Storage reasons
 

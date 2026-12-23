@@ -8,7 +8,7 @@ import type { DeliveryError, PendingRemoval, PublishStatus, StateRow, StatusRow,
 import { INDEX_FILE_ROWS, LAPSED, ROW_PAGE, STATE, STATUS } from "./constants.ts";
 import { isIndexFileName } from "./indexes.ts";
 import { errorText, filesKept, sourceOf, thrownExport, transient, transientOnly } from "./helpers.ts";
-import { isWithdrawn, pendingOf } from "./leftfiles.ts";
+import { errorsOf, isWithdrawn, pendingOf } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
 
 const RECORD_TRIES = 20;
@@ -34,6 +34,7 @@ export function createBase(rt: Runtime) {
     const left = pendingOf(row) ?? [];
     const refused = left.filter(({ error }) => error !== undefined).at(-1);
     const withdrawn = isWithdrawn(row);
+    const { error, staleError } = errorsOf(row);
     const stored = refused === undefined ? "live" : "error";
     const shown = row.state === "draft" || row.state === "deleted" ? (left.length === 0 ? "draft" : stored) : row.state;
     return {
@@ -43,7 +44,7 @@ export function createBase(rt: Runtime) {
       locale: row.locale,
       state: shown,
       path: withdrawn ? (left.at(-1)?.path ?? null) : row.path,
-      error: (row.state === "deleted" ? null : row.error) ?? refused?.error ?? null,
+      error: (row.state === "deleted" ? null : error) ?? refused?.error ?? null,
       withheld: publicWithheld(row, left),
       publishedAt: row.publishedAt,
       updatedAt: row.updatedAt,
@@ -51,7 +52,7 @@ export function createBase(rt: Runtime) {
       stale: marked || left.length > 0,
       staleSince: marked ? row.staleAt : left.length > 0 ? row.updatedAt : null,
       staleFailed: marked && attemptsOf(row) >= dependencies.maxAttempts,
-      staleError: marked ? row.staleError : null,
+      staleError: marked ? staleError : null,
       dependencies: row.depSet === null ? null : (row.depCount ?? null),
     };
   };

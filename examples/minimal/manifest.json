@@ -4495,6 +4495,7 @@
         "delivery.resumeStale",
         "delivery.retryStale",
         "delivery.readStaleStatus",
+        "delivery.readTypeStatus",
         "delivery.readIndexFile",
         "delivery.readSearchIndex",
         "delivery.readData"
@@ -19453,7 +19454,7 @@
       "factory": false,
       "description": {
         "effect": "read",
-        "summary": "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, the outputs unpublished because their type or locale is no longer delivered, and the newest failed renders and refused file deletions with their address, error and attempts left",
+        "summary": "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, the outputs unpublished because their type or locale is no longer delivered, and how many renders and file deletions failed. Counts over every type; it names no entry and no address of one",
         "reads": [],
         "writes": [
           "result"
@@ -19698,6 +19699,138 @@
                     "keep",
                     "remove"
                   ]
+                }
+              },
+              "required": [
+                "redirected",
+                "gone",
+                "redirectedFiles"
+              ]
+            },
+            "failures": {
+              "type": "object",
+              "properties": {
+                "total": {
+                  "type": "integer"
+                },
+                "retrying": {
+                  "type": "integer"
+                },
+                "withoutType": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "total",
+                "retrying",
+                "withoutType"
+              ]
+            },
+            "removals": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "stale",
+            "failed",
+            "rendering",
+            "unknown",
+            "oldestStaleAt",
+            "abandoned",
+            "exports",
+            "undelivered",
+            "orphans",
+            "withheld",
+            "failures",
+            "removals"
+          ]
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "delivery.readTypeStatus",
+      "module": "delivery/static",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "The outputs of <arg> that need a look: the newest failed renders and file deletions with their address, error and attempts left, and the redirected and gone ones, each with the number of all. It names entries, so guard it with the permission of the type",
+        "reads": [],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "failures": {
+              "type": "object",
+              "properties": {
+                "total": {
+                  "type": "integer"
+                },
+                "outputs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string"
+                      },
+                      "docId": {
+                        "type": "string"
+                      },
+                      "locale": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "what": {
+                        "type": "string",
+                        "enum": [
+                          "render",
+                          "removal"
+                        ]
+                      },
+                      "error": {
+                        "type": "string"
+                      },
+                      "since": {
+                        "type": "number"
+                      },
+                      "attemptsLeft": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "docId",
+                      "locale",
+                      "path",
+                      "what",
+                      "error",
+                      "since",
+                      "attemptsLeft"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "total",
+                "outputs"
+              ]
+            },
+            "withheld": {
+              "type": "object",
+              "properties": {
+                "redirected": {
+                  "type": "integer"
+                },
+                "gone": {
+                  "type": "integer"
                 },
                 "outputs": {
                   "type": "array",
@@ -19782,88 +19915,13 @@
               "required": [
                 "redirected",
                 "gone",
-                "redirectedFiles",
-                "outputs"
-              ]
-            },
-            "failures": {
-              "type": "object",
-              "properties": {
-                "total": {
-                  "type": "integer"
-                },
-                "retrying": {
-                  "type": "integer"
-                },
-                "outputs": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "type": {
-                        "type": "string"
-                      },
-                      "docId": {
-                        "type": "string"
-                      },
-                      "locale": {
-                        "type": "string"
-                      },
-                      "path": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "what": {
-                        "type": "string",
-                        "enum": [
-                          "render",
-                          "removal"
-                        ]
-                      },
-                      "error": {
-                        "type": "string"
-                      },
-                      "since": {
-                        "type": "number"
-                      },
-                      "attemptsLeft": {
-                        "type": "integer"
-                      }
-                    },
-                    "required": [
-                      "type",
-                      "docId",
-                      "locale",
-                      "path",
-                      "what",
-                      "error",
-                      "since",
-                      "attemptsLeft"
-                    ]
-                  }
-                }
-              },
-              "required": [
-                "total",
-                "retrying",
                 "outputs"
               ]
             }
           },
           "required": [
-            "stale",
-            "failed",
-            "rendering",
-            "unknown",
-            "oldestStaleAt",
-            "abandoned",
-            "exports",
-            "undelivered",
-            "orphans",
-            "withheld",
-            "failures"
+            "failures",
+            "withheld"
           ]
         },
         "atomicSafe": true
@@ -27516,6 +27574,366 @@
                 "_events"
               ]
             }
+          }
+        }
+      ]
+    },
+    {
+      "name": "deliveryOverview",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "effect": "read",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "effect": "none",
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "authz.require:pages.manage",
+          "name": "authz.require",
+          "module": "authz/roles",
+          "description": {
+            "effect": "none",
+            "summary": "Requires permission pages.manage",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "missing permission pages.manage"
+            }
+          }
+        },
+        {
+          "spec": "delivery.readStaleStatus",
+          "name": "delivery.readStaleStatus",
+          "module": "delivery/static",
+          "description": {
+            "effect": "read",
+            "summary": "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, the outputs unpublished because their type or locale is no longer delivered, and how many renders and file deletions failed. Counts over every type; it names no entry and no address of one",
+            "reads": [],
+            "writes": [
+              "result"
+            ],
+            "output": {
+              "type": "object",
+              "properties": {
+                "stale": {
+                  "type": "integer"
+                },
+                "failed": {
+                  "type": "integer"
+                },
+                "rendering": {
+                  "type": "integer"
+                },
+                "unknown": {
+                  "type": "integer"
+                },
+                "oldestStaleAt": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "abandoned": {
+                  "type": "integer"
+                },
+                "exports": {
+                  "type": "object",
+                  "properties": {
+                    "indexes": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "at": {
+                          "type": "number"
+                        },
+                        "entries": {
+                          "type": "integer"
+                        },
+                        "error": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "skipped": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "at",
+                        "entries",
+                        "error",
+                        "skipped"
+                      ]
+                    },
+                    "llmsFull": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "at": {
+                          "type": "number"
+                        },
+                        "entries": {
+                          "type": "integer"
+                        },
+                        "error": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "skipped": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "at",
+                        "entries",
+                        "error",
+                        "skipped"
+                      ]
+                    },
+                    "search": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "at": {
+                          "type": "number"
+                        },
+                        "entries": {
+                          "type": "integer"
+                        },
+                        "error": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "skipped": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "at",
+                        "entries",
+                        "error",
+                        "skipped"
+                      ]
+                    },
+                    "data": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "at": {
+                          "type": "number"
+                        },
+                        "entries": {
+                          "type": "integer"
+                        },
+                        "error": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "skipped": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "at",
+                        "entries",
+                        "error",
+                        "skipped"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "indexes",
+                    "llmsFull",
+                    "search",
+                    "data"
+                  ]
+                },
+                "undelivered": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "at": {
+                      "type": "number"
+                    },
+                    "outputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string"
+                          },
+                          "locale": {
+                            "type": "string"
+                          },
+                          "count": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "locale",
+                          "count"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "outputs"
+                  ]
+                },
+                "orphans": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "at": {
+                      "type": "number"
+                    },
+                    "count": {
+                      "type": "integer"
+                    },
+                    "paths": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "count",
+                    "paths"
+                  ]
+                },
+                "withheld": {
+                  "type": "object",
+                  "properties": {
+                    "redirected": {
+                      "type": "integer"
+                    },
+                    "gone": {
+                      "type": "integer"
+                    },
+                    "redirectedFiles": {
+                      "type": "string",
+                      "enum": [
+                        "keep",
+                        "remove"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "redirected",
+                    "gone",
+                    "redirectedFiles"
+                  ]
+                },
+                "failures": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer"
+                    },
+                    "retrying": {
+                      "type": "integer"
+                    },
+                    "withoutType": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "total",
+                    "retrying",
+                    "withoutType"
+                  ]
+                },
+                "removals": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "stale",
+                "failed",
+                "rendering",
+                "unknown",
+                "oldestStaleAt",
+                "abandoned",
+                "exports",
+                "undelivered",
+                "orphans",
+                "withheld",
+                "failures",
+                "removals"
+              ]
+            },
+            "atomicSafe": true
           }
         }
       ]
@@ -36820,6 +37238,245 @@
             "errors": {
               "503": "the store is unavailable"
             }
+          }
+        }
+      ]
+    },
+    {
+      "name": "pagesDeliveryStatus",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "effect": "read",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "effect": "none",
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "authz.require:pages.manage",
+          "name": "authz.require",
+          "module": "authz/roles",
+          "description": {
+            "effect": "none",
+            "summary": "Requires permission pages.manage",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "missing permission pages.manage"
+            }
+          }
+        },
+        {
+          "spec": "delivery.readTypeStatus:pages",
+          "name": "delivery.readTypeStatus",
+          "module": "delivery/static",
+          "description": {
+            "effect": "read",
+            "summary": "The outputs of pages that need a look: the newest failed renders and file deletions with their address, error and attempts left, and the redirected and gone ones, each with the number of all. It names entries, so guard it with the permission of the type",
+            "reads": [],
+            "writes": [
+              "result"
+            ],
+            "output": {
+              "type": "object",
+              "properties": {
+                "failures": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer"
+                    },
+                    "outputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string"
+                          },
+                          "docId": {
+                            "type": "string"
+                          },
+                          "locale": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "what": {
+                            "type": "string",
+                            "enum": [
+                              "render",
+                              "removal"
+                            ]
+                          },
+                          "error": {
+                            "type": "string"
+                          },
+                          "since": {
+                            "type": "number"
+                          },
+                          "attemptsLeft": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "docId",
+                          "locale",
+                          "path",
+                          "what",
+                          "error",
+                          "since",
+                          "attemptsLeft"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "total",
+                    "outputs"
+                  ]
+                },
+                "withheld": {
+                  "type": "object",
+                  "properties": {
+                    "redirected": {
+                      "type": "integer"
+                    },
+                    "gone": {
+                      "type": "integer"
+                    },
+                    "outputs": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string"
+                              },
+                              "docId": {
+                                "type": "string"
+                              },
+                              "locale": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "redirected"
+                                ]
+                              },
+                              "target": {
+                                "type": "string"
+                              },
+                              "filesKept": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "docId",
+                              "locale",
+                              "path",
+                              "reason",
+                              "target",
+                              "filesKept"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string"
+                              },
+                              "docId": {
+                                "type": "string"
+                              },
+                              "locale": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "gone"
+                                ]
+                              },
+                              "filesKept": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "docId",
+                              "locale",
+                              "path",
+                              "reason",
+                              "filesKept"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "redirected",
+                    "gone",
+                    "outputs"
+                  ]
+                }
+              },
+              "required": [
+                "failures",
+                "withheld"
+              ]
+            },
+            "atomicSafe": true
           }
         }
       ]
@@ -51885,6 +52542,16 @@
         "method": "POST",
         "path": "/users/:id/activate",
         "pipeline": "activateUser"
+      },
+      {
+        "method": "GET",
+        "path": "/admin/publish-status",
+        "pipeline": "deliveryOverview"
+      },
+      {
+        "method": "GET",
+        "path": "/admin/publish-status/pages",
+        "pipeline": "pagesDeliveryStatus"
       },
       {
         "method": "GET",

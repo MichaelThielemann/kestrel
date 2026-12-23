@@ -25,7 +25,9 @@ prefix sorted by key and answers `NOT_FOUND` when `move` has no source, and it p
 `failWith(cause)` lets every following call answer the storage failure of `cause`, such as an error with
 `code: "ENOSPC"`, until `recover()`. `blobstoreContractTests(make, makeDenied)` takes a second store that is refused
 every request, such as one with a rejected key or a root it may not read: each method must answer `TRANSIENT` with
-`retryable: false` and a reason, name no key in the message or the details, and never reject.
+`retryable: false` and a reason, name no key in the message or the details, and never reject. A store must not answer
+"missing" (`Ok(null)`, or `Ok` for `remove`) for a request it refuses: a refused deletion would count as done, and the
+file of a withdrawn page would stay online without a trace.
 `testing/fakeWorkflow` is an in-memory `workflow@1` over a given `content@1` and set of definitions, without
 conditions: `createFakeWorkflow()` returns the contract plus the `transition` and `runDue` drivers
 `workflowContractTests` uses in place of a provider's steps, and it passes that suite.

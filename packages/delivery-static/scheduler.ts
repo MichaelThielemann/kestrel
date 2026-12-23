@@ -5,7 +5,7 @@ import { createBackgroundLoop, type PassOutcome } from "./loop.ts";
 import type { Delivery, DeliveryError, RenderOutcome, StatusRow } from "./types.ts";
 import { DATA_STALE, INDEXES_COALESCE_KEY, INDEXES_STALE, LLMS_COALESCE_KEY, LLMS_STALE, LOOP_BATCH, SEARCH_COALESCE_KEY, SEARCH_STALE, STATUS } from "./constants.ts";
 import { errorText, transient } from "./helpers.ts";
-import { failureText, isRemovalMark } from "./leftfiles.ts";
+import { adoption, failureText, isRemovalMark } from "./leftfiles.ts";
 import type { DeferredExport, Runtime } from "./runtime.ts";
 
 export function createScheduler(rt: Runtime) {
@@ -32,6 +32,10 @@ export function createScheduler(rt: Runtime) {
     const attempts = attemptsOf(row) + 1;
     const recorded = await db.updateMany<StatusRow>(STATUS, { id: row.id, staleToken: row.staleToken }, { staleAttempts: attempts, staleError: message, staleRetryAt: now() + backoffMs(attempts) });
     if (isErr(recorded)) logger.error("delivery/static: could not record a failed re-render", { id: row.id, error: recorded.error.message });
+    else if (row.sourceRowVersion !== row.version) {
+      const adopted = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, adoption(row));
+      if (isErr(adopted)) logger.error("delivery/static: could not record that the error of a failed re-render is of this release, so its status names no cause until the next attempt", { id: row.id, error: adopted.error.message });
+    }
     logger.error("delivery/static: re-render failed", { type: row.type, docId: row.docId, locale: row.locale, attempts, ...(cause === undefined ? {} : errorData(cause)), error: message });
   };
 

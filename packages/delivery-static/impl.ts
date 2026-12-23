@@ -2,12 +2,12 @@ import { err, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import { INDEX_FILE_NAMES, isIndexFileName, readIndexFile, readSearchFile } from "./indexes.ts";
 import { searchFileName } from "./search.ts";
-import { ALL_OUTPUTS, BUILD, ORPHANS, PAGE, RESTORE, RESUME_MIN_AGE_MS, START_EXPORT_DELAY_MS, STATE, STATUS, INDEXES_OUTCOME, LLMS_FULL_OUTCOME, MARKABLE, SEARCH_OUTCOME, WITHHELD_LISTED } from "./constants.ts";
-import { filesKept, transient, transientOnly } from "./helpers.ts";
+import { ALL_OUTPUTS, BUILD, ORPHANS, PAGE, RESTORE, RESUME_MIN_AGE_MS, START_EXPORT_DELAY_MS, STATE, STATUS, INDEXES_OUTCOME, LLMS_FULL_OUTCOME, MARKABLE, SEARCH_OUTCOME } from "./constants.ts";
+import { transient, transientOnly } from "./helpers.ts";
 import { isRemovalMark, pendingOf } from "./leftfiles.ts";
 import { Runtime } from "./runtime.ts";
 import { prepareEnv } from "./setup.ts";
-import type { Config, Delivery, DeliveryDeps, StaleStatus, StateRow, StatusRow } from "./types.ts";
+import type { Config, Delivery, DeliveryDeps, StateRow, StatusRow } from "./types.ts";
 
 export { STATUS, DEPENDENCIES, DEPENDENCY_SETS, STATE, CHANGES, OUTPUT_STALE, INDEXES_STALE, LLMS_STALE, SEARCH_STALE, DATA_STALE } from "./constants.ts";
 export { normalizeSiteUrl, pageUrl } from "./site-url.ts";
@@ -15,7 +15,7 @@ export { INDEX_FILE_NAMES, INDEX_FILE_TYPES, isIndexFileName, type IndexFile, ty
 export type { SearchIndexEntry } from "./search.ts";
 export { publishedDataFields } from "./data-fields.ts";
 export { keyFor, reservedMatch } from "./helpers.ts";
-export type { Config, DataExportFile, DependenciesConfig, Delivery, DeliveryDeps, DeliveryError, ExportOutcome, FailedOutput, MovedPath, OutputTarget, PublishStatus, RowState, StaleStatus, State, StatusRow, TypeConfig, UndeliveredCount, Withheld, WithheldOutput, WithheldReason, WithheldStatus } from "./types.ts";
+export type { Config, DataExportFile, DependenciesConfig, Delivery, DeliveryDeps, DeliveryError, ExportOutcome, FailedOutput, MovedPath, OutputTarget, PublishStatus, RowState, StaleStatus, State, StatusRow, TypeConfig, TypeStatus, UndeliveredCount, Withheld, WithheldOutput, WithheldReason, WithheldStatus } from "./types.ts";
 
 const INDEX_OUTCOMES = [INDEXES_OUTCOME, LLMS_FULL_OUTCOME, SEARCH_OUTCOME];
 
@@ -294,20 +294,12 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       const undelivered = delivered.value === null || delivered.value.outputs.length === 0 ? null : { at: delivered.value.at, outputs: delivered.value.outputs };
       const orphans = await rt.orphans.readScan();
       if (isErr(orphans)) return orphans;
-      const withheld: StaleStatus["withheld"] = { redirected: 0, gone: 0, redirectedFiles: config.redirectedFiles, outputs: [] };
-      const listed = await pagedRows({ state: "withheld", type: { in: deliveredTypes }, locale: { in: rt.env.deliveredLocales } }, (rows) => {
-        for (const row of rows) {
-          if (row.withheld === undefined || row.withheld === null || row.path === null) continue;
-          withheld[row.withheld.reason] += 1;
-          if (withheld[row.withheld.reason] <= WITHHELD_LISTED) withheld.outputs.push({ type: row.type, docId: row.docId, locale: row.locale, path: row.path, ...row.withheld, filesKept: filesKept(row) });
-        }
-        return ok();
-      });
-      if (isErr(listed)) return listed;
-      const failures = await rt.failures.readFailures(stale);
-      if (isErr(failures)) return failures;
-      return ok({ failures: failures.value, withheld, stale, failed: failedCount, rendering, unknown, oldestStaleAt: oldest.value.items[0]?.staleAt ?? null, abandoned: state.abandoned, exports: { indexes: indexes.value, llmsFull: llmsFull.value, search: search.value, data: data.value }, undelivered, orphans: orphans.value });
+      const numbers = await rt.failures.readNumbers(stale);
+      if (isErr(numbers)) return numbers;
+      return ok({ ...numbers.value, stale, failed: failedCount, rendering, unknown, oldestStaleAt: oldest.value.items[0]?.staleAt ?? null, abandoned: state.abandoned, exports: { indexes: indexes.value, llmsFull: llmsFull.value, search: search.value, data: data.value }, undelivered, orphans: orphans.value });
     },
+    readTypeStatus: rt.failures.readTypeStatus,
+    hasType: rt.failures.isModelType,
     async close() {
       await rt.mediachanges.flush();
       state.stopping = true;

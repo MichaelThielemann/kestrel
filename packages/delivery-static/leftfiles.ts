@@ -1,10 +1,19 @@
 import { randomUUID } from "node:crypto";
 import type { KestrelError } from "@michaelthielemann/kestrel-contracts/errors";
 import { STORAGE_REASONS, storageFailure, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import { hashesOf, sourceOf } from "./helpers.ts";
 import type { DeliveryError, PendingRemoval, StatusRow } from "./types.ts";
 
 const REMOVAL_MARK = "removal:";
 const MODULE = "delivery/static: ";
+const EARLIER = `${STORAGE_REASONS["storage-unknown"].text}, because an earlier release recorded it`;
+const EARLIER_RENDER_ERROR = `the render failed: ${EARLIER}`;
+
+/** Stands for the error of an export that a release before 7.0 stored, for the same reason as in {@link errorsOf}. */
+export const EARLIER_EXPORT_ERROR = `the export failed: ${EARLIER}`;
+
+/** The error of an output whose document has no address in its language. */
+export const NO_PUBLIC_PATH = "no public path";
 
 /** The fields of a status row without a mark. */
 export const UNMARKED = { staleToken: null, staleAt: null, staleRetryAt: null, staleAttempts: 0, staleError: null } as const;
@@ -16,6 +25,18 @@ export function removalMark(): string {
 
 export function isRemovalMark(token: string | null | undefined): token is string {
   return typeof token === "string" && token.startsWith(REMOVAL_MARK);
+}
+
+/** What a status says of the errors of a row. Releases before 7.0 stored the text of the blob store as it was, with its keys and accounts, so a text one of them wrote is not shown. */
+export function errorsOf(row: Pick<StatusRow, "error" | "staleError" | "staleToken" | "version" | "sourceRowVersion">): Pick<StatusRow, "error" | "staleError"> {
+  const shown = (text: string | null, isOwn: boolean): string | null => (typeof text !== "string" || isOwn || text === NO_PUBLIC_PATH ? text : EARLIER_RENDER_ERROR);
+  const isOwn = row.sourceRowVersion === row.version;
+  return { error: shown(row.error, isOwn), staleError: shown(row.staleError, isOwn || isRemovalMark(row.staleToken)) };
+}
+
+/** The fields that make a row an earlier release wrote one of this release, so that what this release stores on it counts. Write them only while the row has its `version`, and mask or replace its `staleError` before. */
+export function adoption(row: StatusRow): Pick<StatusRow, "error" | "writtenHashes" | "sourceUpdatedAt" | "sourceRowVersion"> {
+  return { error: errorsOf(row).error, writtenHashes: hashesOf(row) ?? null, sourceUpdatedAt: sourceOf(row), sourceRowVersion: row.version };
 }
 
 /** The files a row left that are not removed yet, oldest address first. */

@@ -644,9 +644,9 @@ section and later are checked against the rule reference.
 - `delivery-static`: the publish status of a page that is offline can carry an `error` and the address that is still
   online in `path`, with the state `error` or, before the blob store has answered, `live`; a `live` page can carry an
   `error` about a file that should be gone. Code that reads `error` only for the state `error`, or takes every page that
-  is not published for `draft`, needs the new cases. `delivery.readStaleStatus` has the new member `failures`, which
-  names entries and addresses of every type. `delivery.unpublish` no longer fails when the blob store refuses a
-  deletion, so a pipeline that relied on the failure reads the status instead.
+  is not published for `draft`, needs the new cases. `delivery.unpublish` no longer fails when the blob store refuses a
+  deletion, so a pipeline that relied on the failure reads the status instead. An error text a 6.x release stored is no
+  longer shown, since it can name the keys and accounts of the blob store; `delivery.retryStale` records the cause anew.
   Upgrade rule: none, by hand
 - `references-default`: `references.referrers:<target>` answers `{ referrers }` instead of the list, and
   `references.referrersMany:<target>` `{ referrers: { [id]: Referrer[] } }` instead of the map; with `?deletedBy=`
@@ -1077,10 +1077,14 @@ section and later are checked against the rule reference.
 - `upgrade`: `zod/describe-order` also reports, as a warning without an edit, a `.describe("secret")` that a later
   `.describe(…)` on the same node overwrites with no wrapper such as `.optional()` between them; zod keeps only the
   last description, so the mark is lost. Set `.describe("secret")` at the end of the chain.
-- `delivery-static`: `delivery.readStaleStatus` answers `failures: { total, retrying, outputs }` with the 20 newest failed
-  renders and refused file deletions: type, entry, language, address, `what` failed, the error, since when, and the
-  attempts left. Outputs between two attempts were counted in `stale` alone, together with those that wait because
-  contents changed; `retrying` tells them apart.
+- `delivery-static`: the step `delivery.readTypeStatus:<type>` lists what of one type needs a look: the 20 newest failed
+  renders and refused file deletions with entry, language, address, `what` failed, the error, since when, and the
+  attempts left, and the redirected and gone pages, each with the number of all. It takes every type of the content
+  model, so `authz.require:<type>.manage` before it decides who sees the entries.
+- `delivery-static`: `delivery.readStaleStatus` counts them over every type: `failures: { total, retrying, withoutType }`
+  and `removals`, the addresses that still have a file that has to go. Outputs between two attempts were counted in
+  `stale` alone, together with those that wait because contents changed; `retrying` tells them apart. `withoutType` counts
+  the failures of types the content model no longer has, which only the log names.
 - `delivery-static`: the option `orphanScanSeconds` (default `86400`, `null` turns it off) makes `delivery.resumeStale`
   list the page outputs under `prefix` that no status row owns, at most once per interval and only after the one-time
   removal is recorded and no output is marked, claimed or rendering. It reports and never deletes: one warning per

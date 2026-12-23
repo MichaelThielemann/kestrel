@@ -141,10 +141,26 @@ export interface StaleStatus {
   undelivered: { at: number; outputs: UndeliveredCount[] } | null;
   /** The last scan for page outputs no status row owns: when it ran, how many paths it found and the first 20; `null` before the first scan. The scan only reports. */
   orphans: { at: number; count: number; paths: string[] } | null;
-  /** The withheld outputs by reason, the first 20 of each reason in id order, and what `redirectedFiles` does with the files of a redirected address. */
-  withheld: { redirected: number; gone: number; redirectedFiles: Config["redirectedFiles"]; outputs: WithheldOutput[] };
-  /** What failed and has not succeeded since: the number of all, the 20 newest, and in `retrying` how many outputs of `stale` failed before and are tried again, as opposed to those that wait because something they show changed. */
-  failures: { total: number; retrying: number; outputs: FailedOutput[] };
+  /** The withheld outputs by reason, and what `redirectedFiles` does with the files of a redirected address. */
+  withheld: { redirected: number; gone: number; redirectedFiles: Config["redirectedFiles"] };
+  /** How many renders and deletions of files failed and have not succeeded since; {@link TypeStatus} lists them per type. */
+  failures: {
+    total: number;
+    /** How many outputs of `stale` failed before and are tried again, as opposed to those that wait because something they show changed. */
+    retrying: number;
+    /** How many of `total` are of a type the content model no longer has, so that no {@link TypeStatus} lists them; the log names them. */
+    withoutType: number;
+  };
+  /** How many addresses still have a file that has to go: those the blob store refused to delete, which `failures` counts too, and those it has not answered for. */
+  removals: number;
+}
+
+/** What of one type needs a look: each list with the number of all that belong in it. It names entries and addresses of that type alone. */
+export interface TypeStatus {
+  /** The renders and the deletions of files that failed and have not succeeded since, the 20 newest. */
+  failures: { total: number; outputs: FailedOutput[] };
+  /** The withheld outputs by reason, the first 20 of each in id order; none for a type that is not delivered. */
+  withheld: { redirected: number; gone: number; outputs: WithheldOutput[] };
 }
 
 /** A render that failed, or a file that has to go and that the blob store did not delete. */
@@ -156,7 +172,7 @@ export interface FailedOutput {
   /** For `"render"` the address of the output, `null` without a public path; for `"removal"` the address that is still online. */
   path: string | null;
   what: "render" | "removal";
-  /** The first line of the error, cut after 300 characters. */
+  /** The error as the publish status has it, with as many of its lines as fit into 1000 characters; a last line `<n> more` counts the others. */
   error: string;
   since: number;
   /** `0` when the attempts are used up or the failure is not repeated; every recovery pass still tries a `"removal"`. */
@@ -210,7 +226,12 @@ export interface Delivery {
   /** The recovery pass; it also asks for the export of the index files, llms-full.txt, the search index and the data files of a collection, each while its last export failed or used another configuration, other pages or other stored entries, or while a file may hold anything but what that export wrote. The first time in a process it asks for all data files. `undelivered` lists the outputs this pass unpublished because their type or locale is no longer delivered. */
   resumeStale(): Promise<Result<{ released: number; swept: number; dispatched: number; aged: number; orphans: number; undelivered: UndeliveredCount[] }, DeliveryError>>;
   retryStale(): Promise<Result<{ retried: number }, DeliveryError>>;
+  /** Counts over every type; it names no entry and no address of one. */
   readStaleStatus(): Promise<Result<StaleStatus, DeliveryError>>;
+  /** Throws for a type `hasType` does not know. */
+  readTypeStatus(type: string): Promise<Result<TypeStatus, DeliveryError>>;
+  /** Whether the content model has the type, delivered or not. */
+  hasType(type: string): boolean;
   /** Reads one index file under the prefix as the last export stored it, `null` when none is there; it never starts an export. */
   readIndexFile(name: IndexFileName): Promise<Result<IndexFile | null, DeliveryError>>;
   /** Reads `_search/<file>` under the prefix as the last export stored it, `file` being `<locale>.json` of a delivered locale; `null` for any other name, without `search.enabled` and when none is there. It never starts an export. */

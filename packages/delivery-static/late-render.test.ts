@@ -557,9 +557,12 @@ describe("a status row an earlier release wrote in between", () => {
     const successor = await s.create("a", "Erste Fassung");
     await s.publish(successor);
     await saveOnEarlierRelease(s, successor, NEW);
+    const raw = "User: arn:aws:iam::1234:user/site is not authorized to perform: s3:PutObject";
+    expectOk(await s.db.updateMany<StatusRow>(STATUS, { docId: successor }, { error: raw, staleToken: "t", staleAttempts: 1, staleError: raw }));
     held.open();
     expectOk(await late);
     expect(s.text(FILE)).toContain(OLD);
+    expect(JSON.stringify(expectOk(await s.delivery.status("pages", successor)))).not.toContain("arn:");
     expect(expectOk(await s.delivery.status("pages", successor))[0]).toMatchObject({ state: "live", sourceUpdatedAt: null });
     s.redirected.add(successor);
     await s.settle();

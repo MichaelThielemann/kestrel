@@ -17,7 +17,7 @@ never takes another locale's slug, or `site.pathOf` answers `null` because anoth
 path) removes its previous output instead — that content is no longer
 publishable, so it does not stay public.
 `delivery.unpublish:<type>` after remove, `delivery.readStatus:<type>`
-for the editor's second lamp, `delivery.publishAll:<type>` to re-render everything.
+for the editor's second lamp, `delivery.readTypeStatus:<type>` for what of a type failed or is withheld, `delivery.publishAll:<type>` to re-render everything.
 A type's `omitHiddenBlocks` (`types: { pages: { omitHiddenBlocks: ["body"] } }`) names `json` fields that hold a block tree: the
 renderer gets the document without the blocks marked `hidden: true` there, filtered before the links are resolved, so
 neither the page nor `_links` names what only a hidden block holds. Without it every block is passed on. Setup fails for
@@ -90,6 +90,7 @@ published. Only wiring bugs throw (unknown type, unconfigured type, an asset pat
 | `delivery.markWithheld:<reason>` | – | – | TRANSIENT |
 | `delivery.servedPaths` | – | `result` (`{ paths }`) | TRANSIENT |
 | `delivery.readStaleStatus` | – | `result` | TRANSIENT |
+| `delivery.readTypeStatus:<type>` | – | `result` | TRANSIENT |
 | `delivery.readIndexFile:<file>` | – | `result` (the file) | NOT_FOUND (not exported), TRANSIENT |
 | `delivery.readSearchIndex` | `params.file` | `result` (the file) | NOT_FOUND (not exported, or not the file of a delivered locale), TRANSIENT |
 | `delivery.readData` | `params.collection`, `params.file` | `result` (the file) | NOT_FOUND (not listed, or no part of this name), TRANSIENT |
@@ -166,7 +167,8 @@ routing change concerns, run `delivery.markWithheld:<reason>`, `delivery.servedP
 has noted the change is already in the list `servedPaths` reads afterwards, and one that stores later marks its own
 page.
 
-`delivery.readStaleStatus` answers `withheld: { redirected, gone, redirectedFiles, outputs }`, with `outputs` as the
+`delivery.readStaleStatus` answers `withheld: { redirected, gone, redirectedFiles }` as counts over every type.
+`delivery.readTypeStatus:<type>` answers `withheld: { redirected, gone, outputs }` of one type, with `outputs` as the
 first 20 of each reason in id order, as `{ type, docId, locale, path, reason, target, filesKept }` (`target` for
 `redirected` only).
 
@@ -1095,19 +1097,30 @@ still succeeds and answers `orphans: 0`. It answers `{ released, swept, dispatch
 without locales). `delivery.retryStale` gives outputs whose render or whose deletion of files failed `maxAttempts` times
 new attempts, all of them with one run, for example after a store that refused every write or deletion works again.
 `delivery.readStaleStatus` answers `{ stale, failed, rendering, unknown, oldestStaleAt, abandoned, exports,
-undelivered, orphans, withheld, failures }`, with `undelivered` as `{ at, outputs }` for the outputs unpublished since the delivered types or
+undelivered, orphans, withheld, failures, removals }`, with `undelivered` as `{ at, outputs }` for the outputs unpublished since the delivered types or
 locales last changed, or `null` when that change unpublished none, and `orphans` as `{ at, count, paths }` of the last
 orphan scan (see below), or `null` before the first one.
 
-`failures` is `{ total, retrying, outputs }`: every render that failed and every address whose file the blob store did not
-delete, until it succeeds. `outputs` holds the 20 newest as `{ type, docId, locale, path, what, error, since,
-attemptsLeft }`, `total` counts all of them. `what` is `"render"` or `"removal"`; for a `"removal"`, `path` is the
-address that is still online, and the entry may no longer exist, so that no editor opens it and sees its publish
-status. `attemptsLeft: 0` means that no attempt is planned, because they are used up or because the failure
-is not repeated (`no public path`); a `"removal"` is still tried by every recovery pass. `retrying` says how many of the
-outputs in `stale` failed before; the others wait because something they show changed. The list covers every type, and
-`error` is the first line, up to 300 characters, of the text the publish status shows, so protect the route like the
-publish status of all types.
+`failures` is `{ total, retrying, withoutType }`: `total` counts every render that failed and every address whose file the
+blob store did not delete, until it succeeds. `retrying` says how many of the outputs in `stale` failed before; the others
+wait because something they show changed. `removals` counts the addresses that still have a file that has to go: those the
+store refused to delete, which `total` counts too, and those it has not answered for. These are counts over every type,
+and they name no entry and no address of one.
+
+**The entries behind the numbers** come from `delivery.readTypeStatus:<type>`, one type at a time, so that
+`authz.require:<type>.manage` before it decides who sees them. It answers `{ failures: { total, outputs }, withheld }`,
+both of that type alone. `failures.outputs` holds the 20 newest as `{ type, docId, locale, path, what, error, since,
+attemptsLeft }`, and `total` counts all of them. `what` is `"render"` or `"removal"`; for a `"removal"`, `path` is the
+address that is still online, and the entry may no longer exist, so that no editor opens it and sees its publish status.
+`error` is the text the publish status shows, since a renderer can name one failed part per line: as many lines as fit
+into 1000 characters, then `<n> more` for the others. `attemptsLeft: 0` means that no attempt is planned, because they
+are used up or because the failure is not repeated (`no public path`); a `"removal"` is still tried by every recovery
+pass.
+
+The step takes every type of the content model, also one that is no longer delivered, since a page of it stays online
+while the store refuses to delete its file; any other name fails the boot. For a type that has left the content model as
+well there is no step: `failures.withoutType` says how many of `total` belong to such types, and the log lines of the
+refused deletions name each with its type, id and address. Repair the storage; the next recovery pass deletes the files.
 
 `orphanScanSeconds` (default `86400`, `null` turns it off) sets how often the recovery pass looks for page outputs no
 status row owns, for example the files a lost render left or a hand copy put there. Once the one-time removal above
@@ -1192,24 +1205,12 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `delivery.requestIndexes` | Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here, and for the data files that show the path of a page | – | – | – | – | 503 with dependencies.render "events": the export request could not be queued | – | no |
 | `delivery.resumeStale` | Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for the export of the index files, llms-full.txt, the search index and the data files that miss a change or may hold anything but what their last export wrote | – | `result` | – | { released: integer, swept: integer, dispatched: integer, aged: integer, orphans: integer, undelivered: object[], … } | – | – | no |
 | `delivery.retryStale` | Reset the attempts of every output whose re-render, or the deletion of whose files, failed maxAttempts times and start it again (adds `retried` to the result) | – | `result` | – | { retried: integer, … } | – | – | no |
-| `delivery.readStaleStatus` | How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, the outputs unpublished because their type or locale is no longer delivered, and the newest failed renders and refused file deletions with their address, error and attempts left | – | `result` | – | { stale: integer, failed: integer, rendering: integer, unknown: integer, oldestStaleAt: number \| null, abandoned: integer, exports: object, undelivered: object \| null, orphans: object \| null, withheld: object, failures: object, … } | – | – | yes |
+| `delivery.readStaleStatus` | How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, the outputs unpublished because their type or locale is no longer delivered, and how many renders and file deletions failed. Counts over every type; it names no entry and no address of one | – | `result` | – | { stale: integer, failed: integer, rendering: integer, unknown: integer, oldestStaleAt: number \| null, abandoned: integer, exports: object, undelivered: object \| null, orphans: object \| null, withheld: object, failures: object, removals: integer, … } | – | – | yes |
+| `delivery.readTypeStatus:<arg>` | The outputs of <arg> that need a look: the newest failed renders and file deletions with their address, error and attempts left, and the redirected and gone ones, each with the number of all. It names entries, so guard it with the permission of the type | – | `result` | – | { failures: object, withheld: object, … } | – | – | yes |
 | `delivery.readIndexFile:<arg>` | Answer <arg> as the last export stored it under the prefix, with the content type the export writes it with, its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export | – | `result` | – | – | 404 no <arg> has been exported; 503 the blob store could not be read | – | no |
 | `delivery.readSearchIndex` | Answer the search index file params.file, `<locale>.json` of a delivered locale, as the last export stored it, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export | `params.file` | `result` | – | – | 404 the name is not the file of a delivered locale, the search is off or no export has written the file; 503 the blob store could not be read | – | no |
 | `delivery.readData` | Answer the data file params.file (`<locale>.json` or `<locale>.<part>.json`) of the collection params.collection as an export would write it now, built from the stored documents, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) | `params.collection`, `params.file` | `result` | – | – | 404 the collection is not in `data.collections`, or it has no part of this name; 503 the documents could not be read | – | no |
 
-Pipelines in `examples/minimal` using these steps:
-
-- **mediaDependents** (event media.updated, event media.deleted, event media.trashed, event media.restored, event images.variantsChanged): **`delivery.markDependents:media`**
-- **newsDependents** (event news.created, event news.updated, event news.translationRemoved, event news.deleted): **`delivery.markDependents:news`**
-- **pageDependents** (event page.created, event page.updated, event page.restored, event page.translationRemoved, event page.deleted): **`delivery.markDependents:pages`**
-- **pagePublishStatus** (GET /admin/publish-status/pages/:id): `authn.requireUser` → `authz.requireRole` → `authz.require:pages.manage` → **`delivery.readStatus:pages`**
-- **pathsMovedDelivery** (event site.pathsMoved): **`delivery.markMoved`**
-- **publishAllPages** (POST /admin/publish-all/pages): `authn.requireUser` → `authz.requireRole` → `authz.require:pages.manage` → **`delivery.publishAll:pages`** → `redirects.export` → **`delivery.requestIndexes`**
-- **publishPage** (event page.created, event page.updated, event page.restored, event page.translationRemoved): **`delivery.publish:pages`** → **`delivery.requestIndexes`**
-- **resumeStalePages** (cron */5 * * * *): **`delivery.resumeStale`**
-- **serveData** (GET /_data/:collection/:file): **`delivery.readData`** → `authz.fields:indexFile?shape=file`
-- **serveSearchIndex** (GET /_search/:file): **`delivery.readSearchIndex`** → `authz.fields:indexFile?shape=file`
-- **settingsDependents** (event settings.updated): **`delivery.markDependents:settings`** → **`delivery.requestIndexes`**
-- **unpublishPage** (event page.deleted): **`delivery.unpublish:pages`** → **`delivery.requestIndexes`**
+Used by 14 of 147 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->
