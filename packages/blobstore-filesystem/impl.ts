@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { lstat, mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { BlobInfo, Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { type Err, err, ok } from "@michaelthielemann/kestrel/result";
 
@@ -26,14 +27,11 @@ function errno(cause: unknown): string | undefined {
   return isErrno(cause) ? cause.code : undefined;
 }
 
-const TRANSIENT_CODES = new Set(["EBUSY", "EAGAIN", "EMFILE", "ENFILE"]);
+const SYSTEM_ERROR = /^E[A-Z0-9]+$/;
 
-function transientOrRethrow(cause: unknown): Err<BlobstoreError> {
-  const code = errno(cause);
-  if (code !== undefined && TRANSIENT_CODES.has(code)) {
-    return err(failure("TRANSIENT", `blobstore/filesystem: ${code}`, { cause }));
-  }
-  throw cause;
+function failedOrRethrow(action: string, key: string, cause: unknown): Err<BlobstoreError> {
+  if (!SYSTEM_ERROR.test(errno(cause) ?? "")) throw cause;
+  return err(storageFailure(`blobstore/filesystem: could not ${action} ${JSON.stringify(key)}`, cause));
 }
 
 async function walkFiles(dir: string, visit: (path: string, name: string) => Promise<void>, accepts: (name: string) => boolean = () => true): Promise<void> {
@@ -109,7 +107,7 @@ export function createBlobstoreFilesystem(config: Config): Blobstore {
         return ok();
       } catch (cause) {
         await rm(tmp, { force: true }).catch(() => undefined);
-        return transientOrRethrow(cause);
+        return failedOrRethrow("write", key, cause);
       }
     },
     async get(key) {
@@ -118,7 +116,7 @@ export function createBlobstoreFilesystem(config: Config): Blobstore {
         return ok(new Uint8Array(await readFile(path)));
       } catch (cause) {
         if (errno(cause) === "ENOENT") return ok(null);
-        return transientOrRethrow(cause);
+        return failedOrRethrow("read", key, cause);
       }
     },
     async remove(key) {
@@ -128,7 +126,7 @@ export function createBlobstoreFilesystem(config: Config): Blobstore {
         await prune(dirname(path));
         return ok();
       } catch (cause) {
-        return transientOrRethrow(cause);
+        return failedOrRethrow("remove", key, cause);
       }
     },
     async move(from, to) {
@@ -138,7 +136,7 @@ export function createBlobstoreFilesystem(config: Config): Blobstore {
         await stat(source);
       } catch (cause) {
         if (errno(cause) === "ENOENT") return err(failure("NOT_FOUND", `blobstore/filesystem: ${JSON.stringify(from)} not found`, { cause }));
-        return transientOrRethrow(cause);
+        return failedOrRethrow("move", from, cause);
       }
       try {
         await mkdir(dirname(target), { recursive: true });
@@ -146,7 +144,7 @@ export function createBlobstoreFilesystem(config: Config): Blobstore {
         await prune(dirname(source));
         return ok();
       } catch (cause) {
-        return transientOrRethrow(cause);
+        return failedOrRethrow("move", from, cause);
       }
     },
     async list(prefix) {
@@ -167,7 +165,7 @@ export function createBlobstoreFilesystem(config: Config): Blobstore {
         );
         return ok(out.sort((a, b) => a.key.localeCompare(b.key)));
       } catch (cause) {
-        return transientOrRethrow(cause);
+        return failedOrRethrow("list", prefix, cause);
       }
     },
   };

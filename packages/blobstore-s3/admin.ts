@@ -3,7 +3,8 @@ import { CopyObjectCommand, DeleteObjectCommand, HeadBucketCommand, HeadObjectCo
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { customFailure, failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, ok, type Result } from "@michaelthielemann/kestrel/result";
-import { createClient, isTransient, type Config } from "./impl.ts";
+import { STORAGE_REASONS, storageFailure, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import { createClient, type Config } from "./impl.ts";
 
 /** The client surface the admin operations use; `S3Client` satisfies it, tests pass a fake. */
 export interface S3AdminLike {
@@ -183,8 +184,12 @@ interface ListedItem {
   LastModified?: Date;
 }
 
+function isTransient(cause: unknown): boolean {
+  return STORAGE_REASONS[storageReasonOf(cause)].retryable;
+}
+
 function describeFailure(what: string, cause: unknown): S3AdminError {
-  return failure("TRANSIENT", `blobstore/s3 admin: ${what} failed`, { cause });
+  return storageFailure(`blobstore/s3 admin: could not ${what}`, cause);
 }
 
 async function guarded<T>(what: string, run: () => Promise<T>): Promise<Result<T, S3AdminError>> {
@@ -224,7 +229,7 @@ async function classify(stale: () => Promise<unknown>, matching: () => Promise<u
     const status = statusOf(cause);
     if (status === 501) return ok({ supported: false, outcome: "not-implemented" });
     if (status !== 412) {
-      if (isTransient(cause)) return err(describeFailure("capability probe", cause));
+      if (isTransient(cause)) return err(describeFailure("probe the capabilities of the store", cause));
       return ok({ supported: false, outcome: "error", detail: errorName(cause) });
     }
   }
@@ -233,7 +238,7 @@ async function classify(stale: () => Promise<unknown>, matching: () => Promise<u
     return ok({ supported: true, outcome: "enforced" });
   } catch (cause) {
     if (statusOf(cause) === 412) return ok({ supported: false, outcome: "always-refused" });
-    if (isTransient(cause)) return err(describeFailure("capability probe", cause));
+    if (isTransient(cause)) return err(describeFailure("probe the capabilities of the store", cause));
     return ok({ supported: false, outcome: "error", detail: errorName(cause) });
   }
 }
@@ -357,7 +362,7 @@ export function createS3Admin(config: Config, client: S3AdminLike = createClient
         await verifyBucket();
         return ok({ info: null, customEtag: false });
       }
-      if (isTransient(cause)) return err(describeFailure(`head ${JSON.stringify(key)}`, cause));
+      if (isTransient(cause)) return err(describeFailure(`read the metadata of ${JSON.stringify(key)}`, cause));
       throw cause;
     }
   }
@@ -369,7 +374,7 @@ export function createS3Admin(config: Config, client: S3AdminLike = createClient
 
   async function measureClock(key: string): Promise<Result<ServerClock, S3AdminError>> {
     const before = now();
-    const written = await guarded("clock probe write", () => write(key, new Uint8Array(0)));
+    const written = await guarded("write the clock probe", () => write(key, new Uint8Array(0)));
     if (!written.ok) return written;
     const localMs = Math.round((before + now()) / 2);
     for (let attempt = 0; attempt < observeAttempts; attempt += 1) {
@@ -413,7 +418,7 @@ export function createS3Admin(config: Config, client: S3AdminLike = createClient
     const copyFromOriginal = (condition: string): Promise<unknown> =>
       client.send(new CopyObjectCommand({ Bucket: config.bucket, Key: fullKey(copied), CopySource: `${config.bucket}/${fullKey(original).split("/").map(encodeURIComponent).join("/")}`, CopySourceIfMatch: condition }));
     return withScratch([original, copied, fresh], async () => {
-      const created = await guarded("capability probe write", () => write(original, bytes("one")));
+      const created = await guarded("write the capability probe", () => write(original, bytes("one")));
       if (!created.ok) return created;
       const conditionalCreate = await classify(
         () => write(original, bytes("two"), { ifNoneMatch: "*" }),
@@ -436,7 +441,7 @@ export function createS3Admin(config: Config, client: S3AdminLike = createClient
 
   async function transientAfterWrite(error: S3AdminError, destination: string): Promise<S3CopyError> {
     const destinationRemoved = await tryRemove(destination);
-    return { ...error, details: { destinationWritten: true, destinationRemoved } };
+    return { ...error, details: { ...error.details, destinationWritten: true, destinationRemoved } };
   }
 
   return {

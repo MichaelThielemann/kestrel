@@ -720,7 +720,7 @@ describe("blobstore/s3 admin: copy", () => {
       failAfterCopy(s3, sourceHead, false);
       const admin = createS3Admin({ bucket: "b", prefix: "" }, s3.client, fastOptions);
       const error = expectErr(await admin.copy("src", "dst", { ifMatch: normalizeEtag(s3.etagOf("src")) }), "TRANSIENT");
-      expect(error.details).toEqual({ destinationWritten: true, destinationRemoved: true });
+      expect(error.details).toEqual({ reason: "storage-busy", destinationWritten: true, destinationRemoved: true });
       expect(s3.objects.has("dst")).toBe(false);
     });
 
@@ -730,7 +730,7 @@ describe("blobstore/s3 admin: copy", () => {
       failAfterCopy(s3, sourceHead, true);
       const admin = createS3Admin({ bucket: "b", prefix: "" }, s3.client, fastOptions);
       const error = expectErr(await admin.copy("src", "dst", { ifMatch: normalizeEtag(s3.etagOf("src")) }), "TRANSIENT");
-      expect(error.details).toEqual({ destinationWritten: true, destinationRemoved: false });
+      expect(error.details).toEqual({ reason: "storage-busy", destinationWritten: true, destinationRemoved: false });
       expect(s3.objects.has("dst")).toBe(true);
     });
 
@@ -740,7 +740,7 @@ describe("blobstore/s3 admin: copy", () => {
       failAfterCopy(s3, destinationHead, false);
       const admin = createS3Admin({ bucket: "b", prefix: "" }, s3.client, fastOptions);
       const error = expectErr(await admin.copy("src", "dst"), "TRANSIENT");
-      expect(error.details).toEqual({ destinationWritten: true, destinationRemoved: true });
+      expect(error.details).toEqual({ reason: "storage-busy", destinationWritten: true, destinationRemoved: true });
       expect(s3.objects.has("dst")).toBe(false);
     });
 
@@ -750,7 +750,7 @@ describe("blobstore/s3 admin: copy", () => {
       failAfterCopy(s3, destinationHead, true);
       const admin = createS3Admin({ bucket: "b", prefix: "" }, s3.client, fastOptions);
       const error = expectErr(await admin.copy("src", "dst"), "TRANSIENT");
-      expect(error.details).toEqual({ destinationWritten: true, destinationRemoved: false });
+      expect(error.details).toEqual({ reason: "storage-busy", destinationWritten: true, destinationRemoved: false });
       expect(s3.objects.has("dst")).toBe(true);
     });
   });

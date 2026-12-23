@@ -28,7 +28,14 @@ afterEach(() => {
   vi.mocked(lstat).mockClear();
 });
 
-blobstoreContractTests(async () => createBlobstoreFilesystem({ root: await fresh() }));
+blobstoreContractTests(
+  async () => createBlobstoreFilesystem({ root: await fresh() }),
+  async () => {
+    const file = join(await fresh(), "plain");
+    await writeFile(file, "x");
+    return createBlobstoreFilesystem({ root: file });
+  },
+);
 
 describe("blobstore/filesystem", () => {
   it("rejects keys that escape the root or look like a legacy sidecar", async () => {
@@ -74,16 +81,50 @@ describe("blobstore/filesystem", () => {
     vi.mocked(writeFile).mockRejectedValueOnce(busy);
     const result = await store.put("a.txt", new Uint8Array([1]));
     const error = expectErr(result, "TRANSIENT");
-    expect(error.retryable).toBe(true);
+    expect(error).toMatchObject({ message: 'blobstore/filesystem: could not write "a.txt": storage busy', retryable: true, details: { reason: "storage-busy" } });
     expect(error.cause).toBe(busy);
   });
 
-  it("rethrows a non-transient IO error as a bug", async () => {
+  it.each([
+    ["EACCES", "storage-access-denied", "access denied"],
+    ["ENOSPC", "storage-full", "no space left"],
+    ["EROFS", "storage-read-only", "storage is read-only"],
+    ["EIO", "storage-damaged", "storage damaged"],
+    ["ENAMETOOLONG", "storage-unknown", "cause unknown"],
+  ])("answers %s as a TRANSIENT Err that is not retryable, with the reason %s", async (code, reason, text) => {
+    const store = createBlobstoreFilesystem({ root: await fresh() });
+    const cause = Object.assign(new Error("boom"), { code });
+    vi.mocked(writeFile).mockRejectedValueOnce(cause);
+    const error = expectErr(await store.put("a.txt", new Uint8Array([1])), "TRANSIENT");
+    expect(error).toMatchObject({ message: `blobstore/filesystem: could not write "a.txt": ${text}`, retryable: false, details: { reason } });
+    expect(error.cause).toBe(cause);
+  });
+
+  it("throws what is no error of the file system", async () => {
+    const store = createBlobstoreFilesystem({ root: await fresh() });
+    const bug = new TypeError("data is not iterable");
+    vi.mocked(writeFile).mockRejectedValueOnce(bug);
+    await expect(store.put("a.txt", new Uint8Array([1]))).rejects.toBe(bug);
+    const invalid = Object.assign(new TypeError("must be a string"), { code: "ERR_INVALID_ARG_TYPE" });
+    vi.mocked(writeFile).mockRejectedValueOnce(invalid);
+    await expect(store.put("a.txt", new Uint8Array([1]))).rejects.toBe(invalid);
+  });
+
+  it.skipIf(typeof process.getuid === "function" && process.getuid() === 0)("fails without write permission and writes again once it is given", async () => {
     const root = await fresh();
     const store = createBlobstoreFilesystem({ root });
-    const denied = Object.assign(new Error("permission denied"), { code: "EACCES" });
-    vi.mocked(writeFile).mockRejectedValueOnce(denied);
-    await expect(store.put("a.txt", new Uint8Array([1]))).rejects.toBe(denied);
+    expectOk(await store.put("a.txt", new Uint8Array([1])));
+    await chmod(root, 0o500);
+    try {
+      expect(expectErr(await store.put("a.txt", new Uint8Array([2])), "TRANSIENT").details).toEqual({ reason: "storage-access-denied" });
+      expect(expectErr(await store.remove("a.txt"), "TRANSIENT").details).toEqual({ reason: "storage-access-denied" });
+      expect(expectErr(await store.move("a.txt", "b.txt"), "TRANSIENT").details).toEqual({ reason: "storage-access-denied" });
+      expect(Array.from(expectOk(await store.get("a.txt")) ?? [])).toEqual([1]);
+    } finally {
+      await chmod(root, 0o700);
+    }
+    expectOk(await store.put("a.txt", new Uint8Array([2])));
+    expect(Array.from(expectOk(await store.get("a.txt")) ?? [])).toEqual([2]);
   });
 
   it("rejects a key ending in the temporary-file suffix", () => {
@@ -143,7 +184,7 @@ describe("blobstore/filesystem", () => {
     const failure_ = Object.assign(new Error("disk full"), { code: "ENOSPC" });
     const original = await import("node:fs/promises");
     const renameSpy = vi.spyOn(original, "rename").mockRejectedValueOnce(failure_);
-    await expect(store.put("a.txt", new Uint8Array([2]))).rejects.toBe(failure_);
+    expect(expectErr(await store.put("a.txt", new Uint8Array([2])), "TRANSIENT").cause).toBe(failure_);
     renameSpy.mockRestore();
     expect(Array.from(expectOk(await store.get("a.txt")) ?? [])).toEqual([1]);
     const entries = await readdir(root);
@@ -341,18 +382,18 @@ describe("blobstore/filesystem list(prefix)", () => {
     await symlink(join(root, "gone"), join(root, "a", "dangling"));
     expect((await listed(store, "ab/")).map((info) => info.key)).toEqual(["ab/z.txt"]);
     expect((await listed(store, "top")).map((info) => info.key)).toEqual(["top.txt"]);
-    await expect(store.list("a/")).rejects.toMatchObject({ code: "ENOENT" });
-    await expect(store.list("b/")).rejects.toMatchObject({ code: "ENOENT" });
-    await expect(store.list("")).rejects.toMatchObject({ code: "ENOENT" });
+    for (const prefix of ["a/", "b/", ""]) {
+      expect(expectErr(await store.list(prefix), "TRANSIENT"), prefix).toMatchObject({ retryable: false, details: { reason: "storage-missing" }, cause: { code: "ENOENT" } });
+    }
   });
 
-  it("keeps rejecting a root that is a file, whatever the prefix", async () => {
+  it("fails on a root that is a file, whatever the prefix", async () => {
     const root = await fresh();
     const file = join(root, "plain");
     await writeFile(file, "x");
     const store = createBlobstoreFilesystem({ root: file });
     for (const prefix of ["", "a", "a/", "a/b/"]) {
-      await expect(store.list(prefix), prefix).rejects.toMatchObject({ code: "ENOTDIR" });
+      expect(expectErr(await store.list(prefix), "TRANSIENT"), prefix).toMatchObject({ retryable: false, details: { reason: "storage-missing" }, cause: { code: "ENOTDIR" } });
     }
   });
 

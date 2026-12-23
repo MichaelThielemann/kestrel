@@ -1,8 +1,13 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import type { Blobstore } from "./blobstore.ts";
+import type { Blobstore, BlobstoreError } from "./blobstore.ts";
+import type { Result } from "./errors.ts";
 import { expectErr, expectOk } from "./testing/result.ts";
 
-export function blobstoreContractTests(make: () => Promise<Blobstore>) {
+/**
+ * The suite every `blobstore@1` provider passes. `make` answers an empty store. `makeDenied` answers one whose every IO
+ * call fails until an operator acts, such as a store without permission or with rejected credentials.
+ */
+export function blobstoreContractTests(make: () => Promise<Blobstore>, makeDenied: () => Promise<Blobstore>) {
   describe("blobstore@1", () => {
     let store: Blobstore;
     const bytes = new TextEncoder().encode("hello");
@@ -60,6 +65,18 @@ export function blobstoreContractTests(make: () => Promise<Blobstore>) {
       expect(Array.from(expectOk(await store.get("b/y.txt")) ?? [])).toEqual(Array.from(bytes));
       expect(expectErr(await store.move("nope", "b/z.txt"), "NOT_FOUND").message).toMatch(/not found/);
       expect(expectOk(await store.list("")).map((i) => i.key)).toEqual(["b/y.txt"]);
+    });
+
+    const calls: ReadonlyArray<readonly [string, (denied: Blobstore) => Promise<Result<unknown, BlobstoreError>>]> = [
+      ["put", (denied) => denied.put("k", bytes, { contentType: "text/plain" })],
+      ["get", (denied) => denied.get("k")],
+      ["remove", (denied) => denied.remove("k")],
+      ["move", (denied) => denied.move("k", "to")],
+      ["list", (denied) => denied.list("")],
+    ];
+    it.each(calls)("%s answers a permanent failure of the store as a TRANSIENT error that is not retryable, and never rejects", async (_method, call) => {
+      const error = expectErr(await call(await makeDenied()), "TRANSIENT");
+      expect(error).toMatchObject({ status: 503, retryable: false });
     });
   });
 }

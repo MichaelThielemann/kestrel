@@ -86,7 +86,7 @@ if (first !== undefined) {
   request does not move more. A `TRANSIENT` after the destination was written (the source or the destination
   could not be read back) removes the destination and reports `details.destinationWritten: true` and
   `details.destinationRemoved`; when the removal failed too, the destination is unverified. A `TRANSIENT` from
-  the copy request itself carries no details, and the destination may exist.
+  the copy request itself carries no `destinationWritten`, and the destination may exist.
 - `serverTime()` returns `{ serverMs, localMs, skewMs, leftover? }`. It writes a probe object under `.kestrel-clock/`,
   lists until the object shows, reads its `LastModified` and removes it. Listings can lag behind a write, which
   is why it lists again, up to `observeAttempts` times. `skewMs` is accurate to about a second, because a
@@ -111,11 +111,11 @@ if (first !== undefined) {
 ## Errors
 
 Every method returns a `Result<T, BlobstoreError>`. `move` answers `NOT_FOUND` when the source key
-is missing. Once the SDK's own `maxAttempts` are spent, `put`/`get`/`remove`/`move`/`list` answer
-`TRANSIENT` for `$metadata.httpStatusCode` ≥ 500 or 429, `$retryable`, an error `name` of
-`TimeoutError`/`NetworkingError`/`AbortError`, or a Node `code` of
-`ECONNRESET`/`ECONNREFUSED`/`ETIMEDOUT`/`EPIPE`/`EAI_AGAIN`. Everything else (an invalid key,
-`AccessDenied`, a misconfigured bucket) throws — it is a wiring bug, not an expected failure.
+is missing. Once the SDK's own `maxAttempts` are spent, a request that fails answers `TRANSIENT` with the message
+`blobstore/s3: could not write "<key>": <reason>`, the [reason](../../docs/contracts.md#storage-reasons) in
+`details.reason` and the SDK's error in `cause`. `retryable` is `true` for a server that is busy (429, 500 and 503) or
+cannot be reached and `false` for a cause that stays until somebody removes it: `AccessDenied`, a rejected access key,
+a missing bucket, an exhausted quota. An invalid key and a bug in the module throw.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest

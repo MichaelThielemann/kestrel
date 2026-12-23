@@ -22,6 +22,10 @@ yet), `remove` (ends a file's readiness), `loseBytes`, the recorded `calls`, and
 that can change the store between a consumer's calls. `testing/fakeBlobstore` is an in-memory
 `blobstore@1`: `createFakeBlobstore()` stores a copy of the bytes, sizes them in bytes, lists the keys with a
 prefix sorted by key and answers `NOT_FOUND` when `move` has no source, and it passes `blobstoreContractTests`.
+`failWith(cause)` lets every following call answer the storage failure of `cause`, such as an error with
+`code: "ENOSPC"`, until `recover()`. `blobstoreContractTests(make, makeDenied)` takes a second store that is refused
+every request, such as one with a rejected key or a root it may not read: each method must answer `TRANSIENT` with
+`retryable: false` and a reason, and never reject.
 `testing/fakeWorkflow` is an in-memory `workflow@1` over a given `content@1` and set of definitions, without
 conditions: `createFakeWorkflow()` returns the contract plus the `transition` and `runDue` drivers
 `workflowContractTests` uses in place of a provider's steps, and it passes that suite.
@@ -240,6 +244,10 @@ filter on, and the `raw` strings; a key given twice keeps its last entry), `help
 `TRANSLATION_REFUSALS_SCHEMA`, `translationOf`, `deletePipelineSteps`, `missingTranslationAnswers`,
 `unstartedTranslationAnswers` — the shape of a referrer answer's `refusals` and `translation`, the lookup of which
 steps a delete pipeline runs and the warnings for an answer that is not wired completely),
+`helpers/storage-reason` (`storageReasonOf`, `storageFailure`, `wroteNothing`, `STORAGE_REASONS`, `StorageReason` —
+the cause of a file system, S3 or SQLite error as one of nine words, the failure a store answers for it, and whether a
+failed write left nothing behind for certain),
+`helpers/entry-failure` (`causedOutsideEntry` — whether a loop over entries stops at a failure and keeps its place),
 `helpers/paging` (`eachPage` — visits the rows of a collection page by page in `id` order, with an optional
 first `id` and an early end when the visitor answers `"stop"`; a page's error and the visitor's come back unchanged),
 `helpers/mediaType` (`parseMediaType`, `mediaTypeEssence`, `canonicalMediaType`, `publicFormOf`,

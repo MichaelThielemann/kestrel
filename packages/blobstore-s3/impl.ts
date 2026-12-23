@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, NoSuchKey, PutObjectCommand, S3Client, type S3ClientConfig } from "@aws-sdk/client-s3";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { failure } from "@michaelthielemann/kestrel/errors";
-import { err, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { type Err, err, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { BlobInfo, Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 
 export const DEFAULT_TIMEOUT_MS = 10000;
 export const DEFAULT_MAX_ATTEMPTS = 3;
@@ -51,20 +52,6 @@ export interface BlobstoreS3 extends Blobstore {
   close(): void;
 }
 
-const TRANSIENT_NAMES = new Set(["TimeoutError", "NetworkingError", "AbortError"]);
-const TRANSIENT_CODES = new Set(["ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EPIPE", "EAI_AGAIN"]);
-
-/** Whether an SDK error is a failure worth retrying later: a 5xx or 429 status, a retryable flag, or a network-level error. */
-export function isTransient(cause: unknown): boolean {
-  const e = boundaryCast<{ name?: string; code?: string; $retryable?: unknown; $metadata?: { httpStatusCode?: number } }>(cause, "host");
-  const status = e.$metadata?.httpStatusCode;
-  if (status !== undefined && (status >= 500 || status === 429)) return true;
-  if (e.$retryable) return true;
-  if (e.name !== undefined && TRANSIENT_NAMES.has(e.name)) return true;
-  if (e.code !== undefined && TRANSIENT_CODES.has(e.code)) return true;
-  return false;
-}
-
 const HASH_SLICE_BYTES = 1024 * 1024;
 
 async function payloadHash(data: Uint8Array): Promise<string> {
@@ -91,83 +78,86 @@ async function putCommand(input: ConstructorParameters<typeof PutObjectCommand>[
   return command;
 }
 
+function nameAndStatus(cause: unknown): { name?: string; $metadata?: { httpStatusCode?: number } } {
+  return typeof cause === "object" && cause !== null ? cause : {};
+}
+
 export function createBlobstoreS3(config: Config, client: S3Like = createClient(config)): BlobstoreS3 {
   const fullKey = (key: string): string => {
     if (key === "" || key.startsWith("/")) throw new Error(`blobstore/s3: invalid key ${JSON.stringify(key)}`);
     return config.prefix + key;
   };
 
+  const failed = (what: string, cause: unknown): Err<BlobstoreError> => err(storageFailure(`blobstore/s3: ${what}`, cause));
+
   return {
     close() {
       if (client instanceof S3Client) client.destroy();
     },
     async put(key, data, options = {}): Promise<Result<void, BlobstoreError>> {
+      const command = await putCommand({ Bucket: config.bucket, Key: fullKey(key), Body: data, ...(options.contentType === undefined ? {} : { ContentType: options.contentType }) });
       try {
-        await client.send(await putCommand({ Bucket: config.bucket, Key: fullKey(key), Body: data, ...(options.contentType === undefined ? {} : { ContentType: options.contentType }) }));
+        await client.send(command);
         return ok();
       } catch (cause) {
-        if (isTransient(cause)) return err(failure("TRANSIENT", `blobstore/s3: put ${JSON.stringify(key)} failed`, { cause }));
-        throw cause;
+        return failed(`could not write ${JSON.stringify(key)}`, cause);
       }
     },
     async get(key): Promise<Result<Uint8Array | null, BlobstoreError>> {
+      const command = new GetObjectCommand({ Bucket: config.bucket, Key: fullKey(key) });
       try {
-        const out = boundaryCast<{ Body?: { transformToByteArray(): Promise<Uint8Array> } }>(await client.send(new GetObjectCommand({ Bucket: config.bucket, Key: fullKey(key) })), "host");
-        if (!out.Body) return ok(null);
-        return ok(await out.Body.transformToByteArray());
+        const out = boundaryCast<{ Body?: { transformToByteArray(): Promise<Uint8Array> } }>(await client.send(command), "host");
+        return ok(out.Body ? await out.Body.transformToByteArray() : null);
       } catch (cause) {
-        if (cause instanceof NoSuchKey || boundaryCast<{ name?: string }>(cause, "host").name === "NoSuchKey") return ok(null);
-        if (isTransient(cause)) return err(failure("TRANSIENT", `blobstore/s3: get ${JSON.stringify(key)} failed`, { cause }));
-        throw cause;
+        if (cause instanceof NoSuchKey || nameAndStatus(cause).name === "NoSuchKey") return ok(null);
+        return failed(`could not read ${JSON.stringify(key)}`, cause);
       }
     },
     async remove(key): Promise<Result<void, BlobstoreError>> {
+      const command = new DeleteObjectCommand({ Bucket: config.bucket, Key: fullKey(key) });
       try {
-        await client.send(new DeleteObjectCommand({ Bucket: config.bucket, Key: fullKey(key) }));
+        await client.send(command);
         return ok();
       } catch (cause) {
-        if (isTransient(cause)) return err(failure("TRANSIENT", `blobstore/s3: remove ${JSON.stringify(key)} failed`, { cause }));
-        throw cause;
+        return failed(`could not remove ${JSON.stringify(key)}`, cause);
       }
     },
     async move(from, to): Promise<Result<void, BlobstoreError>> {
       const source = fullKey(from);
       const copySource = `${config.bucket}/${source.split("/").map(encodeURIComponent).join("/")}`;
+      const copy = new CopyObjectCommand({ Bucket: config.bucket, Key: fullKey(to), CopySource: copySource, MetadataDirective: "COPY" });
       try {
-        await client.send(new CopyObjectCommand({ Bucket: config.bucket, Key: fullKey(to), CopySource: copySource, MetadataDirective: "COPY" }));
+        await client.send(copy);
       } catch (cause) {
-        const info = boundaryCast<{ name?: string; $metadata?: { httpStatusCode?: number } }>(cause, "host");
-        if (info.name === "NoSuchKey" || info.$metadata?.httpStatusCode === 404) return err(failure("NOT_FOUND", `blobstore/s3: ${JSON.stringify(from)} not found`, { cause }));
-        if (isTransient(cause)) return err(failure("TRANSIENT", `blobstore/s3: move ${JSON.stringify(from)} to ${JSON.stringify(to)} failed`, { cause }));
-        throw cause;
+        const { name, $metadata } = nameAndStatus(cause);
+        if (name === "NoSuchKey" || (name !== "NoSuchBucket" && $metadata?.httpStatusCode === 404)) return err(failure("NOT_FOUND", `blobstore/s3: ${JSON.stringify(from)} not found`, { cause }));
+        return failed(`could not copy ${JSON.stringify(from)} to ${JSON.stringify(to)}`, cause);
       }
       try {
         await client.send(new DeleteObjectCommand({ Bucket: config.bucket, Key: source }));
       } catch (cause) {
-        if (isTransient(cause)) return err(failure("TRANSIENT", `blobstore/s3: move ${JSON.stringify(from)} to ${JSON.stringify(to)} failed`, { cause }));
-        throw cause;
+        return failed(`copied ${JSON.stringify(from)} to ${JSON.stringify(to)}, could not remove ${JSON.stringify(from)}`, cause);
       }
       return ok();
     },
     async list(prefix): Promise<Result<BlobInfo[], BlobstoreError>> {
       const out: BlobInfo[] = [];
       let token: string | undefined;
-      try {
-        do {
-          const page = boundaryCast<{
-            Contents?: Array<{ Key?: string; Size?: number }>;
-            NextContinuationToken?: string;
-          }>(await client.send(new ListObjectsV2Command({ Bucket: config.bucket, Prefix: config.prefix + prefix, ContinuationToken: token })), "host");
-          for (const item of page.Contents ?? []) {
-            if (item.Key === undefined) continue;
-            out.push({ key: item.Key.slice(config.prefix.length), size: item.Size ?? 0 });
-          }
-          token = page.NextContinuationToken;
-        } while (token);
-      } catch (cause) {
-        if (isTransient(cause)) return err(failure("TRANSIENT", `blobstore/s3: list ${JSON.stringify(prefix)} failed`, { cause }));
-        throw cause;
-      }
+      do {
+        const command = new ListObjectsV2Command({ Bucket: config.bucket, Prefix: config.prefix + prefix, ContinuationToken: token });
+        let answer: unknown;
+        try {
+          answer = await client.send(command);
+        } catch (cause) {
+          return failed(`could not list ${JSON.stringify(prefix)}`, cause);
+        }
+        const page = boundaryCast<{ Contents?: Array<{ Key?: string; Size?: number }>; NextContinuationToken?: string }>(answer, "host");
+        for (const item of page.Contents ?? []) {
+          if (item.Key === undefined) continue;
+          out.push({ key: item.Key.slice(config.prefix.length), size: item.Size ?? 0 });
+        }
+        token = page.NextContinuationToken;
+      } while (token);
       return ok(out.sort((a, b) => a.key.localeCompare(b.key)));
     },
   };

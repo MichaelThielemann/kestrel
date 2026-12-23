@@ -48,7 +48,15 @@ describe.skipIf(!endpoint)("blobstore/s3 against MinIO", () => {
 
   const runPrefix = `minio-test/${Date.now()}-${Math.random().toString(36).slice(2)}/`;
 
-  blobstoreContractTests(makeWith(runPrefix));
+  blobstoreContractTests(makeWith(runPrefix), async () => createBlobstoreS3({ ...baseConfig, prefix: runPrefix, secretAccessKey: "not-the-secret-of-this-store" }));
+
+  it("answers a rejected key and a missing bucket with their reasons", async () => {
+    const rejected = createBlobstoreS3({ ...baseConfig, prefix: runPrefix, secretAccessKey: "not-the-secret-of-this-store" });
+    expect(expectErr(await rejected.put("k", new Uint8Array([1])), "TRANSIENT").details).toEqual({ reason: "storage-credentials-rejected" });
+    const missing = createBlobstoreS3({ ...baseConfig, prefix: runPrefix, bucket: `${bucket}-missing` });
+    expect(expectErr(await missing.list(""), "TRANSIENT").details).toEqual({ reason: "storage-missing" });
+    expect(expectErr(await missing.move("a", "b"), "TRANSIENT").details).toEqual({ reason: "storage-missing" });
+  });
 
   describe("extra cases", () => {
     const bytes = new TextEncoder().encode("hello minio");

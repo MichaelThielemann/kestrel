@@ -30,8 +30,9 @@
       "addedIn": "6.0.1"
     },
     "blobstore.contract.test.ts": {
-      "hash": "4f4dba342189cbdab12c25e50f051e610e374eb7096f3266274093a3db81e38d",
-      "addedIn": "6.0.1"
+      "hash": "de0cb12e8faca0139ecff233f269538962c9c129b6bf2948e4bc4a4a12c51426",
+      "addedIn": "6.0.1",
+      "changedIn": "Unreleased"
     },
     "blobstore.ts": {
       "hash": "49205aadf529b0c747a546733a338fb1769f9c7ab024373fa3b91c6d70ce7de5",

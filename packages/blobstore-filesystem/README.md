@@ -16,8 +16,11 @@ can leave a temporary file behind; it is never listed or read, and its name is u
 
 ## Errors
 
-Four transient IO codes (`EBUSY`, `EMFILE`, `ENFILE`, `EAGAIN`) become an `Err(TRANSIENT)`;
-everything else is rethrown, because it is a wiring bug rather than an expected failure.
+An error of the file system answers `Err(TRANSIENT)` with the message `blobstore/filesystem: could not write "<key>":
+<reason>`, the [reason](../../docs/contracts.md#storage-reasons) in `details.reason` and the original error in
+`cause`. `retryable` is `true` for `EBUSY`, `EMFILE`, `ENFILE` and `EAGAIN` and `false` for a cause that stays until
+somebody removes it, such as a folder without write permission (`EACCES`) or a full disk (`ENOSPC`). `move` from a
+missing key answers `NOT_FOUND`. A key that leaves the root and a bug in the module throw.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest

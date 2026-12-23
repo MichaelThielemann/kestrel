@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { describe, it, expect, vi } from "vitest";
+import type { BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { blobstoreContractTests } from "@michaelthielemann/kestrel-contracts/blobstore.contract.test";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -47,7 +48,9 @@ function failingS3(error: unknown): S3Like {
 
 const withFake = async () => createBlobstoreS3({ bucket: "b", prefix: "site/" }, fakeS3());
 
-blobstoreContractTests(withFake);
+const s3Error = (name: string, status: number): Error => Object.assign(new Error("boom"), { name, $metadata: { httpStatusCode: status } });
+
+blobstoreContractTests(withFake, async () => createBlobstoreS3({ bucket: "b", prefix: "site/" }, failingS3(s3Error("AccessDenied", 403))));
 
 describe("blobstore/s3", () => {
   it("prefixes every key", async () => {
@@ -78,15 +81,43 @@ describe("blobstore/s3", () => {
     expect(expectErr(await missing.move("a.png", "b.png"), "NOT_FOUND").message).toMatch(/not found/);
   });
 
-  it("lets a config bug like AccessDenied throw", async () => {
-    const broken = createBlobstoreS3({ bucket: "b", prefix: "" }, failingS3(Object.assign(new Error("boom"), { name: "AccessDenied", $metadata: { httpStatusCode: 403 } })));
-    await expect(broken.move("a.png", "b.png")).rejects.toThrow(/boom/);
+  it.each([
+    ["AccessDenied", 403, "storage-access-denied", "access denied"],
+    ["InvalidAccessKeyId", 403, "storage-credentials-rejected", "credentials rejected"],
+    ["NoSuchBucket", 404, "storage-missing", "bucket or folder missing"],
+    ["QuotaExceeded", 403, "storage-full", "no space left"],
+    ["InvalidRequest", 400, "storage-unknown", "cause unknown"],
+  ])("answers %s as a TRANSIENT Err that is not retryable, with the call and the reason in the text", async (name, status, reason, text) => {
+    const cause = s3Error(name, status);
+    const store = createBlobstoreS3({ bucket: "b", prefix: "site/" }, failingS3(cause));
+    const answers = [
+      ['could not write "k"', await store.put("k", new Uint8Array([1]))],
+      ['could not read "k"', await store.get("k")],
+      ['could not remove "k"', await store.remove("k")],
+      ['could not copy "k" to "to"', await store.move("k", "to")],
+      ['could not list "k/"', await store.list("k/")],
+    ] as const;
+    for (const [what, answer] of answers) {
+      const error = expectErr<unknown, BlobstoreError>(answer, "TRANSIENT");
+      expect(error).toMatchObject({ message: `blobstore/s3: ${what}: ${text}`, status: 503, retryable: false, details: { reason } });
+      expect(error.cause).toBe(cause);
+    }
+  });
+
+  it("names the copy that stays when only the delete of a move is refused", async () => {
+    const s3 = fakeS3();
+    const store = createBlobstoreS3({ bucket: "b", prefix: "" }, { send: (command) => (command instanceof DeleteObjectCommand ? Promise.reject(s3Error("AccessDenied", 403)) : s3.send(command)) });
+    expectOk(await store.put("a", new Uint8Array([1])));
+    expect(expectErr(await store.move("a", "b"), "TRANSIENT")).toMatchObject({ message: 'blobstore/s3: copied "a" to "b", could not remove "a": access denied', retryable: false });
   });
 
   it("rejects empty and absolute keys", async () => {
     const store = createBlobstoreS3({ bucket: "b", prefix: "" }, fakeS3());
     await expect(store.get("")).rejects.toThrow(/invalid key/);
     await expect(store.get("/x")).rejects.toThrow(/invalid key/);
+    await expect(store.put("", new Uint8Array())).rejects.toThrow(/invalid key/);
+    await expect(store.remove("/x")).rejects.toThrow(/invalid key/);
+    await expect(store.move("a", "/x")).rejects.toThrow(/invalid key/);
   });
 
   it("sets a connect timeout, an idle socket timeout and a retry limit on the client", () => {
@@ -127,7 +158,7 @@ describe("blobstore/s3", () => {
     for (const [label, shape] of cases) {
       it(`put/get/remove/list answer TRANSIENT on ${label}`, async () => {
         const store = createBlobstoreS3({ bucket: "b", prefix: "" }, failingS3(Object.assign(new Error("boom"), shape)));
-        expectErr(await store.put("k", new Uint8Array(), { contentType: "text/plain" }), "TRANSIENT");
+        expect(expectErr(await store.put("k", new Uint8Array(), { contentType: "text/plain" }), "TRANSIENT").retryable).toBe(true);
         expectErr(await store.get("k"), "TRANSIENT");
         expectErr(await store.remove("k"), "TRANSIENT");
         expectErr(await store.list(""), "TRANSIENT");
