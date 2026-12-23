@@ -9,6 +9,7 @@ import { APPLIED_OPTIONS, INDEXES_OUTCOME, INDEXES_REQUESTED, LLMS_FULL_OUTCOME,
 import { failedOutcome, hashesOf, keyFor, sourceOf, transientOnly } from "./helpers.ts";
 import { EARLIER_EXPORT_ERROR } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
+import { createWaitingPages } from "./waitingpages.ts";
 
 /** The stored outcome of an export, with what tells whether its files still hold. */
 export interface RecordedOutcome extends ExportOutcome {
@@ -47,12 +48,9 @@ interface OwnExport {
 
 export function createExportfiles(rt: Runtime) {
   const { config, content, blobs, db, logger, now, model, locales, siteUrl, robots, deliveredTypes, deliveredLocales, claimTtlMs, searchCollections, state } = rt.env;
-  const { typeConfig, dbFailure, pagedRows, logged, recordingThrow, writeState, fileRecords, indexFileRecords } = rt.base;
+  const { siteRules, dbFailure, pagedRows, logged, recordingThrow, writeState, fileRecords, indexFileRecords } = rt.base;
 
-  const filterFor = (type: string): Filter => {
-    const tc = typeConfig(type);
-    return { [tc.statusField]: tc.publishedValue };
-  };
+  const filterFor = (type: string): Filter => siteRules(type).filter;
 
   const htmlKeyOf = (row: StatusRow, path: string): string => {
     const recordedHtml = row.writtenKeys?.html;
@@ -101,6 +99,7 @@ export function createExportfiles(rt: Runtime) {
           if (isErr(visited)) return err(transientOnly(visited.error, "index export"));
           return ok();
         }),
+      waiting: createWaitingPages(rt),
       publishedExists: () => rt.orphans.publishedWithoutRow("withheld"),
       hasWritten: (writes) => hasWritten({ indexes: INDEXES_OUTCOME, llmsFull: LLMS_FULL_OUTCOME, search: SEARCH_OUTCOME }[writes]),
       records: indexFileRecords(),

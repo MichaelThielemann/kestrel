@@ -15,6 +15,8 @@ export interface WrittenPages {
   left: ReadonlyMap<string, Extract<Loss, "page-noindex" | "page-not-rendered">>;
 }
 
+type Pages = Pick<IndexCollection, "entries" | "delivered">;
+
 export interface SearchSourcesDeps {
   logger: Logger;
   defaultLocale: string | undefined;
@@ -30,7 +32,7 @@ export interface SearchSources {
   /** The collections a file with `pages` names. Warns once about each whose page is not among them, until it is again. */
   collections(locale: string, collected: IndexCollection, pages: WrittenPages): SearchCollection[];
   /** What stays of the collections of a stored file that keeps the pages at `urls`. */
-  without(stored: readonly SearchCollection[], locale: string, urls: ReadonlySet<string>, collected: IndexCollection): SearchCollection[];
+  without(stored: readonly SearchCollection[], locale: string, urls: ReadonlySet<string>, collected: Pages): SearchCollection[];
 }
 
 const WITHOUT_LANGUAGE = "";
@@ -40,7 +42,7 @@ export function createSearchSources(plans: readonly SearchCollectionPlan[], deps
   const defaultLocale = deps.defaultLocale ?? WITHOUT_LANGUAGE;
   const told = new Map<string, Loss>();
 
-  const pageIn = (page: string, locale: string, { entries, delivered = [] }: IndexCollection, left: WrittenPages["left"] = new Map()): { path: string | undefined; loss: Loss | null; entry?: IndexEntry | undefined } => {
+  const pageIn = (page: string, locale: string, { entries, delivered = [] }: Pages, left: WrittenPages["left"] = new Map()): { path: string | undefined; loss: Loss | null; entry?: IndexEntry | undefined } => {
     const isNamed = (candidate: Pick<IndexEntry, "locale" | "path">): boolean => candidate.locale === defaultLocale && candidate.path === page;
     const inDefault = entries.find(isNamed) ?? delivered.find(isNamed);
     const path = locale === defaultLocale || inDefault === undefined ? inDefault?.path : delivered.find((candidate) => candidate.locale === locale && documentOf(candidate) === documentOf(inDefault))?.path;

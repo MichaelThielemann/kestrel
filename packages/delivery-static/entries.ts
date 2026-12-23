@@ -6,7 +6,7 @@ export interface StoredHtml {
   hash: string;
 }
 
-/** A status row that serves a file: it has a path and is `live` or `error`. */
+/** A status row that serves a file: it has a path and is `live` or `error`. While no row does, also a published page at the address its render would have. */
 export interface IndexCandidate {
   rowId: string;
   type: string;

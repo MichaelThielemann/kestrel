@@ -759,7 +759,8 @@ section and later are checked against the rule reference.
   `delivery.searchStale`, checked at boot, and in the background loop it runs once no render is due. The new step
   `delivery.readSearchIndex` answers `GET /_search/:file`, and `delivery.readStaleStatus` gains `exports.search`.
   `delivery.exportIndexes` takes a page that is unpublished, deleted, moved, redirected or set to `noindex` out of the
-  files and their gzip copies without waiting for a render. What a second process writes late, from an older
+  files and their gzip copies without waiting for a render. With a new database over the same store the files keep the
+  entries of the published pages until one of them is rendered. What a second process writes late, from an older
   configuration or an older read as during a rolling deploy, is put right by the next `delivery.resumeStale`, also when
   that process is closed in the middle of the write. `seo.noindex` thereby also takes a page out of the site
   search. `data-kestrel-search="off"` on an element keeps its text out; on `<main>` the address, title and description

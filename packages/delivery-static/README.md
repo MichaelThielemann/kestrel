@@ -247,7 +247,8 @@ megabytes does not hold the process either.
 every first render failed), sitemap.xml and llms.txt are left as they are and a warning is logged, unless the module
 has written them before: then they are written without the pages that are gone; robots.txt
 is still written, with a `Sitemap:` line only when a sitemap.xml from an earlier export is there, and the
-outcome is recorded with `skipped: true`. A site whose every page is `noindex`, or that has nothing published, gets
+outcome is recorded with `skipped: true`. The search index files keep the entries of the pages that are still
+published, see "Search index" below. A site whose every page is `noindex`, or that has nothing published, gets
 no sitemap.xml (one found there is removed, since the sitemaps.org schema needs at least one `<url>`), a robots.txt
 without a `Sitemap:` line, and an llms.txt without sections.
 
@@ -397,6 +398,14 @@ follows reads it again. If a file cannot be written, `delivery.exportIndexes` fa
 like any failed index export. An export that was already reading pages reads the list again right before each write and
 leaves out what went meanwhile. The changed text of a page that stays online, and a robots meta that only the rendered
 page has, follow with the next `delivery.exportSearchIndex`.
+
+**After the delivery state was lost**, as with a new database over the same store, the files stay while published pages
+exist and none has a rendered output yet, so a renderer that fails at that moment does not empty the search. Even then
+`delivery.exportIndexes` takes out every entry whose page is no longer published at that address, is `noindex`, withheld
+or unpublished, or lies below `unlistedPaths` or `reservedPaths`, and corrects `collections` with it. The lost state also
+said which page an entry belongs to. Until the first such export has recorded that again, an entry stays only if it has
+the title and the description of the page that is published at its address, so one whose page was given another title
+meanwhile goes until the page is rendered. A file that is not in the format of the search index is left as it is.
 
 **Collections in the search.** `search.collections` (default `{}`) names collections, so that a search can say what a hit
 is, narrow the results to one collection, and find entries that have no pages:

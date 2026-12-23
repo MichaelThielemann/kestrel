@@ -2,6 +2,7 @@ import { errorData } from "@michaelthielemann/kestrel/logger";
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
+import type { SiteRules } from "@michaelthielemann/kestrel-contracts/site";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { OwnedFileRecord, OwnedFileRecords, OwnedFileRows, OwnedFileVersion } from "./ownedfiles.ts";
 import type { DeliveryError, PendingRemoval, PublishStatus, StateRow, StatusRow, TypeConfig } from "./types.ts";
@@ -21,6 +22,10 @@ export function createBase(rt: Runtime) {
     const tc = config.types[type];
     if (!tc) throw new Error(`delivery/static: type "${type}" is not configured for delivery`);
     return tc;
+  };
+  const siteRules = (type: string): SiteRules & { filter: Filter } => {
+    const { home, slugField, statusField, publishedValue } = typeConfig(type);
+    return { ...(home === undefined ? {} : { home }), slugField, prefixPrimary: config.prefixPrimary, fallback: config.fallback, filter: { [statusField]: publishedValue } };
   };
   const dbFailure = (error: KestrelError): DeliveryError => transientOnly(error, "persistence@2");
   const attemptsOf = (row: StatusRow): number => row.staleAttempts ?? 0;
@@ -161,5 +166,5 @@ export function createBase(rt: Runtime) {
 
   const indexFileRecords = (): OwnedFileRecords => ({ ...indexFileRows(""), lapsed: indexFileRows(LAPSED) });
 
-  return { typeConfig, dbFailure, attemptsOf, backoffMs, toPublic, maskEarlierError, readRow, pagedRows, logged, recordingThrow, writeState, fileRecords, indexFileRecords };
+  return { typeConfig, siteRules, dbFailure, attemptsOf, backoffMs, toPublic, maskEarlierError, readRow, pagedRows, logged, recordingThrow, writeState, fileRecords, indexFileRecords };
 }

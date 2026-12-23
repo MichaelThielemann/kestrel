@@ -970,7 +970,8 @@ start without a save: about a second later when the boot pipeline runs `delivery
 five minutes later. With `"events"` and neither of the two it waits for the next save, and boot warns.
 
 While published pages exist but none has a rendered output yet, `sitemap.xml` and `llms.txt` are left as they are, unless
-an earlier export wrote them; then they lose the pages that are gone.
+an earlier export wrote them; then they lose the pages that are gone. The search index files stay as well, without the
+pages that are no longer published.
 
 `sitemap.xml`: one `<url>` per page with the absolute `<loc>` (`siteUrl` plus the path, `/` for the
 home page and no trailing slash otherwise), `<lastmod>` from the document's `updatedAt` when the page

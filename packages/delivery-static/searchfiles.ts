@@ -1,5 +1,6 @@
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { createFileComparison, storedNames, type FileComparison } from "./comparefiles.ts";
 import { nextTurn, sha256, sha256InSlices } from "./encoding.ts";
@@ -43,6 +44,8 @@ export interface SearchFilesDeps {
   defaultLocale?: string | undefined;
   /** Every page the index files list, read afresh, and how many outputs serve a file. */
   collect(): Promise<Result<IndexCollection, KestrelError>>;
+  /** The same for the published pages, rendered or not. */
+  collectWaiting(): Promise<Result<IndexCollection, KestrelError>>;
   /** Whether published documents wait for their first render and no export has written the files before. */
   waitsForRender(): Promise<Result<boolean, KestrelError>>;
   records: OwnedFileRecords;
@@ -128,6 +131,12 @@ function ownersOf(entries: readonly IndexEntry[], locale: string): Map<string, s
   return new Map(entries.filter((entry) => entry.locale === locale).map((entry) => [entry.path, ownerOf(entry)]));
 }
 
+function isLineOf(line: string, { path, title, description }: IndexEntry): boolean {
+  const shown: unknown = JSON.parse(line);
+  const own = searchEntryOf({ url: path, title, description }, { headings: [], text: "" });
+  return isRecord(shown) && shown.title === own.title && shown.description === own.description;
+}
+
 /** Whether the HTML file of an entry holds the output of a page that is not listed at its URL, as after another page left the path. */
 export function holdsForeignPage(entry: IndexEntry, hash: string): boolean {
   if (entry.htmlHashes?.includes(hash) === true || entry.sharedHashes?.includes(hash) === true) return false;
@@ -139,8 +148,8 @@ export function holdsForeignPage(entry: IndexEntry, hash: string): boolean {
 export interface SearchFiles {
   /** Writes the search index file of every delivered locale from the stored HTML. With `alone` it does not let other due work run between two pages. */
   exportAll(alone?: boolean): Promise<Result<ExportCount, KestrelError>>;
-  /** Takes every page that `listed` does not have out of the stored files and the kept texts, and removes the file of a locale that is not delivered. */
-  prune(listed: readonly IndexEntry[]): Promise<Result<void, KestrelError>>;
+  /** Takes every page that is not among the entries of `collected` out of the stored files and the kept texts, and removes the file of a locale that is not delivered. While published pages wait for their first render it takes out only what is not theirs. */
+  prune(collected: Pick<IndexCollection, "candidates" | "entries">): Promise<Result<void, KestrelError>>;
   /** Removes the recorded files that belong to no delivered locale, and all of them without `enabled`, each only while it holds what an export wrote. */
   removeLeftovers(): Promise<Result<void, KestrelError>>;
   /** Compares the stored files with their records, see {@link createFileComparison}. */
@@ -274,13 +283,25 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     return ok({ entries, seen, files: filesDigest(hashes) });
   };
 
-  const pruneLocale = async (locale: string, listed: readonly IndexEntry[], relist: () => Promise<Result<IndexCollection, KestrelError>>): Promise<Result<{ behind: boolean; again?: boolean }, KestrelError>> => {
+  interface Listing extends Pick<IndexCollection, "candidates" | "entries" | "delivered"> {
+    waiting: boolean;
+  }
+
+  const listingOf = async (collected: Pick<IndexCollection, "candidates" | "entries" | "delivered">): Promise<Result<Listing, KestrelError>> => {
+    const waits = collected.candidates === 0 ? await deps.waitsForRender() : ok(false);
+    if (isErr(waits)) return waits;
+    if (!waits.value) return ok({ ...collected, waiting: false });
+    const published = await deps.collectWaiting();
+    return isErr(published) ? published : ok({ ...published.value, waiting: true });
+  };
+
+  const pruneLocale = async (locale: string, listing: Listing, relist: () => Promise<Result<Listing, KestrelError>>): Promise<Result<{ behind: boolean; again?: boolean }, KestrelError>> => {
     const name = searchFileName(locale);
     const record = await files.record(name);
     if (isErr(record)) return record;
     const known = files.held(name, record.value);
     if (known !== undefined) {
-      const current = new Set(ownersOf(listed, locale).values());
+      const current = new Set(ownersOf(listing.entries, locale).values());
       if (ownersIn(known.owners).every((owner) => current.has(owner))) return ok({ behind: false });
     }
     files.release(name);
@@ -298,19 +319,21 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     const content = searchContentOf(new TextDecoder().decode(body), locale);
     const lines = content?.lines ?? null;
     const isAttributed = version !== undefined && version.owners.length === (lines ?? []).length * OWNER_CHARS;
-    const collections = isAttributed ? (content?.collections ?? []) : [];
+    if (lines === null && listing.waiting && version?.owners === "") return ok({ behind: false });
     if (lines === null && version === undefined) {
       const copyGone = await files.removeOwnCopy(name, record.value);
       return isErr(copyGone) ? copyGone : ok({ behind: false });
     }
-    const kept = (entries: readonly IndexEntry[]): Content & { urls: Set<string>; behind: boolean } => {
-      const current = ownersOf(entries, locale);
-      const result = { collections, lines: [] as string[], owners: "", urls: new Set<string>(), behind: lines === null };
+    const kept = ({ entries, waiting }: Listing): Content & { urls: Set<string>; behind: boolean } => {
+      const current = new Map(entries.filter((entry) => entry.locale === locale).map((entry) => [entry.path, entry]));
+      const result = { collections: isAttributed || waiting ? (content?.collections ?? []) : [], lines: [] as string[], owners: "", urls: new Set<string>(), behind: lines === null };
       for (const [index, { url, line }] of (lines ?? []).entries()) {
-        const owner = current.get(url);
-        if (owner === undefined) continue;
-        if (version === undefined || ownerAt(version.owners, index) !== owner) {
-          result.behind = true;
+        const entry = current.get(url);
+        if (entry === undefined) continue;
+        const owner = ownerOf(entry);
+        const recorded = version === undefined ? "" : ownerAt(version.owners, index);
+        if (recorded !== owner && !(waiting && recorded === "" && isLineOf(line, entry))) {
+          result.behind ||= !waiting;
           continue;
         }
         result.lines.push(line);
@@ -319,7 +342,7 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
       }
       return result;
     };
-    let left = kept(listed);
+    let left = kept(listing);
     if (version !== undefined && lines !== null && left.lines.length === lines.length) {
       const copied = await files.hasCopy(name);
       if (isErr(copied)) return copied;
@@ -328,37 +351,43 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
         return isErr(settled) ? settled : ok({ behind: false, again: settled.value.again });
       }
       files.hold(name, version, record.value);
-      return ok({ behind: false });
+      if (version.owners === left.owners) return ok({ behind: false });
+      const attributed = await put(name, locale, left, record.value);
+      return isErr(attributed) ? attributed : ok({ behind: false, again: attributed.value.again });
     }
     const fresh = await relist();
     if (isErr(fresh)) return fresh;
-    left = kept(fresh.value.entries);
-    const written = await put(name, locale, { ...left, collections: sources.without(collections, locale, left.urls, fresh.value) }, record.value);
+    left = kept(fresh.value);
+    const written = await put(name, locale, { ...left, collections: sources.without(left.collections, locale, left.urls, fresh.value) }, record.value);
     return isErr(written) ? written : ok({ behind: left.behind, again: written.value.again });
   };
 
   const isWritten = (name: string): boolean => config.enabled && names.has(name);
 
-  const prune: SearchFiles["prune"] = async (listed) => {
+  const prune: SearchFiles["prune"] = async (collected) => {
     const pruned = await files.locked(async (): Promise<Result<{ behind: boolean }, KestrelError>> => {
-      cache.keepOnly(rowIdsOf(listed));
+      cache.keepOnly(rowIdsOf(collected.entries));
       const leftovers = await files.removeOthers(isWritten);
       if (isErr(leftovers)) return leftovers;
-      let fresh: IndexCollection | undefined;
-      const relist = async (): Promise<Result<IndexCollection, KestrelError>> => {
+      const listing = await listingOf(collected);
+      if (isErr(listing)) return listing;
+      let fresh: Listing | undefined;
+      const relist = async (): Promise<Result<Listing, KestrelError>> => {
         if (fresh === undefined) {
-          const collected = await deps.collect();
-          if (isErr(collected)) return collected;
-          fresh = collected.value;
+          const again = await deps.collect();
+          if (isErr(again)) return again;
+          const listed = await listingOf(again.value);
+          if (isErr(listed)) return listed;
+          fresh = listed.value;
         }
         return ok(fresh);
       };
       let behind = false;
       for (const locale of deps.locales) {
-        let result = await pruneLocale(locale, listed, relist);
+        let result = await pruneLocale(locale, listing.value, relist);
         for (let round = 1; !isErr(result) && result.value.again === true && round < WRITE_ROUNDS; round++) {
           fresh = undefined;
-          result = await pruneLocale(locale, listed, relist);
+          result = await pruneLocale(locale, listing.value, relist);
         }
         if (isErr(result)) return result;
         behind ||= result.value.behind || result.value.again === true;

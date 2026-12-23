@@ -16,7 +16,7 @@ import type { Runtime } from "./runtime.ts";
 
 export function createRender(rt: Runtime) {
   const { config, content, site, renderer, blobs, db, logger, dependencies, locales, uploadedAssets, state } = rt.env;
-  const { typeConfig, readRow } = rt.base;
+  const { typeConfig, siteRules, readRow } = rt.base;
 
   const renderWithTimeout = async (input: RenderInput): Promise<Result<RendererOutcome, RendererError> | "timeout"> => {
     const rendering = renderer.render(input);
@@ -134,15 +134,14 @@ export function createRender(rt: Runtime) {
     if (isErr(found)) return found;
     const before = found.value;
     const renderId = randomUUID();
-    const statusFilter = { [tc.statusField]: tc.publishedValue };
-    const viewResult = await publishedLocale(content, type, id, locale, statusFilter, { fallback: config.fallback });
+    const rules = siteRules(type);
+    const viewResult = await publishedLocale(content, type, id, locale, rules.filter, { fallback: config.fallback });
     if (isErr(viewResult)) return err(transientOnly(viewResult.error, "content@1"));
     const view = viewResult.value === null || tc.omitHiddenBlocks === undefined ? viewResult.value : omitHiddenBlocksIn(viewResult.value, tc.omitHiddenBlocks);
     if (!view) {
       if (before?.state === "deleted") return ok({ status: null, failure: null });
       return rt.commit.commit(flight, output, before, renderId, { state: "draft", path: null, error: null }, { renderPath: null, written: {}, set: { kind: "none" }, failure: null });
     }
-    const rules = { ...(tc.home === undefined ? {} : { home: tc.home }), slugField: tc.slugField, prefixPrimary: config.prefixPrimary, fallback: config.fallback, filter: statusFilter };
     const options = { ...(locale === undefined ? {} : { locale }), rules };
     const linkScope = await observeReads(() => site.resolveLinks(type, view, options));
     if (linkScope.result.status === "rejected") throw linkScope.result.reason;

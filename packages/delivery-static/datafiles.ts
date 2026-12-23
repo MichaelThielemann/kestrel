@@ -75,7 +75,7 @@ export interface Datafiles {
 
 export function createDatafiles(rt: Runtime): Datafiles {
   const { config, content, site, blobs, db, logger, now, claimTtlMs, model, deliveredTypes, deliveredLocales, data: sources, state } = rt.env;
-  const { dbFailure, pagedRows, writeState, logged, recordingThrow, fileRecords } = rt.base;
+  const { siteRules, dbFailure, pagedRows, writeState, logged, recordingThrow, fileRecords } = rt.base;
   const records = fileRecords(DATA_FILE);
   const owned: OwnedFilesConfig = { directory: `${config.prefix}${DATA_DIRECTORY}`, contentType: DATA_CONTENT_TYPE, precompress: config.precompress, claimTtlMs };
   const ownedDeps: OwnedFilesDeps = { blobs, logger, records, now, copiesReady: () => rt.copies.copiesReady(), stopping: () => state.stopping };
@@ -97,10 +97,7 @@ export function createDatafiles(rt: Runtime): Datafiles {
       });
       return isErr(listed) ? listed : ok(paths);
     },
-    linkRules: (type) => {
-      const page = Object.hasOwn(config.types, type) ? config.types[type] : undefined;
-      return page === undefined ? undefined : { ...(page.home === undefined ? {} : { home: page.home }), slugField: page.slugField, prefixPrimary: config.prefixPrimary, fallback: config.fallback, filter: rt.exportfiles.filterFor(type) };
-    },
+    linkRules: (type) => (Object.hasOwn(config.types, type) ? siteRules(type) : undefined),
     unnamed: (collection, path) => {
       const field = `${collection}.${path}`;
       if (told.has(field)) return;
