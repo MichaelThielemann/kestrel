@@ -1606,6 +1606,8 @@ section and later are checked against the rule reference.
   by the entry's id or by a unique value, and an import fills it with `conflictMode` `skip` too. Under the entry's own id it
   was `changed`, so `skip` left the translation out. A language that somebody emptied on purpose is filled as well; the check
   shows it as `new` before anything is written.
+- `transfer-default`: looking up the entry of a run and the entries of a document no longer reads every entry of the job. Two
+  indexes on `transfer_entries` for it are built at the first start.
 - `core`: the boot error for a step without its argument names the form to write and what the argument is for.
 - `transfer-default`: an import with `conflictMode` `overwrite` writes the translations of a stored document whose own entry
   it leaves out, for broken references or hidden blocks, as the report of the check announced. They were skipped as
