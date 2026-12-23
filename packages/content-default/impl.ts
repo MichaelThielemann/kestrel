@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Content, ContentDocument, ContentError, ContentModel, FieldDefinition, FieldError, FieldType, LocaleOptions, TypeDefinition, Validation } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { localeColumnKey, localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
+import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { BASED_ON, CHANGED, decisiveFields, numberOrNull, stampColumn, stampsOf, stateOf, type TranslationStates } from "./state.ts";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { noteRead } from "@michaelthielemann/kestrel/reads";
@@ -13,68 +13,14 @@ import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/tran
 import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { collectionIndexes, type TypeIndexes } from "./indexes.ts";
 import { check, FIELD_STORAGE } from "./check.ts";
-import { loadModelPlan, MODEL_COLLECTION, refuseStoredValues, settleRenames, writeModel, type Acknowledgements, type ModelFinding } from "./model.ts";
-import { createContentTrash, TRASH_COLLECTION, type ContentTrash, type TrashOptions } from "./trash.ts";
+import { loadModelPlan, refuseStoredValues, settleRenames, writeModel, type Acknowledgements, type ModelFinding } from "./model.ts";
+import { SYSTEM_FIELDS, validateModel } from "./modelRules.ts";
+import { createContentTrash, type ContentTrash, type TrashOptions } from "./trash.ts";
 import type { ContentReason } from "./reasons.ts";
 export { CONTENT_REASONS, type ContentReason } from "./reasons.ts";
 
-/** The members every document carries and the system sets: `id`, `createdAt`, `updatedAt`. A filter or sort may name them on any type. */
-export const SYSTEM_FIELDS: ReadonlySet<string> = new Set(["id", "createdAt", "updatedAt"]);
-const RESERVED = SYSTEM_FIELDS;
-/** The characters a locale code may contain: letters, digits, `_` and `-`. */
-export const LOCALE_CODE = /^[A-Za-z0-9_-]+$/;
-/** The field names a content type may not declare: `sortable` and `filter` are step arguments of `content.list`. */
-export const RESERVED_FIELDS: ReadonlySet<string> = new Set(["sortable", "filter"]);
+export { LOCALE_CODE, RESERVED_FIELDS, SYSTEM_FIELDS, validateModel } from "./modelRules.ts";
 export { FIELD_STORAGE };
-
-function hasLocalizedField(model: ContentModel): boolean {
-  return Object.values(model.types).some((type) => Object.values(type.fields).some((raw) => contentFieldDefinition(raw).localized === true));
-}
-
-function assertLocaleCodes(model: ContentModel): void {
-  const unusable = [...(model.locales ?? []), ...(model.defaultLocale === undefined ? [] : [model.defaultLocale])].find((code) => !LOCALE_CODE.test(code));
-  if (unusable !== undefined) throw new Error(`content/default: locale "${unusable}" is no valid code: a code may only contain letters, digits, "_" and "-"`);
-}
-
-function assertLocaleColumns(model: ContentModel): void {
-  const seen = new Map<string, string>();
-  for (const code of new Set(model.locales ?? [])) {
-    const key = localeColumnKey(code).toLowerCase();
-    const other = seen.get(key);
-    if (other !== undefined) throw new Error(`content/default: locales "${other}" and "${code}" would share one column per localized field; a column name ignores case and maps "-" to "_"`);
-    seen.set(key, code);
-  }
-}
-
-export function validateModel(model: ContentModel): void {
-  const locales = model.locales ?? [];
-  for (const [name, type] of Object.entries(model.types)) {
-    if (!type.completeWhen) continue;
-    const raw = type.fields[type.completeWhen.field];
-    if (!raw) throw new Error(`content/default: completeWhen of "${name}" names unknown field "${type.completeWhen.field}"`);
-    if (!contentFieldDefinition(raw).localized) throw new Error(`content/default: completeWhen of "${name}" needs a localized field`);
-  }
-  assertLocaleCodes(model);
-  if (model.locales !== undefined) {
-    if (locales.length === 0) throw new Error("content/default: locales must not be empty");
-    if (model.defaultLocale === undefined || !locales.includes(model.defaultLocale)) throw new Error("content/default: defaultLocale must be one of locales");
-  }
-  for (const [name, type] of Object.entries(model.types)) {
-    if (!/^[a-z][a-z0-9_]*$/.test(name)) throw new Error(`content/default: invalid type name "${name}"`);
-    if (name === TRASH_COLLECTION) throw new Error(`content/default: type name "${name}" is reserved for the trash`);
-    if (name === MODEL_COLLECTION) throw new Error(`content/default: type name "${name}" is reserved for the stored content model`);
-    for (const [field, raw] of Object.entries(type.fields)) {
-      const def = contentFieldDefinition(raw);
-      if (RESERVED.has(field) || field.startsWith("_") || field.includes("__")) throw new Error(`content/default: field name "${field}" of "${name}" is reserved – names starting with "_" belong to the system`);
-      if (RESERVED_FIELDS.has(field)) throw new Error(`content/default: field name "${field}" of "${name}" is reserved – "${field}" is reserved for a step argument of content.list`);
-      if (!(def.type in FIELD_STORAGE)) throw new Error(`content/default: unknown field type "${String(def.type)}" in "${name}.${field}"`);
-      if (def.type === "enum" && (def.options === undefined || def.options.length === 0)) throw new Error(`content/default: enum "${name}.${field}" needs options`);
-      if (def.type === "ref" && (def.to === undefined || def.to === "")) throw new Error(`content/default: ref "${name}.${field}" needs a target (to)`);
-      if (def.localized && locales.length === 0) throw new Error(`content/default: "${name}.${field}" is localized but the model declares no locales`);
-    }
-  }
-  if (hasLocalizedField(model)) assertLocaleColumns(model);
-}
 
 function fieldFailure(type: string, errors: FieldError[]): Err<KestrelError<"VALIDATION">> {
   return err(failure("VALIDATION", `${type}: ${errors.map((e) => `${e.field} ${e.message}`).join("; ")}`, { details: { fields: errors } }));
@@ -191,7 +137,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     if (localeOptions?.locale !== undefined && !locales.includes(localeOptions.locale)) errors.push({ field: "locale", message: `unknown locale "${localeOptions.locale}"` });
     const out: Record<string, unknown> = {};
     for (const field of Object.keys(data)) {
-      if (RESERVED.has(field)) errors.push({ field, message: "is set by the system" });
+      if (SYSTEM_FIELDS.has(field)) errors.push({ field, message: "is set by the system" });
       else if (!Object.hasOwn(type.fields, field)) errors.push({ field, message: "unknown field" });
     }
     for (const [field, raw] of Object.entries(type.fields)) {
@@ -259,7 +205,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     const type = typeOf(typeName);
     const out: Filter = {};
     for (const [field, value] of Object.entries(filter)) {
-      if (RESERVED.has(field)) {
+      if (SYSTEM_FIELDS.has(field)) {
         out[field] = value;
         continue;
       }
@@ -552,7 +498,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       if (find.sort) {
         const fields = typeOf(typeName).fields;
         for (const field of Object.keys(find.sort)) {
-          if (!RESERVED.has(field) && !Object.hasOwn(fields, field)) return err(failure("VALIDATION", `content/default: unknown sort field "${field}" for "${typeName}"`));
+          if (!SYSTEM_FIELDS.has(field) && !Object.hasOwn(fields, field)) return err(failure("VALIDATION", `content/default: unknown sort field "${field}" for "${typeName}"`));
         }
         query.sort = Object.fromEntries(boundaryCast<Array<[string, "asc" | "desc"]>>(Object.entries(toFilter(typeName, find.sort, locale.value)), "host"));
       }

@@ -1,0 +1,150 @@
+import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
+import type { ContentDocument, ContentError, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
+import { failure } from "@michaelthielemann/kestrel-contracts/errors";
+import { incompleteIn, isEmptyValue, type Incomplete, type JudgedDocument } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
+import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
+import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
+import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import type { ContentDefault } from "./impl.ts";
+import { decisiveFields } from "./state.ts";
+
+/** What judging needs of the module's instance. */
+export type JudgingInstance = ContentDefault & { completeness?: Completeness };
+
+/** The field that holds the state of a document, its live value and the state a document starts in. */
+export interface Status {
+  field: string;
+  live: string;
+  initial?: string;
+  /** Whether each language has a state of its own. */
+  perLocale: boolean;
+}
+
+/** A step argument `<type>[?<field>=<live>&initial=<state>]`, with the values of the other keys the step takes. */
+export interface CompleteArgument {
+  type: string;
+  status?: Status;
+  extra: Readonly<Partial<Record<string, string>>>;
+}
+
+/** Fails the boot for the argument of a step, naming the cause. */
+export function refuseArgument(step: string, arg: string, cause: string): never {
+  throw new KestrelBootError("content/default", `${step}:${arg}: ${cause}`, "step-argument");
+}
+
+/** Reads the argument of `step` against the content model; `extras` names the keys beside the status field and `initial`. */
+export function completeArgument(model: ContentModel, step: string, arg: string, extras: readonly string[]): CompleteArgument {
+  const refuse = (cause: string): never => refuseArgument(step, arg, cause);
+  const { target: type, raw } = parseStepArgument(arg);
+  const { initial, ...named } = raw;
+  const extra = Object.fromEntries(Object.entries(named).filter(([key]) => extras.includes(key)));
+  const rest = Object.fromEntries(Object.entries(named).filter(([key]) => !extras.includes(key)));
+  const definition = Object.hasOwn(model.types, type) ? model.types[type] : undefined;
+  if (definition === undefined) return refuse(`the content model has no type "${type}"`);
+  const [status, ...others] = Object.entries(rest);
+  if (others.length > 0) return refuse(`it takes one status field, not ${Object.keys(rest).join(" and ")}`);
+  if (status === undefined) return initial === undefined ? { type, extra } : refuse("initial needs the status field with its live state, as in status=published&initial=draft");
+  const [field, live] = status;
+  const declared = Object.hasOwn(definition.fields, field) ? definition.fields[field] : undefined;
+  if (declared === undefined) return refuse(`"${type}" has no field "${field}"`);
+  const { type: kind, options = [], localized = false } = contentFieldDefinition(declared);
+  if (kind !== "enum") return refuse(`"${type}.${field}" is no enum field, so it has no live state`);
+  const unknown = [live, initial].find((state) => state !== undefined && !options.includes(state));
+  if (unknown !== undefined) return refuse(`"${type}.${field}" has no option "${unknown}" (${options.join(", ")})`);
+  if (initial === live) return refuse(`initial must be another state than "${live}"`);
+  return { type, extra, status: { field, live, perLocale: localized, ...(initial === undefined ? {} : { initial }) } };
+}
+
+/** A write about to happen, as the step in front of it sees it. */
+export interface Save {
+  id: string | undefined;
+  /** The language the write is in; `undefined` where the model has none. */
+  saved: string | undefined;
+  before: ContentDocument | null;
+  given: Readonly<Record<string, unknown>>;
+}
+
+/** What a write leaves empty in live content, and the languages whose gaps only a value closes, since removing them is not possible. */
+export interface Judgement {
+  incomplete: Incomplete | null;
+  kept: string[];
+}
+
+/** Judges the writes of one type. */
+export interface Judge {
+  single: boolean;
+  /** The language a write in `locale` is in, or a refusal of one the model does not have. */
+  savedLocale: (locale: string | undefined) => Result<string | undefined, ContentError>;
+  read: (id: string | undefined, locale: string | undefined) => Promise<Result<ContentDocument | null, ContentError>>;
+  isLive: (document: Readonly<Record<string, unknown>> | null) => boolean;
+  judge: (save: Save) => Promise<Result<Judgement, ContentError>>;
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return (isEmptyValue(a) && isEmptyValue(b)) || deepEqual(a, b);
+}
+
+/** Builds the {@link Judge} of a type: which languages stand live after a write, and what is empty in them. */
+export function createJudge(content: JudgingInstance, { type, status }: Pick<CompleteArgument, "type" | "status">): Judge {
+  const model = content.model();
+  const { kind, fields = {} } = model.types[type] ?? {};
+  const single = kind === "single";
+  const names = Object.keys(fields);
+  const shared = new Set(names.filter((name) => contentFieldDefinition(fields[name] ?? "text").localized !== true));
+  const decisive = decisiveFields(fields);
+  const perLocale = status?.perLocale === true;
+  const { completeness } = content;
+
+  const read: Judge["read"] = (id, locale) => content.get(type, id, locale === undefined ? {} : { locale });
+  const isLive: Judge["isLive"] = (document) => document !== null && (status === undefined || document[status.field] === status.live);
+
+  const standingLive = async ({ id, saved, before, given }: Save): Promise<Result<JudgedDocument[], ContentError>> => {
+    const replaces = single || before === null;
+    const patch = new Map(names.flatMap((name) => {
+      const value = Object.hasOwn(given, name) ? given[name] : undefined;
+      return replaces || value !== undefined ? [[name, value ?? null] as const] : [];
+    }));
+    const sharedPatch = new Map([...patch].filter(([name]) => shared.has(name)));
+    const changed = before === null ? [] : [...sharedPatch].filter(([name, value]) => !sameValue(before[name], value)).map(([name]) => name);
+    const after = { ...before, ...Object.fromEntries(patch) };
+
+    const inUse = (locale: string) => locale === model.defaultLocale || before?._translations?.[locale] === true;
+    const translates = decisive.length > 0 && decisive.every((name) => (after[name] ?? null) !== null);
+    const goesLive = status !== undefined && !perLocale && isLive(after) && !isLive(before);
+
+    const judged: JudgedDocument[] = [];
+    if (isLive(after) && (perLocale || saved === undefined || inUse(saved) || translates)) judged.push({ ...(saved === undefined ? {} : { locale: saved }), document: after });
+    if (decisive.length === 0 || (!goesLive && changed.length === 0) || (!perLocale && !isLive(after))) return ok(judged);
+    for (const locale of model.locales ?? []) {
+      if (locale === saved || (!perLocale && !inUse(locale))) continue;
+      const other = before === null ? ok(null) : await read(id, locale);
+      if (isErr(other)) return other;
+      if (perLocale && !isLive(other.value)) continue;
+      judged.push({ locale, document: { ...other.value, ...Object.fromEntries(sharedPatch) }, ...(goesLive ? {} : { only: changed }) });
+    }
+    return ok(judged);
+  };
+
+  return {
+    single,
+    read,
+    isLive,
+
+    savedLocale(locale) {
+      if (locale !== undefined && !(model.locales ?? []).includes(locale)) return err(failure("VALIDATION", `content/default: unknown locale "${locale}"`));
+      return ok(shared.size < names.length ? (locale ?? model.defaultLocale) : model.defaultLocale);
+    },
+
+    async judge(save) {
+      const judged = await standingLive(save);
+      if (isErr(judged)) return judged;
+      const kept = [save.saved, model.defaultLocale, ...judged.value.flatMap((document) => (document.only === undefined ? [] : [document.locale]))];
+      return ok({
+        incomplete: incompleteIn({ type, fields, ...(completeness === undefined ? {} : { completeness }) }, judged.value),
+        kept: kept.filter((language) => language !== undefined),
+      });
+    },
+  };
+}

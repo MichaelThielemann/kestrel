@@ -9,17 +9,17 @@ import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { COMPLETENESS, type Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
+import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
-import { KestrelBootError, type KestrelError } from "@michaelthielemann/kestrel/errors";
-import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
+import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import "@michaelthielemann/kestrel-contracts/transferContext";
 import "@michaelthielemann/kestrel-contracts/authn";
 import "@michaelthielemann/kestrel-contracts/searchedFields";
 import { createContentDefault, LOCALE_CODE, SYSTEM_FIELDS, type ContentDefault } from "./impl.ts";
 import { expectStep } from "./expect.step.ts";
 import { checkCompleteWiring, completeStep, completeTexts, INCOMPLETE_OUTPUT } from "./complete.step.ts";
-import { localeOf, payloadOf } from "./request.ts";
+import { expectedOf, idsOf, listOptions, localeOf, payloadOf } from "./request.ts";
 import { assertNoFallbackWithFilter, emptyDocument } from "./stepDefaults.ts";
 import { TRANSLATION_REFUSALS_STEP, translationRefusalsArgument, translationRefusalsStep } from "./translationRefusals.ts";
 import { acknowledgementProblems, acknowledgementShape } from "./model.ts";
@@ -129,59 +129,6 @@ function assertTranslatable(content: ContentInstance, step: string, type: string
   const model = content.model();
   const fields = Object.hasOwn(model.types, type) ? Object.values(model.types[type]?.fields ?? {}) : [];
   if ((model.locales ?? []).length === 0 || !fields.some((raw) => contentFieldDefinition(raw).localized === true)) throw new KestrelBootError("content/default", `${step}: "${type}" has no localized field, so it has no translation state`, "step-argument");
-}
-
-function idsOf(ctx: Context): string[] {
-  const raw: unknown = ctx.payload.ids;
-  const parts = Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : typeof raw === "string" ? [raw] : [];
-  return [...new Set(parts.flatMap((id) => id.split(",")).map((id) => id.trim()).filter((id) => id !== ""))];
-}
-
-interface ListOptions {
-  limit?: number;
-  offset?: number;
-  sort?: Record<string, "asc" | "desc">;
-}
-
-function integerParam(ctx: Context, key: string): Result<number | undefined, KestrelError> {
-  const raw = ctx.payload[key];
-  if (raw === undefined || raw === "") return ok(undefined);
-  const value = typeof raw === "number" ? raw : Number(first(raw) ?? NaN);
-  if (!Number.isInteger(value)) return ctx.fail("VALIDATION", `content/default: ${key} must be an integer`);
-  return ok(value);
-}
-
-function expectedOf(ctx: Context): Result<{ expectedUpdatedAt?: number }, KestrelError> {
-  const raw = ctx.query.expectedUpdatedAt;
-  if (raw === undefined) return ok({});
-  if (typeof raw === "number" && Number.isInteger(raw) && raw >= 0) return ok({ expectedUpdatedAt: raw });
-  const text = first(raw);
-  if (text === undefined || !/^\d+$/.test(text)) return ctx.fail("VALIDATION", "content/default: expectedUpdatedAt must be the updatedAt of the document as read, a non-negative integer");
-  return ok({ expectedUpdatedAt: Number(text) });
-}
-
-function listOptions(ctx: Context, maxLimit: number, defaultLimit: number, sortable?: readonly string[]): Result<ListOptions, KestrelError> {
-  const options: ListOptions = { limit: defaultLimit };
-  const limit = integerParam(ctx, "limit");
-  if (isErr(limit)) return limit;
-  if (limit.value !== undefined) {
-    if (limit.value < 1) return ctx.fail("VALIDATION", "content/default: limit must be at least 1");
-    if (limit.value > maxLimit) return ctx.fail("VALIDATION", `content/default: limit must not exceed ${maxLimit}`);
-    options.limit = limit.value;
-  }
-  const offset = integerParam(ctx, "offset");
-  if (isErr(offset)) return offset;
-  if (offset.value !== undefined) {
-    if (offset.value < 0) return ctx.fail("VALIDATION", "content/default: offset must not be negative");
-    options.offset = offset.value;
-  }
-  const sort = first(ctx.payload.sort);
-  if (sort !== undefined && sort !== "") {
-    if (sortable !== undefined && !sortValues(sortable).includes(sort)) return ctx.fail("VALIDATION", `content/default: sort must be one of ${sortValues(sortable).join(", ")}`);
-    const desc = sort.startsWith("-");
-    options.sort = { [desc ? sort.slice(1) : sort]: desc ? "desc" : "asc" };
-  }
-  return ok(options);
 }
 
 function describeContent(content: ContentInstance) {
