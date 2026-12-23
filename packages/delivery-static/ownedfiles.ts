@@ -189,12 +189,17 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
     return copied;
   };
 
-  const noteLapsed = async (name: string, record: OwnedFileRecord): Promise<Result<void, KestrelError>> => {
-    const hashes = record.filter((version) => version.since !== undefined && version.hash !== "" && !underWay(version)).map(({ hash }) => hash);
+  const keepLapsed = async (name: string, hashes: readonly string[]): Promise<Result<void, KestrelError>> => {
     if (hashes.length === 0) return ok();
     const noted = await records.lapsed.update(name, (lapsed) => [...new Set([...hashes, ...lapsed.map(({ hash }) => hash)])].slice(0, KEPT_LAPSED).map((hash) => ({ hash, owners: "" })));
     return isErr(noted) ? noted : ok();
   };
+
+  const noteLapsed = (name: string, record: OwnedFileRecord): Promise<Result<void, KestrelError>> =>
+    keepLapsed(
+      name,
+      record.filter((version) => version.since !== undefined && version.hash !== "" && !underWay(version)).map(({ hash }) => hash),
+    );
 
   const put: OwnedFiles["put"] = async (name, pieces, owners, basis) => {
     const encoded = await encodePieces(pieces, () => deps.stopping());
@@ -244,7 +249,8 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
     if (overtaken) return ok({ hash, bytes, stored: false, again: true });
     const stored = await store(name, body, packed);
     if (isErr(stored)) {
-      await records.update(name, (record) => record.map((other) => (other.write === version.write ? version : other)));
+      const kept = await keepLapsed(name, [hash]);
+      if (!isErr(kept)) await records.update(name, (record) => record.map((other) => (other.write === version.write ? version : other)));
       return stored;
     }
     let mine = false;

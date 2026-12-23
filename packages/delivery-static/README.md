@@ -390,9 +390,9 @@ also reads the stored files and their copies and compares them with the notes: i
 at least ten minutes later, and then once a day. So such a file is wrong for a day at most, provided a cron runs the step.
 
 - A file that holds anything else, or is missing, is written again.
-- One that is no longer written is removed when it holds what a write that was given up would have stored (the last eight
-  contents per file are kept), or, in `_search/` and `_data/`, when its content has the format of this module. Any other
-  content could be the site's own, so it stays, with a warning when the module has a record of a file there.
+- One that is no longer written is removed when it holds what a write that failed or was given up would have stored (the
+  last eight contents per file are kept), or, in `_search/` and `_data/`, when its content has the format of this module.
+  Any other content could be the site's own, so it stays, with a warning when the module has a record of a file there.
 - The first comparison leaves out the files of listed collections, which are written after every start anyway.
 - Only names this module can write are read. The exports that are due are requested first, so a slow store does not hold
   them up, and a file the store does not answer for is read again in the next pass, alone.

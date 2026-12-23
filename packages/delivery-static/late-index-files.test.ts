@@ -357,6 +357,39 @@ describe("a write that lands after its claim has run out", () => {
     expect(next.lines.filter((line) => line.includes("no longer written")).map((line) => line.split(" ")[1]).sort()).toEqual(["site/_search/de.json", "site/sitemap.xml"]);
   });
 
+  it.each([
+    ["sitemap.xml", { sitemap: false }],
+    ["llms-full.txt", { llms: {} }],
+  ])("is removed when the store had reported the write as failed and the file has been turned off since: %s", async (name, off) => {
+    const h = await harness();
+    await h.page("offen");
+    const id = await h.page("intern", { title: SECRET, text: SECRET });
+    const put = h.blobs.put.bind(h.blobs);
+    const failed: Uint8Array[] = [];
+    h.blobs.put = async (key, data, options) => {
+      if (key !== `site/${name}`) return put(key, data, options);
+      failed.push(data);
+      return err(failure("TRANSIENT", "the store did not answer in time"));
+    };
+    await h.delivery.exportIndexes();
+    await h.delivery.exportLlmsFull();
+    h.blobs.put = put;
+    const body = failed[0] ?? new Uint8Array();
+    expect(new TextDecoder().decode(body)).toContain("intern");
+    await h.withdraw(id);
+    await h.exportAll();
+
+    const next = await h.restart({ config: off });
+    await recoverAll(next);
+    expect(next.text(name)).toBeUndefined();
+    h.blobs.files.set(`site/${name}`, body);
+    for (let hour = 0; hour < 27; hour += 1) {
+      next.advance(HOUR);
+      await recoverAll(next);
+    }
+    expect(next.text(name)).toBeUndefined();
+  });
+
   it("is found without gzip copies too, where a copy of the site's own is left alone", async () => {
     const { h } = await settled({ precompress: false });
     h.blobs.files.set("site/llms.txt.gz", gzipSync("own copy"));
