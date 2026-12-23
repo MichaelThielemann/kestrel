@@ -35,16 +35,18 @@ fixed keys, so a person reads the line and a collector filters it:
 | `pipeline`, `step` | Where it failed | a failure in a run |
 | `trigger` | `cron <expression>` or `event <name>`; absent for a request | a failure in such a run |
 | `module` | The module | a failed boot, `quiesce`, `health` or `teardown` |
-| `error` | The text of the failure, or of what was thrown | a failure of status 500 or above, and everything thrown |
+| `error` | The text of the failure, or of what was thrown; of a thrown value that is no `Error` only the type, `message` and `code` | a failure of status 500 or above, and everything thrown |
 | `cause` | The texts of its causes, the outer one first | a failure with a cause |
 | `code` | The code of the failure (`INTERNAL` for a throw), or the [boot error code](configuration.md#error-codes) | a failure |
 | `reason` | The cause as a fixed word, the `details.reason` of the answer; on an `http` line why the request was refused, on `boot failed` the text | when known |
 | `hint` | What to do | when known |
 | `stack` | The stacks, joined with `caused by:` | when an `Error` was caught |
 
-A failure in a run leaves one line. Below status 500 the caller has the answer, so there is a `warn` line only when the
-failure has a cause or a hint or rolled an atomic group back, and it leaves `error` out, since that text may repeat what
-the caller sent. To follow an error id an editor reads out, search for it in `requestId` and `runId`.
+A failure in a run leaves one line, an `error` from status 500. Below, the caller has the answer, so there is a `warn`
+line only when the failure has a cause or a hint or rolls an atomic group back, and it leaves `error` out, since that
+text may repeat what the caller sent. A second line follows when a second thing went wrong or nobody has the answer: an
+atomic group that ran out of time or could not be rolled back has a line of its own beside that of its step, and a cron
+run that was refused has the `error` line `cron "…" pipeline "…" ended with <status>` as well. To follow an error id an editor reads out, search for it in `requestId` and `runId`.
 
 ## Backups and restore
 

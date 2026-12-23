@@ -13,17 +13,28 @@ section and later are checked against the rule reference.
   `message` is `pipeline "<name>" step "<step>" threw <ErrorName>` or `… failed with <CODE>`, where it was the thrown
   text itself or `… failed with a cause`. The text stands under `error`, the causes as one text under `cause`, where
   that was an object, and `reason` and `hint` are new. Every failure of status 500 or above has this line, also one
-  without a cause. The keys are listed in `docs/operations.md` § Log lines.
+  without a cause. Of a cause or a thrown value that is no `Error`, the text holds its type, `message` and `code`, where
+  the whole object was printed; texts and stacks have a bounded length. The keys are listed in `docs/operations.md`
+  § Log lines.
   Upgrade rule: none, by hand
-- `core`: a step that fails inside an atomic group logs one line ending in `; its atomic group is rolled back`; the
-  second line `atomic group rolled back` is gone, except for a rollback without a recorded cause, which is an `error`.
+- `core`: a step that fails inside an atomic group logs one line ending in `; its atomic group is to be rolled back`;
+  the second line `atomic group rolled back` is gone, except for a rollback without a recorded cause, which is an
+  `error`. `atomic group could not begin` is an `error` from status 500, where it was always a `warn`. In
+  `atomic group failed to roll back`, `code` is that of the rollback, where it was that of the failed step, `error` its
+  text, which stood under `stack`, and `stack` the stacks of its causes.
   Upgrade rule: none, by hand
 - `core`: `consoleLogger` keeps `time`, `level` and `message` of the line. Data under one of these names stands under
   `data.time`, `data.level` or `data.message`, where it replaced the line's own. An `Error` in the data prints with name,
-  message, code, stack and causes, where it printed as `{}`. A `Logger` of your own does neither by itself.
+  message, stack, causes and, where it has them, `code`, `errno`, `syscall`, `path`, `$metadata.httpStatusCode` and
+  `$metadata.requestId`. It printed its own enumerable members only, so `{}` for most errors; every other one of them,
+  such as `address` or `$response`, is no longer printed. A `Logger` of your own does neither by itself.
   Upgrade rule: none, by hand
 - `core`: a cron run that failed with status 500 or above has the line of its failed step only; the line
   `cron "…" pipeline "…" ended with <status>` is written for a refused run, status 400 to 499.
+  Upgrade rule: none, by hand
+- `core`: in the lines `cron "…" pipeline "…" threw` and `<module>: health() threw`, `error` is the text of the thrown
+  error, where it was its stack; that one stands under `stack`. The line of an observer that throws is
+  `run observer <method> threw <ErrorName>`, where it was `run observer <method> threw`, and carries the ids of the run.
   Upgrade rule: none, by hand
 - `core`: `reason` of the `http` line of a refused client is `<ip> is not in http.allow`,
   `client address unknown, so not in http.allow` or `header <name> missing`, where it was `client not allowed` or
@@ -37,9 +48,9 @@ section and later are checked against the rule reference.
 - `core`: `start()` rejects with a `KestrelBootError` of the code `listen-failed` when it cannot listen, where it was
   Node's error; that one is its `cause`, with `EADDRINUSE` and the like in `cause.code`.
   Upgrade rule: none, by hand
-- `core`: `failure("TRANSIENT", …, { cause })` around a `TRANSIENT` failure takes its `retryable` and its
-  `details.reason`, where it was always `retryable: true`. Code that decides whether to repeat a call reads `retryable`,
-  not the code.
+- `core`: `failure("TRANSIENT", …, { cause })` around a `TRANSIENT` failure, or around an `Error` with one behind it,
+  takes its `retryable` and its `details.reason`, where it was always `retryable: true`. Code that decides whether to
+  repeat a call reads `retryable`, not the code.
   Upgrade rule: none, by hand
 - `core`: the health note of a module whose `health()` throws is
   `health() threw <ErrorName>; the server log has the error`, where it was `health() threw`.
