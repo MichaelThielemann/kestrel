@@ -138,9 +138,10 @@ export default defineModule({
       peekTarget(arg).single
         ? {
             effect: "read" as const,
-            summary: `List under "" the names of the others present on the ${peekTarget(arg).type} itself; marks no one`,
+            summary: `List under "" the names of the others present on the ${peekTarget(arg).type} itself; takes no ids and marks no one`,
             reads: ["identity", "payload.ids?"],
             writes: ["result"],
+            query: {},
             output: PEEKED,
             errors: { 400: "ids were given", 401: "no signed-in caller" },
           }
