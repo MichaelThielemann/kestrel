@@ -12,7 +12,9 @@ import { createScheduler, type Scheduler, type SchedulerDeps } from "./jobs.ts";
 import type { BrokenSummary, IncompleteSummary, OverwriteSummary } from "./plan.ts";
 import { chosenBlockFields } from "./hidden-blocks.ts";
 import type { Manifest } from "./format.ts";
-import { partSource, type Part } from "./source.ts";
+import { LIMIT_HINTS, UPLOAD_AGAIN_HINT } from "./hints.ts";
+import { changedMeanwhile, notStageable, wrongPhase } from "./phase.ts";
+import { brokenPart, partSource, type Part } from "./source.ts";
 import { stageArchive, stagedPrefix, stageJson, type StageOutcome } from "./staging.ts";
 import { COLLECTIONS, ENTRIES, ENTRIES_INDEXES, ENTRIES_SCHEMA, JOBS, JOBS_SCHEMA, UNCHECKED, type ConflictMode, type Counts, type JobKind, type JobRow, type Mode, type Phase, type Refusal, type Summary } from "./store.ts";
 import { raiseFailed } from "./failed-event.ts";
@@ -190,7 +192,8 @@ function withoutMembers(manifest: Manifest): Omit<Manifest, "members"> {
 }
 
 function refused(refusal: Refusal, code: "VALIDATION" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED" = "VALIDATION"): KestrelError {
-  return failure(code, `transfer/default: ${refusal.message}`, { details: { ...refusal } });
+  const hint = refusal.limit === undefined ? undefined : LIMIT_HINTS[refusal.limit];
+  return failure(code, `transfer/default: ${refusal.message}`, { details: { ...refusal }, ...(hint === undefined ? {} : { hint }) });
 }
 
 /** Sets up the module's collections and returns its operations. */
@@ -249,10 +252,10 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
 
   const checksumOf = async (parts: readonly Part[]): Promise<Result<string, KestrelError>> => {
     const hash = createHash("sha256");
-    for (const part of parts) {
+    for (const [index, part] of parts.entries()) {
       const got = await blobs.get(part.key);
       if (isErr(got)) return got;
-      if (got.value === null) return err(failure("TRANSIENT", "transfer/default: an upload part is missing from the blobstore"));
+      if (got.value === null) return err(brokenPart(`part ${index} of the upload`, null, part.size, "the file cannot be compared with its SHA-256", UPLOAD_AGAIN_HINT));
       hash.update(got.value);
     }
     return ok(hash.digest("hex"));
@@ -275,7 +278,10 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
       if (size > config.maxArchiveBytes) return err(refused({ reason: "limit", message: `an upload may be at most ${config.maxArchiveBytes} bytes`, limit: "maxArchiveBytes" }, "PAYLOAD_TOO_LARGE"));
       const open = await db.count(JOBS, { userId, phase: { in: OPEN } });
       if (isErr(open)) return open;
-      if (open.value >= config.maxOpenUploads) return err(failure("CONFLICT", `transfer/default: at most ${config.maxOpenUploads} uploads may be open per user; stage or wait for the earlier ones`, { details: { reason: "limit", limit: "maxOpenUploads" } }));
+      if (open.value >= config.maxOpenUploads) {
+        const message = `transfer/default: this account has ${open.value} open ${open.value === 1 ? "upload" : "uploads"}, and the site allows ${config.maxOpenUploads} at once, so no other was opened`;
+        return err(failure("CONFLICT", message, { details: { reason: "too-many-uploads", limit: "maxOpenUploads" }, hint: "stage the open uploads, wait until transfer.sweep removes them after uploadTtlSeconds, or raise maxOpenUploads" }));
+      }
       const at = now();
       const created = await db.createOne<JobRow>(JOBS, { id: randomUUID(), userId, phase: "uploading", size, sha256, received: 0, parts: [], createdAt: at, updatedAt: at, expiresAt: at + config.uploadTtlSeconds * 1000, failure: null, manifest: null, counts: null, ...UNCHECKED });
       return isErr(created) ? created : ok(viewOf(created.value, config.exports));
@@ -285,7 +291,7 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
       const found = await own(jobId, userId);
       if (isErr(found)) return found;
       const row = found.value;
-      if (row.phase !== "uploading") return err(failure("CONFLICT", "transfer/default: the upload takes no more parts", { details: { reason: "phase", phase: row.phase } }));
+      if (row.phase !== "uploading") return err(wrongPhase(row, `the job is in phase ${row.phase} and takes no more parts`));
       if (index !== row.parts.length) return err(failure("CONFLICT", `transfer/default: part ${index} is out of order; the upload expects part ${row.parts.length}`, { details: { reason: "order", expected: row.parts.length } }));
       if (data.length === 0) return err(failure("VALIDATION", "transfer/default: an empty part"));
       if (index >= config.maxParts) return err(refused({ reason: "limit", message: `an upload may be sent in at most ${config.maxParts} parts`, limit: "maxParts" }, "PAYLOAD_TOO_LARGE"));
@@ -319,7 +325,7 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
       const row = found.value;
       const claimed = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: "uploaded" }, { phase: "staging", updatedAt: now() });
       if (isErr(claimed)) return claimed;
-      if (claimed.value !== 1) return err(failure("CONFLICT", "transfer/default: the upload is not complete, or it is staged already", { details: { reason: "phase", phase: row.phase } }));
+      if (claimed.value !== 1) return row.phase === "uploaded" ? changedMeanwhile(db, jobId, "this request changed nothing") : err(notStageable(row));
       const source = partSource(blobs, row.parts);
       const head = await source.read(0, Math.min(4, source.size));
       const stage = { db, blobs, jobId, config, defaultLocale: deps.content?.model().defaultLocale };

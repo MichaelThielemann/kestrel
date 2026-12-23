@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Trigger } from "@michaelthielemann/kestrel/context";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
-import type { Logger } from "@michaelthielemann/kestrel/logger";
+import { errorData, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { RunEndEvent } from "@michaelthielemann/kestrel";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
@@ -14,7 +14,7 @@ import type { ImportGaps } from "@michaelthielemann/kestrel-contracts/importGaps
 import type { FoundRef, ImportCheck, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { TransferConfig } from "./config.ts";
 import { checkPipelineOf, CONTENT_KINDS, scheduledEvent, type RouteKind, type TransferRoute } from "./derive.ts";
-import { documentOf, dropSettledNotes, eventData, isStored, LANDED, withLines } from "./entryRun.ts";
+import { documentOf, dropSettledNotes, eventData, givenUp, isStored, LANDED, withLines } from "./entryRun.ts";
 import { failureLine } from "./failureLine.ts";
 import { omittedFields, storedHiddenBlocks } from "./hidden-blocks.ts";
 import { holdSharedOffline, INCOMPLETE, refusedGaps } from "./incomplete.ts";
@@ -120,7 +120,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     try {
       await events.emit(scheduledEvent(pipeline), { jobId: job.id, entry: row.n, pass, nonce: job.nonce, generation, coalesceKey: `transfer:${job.id}:${row.n}:${pass}:${generation}` });
     } catch (error) {
-      deps.logger?.error("transfer/default: raising an entry failed; transfer.advance raises it again after stuckAfterSeconds", { jobId: job.id, entry: row.n, error: error instanceof Error ? error.message : String(error) });
+      deps.logger?.error("transfer/default: raising an entry failed; transfer.advance raises it again after stuckAfterSeconds", { jobId: job.id, entry: row.n, ...errorData(error) });
     }
   };
 
@@ -289,7 +289,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       try {
         await events.emit("transfer.finished", { jobId: job.id, userId: job.userId, kind: "import", counts: summary, failed: failedEntries(summary) });
       } catch (error) {
-        deps.logger?.error("transfer/default: transfer.finished could not be raised", { jobId: job.id, error: error instanceof Error ? error.message : String(error) });
+        deps.logger?.error("transfer/default: transfer.finished could not be raised", { jobId: job.id, ...errorData(error) });
       }
     }
     return null;
@@ -301,10 +301,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (isErr(stuck)) return stuck.error;
     for (const row of stuck.value.items) {
       const spent = row.state !== "scheduled" && row.attempts >= config.maxAttempts;
-      const patch: Partial<EntryRow> =
-        row.state === "retrying" || spent
-          ? { state: "settled", outcome: row.pass === "check" ? null : "failed", ...(row.pass === "check" ? { check: { status: "invalid", reason: "no-outcome", ...(row.failure === null ? {} : { failure: row.failure }) } } : {}), failure: row.failure ?? { code: "TRANSIENT", message: "the run reported no outcome" } }
-          : { state: row.pass === "check" ? "staged" : "pending", generation: row.generation + 1, runId: null };
+      const patch: Partial<EntryRow> = row.state === "retrying" || spent ? givenUp(row) : { state: row.pass === "check" ? "staged" : "pending", generation: row.generation + 1, runId: null };
       const updated = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, state: row.state, updatedAt: row.updatedAt }, { ...patch, updatedAt: now() });
       if (isErr(updated)) return updated.error;
     }
@@ -352,7 +349,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       if (isErr(entry)) return entry.error;
       const fields = new Set(entry.value?.defer ?? []);
       if (!(row.check?.refs ?? []).some((ref) => fields.has(ref.field) && !landed.has(`${ref.target}:${ref.id}`))) continue;
-      const held = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, outcome: "deferred" }, { relink: false, reason: "relink-not-run", updatedAt: now() });
+      const held = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, outcome: "deferred" }, { relink: false, reason: "target-not-imported", updatedAt: now() });
       if (isErr(held)) return held.error;
     }
     return null;
@@ -560,7 +557,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       const expected: Record<Pass, Phase> = { check: "checking", import: "importing", relink: "relinking" };
       if (job.value.phase !== expected[event.pass]) return forged(`the job is not in its ${event.pass} pass`);
       if (row.state === "retrying" && row.attempts >= config.maxAttempts) {
-        const spent = await settle(row, { state: "settled", ...(event.pass === "check" ? { check: { status: "invalid", reason: "attempts" } } : { outcome: "failed" }) });
+        const spent = await settle(row, givenUp(row));
         return spent === null ? ok({ skipped: "attempts" }) : err(spent);
       }
       const entries = await entriesOf(row);

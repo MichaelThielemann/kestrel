@@ -7,8 +7,9 @@ import type { TransferConfig } from "./config.ts";
 import { EntryWriter, type Origin } from "./entries.ts";
 import { contentMember, isFileMember, jsonFileSchema, firstIssue, MANIFEST_MEMBER, MEDIA_MEMBER, parseManifest, USERS_MEMBER, type Manifest } from "./format.ts";
 import { readJson } from "./json.ts";
+import type { TransferFileReason } from "./reasons.ts";
 import type { Counts, Refusal } from "./store.ts";
-import { inflateMember, openArchive, type ByteSource, type Member, type ReadFailure } from "./zip.ts";
+import { inflateMember, openArchive, type Budget, type ByteSource, type Member, type ReadFailure } from "./zip.ts";
 
 /** The outcome of staging a file: its manifest and counts, a refusal, or a store that failed. */
 export type StageOutcome = { ok: true; manifest: Manifest; counts: Counts } | { refused: Refusal } | { error: KestrelError };
@@ -41,7 +42,7 @@ export function stagedPrefix(prefix: string, jobId: string): string {
   return `${prefix}jobs/${jobId}/`;
 }
 
-const refusal = (reason: string, message: string, extra: Partial<Refusal> = {}): { refused: Refusal } => ({ refused: { reason, message, ...extra } });
+const refusal = (reason: TransferFileReason, message: string, extra: Partial<Refusal> = {}): { refused: Refusal } => ({ refused: { reason, message, ...extra } });
 
 function fromRead(failure: ReadFailure, member?: string): { refused: Refusal } | { error: KestrelError } {
   if ("error" in failure) return failure;
@@ -70,7 +71,7 @@ function concat(chunks: readonly Uint8Array[], length: number): Uint8Array {
 type Stop = { refused: Refusal } | { error: KestrelError };
 const STOP: ReadFailure = { refused: "stopped by the reader" };
 
-async function readLines(source: ByteSource, member: Member, budget: { remaining: number }, maxLine: number, expected: string, onLine: (text: string, origin: Origin) => Promise<Refusal | { error: KestrelError } | null>): Promise<Stop | null> {
+async function readLines(source: ByteSource, member: Member, budget: Budget, maxLine: number, expected: string, onLine: (text: string, origin: Origin) => Promise<Refusal | { error: KestrelError } | null>): Promise<Stop | null> {
   const hash = createHash("sha256");
   let partial: Uint8Array[] = [];
   let partialLength = 0;
@@ -119,7 +120,7 @@ async function readLines(source: ByteSource, member: Member, budget: { remaining
   return null;
 }
 
-async function stageFile(input: StageInput, source: ByteSource, member: Member, budget: { remaining: number }, sums: { manifest: string; entry: string }): Promise<{ refused: Refusal } | { error: KestrelError } | null> {
+async function stageFile(input: StageInput, source: ByteSource, member: Member, budget: Budget, sums: { manifest: string; entry: string }): Promise<{ refused: Refusal } | { error: KestrelError } | null> {
   const keys = stagedFileKeys(input.config.prefix, input.jobId, member.name, member.size);
   const hash = createHash("sha256");
   let chunks: Uint8Array[] = [];
@@ -166,7 +167,7 @@ function expectedMembers(manifest: Manifest): Set<string> {
   return names;
 }
 
-async function readManifestMember(input: StageInput, source: ByteSource, member: Member, budget: { remaining: number }): Promise<{ ok: true; manifest: Manifest } | { refused: Refusal } | { error: KestrelError }> {
+async function readManifestMember(input: StageInput, source: ByteSource, member: Member, budget: Budget): Promise<{ ok: true; manifest: Manifest } | { refused: Refusal } | { error: KestrelError }> {
   if (member.size > input.config.maxEntryBytes) return refusal("limit", `${MANIFEST_MEMBER} is larger than ${input.config.maxEntryBytes} bytes`, { member: member.name, limit: "maxEntryBytes" });
   const chunks: Uint8Array[] = [];
   const failed = await inflateMember(source, member, budget, async (chunk) => {
@@ -206,7 +207,7 @@ export async function stageArchive(input: StageInput, source: ByteSource): Promi
   const members = new Map(opened.members.map((member) => [member.name, member]));
   const manifestMember = members.get(MANIFEST_MEMBER);
   if (manifestMember === undefined) return refusal("format", `the archive has no ${MANIFEST_MEMBER}`);
-  const budget = { remaining: input.config.maxUncompressedBytes };
+  const budget: Budget = { total: input.config.maxUncompressedBytes, remaining: input.config.maxUncompressedBytes };
   const read = await readManifestMember(input, source, manifestMember, budget);
   if (!("ok" in read)) return read;
   const manifest = read.manifest;

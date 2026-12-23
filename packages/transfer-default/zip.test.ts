@@ -109,7 +109,7 @@ async function inflateAll(bytes: Uint8Array, limits = LIMITS): Promise<{ data: U
   const source = memory(bytes);
   const opened = await openArchive(source, limits);
   if (!("ok" in opened)) return "refused" in opened ? opened : { refused: opened.error.message };
-  const budget = { remaining: limits.maxUncompressedBytes };
+  const budget = { total: limits.maxUncompressedBytes, remaining: limits.maxUncompressedBytes };
   const data: Uint8Array[] = [];
   for (const member of opened.members) {
     const chunks: number[] = [];
@@ -206,7 +206,7 @@ describe("reading a ZIP archive", () => {
 
   it("refuses an archive that inflates past maxUncompressedBytes in total", async () => {
     const archive = zipSync({ a: [new Uint8Array(3000).fill(65), { level: 0 }], b: [new Uint8Array(3000).fill(66), { level: 0 }] });
-    expect(refusedText(await inflateAll(archive, { ...LIMITS, maxUncompressedBytes: 5000 }))).toContain("maxUncompressedBytes");
+    expect(refusedText(await inflateAll(archive, { ...LIMITS, maxUncompressedBytes: 5000 }))).toBe("the archive unpacks to more than 5000 bytes");
   });
 
   it("refuses a central directory larger than its entries can need before reading it, and long names or extra fields", async () => {
@@ -241,7 +241,7 @@ describe("reading a ZIP archive", () => {
     const data = text("some text that deflates ".repeat(50));
     const compressed = deflateSync(data);
     const member: Member = { name: "cut", method: 8, crc: crc32(0, data), compressedSize: compressed.length - 5, size: data.length, dataStart: 0 };
-    const failed = await inflateMember(memory(compressed.slice(0, compressed.length - 5)), member, { remaining: 1e6 }, async () => null);
+    const failed = await inflateMember(memory(compressed.slice(0, compressed.length - 5)), member, { total: 1e6, remaining: 1e6 }, async () => null);
     expect(failed && "refused" in failed && failed.refused).toMatch(/not valid deflate|shorter|truncated/);
   });
 });

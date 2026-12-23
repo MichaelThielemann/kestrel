@@ -102,6 +102,13 @@ export interface ExportTask {
   locale: string | null;
 }
 
+/** How a run that read a chunk of an export failed: the step, its message and its `details.reason`. */
+export interface ReadFailure {
+  step?: string;
+  message: string;
+  cause?: string;
+}
+
 /** What an export reads and how far it got: its tasks, the current one and the offset of its next chunk. */
 export interface ExportPlan {
   tasks: ExportTask[];
@@ -111,6 +118,10 @@ export interface ExportPlan {
   scheduledAt: number | null;
   /** The number the next entry row of the export gets. */
   rows: number;
+  /** When a read was last finished; absent before the first one. */
+  progressAt?: number;
+  /** The failure the latest failed run of the current chunk reported; absent or `null` when none did. */
+  failed?: ReadFailure | null;
   /** Whether the export leaves the hidden blocks out of the block fields its content routes name; absent means no. */
   omitHiddenBlocks?: boolean;
   /** Per chosen collection, the block fields `omitHiddenBlocks` applies to, resolved when the export started; absent means none. */
@@ -182,6 +193,10 @@ export interface Refusal {
   member?: string;
   line?: number;
   limit?: string;
+  /** For an export that could not read an area: the `details.reason` of the failed run, e.g. `storage-busy`, when it named one. */
+  cause?: string;
+  /** For an export whose time was over: when it last finished a read, when that is known. */
+  progressAt?: number;
 }
 
 /** How many entries a staged file holds per area; `content` per collection. */

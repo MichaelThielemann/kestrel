@@ -19,6 +19,7 @@ import { CONFLICT_MODES, EXPORT_REQUEST, EXPORT_REQUEST_MALFORMED, EXPORT_REQUES
 import type { JobKind } from "./store.ts";
 import type { Manifest } from "@michaelthielemann/kestrel";
 
+export { TRANSFER_ENTRY_REASONS, TRANSFER_JOB_REASONS, TRANSFER_REQUEST_REASONS, type TransferEntryReason, type TransferJobReason, type TransferRequestReason } from "./reasons.ts";
 export { configSchema } from "./config.ts";
 export { checkPipelineOf, deriveTransferPipelines, moduleOfSteps, scheduledEvent, type DeriveLookup, type DerivedTransfer, type DeriveProblem, type ExportRoute, type NotChecked, type RouteKind, type TransferRoute } from "./derive.ts";
 
@@ -346,7 +347,7 @@ export default defineModule({
       writes: ["result"],
       input: { type: "object", properties: { size: { type: "integer", minimum: 1 }, sha256: { type: "string", pattern: "^[0-9a-f]{64}$" } }, required: ["size", "sha256"], additionalProperties: false },
       output: JOB,
-      errors: { 400: "missing or malformed size or sha256", 409: "the caller has maxOpenUploads uploads open", 413: "the size exceeds maxArchiveBytes" },
+      errors: { 400: "missing or malformed size or sha256", 409: "the caller has maxOpenUploads uploads open (`details.reason` `too-many-uploads`)", 413: "the size exceeds maxArchiveBytes" },
     },
     uploadPart: {
       effect: "write",
@@ -356,7 +357,7 @@ export default defineModule({
       multipart: true,
       input: { type: "object", properties: { part: { type: "string", pattern: "^(0|[1-9][0-9]{0,8})$" } }, required: ["part"], additionalProperties: false },
       output: JOB,
-      errors: { 400: "missing id or part, not exactly one file, an empty part, or a file that fails its SHA-256 (the upload is then failed)", 404: "no upload params.id of the caller", 409: "a part out of order, or an upload that takes no more parts", 413: "the part goes past the declared size" },
+      errors: { 400: "missing id or part, not exactly one file, an empty part, or a file that fails its SHA-256 (the upload is then failed)", 404: "no upload params.id of the caller", 409: "a part out of order (`details.reason` `order`), or an upload that takes no more parts (`phase`, with `details.phase`)", 413: "the part goes past the declared size" },
     },
     stage: {
       effect: "write",
@@ -364,7 +365,7 @@ export default defineModule({
       reads: ["params.id", "identity"],
       writes: ["result"],
       output: JOB,
-      errors: { 400: "the file is refused: details.reason names why (archive, format, format-version, invalid-entry, duplicate-id, checksum, limit)", 404: "no upload params.id of the caller", 409: "the upload is not complete or is staged already", 415: "the file is neither a ZIP archive nor JSON" },
+      errors: { 400: "the file is refused: details.reason names why (archive, format, format-version, invalid-entry, duplicate-id, checksum, limit)", 404: "no upload params.id of the caller", 409: "the upload is not complete or is staged already (`details.reason` `phase`, with `details.phase`)", 415: "the file is neither a ZIP archive nor JSON" },
     },
     job: {
       effect: "read",
@@ -395,7 +396,7 @@ export default defineModule({
       writes: ["result"],
       input: { type: "object", properties: { mode: { type: "string", enum: MODES }, omitHiddenBlocks: { type: "boolean" } }, required: ["mode"], additionalProperties: false },
       output: JOB,
-      errors: { 400: "missing id or mode, an omitHiddenBlocks that is not a boolean, or omitHiddenBlocks when no collection of the file has an export route that names blockFields (`details.reason` `omit-hidden-blocks`)", 404: "no job params.id of the caller", 409: "the job is neither staged nor checked" },
+      errors: { 400: "missing id or mode, an omitHiddenBlocks that is not a boolean, or omitHiddenBlocks when no collection of the file has an export route that names blockFields (`details.reason` `omit-hidden-blocks`)", 404: "no job params.id of the caller", 409: "the job is neither staged nor checked (`details.reason` `phase`, with `details.phase`)" },
     },
     confirm: {
       effect: "write",
@@ -404,7 +405,7 @@ export default defineModule({
       writes: ["result"],
       input: { type: "object", properties: { conflictMode: { type: "string", enum: CONFLICT_MODES }, includeBroken: { type: "boolean" }, removeHiddenBlocks: { type: "boolean" } }, additionalProperties: false },
       output: JOB,
-      errors: { 400: "missing id, an invalid conflictMode, includeBroken or removeHiddenBlocks, or removeHiddenBlocks with a conflictMode other than overwrite", 403: "the caller did not create the job (`details.reason` `creator`)", 404: "no such job", 409: "the job is not checked, or stop mode and the check found conflicting, changed or invalid entries (`details.reason` `stop`)" },
+      errors: { 400: "missing id, an invalid conflictMode, includeBroken or removeHiddenBlocks, or removeHiddenBlocks with a conflictMode other than overwrite", 403: "the caller did not create the job (`details.reason` `creator`)", 404: "no such job", 409: "the job is not checked (`details.reason` `phase`, with `details.phase`), or stop mode and the check found conflicting, changed or invalid entries (`details.reason` `stop`)" },
     },
     cancel: {
       effect: "write",
@@ -412,7 +413,7 @@ export default defineModule({
       reads: ["params.id"],
       writes: ["result"],
       output: JOB,
-      errors: { 400: "missing id", 404: "no such job", 409: "the job is past cancelling" },
+      errors: { 400: "missing id", 404: "no such job", 409: "the job is past cancelling (`details.reason` `phase`, with `details.phase`)" },
     },
     retry: {
       effect: "write",
@@ -420,7 +421,7 @@ export default defineModule({
       reads: ["params.id", "identity"],
       writes: ["result"],
       output: JOB,
-      errors: { 400: "missing id", 403: "the caller did not create the job (`details.reason` `creator`)", 404: "no such job", 409: "the job is not finished or has no failed entries" },
+      errors: { 400: "missing id", 403: "the caller did not create the job (`details.reason` `creator`)", 404: "no such job", 409: "the job is not finished (`details.reason` `phase`, with `details.phase`) or has no failed entries (`none-failed`)" },
     },
     report: {
       effect: "read",
@@ -445,7 +446,7 @@ export default defineModule({
       reads: ["params.id"],
       writes: ["result"],
       output: JOB,
-      errors: { 400: "missing id", 404: `no such job, or a job that is not of kind ${kind}`, 409: "the job is past cancelling" },
+      errors: { 400: "missing id", 404: `no such job, or a job that is not of kind ${kind}`, 409: "the job is past cancelling (`details.reason` `phase`, with `details.phase`)" },
     }),
     readReport: (kind: string) => ({
       effect: "read" as const,
@@ -486,7 +487,7 @@ export default defineModule({
       writes: ["result"],
       input: EXPORT_REQUEST,
       output: JOB,
-      errors: { 400: EXPORT_REQUEST_REFUSALS, 409: "an export of the caller is still running (`details.reason` `limit`)" },
+      errors: { 400: EXPORT_REQUEST_REFUSALS, 409: "an export of the caller is still running (`details.reason` `export-running`)" },
     },
     describeExport: {
       effect: "read",
@@ -504,7 +505,7 @@ export default defineModule({
       writes: ["result"],
       binary: true,
       query: { part: { type: "integer", minimum: 0 } },
-      errors: { 400: "missing id or a malformed part", 403: "the caller did not start the export (`details.reason` `creator`)", 404: "no such export, or no such part", 409: "the export is not finished (`details.reason` `phase`)" },
+      errors: { 400: "missing id or a malformed part", 403: "the caller did not start the export (`details.reason` `creator`)", 404: "no such export, or no such part", 409: "the export is not finished (`details.reason` `phase`, with `details.phase`)" },
     },
     loadExportChunk: (pipeline: string) => ({
       effect: "write" as const,

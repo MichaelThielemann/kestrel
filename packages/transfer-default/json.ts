@@ -23,7 +23,7 @@ function depthProblem(text: string): string | null {
   return null;
 }
 
-/** Parses untrusted JSON text: refuses nesting deeper than 64 levels and the keys `__proto__`, `constructor` and `prototype` at any depth. */
+/** Parses untrusted JSON text: refuses nesting deeper than 64 levels and the keys `__proto__`, `constructor` and `prototype` at any depth. A message never quotes the text. */
 export function readJson(text: string): JsonRead {
   const deep = depthProblem(text);
   if (deep !== null) return { ok: false, message: deep };
@@ -35,7 +35,8 @@ export function readJson(text: string): JsonRead {
       return inner;
     });
   } catch (error) {
-    return { ok: false, message: `not valid JSON (${error instanceof Error ? error.message : String(error)})` };
+    const place = error instanceof Error ? /at position \d+/.exec(error.message)?.[0] : undefined;
+    return { ok: false, message: place === undefined ? "not valid JSON" : `not valid JSON ${place}` };
   }
   if (found.key !== null) return { ok: false, message: `the key "${found.key}" is not allowed` };
   return { ok: true, value };

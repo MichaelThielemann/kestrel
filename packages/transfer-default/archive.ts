@@ -61,7 +61,7 @@ export function createArchiveWriter(blobs: Blobstore, prefix: string, partBytes:
   };
 
   const flush = async (all: boolean): Promise<Result<void, KestrelError>> => {
-    if (broken !== null) return err(failure("INTERNAL", `transfer/default: writing the archive failed: ${String(broken)}`));
+    if (broken !== null) return err(failure("INTERNAL", "transfer/default: compressing the archive of an export failed, so its file was not written", { cause: broken }));
     while (bufferedBytes >= partBytes || (all && bufferedBytes > 0)) {
       const data = take(Math.min(partBytes, bufferedBytes));
       const key = `${prefix}${parts.length}-${randomUUID()}`;

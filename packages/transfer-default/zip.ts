@@ -216,12 +216,18 @@ export async function openArchive(source: ByteSource, limits: ArchiveLimits): Pr
   return { ok: true, members };
 }
 
+/** How many bytes the members of an archive may inflate to together, and how many of them are left. */
+export interface Budget {
+  readonly total: number;
+  remaining: number;
+}
+
 /**
  * Inflates one member chunk by chunk into `sink`, counting the bytes as they come: refuses a member that inflates
  * past its declared size, past a ratio of 100 or past `budget.remaining`, one that ends short of its declared size,
  * and one whose CRC32 differs. `sink` answers a refusal of its own or `null`.
  */
-export async function inflateMember(source: ByteSource, member: Member, budget: { remaining: number }, sink: (chunk: Uint8Array) => Promise<ReadFailure | null>): Promise<ReadFailure | null> {
+export async function inflateMember(source: ByteSource, member: Member, budget: Budget, sink: (chunk: Uint8Array) => Promise<ReadFailure | null>): Promise<ReadFailure | null> {
   const limit = Math.min(member.size, MAX_RATIO * Math.max(member.compressedSize, 1));
   let produced = 0;
   let crc = 0;
@@ -248,7 +254,7 @@ export async function inflateMember(source: ByteSource, member: Member, budget: 
       return refused(`the member "${member.name}" is not valid deflate data`);
     }
     if (overflow !== null) return refused(overflow);
-    if (overflowLimit !== null) return refused("the archive inflates past maxUncompressedBytes", overflowLimit);
+    if (overflowLimit !== null) return refused(`the archive unpacks to more than ${budget.total} bytes`, overflowLimit);
     for (const chunk of pending) {
       crc = crc32(crc, chunk);
       const problem = await sink(chunk);

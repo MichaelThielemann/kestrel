@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Trigger } from "@michaelthielemann/kestrel/context";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
-import type { Logger } from "@michaelthielemann/kestrel/logger";
+import { errorData, logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { RunEndEvent } from "@michaelthielemann/kestrel";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
@@ -16,7 +16,10 @@ import { scheduledEvent, type ExportRoute } from "./derive.ts";
 import { failureLine } from "./failureLine.ts";
 import { contentMember, MEDIA_MEMBER, USERS_MEMBER } from "./format.ts";
 import { exportBlockFields } from "./hidden-blocks.ts";
+import { failedLine, outOfTime, placeAndCause, readFailure, spentRead } from "./failedExport.ts";
+import { BLOCK_FIELDS_HINT } from "./hints.ts";
 import { packExport } from "./pack.ts";
+import { brokenPart } from "./source.ts";
 import { stagedPrefix } from "./staging.ts";
 import { ENTRIES, JOBS, UNCHECKED, UNSCHEDULED, type EntryRow, type ExportPlan, type ExportTask, type JobRow, type Refusal } from "./store.ts";
 import { raiseFailed } from "./failed-event.ts";
@@ -146,6 +149,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     const failed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: { in: RUNNING }, ...held }, { phase: "failed", failure: refusal, runId: null, claimedAt: null, exportLock: null, finishedAt: at, expiresAt: at + config.exportTtlSeconds * 1000, busyAt: 0, updatedAt: at });
     if (isErr(failed)) return failed.error;
     if (failed.value !== 1) return null;
+    if (deps.logger !== undefined) logWarn(deps.logger, `transfer/default: the export failed and has no file: ${refusal.message}`, failedLine(job.id, refusal));
     await raiseFailed(events, deps.logger, job, refusal.reason);
     const parts = await removePrefix(archivePrefix(job.id));
     return parts ?? removeRead(job.id);
@@ -153,7 +157,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
 
   const raise = async (job: JobRow, plan: ExportPlan, task: ExportTask): Promise<KestrelError | null> => {
     if (!routes.has(task.pipeline)) return fail(job, { reason: "route", message: `the export pipeline ${task.pipeline} is not configured any more`, member: memberOf(task) });
-    if (job.attempts >= config.maxAttempts) return fail(job, { reason: "attempts", message: `reading ${memberOf(task)} failed ${job.attempts} times`, member: memberOf(task) });
+    if (job.attempts >= config.maxAttempts) return fail(job, spentRead(job.attempts, plan, memberOf(task)));
     const generation = job.generation + 1;
     const claimed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "exporting", generation: job.generation, runId: null }, { generation, plan: { ...plan, scheduledAt: now() }, updatedAt: now() });
     if (isErr(claimed)) return claimed.error;
@@ -161,7 +165,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     try {
       await events.emit(scheduledEvent(task.pipeline), { jobId: job.id, nonce: job.nonce, generation, coalesceKey: `transfer:${job.id}:export:${generation}` });
     } catch (error) {
-      deps.logger?.error("transfer/default: raising an export chunk failed; transfer.advance raises it again after stuckAfterSeconds", { jobId: job.id, error: error instanceof Error ? error.message : String(error) });
+      deps.logger?.error("transfer/default: raising an export chunk failed; transfer.advance raises it again after stuckAfterSeconds", { jobId: job.id, ...errorData(error) });
     }
     return null;
   };
@@ -218,7 +222,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     try {
       await events.emit("transfer.finished", { jobId: job.id, userId: job.userId, kind: "export", counts, failed: 0 });
     } catch (error) {
-      deps.logger?.error("transfer/default: transfer.finished could not be raised", { jobId: job.id, error: error instanceof Error ? error.message : String(error) });
+      deps.logger?.error("transfer/default: transfer.finished could not be raised", { jobId: job.id, ...errorData(error) });
     }
     return null;
   };
@@ -381,7 +385,10 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     if (request.users === true && byArea("users") === undefined) return invalid("no export pipeline reads users");
     if (collections.length === 0 && request.media !== true && request.users !== true) return invalid("choose at least one collection, media or users");
     const blockFields = exportBlockFields(collections, config.exports);
-    if (request.omitHiddenBlocks === true && blockFields.size === 0) return invalid(`omitHiddenBlocks needs a chosen collection whose export route names its block fields (blockFields), and ${collections.length === 0 ? "no collection is chosen" : `none of ${collections.map((collection) => `"${collection}"`).join(", ")} does`}`);
+    if (request.omitHiddenBlocks === true && blockFields.size === 0) {
+      const cause = collections.length === 0 ? "no collection is chosen" : `no export route names block fields for ${collections.map((collection) => `"${collection}"`).join(", ")}`;
+      return err(failure("VALIDATION", `transfer/default: omitHiddenBlocks has nothing to leave out, because ${cause}`, { details: { reason: "omit-hidden-blocks" }, ...(collections.length === 0 ? {} : { hint: BLOCK_FIELDS_HINT }) }));
+    }
     const known = deps.content?.model().locales ?? [];
     const outside = (request.locales ?? []).find((locale) => !known.includes(locale));
     if (outside !== undefined) return invalid(`the locale "${outside}" is not one of the site's locales`);
@@ -414,7 +421,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       const expired = await db.findMany<JobRow>(JOBS, { kind: "export", phase: { in: RUNNING }, expiresAt: { lt: now() } }, { limit: 100 });
       if (isErr(expired)) return expired;
       for (const job of expired.value.items) {
-        const failed = await fail(job, { reason: "expired", message: "the export ran longer than the jobs are kept" });
+        const failed = await fail(job, outOfTime(job));
         if (failed !== null) return err(failed);
       }
       return ok({ failed: expired.value.items.length });
@@ -430,7 +437,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       const { tasks, omittableBlockFields } = described.value;
       const at = now();
       const created = await db.createOne<JobRow>(JOBS, { id: randomUUID(), userId, phase: "exporting", size: 0, sha256: "", received: 0, parts: [], createdAt: at, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS, failure: null, manifest: null, counts: null, ...UNCHECKED, kind: "export", nonce: randomUUID(), plan: { tasks, task: 0, offset: 0, scheduledAt: null, rows: 0, omitHiddenBlocks: request.omitHiddenBlocks === true, omittableBlockFields }, exportLock: userId });
-      if (isErr(created)) return created.error.code === "CONFLICT" && created.error.details?.field === "exportLock" ? err(failure("CONFLICT", "transfer/default: an export of the caller is still running; wait for it or cancel it", { details: { reason: "limit" } })) : created;
+      if (isErr(created)) return created.error.code === "CONFLICT" && created.error.details?.field === "exportLock" ? err(failure("CONFLICT", "transfer/default: an export of this account is still running, so no other was started", { details: { reason: "export-running" }, hint: "wait for the running export or cancel it" })) : created;
       nudge();
       return created;
     },
@@ -471,7 +478,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       if (isErr(rows)) return rows;
       const step = info.chunkOf(task.pipeline) ?? items.length;
       const more = total !== null && items.length > 0 && plan.offset + step < total;
-      const next: ExportPlan = { ...plan, task: more ? plan.task : plan.task + 1, offset: more ? plan.offset + step : 0, scheduledAt: null, rows: rows.value };
+      const next: ExportPlan = { ...plan, task: more ? plan.task : plan.task + 1, offset: more ? plan.offset + step : 0, scheduledAt: null, rows: rows.value, progressAt: now(), failed: null };
       const moved = await db.updateMany<JobRow>(JOBS, { id: job.id, runId, phase: "exporting" }, { plan: next, runId: null, claimedAt: null, attempts: 0, updatedAt: now() });
       if (isErr(moved)) return moved;
       if (moved.value === 1) return ok({ items: items.length });
@@ -495,12 +502,13 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
         const job = found.value;
         if (job === null || job.plan === null) return null;
         const task = job.plan.tasks[job.plan.task];
+        const failure = readFailure(event);
         if (event.retryable === true && job.attempts < config.maxAttempts) {
-          const released = await db.updateMany<JobRow>(JOBS, { id: job.id, runId: event.runId }, { runId: null, claimedAt: null, plan: { ...job.plan, scheduledAt: null }, updatedAt: now() });
+          const released = await db.updateMany<JobRow>(JOBS, { id: job.id, runId: event.runId }, { runId: null, claimedAt: null, plan: { ...job.plan, scheduledAt: null, failed: failure }, updatedAt: now() });
           return isErr(released) ? released.error : null;
         }
-        const reason = event.code === "FORBIDDEN" || event.code === "UNAUTHENTICATED" ? event.code.toLowerCase() : "read";
-        return fail(job, { reason, message: `reading ${task === undefined ? "the export" : memberOf(task)} failed${event.step === undefined ? "" : ` at ${event.step}`}: ${event.message ?? event.code ?? String(event.status)}`, ...(task === undefined ? {} : { member: memberOf(task) }) });
+        const reason = event.code === "FORBIDDEN" ? "forbidden" : event.code === "UNAUTHENTICATED" ? "unauthenticated" : "read";
+        return fail(job, { reason, message: `reading ${task === undefined ? "the export" : memberOf(task)} failed${placeAndCause(failure)}`, ...(task === undefined ? {} : { member: memberOf(task) }), ...(failure.cause === undefined ? {} : { cause: failure.cause }) });
       })().then((refused) => {
         if (refused !== null) notRecorded(refused);
       }, notRecorded).then(nudge);
@@ -519,7 +527,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       if (stored === undefined) return err(failure("NOT_FOUND", `transfer/default: the export has ${job.parts.length} parts, numbered from 0`));
       const got = await blobs.get(stored.key);
       if (isErr(got)) return got;
-      if (got.value === null || got.value.length !== stored.size) return err(failure("TRANSIENT", "transfer/default: a part of the export is missing from the blobstore"));
+      if (got.value === null || got.value.length !== stored.size) return err(brokenPart(`part ${part} of the export`, got.value, stored.size, "the file cannot be downloaded whole", "start the export again"));
       return ok({ data: got.value, parts: job.parts.length });
     },
   };

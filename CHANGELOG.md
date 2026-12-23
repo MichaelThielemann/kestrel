@@ -62,6 +62,23 @@ section and later are checked against the rule reference.
   decided. An entry a store refuses for good is `failed` after one attempt, and `transfer.retry` repeats it with the others;
   one that ended in `RATE_LIMITED` is now repeated.
   Upgrade rule: none, by hand
+- `transfer-default`: a reason that stood for several causes keeps the one its name states, and the others have a value of
+  their own. A client that reads one of these four values adds the new ones. Jobs and entries stored by a 6.x server keep
+  the value they have.
+
+  | Where | 6.x | 7.0 |
+  |---|---|---|
+  | `details.reason` of a refused request | `limit` | `limit`: a file or its upload is over the limit `details.limit` names |
+  | | | `too-many-uploads`: the user has `maxOpenUploads` uploads open |
+  | | | `export-running`: another export of the user is still running |
+  | `failure.reason` of a job, `reason` of `transfer.failed` | `attempts` | `attempts`: `maxAttempts` runs, none of which left a cause |
+  | | | `read`: a run left a cause, which `failure.message` and, when the run named a reason, `failure.cause` carry |
+  | `reason` of an entry after the check | `no-outcome`, `attempts` | `no-outcome`: the last run left no outcome; `attempts`: no run left a cause |
+  | | | `check-failed`: the last run reported a failure, which `failure` carries |
+  | `reason` of an entry with the outcome `deferred` | `relink-not-run` | `relink-not-run`: the job was cancelled before its references were filled in |
+  | | | `target-not-imported`: the import did not write the entry it refers to; `transfer.retry` fills it in |
+
+  Upgrade rule: none, by hand
 - `delivery-static`: the failure of `delivery.exportIndexes`, `delivery.exportLlmsFull`, `delivery.exportSearchIndex` and
   `delivery.exportData` ends in the cause, where it was `… – try again (<cause>)`, and keeps `retryable` and
   `details.reason` of that cause.
@@ -1325,6 +1342,12 @@ section and later are checked against the rule reference.
   `media-default`: each exports the values of its `details.reason` with the situation they stand for (`AUTHN_REASONS`,
   `AUTHZ_REASONS`, `CONTENT_REASONS`, `SITE_REASONS`, `WORKFLOW_REASONS`, `REVISIONS_REASONS`, `MEDIA_REASONS`), listed in
   its README.
+- `transfer-default`: `TRANSFER_REQUEST_REASONS`, `TRANSFER_JOB_REASONS` and `TRANSFER_ENTRY_REASONS` list the reasons of a
+  refused request, of a failed job and of an entry of the report, each with the situation it stands for. New reasons are
+  `part-missing` and `file-missing` for a stored file the blobstore has lost, and `omit-hidden-blocks` also for an export.
+- `transfer-default`: the `failure` of an export that could not read an area carries the reason of the failed run in
+  `cause`, and that of an export whose time was over the time of its last progress in `progressAt`. An export that fails
+  leaves a warning in the log. The `failure` of an entry no run of which left an outcome has a `reason`.
 - `media-default`: `details.reason` `strip-disabled` when `media.stripStored` runs while `stripImageMetadata` is off, and
   `stale` when an item changed before its replacement or the removal of its metadata was recorded.
 - `contracts`: a `MigrationNote` of a storage migration may carry a `code`, a fixed word for the finding. The note of
@@ -1375,6 +1398,10 @@ section and later are checked against the rule reference.
   promised that a repetition after `Retry-After` helps.
 - `delivery-static`, `images-default`, `media-default`, `transfer-default`, `replication-sqlite`: the log line of work a
   store failure interrupted has `cause`, which names the file or object, `reason` and `hint` beside `error`.
+- `transfer-default`: a refusal says what happened and why, and the fix stands in the `hint` of its log line. Every answer
+  with the reason `phase` names the phase in `details.phase`, also when the job changed while the request ran, and the
+  refusal to stage an upload says whether it is incomplete, refused or staged already. The message for a refused file
+  quotes no username and no text of the file, since it is stored with the job.
 - `media-default`: a refusal says what happened and why, and the fix stands in the `hint` of its log line: another image
   format, a smaller picture, `replaceOriginals`, `stripImageMetadata`, `unstrippableImages`, `maxPixels` or
   `uploadStaleAfterMs`. The refusal of a listing names the permission it needs. An original the blob store has lost is

@@ -383,7 +383,7 @@ describe("kestrel transfer", () => {
     const plain = await server();
     const refused = await runWithInput(exportArgs(plain.url, plain.description), `${PASSWORD}\n`, dir);
     expect(refused.code).toBe(1);
-    expect(refused.stderr).toContain('omitHiddenBlocks needs a chosen collection whose export route names its block fields (blockFields), and none of "pages" does');
+    expect(refused.stderr).toContain('omitHiddenBlocks has nothing to leave out, because no export route names block fields for "pages"');
 
     const source = await server({ blockFields: ["body"] });
     expect((await source.kestrel.run("seedPage", { trigger: { kind: "http", name: "test" }, payload: { title: "Start", body } })).status).toBe(200);
@@ -409,7 +409,7 @@ describe("kestrel transfer", () => {
     write("11111111-1111-4111-8111-111111111111");
     const refused = await runWithInput(importArgs(plain.url, plain.description, []), `${PASSWORD}\n`, dir);
     expect(refused.code).toBe(1);
-    expect(refused.stderr).toContain('omitHiddenBlocks needs a collection of the file whose export route names its block fields (blockFields) as json fields of the file, and none of "pages" does');
+    expect(refused.stderr).toContain('omitHiddenBlocks has nothing to leave out, because no export route names a block field the file has for "pages"');
 
     const fresh = await server({ blockFields: ["body"] });
     const created = await runWithInput(importArgs(fresh.url, fresh.description, []), `${PASSWORD}\n`, dir);

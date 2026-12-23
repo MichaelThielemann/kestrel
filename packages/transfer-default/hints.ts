@@ -1,0 +1,21 @@
+import type { TransferJobReason } from "./reasons.ts";
+
+/** The fix for a file over a limit, by the limit its refusal names. */
+export const LIMIT_HINTS: Readonly<Record<string, string>> = {
+  maxArchiveBytes: "send a smaller file, or raise maxArchiveBytes",
+  maxParts: "send larger parts, or raise maxParts",
+  maxUncompressedBytes: "raise maxUncompressedBytes, or export less at once",
+  maxEntries: "raise maxEntries, or export less at once",
+  maxImportEntries: "raise maxImportEntries, or export less at once",
+  maxEntryBytes: "raise maxEntryBytes",
+  maxJsonBytes: "send the file as a ZIP archive, or raise maxJsonBytes",
+};
+
+/** The fix for an export that failed, by the reason of its job. */
+export const EXPORT_HINTS: Partial<Readonly<Record<TransferJobReason, string>>> = {
+  attempts: "look in the log for a restart of the server; when one read takes longer than stuckAfterSeconds, raise it",
+  expired: "run transfer.advance every minute; when the export kept moving, export less at once or raise jobRetentionDays",
+};
+
+export const BLOCK_FIELDS_HINT = "name the json fields that hold blocks as blockFields on the export route of the collection";
+export const UPLOAD_AGAIN_HINT = "upload the file again";

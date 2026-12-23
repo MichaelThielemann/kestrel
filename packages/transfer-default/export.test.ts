@@ -462,7 +462,7 @@ describe("transfer/default export", () => {
 
     const started = await run(source, "startExport", { headers, body: { content: ["pages"] } });
     const again = await source.run("startExport", { trigger: http, headers, body: { users: true } });
-    expect(again).toMatchObject({ status: 409, details: { reason: "limit" } });
+    expect(again).toMatchObject({ status: 409, details: { reason: "export-running" } });
     expect((await run(source, "cancelTransfer", { headers: { "x-user-id": other }, params: { id: String(started.id) } })).phase).toBe("cancelled");
     expect((await source.run("startExport", { trigger: http, headers, body: { users: true } })).status).toBe(200);
     await new Promise((resolve) => setTimeout(resolve, 5));

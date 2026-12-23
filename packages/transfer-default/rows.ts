@@ -44,7 +44,7 @@ async function stagedFile(blobs: Blobstore, row: EntryRow): Promise<Result<Uint8
   for (const key of row.file ?? []) {
     const got = await blobs.get(key);
     if (isErr(got)) return got;
-    if (got.value === null) return err(failure("TRANSIENT", "transfer/default: a staged media file is missing from the blobstore"));
+    if (got.value === null) return err(failure("TRANSIENT", `transfer/default: the staged file of media item ${row.sourceId ?? row.n} is missing from the blobstore, so the item cannot be imported`, { details: { reason: "file-missing" }, hint: "upload and stage the file again" }));
     parts.push(got.value);
   }
   const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));

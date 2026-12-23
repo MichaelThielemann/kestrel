@@ -24,6 +24,18 @@ export function eventData(value: Record<string, unknown>): { jobId: string; entr
   return { jobId, entry, pass, nonce, generation };
 }
 
+const WRITTEN: Record<Pass, string> = { check: "", import: ", so whether it was written is not known", relink: ", so whether its cut references were filled in is not known" };
+
+/** How an entry is settled that is not run again: with the failure a run recorded, else with the reason that none did. */
+export function givenUp(row: EntryRow): Partial<EntryRow> {
+  const reason = row.state === "running" ? "no-outcome" : "attempts";
+  const message = reason === "no-outcome" ? `the entry was started and no outcome was recorded (attempts: ${row.attempts})${WRITTEN[row.pass ?? "import"]}` : `the entry was started ${row.attempts} times without success, and no cause was recorded`;
+  const failure = row.failure ?? { code: "TRANSIENT", reason, message };
+  if (row.pass !== "check") return { state: "settled", outcome: "failed", failure };
+  const verdict = row.state === "running" || row.failure === null ? reason : "check-failed";
+  return { state: "settled", outcome: null, check: { status: "invalid", reason: verdict, failure }, failure };
+}
+
 /** The notes of an entry with the lines a run reported, each line once. */
 export function withLines(stored: TransferReportLine[] | null, lines: TransferReportLine[]): Partial<Pick<EntryRow, "notes">> {
   if (lines.length === 0) return {};

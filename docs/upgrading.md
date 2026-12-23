@@ -621,6 +621,17 @@ lists match. Best call `deriveTransferPipelines` with the save pipelines and the
 list, write `transfer.recordCheck:importCheck` where `transfer.recordCheck` stood and start once: the boot error names each
 pipeline that differs and its derived steps, which you copy.
 
+### Reasons of transfer jobs and entries
+
+A client that shows its own text for `details.reason` of a `transfer.*` step, for `failure.reason` of a job, for `reason` of
+`transfer.failed` or for the `reason` of an entry needs texts for the new values. `limit`, `attempts`, `no-outcome` and
+`relink-not-run` stood for several causes in 6.x and now stand for one each; the CHANGELOG lists what took the place of the
+others, and the README of `transfer-default`, § Reasons, every value.
+
+The update changes no stored row. A job or an entry stored before it keeps its value, a finished or failed export for
+`exportTtlSeconds` and an import for `jobRetentionDays`, so for that time `attempts`, `no-outcome` and `relink-not-run` can
+still stand for the causes 6.x gave them.
+
 ### Page tree rules
 
 `site.indexPath` additionally refuses a save that gives a page with subpages or a mounted collection the home slug,

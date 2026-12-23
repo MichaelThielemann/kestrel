@@ -5,6 +5,8 @@ import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { TransferConfig } from "./config.ts";
 import { chosenBlockFields } from "./hidden-blocks.ts";
+import { BLOCK_FIELDS_HINT } from "./hints.ts";
+import { changedMeanwhile, wrongPhase } from "./phase.ts";
 import type { TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { OverwritePlan } from "./plan.ts";
 import { ENTRIES, JOBS, UNSCHEDULED, type ConflictMode, type EntryCheck, type EntryFailure, type EntryRow, type JobKind, type JobRow, type Mode, type Outcome, type Pass, type Summary } from "./store.ts";
@@ -55,11 +57,12 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       const job = await db.findOne<JobRow>(JOBS, { id: jobId });
       if (isErr(job)) return job;
       if (job.value === null || job.value.userId !== userId) return err(failure("NOT_FOUND", "transfer/default: no such job of the caller"));
-      if (job.value.phase !== "staged" && job.value.phase !== "checked") return err(failure("CONFLICT", "transfer/default: only a staged or checked job can be checked", { details: { reason: "phase", phase: job.value.phase } }));
+      if (job.value.phase !== "staged" && job.value.phase !== "checked") return err(wrongPhase(job.value, `the job is in phase ${job.value.phase}, and only a staged or checked job can be checked`));
       const chosen = omitHiddenBlocks ? chosenBlockFields(job.value.manifest, config.exports) : null;
       if (chosen !== null && chosen.size === 0) {
         const content = isRecord(job.value.manifest) && isRecord(job.value.manifest.areas) && isRecord(job.value.manifest.areas.content) ? Object.keys(job.value.manifest.areas.content) : [];
-        return err(failure("VALIDATION", `transfer/default: omitHiddenBlocks needs a collection of the file whose export route names its block fields (blockFields) as json fields of the file, and ${content.length === 0 ? "the file holds no collection" : `none of ${content.map((collection) => `"${collection}"`).join(", ")} does`}`, { details: { reason: "omit-hidden-blocks" } }));
+        const cause = content.length === 0 ? "the file holds no collection" : `no export route names a block field the file has for ${content.map((collection) => `"${collection}"`).join(", ")}`;
+        return err(failure("VALIDATION", `transfer/default: omitHiddenBlocks has nothing to leave out, because ${cause}`, { details: { reason: "omit-hidden-blocks" }, ...(content.length === 0 ? {} : { hint: BLOCK_FIELDS_HINT }) }));
       }
       const reset = await db.updateMany<EntryRow>(ENTRIES, { jobId }, { ...UNSCHEDULED, state: "staged", passes: [], updatedAt: now() });
       if (isErr(reset)) return reset;
@@ -68,7 +71,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       const at = now();
       const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: job.value.phase }, { phase: "checking", mode, nonce: randomUUID(), generation: job.value.generation + 1, summary: null, hiddenBlocks: null, overwrite: null, broken: null, incomplete: null, planned: false, wave: null, waves: null, conflictMode: null, removeHiddenBlocks: false, omitHiddenBlockFields: chosen === null ? null : Object.fromEntries(chosen), busyAt: 0, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS });
       if (isErr(updated)) return updated;
-      if (updated.value !== 1) return err(failure("CONFLICT", "transfer/default: the job changed meanwhile", { details: { reason: "phase" } }));
+      if (updated.value !== 1) return changedMeanwhile(db, jobId, "no check was started");
       const after = await db.findOne<JobRow>(JOBS, { id: jobId });
       return isErr(after) ? after : after.value === null ? err(failure("NOT_FOUND", "transfer/default: no such job")) : ok(after.value);
     },
@@ -80,14 +83,14 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       if (isErr(job)) return job;
       if (job.value === null) return err(failure("NOT_FOUND", "transfer/default: no such job"));
       if (job.value.userId !== userId) return err(failure("FORBIDDEN", "transfer/default: only the user who created the job can confirm it", { details: { reason: "creator" } }));
-      if (job.value.phase !== "checked") return err(failure("CONFLICT", "transfer/default: only a checked job can be confirmed", { details: { reason: "phase", phase: job.value.phase } }));
+      if (job.value.phase !== "checked") return err(wrongPhase(job.value, `the job is in phase ${job.value.phase}, and only a checked job can be confirmed`));
       if (conflictMode === "stop") {
         const blocking = stopBlocking(job.value.summary);
         if (blocking > 0) return err(failure("CONFLICT", `transfer/default: the check found ${blocking} conflicting, changed or invalid entries; the stop mode does not start`, { details: { reason: "stop", count: blocking } }));
       }
       const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: "checked" }, { phase: "importing", conflictMode, includeBroken, removeHiddenBlocks, planned: false, wave: null, waves: null, busyAt: 0, updatedAt: now() });
       if (isErr(updated)) return updated;
-      if (updated.value !== 1) return err(failure("CONFLICT", "transfer/default: the job changed meanwhile", { details: { reason: "phase" } }));
+      if (updated.value !== 1) return changedMeanwhile(db, jobId, "this request changed nothing");
       const after = await db.findOne<JobRow>(JOBS, { id: jobId });
       return isErr(after) ? after : after.value === null ? err(failure("NOT_FOUND", "transfer/default: no such job")) : ok(after.value);
     },
@@ -98,10 +101,10 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       if (isErr(job)) return job;
       if (job.value === null || (kind !== undefined && job.value.kind !== kind)) return err(failure("NOT_FOUND", "transfer/default: no such job"));
       const phase = job.value.phase;
-      if (phase !== "staged" && phase !== "checking" && phase !== "checked" && phase !== "importing" && phase !== "relinking" && phase !== "exporting" && phase !== "packing") return err(failure("CONFLICT", "transfer/default: the job cannot be cancelled now", { details: { reason: "phase", phase } }));
+      if (phase !== "staged" && phase !== "checking" && phase !== "checked" && phase !== "importing" && phase !== "relinking" && phase !== "exporting" && phase !== "packing") return err(wrongPhase(job.value, `a job in phase ${phase} cannot be cancelled`));
       const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase }, { phase: "cancelled", finishedAt: now(), updatedAt: now(), ...(job.value.kind === "export" ? { expiresAt: now(), runId: null, exportLock: null } : {}) });
       if (isErr(updated)) return updated;
-      if (updated.value !== 1) return err(failure("CONFLICT", "transfer/default: the job changed meanwhile", { details: { reason: "phase" } }));
+      if (updated.value !== 1) return changedMeanwhile(db, jobId, "this request changed nothing");
       if (phase === "importing" || phase === "relinking") {
         const deferred = await db.updateMany<EntryRow>(ENTRIES, { jobId, outcome: "deferred", state: { in: ["settled", "pending", "scheduled", "retrying"] } }, { state: "settled", reason: "relink-not-run", updatedAt: now() });
         if (isErr(deferred)) return deferred;
@@ -118,12 +121,12 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       if (isErr(job)) return job;
       if (job.value === null) return err(failure("NOT_FOUND", "transfer/default: no such job"));
       if (job.value.userId !== userId) return err(failure("FORBIDDEN", "transfer/default: only the user who created the job can retry it", { details: { reason: "creator" } }));
-      if (job.value.phase !== "finished" || job.value.kind === "export") return err(failure("CONFLICT", "transfer/default: only a finished import can retry its failed entries", { details: { reason: "phase", phase: job.value.phase } }));
+      if (job.value.phase !== "finished" || job.value.kind === "export") return err(wrongPhase(job.value, `the ${job.value.kind} is in phase ${job.value.phase}, and only a finished import can retry its failed entries`));
       const failed = await db.updateMany<EntryRow>(ENTRIES, { jobId, outcome: "failed" }, { state: "pending", outcome: null, failure: null, attempts: 0, runId: null, updatedAt: now() });
       if (isErr(failed)) return failed;
       const stopped = await db.updateMany<EntryRow>(ENTRIES, { jobId, outcome: "skipped", reason: "stopped" }, { state: "pending", outcome: null, reason: null, attempts: 0, runId: null, updatedAt: now() });
       if (isErr(stopped)) return stopped;
-      const unlinked = await db.updateMany<EntryRow>(ENTRIES, { jobId, outcome: "deferred", reason: "relink-not-run" }, { relink: true, reason: null, updatedAt: now() });
+      const unlinked = await db.updateMany<EntryRow>(ENTRIES, { jobId, outcome: "deferred", reason: { in: ["relink-not-run", "target-not-imported"] } }, { relink: true, reason: null, updatedAt: now() });
       if (isErr(unlinked)) return unlinked;
       if (failed.value + stopped.value + unlinked.value === 0) return err(failure("CONFLICT", "transfer/default: the job has no failed entries and no unlinked references", { details: { reason: "none-failed" } }));
       const next = await db.findMany<EntryRow>(ENTRIES, { jobId, state: "pending", pass: "import" }, { sort: { wave: "asc" }, limit: 1 });

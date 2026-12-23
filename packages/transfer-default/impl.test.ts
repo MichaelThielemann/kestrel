@@ -314,7 +314,7 @@ describe("uploads in parts", () => {
     const { transfer } = await harness({ maxArchiveBytes: 1000, maxOpenUploads: 1 });
     expect(expectErr(await transfer.createUpload(ANNA, 1001, sha(encode("x"))), "PAYLOAD_TOO_LARGE").details).toMatchObject({ limit: "maxArchiveBytes" });
     expectOk(await transfer.createUpload(ANNA, 10, sha(encode("x"))));
-    expect(expectErr(await transfer.createUpload(ANNA, 10, sha(encode("x"))), "CONFLICT").details).toMatchObject({ limit: "maxOpenUploads" });
+    expect(expectErr(await transfer.createUpload(ANNA, 10, sha(encode("x"))), "CONFLICT").details).toMatchObject({ reason: "too-many-uploads", limit: "maxOpenUploads" });
     expectOk(await transfer.createUpload(BEN, 10, sha(encode("x"))));
   });
 

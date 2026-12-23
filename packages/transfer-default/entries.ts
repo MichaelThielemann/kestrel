@@ -3,6 +3,7 @@ import { isErr } from "@michaelthielemann/kestrel/result";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { z } from "zod";
 import { contentEntrySchema, firstIssue, mediaEntrySchema, userEntrySchema, type ContentEntry, type Manifest, type MediaEntry } from "./format.ts";
+import type { TransferFileReason } from "./reasons.ts";
 import { ENTRIES, UNSCHEDULED, type Area, type Counts, type EntryRow, type Refusal } from "./store.ts";
 
 const BATCH = 200;
@@ -42,7 +43,7 @@ export class EntryWriter {
     this.defaultLocale = defaultLocale;
   }
 
-  private refuse(reason: string, message: string, origin: Origin): Refusal {
+  private refuse(reason: TransferFileReason, message: string, origin: Origin): Refusal {
     return { reason, message, member: origin.member, ...(origin.line === undefined ? {} : { line: origin.line }) };
   }
 
@@ -129,7 +130,7 @@ export class EntryWriter {
     const parsed = userEntrySchema.safeParse(value);
     if (!parsed.success) return this.refuse("invalid-entry", firstIssue(parsed.error), origin);
     if (!this.firstUse("users", parsed.data.id)) return this.refuse("duplicate-id", `the id ${parsed.data.id} occurs twice in users`, origin);
-    if (!this.firstUse("usernames", parsed.data.username)) return this.refuse("duplicate-id", `the username "${parsed.data.username}" occurs twice in users`, origin);
+    if (!this.firstUse("usernames", parsed.data.username)) return this.refuse("duplicate-id", "a username occurs twice in users", origin);
     const limited = this.counted(origin);
     if (limited !== null) return limited;
     this.counts.users++;

@@ -90,7 +90,7 @@ describe("transfer/default export races", () => {
     const [a, b] = await Promise.all([late.start("u", { users: true }), early.start("u", { users: true })]);
     const answers = [a, b];
     expect(answers.filter((answer) => answer.ok)).toHaveLength(1);
-    expect(answers.find((answer) => !answer.ok)).toMatchObject({ ok: false, error: { code: "CONFLICT", details: { reason: "limit" } } });
+    expect(answers.find((answer) => !answer.ok)).toMatchObject({ ok: false, error: { code: "CONFLICT", details: { reason: "export-running" } } });
     expect(expectOk(await db.count(JOBS, { userId: "u" }))).toBe(1);
     expectOk(await early.start("v", { users: true }));
     const running = expectOk(await db.findOne<JobRow>(JOBS, { userId: "u" }));

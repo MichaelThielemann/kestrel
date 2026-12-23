@@ -7,7 +7,7 @@ export const CONFLICT_MODES = ["skip", "overwrite", "stop"];
 
 const REFUSAL: JsonSchema = {
   type: ["object", "null"],
-  properties: { reason: { type: "string" }, message: { type: "string" }, member: { type: "string" }, line: { type: "integer" }, limit: { type: "string" } },
+  properties: { reason: { type: "string" }, message: { type: "string" }, member: { type: "string" }, line: { type: "integer" }, limit: { type: "string" }, cause: { type: "string", description: "For an export that could not read an area: the details.reason of the failed run, when it named one" }, progressAt: { type: "integer", description: "For an export whose time was over: when it last finished a read, when that is known" } },
   required: ["reason", "message"],
 };
 

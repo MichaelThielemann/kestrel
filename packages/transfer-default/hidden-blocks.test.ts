@@ -281,7 +281,7 @@ describe("transfer/default: hidden blocks in an export", () => {
     const site = await seed(source);
     const refused = await source.run("t.startExport", { trigger: http, headers: site.admin, body: { content: ["pages"], omitHiddenBlocks: true } });
     expect(refused).toMatchObject({ status: 400 });
-    expect(JSON.stringify(refused)).toMatch(/omitHiddenBlocks needs a chosen collection whose export route names its block fields \(blockFields\), and none of \\"pages\\" does/);
+    expect(JSON.stringify(refused)).toMatch(/omitHiddenBlocks has nothing to leave out, because no export route names block fields for \\"pages\\"/);
     expect((await source.run("t.startExport", { trigger: http, headers: site.admin, body: { content: ["pages"], omitHiddenBlocks: "yes" } })).status).toBe(400);
     const mixed = await boot([EXPORTS[0], PLAIN[1]].filter((route): route is ExportRoute => route !== undefined));
     const mixedSite = await seed(mixed);
@@ -300,7 +300,7 @@ describe("transfer/default: hidden blocks in an export", () => {
     const started = await mixed.run("t.startExport", { trigger: http, headers: site.admin, body: { content: ["settings"], omitHiddenBlocks: true } });
     expect(described).toMatchObject({ status: 400 });
     expect(started).toMatchObject({ status: 400 });
-    for (const refusal of [described, started]) expect(JSON.stringify(refusal)).toMatch(/omitHiddenBlocks needs a chosen collection whose export route names its block fields \(blockFields\), and none of \\"settings\\" does/);
+    for (const refusal of [described, started]) expect(JSON.stringify(refusal)).toMatch(/omitHiddenBlocks has nothing to leave out, because no export route names block fields for \\"settings\\"/);
     expect((await mixed.run("t.describeExport", { trigger: http, headers: site.admin, body: { content: ["unknown"] } })).status).toBe(400);
     expect((await mixed.run("t.describeExport", { trigger: http, headers: site.admin, body: { content: "pages" } })).status).toBe(400);
   });
@@ -496,7 +496,7 @@ describe("transfer/default: an import that drops the hidden blocks of a complete
     expect((await call(target, "t.job", { headers: owner, params: { id } })).omittableBlockFields).toEqual({});
     const refused = await target.run("t.check", { trigger: http, headers: owner, params: { id }, body: { mode: "migration", omitHiddenBlocks: true } });
     expect(refused).toMatchObject({ status: 400, details: { reason: "omit-hidden-blocks" } });
-    expect(JSON.stringify(refused)).toContain('omitHiddenBlocks needs a collection of the file whose export route names its block fields (blockFields) as json fields of the file, and none of \\"pages\\", \\"settings\\" does');
+    expect(JSON.stringify(refused)).toContain('omitHiddenBlocks has nothing to leave out, because no export route names a block field the file has for \\"pages\\", \\"settings\\"');
     expect((await target.run("t.check", { trigger: http, headers: owner, params: { id }, body: { mode: "migration", omitHiddenBlocks: "yes" } })).status).toBe(400);
     expect((await call(target, "t.job", { headers: owner, params: { id } })).phase).toBe("staged");
   });

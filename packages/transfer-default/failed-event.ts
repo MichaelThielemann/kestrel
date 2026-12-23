@@ -1,5 +1,5 @@
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
-import type { Logger } from "@michaelthielemann/kestrel/logger";
+import { errorData, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { JobKind } from "./store.ts";
 
 /** Raises `transfer.failed` for a job that ended in phase `failed`; a bus that rejects is logged, never thrown. */
@@ -7,7 +7,7 @@ export async function raiseFailed(events: Events, logger: Logger | undefined, jo
   try {
     await events.emit("transfer.failed", { jobId: job.id, userId: job.userId, kind: job.kind, reason });
   } catch (error) {
-    logger?.error("transfer/default: transfer.failed could not be raised", { jobId: job.id, error: error instanceof Error ? error.message : String(error) });
+    logger?.error("transfer/default: transfer.failed could not be raised", { jobId: job.id, ...errorData(error) });
   }
 }
 

@@ -417,13 +417,13 @@ describe("transfer/default import", () => {
     expect(content(A)).toMatchObject({ outcome: "failed", failure: { code: "CONFLICT", reason: "locked" } });
     expect(content(A, "en")).toMatchObject({ outcome: "skipped", reason: "stopped" });
     expect(content(C)).toMatchObject({ outcome: "skipped", reason: "stopped" });
-    expect(content(B)).toMatchObject({ outcome: "deferred", reason: "relink-not-run", problems: { defer: ["parent"] } });
+    expect(content(B)).toMatchObject({ outcome: "deferred", reason: "target-not-imported", problems: { defer: ["parent"] } });
     expect(await page(kestrel, B)).toMatchObject({ parent: null });
     LOCKED.clear();
     expect((await kestrel.run("retryTransfer", { trigger: http, headers: { "x-user-id": admin }, params: { id } })).status).toBe(200);
     await until(kestrel, admin, id, "finished");
     const retried = await report(kestrel, admin, id);
-    expect(retried.filter((entry) => entry.area === "content").every((entry) => entry.outcome !== "failed" && entry.outcome !== "skipped" && entry.reason !== "relink-not-run")).toBe(true);
+    expect(retried.filter((entry) => entry.area === "content").every((entry) => entry.outcome !== "failed" && entry.outcome !== "skipped" && entry.reason !== "target-not-imported")).toBe(true);
     expect(await page(kestrel, A)).toMatchObject({ related: B });
     expect(await page(kestrel, B)).toMatchObject({ parent: A });
     expect(await page(kestrel, C)).toMatchObject({ parent: B, related: A });
