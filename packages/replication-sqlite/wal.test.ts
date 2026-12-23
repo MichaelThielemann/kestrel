@@ -2,6 +2,7 @@ import { copyFileSync, readdirSync, readFileSync, rmSync, writeFileSync } from "
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import { createHash, type Hash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
@@ -72,29 +73,51 @@ function insertEach(db: DatabaseSync, n: number, width: number, from = 0): void 
   for (let i = 0; i < n; i++) stmt.run(`${from + i}-`.padEnd(width, "g"));
 }
 
-async function copiesDuring<T>(imageBytes: number, inputs: Uint8Array[], task: () => T | Promise<T>): Promise<{ value: T; copiedBytes: number; allocations: number }> {
+function replaced<O extends object, K extends keyof O>(object: O, key: K, wrap: (original: O[K]) => O[K]): () => void {
+  const own = Object.getOwnPropertyDescriptor(object, key);
+  Object.defineProperty(object, key, { configurable: true, writable: true, value: wrap(object[key]) });
+  return () => {
+    if (own) Object.defineProperty(object, key, own);
+    else delete object[key];
+  };
+}
+
+async function copiesDuring<T>(imageBytes: number, inputs: Uint8Array[], task: () => T | Promise<T>): Promise<{ value: T; copiedBytes: number; hashedBytes: number; allocations: number }> {
   let copiedBytes = 0;
+  let hashedBytes = 0;
   let allocations = 0;
   const seen = new WeakSet<ArrayBufferLike>(inputs.map((input) => input.buffer));
-  const note = (made: Uint8Array): void => {
-    if (made.buffer.byteLength < imageBytes || seen.has(made.buffer)) return;
+  const note = (made: unknown): void => {
+    if (!(made instanceof bytes) || made.buffer.byteLength < imageBytes || seen.has(made.buffer)) return;
     seen.add(made.buffer);
     allocations += 1;
   };
-  // eslint-disable-next-line @typescript-eslint/unbound-method -- called only through apply, with the array as this
-  const set = Uint8Array.prototype.set;
-  // eslint-disable-next-line @typescript-eslint/unbound-method -- called only through apply, with the array as this
-  const slice = Uint8Array.prototype.slice;
-  vi.spyOn(Uint8Array.prototype, "set").mockImplementation(function (this: Uint8Array, ...args: Parameters<typeof set>) {
-    copiedBytes += args[0].length;
-    set.apply(this, args);
-  });
-  vi.spyOn(Uint8Array.prototype, "slice").mockImplementation(function (this: Uint8Array, ...args: Parameters<typeof slice>) {
-    const made = slice.apply(this, args);
-    note(made);
-    return made;
-  });
-  const buffers = (["from", "alloc", "allocUnsafe", "allocUnsafeSlow", "concat"] as const).map((name) => vi.spyOn(Buffer, name));
+  const bytes = Uint8Array;
+  const hash = boundaryCast<Hash>(Object.getPrototypeOf(createHash("sha256")), "host");
+  const restore = [
+    replaced(bytes.prototype, "set", (set) => function (this: Uint8Array, ...args: Parameters<typeof set>) {
+      copiedBytes += args[0].length;
+      set.apply(this, args);
+    }),
+    replaced(bytes.prototype, "slice", (slice) => function (this: Uint8Array, ...args: Parameters<typeof slice>) {
+      const made = slice.apply(this, args);
+      copiedBytes += made.byteLength;
+      note(made);
+      return made;
+    }),
+    replaced(hash, "update", (update) => function (this: Hash, ...args: unknown[]) {
+      const data = args[0];
+      if (ArrayBuffer.isView(data)) hashedBytes += data.byteLength;
+      return boundaryCast<Hash>(Reflect.apply(update, this, args), "host");
+    }),
+    ...(["from", "alloc", "allocUnsafe", "allocUnsafeSlow", "concat"] as const).map((name) =>
+      replaced(Buffer, name, (make) => boundaryCast<typeof make>((...args: unknown[]) => {
+        const made: unknown = Reflect.apply(make, Buffer, args);
+        note(made);
+        return made;
+      }, "host")),
+    ),
+  ];
   vi.stubGlobal(
     "Uint8Array",
     new Proxy(Uint8Array, {
@@ -108,11 +131,10 @@ async function copiesDuring<T>(imageBytes: number, inputs: Uint8Array[], task: (
   );
   try {
     const value = await task();
-    for (const spy of buffers) for (const result of spy.mock.results) if (result.type === "return" && result.value instanceof Uint8Array) note(result.value);
-    return { value, copiedBytes, allocations };
+    return { value, copiedBytes, hashedBytes, allocations };
   } finally {
     vi.unstubAllGlobals();
-    vi.restoreAllMocks();
+    for (const undo of restore) undo();
   }
 }
 
@@ -270,8 +292,11 @@ describe("restoreFromBlobs", () => {
     const { blobs, segments } = segmentedReplica(base, wal, 3);
     expect(segments).toBeGreaterThan(350);
     const out = join(tempDir(), "restored.db");
-    const { value: restored, allocations } = await copiesDuring(base.byteLength, [base, wal], () => restoreFromBlobs(blobs, "replica/", {}, out));
+    const { value: restored, copiedBytes, hashedBytes, allocations } = await copiesDuring(base.byteLength, [base, wal], () => restoreFromBlobs(blobs, "replica/", {}, out));
     expectOk(restored);
+    expect(copiedBytes).toBeLessThan(3 * (base.byteLength + wal.byteLength));
+    expect(hashedBytes).toBeGreaterThanOrEqual(base.byteLength);
+    expect(hashedBytes).toBeLessThanOrEqual(base.byteLength + wal.byteLength + segments * WAL_HEADER_SIZE);
     expect(allocations).toBeLessThan(6);
     expect(opened(new Uint8Array(readFileSync(out)))).toEqual({ check: "ok", rows });
   }, 180_000);
