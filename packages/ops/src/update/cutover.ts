@@ -1,6 +1,7 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { OpsError } from "../errors.ts";
 import { keys, type Manifest } from "../layout.ts";
+import { fixedText } from "../redact.ts";
 import { sha256, sha256File } from "../sqlite.ts";
 import type { UpdateContext } from "./types.ts";
 
@@ -14,7 +15,7 @@ export async function cutoverDatabase(ctx: Pick<UpdateContext, "backups" | "loca
   const file = ctx.workspace.path(`${manifest.id}.db`);
   if (existsSync(file) && sha256File(file) === manifest.db.sha256) return file;
   const data = await ctx.backups.get(ctx.location + keys.db(manifest.id));
-  if (data === null || sha256(data) !== manifest.db.sha256) throw new OpsError(`the database of the cutover backup ${manifest.id} is ${data === null ? "missing" : "damaged: it differs from its manifest"}`, 1, keys.db(manifest.id));
+  if (data === null || sha256(data) !== manifest.db.sha256) throw new OpsError(`the database of the cutover backup ${manifest.id} is ${data === null ? "missing" : "damaged: it differs from its manifest"}`, 1, keys.db(manifest.id), { hint: fixedText`bring the object ${ctx.location + keys.db(manifest.id)} back, from an earlier version of it or from a copy of the backup location` });
   writeFileSync(file, data);
   return file;
 }

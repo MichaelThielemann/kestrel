@@ -416,7 +416,8 @@ assistant rather than by hand. `kestrel update prepare` plans the update on a co
 generation, rehearses it and writes a receipt; the deploy job (`node .kestrel-ops/run.mjs deploy`) stages the
 new release while the old one serves, stops the app, takes a verified cutover backup, converts a copy of its
 database with the same storage migrations `kestrel upgrade migrate` runs, writing blobs only to new keys,
-promotes it, starts the new release and verifies it, and rolls back to the cutover state on a hard failure.
+promotes it, starts the new release and verifies it, and rolls back to the cutover state on a hard failure unless the new
+release already wrote.
 Old releases of the app are deleted only after the new one passed verification. [`operations.md`](operations.md)
 describes each step, the rollback and what to do with an interrupted run.
 

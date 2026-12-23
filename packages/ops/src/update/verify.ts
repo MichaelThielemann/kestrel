@@ -2,12 +2,12 @@ import { describeFailure, messageOf, notesOf } from "../errors.ts";
 import { recordQuietly } from "../context.ts";
 import { Interrupted } from "../interrupt.ts";
 import { listGenerations, readAcknowledgement, type Generation } from "../replica.ts";
-import { readManifest, siteKeys } from "../manifest.ts";
-import { readUpdateRun, reportOf } from "./journal.ts";
-import { automaticRollbackHold, guardRollback, type GuardResult } from "./guard.ts";
-import { stoppedAfterRollback } from "./status.ts";
+import { siteKeys } from "../manifest.ts";
+import { rollBackAutomatically } from "./automaticRollback.ts";
+import { readUpdateRun } from "./journal.ts";
+import { outcomeOf } from "./outcome.ts";
 import type { ReadyProbe } from "./target.ts";
-import { UPDATE_EXIT, type RollbackResult, type UpdateContext, type UpdateExitCode, type UpdateOutcome, type UpdatePhase, type UpdateRun, type VerifyCheck, type VerifyInput, type VerifyResult, type VerifyVerdict } from "./types.ts";
+import { UPDATE_EXIT, type UpdateContext, type UpdateOutcome, type UpdatePhase, type UpdateRun, type VerifyCheck, type VerifyInput, type VerifyResult, type VerifyVerdict } from "./types.ts";
 import { fixedText, literal } from "../redact.ts";
 
 const sleeper = (ctx: UpdateContext) => ctx.poll.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
@@ -128,48 +128,23 @@ async function checkRelease(ctx: UpdateContext, input: VerifyInput, checks: Veri
   return { verdict, checks, ready, ownGeneration };
 }
 
-/** The outcome of a command on run `ctx.run.id`, with its state and report read back from the journal; the command line prints its message. */
-export async function outcomeOf(ctx: UpdateContext, exitCode: UpdateExitCode, message: string, cause?: unknown): Promise<UpdateOutcome> {
-  const run = await readUpdateRun(ctx, ctx.run.id);
-  return { exitCode, runId: run.runId, state: run.state, message, report: reportOf(run), ...(cause === undefined ? {} : { notes: notesOf(cause) }) };
-}
-
 /**
  * Records a verification of phase `phase` and acts on its verdict: `passed` retires the previous releases and ends
- * with exit 0 (1 when the retire failed, so the old droplets can still start until `update resume` retires them), `failed` rolls back automatically and ends with exit 3 (1 when the rollback did not finish or had no
- * previous droplet to start, so the app stays stopped),
- * `unverifiable` halts with exit 1 and leaves the new release running. `known` fills in what the caller knows of the
- * run and its journal listing may not show yet, such as the cutover backup and the promoted generation. When
- * `guarded` is set (by default for phase `verify`; a deploy continued after a start an earlier process began sets
- * it too), a failed verification rolls back only once {@link automaticRollbackHold} has read that the new release wrote
- * nothing since its start, and only after `guardRollback` stopped the app and took a `pre-restore` backup. When the
- * release wrote, or when that cannot be read, the run is held without an exception: it reads `halted`, the release is not
- * stopped, nothing is changed, and the outcome names the cause and the ways out.
+ * with exit 0 (1 when the retire failed, so the old droplets can still start until `update resume` retires them), `failed`
+ * goes through {@link rollBackAutomatically} and ends with exit 3 once the cutover state is back, or with exit 1 when the
+ * run is held, the rollback did not finish or it had no previous droplet to start, `unverifiable` halts with exit 1 and
+ * leaves the new release running. `known` fills in what the caller knows of the run and its journal listing may not show
+ * yet, such as the cutover backup and the promoted generation.
  */
-export async function concludeVerify(ctx: UpdateContext, phase: UpdatePhase, result: VerifyResult, known: (run: UpdateRun) => UpdateRun = (run) => run, guarded = phase === "verify"): Promise<UpdateOutcome> {
-  const hold = result.verdict === "failed" && guarded ? await automaticRollbackHold(ctx, known(await readUpdateRun(ctx, ctx.run.id))) : null;
-  await ctx.journal.record("verify", "done", { phase, verdict: result.verdict, checks: result.checks, ownGeneration: result.ownGeneration, ...(hold === null ? {} : { held: true, ...(hold.resumable ? { resumable: true } : {}) }) });
-  if (hold !== null) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`verification failed (${result.checks.filter((c) => c.hard && !c.ok).map((c) => fixedText`${c.name}: ${c.detail}`).join("; ")})${hold.reason.message}`, hold.reason);
-  if (result.verdict === "unverifiable" && result.ready.outcome === "starting") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the new release still boots after ${ctx.update.readyTimeoutSeconds} s (update.readyTimeoutSeconds); it keeps running and nothing was rolled back; update resume --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)} verifies it once it is ready, and update rollback goes back to the previous release`);
-  if (result.verdict === "unverifiable") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`verification could not tell (${describeProbe(result.ready)}); the new release keeps running and nothing was rolled back; update resume --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)} verifies it once its readiness can be checked, and update rollback goes back to the previous release`);
-  const run = known(await readUpdateRun(ctx, ctx.run.id));
+export async function concludeVerify(ctx: UpdateContext, phase: UpdatePhase, result: VerifyResult, known: (run: UpdateRun) => UpdateRun = (run) => run): Promise<UpdateOutcome> {
   if (result.verdict === "failed") {
     const failure = result.checks.filter((c) => c.hard && !c.ok).map((c) => `${c.name}: ${c.detail}`).join("; ");
-    if (guarded && run.cutoverBackup !== null) {
-      const manifest = await readManifest(ctx, run.cutoverBackup);
-      const guard: GuardResult = manifest === null ? { ok: false, message: fixedText`the cutover backup ${literal(run.cutoverBackup)} does not exist or is incomplete` } : await guardRollback(ctx, run, manifest, "backup");
-      if (!guard.ok) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`verification failed (${failure}) and the automatic rollback did not begin: ${guard.message}; update resume --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)} stops the app, asks before it discards what the release wrote and takes a safety backup before it rolls back`, guard.cause);
-    }
-    let ended: RollbackResult["ended"];
-    try {
-      ended = (await ctx.steps.rollback(ctx, run, { kind: "automatic", failure })).ended;
-    } catch (cause) {
-      return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`verification failed (${failure}) and the automatic rollback did not finish: ${messageOf(cause)}; update resume --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)} runs the rollback again`, cause);
-    }
-    if (ended === "stopped") return outcomeOf(ctx, UPDATE_EXIT.refused, stoppedAfterRollback(ctx, fixedText`verification failed (${failure})`, run.versions?.from ?? null));
-    return outcomeOf(ctx, UPDATE_EXIT.rolledBack, fixedText`verification failed (${failure}); rolled back to the cutover state`);
+    return rollBackAutomatically(ctx, { phase, what: fixedText`verification failed (${failure})`, failure, verdict: result, known });
   }
-  const retired = await retireStep(ctx, run);
+  await ctx.journal.record("verify", "done", { phase, verdict: result.verdict, checks: result.checks, ownGeneration: result.ownGeneration });
+  if (result.verdict === "unverifiable" && result.ready.outcome === "starting") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the new release still boots after ${ctx.update.readyTimeoutSeconds} s (update.readyTimeoutSeconds); it keeps running and nothing was rolled back; update resume --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)} verifies it once it is ready, and update rollback goes back to the previous release`);
+  if (result.verdict === "unverifiable") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`verification could not tell (${describeProbe(result.ready)}); the new release keeps running and nothing was rolled back; update resume --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)} verifies it once its readiness can be checked, and update rollback goes back to the previous release`);
+  const retired = await retireStep(ctx, known(await readUpdateRun(ctx, ctx.run.id)));
   if (!retired.ok) return outcomeOf(ctx, UPDATE_EXIT.refused, retireFailed(ctx, retired.error));
   return outcomeOf(ctx, UPDATE_EXIT.done, fixedText`verified; accept it with update accept --env ${literal(ctx.envName)}, or roll back with update rollback --env ${literal(ctx.envName)}`);
 }

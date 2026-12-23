@@ -8,21 +8,21 @@ import { maskSecretEnv, secretEnvNames } from "../secrets.ts";
 import { recordPlacement } from "../placements.ts";
 import { fixedText, literal, type Redactor } from "../redact.ts";
 import { confirm } from "../questions.ts";
-import { checkReadableSite, majorOf, MAX_SKEW_MS, promote, refuseRuntimeBefore6, stableGenerations } from "../replica.ts";
-import { appClock, checkClockForPromotion, isClockRefusal, type ServerClock } from "../serverTime.ts";
+import { checkReadableSite, majorOf, promote, refuseRuntimeBefore6, stableGenerations } from "../replica.ts";
+import { appClock, checkClockForPromotion, type ServerClock } from "../serverTime.ts";
 import { sha256File } from "../sqlite.ts";
+import { rollBackAutomatically } from "./automaticRollback.ts";
 import { releaseUpdatePin } from "./cleanup.ts";
 import { checkAtCutover, checkAtGate, gateAccepted } from "./databaseCheck.ts";
 import { cutoverDatabase } from "./cutover.ts";
 import { checkGate } from "./gate.ts";
 import { continueJournal, listUpdateRuns, readUpdateRun } from "./journal.ts";
+import { outcomeOf } from "./outcome.ts";
 import { UPDATE_PIN_PREFIX, updateKeys } from "./layout.ts";
 import { computePlan, pinsCutover, planHash, releaseContentMigrations, replicaCopy, runtimeOf, sameVersions, versionSet } from "./plan.ts";
-import { previousReleaseStart, startedPrevious } from "./rollback.ts";
 import type { RecordedConfiguration } from "./target.ts";
-import { UPDATE_EXIT, type DeployStep, type RollbackResult, type UpdateContext, type UpdateOutcome, type UpdatePlan, type UpdateReceipt, type UpdateRecord, type UpdateRun, type VerifyResult, type VersionSet } from "./types.ts";
-import { stoppedAfterRollback } from "./status.ts";
-import { concludeVerify, outcomeOf } from "./verify.ts";
+import { UPDATE_EXIT, type DeployStep, type UpdateContext, type UpdateOutcome, type UpdatePlan, type UpdateReceipt, type UpdateRecord, type UpdateRun, type VerifyResult, type VersionSet } from "./types.ts";
+import { concludeVerify } from "./verify.ts";
 
 type Entry = "seal" | "cutover-backup" | "migrate" | "swap" | "start" | "verify";
 
@@ -35,7 +35,6 @@ interface Flow {
   cutoverBackup: string | null;
   promoted: { generation: string; nonce: string; at: number } | null;
   startedAt: number | null;
-  startedBefore: boolean;
 }
 
 const record = (ctx: UpdateContext, step: DeployStep, state: "started" | "done" | "failed" | "skipped", data: Record<string, unknown> = {}): Promise<void> => ctx.journal.record(step, state, { phase: "deploy", ...data });
@@ -97,7 +96,7 @@ function withReceiptVersions(plan: UpdatePlan, receipt: UpdateReceipt | null): U
 
 function stopQuestion(ctx: UpdateContext, plan: UpdatePlan): string {
   const migrations = plan.storage.length + plan.content.length;
-  return fixedText`stop ${literal(ctx.envName)} now for the cutover backup${migrations > 0 ? fixedText`, ${migrations} migration(s)` : literal("")} and the start of the new release; the app stays down until the new release is verified`;
+  return fixedText`stop ${literal(ctx.envName)} now for the cutover backup${migrations > 0 ? fixedText`, ${migrations} migration(s)` : literal("")} and the start of the new release; the app stays down until the new release starts, and serves on it while the deploy verifies it; a failed verification rolls back only when the new release wrote nothing but login sessions`;
 }
 
 /**
@@ -112,8 +111,9 @@ function stopQuestion(ctx: UpdateContext, plan: UpdatePlan): string {
  * Kestrel version the seal names, 6 for a seal that names none, and no major for a replica without a seal, with a
  * warning; pinned for this run until `update cleanup` when {@link pinsCutover} says so), `migrate` (on a copy of the cutover
  * database), and `promote`, `swap` and `start` as one step without a question between them. `verify` decides: passed
- * runs `retire` and ends with exit 0; failed runs the automatic rollback and ends with exit 3 once it verified the
- * cutover state; unverifiable halts with exit 1 and leaves the new release running.
+ * runs `retire` and ends with exit 0; failed runs the automatic rollback ({@link rollBackAutomatically}) and ends with
+ * exit 3 once it verified the cutover state, or halts with exit 1 and leaves the new release running when that release
+ * wrote more than login sessions or what it wrote cannot be read; unverifiable halts the same way.
  */
 export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
   let step: DeployStep = "gate";
@@ -156,7 +156,7 @@ export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
     const running = await runsBeforeStop(ctx);
     stopBegun = true;
     const { stoppedAt } = await stopTarget(ctx, { running });
-    flow = { plan, from: plan.versions.from, pin: pinsCutover(plan), staged: staged.droplet, stoppedAt, cutoverBackup: null, promoted: null, startedAt: null, startedBefore: false };
+    flow = { plan, from: plan.versions.from, pin: pinsCutover(plan), staged: staged.droplet, stoppedAt, cutoverBackup: null, promoted: null, startedAt: null };
   } catch (error) {
     if (error instanceof Interrupted && stopBegun) throw new Interrupted(error.signal, fixedText`the stop began, so the app may be stopped; ${abortEndsRun(ctx)}`);
     if (stopBegun) return failedStop(ctx, error);
@@ -186,9 +186,11 @@ function interruptedAfterStop(ctx: UpdateContext, step: DeployStep): string {
   return fixedText`${state}; update resume ${scope} continues the run, update abort ${scope} ends it`;
 }
 
-function known(run: UpdateRun, flow: Pick<Flow, "staged" | "cutoverBackup" | "promoted">): UpdateRun {
+function known(run: UpdateRun, flow: Pick<Flow, "staged" | "cutoverBackup" | "promoted" | "startedAt">): UpdateRun {
   const promoted = flow.promoted === null ? run.promoted : { generation: flow.promoted.generation, nonce: flow.promoted.nonce };
-  return { ...run, stagedDroplet: run.stagedDroplet ?? flow.staged, cutoverBackup: run.cutoverBackup ?? flow.cutoverBackup, promoted: run.promoted ?? promoted };
+  const startShows = flow.startedAt === null || run.records.some((r) => r.phase === "deploy" && r.step === "start");
+  const start: UpdateRecord[] = startShows ? [] : [{ seq: run.lastSeq + 1, step: "start", state: "started", at: flow.startedAt ?? 0, phase: "deploy", data: { startedAt: flow.startedAt } }];
+  return { ...run, records: [...run.records, ...start], stagedDroplet: run.stagedDroplet ?? flow.staged, cutoverBackup: run.cutoverBackup ?? flow.cutoverBackup, promoted: run.promoted ?? promoted };
 }
 
 async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<UpdateOutcome> {
@@ -275,28 +277,10 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
     const failure = fixedText`${literal(step)}: ${describeFailure(error)}`;
     await record(ctx, step, "failed", { error: messageOf(error) }).catch(() => undefined);
     if (step === "cutover-backup" && flow.cutoverBackup === null) await readUpdateRun(ctx, ctx.run.id).then((run) => releaseUnfinishedBackups(ctx, run)).catch(() => undefined);
-    if (flow.startedBefore) return concludeVerify(ctx, "deploy", failedStart(failure), (run) => known(run, flow), true);
-    ctx.out.error(fixedText`the deploy failed after the stop at ${failure}; rolling back`, notesOf(error));
-    let ended: RollbackResult["ended"];
-    try {
-      ended = (await ctx.steps.rollback(ctx, known(await readUpdateRun(ctx, ctx.run.id), flow), { kind: "automatic", failure })).ended;
-    } catch (cause) {
-      const scope = fixedText`--env ${literal(ctx.envName)} --run ${literal(ctx.run.id)}`;
-      if (isClockRefusal(cause)) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the deploy failed at ${failure}, and the automatic rollback stopped before it changed anything: ${messageOf(cause)}; the app stays stopped, and ${LOST_BY_HAND}; update resume ${scope} rolls back from a machine whose clock is within ${MAX_SKEW_MS / 1000} s of the store's${flow.promoted === null ? fixedText`, update abort ${scope} starts the previous release on the unchanged replica` : literal("")}`, cause);
-      const attempt = await readUpdateRun(ctx, ctx.run.id).catch(() => null);
-      const reached = attempt === null ? "none" : previousReleaseStart(attempt);
-      if (attempt !== null && reached === "started") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the deploy failed at ${failure}, and the automatic rollback did not finish: ${messageOf(cause)}; the rollback started the previous release, which runs unverified; update resume ${scope} ${startedPrevious(attempt) === null ? literal("runs the rollback again") : literal("verifies it again; once that release is stopped by hand, it runs the whole rollback again, which discards what was saved since, after a question")}`, cause);
-      if (reached === "starting") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the deploy failed at ${failure}, and the automatic rollback did not finish: ${messageOf(cause)}; it was starting the previous release, so the app may run or be stopped (the status of the target shows which); update resume ${scope} continues the rollback: it verifies that release while it runs, and otherwise runs the rollback again`, cause);
-      return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the deploy failed at ${failure}, and the automatic rollback did not finish: ${messageOf(cause)}; the app stays stopped, and ${LOST_BY_HAND}; update resume ${scope} runs the rollback again`, cause);
-    }
-    if (ended === "stopped") return outcomeOf(ctx, UPDATE_EXIT.refused, stoppedAfterRollback(ctx, fixedText`the deploy failed at ${failure}`, flow.from));
-    return outcomeOf(ctx, UPDATE_EXIT.rolledBack, flow.cutoverBackup === null ? fixedText`the deploy failed at ${failure} before its cutover backup; nothing was promoted, and the previous release runs again on the unchanged replica` : fixedText`the deploy failed at ${failure}; rolled back to the cutover state`);
+    ctx.out.error(fixedText`the deploy failed after the stop at ${failure}${flow.startedAt === null ? literal("; rolling back") : literal("")}`, notesOf(error));
+    return rollBackAutomatically(ctx, { phase: "deploy", what: fixedText`the deploy failed at ${failure}`, failure, verdict: null, known: (run) => known(run, flow) });
   }
-  return concludeVerify(ctx, "deploy", result, (run) => known(run, flow), flow.startedBefore);
-}
-
-function failedStart(failure: string): VerifyResult {
-  return { verdict: "failed", checks: [{ name: "instance", hard: true, ok: false, detail: failure }], ready: { outcome: "not-ready", status: 0 }, ownGeneration: null };
+  return concludeVerify(ctx, "deploy", result, (run) => known(run, flow));
 }
 
 const isTextList = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");
@@ -335,9 +319,7 @@ const startedStep = (run: UpdateRun, step: string): boolean => run.records.some(
  * differs from the receipt or from the plan the gate recorded is refused; a migration that did not finish starts again from the cutover backup's database; a promotion whose generation
  * is not the newest any more is refused; after `promote` it swaps and starts; after `start` it verifies. A run whose
  * `start` began keeps its recorded start time, so verification counts the render and every crash since that start;
- * since its new release may have served from then on, a failed verification or a failure of the start ends through the
- * guarded `concludeVerify`: held when the release wrote, otherwise rolled back after the stop and a `pre-restore`
- * backup.
+ * a failed verification or a failure of the start ends as in {@link deploy}.
  */
 export async function continueDeploy(ctx: UpdateContext, run: UpdateRun): Promise<UpdateOutcome> {
   if (run.state !== "down" && run.state !== "verifying") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`update run ${literal(run.runId)} is ${literal(run.state)}; only a deploy that stopped the app and has not concluded can be continued${run.state === "deploying" ? fixedText`; ${startedStep(run, "stop") ? literal("its stop began, so the app may be stopped") : literal("nothing changed yet")}; update abort --env ${literal(ctx.envName)} --run ${literal(run.runId)} ends it, then a new deploy can start` : literal("")}`);
@@ -350,7 +332,7 @@ export async function continueDeploy(ctx: UpdateContext, run: UpdateRun): Promis
   const mismatch = releaseMismatch(ctx, run, gate) ?? (doneStep(run, "swap") ? null : await configurationMismatch(ctx, gate));
   if (mismatch !== null) return outcomeOf(ctx, UPDATE_EXIT.usage, fixedText`refusing to continue update run ${literal(run.runId)}: ${mismatch}; the bundle or checkout that started it continues it (node .kestrel-ops/run.mjs update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)}), and update rollback goes back to the previous release`);
   const pin = gate?.data.pin;
-  const flow: Flow = { plan: null, from: run.versions?.from ?? null, pin: pin !== false, staged: run.stagedDroplet, stoppedAt, cutoverBackup: run.cutoverBackup, promoted: run.promoted === null ? null : { ...run.promoted, at: unstamp(run.promoted.generation) }, startedAt: typeof recordedStart === "number" ? recordedStart : null, startedBefore: startedStep(run, "start") };
+  const flow: Flow = { plan: null, from: run.versions?.from ?? null, pin: pin !== false, staged: run.stagedDroplet, stoppedAt, cutoverBackup: run.cutoverBackup, promoted: run.promoted === null ? null : { ...run.promoted, at: unstamp(run.promoted.generation) }, startedAt: typeof recordedStart === "number" ? recordedStart : null };
   if (flow.promoted !== null) {
     if (!startedStep(run, "start")) {
       const newest = (await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)).at(-1);

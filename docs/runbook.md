@@ -86,6 +86,20 @@ When the replica cannot be read, what is lost cannot be named and the backup of 
 Take a new snapshot of the running app with `replication.snapshot` and run the command again; without one it goes on
 only with the answers `unreadable-current` and `rollback-accepted`.
 
+## A deploy failed and the new release still runs
+
+The new release serves from its start on, also while the deploy verifies it. When its verification fails and it already
+wrote more than login sessions, the deploy does not roll back: it ends with exit 1, the run reads `halted`, and the
+message lists the tables the release wrote to.
+
+```
+kestrel update status --env prod
+```
+
+names the next command. After a write it is `update rollback`, which shows what would be lost and asks before it goes
+back. When the clock, the cutover backup or the replica could not be checked, it is `update resume`, which verifies the
+release again.
+
 ## Break a lock
 
 A process that was killed leaves its lock behind, and the next writing command refuses with the run that holds it.

@@ -6,6 +6,7 @@ import { keys } from "../layout.ts";
 import { listGenerations } from "../replica.ts";
 import type { ObjectStore } from "../store.ts";
 import { abort } from "./abort.ts";
+import { accept } from "./accept.ts";
 import { resume } from "./resume.ts";
 import { rollbackCommand } from "./rollback.ts";
 import { continueRun, createScenario, deployUntil, runOf, type Scenario } from "./scenario.fixture.ts";
@@ -72,6 +73,16 @@ async function expectRunning(s: Scenario, before: number): Promise<void> {
 }
 
 const skewed = (ctx: UpdateContext): UpdateContext => ({ ...ctx, clock: () => Date.now() + 60_000 });
+
+function writesAtStop(s: Scenario, id: string): void {
+  const { target } = s.h;
+  const stop = target.stop.bind(target);
+  target.stop = async () => {
+    target.stop = stop;
+    await writeRow(s, id, false);
+    return stop();
+  };
+}
 
 async function damageCutover({ s, runId }: Started): Promise<void> {
   s.h.bucket?.tamper(LOCATION + keys.db((await runOf(s, runId)).cutoverBackup ?? ""), NO_FRAMES);
@@ -211,6 +222,24 @@ describe("a rollback by hand of a started release", { timeout: 60_000 }, () => {
     expect((await readManifest(ctx, safety[0]?.id ?? ""))?.db).not.toBeNull();
   });
 
+  it("goes on with the state rebuilt before the stop when the seal cannot be read after it", async () => {
+    const run = await started("update rollback");
+    await writeRow(run.s, "early");
+    const { bucket, target } = run.s.h;
+    const stop = target.stop.bind(target);
+    target.stop = async () => {
+      target.stop = stop;
+      const stopped = await stop();
+      bucket?.tamper(`${PREFIXES.replica}gen/${(await newest(run.s)).name}/sealed.json`, NO_FRAMES);
+      return stopped;
+    };
+    const outcome = await run.begin({ "rollback-accepted": "prod" });
+    expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "rolled-back" });
+    const ctx = { envName: "prod", backups: run.s.h.store, location: LOCATION };
+    const safety = (await listBackups(ctx)).filter((b) => b.kind === "pre-restore");
+    expect((await readManifest(ctx, safety[0]?.id ?? ""))?.db).not.toBeNull();
+  });
+
   it("reads each object of the replica and the cutover database once until the previous release starts", async () => {
     const run = await started("update rollback");
     await run.s.h.target.app?.export();
@@ -232,6 +261,61 @@ describe("a rollback by hand of a started release", { timeout: 60_000 }, () => {
   });
 });
 
+describe("update resume of a rollback that ended before it stopped the release", { timeout: 60_000 }, () => {
+  async function ended(): Promise<Started> {
+    const run = await started("update resume");
+    const key = LOCATION + keys.db((await runOf(run.s, run.runId)).cutoverBackup ?? "");
+    const sound = run.s.h.bucket?.objects.get(key);
+    if (sound === undefined) throw new Error("a cutover database expected");
+    await damageCutover(run);
+    const { ctx, run: read } = await continueRun(run.s, run.runId, "update resume");
+    await expect(ctx.steps.rollback(ctx, read, { kind: "automatic", failure: "verification failed" })).rejects.toThrow("is damaged");
+    expect((await run.s.h.target.status()).state).toBe("started");
+    run.s.h.bucket?.objects.set(key, sound);
+    return run;
+  }
+
+  it("asks before it discards what the running release wrote meanwhile, and keeps it without the answer", async () => {
+    const run = await ended();
+    await writeRow(run.s, "meanwhile");
+    const refused = await run.begin();
+    expect(refused, refused.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
+    expect(refused.message).toContain('"rollback-accepted" needs the environment\'s name');
+    expect(run.s.h.output.info.join("\n")).toContain("pages: 1 newer row(s) dropped");
+    expect((await run.s.h.target.status()).state).toBe("started");
+    expect(JSON.stringify(run.s.h.target.app?.rows("pages"))).toContain("meanwhile");
+
+    const outcome = await run.begin({ "rollback-accepted": "prod" });
+    expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.rolledBack, state: "rolled-back" });
+    expect(run.s.h.target.release.runtime).toBe("6.0.0");
+    const safety = (await listBackups({ envName: "prod", backups: run.s.h.store, location: LOCATION })).filter((b) => b.kind === "pre-restore");
+    expect(safety).toHaveLength(1);
+  });
+
+  it("rolls back without a question, and with a backup, when the release wrote nothing", async () => {
+    const run = await ended();
+    const outcome = await run.begin();
+    expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.rolledBack, state: "rolled-back" });
+    const safety = (await listBackups({ envName: "prod", backups: run.s.h.store, location: LOCATION })).filter((b) => b.kind === "pre-restore");
+    expect(safety).toHaveLength(1);
+  });
+
+  it("treats an app whose state cannot be read as running", async () => {
+    const run = await ended();
+    const before = stops(run.s);
+    const { target } = run.s.h;
+    const status = target.status.bind(target);
+    target.status = async () => {
+      throw new Error("the platform answered 502");
+    };
+    const refused = await run.begin();
+    target.status = status;
+    expect(refused.exitCode, refused.message).toBe(UPDATE_EXIT.refused);
+    expect(refused.message).toMatch(/the platform answered 502.*; nothing was stopped or changed/);
+    expect(stops(run.s)).toBe(before);
+  });
+});
+
 describe("an automatic rollback after a verification that failed", { timeout: 60_000 }, () => {
   for (const command of ["update verify", "update deploy"] as const) {
     const continued = command === "update deploy" ? "a continued deploy" : "a halted run verified again";
@@ -247,7 +331,7 @@ describe("an automatic rollback after a verification that failed", { timeout: 60
       const scope = `--env prod --run ${run.runId}`;
       expect(held.message.indexOf(`update resume ${scope}`)).toBeGreaterThan(0);
       expect(held.message.indexOf(`update rollback ${scope}`)).toBeGreaterThan(held.message.indexOf(`update resume ${scope}`));
-      expect(held.notes?.hint).toBe(`${NEW_SNAPSHOT}, then run update resume ${scope}`);
+      expect(held.message).toContain(`; after a new snapshot of the running app with replication.snapshot, update resume ${scope} verifies the release again; update rollback ${scope} asks before it goes back; `);
       expect(held.message).toMatch(/while the replica cannot be read, it cannot list what is lost, and its safety backup holds no database$/);
       expect(nextCommand(await runOf(run.s, run.runId), "update deploy")).toBe(`kestrel update resume ${scope}`);
       await expectRunning(run.s, before);
@@ -268,19 +352,92 @@ describe("an automatic rollback after a verification that failed", { timeout: 60
       await expectRunning(run.s, before);
     });
 
-    it(`stops nothing in ${continued} when the cutover database is damaged or the clock refuses`, async () => {
+    it(`holds ${continued} without a stop when the clock refuses, and update resume verifies it again`, async () => {
       const run = await started(command);
       const before = stops(run.s);
       const off = await run.begin({}, skewed);
-      expect(off.exitCode, off.message).toBe(UPDATE_EXIT.refused);
+      expect(off, off.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
       expect(off.message).toMatch(/60 s off the store's.*; nothing was stopped or changed; update resume/s);
+      expect(nextCommand(await runOf(run.s, run.runId), "update deploy")).toBe(`kestrel update resume --env prod --run ${run.runId}`);
       await expectRunning(run.s, before);
-      const other = await started(command);
-      await damageCutover(other);
-      const refused = await other.begin();
-      expect(refused.exitCode, refused.message).toBe(UPDATE_EXIT.refused);
-      expect(refused.message).toContain("is damaged: it differs from its manifest; nothing was stopped or changed; update resume");
-      await expectRunning(other.s, before);
+    });
+
+    it(`holds ${continued} without a stop when the cutover database is damaged, names the object to bring back, and accepts a release that recovered`, async () => {
+      const run = await started(command);
+      const before = stops(run.s);
+      const key = LOCATION + keys.db((await runOf(run.s, run.runId)).cutoverBackup ?? "");
+      await damageCutover(run);
+      const held = await run.begin();
+      expect(held, held.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
+      expect(held.message).toContain("is damaged: it differs from its manifest; nothing was stopped or changed; update resume");
+      expect(held.notes?.hint).toContain(`bring the object ${key} back`);
+      expect(nextCommand(await runOf(run.s, run.runId), "update deploy")).toBe(`kestrel update resume --env prod --run ${run.runId}`);
+      await expectRunning(run.s, before);
+
+      const passed = async (): Promise<VerifyResult> => ({ verdict: "passed", checks: [], ready: { outcome: "ready", status: 200 }, ownGeneration: null });
+      const again = await continueRun(run.s, run.runId, "update resume", { steps: { verify: passed } });
+      const recovered = await resume(again.ctx, again.run);
+      expect(recovered, recovered.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "verified" });
+      const last = await continueRun(run.s, run.runId, "update accept");
+      const accepted = await accept(last.ctx, last.run);
+      expect(accepted, accepted.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "accepted" });
+    });
+
+    it(`starts the release of ${continued} again and holds the run when it wrote between the check and the stop`, async () => {
+      const run = await started(command);
+      writesAtStop(run.s, "late");
+      const held = await run.begin();
+      expect(held, held.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
+      expect(held.message).toContain("the new release wrote between the check and the stop: pages (1 added); the app was started again; update rollback --env prod");
+      expect((await run.s.h.target.status()).state).toBe("started");
+      expect(run.s.h.target.release.runtime).toBe("7.0.0");
+      expect(JSON.stringify(run.s.h.target.app?.rows("pages"))).toContain("late");
+      expect(nextCommand(await runOf(run.s, run.runId), "update deploy")).toBe(`kestrel update rollback --env prod --run ${run.runId}`);
+    });
+  }
+
+  it("names the loss and the backup when the release that wrote right before the stop does not start again", async () => {
+    const run = await started("update verify");
+    writesAtStop(run.s, "late");
+    run.s.h.target.start = async () => {
+      throw new Error("the platform refused the start");
+    };
+    const held = await run.begin();
+    expect(held.exitCode, held.message).toBe(UPDATE_EXIT.refused);
+    const ctx = { envName: "prod", backups: run.s.h.store, location: LOCATION };
+    const safety = (await listBackups(ctx)).filter((b) => b.kind === "pre-restore");
+    expect(safety).toHaveLength(1);
+    expect(held.message).toContain(`: pages (1 added); the pre-restore backup ${safety[0]?.id ?? ""} holds it; `);
+    expect(held.message).toContain("starting the app again failed: the platform refused the start; the app may be down");
+    expect(nextCommand(await runOf(run.s, run.runId), "update deploy")).not.toBeNull();
+  });
+
+  it("names a new snapshot in the result itself, which --json prints", async () => {
+    const run = await started("update verify");
+    await damageReplica(run);
+    const { notes, ...document } = await run.begin();
+    expect(document.message).toContain("after a new snapshot of the running app with replication.snapshot, update resume");
+    expect(notes?.hint ?? "").not.toContain("replication.snapshot");
+  });
+
+  for (const failures of [1, Number.POSITIVE_INFINITY]) {
+    it(`names both ways out when the state of the app cannot be read ${failures === 1 ? "once" : "at all"}`, async () => {
+      const run = await started("update verify");
+      await damageReplica(run);
+      const { target } = run.s.h;
+      const status = target.status.bind(target);
+      let left = failures;
+      target.status = async () => {
+        if (left-- > 0) throw new Error("the platform answered 502");
+        return status();
+      };
+      const held = await run.begin();
+      target.status = status;
+      expect(held, held.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
+      expect(held.message).toMatch(/could not be read: .*the platform answered 502/);
+      expect(held.message).toContain(`update resume --env prod --run ${run.runId}`);
+      expect(held.message).toContain(`update rollback --env prod --run ${run.runId}`);
+      expect(nextCommand(await runOf(run.s, run.runId), "update deploy")).toBe(`kestrel update resume --env prod --run ${run.runId}`);
     });
   }
 
@@ -290,7 +447,7 @@ describe("an automatic rollback after a verification that failed", { timeout: 60
     const before = stops(run.s);
     const held = await run.begin();
     expect(held, held.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
-    expect(held.message).toContain("verification failed (ready: answers 503), but the new release wrote since its start; nothing was rolled back automatically: the release was not stopped and nothing was changed; update rollback");
+    expect(held.message).toContain("verification failed (ready: answers 503), but the new release wrote since its start: pages (1 added); nothing was rolled back automatically: the release was not stopped and nothing was changed; update rollback");
     expect(held.message).not.toContain("could not be read");
     await expectRunning(run.s, before);
   });

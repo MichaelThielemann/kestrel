@@ -14,7 +14,7 @@ import { UNCHECKED_READINESS, unreachableReadiness } from "./gate.ts";
 import { computePlan, openDatabase, pendingStorage, planHash, replicaCopy, runtimeOf } from "./plan.ts";
 import { releaseStorages } from "./storages.ts";
 import { UPDATE_EXIT, type PREPARE_STEPS, type Rehearsal, type RehearsalCheck, type UpdateContext, type UpdateOutcome, type UpdatePlan, type UpdateReceipt } from "./types.ts";
-import { outcomeOf } from "./verify.ts";
+import { outcomeOf } from "./outcome.ts";
 import { fixedText, literal } from "../redact.ts";
 
 /** Options of {@link prepare}. */

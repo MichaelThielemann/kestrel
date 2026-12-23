@@ -1,14 +1,16 @@
 export * from "./abort.ts";
 export * from "./accept.ts";
+export * from "./automaticRollback.ts";
 export * from "./cleanup.ts";
 export * from "./command.ts";
 export * from "./contentMigrations.ts";
 export * from "./deploy.ts";
 export * from "./gate.ts";
-export * from "./guard.ts";
+export { guardRollback, type GuardResult, type LossMode } from "./guard.ts";
 export * from "./journal.ts";
 export * from "./layout.ts";
 export * from "./migrate.ts";
+export * from "./outcome.ts";
 export * from "./plan.ts";
 export * from "./prepare.ts";
 export * from "./resume.ts";

@@ -14,14 +14,15 @@ const objectsOf = (generation: Generation): string => JSON.stringify([generation
 /**
  * Rebuilds the whole `generation` like {@link buildDatabase}, or with `aim` `point` like {@link buildPoint}, and
  * reports objects without a checksum. A run that rebuilt the same objects of it before gets that file again and reads
- * none of them a second time.
+ * none of them a second time; with `asBefore` it does not read the seal again either, for a caller that goes on with
+ * the state of an earlier check because the replica cannot be read any more.
  */
-export async function rebuildOnce(ctx: OpsContext, generation: Generation, aim: Aim = "newest"): Promise<Rebuilt> {
+export async function rebuildOnce(ctx: OpsContext, generation: Generation, aim: Aim = "newest", asBefore = false): Promise<Rebuilt> {
   const prefix = ctx.env.app.replicaPrefix;
   const known = runs.get(ctx.workspace) ?? new Map<string, { objects: string; rebuilt: Rebuilt }>();
   const objects = objectsOf(generation);
   const before = known.get(generation.name);
-  if (before?.objects === objects && (!(await needsChecksums(ctx.app, prefix, generation)) || before.rebuilt.unverified === 0)) return before.rebuilt;
+  if (before?.objects === objects && (asBefore || !(await needsChecksums(ctx.app, prefix, generation)) || before.rebuilt.unverified === 0)) return before.rebuilt;
   const file = ctx.workspace.path(`${generation.name}-${generation.segments.length}.source.db`);
   const built = aim === "point" ? await buildPoint(ctx.app, prefix, generation, file, null, ctx.replicaSigningKey) : await buildDatabase(ctx.app, prefix, generation, file, undefined, ctx.replicaSigningKey);
   reportUnchecked(ctx, built);

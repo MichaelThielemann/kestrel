@@ -8,9 +8,9 @@ import { refuseUnfinishedPlacement } from "../placements.ts";
 import { confirm } from "../questions.ts";
 import { rebuildOnce } from "../rebuilt.ts";
 import { fixedLines, fixedText, literal } from "../redact.ts";
-import { completeGeneration, leavesReplicaOpen, stableGenerations, type SealReport } from "../replica.ts";
+import { completeGeneration, readAcknowledgement, stableGenerations, type SealReport } from "../replica.ts";
 import { checkClockForPromotion } from "../serverTime.ts";
-import { hasAccessChanges, integrityProblem, lossReport, type LossReport } from "../sqlite.ts";
+import { hasAccessChanges, integrityProblem, lossReport, SESSIONS_TABLE, type LossReport } from "../sqlite.ts";
 import { cutoverDatabase } from "./cutover.ts";
 import { ROLLBACK_GUARD_STEP } from "./journal.ts";
 import { startedPrevious, stoppedVersions } from "./previousStart.ts";
@@ -26,7 +26,8 @@ const SESSIONS_END = fixedText`every login session ends; everyone signs in again
 
 const isoOf = (at: number): ReturnType<typeof literal> => literal(new Date(at).toISOString());
 
-function newReleaseStart(run: UpdateRun): { generation: string; since: number } | null {
+/** The generation the new release of deploy run `run` started on and when, or null when it never started. */
+export function newReleaseStart(run: UpdateRun): { generation: string; since: number } | null {
   const start = run.records.find((r) => r.phase === "deploy" && r.step === "start");
   if (start === undefined || run.promoted === null) return null;
   return { generation: run.promoted.generation, since: typeof start.data.startedAt === "number" ? start.data.startedAt : start.at };
@@ -42,7 +43,8 @@ function discardOf(run: UpdateRun, manifest: Manifest): Discard | null {
   return { text: fixedText`the new release of run ${literal(run.runId)} has run since ${isoOf(start.since)} and is not accepted; rolling back discards what it wrote since then`, since: start.since, startedOn: start.generation };
 }
 
-async function writtenSince(ctx: UpdateContext, current: string, startedOn: string, since: number): Promise<LossReport> {
+/** Compares the database `current` with the generation `startedOn` a release started on at `since`. */
+export async function writtenSince(ctx: UpdateContext, current: string, startedOn: string, since: number): Promise<LossReport> {
   const prefix = ctx.env.app.replicaPrefix;
   const placed = (await stableGenerations(ctx.app, prefix, ctx.poll)).find((g) => g.name === startedOn);
   if (placed === undefined) throw new OpsError(`the promoted generation ${startedOn} is not in the replica any more`, 1, `gen/${startedOn}`);
@@ -72,63 +74,22 @@ function lossLines(loss: LossReport | null, since: number): string[] {
   return lines;
 }
 
-const scopeOf = (ctx: UpdateContext): string => fixedText`--env ${literal(ctx.envName)} --run ${literal(ctx.run.id)}`;
-
-/** Why an automatic rollback holds its run instead of going back. */
-export interface RollbackHold {
-  /** What follows `verification failed (…)` in the message of the command, with the way out as its hint. */
-  reason: OpsError;
-  /** The replica could not be read while an instance of the release runs, so `update resume` can go on once it can be read. */
-  resumable: boolean;
-}
-
-function unread(ctx: UpdateContext, running: boolean, cause: unknown, newest: boolean, hint: string | undefined): RollbackHold {
-  const resumable = running && newest;
-  const again = resumable ? fixedText`update resume ${scopeOf(ctx)} verifies it again once the replica can be read; ` : literal("");
-  const damaged = newest && cause instanceof OpsError;
-  const rollback = damaged ? literal("asks before it goes back; while the replica cannot be read, it cannot list what is lost, and its safety backup holds no database") : literal("names what is lost as far as that can be read, asks and takes a safety backup before it rolls back");
-  const message = fixedText`, and what the new release wrote since its start could not be read: ${describeFailure(cause)}; nothing was rolled back automatically: the release was not stopped and nothing was changed; ${again}update rollback ${scopeOf(ctx)} ${rollback}`;
-  const ownHint = !(cause instanceof OpsError) || leavesReplicaOpen(cause);
-  return { reason: new OpsError(message, 1, undefined, ownHint ? { cause, hint } : { hint }), resumable };
-}
+/** The flags that name the run of `ctx`, for a command a message names. */
+export const scopeOf = (ctx: UpdateContext): string => fixedText`--env ${literal(ctx.envName)} --run ${literal(ctx.run.id)}`;
 
 /**
- * Decides whether an automatic rollback of deploy run `run` may begin, before anything is stopped. It may only once it
- * has read that the new release wrote nothing but login sessions since its start, so the newest generation of the
- * replica is compared with the promoted one. When the release wrote, or when that cannot be read, whatever the release
- * answers and however many instances run, the run is held: the result says which of the two it is, and names the ways
- * out in the order in which they lose least. Null when the rollback may begin, also for a run whose new release never
- * started.
+ * How {@link guardRollback} treats what the release wrote since its start: `ask` needs the environment's name as the
+ * answer to `rollback-accepted`; `backup`, for a rollback nobody answers for, refuses it, and a replica that cannot be
+ * read, and starts the release again.
  */
-export async function automaticRollbackHold(ctx: UpdateContext, run: UpdateRun): Promise<RollbackHold | null> {
-  const start = newReleaseStart(run);
-  if (start === null) return null;
-  const running = await ctx.target.status().then((status) => status.instances > 0, () => false);
-  let replica: ReplicaCheck;
-  try {
-    replica = await readReplica(ctx, "rollback");
-  } catch (cause) {
-    if (cause instanceof Interrupted) throw cause;
-    return unread(ctx, running, cause, true, undefined);
-  }
-  if (replica.unreadable !== null) {
-    const { cause } = replica.unreadable;
-    return unread(ctx, running, cause, true, running && !leavesReplicaOpen(cause) ? fixedText`take a new snapshot of the running app with replication.snapshot, then run update resume ${scopeOf(ctx)}` : undefined);
-  }
-  try {
-    if ((await writtenSince(ctx, replica.file, start.generation, start.since)).identical) return null;
-  } catch (cause) {
-    if (cause instanceof Interrupted) throw cause;
-    return unread(ctx, running, cause, false, undefined);
-  }
-  return { reason: new OpsError(fixedText`, but the new release wrote since its start; nothing was rolled back automatically: the release was not stopped and nothing was changed; update rollback ${scopeOf(ctx)} reports what it discards, asks and takes a safety backup before it rolls back`), resumable: false };
-}
-
-/** How {@link guardRollback} treats a loss: `ask` needs the environment's name as the answer to `rollback-accepted`, `backup` only reports it and refuses a replica that cannot be read. */
 export type LossMode = "ask" | "backup";
 
-/** What {@link guardRollback} ended with; `cause` carries the hint of a refusal. */
-export type GuardResult = { ok: true } | { ok: false; message: string; cause?: unknown };
+/**
+ * What {@link guardRollback} ended with: the `pre-restore` backup it took, null for a run whose new release never
+ * started, and whether the replica it stopped was `sealed`; or why it refused, with the hint in `cause`, whether the app
+ * `runs` as before, and whether the release `wrote`.
+ */
+export type GuardResult = { ok: true; backupId: string | null; sealed: boolean } | { ok: false; message: string; cause?: unknown; runs: boolean; wrote: boolean };
 
 async function nameRefusal(ctx: UpdateContext, lines: readonly string[]): Promise<string | null> {
   const given = ctx.answers.answers["rollback-accepted"] ?? (await ctx.answers.prompt?.(fixedText`${fixedLines(lines)}\nType the environment's name to roll back (rollback-accepted): `));
@@ -138,10 +99,15 @@ async function nameRefusal(ctx: UpdateContext, lines: readonly string[]): Promis
   return name === undefined ? fixedText`stopped: "rollback-accepted" needs the environment's name ${env} as its answer ("rollback-accepted": "${env}" in --answers; --yes does not answer it)` : fixedText`stopped: "rollback-accepted" was answered with "${name}", not the environment's name`;
 }
 
-async function checkRollback(ctx: UpdateContext, manifest: Manifest, discard: Discard, mode: LossMode): Promise<ReplicaCheck> {
+/** Checks while the app runs that a promotion of the cutover backup `manifest` would find a clock it accepts and a sound database. */
+export async function checkCutover(ctx: UpdateContext, manifest: Manifest): Promise<void> {
   await checkClockForPromotion(ctx);
   const problem = integrityProblem(await cutoverDatabase(ctx, manifest));
   if (problem !== null) throw new OpsError(`the database of the cutover backup ${manifest.id} ${problem.text}`, 1, manifest.id, { cause: problem.cause });
+}
+
+async function checkRollback(ctx: UpdateContext, manifest: Manifest, discard: Discard, mode: LossMode): Promise<ReplicaCheck> {
+  await checkCutover(ctx, manifest);
   await refuseUnfinishedPlacement(ctx, await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll));
   const replica = await readReplica(ctx, "rollback");
   if (replica.unreadable === null) return replica;
@@ -157,46 +123,66 @@ async function checkRollback(ctx: UpdateContext, manifest: Manifest, discard: Di
 
 interface StoppedState {
   backup: BackupMode;
-  lines: string[] | null;
+  loss: LossReport | null;
+  report: boolean;
+  open: string | null;
   unreadable: boolean;
+}
+
+async function neverOpened(ctx: UpdateContext, run: UpdateRun, seal: SealReport): Promise<boolean> {
+  const { promoted } = run;
+  return promoted !== null && seal.state === "unsealed" && seal.generation === promoted.generation && seal.listed.segments.length === 0 && (await readAcknowledgement(ctx.app, ctx.env.app.replicaPrefix, promoted)) === "unconfirmed";
 }
 
 async function stoppedState(ctx: UpdateContext, run: UpdateRun, manifest: Manifest, discard: Discard, before: ReplicaCheck, stoppedAt: number, mode: LossMode): Promise<StoppedState> {
   let seal: SealReport;
   let file: string;
-  let ends: string | null = null;
+  let open: string | null = null;
   try {
     seal = await ctx.steps.waitForSeal(ctx, stoppedAt, stoppedVersions(run));
     ({ file } = await rebuildOnce(ctx, seal.listed));
   } catch (cause) {
     if (!(cause instanceof OpsError) || mode === "backup") throw cause;
-    if (before.unreadable !== null) return { backup: { kind: "unreadable", reason: messageOf(cause), stoppedAt }, lines: null, unreadable: true };
+    if (before.unreadable !== null) return { backup: { kind: "unreadable", reason: messageOf(cause), stoppedAt }, loss: null, report: false, open, unreadable: true };
     ({ seal, file } = before);
-    ends = fixedText`the replica could not be read again after the stop, so the loss report and the pre-restore backup hold the state rebuilt before it, which ends at ${isoOf(seal.lastFrameAt)}; what the app saved after that can be neither listed nor backed up: ${messageOf(cause)}`;
-    ctx.out.warn(ends, notesOf(cause));
+    open = fixedText`the replica could not be read again after the stop, so the loss report and the pre-restore backup hold the state rebuilt before it, which ends at ${isoOf(seal.lastFrameAt)}; what the app saved after that can be neither listed nor backed up: ${messageOf(cause)}`;
+    ctx.out.warn(open, notesOf(cause));
   }
-  if (ends === null && before.unreadable === null) await acceptSeal(ctx, seal, stoppedAt);
+  if (open === null && before.unreadable === null && !(mode === "backup" && (await neverOpened(ctx, run, seal)))) await acceptSeal(ctx, seal, stoppedAt);
   const loss = await lossSince(ctx, manifest, discard, file);
-  const nothing = loss?.identical === true && discard.startedOn !== null && ends === null;
-  return { backup: { kind: "stopped", seal, stoppedAt }, lines: nothing ? null : [discard.text, ...lossLines(loss, discard.since), ...(ends === null ? [] : [ends]), SESSIONS_END], unreadable: ends !== null };
+  return { backup: { kind: "stopped", seal, stoppedAt }, loss, report: loss?.identical !== true || discard.startedOn === null || open !== null, open, unreadable: open !== null };
+}
+
+const listed = (parts: readonly string[]): string => parts.reduce((text, part) => (text === "" ? part : fixedText`${text}, ${part}`), "");
+
+/** The tables of `loss` a release wrote to since its start, with the number of rows, leaving out login sessions. */
+export function writtenRows(loss: LossReport): string {
+  const tables = Object.entries(loss.tables).filter(([table]) => table !== SESSIONS_TABLE);
+  return listed(tables.map(([table, d]) => {
+    const counts = ([["added", d.added], ["changed", d.changed], ["removed", d.removed]] as const).filter(([, rows]) => rows > 0);
+    return fixedText`${table} (${listed(counts.map(([what, rows]) => fixedText`${rows} ${literal(what)}`))})`;
+  }));
 }
 
 /**
  * Prepares the rollback of deploy run `run` once its new release started, the run was accepted, or its last rollback
  * attempt started the previous release ({@link startedPrevious}). While the app still runs it checks what the rollback
- * needs: the clock of this machine (`checkClockForPromotion`), the database of the cutover backup, by its hash and
- * SQLite's `integrity_check`, and that the newest generation of the replica can be rebuilt. What fails there leaves the
+ * needs: {@link checkCutover}, and that the newest generation of the replica can be rebuilt. What fails there leaves the
  * app as it is, and the message ends in `nothing was stopped or changed`. When only the newest generation cannot be
  * rebuilt, mode `ask` asks everything before the stop and nothing after it: `unreadable-current`, then
  * `rollback-accepted`, since what is lost cannot be listed; mode `backup` refuses, since nobody answers.
  *
  * Then it stops the app and waits for the seal, so nothing is written between the report and the stop, and compares the
  * stopped replica with the generation the release it stops started on (the one that attempt promoted, else the one the
- * deploy promoted; the cutover backup after `accept`). When it differs in more than login sessions, it prints what the
- * rollback discards and, in mode `ask`, needs the environment's name as the answer to `rollback-accepted`; without it
- * the app is started again and the result names why. When the replica can no longer be read after the stop, mode `ask`
- * goes on with the state rebuilt before it and names where that ends. It always ends with a verified `pre-restore`
- * backup of the stopped app, which holds no database when the replica could be read neither before nor after the stop.
+ * deploy promoted; the cutover backup after `accept`). When it differs in more than login sessions, mode `ask` prints
+ * what the rollback discards and needs the environment's name as the answer to `rollback-accepted`; without it the app
+ * is started again and the result names why. Mode `backup` starts the app again and refuses, also when the comparison
+ * cannot be made; when the app does not start or is not ready, it takes the backup all the same and names it. A replica
+ * without a seal needs the answer to `unsealed-stop`, unless mode `backup` finds that the new release never acknowledged
+ * the generation it started on. When the replica can no longer be read after the stop, mode `ask` goes on with the
+ * state rebuilt before it and names where that ends, and mode `backup` refuses. A rollback that goes on always has a
+ * verified `pre-restore` backup of the stopped app, which holds no database when the replica could be read neither
+ * before nor after the stop.
  *
  * Right before the stop it records `ROLLBACK_GUARD_STEP` as started, so a process that ends before the rollback records
  * its own start leaves the run `rolling-back`, which `update rollback` continues; it records the step `done` with the
@@ -205,7 +191,7 @@ async function stoppedState(ctx: UpdateContext, run: UpdateRun, manifest: Manife
  */
 export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest: Manifest, mode: LossMode): Promise<GuardResult> {
   const discard = discardOf(run, manifest);
-  if (discard === null) return { ok: true };
+  if (discard === null) return { ok: true, backupId: null, sealed: false };
   let opened = false;
   let stopping = false;
   let stopped = false;
@@ -214,20 +200,34 @@ export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest
   const close = async (state: "skipped" | "failed", data: Record<string, unknown>): Promise<void> => {
     if (opened) await ctx.journal.record(ROLLBACK_GUARD_STEP, state, { phase: "rollback", ...data }).catch((cause: unknown) => ctx.out.warn(`the journal entry ${ROLLBACK_GUARD_STEP}-${state} could not be written, so the journal shows the run as rolling back: ${messageOf(cause)}`, notesOf(cause)));
   };
-  const end = async (why: string, cause?: unknown): Promise<GuardResult> => {
+  const end = async (why: string, cause?: unknown, kept?: () => Promise<string>): Promise<GuardResult> => {
+    const wrote = kept !== undefined;
     if (stopped) {
-      const failed = await startTarget(ctx).then(() => null, (error: unknown) => ({ error }));
+      let begun = false;
+      const failed = await startTarget(ctx, () => {
+        begun = true;
+      }).then(() => null, (error: unknown) => ({ error }));
       if (failed === null) {
         await close("skipped", { reason: why });
-        return { ok: false, message: fixedText`${why}; the app was started again`, cause };
+        return { ok: false, message: fixedText`${why}; the app was started again`, cause, runs: true, wrote };
       }
+      const reason = kept === undefined ? why : fixedText`${why}; ${await kept()}`;
+      if (begun && mode === "backup") {
+        await close("skipped", { reason: why, ready: false });
+        return { ok: false, message: fixedText`${reason}; the app was started again and is not ready: ${messageOf(failed.error)}`, cause: cause ?? failed.error, runs: true, wrote };
+      }
+      const message = fixedText`${reason}; starting the app again failed: ${messageOf(failed.error)}; the app may be down`;
       await close("failed", { reason: why, appStopped: true });
-      const message = fixedText`${why}; starting the app again failed: ${messageOf(failed.error)}; the app may be down`;
-      return { ok: false, message, cause: unreadable ? new OpsError(message, 1, "target", { cause: failed.error, hint: againHint }) : failed.error };
+      return { ok: false, message, cause: unreadable ? new OpsError(message, 1, "target", { cause: failed.error, hint: againHint }) : failed.error, runs: false, wrote };
     }
-    const running = !opened || (await ctx.target.status().then((status) => status.state === "started", () => false));
-    await close(running ? "skipped" : "failed", { reason: why, ...(running ? {} : { appStopped: true }) });
-    return { ok: false, message: why, cause };
+    const runs = !opened || (await ctx.target.status().then((status) => status.state === "started", () => false));
+    await close(runs ? "skipped" : "failed", { reason: why, ...(runs ? {} : { appStopped: true }) });
+    return { ok: false, message: why, cause, runs, wrote };
+  };
+  const backUp = async (state: StoppedState): Promise<string> => {
+    const { id } = await createBackup(ctx, { kind: "pre-restore", mode: state.backup, pinFor: ctx.run.id });
+    ctx.out.info(fixedText`pre-restore backup ${literal(id)} written and verified`);
+    return id;
   };
   try {
     const { replica, running } = await beforeStop("the rollback", async () => {
@@ -242,15 +242,19 @@ export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest
     stopped = stop.wasRunning;
     const state = await stoppedState(ctx, run, manifest, discard, replica, stop.stoppedAt, mode);
     unreadable ||= state.unreadable;
-    for (const line of state.lines ?? []) ctx.out.info(line);
-    if (state.lines !== null && mode === "ask" && replica.unreadable === null) {
-      const refusal = await nameRefusal(ctx, state.lines);
+    if (state.report && mode === "backup") {
+      const why = state.loss === null ? fixedText`what the new release wrote until the stop could not be read` : fixedText`the new release wrote between the check and the stop: ${writtenRows(state.loss)}`;
+      return await end(why, undefined, () => backUp(state).then((id) => fixedText`the pre-restore backup ${literal(id)} holds it`, (cause: unknown) => fixedText`the pre-restore backup of it failed: ${messageOf(cause)}`));
+    }
+    if (state.report && mode === "ask") {
+      const lines = [discard.text, ...lossLines(state.loss, discard.since), ...(state.open === null ? [] : [state.open]), SESSIONS_END];
+      for (const line of lines) ctx.out.info(line);
+      const refusal = replica.unreadable === null ? await nameRefusal(ctx, lines) : null;
       if (refusal !== null) return await end(refusal);
     }
-    const safety = await createBackup(ctx, { kind: "pre-restore", mode: state.backup, pinFor: ctx.run.id });
-    ctx.out.info(fixedText`pre-restore backup ${literal(safety.id)} written and verified`);
-    await ctx.journal.record(ROLLBACK_GUARD_STEP, "done", { phase: "rollback", backupId: safety.id });
-    return { ok: true };
+    const backupId = await backUp(state);
+    await ctx.journal.record(ROLLBACK_GUARD_STEP, "done", { phase: "rollback", backupId });
+    return { ok: true, backupId, sealed: state.backup.kind === "stopped" && state.backup.seal.state === "sealed" };
   } catch (error) {
     return end(stopping ? fixedText`the rollback stopped before it changed the store: ${messageOf(error)}` : messageOf(error), error);
   }

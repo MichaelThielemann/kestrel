@@ -191,7 +191,7 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
   let dbFile: string | null = null;
   let db: Manifest["db"] = null;
   if (seal !== null) {
-    const built = await rebuildOnce(ctx, seal.listed).catch(mode.kind === "live" ? refuseLiveReplica : null);
+    const built = await rebuildOnce(ctx, seal.listed, "newest", mode.kind === "stopped" && seal.state === "live").catch(mode.kind === "live" ? refuseLiveReplica : null);
     dbFile = ctx.workspace.path(`${id}.db`);
     vacuumInto(built.file, dbFile);
     refuseDamaged(dbFile, seal.generation, mode.kind === "live");

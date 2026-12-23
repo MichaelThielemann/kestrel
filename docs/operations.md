@@ -574,11 +574,12 @@ A deploy, `update rollback`, `update abort` and an `update resume` that rolls ba
 stop the app, with production unchanged, when this machine's clock is more than 30 s off the store's or the newest
 replica generation is stamped more than 30 s after the store's time, since the promotion would refuse later with the
 app down; run them from a machine whose clock is within the limit. When the check refuses a rollback while the app is
-already stopped, as for a run whose new release never started or for the automatic rollback of a deploy whose clock
-went off after its stop, such as one `update resume` continues on another machine, the rollback records its start
+already stopped, as for a deploy whose clock went off after its stop and whose new release never started, such as one
+`update resume` continues on another machine, the rollback records its start
 and changes nothing else: the run reads `rolling-back`, the app stays stopped, and `update resume` from a machine
 within the limit rolls it back. The refusal of such a deploy names that, and `update abort` while nothing was
-promoted, which starts the previous release on the unchanged replica.
+promoted, which starts the previous release on the unchanged replica. Once the new release started, the automatic
+rollback measures the clock while that release runs; a refusal then stops nothing and leaves the run `halted`.
 
 The store's clock is measured with a probe object that is written, listed and deleted again, under `.kestrel-clock/`
 on an S3-compatible store and `probes/` on any other. `update prepare` measures the clock of the backup location's
@@ -604,7 +605,7 @@ only new code. It takes two commands:
    through a local start of the new release), and writes a receipt into the backup location.
 2. **In the deploy job**, `node .kestrel-ops/run.mjs deploy --env prod` stages the release, stops the app, takes
    a verified cutover backup, migrates a copy of its database, promotes it, starts the new release and verifies
-   it. A hard failure after the stop rolls back on its own.
+   it. A hard failure after the stop rolls back on its own unless the new release already wrote.
 3. **On a workstation**, `kestrel update accept --env prod` closes the run, or the next deploy accepts it.
    `kestrel update rollback --env prod` brings back the cutover state instead.
 
@@ -734,7 +735,7 @@ ends the update command with exit 2, and the error names the package, the platfo
 | `database-check` | down | Starts the release through `update.localBoot` on a throw-away copy of the cutover database, with the variable `KESTREL_BOOT_REPORT` naming a file the release writes the warnings of its boot into, and fails on a finding the gate did not accept, and when the release ends before it is ready; the automatic rollback follows (exit 3). Without storage migrations pending the copy is the cutover database, before `migrate`; with them it is the storage-migrated copy, inside `migrate`, after the storage migrations and before the content migrations. The copy that is promoted is never started. |
 | `migrate` | down | The migration of a copy of the cutover database, see below. |
 | `promote`, `swap`, `start` | down | The migrated copy becomes the newest replica generation, the staged release becomes the app's code with its own configuration, and the app starts; one step with no question between them, so no old release starts on converted data. Without a migration, the database of the cutover backup is promoted as it was written and verified, without another `VACUUM INTO`; a migrated copy is copied with `VACUUM INTO` first. The snapshot is read back and checked either way. |
-| `verify` | serving once the start became ready | See below. The downtime ends with a start that became ready, or with a verification that passed after a start that was not ready yet. |
+| `verify` | serving once the start became ready | See below. The new release serves editors and visitors while the deploy waits for its checks. The downtime ends with a start that became ready, or with a verification that passed after a start that was not ready yet. |
 | `retire` | serving | Only after `verify` passed: the replaced release's code is saved into the backup location when the platform hands it out, then every older release of the app is deleted, so neither the platform's own rollback nor an old pipeline run can start it on the converted data. When the platform hands out no code or saving it fails, that release is deleted all the same and a warning says that a later `update rollback` brings back the cutover state with the app stopped; a release another open deploy run needs stays. When deleting an older release fails or is interrupted, the run stays verified but ends with exit 1, because the older releases can still be started; `update status` names `update resume`, and `update resume` or `update accept` retire them again. The step then deletes the code earlier deploy runs saved that are closed and hold no pin; when that fails, for credentials without delete rights in the backup location, the code stays with one warning that names its keys and `backup prune`, and the step ends as done. |
 
 The app is down for a time that grows with the size of its database: the cutover backup rebuilds it from the
@@ -747,8 +748,11 @@ the time of each transfer; a migration adds its own.
 ### Verification
 
 Verification has three outcomes. **Passed**: every hard check held; the run ends with exit 0. **Failed**: a hard
-check failed, and the automatic rollback brings back the cutover state and verifies it; exit 3, or exit 1 when it
-had no previous release to start and the app stays stopped. **Unverifiable**:
+check failed. The new release serves from its start on, so the automatic rollback begins only when that release wrote
+nothing but login sessions. It then brings back the cutover state and verifies it; exit 3, or exit 1 when it had no
+previous release to start and the app stays stopped. When the release wrote anything else, or when what it wrote
+cannot be read, the run is held: the state is `halted`, the release is not stopped, and the command ends with exit 1
+(see [Automatic rollback](#automatic-rollback)). **Unverifiable**:
 the readiness check could not tell (403, 401, 404, a timeout or no connection), the release still answers that it
 boots when the readiness window ends, or a check could not read the store or the platform; the run halts with exit
 1, leaves the new release running, rolls nothing back and names the next command.
@@ -839,18 +843,38 @@ then on: a process that ends between the stop and the start of the rollback leav
 and the app runs, which lets the run read as it did before, and as `failed` when the app does not start again, which
 keeps it `rolling-back`.
 
-A halted run whose verification fails again, and a deploy that `update resume` continues after a start an earlier
-process began whose verification or start then fails, is rolled back automatically only once the tool has read that
-its release wrote nothing since its start, after the stop and a `pre-restore` backup. When the release wrote, or
-when that cannot be read, the run is held, whatever the release answers and however many instances run: the release
-is not stopped, nothing is changed, and the run stays halted with exit 1. After a write `update status` names
-`update rollback`. When the replica of a running release could not be read, the message names the ways out in the
-order in which they lose least: a new snapshot with `replication.snapshot` and then `update resume`, which verifies
-the release again and which `update status` names; after it `update rollback`, which asks and, once the replica can
-be read, names what is lost. When the clock or the cutover backup refuses the automatic rollback, the release is not
-stopped either; when its stop or its backup fails, the app is started again. In both cases `update resume` rolls
-back the way a run whose failed verification is recorded does: the checks, the stop, the `rollback-accepted`
-question when the release wrote, and a `pre-restore` backup.
+#### Automatic rollback
+
+A deploy that fails before the start of its new release is rolled back at once: the app was stopped all the time, so
+nothing can have been written. Once the journal holds the `start` step, one rule applies to a failed verification, a
+failed start step, a deploy that `update resume` continues, `verify` and `update resume` of a halted run: nobody
+answers a question there, so the tool rolls back only after it has read that the new release wrote nothing but login
+sessions since its start.
+
+1. While the release runs, the tool checks this machine's clock and the database of the cutover backup, rebuilds the
+   newest generation of the replica and compares it with the promoted one.
+2. It stops the app, waits for the seal and compares once more, since the replica of a running app is behind by up to
+   one sync interval.
+3. It takes a verified `pre-restore` backup of the stopped app and rolls back. The message names the backup.
+
+In every other case the run is held: it reads `halted`, the command ends with exit 1 and the new release keeps running.
+What the first step finds stops nothing. When the second step finds a write, or cannot read what was written, the app
+is started again. If it does not start or is not ready after a write, the message names a `pre-restore` backup that
+holds what the release wrote. When the app does not start, the run stays `rolling-back`, and
+`update status` names the command that asks and rolls it back.
+
+| Why the run is held | Next command |
+|---|---|
+| The release wrote. The message lists the tables with the number of rows. | `update rollback`, which shows what would be lost, asks `rollback-accepted` and takes a `pre-restore` backup |
+| The replica of the running release cannot be read, or whether an instance runs is not known. | A new snapshot with `replication.snapshot` when an object of the replica is damaged, then `update resume`, which verifies the release again. After that `update rollback`; while the replica cannot be read, it cannot list what is lost. When no instance runs, no snapshot can be taken, and `update rollback` is the next command. |
+| The clock of this machine is off, or the cutover backup cannot be read or is damaged. | `update resume` from a machine within the limit, or once the object of the backup is back, from an earlier version of it or from a copy of the backup location. A release that passes its verification by then can be accepted. |
+
+A release that never wrote into its generation, such as one that ends during its boot, leaves a replica without a seal.
+The automatic rollback goes on then without the `unsealed-stop` answer.
+
+The release writes on its own too: a schedule that is due, or the state a module keeps in the database. Such rows count as
+written. For a script that deploys: exit 1 with the state `halted` can mean that a release that failed its
+verification still serves.
 
 ### Migrating the cutover copy
 
@@ -924,7 +948,9 @@ data the pending storage migrations convert, so its seal and cutover backup are 
 (a run whose gate entry records no major waits for the seal without one, and its cutover backup records the major
 of the Kestrel version the seal names, or, when the seal names none, neither, with a warning), an unfinished
 migration starts again from the cutover backup, a promotion whose generation is no longer the newest is refused, after `promote` it swaps and starts, after `start` it verifies. A rollback that
-ended before it started the previous release runs again from its first step. A rollback that already started the
+ended before it stopped the app goes through the checks, the stop, the `rollback-accepted` question and the `pre-restore`
+backup of `update rollback` first; one that ended after the stop and before it started the previous release runs again
+from its first step. A rollback that already started the
 previous release on the promoted cutover state is not promoted again while the app runs that release: `update
 resume` waits for its readiness and verifies it again, and when that still fails it refuses with exit 1 and leaves
 the release running, so what editors wrote on it since stays. When the app is stopped or runs other code, the
@@ -932,7 +958,7 @@ rollback runs again through the same stop, question and `pre-restore` backup as 
 stopped replica with the generation that rollback promoted. `update rollback` and `update abort` on such a run make
 the same comparison. A run whose failed verification is recorded but whose rollback did not begin, and a deploy
 whose step after the stop failed before its automatic rollback began, go through that stop, question and
-`pre-restore` backup too and are rolled back, a halted run is verified again, and a verified run whose retire did
+`pre-restore` backup too and are rolled back; a halted run is verified again, and a verified run whose retire did
 not finish retires the older releases. A run that has not finished its stop is not resumed; `update abort` ends it.
 An `update rollback` that ended before its rollback began, also one that ended between its stop and its rollback,
 and a verification that failed after `accept`, leave the run `rolling-back` with nothing for `update resume` to continue; `update status` names `update rollback` for it,
@@ -988,9 +1014,9 @@ before the update.
 | Code | Meaning |
 |---|---|
 | 0 | Done; for `deploy` and `resume` with the new release verified. |
-| 1 | A gate or check refused before production changed, verification could not tell and the run halted, a question had no answer, a rollback could not finish, or a rollback brought back the cutover state with no previous release left to start, so the app stays stopped and `update status` names a deploy of the previous release. The output and `update status` name the state and the next command. |
+| 1 | A gate or check refused before production changed, verification could not tell and the run halted, verification failed and the run halted because the new release wrote or because the tool could not read what it wrote, a question had no answer, a rollback could not finish, or a rollback brought back the cutover state with no previous release left to start, so the app stays stopped and `update status` names a deploy of the previous release. The output and `update status` name the state and the next command. |
 | 2 | A usage or configuration error, such as a target that cannot run an update. |
-| 3 | A hard failure after the stop, after which the automatic rollback brought back the cutover state and verified it. |
+| 3 | A hard failure after the stop, after which the automatic rollback brought back the cutover state and verified it; never while the new release still runs. |
 
 With `--json` every command prints one document with a `schema` field such as `kestrel-ops/update-deploy@1`,
 holding `exitCode`, `state`, `message` and the run's report. That document and every document the tool stores

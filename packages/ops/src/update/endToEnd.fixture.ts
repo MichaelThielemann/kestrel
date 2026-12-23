@@ -339,7 +339,7 @@ export function updateEndToEnd(fresh: () => ScenarioStore): void {
   });
 
   for (const ready of ["ready", "not-ready"] as const) {
-    const ending = ready === "ready" ? "verifies the new release" : "after a failed verification starts 6.0.1 only on the cutover state promoted again";
+    const ending = ready === "ready" ? "verifies the new release" : "after a failed verification holds the new release, which wrote what it rendered, until update rollback starts 6.0.1 on the cutover state promoted again";
     scenarioTest(`hops from the 6.0.1 fixture: prepare plans the storage migrations, deploy converts a copy of the cutover database and ${ending}`, async (task) => {
       const s = await scenario(task, { version: "6.0.1", renders: false, kestrelVersion: null, checksums: false }, { version: "7.0.0", modules: true, ready }, { fixture: PREVIOUS_RELEASE });
       const prepared = await s.update(["prepare"]);
@@ -366,11 +366,16 @@ export function updateEndToEnd(fresh: () => ScenarioStore): void {
         expect(run.state).toBe("verified");
         expect(s.current().version).toBe("7.0.0");
       } else {
-        expectOk(deployed, UPDATE_EXIT.rolledBack);
-        await expectCutoverState(s, run);
+        expectOk(deployed, UPDATE_EXIT.refused);
+        expect(run.state).toBe("halted");
+        expect(deployed.json.message).toContain("but the new release wrote since its start: render_status (");
+        expect(s.current().version).toBe("7.0.0");
+        expectOk(await s.update(["rollback"], { answers: { "rollback-accepted": "prod" } }));
+        const back = await s.run(ids(deployed));
+        await expectCutoverState(s, back);
         expect(s.current().version).toBe("6.0.1");
         expect(s.starts.at(-1)).toEqual({ version: "6.0.1", origin: "restore" });
-        expect(run.records.find((r) => r.step === "rollback-verify" && r.state === "done")?.data).toMatchObject({ provenance: "applied" });
+        expect(back.records.find((r) => r.step === "rollback-verify" && r.state === "done")?.data).toMatchObject({ provenance: "applied" });
       }
       expect(s.violations).toEqual([]);
     });

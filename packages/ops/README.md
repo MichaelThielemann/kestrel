@@ -478,7 +478,7 @@ the ones it listed, so the generation the app starts sorts after the promoted on
 | Command | What it does |
 |---|---|
 | `update prepare [--full-media]` | Preflight, plan and rehearsal on a copy of the newest replica generation; writes the receipt a deploy with a version change or a pending storage migration needs. |
-| `deploy` | In the deploy job: gate, staging while the app runs, recorded configuration, precopy, stop, seal, verified cutover backup, migration of a copy of its database, promotion, swap and start as one step, verification; after a passed verification the older releases are deleted, after a failed one the cutover state comes back. |
+| `deploy` | In the deploy job: gate, staging while the app runs, recorded configuration, precopy, stop, seal, verified cutover backup, migration of a copy of its database, promotion, swap and start as one step, verification; after a passed verification the older releases are deleted, after a failed one the cutover state comes back when the new release wrote nothing but login sessions, otherwise the run is `halted` and the release keeps running. |
 | `verify` | Verifies the running release of a halted run again. |
 | `update accept`, `rollback`, `resume`, `abort` | Close, roll back, continue or end the newest deploy run, or the one `--run <id>` names. |
 | `update status` | Every update run of the environment from the backup location, with its hosts, state, next command and the time and downtime of each step, and the saved code and recorded configuration of earlier releases that a retire could not delete and `backup prune` removes. Takes no lock. |
@@ -488,7 +488,7 @@ the ones it listed, so the generation the app starts sorts after the promoted on
 `runUpdate` takes the same `RunOptions` as `runOps`, plus `releaseRoot` (the directory `update.release.dir` is
 relative to), `host` (the facts a host plugin contributes) and, for tests, `updateSteps` and `updateCommands`. It
 refuses a target that does not implement `UpdateTarget` with exit 2, takes the lock for every command but `status`,
-writes into the journal of the deploy run it continues, and exits 0, 1, 2 or 3 (rolled back automatically); with
+writes into the journal of the deploy run it continues, and exits 0, 1 (also for a run that is `halted`), 2 or 3 (rolled back automatically); with
 `--json` it prints `kestrel-ops/update-<command>@1`. The migration of the cutover copy downloads its database again
 on every run, writes blobs to the app's store only as server-side copies or new keys, and applies content
 migrations through `update.localBoot` with an environment of exactly its configured values. The repository's

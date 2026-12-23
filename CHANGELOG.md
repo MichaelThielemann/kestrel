@@ -1600,11 +1600,27 @@ section and later are checked against the rule reference.
   was stopped or changed`. A rollback over a replica that cannot be read goes on with the answers `unreadable-current`
   and `rollback-accepted`, both asked before the stop; its `pre-restore` backup then holds no database. A script that
   answers the questions of a rollback with `--answers` can meet `unreadable-current` there.
+- `ops`: a deploy no longer discards what the new release saved while the deploy verified it. The release serves from its
+  start on, and a verification or a start step that failed rolled back at once: what editors saved in that time was lost
+  without a word and without a backup. Now the automatic rollback begins only after the tool has read that the release
+  wrote nothing but login sessions; it reads that before the stop and again after it, takes a `pre-restore` backup and
+  names it. Otherwise the run is held: it reads `halted`, the release keeps running, the message lists the tables it wrote
+  to, and `update rollback` asks before it goes back. The run is held as well when the replica cannot be read. `update
+  verify` and `update resume` follow the same rule. **For scripts:** a deploy whose verification failed can end with exit 1
+  and the state `halted` while the new release serves; up to 6.1.0 it ended with exit 3 and the previous release.
+- `ops`: a write that shows only after the stop of an automatic rollback is kept. `update verify` and `update resume`
+  printed it and went on; now the app is started again and the run is held.
+- `ops`: a clock more than 30 s off or a damaged cutover backup holds a run whose verification failed as `halted`. The run
+  read `rolling-back`: no command could end it while the backup stayed damaged, and every later deploy was refused. Now
+  `update resume` verifies the release again, and a release that passes can be accepted. The hint for a damaged database
+  names the object to bring back.
+- `ops`: `update resume` of a rollback that ended before it stopped the app checks, asks and backs up like
+  `update rollback`. It went back at once, although the new release had kept running and editors could have saved.
 - `ops`: a failed verification of `update verify` or `update resume` holds the run, without a stop, when what the new
   release wrote since its start cannot be read. It was held before as well, but the message gave a write of the
   release as the reason. It now names the cause and the ways out: a new snapshot with `replication.snapshot` and
   `update resume`, then `update rollback`. `update status` names `update resume` as the next command when an instance
-  of the release runs.
+  of the release runs or when that could not be read.
 - `replication-sqlite`: a replica stays right when the disk was full. In 6.0.0 to 6.1.0, a write that failed because the
   disk was full, and was rolled back, could reach the replica all the same. Later writes were then missing from the
   replica, and after the next checkpoint it could not be restored at all, while every sync reported success. Segments and

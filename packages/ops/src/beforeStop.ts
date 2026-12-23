@@ -80,6 +80,8 @@ export async function checkFreeze(ctx: OpsContext): Promise<void> {
 /** Why the newest generation of the replica cannot be rebuilt, and what that means for a command that is about to stop the app. */
 export interface UnreadableReplica {
   cause: OpsError;
+  /** Whether an instance of the app runs. */
+  running: boolean;
   /** What cannot be read and what is lost with it, one statement a line. */
   lines: string[];
   notes: FailureNotes;
@@ -112,7 +114,7 @@ export async function readReplica(ctx: OpsContext, command: "restore" | "rollbac
       fixedText`what was saved after the ${command === "restore" ? literal("restored") : literal("cutover")} state is discarded: it cannot be listed, and the pre-restore backup holds the originals and delivery keys but no database`,
     ];
     const hint = fixedText`take a new snapshot of the running app with replication.snapshot, then run the ${literal(command)} again, whose pre-restore backup then holds the current database`;
-    return { unreadable: { cause, lines, notes: !running || newest === undefined || open ? notesOf(cause) : { hint } } };
+    return { unreadable: { cause, running, lines, notes: !running || newest === undefined || open ? notesOf(cause) : { hint } } };
   }
 }
 

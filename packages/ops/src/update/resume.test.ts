@@ -216,9 +216,9 @@ describe("update resume", () => {
     const resumeCommand = `update resume --env prod --run ${deployed.runId}`;
     expect(stopped.message).toContain(resumeCommand);
     expect(nextCommand(await runOf(s, deployed.runId), "update deploy")).toBe(`kestrel ${resumeCommand}`);
-    const { ctx, run } = await continueRun(s, deployed.runId, "update resume");
+    const { ctx, run } = await continueRun(s, deployed.runId, "update resume", { steps: { verify: verdict("failed") } });
     const again = await resume(ctx, run);
-    expect(again.exitCode, again.message).toBe(UPDATE_EXIT.refused);
+    expect(again, again.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
     expect(s.h.target.release.runtime).toBe("7.0.0");
     expect(JSON.stringify(rowsOf(s.h.target.app?.file ?? ""))).toContain("Written by the new release");
     expect((await listBackups(ctx)).filter((b) => b.kind === "pre-restore")).toEqual([]);

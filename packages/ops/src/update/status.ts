@@ -71,7 +71,8 @@ export function stoppedAfterRollback(ctx: Pick<UpdateContext, "envName">, what: 
  * the app stopped, a deploy of the previous release ({@link previousReleaseDeploy}); for a verified or accepted run whose retire of the previous
  * releases did not end, `update resume`. `update resume` is named only for a run it continues; a `rolling-back` run
  * whose rollback did not begin and that `update resume` does not roll back needs `update rollback`, and so does a run
- * held after a failed verification, unless it is held only because the replica of a running release could not be read.
+ * held after a failed verification because its release wrote; one held because the clock, the cutover backup or the replica
+ * could not be checked or read needs `update resume`.
  */
 export function nextCommand(run: UpdateRun, command: string): string | null {
   const scope = fixedText`--env ${literal(run.env)} --run ${literal(run.runId)}`;
