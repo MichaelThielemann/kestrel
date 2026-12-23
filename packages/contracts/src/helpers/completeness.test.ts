@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createFakeCompleteness } from "@michaelthielemann/kestrel-contracts/testing/fakeCompleteness";
-import { documentGaps, GAP_LIMIT, incompleteCause, incompleteIn, isEmptyValue, type GapRules } from "./completeness.ts";
+import { documentGaps, GAP_LIMIT, incompleteCause, incompleteHint, incompleteIn, isEmptyValue, type GapRules } from "./completeness.ts";
 
 const RULES: GapRules = {
   type: "notes",
@@ -83,5 +83,20 @@ describe("incompleteCause", () => {
     expect(incompleteCause({ locale: "de", gaps: [gap("de", 2)], total: 2 })).toBe("required fields are empty in de (2)");
     expect(incompleteCause({ locale: "de", gaps: [gap("de", 2), gap("en", 1)], total: 3 })).toBe("required fields are empty in de (2) and en (1)");
     expect(incompleteCause({ locale: "de", gaps: [gap("de", 2), gap("en", 1), gap("fr", 7)], total: 10 })).toBe("required fields are empty in de (2), en (1) and fr (7)");
+  });
+});
+
+describe("incompleteHint", () => {
+  const FILL = "fill the fields named under gaps, remove the row or hide the block";
+  const found = (...locales: string[]) => ({ gaps: locales.map((locale) => ({ locale, paths: [], total: 1 })), total: locales.length });
+
+  it("says how to close a gap, in a model without languages as well", () => {
+    expect(incompleteHint({ gaps: [{ paths: ["/title"], total: 1 }], total: 1 })).toBe(FILL);
+    expect(incompleteHint(found("de"), ["de"])).toBe(FILL);
+  });
+
+  it("names the removal of a translation, after what it costs, for a language that can go", () => {
+    expect(incompleteHint(found("de", "en"), ["de"])).toBe(`${FILL}; removing a translation deletes its stored texts, and closes the gaps in en as well`);
+    expect(incompleteHint(found("en", "fr"), ["de"])).toBe(`${FILL}; removing a translation deletes its stored texts, and closes the gaps in en or fr as well`);
   });
 });

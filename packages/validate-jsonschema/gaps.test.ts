@@ -160,6 +160,25 @@ describe("x-kestrel-filled-unless", () => {
     expect(paths(validator, { entry: { off: true } })).toEqual([]);
   });
 
+  it("does not turn a condition round that asks an exempt object for a filled place itself", async () => {
+    const off: Schema = { properties: { off: { const: true } }, required: ["off"] };
+    const entries: Schema[] = [
+      { type: "object", "x-kestrel-filled": ["label"], "x-kestrel-filled-unless": off },
+      { type: "object", properties: { inner: { type: "object", "x-kestrel-filled": ["label"] } }, "x-kestrel-filled-unless": off },
+      { allOf: [{ "x-kestrel-filled": ["label"] }, { "x-kestrel-filled-unless": off }] },
+    ];
+    for (const entry of entries) {
+      const validator = await make({ "notes.body": { if: { properties: { entry } }, then: { "x-kestrel-filled": ["x"] }, else: { "x-kestrel-filled": ["y"] } } });
+      expect(paths(validator, { entry: { off: true, inner: {} } }), JSON.stringify(entry)).toEqual(["/x"]);
+    }
+  });
+
+  it("speaks of objects only, so a list or a text is never exempt", async () => {
+    const validator = await make({ "notes.body": { "x-kestrel-filled": ["a"], "x-kestrel-filled-unless": { required: ["off"] }, items: { "x-kestrel-filled": ["label"] } } });
+    expect(paths(validator, [{}])).toEqual(["/0/label"]);
+    expect(paths(validator, "text")).toEqual([]);
+  });
+
   it("holds for an object whatever part of the schema names the exemption", async () => {
     const validator = await make({ "notes.body": { "x-kestrel-filled": ["a"], allOf: [{ "x-kestrel-filled": ["b"] }, { "x-kestrel-filled-unless": { required: ["off"] } }] } });
     expect(paths(validator, { off: 1 })).toEqual([]);
@@ -174,6 +193,21 @@ describe("x-kestrel-filled-unless", () => {
       expect(keyed.check("notes.body", value)).toEqual(plain.check("notes.body", value));
       keyed.gaps("notes.body", value, 10);
       expect(keyed.check("notes.body", value)).toEqual(plain.check("notes.body", value));
+    }
+  });
+
+  it("leaves the problems of a write in the order they have without the keywords", async () => {
+    const keywords: Schema = { "x-kestrel-filled": ["a"], "x-kestrel-filled-unless": { required: ["off"] } };
+    const schemas: Schema[] = [
+      { type: "object", enum: [{ a: 1 }] },
+      { type: "object", const: { a: 1 }, not: {} },
+      { type: ["object", "null"], enum: [{ a: 1 }], required: ["b"], properties: { a: { type: "number" } } },
+      { type: "object", allOf: [{ required: ["b"] }], additionalProperties: false },
+    ];
+    for (const schema of schemas) {
+      const plain = await make({ "notes.body": schema });
+      const keyed = await make({ "notes.body": { ...schema, ...keywords } });
+      for (const value of ["text", [1], 5, {}, { a: "x", c: 1 }]) expect(keyed.check("notes.body", value), JSON.stringify([schema, value])).toEqual(plain.check("notes.body", value));
     }
   });
 

@@ -589,12 +589,22 @@ missing or `null`. New are:
 - `approve` of the template `review`, and a transition of your own without `"complete"`, is refused too.
 - With `validate-jsonschema`, a place its schema names in `x-kestrel-filled` counts, at any depth of a field. A schema
   without that keyword is judged as before, by the field alone.
-- When the status field is not localized, each locale with a translation is judged beside the default locale.
+- When the status field is not localized, each locale with a translation is judged beside the default locale. One
+  translation with an empty required field therefore keeps the whole document from going live, the default language
+  included. There are two ways out. Fill the field in that language. Or give the translation up: removing it deletes the
+  texts stored in that language, and only then is the language no longer judged (`content.removeTranslation`).
 
-What is live stays live, and a live document can always be taken offline. A publish planned before the update is judged
-when it is due: if a field is empty then, the schedule is `missed` with `incomplete` and the document stays as it is.
-Look at the planned ones before the update; `workflow.status` of a document shows after it what would be refused. A
-client reads the empty places from `details.details.gaps` of the `409`.
+What is live stays live, and a live document can always be taken offline. A live document with an empty required field
+that was taken offline goes live again only once the field is filled, so fill it first when the page has to come back
+soon. A publish planned before the update is judged when it is due: if a field is empty then, the schedule is `missed`
+with `incomplete` and the document stays as it is. Look at the planned ones before the update; `workflow.status` of a
+document shows after it what would be refused.
+
+The `details` of the code `incomplete` have another form, in the `409` (`details.details`), in `workflow.status`
+(`blocked.details`) and in a missed schedule: `{ locale, gaps: [{ locale, paths, total }], total }`, where they were
+`{ locale }`. A client reads the empty places from `gaps`. Without locales in the content model `locale` is missing, where
+it was `*`. A schedule missed before the update keeps the row it has, with the locale one level deeper
+(`blocked.details.details.locale`) and without `gaps`, so a client that shows missed schedules treats `gaps` as optional.
 
 ### Page tree rules
 

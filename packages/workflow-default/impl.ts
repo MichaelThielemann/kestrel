@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { INCOMPLETE_HINT, incompleteCause, incompleteIn } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
+import { incompleteCause, incompleteHint, incompleteIn } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { HistoryEntry, TransitionBlock, TransitionOption, Workflow, WorkflowActor, WorkflowDefinition, WorkflowError, WorkflowSchedule, WorkflowStatus, WorkflowTarget } from "@michaelthielemann/kestrel-contracts/workflow";
@@ -131,6 +131,8 @@ interface Refusal {
   hint?: string;
 }
 
+type Reader = (locale?: string) => Promise<Result<ContentDocument | null, WorkflowError>>;
+
 const blocked = ({ block, cause, hint }: Refusal): WorkflowError =>
   failure("CONFLICT", `workflow/default: transition blocked: ${cause}`, { details: { reason: "blocked" satisfies WorkflowReason, ...block }, ...(hint === undefined ? {} : { hint }) });
 
@@ -233,6 +235,15 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     return ok(got.value);
   };
 
+  const readerOf = (located: Located): Reader => {
+    const known = new Map<string, Result<ContentDocument | null, WorkflowError>>();
+    return async (locale = located.target.locale) => {
+      const got = known.get(locale) ?? (await read(located, locale));
+      known.set(locale, got);
+      return got;
+    };
+  };
+
   const stateIn = (document: ContentDocument, definition: WorkflowDefinition): string | null => {
     const value = document[definition.field];
     return typeof value === "string" && Object.hasOwn(definition.states, value) ? value : null;
@@ -244,28 +255,28 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     return ok(page.value.items[0] ?? null);
   };
 
-  const incomplete = async (located: Located, document: ContentDocument): Promise<Result<Refusal | null, WorkflowError>> => {
+  const incomplete = async (located: Located, document: ContentDocument, readIn: Reader): Promise<Result<Refusal | null, WorkflowError>> => {
     const { target, workflow } = located;
     const documents = [{ ...(locales === null ? {} : { locale: target.locale }), document }];
     for (const locale of workflow.localized ? [] : (locales ?? [])) {
       if (locale === target.locale || document._translations?.[locale] !== true) continue;
-      const translation = await read(located, locale);
+      const translation = await readIn(locale);
       if (isErr(translation)) return translation;
       if (translation.value !== null) documents.push({ locale, document: translation.value });
     }
     const fields = model.types[target.collection]?.fields ?? {};
     const found = incompleteIn({ type: target.collection, fields, ...(completeness === undefined ? {} : { completeness }) }, documents);
-    return ok(found === null ? null : { block: { code: "incomplete", details: { ...found } }, cause: incompleteCause(found), hint: INCOMPLETE_HINT });
+    return ok(found === null ? null : { block: { code: "incomplete", details: { ...found } }, cause: incompleteCause(found), hint: incompleteHint(found, [target.locale, defaultLocale]) });
   };
 
-  const refusalOf = async (located: Located, document: ContentDocument, from: string, name: string, judged: WorkflowActor): Promise<Result<Refusal | null, WorkflowError>> => {
+  const refusalOf = async (located: Located, document: ContentDocument, readIn: Reader, from: string, name: string, judged: WorkflowActor): Promise<Result<Refusal | null, WorkflowError>> => {
     const { target, workflow } = located;
     const conditions = workflow.when[name] ?? [];
     for (const condition of conditions) {
       if (condition === "complete") continue;
       if ("defaultLocaleIn" in condition) {
         if (target.locale === defaultLocale) continue;
-        const master = await read(located, defaultLocale);
+        const master = await readIn(defaultLocale);
         if (isErr(master)) return master;
         const states = condition.defaultLocaleIn;
         const state = master.value === null ? null : stateIn(master.value, workflow.definition);
@@ -279,7 +290,7 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
       }
     }
     const asksForFields = conditions.includes("complete") || isLive(workflow, workflow.definition.transitions[name]?.to);
-    return asksForFields && !isLive(workflow, from) ? incomplete(located, document) : ok(null);
+    return asksForFields && !isLive(workflow, from) ? incomplete(located, document, readIn) : ok(null);
   };
 
   const run = async (request: TransitionRequest): Promise<Result<TransitionDone, WorkflowError>> => {
@@ -290,7 +301,8 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     if (transition === undefined) return err(failure("VALIDATION", `workflow/default: "${target.collection}" has no transition "${request.transition}"`));
     const comment = transition.comment === "none" ? null : (request.comment?.trim() || null);
     if (transition.comment === "required" && comment === null) return err(failure("VALIDATION", `workflow/default: "${request.transition}" needs a comment`, { details: { reason: "comment" satisfies WorkflowReason } }));
-    const current = await read(located);
+    const readIn = readerOf(located);
+    const current = await readIn();
     if (isErr(current)) return current;
     const document = current.value;
     if (document === null) return err(failure("NOT_FOUND", `workflow/default: no ${target.collection} "${target.documentId}"`));
@@ -299,7 +311,7 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     }
     const from = stateIn(document, workflow.definition);
     if (from === null || !transition.from.includes(from)) return err(failure("CONFLICT", `workflow/default: "${request.transition}" does not start from "${String(from)}"`, { details: { reason: "state" satisfies WorkflowReason, state: from } }));
-    const refusal = await refusalOf(located, document, from, request.transition, request.scheduledBy ?? request.actor);
+    const refusal = await refusalOf(located, document, readIn, from, request.transition, request.scheduledBy ?? request.actor);
     if (isErr(refusal)) return refusal;
     if (refusal.value !== null) return err(blocked(refusal.value));
     const written = await content.update(target.collection, target.documentId, { [workflow.definition.field]: transition.to }, locales === null ? {} : { locale: target.locale });
@@ -368,14 +380,15 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     async status(target, actor): Promise<Result<WorkflowStatus | null, WorkflowError>> {
       const located = locate(target);
       if (located === null) return ok(null);
-      const current = await read(located);
+      const readIn = readerOf(located);
+      const current = await readIn();
       if (isErr(current)) return current;
       if (current.value === null) return ok(null);
       const state = stateIn(current.value, located.workflow.definition);
       const options: TransitionOption[] = [];
       for (const [name, transition] of Object.entries(located.workflow.definition.transitions)) {
         if (state === null || !transition.from.includes(state)) continue;
-        const refusal = await refusalOf(located, current.value, state, name, actor);
+        const refusal = await refusalOf(located, current.value, readIn, state, name, actor);
         if (isErr(refusal)) return refusal;
         options.push({ transition: name, to: transition.to, blocked: refusal.value?.block ?? null });
       }

@@ -71,8 +71,15 @@ export interface Incomplete {
   total: number;
 }
 
-/** What to do about an {@link Incomplete}, for the `hint` of a failure that carries it. */
-export const INCOMPLETE_HINT = "fill the fields named under gaps, remove the row or hide the block";
+/**
+ * What to do about an {@link Incomplete}, for the `hint` of a failure that carries it. A language with gaps can also go
+ * as a whole; `kept` names the languages for which that is no way out, such as the default one.
+ */
+export function incompleteHint({ gaps }: Incomplete, kept: readonly string[] = []): string {
+  const others = gaps.flatMap(({ locale }) => (locale === undefined || kept.includes(locale) ? [] : [locale]));
+  const removal = others.length === 0 ? "" : `; removing a translation deletes its stored texts, and closes the gaps in ${others.join(" or ")} as well`;
+  return `fill the fields named under gaps, remove the row or hide the block${removal}`;
+}
 
 /**
  * Judges a document in every given language with {@link documentGaps}, or answers `null` when none of them has a gap.

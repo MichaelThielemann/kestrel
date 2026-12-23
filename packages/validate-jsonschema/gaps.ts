@@ -1,5 +1,6 @@
 import type { Ajv2020, ErrorObject, ValidateFunction } from "ajv/dist/2020.js";
 import { isEmptyMember } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 const FILLED_KEYWORD = "x-kestrel-filled";
 const FILLED_UNLESS_KEYWORD = "x-kestrel-filled-unless";
@@ -21,12 +22,17 @@ interface KeywordValidate {
   errors?: Partial<ErrorObject>[];
 }
 
+interface Round {
+  exempt: Set<string>;
+  judges: boolean;
+}
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function asksForPlaces(schema: unknown): boolean {
-  return isObject(schema) && (Object.hasOwn(schema, FILLED_KEYWORD) || Object.values(schema).some(asksForPlaces));
+function names(schema: unknown, keyword: string): boolean {
+  return isObject(schema) && (Object.hasOwn(schema, keyword) || Object.values(schema).some((part) => names(part, keyword)));
 }
 
 function isExempt(path: string, exempt: ReadonlySet<string>): boolean {
@@ -82,23 +88,22 @@ function inOrderOf(value: unknown, paths: readonly string[]): string[] {
  * and `x-kestrel-filled-unless`. Throws for an invalid schema, one with a keyword of the wrong form included.
  */
 export function compileWithGaps(ajv: Ajv2020, schema: object): CompiledWithGaps {
-  let exempt: Set<string> | undefined;
+  let round: Round | undefined;
 
-  const validateFilled: KeywordValidate = (names, data, _parent, ctx) => {
-    if (exempt === undefined || !isObject(data) || !Array.isArray(names)) return true;
-    const empty = names.map(String).filter((name) => isEmptyMember(data, name));
+  const validateFilled: KeywordValidate = (required, data, _parent, ctx) => {
+    if (round?.judges !== true || !isRecord(data) || !Array.isArray(required)) return true;
+    const empty = required.map(String).filter((name) => isEmptyMember(data, name));
     const path = ctx?.instancePath ?? "";
-    if (empty.length === 0 || isExempt(path, exempt)) return true;
+    if (empty.length === 0 || isExempt(path, round.exempt)) return true;
     validateFilled.errors = empty.map((name) => ({ keyword: FILLED_KEYWORD, instancePath: `${path}/${name.replaceAll("~", "~0").replaceAll("/", "~1")}`, params: {}, message: "holds nothing" }));
     return false;
   };
   const validateExempt: KeywordValidate = (_schema, _data, _parent, ctx) => {
-    exempt?.add(ctx?.instancePath ?? "");
+    round?.exempt.add(ctx?.instancePath ?? "");
     return false;
   };
   ajv.addKeyword({
     keyword: FILLED_KEYWORD,
-    type: "object",
     schemaType: "array",
     errors: true,
     validate: validateFilled,
@@ -107,26 +112,31 @@ export function compileWithGaps(ajv: Ajv2020, schema: object): CompiledWithGaps 
   ajv.addKeyword({ keyword: EXEMPT_KEYWORD, schemaType: "boolean", errors: false, validate: validateExempt });
   ajv.addKeyword({
     keyword: FILLED_UNLESS_KEYWORD,
-    type: "object",
     schemaType: ["object", "boolean"],
-    macro: (condition: unknown) => ({ not: { if: condition, then: { [EXEMPT_KEYWORD]: true }, else: false } }),
+    macro: (condition: unknown) => ({ not: { if: { type: "object", allOf: [condition] }, then: { [EXEMPT_KEYWORD]: true }, else: false } }),
   });
   const fn = ajv.compile(schema);
-  if (!asksForPlaces(schema)) return { fn, findGaps: undefined };
+  if (!names(schema, FILLED_KEYWORD)) return { fn, findGaps: undefined };
+
+  const exempts = names(schema, FILLED_UNLESS_KEYWORD);
 
   return {
     fn,
     findGaps(value) {
-      const matched = new Set<string>();
-      exempt = matched;
+      const exempt = new Set<string>();
       try {
+        if (exempts) {
+          round = { exempt, judges: false };
+          fn(value);
+        }
+        round = { exempt, judges: true };
         let known: number;
         do {
-          known = matched.size;
+          known = exempt.size;
           if (fn(value)) return [];
-        } while (matched.size > known);
+        } while (exempt.size > known);
       } finally {
-        exempt = undefined;
+        round = undefined;
       }
       const found = new Set((fn.errors ?? []).filter((error) => error.keyword === FILLED_KEYWORD).map((error) => error.instancePath));
       return inOrderOf(value, [...found]);

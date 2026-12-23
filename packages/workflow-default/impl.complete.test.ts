@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import type { ContentModel, FieldDefinition, FieldType } from "@michaelthielemann/kestrel-contracts/content";
 import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
@@ -140,6 +140,29 @@ describe("workflow/default: a state all languages share", () => {
     const both = expectErr(await workflow.run({ target: { ...target, locale: "en" }, transition: "publish", actor: BOB }), "CONFLICT");
     expect(both.details).toEqual({ reason: "blocked", code: "incomplete", details: { locale: "de", gaps: [{ locale: "de", paths: ["/body/0/text", "/body/1/text"], total: 2 }, { locale: "en", paths: ["/title"], total: 1 }], total: 3 } });
     expect(both.message).toBe("workflow/default: transition blocked: required fields are empty in de (2) and en (1)");
+  });
+
+  it("names the removal of a translation as a way out, for another language than the default one only", async () => {
+    const { content, workflow } = await harness({ notes: "default" });
+    const publish = async (german: string, english: string) => {
+      const doc = expectOk(await content.create("notes", { ...FULL, title: german, status: "draft" }, { locale: "de" }));
+      expectOk(await content.update("notes", doc.id, { title: english }, { locale: "en" }));
+      return expectErr(await workflow.run({ target: { collection: "notes", documentId: doc.id, locale: "de" }, transition: "publish", actor: BOB }), "CONFLICT").hint;
+    };
+    expect(await publish("Spring", "")).toMatch(/removing a translation deletes its stored texts, and closes the gaps in en as well$/);
+    expect(await publish("", "Spring")).not.toMatch(/translation/);
+  });
+
+  it("reads each translation once for the options of a document, however many there are", async () => {
+    const model: ContentModel = { ...MODEL, types: { notes: { kind: "multi", fields: { ...FIELDS, status: { type: "enum", options: ["draft", "review", "published"] } } } } };
+    const transitions = Object.fromEntries(["publish", "release", "announce"].map((name) => [name, { from: ["draft"], to: "published" }]));
+    const { content, workflow } = await harness({ notes: { transitions } }, { model });
+    const doc = expectOk(await content.create("notes", { ...FULL, status: "draft" }, { locale: "de" }));
+    for (const locale of ["en", "fr"]) expectOk(await content.update("notes", doc.id, { title: "" }, { locale }));
+    const get = vi.spyOn(content, "get");
+    const options = expectOk(await workflow.status({ collection: "notes", documentId: doc.id, locale: "de" }, BOB))?.options ?? [];
+    expect(options.filter((option) => option.blocked?.code === "incomplete")).toHaveLength(3);
+    expect(get.mock.calls.map(([, , read]) => read?.locale)).toEqual(["de", "en", "fr"]);
   });
 
   it("goes live with a language that has no translation", async () => {
