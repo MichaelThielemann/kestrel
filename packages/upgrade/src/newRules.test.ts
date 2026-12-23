@@ -9,6 +9,7 @@ import { applyEdits } from "./apply.ts";
 import type { ModelFieldsLocator, StepListLocator } from "./edits.ts";
 import type { LoadedProject, RuleContext } from "./plugin.ts";
 import type { Finding } from "./report.ts";
+import { JUMP_RULES } from "./jumpRules.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
 import { readFileOrUndefined } from "./rules.ts";
 import { busSubscriberQueueRule, ctxDoneTerminalOutputRule, deliveryDependentsRule, trustedProxiesRule } from "./ruleInfo.ts";
@@ -17,6 +18,7 @@ import { mfaCheckRule } from "./ruleMfaCheck.ts";
 import { hashFormatRule, passwordHashRule } from "./ruleAuthnHash.ts";
 import { stepEffectRule } from "./ruleStepEffect.ts";
 import { persistenceV2Rule } from "./rulePersistenceV2.ts";
+import { insightsV2Rule } from "./ruleInsightsV2.ts";
 import { rendererV2Rule } from "./ruleRendererV2.ts";
 import { publicWriteRule } from "./rulePublicWrite.ts";
 import { identityReadOrderRule } from "./ruleIdentityReadOrder.ts";
@@ -655,6 +657,39 @@ describe("contracts/renderer-v2", () => {
   it("leaves out modules that are no project file", async () => {
     const p = await project({ modules: [rendering("site/package", ["renderer@1"])] });
     expect(await rendererV2Rule.check(contextFor(p))).toEqual([]);
+  });
+});
+
+describe("contracts/insights-v2", () => {
+  const reading = (name: string, provides: string[], requires: string[] = [], optional: string[] = []): ModuleDefinition => ({
+    name,
+    provides: provides.map((c) => ({ name: c, methods: [] })),
+    requires: requires.map((c) => ({ name: c, methods: [] })),
+    optional: optional.map((c) => ({ name: c, methods: [] })),
+    configSchema: z.object({}),
+    setup: async () => ({}),
+  });
+
+  it("names each project module that provides, requires or optionally uses insights@1", async () => {
+    const file = join(dir, "status.ts");
+    const p = await project({ modules: [reading("status/local", ["insights@1"], ["insights@1"], ["insights@1"]), reading("new/local", [], ["insights@2"])], moduleFiles: { "status/local": file, "new/local": join(dir, "new.ts") } });
+    const findings = await insightsV2Rule.check(contextFor(p));
+    expect(findings.map((f) => [f.id, f.severity, f.fix.kind])).toEqual([
+      ["contracts/insights-v2:status/local:provides", "error", "manual"],
+      ["contracts/insights-v2:status/local:requires", "error", "manual"],
+      ["contracts/insights-v2:status/local:optionally uses", "error", "manual"],
+    ]);
+    expect(findings[0]?.where).toEqual({ module: "status/local", file });
+    expect(findings[0]?.docs).toBe(upgradingDocs("contracts-insights-v2"));
+  });
+
+  it("leaves out modules that are no project file", async () => {
+    const p = await project({ modules: [reading("status/package", [], ["insights@1"])] });
+    expect(await insightsV2Rule.check(contextFor(p))).toEqual([]);
+  });
+
+  it("is one of the rules a project is checked with", () => {
+    expect(JUMP_RULES).toContain(insightsV2Rule);
   });
 });
 

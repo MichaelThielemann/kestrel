@@ -556,8 +556,8 @@ section and later are checked against the rule reference.
   meaning, so a type import of it from `query` for a `persistence@2` call becomes an import from `persistence2`.
   Upgrade rule: `contracts/persistence-v2`
 - `core`: a module that requires or optionally uses a contract of one major while an active module provides another
-  major of the same contract fails the boot with a message that names both; an optional contract no module provides
-  in any major stays silent.
+  major of the same contract fails the boot with a message that names both and says which of the two modules to
+  change; an optional contract no module provides in any major stays silent.
   Upgrade rule: none, by hand
 - `workflow-default`: a transition that is `schedulable` and has `comment: "required"` is refused when the
   definitions are expanded, so a configuration with that combination, which booted before and ended every plan as
@@ -573,9 +573,11 @@ section and later are checked against the rule reference.
 - `contracts`, `insights`: **`insights@2` replaces `insights@1`**. The contract is
   `@michaelthielemann/kestrel-contracts/insights2`, its suite `insights2.contract.test`; the export is still `INSIGHTS`.
   An entry of `recentFailures` may have `requestId`, the request the run goes back to, and `reason`, the
-  `details.reason` of the failure. A module that requires or optionally uses `insights@1` fails the boot with a message
-  that names both; change the import. A module that provides the contract fills both members.
-  Upgrade rule: none, by hand
+  `details.reason` of the failure. A module that imports `@michaelthielemann/kestrel-contracts/insights` fails to load
+  with `Cannot find module` (`ERR_MODULE_NOT_FOUND`); one that brings an older copy of the contracts package loads and
+  fails the boot with a missing provider, whether it requires `insights@1` or uses it optionally. Change the import. A
+  module that provides the contract fills both members.
+  Upgrade rule: `contracts/insights-v2`
 - `delivery-static`: a withheld page has the new state `withheld` instead of `error`; `PublishStatus`,
   `delivery.readStaleStatus` and `delivery.publishAll` have new `withheld` members. It is not retried and leaves
   `sitemap.xml`, `llms.txt` and `llms-full.txt`. The files of a gone address are removed. The files of a redirected

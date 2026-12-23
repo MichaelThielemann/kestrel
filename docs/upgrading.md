@@ -990,9 +990,10 @@ the key boots with the warning `unwritten-optional-read`. `pipelines/identity-re
 
 ### persistence@2 replaces persistence@1
 
-`persistence-sqlite` provides `persistence@2` and no longer `persistence@1`. A module of the project that requires
-or optionally uses `persistence@1` fails the boot with a missing provider, and the message names the `persistence@2`
-provider. Rebuild such a module against `@michaelthielemann/kestrel-contracts` 7: `PERSISTENCE` is the new
+`persistence-sqlite` provides `persistence@2` and no longer `persistence@1`. A module of the project that imports
+`@michaelthielemann/kestrel-contracts/persistence` fails to load with `Cannot find module` (`ERR_MODULE_NOT_FOUND`). One
+that brings an older copy of the contracts package and requires or optionally uses `persistence@1` fails the boot with a
+missing provider, and the message names the `persistence@2` provider. Rebuild such a module against `@michaelthielemann/kestrel-contracts` 7: `PERSISTENCE` is the new
 contract, and it lives in `@michaelthielemann/kestrel-contracts/persistence2` (the suite in `persistence2.contract.test`),
 so the imports of `.../persistence` change. Two differences reach the code that calls it:
 
@@ -1012,7 +1013,9 @@ project that still name `persistence@1`.
 ### renderer@2 replaces renderer@1
 
 `delivery-static` requires `renderer@2`, and `renderer-plain` provides it instead of `renderer@1`. A module of the
-project that provides or uses `renderer@1` fails the boot with a missing provider. Rebuild it against
+project that imports `@michaelthielemann/kestrel-contracts/renderer` fails to load with `Cannot find module`
+(`ERR_MODULE_NOT_FOUND`); one that brings an older copy of the contracts package and provides or uses `renderer@1` fails
+the boot with a missing provider. Rebuild it against
 `@michaelthielemann/kestrel-contracts` 7: the contract lives in `@michaelthielemann/kestrel-contracts/renderer2`
 (the suite in `renderer2.contract.test`). `render()` answers `{ kind: "rendered", ... }` with the members of the old
 result, or `{ kind: "withheld", reason: "redirected", target }` or `{ kind: "withheld", reason: "gone" }` when the
@@ -1022,11 +1025,14 @@ address is not shown as a page. A renderer of another author needs a release of 
 ### insights@2 replaces insights@1
 
 `insights` provides `insights@2` instead of `insights@1`: an entry of `stats().recentFailures` may have `requestId`, the
-request the run goes back to, and `reason`, the `details.reason` of the failure. A module of the project that requires
-`insights@1` fails the boot with a message that names both contracts; one that uses it optionally does so as well.
-Import from `@michaelthielemann/kestrel-contracts/insights2` (the suite from `insights2.contract.test`); nothing else
-changes for a reader. A module that provides the contract itself fills both members from the `runEnd` event. The
-numbers live in memory and start at zero with every boot, so no stored data is affected.
+request the run goes back to, and `reason`, the `details.reason` of the failure. A module of the project that imports
+`@michaelthielemann/kestrel-contracts/insights` fails to load: `cannot load <file>: Cannot find module` with the path of
+the missing file, `ERR_MODULE_NOT_FOUND`. One that brings an older copy of the contracts package loads and then fails the
+boot with a missing provider, whether it requires `insights@1` or uses it optionally; the message names both contracts
+and what to change. Import from `@michaelthielemann/kestrel-contracts/insights2` (the suite from
+`insights2.contract.test`); nothing else changes for a reader. A module that provides the contract itself fills both
+members from the `runEnd` event. The numbers live in memory and start at zero with every boot, so no stored data is
+affected. [`contracts/insights-v2`](#contracts-insights-v2) lists the modules of the project that still name `insights@1`.
 
 ### delivery-static: redirected and gone addresses
 
@@ -1071,6 +1077,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`pipelines/identity-read-order`](#pipelines-identity-read-order) | boot | manual (error / warning) | a step that declares from 7.0 on that it reads `identity` or `token` before the step that writes it (error), or in a project where no step writes it (warning) |
 | [`contracts/persistence-v2`](#contracts-persistence-v2) | source | manual (error) | a module of the project that requires or optionally uses `persistence@1` |
 | [`contracts/renderer-v2`](#contracts-renderer-v2) | source | manual (error) | a module of the project that provides, requires or optionally uses `renderer@1` |
+| [`contracts/insights-v2`](#contracts-insights-v2) | source | manual (error) | a module of the project that provides, requires or optionally uses `insights@1` |
 | [`steps/effect`](#steps-effect) | source | manual (warning / error) | a step of a project module whose `describe()` entry declares no `effect`, or one other than `none`, `read` and `write` |
 | [`authn/password-hash`](#authn-password-hash) | load | manual | a three-part `scrypt$` hash in authn-single's `passwordHash` or authn-multi's `bootstrap.passwordHash` that checks no password or has further parts |
 | [`authn/hash-format`](#authn-hash-format) | load | none (info) | authn-multi without `hashFormat`, which writes `scrypt2` from 7.0.0 on |
@@ -1185,6 +1192,13 @@ it. The rule lists each module of the project's own files that provides, require
 Rebuild it against `@michaelthielemann/kestrel-contracts` 7 (see
 [renderer@2 replaces renderer@1](#renderer2-replaces-renderer1)); a module from another author needs a release of its
 own that does the same.
+
+#### contracts-insights-v2
+From 7.0.0 on `insights` provides `insights@2` and not `insights@1`, and `@michaelthielemann/kestrel-contracts` no longer
+has the file of `insights@1`. The rule lists each module of the project's own files that provides, requires or optionally
+uses `insights@1`. Rebuild it against `@michaelthielemann/kestrel-contracts` 7 (see
+[insights@2 replaces insights@1](#insights2-replaces-insights1)); a module from another author needs a release of its own
+that does the same.
 
 #### steps-effect
 From 7.0.0 on every `describe()` entry carries `effect`: `"none"` for a step that touches nothing beyond the run's

@@ -7,6 +7,10 @@ export interface SortResult {
   excluded: Map<ModuleDefinition, string>;
 }
 
+function majorOf(contract: string): number {
+  return Number(contract.slice(contract.lastIndexOf("@") + 1));
+}
+
 /**
  * Orders modules by dependency. With a collecting sink, a module involved in a problem — its own,
  * or a dependency's — is left out of `ordered` and recorded in `excluded` instead of aborting the
@@ -52,7 +56,9 @@ export function sortModules(modules: readonly ModuleDefinition[], sink: Sink = t
   const otherMajorHint = (wanted: string, m: ModuleDefinition): string => {
     const other = otherMajorOf(wanted, m);
     const otherProvider = other === undefined ? undefined : providerOf.get(other);
-    return other === undefined || otherProvider === undefined ? "" : `; ${otherProvider.name} provides "${other}", another major of the same contract`;
+    if (other === undefined || otherProvider === undefined) return "";
+    const fix = majorOf(other) < majorOf(wanted) ? `install a version of ${otherProvider.name} that provides "${wanted}"` : `change ${m.name} to use "${other}" or install a version of it that does`;
+    return `; ${otherProvider.name} provides "${other}", another major of the same contract; ${fix}`;
   };
 
   const dependsOn = new Map<ModuleDefinition, ModuleDefinition[]>();

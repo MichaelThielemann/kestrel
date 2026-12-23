@@ -22,7 +22,15 @@ describe("sortModules", () => {
     const store = mod("persistence/a", ["persistence@2"], []);
     const stale = mod("authn/old", ["authn@1"], ["persistence@1"]);
     expect(() => sortModules([store, stale])).toThrow(
-      new KestrelBootError("authn/old", 'requires "persistence@1" but no active module provides it; persistence/a provides "persistence@2", another major of the same contract', "missing-provider"),
+      new KestrelBootError("authn/old", 'requires "persistence@1" but no active module provides it; persistence/a provides "persistence@2", another major of the same contract; change authn/old to use "persistence@2" or install a version of it that does', "missing-provider"),
+    );
+  });
+
+  it("names the provider as the one to update when it provides an older major than a module requires", () => {
+    const store = mod("persistence/a", ["persistence@9"], []);
+    const ahead = mod("authn/new", ["authn@1"], ["persistence@10"]);
+    expect(() => sortModules([store, ahead])).toThrow(
+      new KestrelBootError("authn/new", 'requires "persistence@10" but no active module provides it; persistence/a provides "persistence@9", another major of the same contract; install a version of persistence/a that provides "persistence@10"', "missing-provider"),
     );
   });
 
@@ -36,7 +44,7 @@ describe("sortModules", () => {
     const store = mod("persistence/a", ["persistence@2"], []);
     const stale = modOpt("authn/old", ["authn@1"], [], ["persistence@1"]);
     expect(() => sortModules([store, stale])).toThrow(
-      new KestrelBootError("authn/old", 'optionally uses "persistence@1" but no active module provides it; persistence/a provides "persistence@2", another major of the same contract', "missing-provider"),
+      new KestrelBootError("authn/old", 'optionally uses "persistence@1" but no active module provides it; persistence/a provides "persistence@2", another major of the same contract; change authn/old to use "persistence@2" or install a version of it that does', "missing-provider"),
     );
   });
 
