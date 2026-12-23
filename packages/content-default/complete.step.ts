@@ -1,4 +1,3 @@
-import type { Manifest } from "@michaelthielemann/kestrel";
 import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { incompleteCause, incompleteHint, type Incomplete } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
@@ -6,9 +5,10 @@ import "@michaelthielemann/kestrel-contracts/revisions";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { completeArgument, createJudge, refuseArgument, type JudgingInstance } from "./complete.judge.ts";
+import { NEVER_STORED } from "./impl.ts";
+import { completeArgument, createJudge, refuseArgument, restoredAs, type JudgingInstance } from "./complete.judge.ts";
 import type { ContentReason } from "./reasons.ts";
-import { localeOf, payloadOf } from "./request.ts";
+import { expectedOf, localeOf, payloadOf } from "./request.ts";
 
 declare global {
   namespace Kestrel {
@@ -20,41 +20,46 @@ declare global {
 }
 
 const STEP = "content.complete";
-const ORIGINS = ["trash", "revision"] as const;
+const ORIGINS = ["new", "trash", "revision"] as const;
 
 /**
  * The step `content.complete:<type>[?<field>=<live>&initial=<state>]`: refuses the run when a required field would hold
  * nothing in a document that stands live after the write behind it. With `origin=trash` it refuses nothing: the entry
  * comes back in the state `initial`, or as it was where the type has no state of its own to fall back to, and
  * `content.dropTrash` names the gaps in the answer. With `origin=revision` the refusal says what became of the revision.
+ * With `origin=new` it judges the request alone, whatever `params.id` names.
  */
 export function completeStep(content: JudgingInstance) {
   const model = content.model();
   return stepFactory((arg: string) => {
     const { type, status, extra } = completeArgument(model, STEP, arg, ["origin"]);
     const origin = ORIGINS.find((candidate) => candidate === extra.origin);
-    if (extra.origin !== undefined && origin === undefined) return refuseArgument(STEP, arg, `origin must be ${ORIGINS.join(" or ")}`);
+    if (extra.origin !== undefined && origin === undefined) return refuseArgument(STEP, arg, `origin must be ${ORIGINS.slice(0, -1).join(", ")} or ${ORIGINS.slice(-1).join("")}`);
     if (origin === "trash" && status !== undefined && status.initial === undefined) return refuseArgument(STEP, arg, "origin=trash needs initial, the state an entry with an empty required field comes back in");
     const judge = createJudge(content, { type, ...(status === undefined ? {} : { status }) });
 
     return async (ctx: Context) => {
-      const id = judge.single ? undefined : ctx.params.id;
+      const id = judge.single || origin === "new" ? undefined : ctx.params.id;
       const saved = judge.savedLocale(localeOf(ctx).locale);
       if (isErr(saved)) return ctx.fail(saved.error);
       const found = judge.single || id !== undefined ? await content.stored(type, id) : ok(null);
       if (isErr(found)) return ctx.fail(found.error);
       const stored = found.value;
       if (stored === null && id !== undefined && origin !== "trash") return ok(ctx);
+      const expected = expectedOf(ctx);
+      if (isErr(expected)) return expected;
+      const current = stored?.().updatedAt ?? NEVER_STORED;
+      if ((stored !== null || judge.single) && (expected.value.expectedUpdatedAt ?? current) !== current) return ok(ctx);
 
       const { incomplete, kept } = judge.judge({ saved: saved.value, stored, given: payloadOf(ctx) });
       if (incomplete === null) return ok(ctx);
 
       if (origin === "trash") {
-        const offline = status?.initial !== undefined && (status.perLocale || stored === null) ? { payload: { ...ctx.payload, [status.field]: status.initial } } : {};
-        return ok({ ...ctx, ...offline, incompleteRestore: incomplete });
+        const state = restoredAs(status, stored);
+        return ok({ ...ctx, ...(status === undefined || state === undefined ? {} : { payload: { ...ctx.payload, [status.field]: state } }), incompleteRestore: incomplete });
       }
       const name = judge.single ? type : id === undefined ? `a new ${type} entry` : `${type}/${id}`;
-      const history = origin === "revision" ? `; nothing was restored, revision ${ctx.revisionParent ?? "to restore"} stays in the history` : "";
+      const history = origin === "revision" && ctx.revisionParent !== undefined ? `; nothing was restored, revision ${ctx.revisionParent} stays in the history` : "";
       return ctx.fail(
         failure("VALIDATION", `content/default: ${name} cannot stand live: ${incompleteCause(incomplete)}${history}`, {
           details: { reason: "incomplete" satisfies ContentReason, ...incomplete },
@@ -63,25 +68,6 @@ export function completeStep(content: JudgingInstance) {
       );
     };
   });
-}
-
-const argumentOf = (spec: string): string => spec.slice(spec.indexOf(":") + 1);
-
-/**
- * Fails the boot for a pipeline that runs `content.complete` without an origin before `content.createWithId` of the same
- * type. Without one, the step leaves an id nothing is stored under to the write, which answers 404 when it is an update.
- */
-export function checkCompleteWiring(manifest: Manifest): void {
-  const problems = manifest.pipelines.flatMap((pipeline) =>
-    pipeline.steps.flatMap((step, index) => {
-      if (step.name !== STEP) return [];
-      const { target, raw } = parseStepArgument(argumentOf(step.spec));
-      const write = pipeline.steps.slice(index + 1).find((later) => later.name === "content.createWithId" && argumentOf(later.spec) === target);
-      if (write === undefined || raw.origin === "trash") return [];
-      return [`pipeline "${pipeline.name}" runs ${step.spec} before ${write.spec} and needs origin=trash: an id that is not stored is judged only with it, and ${write.spec} would store the document unjudged`];
-    }),
-  );
-  if (problems.length > 0) throw new Error(`content/default: ${problems.join("; ")}`);
 }
 
 const GAPS_SCHEMA: JsonSchema = {

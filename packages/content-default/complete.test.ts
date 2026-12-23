@@ -83,6 +83,7 @@ function run(content: ContentDefault, steps: string[], input: Record<string, unk
 const BY_STATUS = "?status=published&initial=draft";
 const COMPLETE: Record<string, string> = { pages: `content.complete:pages${BY_STATUS}`, articles: `content.complete:articles${BY_STATUS}`, notes: "content.complete:notes", tags: "content.complete:tags" };
 const completeStep = (type: string): string => COMPLETE[type] ?? "";
+const createStep = (type: string): string => `${completeStep(type)}${completeStep(type).includes("?") ? "&" : "?"}origin=new`;
 
 function save(content: ContentDefault, type: string, id: string, body: Record<string, unknown>, locale?: string): Promise<RunResult> {
   return run(content, [completeStep(type), `content.update:${type}`], { params: { id }, body: { ...body, ...(locale === undefined ? {} : { locale }) } });
@@ -155,7 +156,7 @@ describe("content.complete: a save of a document", () => {
 
   it("refuses a create that is live from the start and lets a draft through", async () => {
     const content = await boot();
-    const create = (body: Record<string, unknown>) => run(content, [completeStep("pages"), "content.create:pages"], { body });
+    const create = (body: Record<string, unknown>) => run(content, [createStep("pages"), "content.create:pages"], { body });
     const refused = await create({ ...PAGE, title: "" });
     expect(refused.details).toMatchObject({ reason: "incomplete", gaps: [{ locale: "de", paths: ["/title"] }] });
     expect(refused.error).toContain("a new pages entry cannot stand live");
@@ -163,11 +164,28 @@ describe("content.complete: a save of a document", () => {
     expect((await create({ ...PAGE, title: "", status: "draft" })).status).toBe(200);
   });
 
+  it("judges a create by the request alone when the route carries the id of another document", async () => {
+    const content = await boot();
+    const parents = [await seed(content, "tags", { name: "a" }), await seed(content, "pages", PAGE)];
+    for (const id of parents) {
+      const refused = await run(content, [createStep("pages"), "content.create:pages"], { params: { id }, body: { category: "info", status: "published" } });
+      expect(refused).toMatchObject({ status: 400, details: { reason: "incomplete", gaps: [{ locale: "de", paths: ["/title"] }] } });
+    }
+    expect(expectOk(await content.list("pages")).total).toBe(1);
+  });
+
+  it("names a revision only when one is being restored", async () => {
+    const content = await boot();
+    const id = await seed(content, "pages", PAGE);
+    const refused = await run(content, [`${completeStep("pages")}&origin=revision`, "content.update:pages"], { params: { id }, body: { title: "" } });
+    expect(refused.error).toBe(`content/default: pages/${id} cannot stand live: required fields are empty in de (1)`);
+  });
+
   it("judges every save of a type without a status field", async () => {
     const content = await boot();
     const id = await seed(content, "notes", { title: "Notiz", owner: "a" });
     expect((await save(content, "notes", id, { title: "" })).details).toMatchObject({ reason: "incomplete" });
-    expect((await run(content, [completeStep("notes"), "content.create:notes"], { body: { title: "Neu", owner: "" } })).details).toMatchObject({ gaps: [{ paths: ["/owner"] }] });
+    expect((await run(content, [createStep("notes"), "content.create:notes"], { body: { title: "Neu", owner: "" } })).details).toMatchObject({ gaps: [{ paths: ["/owner"] }] });
     expect((await save(content, "notes", id, { title: "Neu" })).status).toBe(200);
   });
 
@@ -201,10 +219,34 @@ describe("content.complete: a save of a document", () => {
     expect(await save(content, "notes", "00000000-0000-4000-8000-000000000000", { title: "" })).toMatchObject({ status: 404, code: "NOT_FOUND" });
   });
 
+  it("leaves a save of a stale state to the write, which answers 409, and judges one of the current state", async () => {
+    const content = await boot();
+    const id = await seed(content, "pages", PAGE);
+    const read = (await stored(content, "pages", id)).updatedAt;
+    expectOk(await content.update("pages", id, { title: "" }));
+    const now = (await stored(content, "pages", id)).updatedAt;
+    const saved = (expected: unknown) => run(content, [completeStep("pages"), "content.update:pages"], { params: { id }, query: { expectedUpdatedAt: expected }, body: { summary: "neu" } });
+    expect(await saved(String(read))).toMatchObject({ status: 409, details: { reason: "stale", updatedAt: now } });
+    expect(await saved(String(now))).toMatchObject({ status: 400, details: { reason: "incomplete" } });
+    const malformed = await saved("gestern");
+    expect(malformed.status).toBe(400);
+    expect(malformed.error).toContain("expectedUpdatedAt must be");
+  });
+
+  it("does the same for a single, also one that was never stored", async () => {
+    const content = await boot();
+    const set = (expected: number) => run(content, ["content.complete:settings", "content.set:settings"], { query: { expectedUpdatedAt: String(expected) }, body: { title: "", footer: "x" } });
+    expect(await set(5)).toMatchObject({ status: 409, details: { reason: "stale", updatedAt: null } });
+    expect(await set(0)).toMatchObject({ status: 400, details: { reason: "incomplete" } });
+    const { updatedAt } = expectOk(await content.set("settings", { title: "Seite", footer: "unten" }));
+    expect(await set(0)).toMatchObject({ status: 409, details: { reason: "stale", updatedAt } });
+    expect(await set(updatedAt)).toMatchObject({ status: 400, details: { reason: "incomplete" } });
+  });
+
   it("refuses a language the model does not have, for a stored document and for a new one", async () => {
     const content = await boot();
     const id = await seed(content, "pages", PAGE);
-    for (const refused of [await save(content, "pages", id, { title: "" }, "nl"), await run(content, [completeStep("pages"), "content.create:pages"], { body: { ...PAGE, title: "", locale: "nl" } })]) {
+    for (const refused of [await save(content, "pages", id, { title: "" }, "nl"), await run(content, [createStep("pages"), "content.create:pages"], { body: { ...PAGE, title: "", locale: "nl" } })]) {
       expect(refused.status).toBe(400);
       expect(refused.error).toContain('unknown locale "nl"');
     }
@@ -240,10 +282,10 @@ describe("content.complete: more than one language", () => {
 
   it("judges the default language as well when a new document takes a shared status live in another one", async () => {
     const content = await boot();
-    const create = (body: Record<string, unknown>) => run(content, [completeStep("articles"), "content.create:articles"], { body: { ...PAGE, ...body, locale: "en" } });
+    const create = (body: Record<string, unknown>) => run(content, [createStep("articles"), "content.create:articles"], { body: { ...PAGE, ...body, locale: "en" } });
     expect((await create({})).details).toEqual({ reason: "incomplete", locale: "de", gaps: [{ locale: "de", paths: ["/title"], total: 1 }], total: 1 });
     expect((await create({ status: "draft" })).status).toBe(200);
-    const note = await run(content, [completeStep("notes"), "content.create:notes"], { body: { title: "Note", owner: "a", locale: "en" } });
+    const note = await run(content, [createStep("notes"), "content.create:notes"], { body: { title: "Note", owner: "a", locale: "en" } });
     expect(note.status, note.error).toBe(200);
   });
 
@@ -328,8 +370,8 @@ describe("content.complete: back from the trash", () => {
     return page === undefined ? undefined : expectOk(page).items[0]?.id;
   }
 
-  async function documentBack(content: ContentDefault, type: string, id: string): Promise<RunResult> {
-    await run(content, [`content.trash:${type}`, `content.remove:${type}`], { params: { id } });
+  async function documentBack(content: ContentDefault, type: string, id: string | undefined): Promise<RunResult> {
+    if (id !== undefined) await run(content, [`content.trash:${type}`, `content.remove:${type}`], { params: { id } });
     const steps = [`content.loadTrash:${type}?kind=document`, `content.planImport:${type}`, `content.requireRestorable:${type}`, trashStep(type), `content.createWithId:${type}`, `content.dropTrash:${type}`];
     return run(content, steps, { params: { entry: (await entryOf(content, type)) ?? "" } });
   }
@@ -349,6 +391,39 @@ describe("content.complete: back from the trash", () => {
     expect(incompleteOf(back)).toEqual({ locale: "de", gaps: [{ locale: "de", paths: ["/title"], total: 1 }], total: 1 });
     expect(await stored(content, "pages", id)).toMatchObject({ status: "draft", title: "" });
     expect(await entryOf(content, "pages")).toBeUndefined();
+  });
+
+  it("asks before the restore for what really happens to a live entry with a gap", async () => {
+    const content = await boot();
+    const ask = async (type: string, argument: string, kind: "document" | "translation"): Promise<RunResult> =>
+      run(content, [`content.loadTrash:${type}?kind=${kind}`, `content.requireRestorable:${type}${argument}`], { params: { entry: (await entryOf(content, type)) ?? "" } });
+    const drop = (type: string, id: string) => run(content, [`content.trash:${type}`, `content.remove:${type}`], { params: { id } });
+    const byStatus = "?liveField=status&live=published&initial=draft";
+
+    const lacking = await seed(content, "pages", { ...PAGE, title: "" });
+    await drop("pages", lacking);
+    const offline = await ask("pages", byStatus, "document");
+    expect(offline).toMatchObject({ status: 409, details: { reason: "confirm", field: "status", value: "published", written: "draft", locale: "de", gaps: [{ locale: "de", paths: ["/title"], total: 1 }], total: 1 } });
+    expect(offline.error).toContain(`pages/${lacking} was live and comes back in the state draft: required fields are empty in de (1); restore it with confirmed=true`);
+    expect((await documentBack(content, "pages", undefined)).result).toMatchObject({ status: "draft" });
+
+    await drop("notes", await seed(content, "notes", { title: "", owner: "a" }));
+    const live = await ask("notes", "?always=true", "document");
+    expect(live.details).toMatchObject({ reason: "confirm", gaps: [{ paths: ["/title"] }] });
+    expect(live.details).not.toHaveProperty("written");
+    expect(live.error).toContain("is live and comes back live, although required fields are empty in de (1); restore it with confirmed=true");
+
+    const shared = await seed(content, "articles", PAGE, { en: { title: "" } });
+    await run(content, ["content.trashTranslation:articles", "content.removeTranslation:articles"], { params: { id: shared, locale: "en" } });
+    const translation = await ask("articles", byStatus, "translation");
+    expect(translation.details).toMatchObject({ reason: "confirm", gaps: [{ locale: "en", paths: ["/title"] }] });
+    expect(translation.details).not.toHaveProperty("written");
+
+    const whole = await seed(content, "pages", PAGE);
+    await drop("pages", whole);
+    const complete = await ask("pages", byStatus, "document");
+    expect(complete.details).toEqual({ reason: "confirm", field: "status", value: "published" });
+    expect(complete.error).toContain("is live and comes back live; restore it with confirmed=true");
   });
 
   it("brings a document without a status field back as it was, names the gaps, and judges the next save", async () => {
@@ -401,7 +476,7 @@ describe("content.complete: its argument and its place", () => {
       ["pages?status=published&initial=published", /initial must be another state than "published"/],
       ["pages?status=published&category=x", /one status field/],
       ["pages?initial=draft", /initial needs the status field/],
-      ["pages?origin=elsewhere", /origin must be trash or revision/],
+      ["pages?origin=elsewhere", /origin must be new, trash or revision/],
       ["pages?status=published&origin=trash", /origin=trash needs initial/],
     ];
     for (const [argument, cause] of refused) expect(() => step(argument), argument).toThrow(cause);
@@ -421,7 +496,7 @@ describe("content.complete: its argument and its place", () => {
   });
 
   it("finds a provider that is listed after it", async () => {
-    const kestrel = await bootKestrel(input({ createPage: [completeStep("pages"), "content.create:pages"] }));
+    const kestrel = await bootKestrel(input({ createPage: [createStep("pages"), "content.create:pages"] }));
     const fields = { ...PAGE, body: [{ text: "a" }, {}] };
     const refused = await kestrel.run("createPage", { trigger: { kind: "http", name: "test" }, payload: fields, body: fields });
     await kestrel.stop();
@@ -434,7 +509,7 @@ describe("content.complete: its argument and its place", () => {
     expect(result.errors[0]?.reason).toContain(`pipeline "importPage" runs ${completeStep("pages")} before content.createWithId:pages and needs origin=trash`);
     const fine = await checkBoot(
       input({
-        createPage: [completeStep("pages"), "content.create:pages"],
+        createPage: [createStep("pages"), "content.create:pages"],
         restorePage: ["content.loadTrash:pages", `${completeStep("pages")}&origin=trash`, "content.createWithId:pages", "content.dropTrash:pages"],
         saveAndCopy: [completeStep("pages"), "content.update:pages", "content.createWithId:notes"],
       }),

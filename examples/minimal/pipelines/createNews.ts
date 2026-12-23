@@ -6,7 +6,7 @@ export default definePipeline({
     "authn.requireUser",
     "authz.requireRole",
     "authz.require:news.write",
-    { atomic: ["workflow.guard:news", "content.complete:news?status=published&initial=draft", "content.create:news", "revisions.record:news"] },
+    { atomic: ["workflow.guard:news", "content.complete:news?status=published&initial=draft&origin=new", "content.create:news", "revisions.record:news"] },
     "events.emit:news.created",
     "events.relay",
   ],

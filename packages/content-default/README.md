@@ -175,10 +175,14 @@ It runs last before the write, in the same atomic group, after steps that change
 { atomic: ["workflow.guard:pages", "content.complete:pages?status=published&initial=draft", "content.update:pages", "revisions.record:pages"] }
 ```
 
+Before `content.create` the step takes `&origin=new` (`content.complete:pages?status=published&initial=draft&origin=new`) and
+judges the request alone: a route such as `POST /categories/:id/pages` sets `params.id` to the id of another document.
+
 The argument names the `enum` field that holds the state, its live value, and the state a document starts in. A type
 without such a field takes none (`content.complete:settings`): it is live as soon as it is stored, so every save of it is
 judged. Judged is the document as the write would leave it: for `content.update` the payload over what is stored, for
-`content.create` and `content.set` the payload alone. A required field is empty when it is missing, `null`, `""` or `[]`.
+`content.create` and `content.set` the payload alone. The first write of a document is judged in whatever language it
+comes. A required field is empty when it is missing, `null`, `""` or `[]`.
 With a `completeness@1` provider, such as `validate-jsonschema`, the required places inside a field count too, at any
 depth; without one the fields alone are judged. A refused run answers `VALIDATION` (400) and writes nothing:
 `details: { reason: "incomplete", locale, gaps: [{ locale, paths, total }], total }`, with JSON Pointers such as
@@ -186,7 +190,10 @@ depth; without one the fields alone are judged. A refused run answers `VALIDATIO
 missing.
 
 - **What passes.** A draft, and a save that takes a document out of the live state, whatever is empty in it. An update of
-  a document that does not exist, which answers 404 itself.
+  a document that does not exist, which answers 404 itself, and a save whose `expectedUpdatedAt` is no longer the stored
+  one, which answers the stale 409: the client merges first, and the merged save is judged.
+- **Content that is live with a gap** can be saved again only once the gap is filled, or the row that has it is removed or
+  the block hidden. Taking it offline always works.
 - **A state per language** (a localized status field): the saved language is judged when it is live after the save. A
   field the languages share is also judged for every other language that is live, but only when this save changes its
   value. So a draft save cannot empty the category of a page that is live in another language, and a category that was
@@ -199,13 +206,23 @@ missing.
   entry that cannot come back ends in the purge. A document, or a translation with a state of its own, that would stand
   live with a gap comes back in the state `initial`. Where there is no such state, it comes back as it was, also a
   translation of a document whose languages share the state. Either way `content.dropTrash` adds the gaps to the answer
-  as `_incomplete: { locale, gaps, total }`, and the next save is judged.
+  as `_incomplete: { locale, gaps, total }`, and the next save is judged. `content.requireRestorable` takes the same
+  `initial`, so its question names the state the entry comes back in and the empty fields.
 - **A restored revision**: with `&origin=revision` after `revisions.restore`, the message says that nothing was restored
   and the revision stays in the history.
 
-Boot refuses a type, field or state the model does not have, a status field that is no `enum`, and a pipeline that runs
-the step without an origin before `content.createWithId` of the same type. A transition does not need the step:
-`workflow-default` judges the same places with the same answer.
+Boot refuses a type, field or state the model does not have, a status field that is no `enum`, and a pipeline in which
+the step would not judge what is stored:
+
+- it stands behind the write, or the write behind it is one of another type;
+- the origin does not fit the write: `new` for `content.create`, `trash` for `content.createWithId`, none or `revision`
+  for `content.update` and `content.set`. `trash` also goes before the `content.update` of a translation;
+- `origin=trash` without `content.loadTrash:<type>` before it and `content.dropTrash:<type>` after it;
+- it leaves the state out although `liveWhen`, `completeWhen` or another pipeline names one for the type, or it names
+  another live state than `liveWhen`;
+- a `content.requireRestorable` before it names another `initial`.
+
+A transition does not need the step: `workflow-default` judges the same places with the same answer.
 
 `completeWhen` is not replaced by it. It belongs to the `content@1` methods, so it also holds for code that calls them
 past the pipelines, and it looks only whether the localized required fields are there: `""` passes. In a pipeline with
@@ -281,7 +298,8 @@ with what is stored, `content.requireRestorable:<type>` refuses a conflict (`409
 `holderId`). With `?liveField=<field>&live=<value>` it also refuses a deleted document, or a translation that comes back
 onto a document, whose field holds that value, because it would come back live; `?always=true` does so for every entry
 of a type whose documents are served without a status field: `409` with `details.reason` `confirm`, unless the request
-carries `?confirmed=true`.
+carries `?confirmed=true`. With `&initial=<state>`, the one `content.complete` names, the question tells an entry with an
+empty required field apart: `details.written` is the state it comes back in, `details.gaps` the empty places.
 Then the write of the pipeline (`content.createWithId` for a document, `content.update` for a
 translation, with its reference check, index steps and revision record) and `content.dropTrash:<type>`, which
 removes the entry and leaves the translation entries of a restored document as entries of their own to restore.
@@ -367,7 +385,7 @@ rewriting (see site-default), versioning.
 | `content.trashTranslation:<arg>` | Keep one locale of the stored <arg> document of params.id in the trash; a locale that holds nothing keeps nothing | `params.id`, `params.locale?`, `identity?` | – | ?locale: "de" \| "en" | – | 400 missing id or locale, or an unknown locale; 404 not found | – | yes |
 | `content.listTrash:<arg>` | One page of the <arg> trash, newest first: a deleted document, with the entries of its other locales, or a translation removed from a document | – | `result` | ?limit: integer, offset: integer | { items: object[], total: number, recordsActor: boolean, … } | 400 invalid limit or offset | – | yes |
 | `content.loadTrash:<arg>` | Put the trash entry of params.entry into the body and set params.id to its document, so the steps behind it write it back like a save; the entry stays until content.dropTrash | `params.entry` | `params.id`, `body`, `payload` | – | – | 400 missing entry; 404 no such entry of this type and kind | – | yes |
-| `content.requireRestorable:<arg>` | Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again; with the argument liveField and live, also a document, or a translation of a document, whose liveField holds live, and with always every document and translation, unless the request carries confirmed | `params.entry`, `importCheck?` | – | ?confirmed: boolean | – | 400 missing entry; 404 no such <arg> entry; 409 details.reason names why: path, unique, exists, confirm | – | yes |
+| `content.requireRestorable:<arg>` | Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again; with the argument liveField and live, also a document, or a translation of a document, whose liveField holds live, and with always every document and translation, unless the request carries confirmed; with initial it says which entry comes back in that state, because a required field is empty | `params.entry`, `importCheck?` | – | ?confirmed: boolean | – | 400 missing entry; 404 no such <arg> entry; 409 details.reason names why: path, unique, exists, confirm; with confirm, `details.gaps` lists the empty required fields and `details.written` the state the entry comes back in instead of the live one | – | yes |
 | `content.dropTrash:<arg>` | Remove the <arg> entry of params.entry once it is written back, and put back the translation state the locale had when it was trashed; the entries of a restored document's other locales stay as translations to restore | `params.entry`, `incompleteRestore?` | `result._incomplete?` | – | { _incomplete?: object, … } | 400 missing entry; 404 no such entry | – | yes |
 | `content.anonymizeTrashActor` | Clear the recorded deleter of every trash entry that names the user in `params.id` or the event payload's `id`; the entries stay | `params.id`, `payload` | `result` | – | { entries: number, … } | 400 no user id, or the module has no trash | – | yes |
 | `content.selectTrash:<arg>` | Select the <arg> trash entries of body.ids, and those of the other locales of each deleted document among them, into result.entries for content.purgeTrash, reporting the unknown ids in result.skipped | – | `result` | { ids: string[] } | { entries: object[], skipped: object[], … } | 400 body.ids must list 1 to 200 entry ids | – | yes |

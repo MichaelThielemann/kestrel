@@ -746,9 +746,12 @@ section and later are checked against the rule reference.
   refuses with 400, `details.reason` `incomplete` and the empty places in `details.gaps`, a write after which a live
   document would have an empty required field, its own or, with a `completeness@1` provider, one inside a field. A draft
   passes, and so does a save that takes a document offline. A draft save cannot empty a shared field another language
-  shows live. With `&origin=trash` it refuses nothing: the entry comes back in the state `initial`, or as it was where
-  the type has none, and `content.dropTrash` names the empty places in the answer as `_incomplete`. With
-  `&origin=revision` the message says that the revision stays in the history. A pipeline without the step saves as before.
+  shows live. Live content that already has a gap can be saved again only once the gap is filled, the row removed or the
+  block hidden. Before `content.create` the step takes `&origin=new`. With `&origin=trash` it refuses nothing: the entry
+  comes back in the state `initial`, or as it was where the type has none, and `content.dropTrash` names the empty places
+  in the answer as `_incomplete`; `content.requireRestorable` takes the same `initial` and names both in its question.
+  With `&origin=revision` the message says that the revision stays in the history. Boot refuses a pipeline in which the
+  step does not judge what is stored. A pipeline without the step saves as before.
 - `replication-sqlite`, `backup-blobstore`: with both on one database file and both restoring on start,
   `backup-blobstore` set up first now raises the boot warning `restore-order`, since after a lost disk the server would
   start from the backup and not from the replica. When that happens while the replica holds data, the start logs an

@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { checkBoot } from "@michaelthielemann/kestrel";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import { defineModule } from "@michaelthielemann/kestrel/defineModule";
+import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
+import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import module from "./module.ts";
+
+const status = { type: "enum", options: ["draft", "finished", "published"], required: true };
+const TYPES = {
+  pages: { kind: "multi", fields: { title: { type: "text", required: true }, status } },
+  news: { kind: "multi", fields: { title: { type: "text", required: true, localized: true }, status: { ...status, localized: true } }, completeWhen: { field: "status", equals: "published" } },
+  notes: { kind: "multi", fields: { title: { type: "text", required: true }, color: { type: "enum", options: ["red", "blue"] } } },
+  settings: { kind: "single", fields: { title: { type: "text", required: true } } },
+};
+const PAGES = "content.complete:pages?status=published&initial=draft";
+const persistence = defineModule({ name: "persistence/fake", provides: [PERSISTENCE], requires: [], configSchema: z.object({}).strict(), setup: async () => createFakePersistence() });
+
+async function problemsOf(pipelines: Record<string, string[]>, config: Record<string, unknown> = {}): Promise<string> {
+  const result = await checkBoot(
+    {
+      config: { modules: [{ use: "./persistence" }, { use: "./content", config: { locales: ["de", "en"], defaultLocale: "de", types: TYPES, trashRetentionDays: 30, ...config } }], triggers: [], http: null },
+      modules: { "./persistence": persistence, "./content": module },
+      pipelines: Object.entries(pipelines).map(([name, steps]) => definePipeline({ name, steps })),
+      logger: silentLogger,
+    },
+    { setup: "all" },
+  );
+  return result.errors.map((error) => error.reason).join("\n");
+}
+
+describe("content.complete: where boot lets it stand", () => {
+  it("takes the save, the restore from the trash and the restore of a revision", async () => {
+    expect(
+      await problemsOf({
+        createPage: [`${PAGES}&origin=new`, "content.create:pages"],
+        updatePage: [PAGES, "content.update:pages"],
+        saveBoth: [PAGES, "content.update:pages", "content.complete:notes", "content.update:notes"],
+        restoreRevision: [`${PAGES}&origin=revision`, "content.update:pages"],
+        restorePage: ["content.loadTrash:pages", `${PAGES}&origin=trash`, "content.createWithId:pages", "content.dropTrash:pages"],
+        restoreTranslation: ["content.loadTrash:news", "content.complete:news?status=published&initial=draft&origin=trash", "content.update:news", "content.dropTrash:news"],
+        setSettings: ["content.complete:settings", "content.set:settings"],
+      }, { liveWhen: { pages: { status: "published" }, notes: { title: { ne: "x" } } } }),
+    ).toBe("");
+  });
+
+  it("refuses origin=trash in a pipeline that restores nothing, where it would let every gap pass", async () => {
+    const save = await problemsOf({ savePage: [`${PAGES}&origin=trash`, "content.update:pages"] });
+    expect(save).toContain(`pipeline "savePage" runs ${PAGES}&origin=trash without content.loadTrash:pages before it and content.dropTrash:pages after it`);
+    expect(save).toContain("leave origin=trash out in a save");
+    const silent = await problemsOf({ restorePage: ["content.loadTrash:pages", `${PAGES}&origin=trash`, "content.createWithId:pages"] });
+    expect(silent).toContain("without content.dropTrash:pages after it");
+    expect(silent).not.toContain("before it");
+    expect(await problemsOf({ restorePage: ["content.loadTrash:notes", `${PAGES}&origin=trash`, "content.createWithId:pages", "content.dropTrash:pages"] })).toContain("without content.loadTrash:pages before it");
+  });
+
+  it("refuses a question before the restore that names another state than the entry comes back in", async () => {
+    const restore = (question: string, judged = [`${PAGES}&origin=trash`]) => problemsOf({ restorePage: ["content.loadTrash:pages", question, ...judged, "content.createWithId:pages", "content.dropTrash:pages"] });
+    const question = "content.requireRestorable:pages?liveField=status&live=published";
+    expect(await restore(question)).toContain(`pipeline "restorePage" runs ${question}, which asks as if every live entry came back live, but ${PAGES}&origin=trash brings one with a gap back in the state draft; add initial=draft`);
+    expect(await restore(`${question}&initial=draft`, [])).toContain("no content.complete:pages with origin=trash behind it");
+    expect(await restore(`${question}&initial=finished`)).toContain("add initial=draft");
+    expect(await restore(`${question}&initial=draft`)).toBe("");
+    expect(await restore("content.requireRestorable:pages")).toBe("");
+    expect(await restore(`${question}&initial=published`)).toContain('initial must be another state than "published"');
+    expect(await restore("content.requireRestorable:pages?initial=draft")).toContain("initial needs liveField and live");
+  });
+
+  it("refuses the step behind the write", async () => {
+    expect(await problemsOf({ savePage: ["content.update:pages", PAGES] })).toContain(`pipeline "savePage" runs ${PAGES} after content.update:pages, which has stored the document unjudged; put it before content.update:pages`);
+  });
+
+  it("refuses the step for another type than the one written", async () => {
+    expect(await problemsOf({ savePage: [PAGES, "content.update:notes"] })).toContain(`pipeline "savePage" runs ${PAGES}, but content.update:notes behind it writes notes, which nothing judges; name the type that is written`);
+  });
+
+  it("refuses a create without origin=new, whose params.id may name another document", async () => {
+    expect(await problemsOf({ createPage: [PAGES, "content.create:pages"] })).toContain(`pipeline "createPage" runs ${PAGES} before content.create:pages and needs origin=new`);
+    expect(await problemsOf({ savePage: [`${PAGES}&origin=new`, "content.update:pages"] })).toContain(`pipeline "savePage" runs ${PAGES}&origin=new before content.update:pages`);
+  });
+
+  it("refuses a step that leaves out the state of a type that has one, and names where it is declared", async () => {
+    const steps = { savePage: ["content.complete:pages", "content.update:pages"] };
+    const missing = await problemsOf(steps, { liveWhen: { pages: { status: "published" } } });
+    expect(missing).toContain('pipeline "savePage" runs content.complete:pages without the state of pages, so it takes a draft for live; liveWhen names status=published');
+    expect(await problemsOf({ ...steps, publishPage: [PAGES, "content.update:pages"] })).toContain('pipeline "publishPage" names status=published');
+    expect(await problemsOf({ saveNews: ["content.complete:news", "content.update:news"] })).toContain("completeWhen names status=published");
+    const other = await problemsOf({ savePage: ["content.complete:pages?status=finished&initial=draft", "content.update:pages"] }, { liveWhen: { pages: { status: "published" } } });
+    expect(other).toContain("judges by status=finished, but liveWhen names status=published");
+  });
+});

@@ -148,8 +148,9 @@ and refuses with 400 a write after which a live document would have an empty req
 ```
 
 A draft passes. A type without a status field is always live and takes no argument (`content.complete:settings`). Put it
-in every pipeline that creates, updates or sets a document of a type visitors see, with `&origin=trash` where an entry
-comes back from the trash and `&origin=revision` where a revision is restored. Transitions of `workflow-default` judge
+in every pipeline that creates, updates or sets a document of a type visitors see, with `&origin=new` before
+`content.create`, `&origin=trash` where an entry comes back from the trash and `&origin=revision` where a revision is
+restored; boot refuses a place or an origin that does not fit the write. Transitions of `workflow-default` judge
 the fields themselves. What is judged, and for which language, is in the content-default README.
 
 ### Companions of a Content Write

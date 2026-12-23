@@ -5,13 +5,14 @@ import { first, stepFactory, type Context, type Step } from "@michaelthielemann/
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import type { ContentDefault } from "./impl.ts";
+import { incompleteCause } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
+import { createJudge, restoredAs, statusOf, type JudgingInstance, type Status } from "./complete.judge.ts";
 import { TRASH_MAX_IDS, type ContentTrash, type TrashActor, type TrashEntry } from "./trash.ts";
 import type { ContentReason } from "./reasons.ts";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 
-type Instance = ContentDefault & { maxLimit: number; defaultLimit: number };
+type Instance = JudgingInstance & { maxLimit: number; defaultLimit: number };
 
 const KINDS = ["document", "translation"] as const;
 export const IDS_REFUSAL = `body.ids must list 1 to ${String(TRASH_MAX_IDS)} entry ids`;
@@ -20,6 +21,7 @@ interface TrashArgument {
   type: string;
   kind: (typeof KINDS)[number] | undefined;
   live: { field: string; value: string } | undefined;
+  status: Status | undefined;
   always: boolean;
 }
 
@@ -38,8 +40,13 @@ function argumentOf(content: Instance, verb: string, arg: string, keys: readonly
   if (raw.always !== undefined && raw.always !== "true") throw new KestrelBootError("content/default", `${step}: always must be true`, "step-argument");
   if (raw.always !== undefined && raw.liveField !== undefined) throw new KestrelBootError("content/default", `${step}: always and liveField exclude each other`, "step-argument");
   if (raw.liveField !== undefined && !Object.hasOwn(definition.fields, raw.liveField)) throw new KestrelBootError("content/default", `${step}: "${target}" has no field "${raw.liveField}"`, "step-argument");
+  if (raw.initial !== undefined && raw.liveField === undefined) throw new KestrelBootError("content/default", `${step}: initial needs liveField and live`, "step-argument");
+  const refuse = (cause: string): never => {
+    throw new KestrelBootError("content/default", `${step}: ${cause}`, "step-argument");
+  };
+  const status = raw.liveField === undefined || raw.live === undefined || raw.initial === undefined ? undefined : statusOf(model, target, { field: raw.liveField, live: raw.live, initial: raw.initial }, refuse);
   if (content.trash === undefined) throw new KestrelBootError("content/default", `${step}: the module has no trash; set trashRetentionDays in its config`, "step-argument");
-  return { type: target, kind, always: raw.always === "true", live: raw.liveField === undefined || raw.live === undefined ? undefined : { field: raw.liveField, value: raw.live } };
+  return { type: target, kind, status, always: raw.always === "true", live: raw.liveField === undefined || raw.live === undefined ? undefined : { field: raw.liveField, value: raw.live } };
 }
 
 function trashOf(content: Instance): ContentTrash {
@@ -155,8 +162,9 @@ function conflictCause(check: ImportCheck, holder: string | undefined): string {
 
 export function requireRestorableStep(content: Instance) {
   return stepFactory((arg: string) => {
-    const { type, live, always } = argumentOf(content, "requireRestorable", arg, ["liveField", "live", "always"]);
+    const { type, live, status, always } = argumentOf(content, "requireRestorable", arg, ["liveField", "live", "initial", "always"]);
     const trash = trashOf(content);
+    const judge = status === undefined && !always ? undefined : createJudge(content, { type, ...(status === undefined ? {} : { status }) });
     return async (ctx: Context) => {
       const entryId = ctx.params.entry;
       if (!entryId) return ctx.fail("VALIDATION", "missing entry");
@@ -184,7 +192,18 @@ export function requireRestorableStep(content: Instance) {
           comesBackLive = isErr(stored) ? false : stored.value !== null && holdsLive(stored.value);
         }
         if (comesBackLive) {
-          return ctx.fail("CONFLICT", `${type}/${entry.documentId} is live and comes back live; restore it with confirmed=true`, { reason: "confirm" satisfies ContentReason, ...(live === undefined ? {} : { field: live.field, value: live.value }) });
+          const stored = await content.stored(type, entry.documentId);
+          if (isErr(stored)) return ctx.fail(stored.error);
+          const incomplete = judge?.judge({ saved: entry.locale ?? content.model().defaultLocale, stored: stored.value, given: entry.fields }).incomplete ?? null;
+          const written = incomplete === null ? undefined : restoredAs(status, stored.value);
+          const cause = incomplete === null ? "" : incompleteCause(incomplete);
+          const what = written !== undefined ? `was live and comes back in the state ${written}: ${cause}` : `is live and comes back live${incomplete === null ? "" : `, although ${cause}`}`;
+          return ctx.fail("CONFLICT", `${type}/${entry.documentId} ${what}; restore it with confirmed=true`, {
+            reason: "confirm" satisfies ContentReason,
+            ...(live === undefined ? {} : { field: live.field, value: live.value }),
+            ...(written === undefined ? {} : { written }),
+            ...incomplete,
+          });
         }
       }
       return ok(ctx);

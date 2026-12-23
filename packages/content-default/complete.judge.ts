@@ -47,14 +47,25 @@ export function completeArgument(model: ContentModel, step: string, arg: string,
   if (others.length > 0) return refuse(`it takes one status field, not ${Object.keys(rest).join(" and ")}`);
   if (status === undefined) return initial === undefined ? { type, extra } : refuse("initial needs the status field with its live state, as in status=published&initial=draft");
   const [field, live] = status;
-  const declared = Object.hasOwn(definition.fields, field) ? definition.fields[field] : undefined;
+  return { type, extra, status: statusOf(model, type, { field, live, ...(initial === undefined ? {} : { initial }) }, refuse) };
+}
+
+/** The {@link Status} of a type from the names a step argument gives, or `refuse` with what the model does not have. */
+export function statusOf(model: ContentModel, type: string, { field, live, initial }: { field: string; live: string; initial?: string }, refuse: (cause: string) => never): Status {
+  const fields = model.types[type]?.fields ?? {};
+  const declared = Object.hasOwn(fields, field) ? fields[field] : undefined;
   if (declared === undefined) return refuse(`"${type}" has no field "${field}"`);
   const { type: kind, options = [], localized = false } = contentFieldDefinition(declared);
   if (kind !== "enum") return refuse(`"${type}.${field}" is no enum field, so it has no live state`);
   const unknown = [live, initial].find((state) => state !== undefined && !options.includes(state));
   if (unknown !== undefined) return refuse(`"${type}.${field}" has no option "${unknown}" (${options.join(", ")})`);
   if (initial === live) return refuse(`initial must be another state than "${live}"`);
-  return { type, extra, status: { field, live, perLocale: localized, ...(initial === undefined ? {} : { initial }) } };
+  return { field, live, perLocale: localized, ...(initial === undefined ? {} : { initial }) };
+}
+
+/** The state an incomplete entry of the trash comes back in instead of its own; `undefined` when it comes back as it was. */
+export function restoredAs(status: Status | undefined, stored: StoredDocument | null): string | undefined {
+  return status !== undefined && (status.perLocale || stored === null) ? status.initial : undefined;
 }
 
 /** A write about to happen, as the step in front of it sees it. */

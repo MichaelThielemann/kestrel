@@ -56,8 +56,8 @@ interface Wired {
   run(steps: Array<string | { atomic: string[] }>, input: Record<string, unknown>): Promise<RunResult>;
 }
 
-async function wire(config: Record<string, unknown> = { workingCopies: ["pages"] }, db = createFakePersistence()): Promise<Wired> {
-  const content = await createContentDefault({ ...model, types: model.types }, db);
+async function wire(config: Record<string, unknown> = { workingCopies: ["pages"] }, db = createFakePersistence(), types = model.types): Promise<Wired> {
+  const content = await createContentDefault({ ...model, types }, db);
   const revisions = boundaryCast<Instance>(await module.setup(configSchema.parse(config), depsWith(new Map<string, unknown>([[PERSISTENCE.name, db], [CONTENT.name, content]]))), "host");
   const run = (steps: Array<string | { atomic: string[] }>, input: Record<string, unknown>): Promise<RunResult> =>
     runPipeline(definePipeline({ name: "test", steps }), input, {
@@ -158,6 +158,23 @@ describe("revisions/default working copies: apply and drop", () => {
     expect((await read(wired, "alice", id)).result).toBeNull();
     const revisions = await wired.revisions.list("pages", id, "de");
     expect(revisions.ok && revisions.value.items[0]?.author).toEqual({ id: "bob", name: "bob" });
+  });
+
+  it("saves a copy with an empty required field of a live page, and keeps it when the page may not take it", async () => {
+    const wired = await wire(undefined, undefined, {
+      pages: { kind: "multi", fields: { title: { type: "text", localized: true, required: true }, status: { type: "enum", options: ["draft", "published"], localized: true, required: true } } },
+    });
+    const { id, updatedAt } = await seed(wired);
+    const saved = await save(wired, "alice", id, updatedAt, { title: "", status: "published" });
+    expect(saved.status, saved.error).toBe(200);
+    const refused = await wired.run(["test.as", "revisions.applyCopy:pages", { atomic: ["content.complete:pages?status=published&initial=draft", "content.update:pages", "revisions.dropCopy:pages"] }], {
+      params: { id, as: "bob" },
+      query: { locale: "de", expectedUpdatedAt: Number(record(saved.result).updatedAt) },
+    });
+    expect(refused).toMatchObject({ status: 400, details: { reason: "incomplete", gaps: [{ locale: "de", paths: ["/title"] }] } });
+    expect((await read(wired, "alice", id)).result).toMatchObject({ snapshot: { title: "" } });
+    const page = await wired.content.get("pages", id, { locale: "de" });
+    expect(page.ok && page.value).toMatchObject({ title: "Live", updatedAt });
   });
 
   it("refuses an apply for a copy that was saved again after the caller read it, with the current copy", async () => {

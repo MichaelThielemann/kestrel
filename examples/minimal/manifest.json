@@ -15657,7 +15657,7 @@
       "factory": true,
       "description": {
         "effect": "read",
-        "summary": "Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again; with the argument liveField and live, also a document, or a translation of a document, whose liveField holds live, and with always every document and translation, unless the request carries confirmed",
+        "summary": "Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again; with the argument liveField and live, also a document, or a translation of a document, whose liveField holds live, and with always every document and translation, unless the request carries confirmed; with initial it says which entry comes back in that state, because a required field is empty",
         "reads": [
           "params.entry",
           "importCheck?"
@@ -15672,7 +15672,7 @@
         "errors": {
           "400": "missing entry",
           "404": "no such <arg> entry",
-          "409": "details.reason names why: path, unique, exists, confirm"
+          "409": "details.reason names why: path, unique, exists, confirm; with confirm, `details.gaps` lists the empty required fields and `details.written` the state the entry comes back in instead of the live one"
         },
         "atomicSafe": true
       }
@@ -24730,7 +24730,7 @@
           "atomic": 1
         },
         {
-          "spec": "content.complete:news?status=published&initial=draft",
+          "spec": "content.complete:news?status=published&initial=draft&origin=new",
           "name": "content.complete",
           "module": "content/default",
           "description": {
@@ -25150,7 +25150,7 @@
           "atomic": 1
         },
         {
-          "spec": "content.complete:pages?status=published&initial=draft",
+          "spec": "content.complete:pages?status=published&initial=draft&origin=new",
           "name": "content.complete",
           "module": "content/default",
           "description": {
