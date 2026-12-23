@@ -330,8 +330,8 @@ export interface RestoreOptions {
  * listed when none is stamped after the time, is answered with `NOT_FOUND` naming the generation and the missing
  * numbers, before anything is read. Segment times are whole seconds, stamped by the clock of the process that wrote
  * them. A disk or quota that fills while the image is written leaves no `.part` file and is answered with
- * `TRANSIENT`, not retryable, naming the image size and the directory and carrying `details.diskFull: true`; every other failed
- * write is thrown.
+ * `TRANSIENT`, not retryable, naming the image size and carrying `details.diskFull: true`, with the file in the `cause`
+ * chain; every other failed write is thrown.
  */
 export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target: { generation?: string; at?: number }, outFile: string, listed?: readonly Point[], sizes?: ReadonlyMap<string, number>, options: RestoreOptions = {}): Promise<Result<RestoredReplica, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>> {
   let points: readonly Point[];
@@ -389,7 +389,7 @@ export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target:
     renameSync(part, outFile);
   } catch (e) {
     removeImage(part);
-    if (storageReasonOf(e) === "storage-full") return err(storageFailure(`replication/sqlite: could not write the restored image of generation ${generation} (${image.byteLength} bytes) to ${dirname(outFile)}`, e, { diskFull: true, bytes: image.byteLength, directory: dirname(outFile) }));
+    if (storageReasonOf(e) === "storage-full") return err(storageFailure(`replication/sqlite: could not write the restored image of generation ${generation} (${image.byteLength} bytes)`, e, { call: `write ${JSON.stringify(outFile)}`, details: { diskFull: true, bytes: image.byteLength } }));
     throw e;
   }
   return ok({ generation, at, segments: applying.value.segments, bytes: snapshotBytes + applying.value.bytes, unverified: checks.unverified.sort(), unsigned: checks.unsigned.sort() });
@@ -745,7 +745,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     const left = orphan;
     if (left === null) return ok();
     const removed = await blobs.remove(left.snapshot);
-    if (isErr(removed)) return err(failure("TRANSIENT", `replication/sqlite: ${left.snapshot}, the snapshot of an upload that failed, is still to be removed; no frames are shipped until it is, since a restore would pick its generation: ${removed.error.message}`, { cause: removed.error }));
+    if (isErr(removed)) return err(failure("TRANSIENT", `replication/sqlite: the snapshot of an upload that failed is still to be removed; no frames are shipped until it is, since a restore would pick its generation: ${removed.error.message}`, { cause: removed.error }));
     await blobs.remove(checksumKey(left.snapshot));
     if (left.origin !== null) await blobs.remove(left.origin);
     orphan = null;

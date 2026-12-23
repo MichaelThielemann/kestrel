@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { errorData } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { createReplicationSqlite, restoreMarker, type Replication } from "./impl.ts";
 import { applyModuleRestore } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
@@ -84,7 +85,9 @@ describe("replication/sqlite prepareRestore and a disk that fills while it write
     diskFull.paths.add(restoreMarker(file));
     const refused = await repl.prepareRestore({});
     const error = expectErr(refused, "TRANSIENT");
-    expect(error.message).toMatch(/could not write the restored image.*\(\d+ bytes\) to .*kestrel-repl-write.*: no space left$/s);
+    expect(error.message).toMatch(/could not write the restored image of generation \S+ \(\d+ bytes\): no space left$/);
+    expect(JSON.stringify({ message: error.message, details: error.details })).not.toContain(dir);
+    expect(errorData(error).cause).toContain(`write ${JSON.stringify(restoreMarker(file))}`);
     expect(fs.readdirSync(dir).filter((name) => name.startsWith("live.db.restore"))).toEqual([]);
     expect((await repl.status()).pendingRestore).toBeNull();
     repl.close();
@@ -103,7 +106,7 @@ describe("replication/sqlite prepareRestore and a disk that fills while it write
     const error = expectErr(await repl.prepareRestore({}), "TRANSIENT");
     expect(error.message).toMatch(/could not write the restored image.*: no space left$/);
     expect(error.retryable).toBe(false);
-    expect(error.details).toMatchObject({ reason: "storage-full", diskFull: true, directory: dir });
+    expect(error.details).toMatchObject({ reason: "storage-full", diskFull: true });
     expect(fs.readdirSync(dir).filter((name) => name.startsWith("live.db.restore"))).toEqual([]);
   });
 

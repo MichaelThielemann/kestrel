@@ -1,6 +1,6 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { STORAGE_REASONS } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { checksumDocument, checksumKey, markerKey, readSiteId, restoreFromBlobs, siteMarkerKey, type Applied, type Origin, type Seal } from "@michaelthielemann/kestrel-replication-sqlite/impl";
@@ -146,7 +146,7 @@ export async function buildDatabase(store: ObjectStore, prefix: string, generati
   const order = new Map(listed.map((info, index) => [info.key, index]));
   const first = thrown.reduce<{ key: string; cause: unknown } | undefined>((lowest, next) => (lowest === undefined || (order.get(next.key) ?? 0) < (order.get(lowest.key) ?? 0) ? next : lowest), undefined);
   if (first !== undefined) throw first.cause;
-  if (isErr(result) && result.error.details?.diskFull === true) throw new Error(`${result.error.message}; ${STORAGE_REASONS["storage-full"].hint}`, { cause: result.error });
+  if (isErr(result) && result.error.details?.diskFull === true) throw new Error(`${result.error.message} in ${dirname(outFile)}; ${STORAGE_REASONS["storage-full"].hint}`, { cause: result.error });
   if (isErr(result)) throw new OpsError(`cannot rebuild generation ${generation.name}: ${result.error.message}`, 1, `${prefix}gen/${generation.name}`);
   return { generation: result.value.generation, at: result.value.at, segments: result.value.segments, unverified: result.value.unverified.length };
 }

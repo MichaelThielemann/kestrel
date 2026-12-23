@@ -1397,10 +1397,10 @@ describe("replication/sqlite failed snapshot upload", () => {
   }
 
   it.each([
-    ["storage-access-denied", { name: "AccessDenied" }],
-    ["storage-credentials-rejected", { name: "InvalidAccessKeyId" }],
-    ["storage-read-only", { code: "EROFS" }],
-    ["storage-missing", { name: "NoSuchBucket" }],
+    ["storage-access-denied", { name: "AccessDenied", $metadata: { attempts: 1 } }],
+    ["storage-credentials-rejected", { name: "InvalidAccessKeyId", $metadata: { attempts: 1 } }],
+    ["storage-read-only", { code: "EROFS", path: "/srv/replica" }],
+    ["storage-missing", { name: "NoSuchBucket", $metadata: { attempts: 1 } }],
   ])("goes on shipping with a key that may not delete after the store refused a snapshot with %s, since nothing was written", async (reason, fields) => {
     const l = live();
     l.insert(50, 900);
@@ -1424,6 +1424,8 @@ describe("replication/sqlite failed snapshot upload", () => {
     ["storage-full", { code: "ENOSPC" }],
     ["storage-damaged", { code: "EIO" }],
     ["storage-unreachable", { code: "ECONNRESET" }],
+    ["storage-access-denied", { name: "AccessDenied", $metadata: { attempts: 2 } }],
+    ["storage-access-denied", { name: "AccessDenied" }],
   ])("remembers the key of a snapshot that failed with %s and ships nothing until it can be removed, since the object may exist", async (reason, fields) => {
     const l = live();
     l.insert(50, 900);

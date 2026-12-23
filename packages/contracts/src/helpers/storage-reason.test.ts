@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { errorData } from "@michaelthielemann/kestrel/logger";
 import { failure } from "../errors.ts";
 import { STORAGE_REASONS, storageFailure, storageReasonOf, type StorageReason, wroteNothing } from "./storage-reason.ts";
 
@@ -14,15 +16,16 @@ describe("storageReasonOf", () => {
     ["storage-access-denied", "SQLITE_PERM", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 3 })],
     ["storage-credentials-rejected", "InvalidAccessKeyId", answer("InvalidAccessKeyId", 403)],
     ["storage-credentials-rejected", "SignatureDoesNotMatch", answer("SignatureDoesNotMatch", 403)],
-    ["storage-credentials-rejected", "ExpiredToken", answer("ExpiredToken", 400)],
     ["storage-credentials-rejected", "RequestTimeTooSkewed", answer("RequestTimeTooSkewed", 403)],
     ["storage-credentials-rejected", "a client without credentials", errorWith({ name: "CredentialsProviderError" })],
     ["storage-credentials-rejected", "a 401", answer("Unauthorized", 401)],
+    ["storage-credentials-expired", "ExpiredToken", answer("ExpiredToken", 400)],
     ["storage-full", "ENOSPC", errorWith({ code: "ENOSPC" })],
     ["storage-full", "EDQUOT", errorWith({ code: "EDQUOT" })],
     ["storage-full", "SQLITE_FULL", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 13 })],
     ["storage-full", "QuotaExceeded", answer("QuotaExceeded", 403)],
     ["storage-full", "a 507", answer("XMinioStorageFull", 507)],
+    ["storage-full", "a bucket at its MinIO quota", answer("XMinioAdminBucketQuotaExceeded", 400)],
     ["storage-read-only", "EROFS", errorWith({ code: "EROFS" })],
     ["storage-read-only", "SQLITE_READONLY", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 8 })],
     ["storage-unreachable", "ECONNREFUSED", errorWith({ code: "ECONNREFUSED" })],
@@ -36,9 +39,18 @@ describe("storageReasonOf", () => {
     ["storage-missing", "NoSuchBucket", answer("NoSuchBucket", 404)],
     ["storage-missing", "ENOENT", errorWith({ code: "ENOENT" })],
     ["storage-missing", "ENOTDIR", errorWith({ code: "ENOTDIR" })],
+    ["storage-misconfigured", "a bucket of another region", answer("PermanentRedirect", 301)],
+    ["storage-misconfigured", "a 301 without a known name", answer("Error", 301)],
+    ["storage-misconfigured", "a signature for another region", answer("AuthorizationHeaderMalformed", 400)],
+    ["storage-misconfigured", "a failed TLS handshake", errorWith({ code: "EPROTO" })],
+    ["storage-misconfigured", "a certificate nobody vouches for", errorWith({ code: "DEPTH_ZERO_SELF_SIGNED_CERT" })],
+    ["storage-misconfigured", "a certificate of another host", errorWith({ code: "ERR_TLS_CERT_ALTNAME_INVALID" })],
+    ["storage-unsupported", "NotImplemented", answer("NotImplemented", 501)],
+    ["storage-unsupported", "a 501 without a known name", answer("Error", 501)],
     ["storage-busy", "EBUSY", errorWith({ code: "EBUSY" })],
     ["storage-busy", "EMFILE", errorWith({ code: "EMFILE" })],
     ["storage-busy", "SlowDown", answer("SlowDown", 503)],
+    ["storage-busy", "OperationAborted", answer("OperationAborted", 409)],
     ["storage-busy", "a 429", answer("TooManyRequests", 429)],
     ["storage-busy", "a 500", answer("InternalError", 500)],
     ["storage-busy", "an error the client marks as retryable", errorWith({ $retryable: { throttling: true } })],
@@ -74,7 +86,7 @@ describe("storageReasonOf", () => {
     expect(storageReasonOf(errorWith({ code: "EACCES", cause: named }))).toBe("storage-read-only");
   });
 
-  it("ignores a reason that is none of the nine", () => {
+  it("ignores a reason that is not in the list", () => {
     expect(storageReasonOf(failure("TRANSIENT", "scope", { details: { reason: "scope-timeout" }, cause: errorWith({ code: "ENOSPC" }) }))).toBe("storage-full");
     expect(storageReasonOf(failure("TRANSIENT", "scope", { details: { reason: "toString" } }))).toBe("storage-unknown");
   });
@@ -87,9 +99,9 @@ describe("storageReasonOf", () => {
 });
 
 describe("STORAGE_REASONS", () => {
-  it("lets only a busy and an unreachable store be tried again", () => {
+  it("lets only a busy store, an unreachable one and an expired key be tried again", () => {
     const retryable = Object.entries(STORAGE_REASONS).filter(([, info]) => info.retryable).map(([reason]) => reason);
-    expect(retryable.sort()).toEqual(["storage-busy", "storage-unreachable"]);
+    expect(retryable.sort()).toEqual(["storage-busy", "storage-credentials-expired", "storage-unreachable"]);
   });
 
   it("gives every known reason a hint and the unknown one none", () => {
@@ -101,10 +113,10 @@ describe("STORAGE_REASONS", () => {
 describe("storageFailure", () => {
   it("answers TRANSIENT with the reason, its text, its hint and the original error", () => {
     const cause = errorWith({ code: "EACCES" }, "EACCES: permission denied, open '/srv/blobs/a.txt'");
-    expect(storageFailure('store: could not write "a.txt"', cause)).toEqual({
+    expect(storageFailure("store: could not write the file", cause)).toEqual({
       code: "TRANSIENT",
       status: 503,
-      message: 'store: could not write "a.txt": access denied',
+      message: "store: could not write the file: access denied",
       retryable: false,
       details: { reason: "storage-access-denied" },
       cause,
@@ -117,7 +129,16 @@ describe("storageFailure", () => {
   });
 
   it("puts the reason beside the details of the caller and does not let them replace it", () => {
-    expect(storageFailure("restore: could not write the image", errorWith({ code: "ENOSPC" }), { bytes: 7, reason: "other" }).details).toEqual({ bytes: 7, reason: "storage-full" });
+    expect(storageFailure("restore: could not write the image", errorWith({ code: "ENOSPC" }), { details: { bytes: 7, reason: "other" } }).details).toEqual({ bytes: 7, reason: "storage-full" });
+  });
+
+  it("names the failed call and its object in the log data only", () => {
+    const cause = errorWith({ name: "AccessDenied", $metadata: { httpStatusCode: 403, attempts: 1 } }, "Access Denied");
+    const error = storageFailure("store: could not write the file", cause, { call: 'PutObject "media/a.jpg"' });
+    expect(errorData(error)).toMatchObject({ error: "store: could not write the file: access denied", cause: 'PutObject "media/a.jpg": AccessDenied: Access Denied', reason: "storage-access-denied" });
+    expect(JSON.stringify({ message: error.message, details: error.details, hint: error.hint })).not.toContain("media/a.jpg");
+    expect(storageReasonOf(error)).toBe("storage-access-denied");
+    expect(wroteNothing(error)).toBe(true);
   });
 
   it("carries no hint when the cause is unknown", () => {
@@ -128,9 +149,27 @@ describe("storageFailure", () => {
 });
 
 describe("wroteNothing", () => {
-  it("holds only for a refusal that comes before the first byte", () => {
-    const certain = Object.keys(STORAGE_REASONS).filter((reason) => wroteNothing(failure("TRANSIENT", "store: could not write", { details: { reason } })));
-    expect(certain.sort()).toEqual(["storage-access-denied", "storage-credentials-rejected", "storage-missing", "storage-read-only"]);
+  const refused = (reason: StorageReason, attempts?: number) => failure("TRANSIENT", "store: could not write", { details: { reason }, cause: errorWith({ $metadata: { httpStatusCode: 403, ...(attempts === undefined ? {} : { attempts }) } }) });
+  const reasons = boundaryCast<StorageReason[]>(Object.keys(STORAGE_REASONS), "host");
+
+  it("holds only for a single attempt that was refused before the first byte", () => {
+    expect(reasons.filter((reason) => wroteNothing(refused(reason, 1))).sort()).toEqual(["storage-access-denied", "storage-credentials-rejected", "storage-missing", "storage-read-only"]);
+  });
+
+  it("does not hold when an attempt before the refused one may have written", () => {
+    expect(reasons.filter((reason) => wroteNothing(refused(reason, 2)))).toEqual([]);
+    const outer = errorWith({ $metadata: { attempts: 1 }, cause: refused("storage-access-denied", 3) });
+    expect(wroteNothing(outer)).toBe(false);
+  });
+
+  it("does not hold when nothing says how many attempts there were", () => {
+    expect(reasons.filter((reason) => wroteNothing(refused(reason)))).toEqual([]);
+    expect(wroteNothing(failure("TRANSIENT", "store: could not write", { details: { reason: "storage-access-denied" } }))).toBe(false);
+    expect(wroteNothing(errorWith({ code: "EACCES", syscall: "connect" }))).toBe(false);
+  });
+
+  it.each(["EACCES", "EPERM", "EROFS", "ENOENT"])("holds for %s of a call on a file, which is made once", (code) => {
+    expect(wroteNothing(storageFailure("store: could not write", errorWith({ code, syscall: "open", path: "/srv/blobs/a.txt" })))).toBe(true);
   });
 
   it("does not hold for an error that says nothing about its cause", () => {
