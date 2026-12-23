@@ -5,11 +5,12 @@ import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content"
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import type { Site } from "@michaelthielemann/kestrel-contracts/site";
 import { err, failure, ok } from "@michaelthielemann/kestrel-contracts/errors";
+import { renderFailed } from "@michaelthielemann/kestrel-contracts/helpers/renderer";
 import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
-import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { createDeliveryStatic, INDEXES_STALE, type Delivery } from "./impl.ts";
 import { configSchema } from "./module.ts";
 
@@ -44,6 +45,7 @@ async function site(options: { config?: Record<string, unknown>; render?: "event
   const blobs: Blobstore = {
     async put(key, data) {
       if (failPut.has(key)) return err(failure("TRANSIENT", `cannot write ${key}`));
+      puts.push(key);
       files.set(key, data);
       return ok();
     },
@@ -55,18 +57,22 @@ async function site(options: { config?: Record<string, unknown>; render?: "event
     move: () => Promise.reject(new Error("n/a")),
     list: async (prefix) => ok([...files].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
   };
-  const state = { held: undefined as Promise<void> | undefined, renders: 0 };
+  const state = { held: undefined as Promise<void> | undefined, renders: 0, down: false, offset: 0 };
   const renderer: Renderer = {
     formats: () => ["html"],
     async render({ document }) {
       state.renders += 1;
       if (state.held !== undefined) await state.held;
+      if (state.down) return err(renderFailed("renderer unavailable"));
       return ok({ kind: "rendered", data: `<main><h1>${String(document.title)}</h1><p>Text von ${String(document.title)}</p></main>`, contentType: "text/html", extension: "html" });
     },
   };
   const flat = createSiteDefault(content);
   const paths: Site = { ...flat, pathOf: (type, document, rules) => flat.pathOf(type, document, rules)?.replace("-unter-", "/") ?? null };
   const emitted: string[] = [];
+  const puts: string[] = [];
+  const warnings: Array<{ message: string; data?: unknown }> = [];
+  const logger: Logger = { step() {}, info() {}, error() {}, warn: (message, data) => void warnings.push({ message, data }) };
   const start = async (unlistedPaths: string[], more: Record<string, unknown> = {}): Promise<Delivery> => {
     const config = configSchema.parse({ types: { pages: {} }, prefix: "site/", siteUrl: "https://example.org", robots: { policy: "allow" }, precompress: true, llms: { full: true }, search: { enabled: true }, unlistedPaths, dependencies: { render: options.render ?? "events" }, ...options.config, ...more });
     const delivery = await createDeliveryStatic(config, {
@@ -75,14 +81,14 @@ async function site(options: { config?: Record<string, unknown>; render?: "event
       renderer,
       blobs,
       db,
-      logger: silentLogger,
+      logger,
       events: {
         async emit(name) {
           emitted.push(name);
         },
         on: () => () => {},
       },
-    });
+    }, () => Date.now() + state.offset);
     instances.push(delivery);
     return delivery;
   };
@@ -98,7 +104,7 @@ async function site(options: { config?: Record<string, unknown>; render?: "event
     return data === undefined ? "" : new TextDecoder().decode(name.endsWith(".gz") ? gunzipSync(data) : data);
   };
   const naming = (word: string): string[] => FILES.flatMap((file) => [file, `${file}.gz`]).filter((file) => text(file).includes(word));
-  return { db, files, failPut, state, emitted, start, first, page, text, naming };
+  return { db, files, failPut, state, emitted, puts, warnings, content, start, first, page, text, naming };
 }
 
 const EVERY = FILES.flatMap((file) => [file, `${file}.gz`]);
@@ -201,13 +207,106 @@ describe("unlistedPaths", () => {
       expectOk(await next.requestIndexes());
       expectOk(await next.markAll("pages"));
       const deadline = Date.now() + 5000;
-      while (s.naming("/intern").length !== expected.length && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 5));
+      const done = async (): Promise<boolean> => s.naming("/intern").length === expected.length && expectOk(await next.readStaleStatus()).exports.indexes !== null;
+      while (!(await done()) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 5));
       expect(s.naming("/intern")).toEqual(expected);
       expect(expectOk(await next.readStaleStatus()).stale).toBeGreaterThan(8);
       s.state.held = undefined;
       open();
       await next.close();
     }
+  });
+
+  it("starts the export by itself about a second after a start in the background loop, and only for a changed list", async () => {
+    const s = await site({ render: "background" });
+    await s.page("intern", "Belegschaft");
+    await exportAll(s.first);
+    await s.first.close();
+    const same = await s.start([]);
+    same.exportChangedOptions();
+    s.puts.length = 0;
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    expect(s.puts).toEqual([]);
+    await same.close();
+    const next = await s.start(["/intern"]);
+    next.exportChangedOptions();
+    const deadline = Date.now() + 4000;
+    while (s.naming("/intern").length > 0 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(s.naming("/intern")).toEqual([]);
+  });
+
+  it("is brought about by the recovery pass alone, long after the last save, and an unchanged list is not", async () => {
+    const s = await site();
+    await s.page("intern", "Belegschaft");
+    s.state.offset = 3_600_000;
+    await exportAll(s.first);
+    s.state.offset = 7_200_000;
+    for (const [list, expected] of [[[], false], [["/intern"], true]] as const) {
+      const next = await s.start([...list]);
+      s.emitted.length = 0;
+      expectOk(await next.resumeStale());
+      expect(s.emitted.includes(INDEXES_STALE), JSON.stringify(list)).toBe(expected);
+    }
+  });
+
+  it("stays due when an export was skipped because no page has a rendered output yet", async () => {
+    const s = await site();
+    await s.page("offen", "Rathaus");
+    await exportAll(s.first);
+    s.files.set("site/llms-full.txt", new TextEncoder().encode("### Belegschaft\n\nSource: https://example.org/intern"));
+    expectOk(await s.db.deleteMany("delivery_publish_status", {}));
+    const next = await s.start(["/intern"]);
+    await exportAll(next);
+    expect(s.naming("/intern")).toEqual(["llms-full.txt"]);
+    const [page] = expectOk(await s.content.list("pages", {}, { locale: "de" })).items;
+    expectOk(await next.publish("pages", page?.id ?? ""));
+    expectOk(await next.exportIndexes());
+    expect(s.naming("/intern")).toEqual([]);
+    expect(s.naming("/offen")).toEqual(EVERY);
+  });
+
+  it("takes the gzip copies of an earlier configuration along when precompress is turned off with it", async () => {
+    const s = await site();
+    await s.page("intern", "Belegschaft");
+    await s.page("offen", "Rathaus");
+    await exportAll(s.first);
+    s.files.set("site/eigene.txt.gz", new Uint8Array([1]));
+    expectOk(await (await s.start(["/intern"], { precompress: false })).exportIndexes());
+    expect(s.naming("/intern")).toEqual([]);
+    expect(FILES.filter((file) => s.files.has(`site/${file}.gz`))).toEqual([]);
+    expect(s.files.has("site/eigene.txt.gz")).toBe(true);
+    const off = await s.start([], { precompress: false, sitemap: false, llms: { full: false }, search: {} });
+    expectOk(await off.exportIndexes());
+    expect(FILES.filter((file) => s.files.has(`site/${file}`) || s.files.has(`site/${file}.gz`))).toEqual(["llms.txt"]);
+  });
+
+  it("leaves a gzip copy of the site's own alone when precompress was never on", async () => {
+    const s = await site({ config: { precompress: false } });
+    await s.page("offen", "Rathaus");
+    s.files.set("site/llms.txt.gz", new Uint8Array([1]));
+    expectOk(await s.first.exportIndexes());
+    expect(s.files.get("site/llms.txt.gz")).toEqual(new Uint8Array([1]));
+  });
+
+  it("warns once about entries that match no delivered page, naming them", async () => {
+    const s = await site();
+    await s.page("intern", "Belegschaft");
+    const next = await s.start(["/intern", "/Intern", "/intren"]);
+    const named = (): unknown[] => s.warnings.filter(({ message }) => message.includes("unlistedPaths")).map(({ data }) => data);
+    expectOk(await next.exportIndexes());
+    expectOk(await next.exportIndexes());
+    expect(named()).toEqual([{ unlistedPaths: ["/Intern", "/intren"] }]);
+    s.warnings.length = 0;
+    expectOk(await (await s.start(["/intern"])).exportIndexes());
+    expect(named()).toEqual([]);
+  });
+
+  it("refuses an entry that starts with the base path of siteUrl", () => {
+    const messages = (siteUrl: string, entry: string): string[] => configSchema.safeParse({ types: {}, siteUrl, unlistedPaths: [entry] }).error?.issues.map((issue) => issue.message) ?? [];
+    expect(messages("https://example.org/verein/", "/verein/intern")).toEqual([expect.stringContaining('write "/intern"')]);
+    expect(messages("https://example.org/verein", "/verein")).toEqual([expect.stringContaining("name the folders below it")]);
+    expect(messages("https://example.org/verein", "/vereinsheim")).toEqual([]);
+    expect(messages("https://example.org", "/verein")).toEqual([]);
   });
 
   it("is brought about by the recovery pass when nothing asks for an export at the start", async () => {
@@ -237,6 +336,20 @@ describe("unlistedPaths", () => {
     s.failPut.clear();
     expectOk(await next.exportIndexes());
     expect(s.naming("/intern")).toEqual([]);
+  });
+
+  it("brings the pages back when the list is taken back after a run that was cut off", async () => {
+    const s = await site();
+    await s.page("intern", "Belegschaft");
+    await exportAll(s.first);
+    const cut = await s.start(["/intern"]);
+    s.failPut.add("site/llms-full.txt");
+    s.failPut.add("site/_search/en.json");
+    expectErr(await cut.exportIndexes(), "TRANSIENT");
+    s.failPut.clear();
+    expect(s.naming("/intern")).toEqual(["llms-full.txt"]);
+    expectOk(await (await s.start([])).exportIndexes());
+    expect(s.naming("/intern")).toEqual(EVERY);
   });
 
   it("turning the search on writes its files with the first index export after the start, also after it was off", async () => {

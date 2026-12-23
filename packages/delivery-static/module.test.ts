@@ -341,7 +341,22 @@ describe("delivery/static: dependencies config and the events wiring", () => {
   });
 
   it("attaches without a wiring check in background mode", () => {
-    expect(() => module.attach!(boundaryCast<Delivery>({ render: "background" }, "host"), introspection({ pipelines: [], events: [], hook: "events/direct" }))).not.toThrow();
+    let started = 0;
+    const instance = { render: "background", exportChangedOptions: () => void (started += 1) };
+    expect(() => module.attach!(boundaryCast<Delivery>(instance, "host"), introspection({ pipelines: [], events: [], hook: "events/direct" }))).not.toThrow();
+    expect(started).toBe(1);
+  });
+
+  it("warns at boot when render \"events\" has no pipeline that asks for an index export", () => {
+    const warned = (steps: string[]): string[] => {
+      const checks: string[] = [];
+      const kestrel = introspection({ ...wired, pipelines: [...wired.pipelines, { name: "extra", steps }], hook: "events/queue" });
+      module.attach!(boundaryCast<Delivery>({ render: "events", llmsFull: true, search: false }, "host"), { ...kestrel, warn: ({ check }) => void checks.push(check) });
+      return checks;
+    };
+    expect(warned(["delivery.publish:pages"])).toEqual(["index-exports"]);
+    expect(warned(["delivery.publish:pages", "delivery.requestIndexes"])).toEqual([]);
+    expect(warned(["delivery.resumeStale"])).toEqual([]);
   });
 
   it("exports only the module and its config schema", async () => {

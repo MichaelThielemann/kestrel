@@ -939,7 +939,10 @@ web server protects, with a password for example, is listed in `sitemap.xml` and
 and descriptions, and its full text is in `llms-full.txt` and the search index. Put every such folder into
 `unlistedPaths` of `delivery-static`, for example `["/intern", "/en/staff"]`: its pages are delivered as before, and none
 of these files lists them. An entry covers the path as it is served and everything below it by whole segments, a
-language prefix included. A changed list takes effect shortly after the next start, without a save.
+language prefix included; one that matches no delivered page logs a warning. A changed list takes effect after the next
+start without a save: about a second later when the boot pipeline runs `delivery.requestIndexes` or with
+`dependencies.render: "background"`, and with `"events"` and only the `delivery.resumeStale` cron at its next run, up to
+five minutes later. With `"events"` and neither of the two it waits for the next save, and boot warns.
 
 While published pages exist but none has a rendered output yet, `sitemap.xml` and `llms.txt` are left as they are.
 

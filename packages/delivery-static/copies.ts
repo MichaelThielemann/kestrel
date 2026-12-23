@@ -17,6 +17,11 @@ export function createCopies(rt: Runtime) {
   };
   const copiesReady = async (): Promise<Result<void, DeliveryError>> => (state.copiesRecorded ? ok() : recordCopies());
 
+  const copiesLeft = async (): Promise<Result<boolean, DeliveryError>> => {
+    const row = await db.findOne<StateRow>(STATE, { id: COPIES });
+    return isErr(row) ? err(dbFailure(row.error)) : ok(row.value !== null);
+  };
+
   const recordedAt = (raw: string | null | undefined): number => {
     try {
       const parsed: unknown = JSON.parse(raw ?? "");
@@ -48,5 +53,5 @@ export function createCopies(rt: Runtime) {
     return isErr(cleared) ? err(dbFailure(cleared.error)) : ok();
   };
 
-  return { recordCopies, copiesReady, recordedAt, settleCopies };
+  return { recordCopies, copiesReady, copiesLeft, recordedAt, settleCopies };
 }

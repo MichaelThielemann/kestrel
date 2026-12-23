@@ -509,7 +509,10 @@ section and later are checked against the rule reference.
   **Set it when the web server protects a folder of the site**, with a password for example: those files name or contain
   every delivered page, and Kestrel does not know what the web server protects. With `llms.full` the whole text of such
   a folder has been readable in `llms-full.txt` in every version so far, and `sitemap.xml` and `llms.txt` name its
-  addresses, titles and descriptions. A changed list takes effect after the next start without a save.
+  addresses, titles and descriptions. A changed list takes effect after the next start without a save: about a second
+  later when the boot pipeline runs `delivery.requestIndexes` or with `dependencies.render: "background"`, up to five
+  minutes later with `"events"` and only the usual `delivery.resumeStale` cron. With `"events"` and neither of them,
+  boot warns, because then nothing asks for an index export. An entry that matches no delivered page logs a warning.
 - `delivery-static`: the option `search: { enabled, maxTextChars, warnBytes }` (off by default) writes a search index
   file per delivered locale, `<prefix>_search/<locale>.json`, with the title, description, headings and plain text of
   every page the index files list, for a site search that runs entirely in the browser. The new step

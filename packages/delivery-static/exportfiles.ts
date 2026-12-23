@@ -4,8 +4,8 @@ import { createIndexFiles, type ExportCount, type IndexCandidate } from "./index
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { SearchFileRecord, SearchFileVersion, SearchFilesDeps } from "./searchfiles.ts";
 import type { Delivery, DeliveryError, ExportOutcome, StateRow, StatusRow } from "./types.ts";
-import { APPLIED_OPTIONS, INDEXES_OUTCOME, INDEXES_REQUESTED, LLMS_FULL_OUTCOME, MARKABLE, SEARCH_FILE, SEARCH_OUTCOME, STATE, STATUS } from "./constants.ts";
-import { keyFor, reservedMatch, transientOnly } from "./helpers.ts";
+import { APPLIED_OPTIONS, INDEXES_OUTCOME, INDEXES_REQUESTED, LLMS_FULL_OUTCOME, MARKABLE, PENDING_OPTIONS, SEARCH_FILE, SEARCH_OUTCOME, STATE, STATUS } from "./constants.ts";
+import { keyFor, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createExportfiles(rt: Runtime) {
@@ -63,12 +63,13 @@ export function createExportfiles(rt: Runtime) {
   };
 
   const indexFiles = createIndexFiles(
-    { siteUrl, sitemap: config.sitemap, robots, llms: config.llms, search: config.search, isUnlisted: (path) => reservedMatch(path, config.unlistedPaths) !== undefined, prefix: config.prefix, precompress: config.precompress },
+    { siteUrl, sitemap: config.sitemap, robots, llms: config.llms, search: config.search, unlistedPaths: config.unlistedPaths, prefix: config.prefix, precompress: config.precompress },
     {
       content,
       blobs,
       logger,
       copiesReady: () => rt.copies.copiesReady(),
+      copiesLeft: () => rt.copies.copiesLeft(),
       fallback: config.fallback,
       defaultLocale: model.defaultLocale,
       hasLocales: locales.length > 0,
@@ -164,8 +165,21 @@ export function createExportfiles(rt: Runtime) {
     return failed === null ? ok() : err(failed);
   };
 
+  const notePending = async (): Promise<Result<void, DeliveryError>> => {
+    for (const entry of exportsWithOptions) {
+      const current = await isApplied(entry);
+      if (isErr(current)) return current;
+      if (current.value) continue;
+      const noted = await writeState(`${APPLIED_OPTIONS}${entry.id}`, PENDING_OPTIONS);
+      if (isErr(noted)) return noted;
+    }
+    return ok();
+  };
+
   const exportIndexesNow: Delivery["exportIndexes"] = async () => {
     const startedAt = now();
+    const noted = await notePending();
+    if (isErr(noted)) return recorded(INDEXES_OUTCOME, startedAt)(noted);
     const written = await indexFiles.exportIndexes();
     const repeated = await runWithNewOptions(!isErr(written));
     return recorded(INDEXES_OUTCOME, startedAt)(isErr(repeated) && !isErr(written) ? repeated : written);
@@ -187,23 +201,29 @@ export function createExportfiles(rt: Runtime) {
 
   const recordIndexesRequest = async (): Promise<Result<void, DeliveryError>> => writeState(INDEXES_REQUESTED, "");
 
-  const indexesBehind = async (): Promise<Result<boolean, DeliveryError>> => {
+  const optionsChanged = async (): Promise<Result<boolean, DeliveryError>> => {
     for (const entry of exportsWithOptions) {
       const current = await isApplied(entry);
       if (isErr(current)) return current;
       if (!current.value) return ok(true);
     }
+    return ok(false);
+  };
+
+  const indexesBehind = async (): Promise<Result<boolean, DeliveryError>> => {
+    const changed = await optionsChanged();
+    if (isErr(changed) || changed.value) return changed;
     const startedAt = await indexesStartedAt();
     if (isErr(startedAt)) return startedAt;
     if (startedAt.value === null) return ok(true);
     const since = startedAt.value - claimTtlMs;
-    const changed = await db.findMany<StatusRow>(STATUS, { updatedAt: { gte: since } }, { limit: 1 });
-    if (isErr(changed)) return err(dbFailure(changed.error));
-    if (changed.value.items.length > 0) return ok(true);
+    const newer = await db.findMany<StatusRow>(STATUS, { updatedAt: { gte: since } }, { limit: 1 });
+    if (isErr(newer)) return err(dbFailure(newer.error));
+    if (newer.value.items.length > 0) return ok(true);
     const requested = await db.findOne<StateRow>(STATE, { id: INDEXES_REQUESTED, updatedAt: { gte: since } });
     if (isErr(requested)) return err(dbFailure(requested.error));
     return ok(requested.value !== null);
   };
 
-  return { filterFor, htmlKeyOf, candidateOf, indexFiles, isOutcome, readOutcome, recorded, exportIndexesNow, exportLlmsFullNow, exportSearchIndexNow, recordIndexesRequest, indexesBehind };
+  return { filterFor, htmlKeyOf, candidateOf, indexFiles, isOutcome, readOutcome, recorded, exportIndexesNow, exportLlmsFullNow, exportSearchIndexNow, recordIndexesRequest, optionsChanged, indexesBehind };
 }

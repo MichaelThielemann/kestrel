@@ -175,6 +175,8 @@ export interface Delivery {
   republishOutput(target: OutputTarget): Promise<Result<{ rendered: boolean; state: State | null }, DeliveryError>>;
   /** Asks for an index export and, with `llms.full` or `search.enabled`, an llms-full.txt or a search index export, without running any of them here. */
   requestIndexes(): Promise<Result<void, DeliveryError>>;
+  /** With `dependencies.render: "background"`, asks for an index export about a second later when `unlistedPaths` or the search options differ from those of the last export. */
+  exportChangedOptions(): void;
   /** The recovery pass; it also asks for an index export every time, and for llms-full.txt or the search index while its last export failed. `undelivered` lists the outputs this pass unpublished because their type or locale is no longer delivered. */
   resumeStale(): Promise<Result<{ released: number; swept: number; dispatched: number; aged: number; orphans: number; undelivered: UndeliveredCount[] }, DeliveryError>>;
   retryStale(): Promise<Result<{ retried: number }, DeliveryError>>;

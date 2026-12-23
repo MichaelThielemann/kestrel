@@ -171,8 +171,8 @@ export interface IndexFilesConfig {
   robots: { policy: RobotsPolicy; extra: string[] } | null;
   llms: LlmsConfig;
   prefix: string;
-  /** Whether the page at a delivered path is left out of every index file. */
-  isUnlisted(path: string): boolean;
+  /** Paths whose pages, each with everything below it, are left out of every index file. */
+  unlistedPaths: readonly string[];
   /** Writes a gzip copy `<name>.gz` next to every text index file. */
   precompress?: boolean;
   search: Pick<SearchFilesConfig, "enabled" | "maxTextChars" | "warnBytes">;
@@ -184,6 +184,8 @@ export interface IndexFilesDeps {
   logger: Logger;
   /** Runs before the first gzip copy is written; a failure keeps the copy from being written. */
   copiesReady?: () => Promise<Result<void, KestrelError>>;
+  /** Whether gzip copies an instance with `precompress` wrote may still be stored. */
+  copiesLeft(): Promise<Result<boolean, KestrelError>>;
   fallback: boolean;
   defaultLocale: string | undefined;
   hasLocales: boolean;
@@ -247,6 +249,12 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
 
   const stopped = (): KestrelError => failure("TRANSIENT", "delivery/static: the process is stopping, the export runs again after the restart");
 
+  const removeCopy = async (key: string): Promise<Result<void, KestrelError>> => {
+    const left = config.precompress === true ? ok(true) : await deps.copiesLeft();
+    if (isErr(left)) return left;
+    return left.value ? blobs.remove(copyKeyOf(key)) : ok();
+  };
+
   const putIfChanged = async (name: string, pieces: Iterable<string>, contentType: string): Promise<Result<string, KestrelError>> => {
     const key = `${config.prefix}${name}`;
     const encoded = await encodePieces(pieces, () => deps.stopping());
@@ -260,9 +268,9 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     if (compress) {
       const ready = await deps.copiesReady?.();
       if (ready !== undefined && isErr(ready)) return ready;
-      const gone = await blobs.remove(copyKeyOf(key));
-      if (isErr(gone)) return gone;
     }
+    const gone = await removeCopy(key);
+    if (isErr(gone)) return gone;
     const put = await blobs.put(key, body, { contentType });
     if (isErr(put)) return put;
     if (packed !== null) {
@@ -280,10 +288,8 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     const key = `${config.prefix}${name}`;
     if (written.get(key) === REMOVED) return ok();
     written.delete(key);
-    if (config.precompress === true) {
-      const copyGone = await blobs.remove(copyKeyOf(key));
-      if (isErr(copyGone)) return copyGone;
-    }
+    const copyGone = await removeCopy(key);
+    if (isErr(copyGone)) return copyGone;
     const removed = await blobs.remove(key);
     if (isErr(removed)) return removed;
     written.set(key, REMOVED);
@@ -374,6 +380,14 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     return ok();
   };
 
+  const unmatched = new Set(config.unlistedPaths);
+  let unmatchedLogged = false;
+  const logUnmatched = (): void => {
+    if (unmatchedLogged || unmatched.size === 0) return;
+    unmatchedLogged = true;
+    logWarn(logger, "delivery/static: entries of unlistedPaths match no delivered page, so they leave nothing out of sitemap.xml, the llms files and the search index; check that each is written as the page is delivered, upper and lower case and the locale prefix included", { unlistedPaths: [...unmatched] });
+  };
+
   const collect = async (): Promise<Result<{ candidates: number; entries: IndexEntry[] }, KestrelError>> => {
     let candidates = 0;
     const entries: IndexEntry[] = [];
@@ -382,7 +396,11 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
       const visited = await deps.candidates(type, async (page) => {
         if (deps.stopping()) return err(stopped());
         candidates += page.length;
-        const listed = page.filter((candidate) => !config.isUnlisted(candidate.path));
+        const listed = page.filter((candidate) => {
+          const covering = config.unlistedPaths.filter((path) => candidate.path === path || candidate.path.startsWith(`${path}/`));
+          for (const path of covering) unmatched.delete(path);
+          return covering.length === 0;
+        });
         return batched ? readInBatches(type, listed, entries) : readOneByOne(type, listed, entries);
       });
       if (isErr(visited)) return visited;
@@ -481,6 +499,7 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     if (isErr(collected)) return collected;
     const search = config.search.enabled ? await searchFiles.prune(collected.value.entries) : await searchFiles.removeAll();
     const exported = await writeIndexes(collected.value);
+    if (!isErr(exported) && exported.value.skipped !== true) logUnmatched();
     return isErr(exported) || !isErr(search) ? exported : search;
   };
 

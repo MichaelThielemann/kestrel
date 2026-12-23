@@ -189,13 +189,23 @@ The pages at a listed path and everything below it are left out of `sitemap.xml`
 `llms.txt`, `llms-full.txt` and the search index, and are delivered as before. An entry is compared by whole segments
 with the path as it is delivered, without a base path of `siteUrl`: `/intern` covers `/intern` and `/intern/gehalt`, not
 `/internet`. A locale prefix is part of the path, so each language needs its own entry. Upper and lower case differ.
-Boot refuses an entry that cannot match, such as `/`, one without a leading or with a trailing slash, with a query, `..`
-or percent-encoding, and says what to write instead.
+Boot refuses an entry that cannot match, such as `/`, one without a leading or with a trailing slash, with a query, `..`,
+percent-encoding or the base path of `siteUrl`, and says what to write instead. An entry that is well-formed but matches
+no delivered page leaves nothing out: the first index export after the start logs a warning that names it.
 
 A changed list takes effect with the first index export after the start, before any waiting re-render and in both
-directions: that run writes all four kinds of files and their `.gz` copies again. The pipeline that runs
-`delivery.checkBuild` at boot asks for it with `delivery.requestIndexes`; without that, the next `delivery.resumeStale`
-does. A turned on `search` and a changed `search.maxTextChars` take effect the same way.
+directions: that run writes all four kinds of files again, and none of their `.gz` copies keeps the old content, also
+when `precompress` was turned off. When that export runs:
+
+| `dependencies.render` | Pipelines | After the start |
+|---|---|---|
+| any | the one that runs `delivery.checkBuild` at boot also runs `delivery.requestIndexes` | about a second |
+| `"background"` | any | about a second, the module starts it itself |
+| `"events"` | only a cron with `delivery.resumeStale` | with its next run, up to five minutes with `*/5 * * * *` |
+| `"events"` | neither | with the next save whose pipeline runs `delivery.requestIndexes` |
+
+With `"events"`, boot warns (`index-exports`) when no pipeline runs `delivery.requestIndexes` or `delivery.resumeStale`.
+A turned on `search` and a changed `search.maxTextChars` take effect the same way.
 
 **Reads.** The documents are read in batches of up to 50 per type, with one `content.list` per locale and
 batch; the default locale's published values, which fill an empty field of another locale, come from the

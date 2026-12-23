@@ -2,7 +2,7 @@ import { err, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { INDEX_FILE_NAMES, isIndexFileName, readIndexFile, readSearchFile } from "./indexes.ts";
 import { searchFileName } from "./search.ts";
-import { ALL_OUTPUTS, BUILD, ORPHANS, PAGE, RESTORE, RESUME_MIN_AGE_MS, ROW_PAGE, STATE, STATUS, INDEXES_OUTCOME, LLMS_FULL_OUTCOME, MARKABLE, SEARCH_OUTCOME, WITHHELD_LISTED } from "./constants.ts";
+import { ALL_OUTPUTS, BUILD, ORPHANS, PAGE, RESTORE, RESUME_MIN_AGE_MS, START_EXPORT_DELAY_MS, ROW_PAGE, STATE, STATUS, INDEXES_OUTCOME, LLMS_FULL_OUTCOME, MARKABLE, SEARCH_OUTCOME, WITHHELD_LISTED } from "./constants.ts";
 import { filesKept, transient, transientOnly } from "./helpers.ts";
 import { Runtime } from "./runtime.ts";
 import { prepareEnv } from "./setup.ts";
@@ -20,6 +20,8 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
   rt.scheduler.start();
   const { content, blobs, db, logger, dependencies, claimTtlMs, uploadedAssets, deliveredTypes, state } = rt.env;
   const { typeConfig, dbFailure, toPublic, readRow, pagedRows, logged, writeState } = rt.base;
+  const optionsChanged = await rt.exportfiles.optionsChanged();
+  let startExport: NodeJS.Timeout | undefined;
 
   return {
     publish: rt.render.publish,
@@ -133,6 +135,15 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       }
     },
     requestIndexes: rt.scheduler.requestIndexesNow,
+    exportChangedOptions() {
+      if (dependencies.render !== "background" || startExport !== undefined || (!isErr(optionsChanged) && !optionsChanged.value)) return;
+      startExport = setTimeout(() => {
+        if (state.stopping) return;
+        state.indexesWindowAt ??= now();
+        state.loop?.wake();
+      }, Math.max(START_EXPORT_DELAY_MS, dependencies.indexesDelayMs));
+      startExport.unref();
+    },
     async resumeStale() {
       const settled = await rt.copies.settleCopies();
       if (isErr(settled)) logger.error("delivery/static: could not settle the precompressed copies, the next recovery pass tries again", { error: settled.error.message });
@@ -256,6 +267,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     },
     async close() {
       state.stopping = true;
+      clearTimeout(startExport);
       await state.loop?.stop();
     },
   };
