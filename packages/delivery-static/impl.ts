@@ -204,6 +204,8 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
         return rt.marking.dispatch(rows);
       });
       if (isErr(due)) return due;
+      const verified = [await rt.exportfiles.indexFiles.verify(), await rt.datafiles.verify()];
+      for (const compared of verified) if (isErr(compared)) logger.error("delivery/static: could not compare the stored index, search and data files with their records, the next recovery pass tries again", { error: compared.error.message });
       const outdated = await rt.exportfiles.outdated(rowsSwept > 0);
       if (isErr(outdated)) logger.error("delivery/static: could not tell whether the index files and the data files are behind, the next recovery pass looks again", { error: outdated.error.message });
       if (rowsSwept > 0 && (isErr(outdated) || outdated.value.size > 0)) logged("could not record an index export request, a restart before the export loses it", {})(await rt.exportfiles.recordIndexesRequest());

@@ -26,17 +26,23 @@ export async function sha256InSlices(body: Uint8Array): Promise<string> {
   return hash.digest("hex");
 }
 
-/** The sha256 (hex) of a stored file, with `unpack` of the content of a gzip file; `null` when there is none or it cannot be unpacked. */
-export async function hashOfStored(blobs: Blobstore, key: string, unpack: boolean): Promise<Result<string | null, KestrelError>> {
+/** A stored file and its sha256 (hex), with `unpack` the content of a gzip file; `null` when there is none or it cannot be unpacked. */
+export async function readHashed(blobs: Blobstore, key: string, unpack: boolean): Promise<Result<{ body: Uint8Array; hash: string } | null, KestrelError>> {
   const stored = await blobs.get(key);
   if (isErr(stored)) return stored.error.code === "NOT_FOUND" ? ok(null) : stored;
   if (stored.value === null) return ok(null);
-  if (!unpack) return ok(await sha256InSlices(stored.value));
   try {
-    return ok(await sha256InSlices(await gunzipAsync(stored.value)));
+    const body = unpack ? await gunzipAsync(stored.value) : stored.value;
+    return ok({ body, hash: await sha256InSlices(body) });
   } catch {
     return ok(null);
   }
+}
+
+/** The hash {@link readHashed} answers. */
+export async function hashOfStored(blobs: Blobstore, key: string, unpack: boolean): Promise<Result<string | null, KestrelError>> {
+  const read = await readHashed(blobs, key, unpack);
+  return isErr(read) ? read : ok(read.value?.hash ?? null);
 }
 
 export async function joined(parts: readonly Uint8Array[]): Promise<Uint8Array> {

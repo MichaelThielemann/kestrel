@@ -1,4 +1,4 @@
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
@@ -39,21 +39,23 @@ const model: ContentModel = {
 
 interface Files extends Blobstore {
   files: Map<string, Uint8Array>;
-  puts: string[];
+  gets: string[];
 }
 
 function memoryBlobs(): Files {
   const files = new Map<string, Uint8Array>();
-  const puts: string[] = [];
+  const gets: string[] = [];
   return {
     files,
-    puts,
+    gets,
     async put(key, data) {
-      puts.push(key);
       files.set(key, data);
       return ok();
     },
-    get: async (key) => ok(files.get(key) ?? null),
+    async get(key) {
+      gets.push(key);
+      return ok(files.get(key) ?? null);
+    },
     async remove(key) {
       files.delete(key);
       return ok();
@@ -217,6 +219,145 @@ describe("an index file another process writes late", () => {
       expect(left).toEqual([]);
     }, 60_000);
   });
+});
+
+describe("a write that lands after its claim has run out", () => {
+  const collections = { pages: { liveWhen: {}, fields: ["title"] } };
+  const kept = (h: Site): Record<string, string | undefined> => Object.fromEntries([...h.blobs.files.keys()].map((key) => key.slice("site/".length)).filter((name) => !name.includes("index.html")).sort().map((name) => [name, h.text(name)]));
+
+  async function recoverAll(h: Site): Promise<string[]> {
+    const asked = await recover(h);
+    const data = h.asked.has(DATA_STALE);
+    if (data) expectOk(await h.delivery.exportData());
+    return data ? [...asked, DATA_STALE].sort() : asked;
+  }
+
+  async function settled(config: Record<string, unknown> = {}): Promise<{ h: Site; id: string }> {
+    const h = await harness({ config: { data: { collections }, ...config } });
+    await h.page("offen");
+    const id = await h.page("intern", { title: SECRET, text: SECRET });
+    await h.exportAll();
+    expectOk(await h.delivery.exportData());
+    return { h, id };
+  }
+
+  const late = new TextEncoder().encode(`spät ${SECRET}`);
+  const everyFile = ["sitemap.xml", "robots.txt", "llms.txt", "llms-full.txt", "_search/de.json", "_search/en.json", "_data/pages/de.json", "_data/pages/en.json"];
+
+  it.each([...everyFile, "_data/pages/de.7.json"])("is found once the process starts again, also in the gzip copy: %s", async (name) => {
+    const { h } = await settled();
+    const wanted = kept(h);
+    for (const damage of [
+      () => void h.blobs.files.set(`site/${name}`, late),
+      () => void h.blobs.files.set(`site/${name}.gz`, gzipSync(late)),
+      () => void h.blobs.files.delete(`site/${name}`),
+      () => void h.blobs.files.delete(`site/${name}.gz`),
+    ]) {
+      damage();
+      const next = await h.restart();
+      await recoverAll(next);
+      expect(kept(next)).toEqual(wanted);
+      await recoverAll(next);
+      expect(await recoverAll(next)).toEqual([]);
+    }
+  });
+
+  it("is found for the sitemap of a site without a page left", async () => {
+    const { h } = await settled();
+    const sitemap = h.blobs.files.get("site/sitemap.xml") ?? new Uint8Array();
+    for (const row of expectOk(await h.content.list("pages", {}, { locale: "de" })).items) await h.withdraw(row.id);
+    await h.exportAll();
+    expect(h.text("sitemap.xml")).toBeUndefined();
+    h.blobs.files.set("site/sitemap.xml", sitemap);
+    await recoverAll(await h.restart());
+    expect(h.text("sitemap.xml")).toBeUndefined();
+  });
+
+  it("is removed from a search index that is turned off and a collection that is not listed, recorded or not", async () => {
+    const { h } = await settled();
+    const before = new Map([...h.blobs.files].filter(([key]) => key.includes("/_")));
+    const older = new Map([...before].map(([key, body]) => [key, key.endsWith(".gz") ? gzipSync(gunzipSync(body).toString().replace("offen", "alt")) : new TextEncoder().encode(new TextDecoder().decode(body).replace("offen", "alt"))]));
+    const off = { search: {}, data: { collections: {} } };
+    for (const body of [older, before]) {
+      for (const [key, data] of body) h.blobs.files.set(key, data);
+      const next = await h.restart({ config: off });
+      expectOk(await next.delivery.resumeStale());
+      expect(Object.keys(kept(next)).filter((name) => name.startsWith("_"))).toEqual([]);
+      expect(next.lines.filter((line) => line.includes("no longer written"))).toEqual([]);
+    }
+  });
+
+  it("stays, with a warning, where the file could be the site's own", async () => {
+    const { h } = await settled();
+    h.blobs.files.set("site/sitemap.xml", late);
+    h.blobs.files.set("site/_search/de.json", late);
+    const next = await h.restart({ config: { sitemap: false, search: {}, data: { collections } } });
+    expectOk(await next.delivery.resumeStale());
+    expect([next.text("sitemap.xml"), next.text("_search/de.json")]).toEqual([`spät ${SECRET}`, `spät ${SECRET}`]);
+    expect(next.lines.filter((line) => line.includes("no longer written")).map((line) => line.split(" ")[1]).sort()).toEqual(["site/_search/de.json", "site/sitemap.xml"]);
+  });
+
+  it("is found without gzip copies too, where a copy of the site's own is left alone", async () => {
+    const { h } = await settled({ precompress: false });
+    h.blobs.files.set("site/llms.txt.gz", gzipSync("own copy"));
+    const wanted = kept(h);
+    expect(await recoverAll(await h.restart())).toEqual([DATA_STALE]);
+    h.blobs.files.set("site/llms.txt", late);
+    expect(await recoverAll(await h.restart())).toEqual([DATA_STALE, INDEXES_STALE].sort());
+    expect(kept(h)).toEqual(wanted);
+  });
+
+  it("costs one read per file and copy, in the first recovery pass of a process only", async () => {
+    const { h } = await settled();
+    const next = await h.restart();
+    h.blobs.gets.length = 0;
+    expectOk(await next.delivery.resumeStale());
+    expect([...h.blobs.gets].sort()).toEqual(everyFile.flatMap((name) => [`site/${name}`, `site/${name}.gz`]).sort());
+    h.blobs.gets.length = 0;
+    next.advance(HOUR);
+    expectOk(await next.delivery.resumeStale());
+    expect(h.blobs.gets).toEqual([]);
+  });
+
+  type Run = "exportIndexes" | "exportLlmsFull" | "exportSearchIndex" | "exportData";
+  it.each<[Run, Record<string, unknown>]>([
+    ["exportIndexes", {}],
+    ["exportLlmsFull", {}],
+    ["exportSearchIndex", {}],
+    ["exportData", {}],
+    ["exportSearchIndex", { search: {} }],
+    ["exportData", { data: { collections: {} } }],
+  ])("is put right after the next start wherever the other process was closed: %s, then %j", async (run, after) => {
+    const overtaken = async (at: Interruption): Promise<{ left: string[]; writes: number }> => {
+      const db = createFakePersistence();
+      const blobs = memoryBlobs();
+      const process = processOn(db, blobs);
+      const older = await harness({ db, blobs, through: process, config: { data: { collections } } });
+      await older.page("offen");
+      const id = await older.page("intern", { title: SECRET, text: SECRET });
+      const newer = await older.restart({ through: undefined, config: { data: { collections }, ...after } });
+      process.interrupt(at);
+      const writing = older.delivery[run]();
+      await Promise.race([process.held, writing]);
+      newer.advance(HOUR);
+      await newer.withdraw(id);
+      await newer.exportAll();
+      expectOk(await newer.delivery.exportData());
+      const wanted = kept(newer);
+      process.resume();
+      await Promise.race([process.died, writing]);
+      const next = await newer.restart();
+      next.advance(HOUR);
+      await recoverAll(next);
+      const found = kept(next);
+      return { left: [...new Set([...Object.keys(wanted), ...Object.keys(found)])].filter((name) => found[name] !== wanted[name]).map((name) => `${JSON.stringify(at)}: ${name}`), writes: process.writes() };
+    };
+    const { writes } = await overtaken({ holdBefore: 1 });
+    expect(writes).toBeGreaterThan(3);
+    const left: string[] = [];
+    for (let hold = 1; hold <= writes; hold++) for (const last of new Set([hold, hold + 1, hold + 2, writes + 1])) left.push(...(await overtaken({ holdBefore: hold, ...(last > writes ? {} : { dieAfter: last }) })).left);
+    expect(left).toEqual([]);
+  }, 60_000);
 });
 
 describe("an export that was lost with its process", () => {

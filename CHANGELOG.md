@@ -1229,7 +1229,8 @@ section and later are checked against the rule reference.
   the same database wrote late, such as an old process during a rolling deploy with another `siteUrl` or
   `robots.policy`, or with a list it read before a page was withdrawn. The next `delivery.resumeStale` puts them right,
   also when that process was closed in the middle of the write. The state rows `sitemap` and `llmsFull` of an earlier
-  release are taken over.
+  release are taken over. The first pass of each process also reads these files, the search index and the data files once
+  and compares them with what was recorded, which finds a write that took longer than `claimTtlSeconds`.
 - `delivery-static`: `delivery.resumeStale` notices every page that was published, changed, moved or withdrawn since the
   last export, for `llms-full.txt`, the search index and the data files as well. Before, a process that stopped between
   the save and the export left the page out of them until the next export. A pass no longer asks for the index files

@@ -1143,15 +1143,16 @@ describe("data files that are newer than the database, as after a restore", () =
     expect(later.names()).toEqual(["site/_data/team/de.json", "site/_data/team/de.json.gz", "site/_data/team/en.json", "site/_data/team/en.json.gz"]);
   });
 
-  it("leaves the files of a collection that is not listed, warns about them and keeps their records", async () => {
+  it("removes the files of a collection that is not listed, but one it did not write stays with a warning and its record", async () => {
     const { later } = await restored(async () => {}, { collections: { departments } });
-    expectOk(await later.delivery.resumeStale());
-    expectOk(await later.delivery.resumeStale());
     expect(later.names()).toContain("site/_data/team/de.2.json");
-    expect(later.names()).toContain("site/_data/team/de.json");
+    later.blobs.files.set("site/_data/team/en.json", new TextEncoder().encode("own file"));
+    expectOk(await later.delivery.resumeStale());
+    expectOk(await later.delivery.resumeStale());
+    expect(later.names()).toEqual(["site/_data/team/en.json"]);
     const warned = later.lines.filter((line) => line.level === "warn" && line.message.includes("no longer written")).map((line) => line.message);
-    expect(warned).toEqual([expect.stringContaining("site/_data/team/de.json is no longer written, but it holds something no export recorded")]);
-    expect(expectOk(await later.db.findOne<{ id: string; value: string }>(STATE, { id: "data-file:team/de.json" }))?.value).toContain("hash");
+    expect(warned).toEqual([expect.stringContaining("site/_data/team/en.json is no longer written, but it holds something no export recorded")]);
+    expect(expectOk(await later.db.findOne<{ id: string; value: string }>(STATE, { id: "data-file:team/en.json" }))?.value).toContain("hash");
   });
 });
 

@@ -136,6 +136,8 @@ export interface SearchFiles {
   prune(listed: readonly IndexEntry[]): Promise<Result<void, KestrelError>>;
   /** Removes the recorded files that belong to no delivered locale, and all of them without `enabled`, each only while it holds what an export wrote. */
   removeLeftovers(): Promise<Result<void, KestrelError>>;
+  /** `OwnedFiles.verify` for the files of the search index. */
+  verify(): Promise<Result<void, KestrelError>>;
   /** {@link recordedDigest} of the files of the delivered locales. */
   digest(): Promise<Result<string | null, KestrelError>>;
 }
@@ -350,5 +352,7 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     return isErr(recorded) ? recorded : ok(recordedDigest([...recorded.value].filter(([name]) => isWritten(name))));
   };
 
-  return { exportAll, prune, removeLeftovers: () => files.locked(() => files.removeOthers(isWritten)), digest };
+  const verify: SearchFiles["verify"] = () => files.verify({ isWritten, isOwn: (name, body) => searchLinesOf(new TextDecoder().decode(body), name.replace(/\.json$/, "")) !== null });
+
+  return { exportAll, prune, verify, removeLeftovers: () => files.locked(() => files.removeOthers(isWritten)), digest };
 }

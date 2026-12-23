@@ -384,6 +384,15 @@ export when a file may hold anything else; it also removes what was written late
 turned off. A write that was cut off counts for `dependencies.claimTtlSeconds`; until then each pass writes the file once
 more.
 
+`dependencies.claimTtlSeconds` must be longer than the slowest write of one file plus the difference between the clocks of
+the processes: a write that takes longer can land unnoticed when its process is closed right after it. The first
+recovery pass of each process therefore reads all these files and their copies and compares them with the notes. A file
+that holds anything else, or is missing, is written again. In `_search/` and `_data/` one that is no longer written is
+removed when its content has the format of this module; a `sitemap.xml` or `llms-full.txt` that is turned off could be the
+site's own, so it stays, with a warning when the module has a record of a file there. With 2,000 entries (6.5 MB in 16
+files) this takes about 50 ms on a disk. With S3 it is one read per file and copy and two listings per start, 18 requests
+here and 96 when the data file is split into parts of 50 entries.
+
 **When the option or a locale is turned off**, `delivery.exportIndexes` removes the files the module wrote and their
 copies, each only while it still holds what the module wrote; a file of the site's own is left alone, with a warning when
 the module had a file at that address. While the option
@@ -539,9 +548,9 @@ lost event, and what an older process writes late during a rolling deploy, also 
 write (see "Two processes at once" above). Without a cron for the step both stay until the next export.
 
 **What is removed.** The files of a collection or a locale that is no longer listed go after the next start, and in every
-recovery pass while one turns up again; each only while it still holds what the module wrote. A file of the site's own
-stays, and so does one written after the backup a database was restored from, with a warning when the module has a record
-of a file at that address: after a restore, delete the folder of a collection that is no longer listed by hand. The files
+recovery pass while one turns up again; each only while it still holds what the module wrote. After a restore of the
+database, whose records are older than the files, the first recovery pass tells them by their format. A file of the site's
+own stays, with a warning when the module has a record of a file at that address. The files
 of a listed collection belong to the module: it overwrites them, and an export removes every part above the number it
 needs, whatever is in it.
 

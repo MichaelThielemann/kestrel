@@ -267,3 +267,10 @@ export function* dataFilePieces(head: { collection: string; locale: string; tota
   for (const [index, line] of lines.entries()) yield `${index === 0 ? "\n" : ",\n"}${line}`;
   yield `${lines.length === 0 ? "" : "\n"}]}\n`;
 }
+
+/** Whether `body` is a content `dataFilePieces` writes at `<collection>/<file>`. */
+export function isDataFile(name: string, body: Uint8Array): boolean {
+  const [collection, file, ...rest] = name.split("/");
+  const head = JSON.stringify({ version: DATA_FORMAT_VERSION, collection, locale: file?.replace(/(\.\d+)?\.json$/, "") });
+  return rest.length === 0 && new TextDecoder().decode(body.subarray(0, Buffer.byteLength(head))) === `${head.slice(0, -1)},`;
+}

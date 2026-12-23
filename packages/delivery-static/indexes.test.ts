@@ -1491,7 +1491,7 @@ describe("the recurring scan for orphaned output files", () => {
     let lists = 0;
     const list = h.blobs.list.bind(h.blobs);
     h.blobs.list = async (prefix) => {
-      lists += 1;
+      if (!/_(search|data)\/$/.test(prefix)) lists += 1;
       return list(prefix);
     };
     return { h, lists: () => lists };
@@ -1531,7 +1531,7 @@ describe("the recurring scan for orphaned output files", () => {
     let restartLists = 0;
     const list = restarted.blobs.list.bind(restarted.blobs);
     restarted.blobs.list = async (prefix) => {
-      restartLists += 1;
+      if (!/_(search|data)\/$/.test(prefix)) restartLists += 1;
       return list(prefix);
     };
     expectOk(await restarted.delivery.resumeStale());

@@ -3,7 +3,7 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { copyKeyOf, gzipBytes } from "./compress.ts";
-import { encodePieces, hashOfStored, joined, sha256 } from "./encoding.ts";
+import { encodePieces, hashOfStored, joined, readHashed, sha256 } from "./encoding.ts";
 
 const KEPT_VERSIONS = 4;
 
@@ -63,6 +63,16 @@ export interface OwnedFilePut {
   again: boolean;
 }
 
+/** Which stored files `verify` compares with their records. */
+export interface OwnedFilesCheck {
+  /** Whether the configuration has an export write the file. */
+  isWritten: (name: string) => boolean;
+  /** Whether a content is one an export of this module writes under this name, for a file the configuration does not write. */
+  isOwn: (name: string, body: Uint8Array) => boolean;
+  /** Without them, every file of the directory and every recorded one. */
+  names?: readonly string[];
+}
+
 /** Files one export writes under a directory: it overwrites them, and removes one only while the file holds what an export wrote. */
 export interface OwnedFiles {
   keyOf(name: string): string;
@@ -85,6 +95,8 @@ export interface OwnedFiles {
   discard(name: string, basis?: OwnedFileRecord): Promise<Result<boolean, KestrelError>>;
   /** `removeOwned` for every recorded file that is not `kept`. */
   removeOthers(kept: (name: string) => boolean): Promise<Result<void, KestrelError>>;
+  /** Reads every file and copy once per process, because a write that outlasted its claim is in no record. What it finds beside the record is added to it: the record of a written file then no longer tells what the file holds, so its export is due, and `removeOthers` removes one that is not written. */
+  verify(check: OwnedFilesCheck): Promise<Result<void, KestrelError>>;
 }
 
 /** The answer of an export that ends because the process does. */
@@ -301,6 +313,48 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
     return ok();
   };
 
+  let verified = false;
+
+  const everyName = async (recorded: Iterable<string>): Promise<Result<string[], KestrelError>> => {
+    const listed = await blobs.list(config.directory);
+    if (isErr(listed)) return listed;
+    const copy = copyKeyOf("");
+    const stored = listed.value.map(({ key }) => key.slice(config.directory.length, key.endsWith(copy) ? -copy.length : undefined));
+    return ok([...new Set([...recorded, ...stored])]);
+  };
+
+  const strangeVersions = async (name: string, record: OwnedFileRecord, { isWritten, isOwn }: OwnedFilesCheck): Promise<Result<OwnedFileVersion[], KestrelError>> => {
+    const file = await readHashed(blobs, keyOf(name), false);
+    if (isErr(file)) return file;
+    const copy = config.precompress || !isWritten(name) ? await readHashed(blobs, copyKeyOf(keyOf(name)), true) : ok(null);
+    if (isErr(copy)) return copy;
+    const stored = [file.value, copy.value].filter((read) => read !== null);
+    const hashes = new Set(stored.filter(({ hash, body }) => !record.some((version) => version.hash === hash) && (isWritten(name) || isOwn(name, body))).map(({ hash }) => hash));
+    const complete = stored.length === (config.precompress ? 2 : 1) && new Set(stored.map(({ hash }) => hash)).size === 1;
+    if (hashes.size === 0 && isWritten(name) && isCertain(record) && !complete) hashes.add("");
+    return ok([...hashes].map((hash) => ({ hash, owners: "", write: randomUUID() })));
+  };
+
+  const verify: OwnedFiles["verify"] = async (check) => {
+    if (verified) return ok();
+    const recorded = await records.all();
+    if (isErr(recorded)) return recorded;
+    const names = check.names === undefined ? await everyName(recorded.value.keys()) : ok(check.names);
+    if (isErr(names)) return names;
+    for (const name of names.value) {
+      if (deps.stopping()) return err(stoppedFailure());
+      const record = recorded.value.get(name) ?? [];
+      if (record.some(underWay)) continue;
+      const strange = await strangeVersions(name, record, check);
+      if (isErr(strange)) return strange;
+      if (strange.value.length === 0) continue;
+      const noted = await records.update(name, (now) => (isUnchanged(record, now) ? [...now, ...strange.value] : now));
+      if (isErr(noted)) return noted;
+    }
+    verified = true;
+    return ok();
+  };
+
   return {
     keyOf,
     locked,
@@ -314,5 +368,6 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
     discard,
     removeOwned,
     removeOthers,
+    verify,
   };
 }

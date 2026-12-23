@@ -203,6 +203,8 @@ export interface IndexFiles {
   exportSearchIndex(alone?: boolean): Promise<Result<ExportCount, KestrelError>>;
   /** Removes the recorded files the configuration does not write, except robots.txt, each only while it holds what an export wrote. */
   removeLeftovers(): Promise<Result<void, KestrelError>>;
+  /** `OwnedFiles.verify` for the files the configuration writes and for every file of the search index. */
+  verify(): Promise<Result<void, KestrelError>>;
   header(): Promise<Result<LlmsHeader, KestrelError>>;
   /** What an export would see now, of all delivered types or of `types`. */
   seen(types?: readonly string[]): Promise<Result<SeenPages, KestrelError>>;
@@ -400,6 +402,12 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     return isErr(removed) ? removed : search;
   };
 
+  const verify: IndexFiles["verify"] = async () => {
+    const own = await files.verify({ isWritten: () => true, isOwn: () => true, names: [...listing, ...(config.llms.full ? [LLMS_FULL_KEY] : [])] });
+    const search = await searchFiles.verify();
+    return isErr(own) ? own : search;
+  };
+
   const digests: IndexFiles["digests"] = async () => {
     const recorded = await deps.records.all();
     if (isErr(recorded)) return recorded;
@@ -499,6 +507,7 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     exportLlmsFull: async (alone) => (deps.stopping() ? err(stoppedFailure()) : config.llms.full ? exportLlmsFull(alone) : ok({ entries: 0 })),
     exportSearchIndex: (alone) => searchFiles.exportAll(alone),
     removeLeftovers,
+    verify,
     header,
     seen,
     digests,

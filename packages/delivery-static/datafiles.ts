@@ -2,7 +2,7 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contract
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { noteRead, unobserved, type ObservedRead } from "@michaelthielemann/kestrel/reads";
 import { DATA_DIRECTORY, dataFileName, dataFilePath } from "./data-format.ts";
-import { createDataItems, dataFilePieces, partsOf, type DataItems } from "./dataitems.ts";
+import { createDataItems, dataFilePieces, isDataFile, partsOf, type DataItems } from "./dataitems.ts";
 import type { DataSource } from "./dataplan.ts";
 import { copyKeyOf } from "./compress.ts";
 import { encodePieces, joined, nextTurn, sha256 } from "./encoding.ts";
@@ -54,6 +54,8 @@ export interface Datafiles {
   /** Whether files of a collection or a locale outside the configuration are recorded. */
   leftovers: () => Promise<Result<boolean, DeliveryError>>;
   removeLeftovers: () => Promise<Result<void, DeliveryError>>;
+  /** `OwnedFiles.verify` for every file below `_data/`. */
+  verify: () => Promise<Result<void, DeliveryError>>;
   /** What the last export of each collection has to match while its files hold. */
   checks: () => Promise<Result<ExportCheck[], DeliveryError>>;
   /** The collections whose outcome is among `outcomes`. */
@@ -245,6 +247,11 @@ export function createDatafiles(rt: Runtime): Datafiles {
     return isErr(removed) ? err(transientOnly(removed.error, "data export")) : ok();
   };
 
+  const verify = async (): Promise<Result<void, DeliveryError>> => {
+    const compared = await files.verify({ isWritten: configured, isOwn: isDataFile });
+    return isErr(compared) ? err(transientOnly(compared.error, "data export")) : ok();
+  };
+
   const exportOne = async (type: string, source: DataSource): Promise<Result<{ entries: number }, DeliveryError>> => {
     const startedAt = now();
     const pages = pagesOf(source).length === 0 ? ok(null) : await rt.exportfiles.indexFiles.seen(pagesOf(source));
@@ -376,5 +383,5 @@ export function createDatafiles(rt: Runtime): Datafiles {
     }
   };
 
-  return { showing, showingPaths, exportDataNow, removeLeftovers, leftovers, checks, among, readOutcome, readData, servedAt, pageChanged, warnAboutPages };
+  return { showing, showingPaths, exportDataNow, removeLeftovers, leftovers, verify, checks, among, readOutcome, readData, servedAt, pageChanged, warnAboutPages };
 }
