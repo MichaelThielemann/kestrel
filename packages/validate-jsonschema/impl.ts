@@ -70,7 +70,7 @@ function format(errors: ErrorObject[] | null | undefined): Problem[] {
   const problems = kept.map(({ path, message }) => ({ path, message }));
   if (problems.length > 0) return problems;
   const ambiguous = (errors ?? []).some((e) => e.keyword === "oneOf");
-  return [{ path: "/", message: ambiguous ? "does not match the schema: more than one alternative of oneOf matches" : "does not match the schema; the validator reported no keyword" }];
+  return [{ path: "/", message: ambiguous ? "does not match the schema: more than one alternative of oneOf matches" : "does not match the schema: cause unknown; compare the value with the schema" }];
 }
 
 function unescapePointer(segment: string): string {
