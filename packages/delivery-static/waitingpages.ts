@@ -1,6 +1,7 @@
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { MARKABLE, PAGE, STATUS } from "./constants.ts";
+import { nextTurn } from "./encoding.ts";
 import type { IndexCandidate } from "./entries.ts";
 import { keyFor, reservedMatch, transientOnly } from "./helpers.ts";
 import { statusIdOf } from "./keys.ts";
@@ -35,17 +36,18 @@ export function createWaitingPages(rt: Runtime): WaitingPages {
     return ok(stored);
   };
 
-  const servedPaths = async (): Promise<Result<{ paths: ReadonlySet<string>; isAnyRendered: boolean }, DeliveryError>> => {
-    const paths = new Set<string>();
+  const servedPages = async (): Promise<Result<{ keys: ReadonlySet<string>; isAnyRendered: boolean }, DeliveryError>> => {
+    const keys = new Set<string>();
     let isAnyRendered = false;
-    const listed = await pagedRows({ state: { in: [...MARKABLE, "withheld"] }, path: { ne: null } }, (rows) => {
+    const listed = await pagedRows({ state: { in: [...MARKABLE, "withheld"] }, path: { ne: null } }, async (rows) => {
+      await nextTurn();
       for (const row of rows) {
-        if (row.path !== null) paths.add(row.path);
+        if (row.path !== null) keys.add(keyFor(config.prefix, row.path, "html"));
         isAnyRendered ||= row.state !== "withheld" && deliveredTypes.includes(row.type) && deliveredLocales.includes(row.locale);
       }
       return ok();
     });
-    return isErr(listed) ? listed : ok({ paths, isAnyRendered });
+    return isErr(listed) ? listed : ok({ keys, isAnyRendered });
   };
 
   const hasAttemptsLeft = (row: StatusRow): boolean => row.staleToken !== null && !isRemovalMark(row.staleToken) && attemptsOf(row) < dependencies.maxAttempts;
@@ -57,8 +59,11 @@ export function createWaitingPages(rt: Runtime): WaitingPages {
       stored = undefined;
       return ok();
     }
-    const served = await servedPaths();
+    const files = await storedPages();
+    const served = await servedPages();
     if (isErr(served)) return served;
+    const isOnlyFile = (key: string): boolean => !served.value.keys.has(key);
+    if (!isErr(files) && ![...files.value].some(isOnlyFile)) return ok();
     const waits = (row: StatusRow | undefined): boolean => row === undefined || (row.path === null && row.state !== "withheld" && row.state !== "deleted" && (!served.value.isAnyRendered || hasAttemptsLeft(row)));
     const rules = siteRules(type);
     const isSingle = model.types[type]?.kind === "single";
@@ -67,6 +72,7 @@ export function createWaitingPages(rt: Runtime): WaitingPages {
     for (const locale of only === undefined ? deliveredLocales : [only.locale]) {
       const within = locale === "" ? {} : { locale };
       for (let last: string | undefined; ; ) {
+        await nextTurn();
         const page = await content.list(type, { ...rules.filter, ...idsAfter(last) }, { ...within, ...(isSingle ? {} : { sort: { id: "asc" } }), limit: PAGE });
         if (isErr(page)) return err(transientOnly(page.error, "content@1"));
         const { items } = page.value;
@@ -76,12 +82,11 @@ export function createWaitingPages(rt: Runtime): WaitingPages {
         const waiting: IndexCandidate[] = [];
         for (const doc of items) {
           const path = waits(rows.get(doc.id)) ? site.pathOf(type, doc, { ...within, rules }) : null;
-          if (path === null || served.value.paths.has(path) || reservedMatch(path, config.reservedPaths) !== undefined) continue;
+          if (path === null || !isOnlyFile(keyFor(config.prefix, path, "html")) || reservedMatch(path, config.reservedPaths) !== undefined) continue;
           waiting.push({ rowId: statusIdOf(type, doc.id, locale), type, docId: doc.id, locale, path, state: "error", waits: true, version: "", source: "", html: async () => ok(null) });
         }
-        const files = waiting.length === 0 ? ok(new Set<string>()) : await storedPages();
-        if (isErr(files)) return files;
-        const visited = await visitPage(waiting.filter(({ path }) => files.value.has(keyFor(config.prefix, path, "html"))));
+        if (waiting.length > 0 && isErr(files)) return files;
+        const visited = await visitPage(waiting.filter(({ path }) => !isErr(files) && files.value.has(keyFor(config.prefix, path, "html"))));
         if (isErr(visited)) return err(transientOnly(visited.error, "index export"));
         last = items.at(-1)?.id;
         if (items.length < PAGE || last === undefined || isSingle) break;

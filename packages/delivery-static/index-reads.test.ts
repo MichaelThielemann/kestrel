@@ -436,7 +436,7 @@ function counted(db: Persistence): { db: Persistence; calls: () => number; rows:
   return { db: new Proxy(db, handler), calls: () => calls, rows: () => rows };
 }
 
-async function largeSite(pages: number, options: { main?: string } = {}) {
+async function largeSite(pages: number, options: { main?: string; lastWaits?: boolean } = {}) {
   const sqlite = createPersistenceSqlite({ file: ":memory:" });
   databases.push(sqlite);
   const { db, calls, rows: rowCount } = counted(sqlite);
@@ -457,8 +457,8 @@ async function largeSite(pages: number, options: { main?: string } = {}) {
     expectOk(await content.update("pages", id, { slug: `page-${i}`, title: `Page ${i}`, status: en, body }, { locale: "en" }));
     rows.push(row(id, "de", `/seite-${i}`), row(id, "en", `/en/page-${i}`));
   }
-  expectOk(await db.createMany<StatusRow>(STATUS, rows));
-  if (options.main !== undefined) for (const { path } of rows) blobs.files.set(keyFor("site/", path ?? "/", "html"), `<html><body><nav>Menü</nav><main>${options.main}</main></body></html>`);
+  expectOk(await db.createMany<StatusRow>(STATUS, options.lastWaits === true ? rows.slice(0, -1) : rows));
+  if (options.main !== undefined || options.lastWaits === true) for (const { path } of rows) blobs.files.set(keyFor("site/", path ?? "/", "html"), `<html><body><nav>Menü</nav><main>${options.main ?? body}</main></body></html>`);
   return { delivery, db, blobs, calls, rows: rowCount, candidates: rows.length, published };
 }
 
@@ -500,8 +500,11 @@ describe("index exports over a large site", () => {
     expect(calls).toBeLessThanOrEqual(s.candidates / 20);
   }, 60_000);
 
-  it("gives the event loop a turn after every few persistence calls while it reads a few thousand pages", async () => {
-    const s = await largeSite(3000);
+  it.each<[string, { lastWaits?: boolean }]>([
+    ["it reads a few thousand pages", {}],
+    ["it looks for the one page of a few thousand that waits for its first render", { lastWaits: true }],
+  ])("gives the event loop a turn after every few persistence calls while %s", async (_what, options) => {
+    const s = await largeSite(3000, options);
     const turns: Array<{ calls: number; rows: number }> = [];
     let running = true;
     const tick = (): void => {
@@ -509,7 +512,7 @@ describe("index exports over a large site", () => {
       if (running) setImmediate(tick);
     };
     tick();
-    expectOk(await s.delivery.exportIndexes());
+    expect(expectOk(await s.delivery.exportIndexes())).toMatchObject({ entries: s.published });
     running = false;
     tick();
     const between = turns.slice(1).map((turn, i) => ({ calls: turn.calls - (turns[i]?.calls ?? turn.calls), rows: turn.rows - (turns[i]?.rows ?? turn.rows) }));
