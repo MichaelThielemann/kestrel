@@ -12137,6 +12137,7 @@
                               "restore-prepared",
                               "replica-unused",
                               "restore-superseded",
+                              "restore-applied",
                               "restore-rejected",
                               "empty-start",
                               "sync-behind",

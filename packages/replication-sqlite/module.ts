@@ -198,7 +198,7 @@ async function start(config: Config & { siteId: string }, deps: Deps, lock: Proc
   const restores = await applyPreparedRestores(config.file, "replication", bootStartedAt, { log: (message, details) => logWarn(deps.logger, `replication/sqlite: ${message}`, details) });
   for (const source of ["replication", "backup"] as const) {
     const outcome = restores[source];
-    const report = describeRestore(config.file, source, outcome);
+    const report = describeRestore(config.file, "replication", source, outcome);
     if (report === null) continue;
     const text = `replication/sqlite: ${report.message}`;
     const details = outcome.outcome === "applied" ? { file: outcome.file, previous: outcome.previous, key: outcome.key, size: outcome.size } : { file: config.file };
@@ -208,7 +208,7 @@ async function start(config: Config & { siteId: string }, deps: Deps, lock: Proc
   }
   const restoredFromMarker = restores.replication.outcome === "applied";
   const backup = config.restoreOnStart ? takeBackupStart(config.file, deps.bootStartedAt) : undefined;
-  if (backup?.restoredFrom !== undefined) {
+  if (backup?.restoredFrom !== undefined && !restoredFromMarker) {
     const text = await unusedReplicaNote(config, blobs, await backup.restoredFrom(), Date.now());
     if (text !== null) {
       notes.push({ code: "replica-unused", text });

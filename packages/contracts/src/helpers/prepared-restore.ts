@@ -316,6 +316,10 @@ export async function applyPreparedRestores(file: string, module: RestoreModule,
   const done: Record<RestoreModule, ModuleRestoreOutcome> = { replication: { outcome: "none" }, backup: { outcome: "none" } };
   const other: RestoreModule = module === "replication" ? "backup" : "replication";
   const eligible = (of: RestoreModule): boolean => of === module || isStagedFor(file, of);
+  for (const owner of ["replication", "backup"] as const) {
+    const { prepared, marker } = preparedRestoreFiles(file, owner);
+    if (sizeOf(prepared) === null) rmSync(marker, { force: true });
+  }
   if (databaseLossState(file).savers.size > 0) {
     if (sizeOf(linkTarget(file)) === null && eligible(other)) await apply(other, record);
     done[module] = await apply(module, record);
@@ -337,11 +341,11 @@ export async function applyPreparedRestores(file: string, module: RestoreModule,
 export interface RestoreReport {
   level: "info" | "warn" | "error";
   message: string;
-  code?: "restore-prepared" | "restore-rejected" | "restore-superseded";
+  code?: "restore-applied" | "restore-prepared" | "restore-rejected" | "restore-superseded";
 }
 
-/** What the module that dealt with the restore `source` prepared for `file` says about `outcome`; null when there is nothing to say. */
-export function describeRestore(file: string, source: RestoreModule, outcome: ModuleRestoreOutcome): RestoreReport | null {
+/** What the module `applier` that dealt with the restore `source` prepared for `file` says about `outcome`; null when there is nothing to say. */
+export function describeRestore(file: string, applier: RestoreModule, source: RestoreModule, outcome: ModuleRestoreOutcome): RestoreReport | null {
   const { prepared, marker } = preparedRestoreFiles(file, source);
   const name = source === "replication" ? "replication-sqlite" : "backup-blobstore";
   const until = "This note goes away with the next start";
@@ -350,7 +354,9 @@ export function describeRestore(file: string, source: RestoreModule, outcome: Mo
       return null;
     case "applied": {
       const what = source === "replication" ? "applied the prepared restore" : "applied pending restore";
-      return { level: "info", message: `${what} of ${name}` };
+      if (source === applier) return { level: "info", message: `${what} of ${name}` };
+      const replaced = outcome.previous === null ? "there was no database before" : `the database that was there is kept as ${outcome.previous}`;
+      return { level: "warn", code: "restore-applied", message: `${what} of ${name}, which this module did not stage itself: it replaced ${outcome.file}, and ${replaced}. ${until}` };
     }
     case "rejected":
       return { level: "error", code: "restore-rejected", message: `the prepared restore ${prepared} of ${name} failed its check (${outcome.reason}) and was not applied; this start uses ${file}, and the rejected file is ${outcome.setAside}. ${until}` };

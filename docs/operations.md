@@ -105,7 +105,9 @@ marker shows that it was staged for this very file (`<file>.restore-marker`, `<f
 which is not removed; when the other file fails its check, the one of `backup-blobstore` is applied. Where something
 else in the process already has the database open, nothing is applied, and the log and a health note say how to
 discard the waiting restore; with no database, the start is refused. `backup.restore` answers `appliedOnRestart:
-false` while a restore of `replication-sqlite` waits.
+false` while a restore of `replication-sqlite` waits. A module that applies a restore the other one staged, also a
+module that has been removed from the config since, logs a warning and shows a health note naming the
+`<file>.previous-<time>` that keeps the replaced database.
 
 A backup from the replica is only as current as the replica. When the sync of a running app stands still, for
 example because a bucket policy refuses writes below the replica prefix, uploads and publishes keep working and

@@ -458,13 +458,70 @@ describe("a prepared file next to a database that only one module is configured 
     database(file, PRESENT);
     await preparedByReplication(file);
     const logged: string[] = [];
-    const backup = await startBackup(file, deps(dir, logged));
+    const warned: string[] = [];
+    const on = deps(dir, logged);
+    const backup = await startBackup(file, { ...on, logger: { ...on.logger, warn: (message) => void warned.push(message) } });
     try {
-      expect(logged.join("\n")).toContain("backup/blobstore: applied the prepared restore of replication-sqlite");
+      expect(warned.join("\n")).toContain("backup/blobstore: applied the prepared restore of replication-sqlite");
+      const [previous = "missing"] = aside(dir, ".previous-");
+      expect(backupBlobstore.health?.(backup)).toMatchObject(note(join(dir, previous)));
+      expect(warned.join("\n")).toContain(join(dir, previous));
     } finally {
       await backupBlobstore.teardown?.(backup);
     }
     expect(rows(file)).toBe(PREPARED.replication);
+  });
+
+  it("warns and notes when replication-sqlite applies what backup-blobstore staged, though that module is gone", async () => {
+    const { dir, file } = folder();
+    database(file, PRESENT);
+    prepare(file, "backup");
+    const warned: string[] = [];
+    const on = deps(dir, []);
+    const replication = await replicationSqlite.setup(replicationConfigSchema.parse({ file, siteId: "test-site" }), { ...on, logger: { ...on.logger, warn: (message) => void warned.push(message) } });
+    try {
+      const [previous = "missing"] = aside(dir, ".previous-");
+      expect(replicationSqlite.health?.(replication)).toMatchObject(note(join(dir, previous)));
+      expect(warned.join("\n")).toContain("applied pending restore of backup-blobstore");
+    } finally {
+      await replicationSqlite.teardown?.(replication);
+    }
+    expect(rows(file)).toBe(PREPARED.backup);
+  });
+
+  it.each<Module>(["replication", "backup"])("removes a marker without its prepared file at a start of %s, so that it vouches for no later file", async (module) => {
+    const { dir, file } = folder();
+    database(file, PRESENT);
+    writeFileSync(`${file}.restore-staged`, file);
+    writeFileSync(`${file}.restore-marker`, "backups/db\nsqlite");
+    const on = deps(dir, []);
+    if (module === "backup") await backupBlobstore.teardown?.(await startBackup(file, on));
+    else await replicationSqlite.teardown?.(await replicationSqlite.setup(replicationConfigSchema.parse({ file, siteId: "test-site" }), on));
+    expect(existsSync(`${file}.restore-staged`)).toBe(false);
+    expect(existsSync(`${file}.restore-marker`)).toBe(false);
+  });
+
+  it("does not say the replica was unused when replication-sqlite applied its own restore over the backup", async () => {
+    const { dir, file } = folder();
+    const blobs = memory();
+    const source = join(dir, "source.db");
+    database(source, PREPARED.backup);
+    expect((await createBackupBlobstore({ file: source, key: "backups/db", restoreOnStart: false, versions: 1 }, blobs).backup()).ok).toBe(true);
+    const snapshot = "replica/gen/20260101T000000Z/snapshot.db";
+    const data = new Uint8Array(readFileSync(source));
+    blobs.held.set(snapshot, data);
+    blobs.held.set(replicaChecksumKey(snapshot), checksumDocument(data));
+    database(`${file}.restore`, PREPARED.replication);
+    const logged: string[] = [];
+    const on = deps(dir, logged, blobs);
+    const backup = await startBackup(file, on);
+    const replication = await replicationSqlite.setup(replicationConfigSchema.parse({ file, prefix: "replica/", siteId: "test-site" }), on);
+    const health = replicationSqlite.health?.(replication);
+    await replicationSqlite.teardown?.(replication);
+    await backupBlobstore.teardown?.(backup);
+    expect(rows(file)).toBe(PREPARED.replication);
+    expect(JSON.stringify(health)).not.toContain("the replica was not used");
+    expect(logged.join("\n")).not.toContain("the replica was not used");
   });
 
   it("tells to use one path when the two modules spell the database differently", async () => {
@@ -486,8 +543,10 @@ describe("a prepared file next to a database that only one module is configured 
     }
   });
 
-  it("starts an empty replica with replication-sqlite first once backup-blobstore was first for one start", async () => {
+  it("starts an empty replica with replication-sqlite first once backup-blobstore was first for one start", async (context) => {
     const { dir, file } = folder();
+    database(`${file}.probe`, 0);
+    context.skip(freshnessOf(fileBirthMs(`${file}.probe`), Date.now() - 1000) !== "fresh", "this file system reports no birth times");
     const blobs = memory();
     const source = join(dir, "source.db");
     database(source, PREPARED.backup);
@@ -512,8 +571,6 @@ describe("a prepared file next to a database that only one module is configured 
       await backupBlobstore.teardown?.(boundaryCast<never>(backup, "host"));
       return null;
     };
-    database(`${file}.probe`, 0);
-    if (freshnessOf(fileBirthMs(`${file}.probe`), Date.now() - 1000) !== "fresh") return;
     expect(await boots("replication-first")).toContain("list backup-blobstore before replication-sqlite for one start");
     lose();
     expect(await boots("backup-first")).toBeNull();

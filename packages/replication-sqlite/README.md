@@ -234,11 +234,11 @@ gives the error of the last failed one. A restart in that state on a fresh disk 
 last successful sync, so alert on the note or on failed runs of the sync pipeline. The note goes once a sync
 succeeds again. Before the second call there is no gap to compare with, and no note.
 
-Each hint has a stable code: `restore-prepared`, `restore-rejected`, `restore-superseded`, `replica-unused`,
-`empty-start`, `sync-behind`, `other-writer`, `database-size`, `lock-check-failed`, when the lock is lost
-`lock-lost`, and `wal-lost`, `earlier-loss` and `files-check-failed` (see below). `replication.readStatus` returns
-them as `notes`, a list of `{ code, text }` in the order of the joined `note`; the module exports the codes as
-`REPLICATION_NOTE_CODES`.
+Each hint has a stable code: `restore-prepared`, `restore-applied`, `restore-rejected`, `restore-superseded`,
+`replica-unused`, `empty-start`, `sync-behind`, `other-writer`, `database-size`, `lock-check-failed`, when the lock
+is lost `lock-lost`, and `wal-lost`, `earlier-loss` and `files-check-failed` (see below). `replication.readStatus`
+returns them as `notes`, a list of `{ code, text }` in the order of the joined `note`; the module exports the codes
+as `REPLICATION_NOTE_CODES`.
 
 The note reaches an operator in two ways. `replication.readStatus` returns it as `note` (`null` when there is
 none), with the same text as `health()` including the note of the instance lock; once the lock is lost,
@@ -313,7 +313,9 @@ marker shows that it was staged for this very file (`<file>.restore-marker`, `<f
 `<file>.restore-pending` is renamed to `<file>.restore-superseded-<time>`, which the log and a health note name and
 which is not removed; when the other file fails its check, the one of `backup-blobstore` is applied. Where something
 else in the process already has the database open, nothing is applied, and the log and a health note say how to
-discard the waiting restore; with no database, the start is refused.
+discard the waiting restore; with no database, the start is refused. A module that applies a restore the other one
+staged, also a module that has been removed from the config since, logs a warning and shows a health note naming the
+`<file>.previous-<time>` that keeps the replaced database.
 
 When either module restores the file, it writes `<file>.restored-at` next to it:
 `{ "restoredAtBootStartedAt": <epoch ms this boot started> }`, plus `"reported": true` when the

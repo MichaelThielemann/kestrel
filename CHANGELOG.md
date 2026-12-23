@@ -9,6 +9,12 @@ section and later are checked against the rule reference.
 
 ### Breaking
 
+- `replication-sqlite`, `backup-blobstore`: with both on one database file, the module set up first also applies
+  what the other one staged for that file, even when that module has been removed from the config since; 6.1.0 left
+  such a file alone. It logs a warning and shows a health note naming the `<file>.previous-<time>` that keeps the
+  replaced database. Before the update, delete a `<file>.restore-pending` and `<file>.restore-marker` you no longer
+  want applied.
+  Upgrade rule: none, by hand
 - `backup-blobstore`: `backup.restore` answers `appliedOnRestart` as a boolean, where it was always `true`: it is
   `false` while a restore of `replication.prepareRestore` waits for the same database file, which the next start
   applies instead. A client that validates the answer against the former schema, or relies on the next start
@@ -21,7 +27,8 @@ section and later are checked against the rule reference.
   Upgrade rule: none, by hand
 - `backup-blobstore`, `replication-sqlite`: the `./impl` entries no longer export `applyPendingRestore()`.
   `applyModuleRestore(file, "backup" | "replication")` of
-  `@michaelthielemann/kestrel-contracts/helpers/prepared-restore` does what it did.
+  `@michaelthielemann/kestrel-contracts/helpers/prepared-restore` applies the same restore and answers an outcome
+  object, where the former answered whether, or with `backup` which key and size, it was applied.
   Upgrade rule: none, by hand
 - `core`: `BootInput.modules` of `boot()` and `checkBoot()` is a record keyed by the `use` of the `config.modules` entry
   that names the module, such as `{ "@michaelthielemann/kestrel-persistence-sqlite": persistenceSqlite }`, not a list

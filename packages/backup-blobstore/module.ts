@@ -34,7 +34,7 @@ function restoreReport(file: string, restores: Record<RestoreModule, ModuleResto
   const notes: string[] = [];
   for (const source of ["replication", "backup"] as const) {
     const outcome = restores[source];
-    const report = describeRestore(file, source, outcome);
+    const report = describeRestore(file, "backup", source, outcome);
     if (report === null) continue;
     const text = `backup/blobstore: ${report.message}`;
     const details = outcome.outcome === "applied" ? { file: outcome.file, previous: outcome.previous, key: outcome.key, size: outcome.size } : { file };

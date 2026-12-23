@@ -116,7 +116,9 @@ marker shows that it was staged for this very file (`<file>.restore-marker`, `<f
 `<file>.restore-pending` is renamed to `<file>.restore-superseded-<time>`, which the log and a health note name and
 which is not removed; when the other file fails its check, the one of `backup-blobstore` is applied. Where something
 else in the process already has the database open, nothing is applied, and the log and a health note say how to
-discard the waiting restore; with no database, the start is refused.
+discard the waiting restore; with no database, the start is refused. A module that applies a restore the other one
+staged, also a module that has been removed from the config since, logs a warning and shows a health note naming the
+`<file>.previous-<time>` that keeps the replaced database.
 
 **One process per file.** The first thing `setup()` does is take the instance lock on `file`, the
 lock `<file>.instance-lock` next to it, which the operating system holds for the process: before it applies a pending restore or restores a missing file.
