@@ -5,7 +5,6 @@ import type { Introspection } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isScalar, isStatable, requirement, stated } from "@michaelthielemann/kestrel-contracts/helpers/live-when";
 import type { RoutesConfig } from "./routes.ts";
-import { holdsWhenEmpty } from "./translationRemoval.ts";
 
 /** Matches the specs of the steps that write a document of a type, capturing the type; a pipeline running one on a routed type must keep the paths. */
 export const WRITE = /^content\.(create|createWithId|update|remove|removeTranslation):([^?]+)/;
@@ -150,25 +149,4 @@ export function missingPathRefusals(manifest: ReturnType<Introspection["describe
         }));
     }),
   );
-}
-
-/**
- * Whether `site.indexPath` can refuse the removal of a translation of a type. With a localized slug: other
- * documents take their path from it, or it can stay published once the translation is empty. With one slug for all
- * locales: it can stay published and the route requires translated fields.
- */
-export function translationRefusable(config: RoutesConfig, model: ContentModel): (type: string) => boolean {
-  const mountable = Object.values(config.routes).some((route) => route.mount);
-  return (type) => {
-    const route = config.routes[type];
-    const fields = model.types[type]?.fields ?? {};
-    const localized = (name: string): boolean => {
-      const raw = fields[name];
-      return raw !== undefined && contentFieldDefinition(raw).localized === true;
-    };
-    if (route === undefined) return false;
-    const staysPublished = Object.entries(route.liveWhen).every(([field, condition]) => !localized(field) || holdsWhenEmpty(condition));
-    if (!localized(route.slugField)) return route.requireTranslatedFields && staysPublished && Object.keys(fields).some(localized);
-    return staysPublished || route.parentField !== null || (type === config.mountTarget && mountable);
-  };
 }

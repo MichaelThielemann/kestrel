@@ -62,6 +62,23 @@ describe("site/default mounted collections in pipelines", () => {
     await expect(bootMounted({ pipelines: [definePipeline({ name: "setSettings", steps: [{ atomic: ["content.set:settings"] }] })] })).rejects.toThrow(/content.set:settings must run in an atomic group that ends with site.indexMounts/);
   });
 
+  it("warns for any routed type whose translation removal lacks site.translationRefusals, also one nothing lives below", async () => {
+    const warned = async (...after: string[]) => {
+      const kestrel = await bootMounted({
+        pipelines: [
+          ...PIPELINES,
+          definePipeline({ name: "deletePostTranslation", steps: [{ atomic: ["content.removeTranslation:posts", "site.indexPath:posts"] }, "site.announcePaths"] }),
+          definePipeline({ name: "asks", steps: ["content.get:posts", "content.translationRefusals:posts?deletedBy=deletePostTranslation", ...after] }),
+        ],
+      });
+      const found = kestrel.warnings.flatMap((warning) => ("check" in warning ? [warning.check] : []));
+      await kestrel.stop();
+      return found.filter((check) => check === "translation-refusals-without-paths");
+    };
+    expect(await warned()).toHaveLength(1);
+    expect(await warned("site.translationRefusals:posts?deletedBy=deletePostTranslation")).toEqual([]);
+  });
+
   it("site.route:pages hands a reachable document of another collection over with its type, and nothing else", async () => {
     const kestrel = await bootMounted();
     const blog = idOf((await kestrel.run("createPage", { trigger, payload: { slug: "blog", title: "Blog", status: "published" } })).result);

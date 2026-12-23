@@ -226,9 +226,7 @@ refuse once the translation is gone, computed without removing it:
   type and locale with `count` and `ids`, as for `publishedBelowLosePath`.
 
 `maxCascade` is left to the delete. Boot warns (`translation-refusals-without-paths`)
-for a started answer that lacks this step while the delete pipeline can be refused over paths: with a
-localized slug, documents take their path from the type or it can stay published without the translation; with one
-slug for all locales, it can stay published and `requireTranslatedFields` holds.
+for a started answer that lacks this step while the delete pipeline runs `site.indexPath:<t>` for a routed type.
 
 `site.readTree:<t>` lists every document of the mount target type with its parent, label, valid
 paths and per-locale `live` state. `site.attachPaths:<t>?reachable` adds `_paths` to a list or read answer (reachable paths only; without
