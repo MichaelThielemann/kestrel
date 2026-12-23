@@ -81,8 +81,8 @@ describe("blobstore/filesystem", () => {
     vi.mocked(writeFile).mockRejectedValueOnce(busy);
     const result = await store.put("a.txt", new Uint8Array([1]));
     const error = expectErr(result, "TRANSIENT");
-    expect(error).toMatchObject({ message: 'blobstore/filesystem: could not write "a.txt": storage busy', retryable: true, details: { reason: "storage-busy" } });
-    expect(error.cause).toBe(busy);
+    expect(error).toMatchObject({ message: "blobstore/filesystem: could not write the file: storage busy", retryable: true, details: { reason: "storage-busy" } });
+    expect(error.cause).toMatchObject({ message: 'write "a.txt"', cause: busy });
   });
 
   it.each([
@@ -96,8 +96,8 @@ describe("blobstore/filesystem", () => {
     const cause = Object.assign(new Error("boom"), { code });
     vi.mocked(writeFile).mockRejectedValueOnce(cause);
     const error = expectErr(await store.put("a.txt", new Uint8Array([1])), "TRANSIENT");
-    expect(error).toMatchObject({ message: `blobstore/filesystem: could not write "a.txt": ${text}`, retryable: false, details: { reason } });
-    expect(error.cause).toBe(cause);
+    expect(error).toMatchObject({ message: `blobstore/filesystem: could not write the file: ${text}`, retryable: false, details: { reason } });
+    expect(error.cause).toMatchObject({ message: 'write "a.txt"', cause });
   });
 
   it("throws what is no error of the file system", async () => {
@@ -184,7 +184,7 @@ describe("blobstore/filesystem", () => {
     const failure_ = Object.assign(new Error("disk full"), { code: "ENOSPC" });
     const original = await import("node:fs/promises");
     const renameSpy = vi.spyOn(original, "rename").mockRejectedValueOnce(failure_);
-    expect(expectErr(await store.put("a.txt", new Uint8Array([2])), "TRANSIENT").cause).toBe(failure_);
+    expect(expectErr(await store.put("a.txt", new Uint8Array([2])), "TRANSIENT").cause).toMatchObject({ cause: failure_ });
     renameSpy.mockRestore();
     expect(Array.from(expectOk(await store.get("a.txt")) ?? [])).toEqual([1]);
     const entries = await readdir(root);
@@ -383,7 +383,7 @@ describe("blobstore/filesystem list(prefix)", () => {
     expect((await listed(store, "ab/")).map((info) => info.key)).toEqual(["ab/z.txt"]);
     expect((await listed(store, "top")).map((info) => info.key)).toEqual(["top.txt"]);
     for (const prefix of ["a/", "b/", ""]) {
-      expect(expectErr(await store.list(prefix), "TRANSIENT"), prefix).toMatchObject({ retryable: false, details: { reason: "storage-missing" }, cause: { code: "ENOENT" } });
+      expect(expectErr(await store.list(prefix), "TRANSIENT"), prefix).toMatchObject({ retryable: false, details: { reason: "storage-missing" }, cause: { message: `list ${JSON.stringify(prefix)}`, cause: { code: "ENOENT" } } });
     }
   });
 
@@ -393,7 +393,7 @@ describe("blobstore/filesystem list(prefix)", () => {
     await writeFile(file, "x");
     const store = createBlobstoreFilesystem({ root: file });
     for (const prefix of ["", "a", "a/", "a/b/"]) {
-      expect(expectErr(await store.list(prefix), "TRANSIENT"), prefix).toMatchObject({ retryable: false, details: { reason: "storage-missing" }, cause: { code: "ENOTDIR" } });
+      expect(expectErr(await store.list(prefix), "TRANSIENT"), prefix).toMatchObject({ retryable: false, details: { reason: "storage-missing" }, cause: { message: `list ${JSON.stringify(prefix)}`, cause: { code: "ENOTDIR" } } });
     }
   });
 

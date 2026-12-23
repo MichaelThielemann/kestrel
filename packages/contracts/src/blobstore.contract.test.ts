@@ -68,15 +68,22 @@ export function blobstoreContractTests(make: () => Promise<Blobstore>, makeDenie
     });
 
     const calls: ReadonlyArray<readonly [string, (denied: Blobstore) => Promise<Result<unknown, BlobstoreError>>]> = [
-      ["put", (denied) => denied.put("k", bytes, { contentType: "text/plain" })],
-      ["get", (denied) => denied.get("k")],
-      ["remove", (denied) => denied.remove("k")],
-      ["move", (denied) => denied.move("k", "to")],
-      ["list", (denied) => denied.list("")],
+      ["put", (denied) => denied.put("private/f00d.bin", bytes, { contentType: "text/plain" })],
+      ["get", (denied) => denied.get("private/f00d.bin")],
+      ["remove", (denied) => denied.remove("private/f00d.bin")],
+      ["move", (denied) => denied.move("private/f00d.bin", "f00d.bin")],
+      ["list", (denied) => denied.list("private/f00d")],
     ];
     it.each(calls)("%s answers a permanent failure of the store as a TRANSIENT error that is not retryable, and never rejects", async (_method, call) => {
       const error = expectErr(await call(await makeDenied()), "TRANSIENT");
       expect(error).toMatchObject({ status: 503, retryable: false });
+    });
+
+    it("names no key in what an answer carries of a failure: the message and the details", async () => {
+      const denied = await makeDenied();
+      const failures = [expectErr(await store.move("private/f00d.bin", "f00d.bin"), "NOT_FOUND")];
+      for (const [, call] of calls) failures.push(expectErr(await call(denied), "TRANSIENT"));
+      for (const { message, details } of failures) expect(JSON.stringify({ message, details })).not.toContain("f00d");
     });
   });
 }

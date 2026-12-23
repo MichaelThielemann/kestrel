@@ -87,28 +87,30 @@ describe("blobstore/s3", () => {
     ["NoSuchBucket", 404, "storage-missing", "bucket or folder missing"],
     ["QuotaExceeded", 403, "storage-full", "no space left"],
     ["InvalidRequest", 400, "storage-unknown", "cause unknown"],
-  ])("answers %s as a TRANSIENT Err that is not retryable, with the call and the reason in the text", async (name, status, reason, text) => {
+    ["PermanentRedirect", 301, "storage-misconfigured", "wrong region, endpoint or TLS setup"],
+    ["NotImplemented", 501, "storage-unsupported", "operation not supported by the storage"],
+  ])("answers %s as a TRANSIENT Err that is not retryable, with the reason in the text and the call in the cause", async (name, status, reason, text) => {
     const cause = s3Error(name, status);
     const store = createBlobstoreS3({ bucket: "b", prefix: "site/" }, failingS3(cause));
     const answers = [
-      ['could not write "k"', await store.put("k", new Uint8Array([1]))],
-      ['could not read "k"', await store.get("k")],
-      ['could not remove "k"', await store.remove("k")],
-      ['could not copy "k" to "to"', await store.move("k", "to")],
-      ['could not list "k/"', await store.list("k/")],
+      ["could not write the file", 'PutObject "site/k"', await store.put("k", new Uint8Array([1]))],
+      ["could not read the file", 'GetObject "site/k"', await store.get("k")],
+      ["could not remove the file", 'DeleteObject "site/k"', await store.remove("k")],
+      ["could not move the file", 'CopyObject "site/k" to "site/to"', await store.move("k", "to")],
+      ["could not list the files", 'ListObjectsV2 "site/k/"', await store.list("k/")],
     ] as const;
-    for (const [what, answer] of answers) {
+    for (const [what, call, answer] of answers) {
       const error = expectErr<unknown, BlobstoreError>(answer, "TRANSIENT");
       expect(error).toMatchObject({ message: `blobstore/s3: ${what}: ${text}`, status: 503, retryable: false, details: { reason } });
-      expect(error.cause).toBe(cause);
+      expect(error.cause).toMatchObject({ message: call, cause });
     }
   });
 
-  it("names the copy that stays when only the delete of a move is refused", async () => {
+  it("says that the copy stays when only the delete of a move is refused", async () => {
     const s3 = fakeS3();
     const store = createBlobstoreS3({ bucket: "b", prefix: "" }, { send: (command) => (command instanceof DeleteObjectCommand ? Promise.reject(s3Error("AccessDenied", 403)) : s3.send(command)) });
     expectOk(await store.put("a", new Uint8Array([1])));
-    expect(expectErr(await store.move("a", "b"), "TRANSIENT")).toMatchObject({ message: 'blobstore/s3: copied "a" to "b", could not remove "a": access denied', retryable: false });
+    expect(expectErr(await store.move("a", "b"), "TRANSIENT")).toMatchObject({ message: "blobstore/s3: copied the file, could not remove the original: access denied", retryable: false, cause: { message: 'DeleteObject "a", copied to "b"' } });
   });
 
   it("rejects empty and absolute keys", async () => {

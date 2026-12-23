@@ -29,10 +29,13 @@ function errno(cause: unknown): string | undefined {
 
 const SYSTEM_ERROR = /^E[A-Z0-9]+$/;
 
-function failedOrRethrow(action: string, key: string, cause: unknown): Err<BlobstoreError> {
+function failedOrRethrow(action: "write" | "read" | "remove" | "move" | "list", key: string, cause: unknown): Err<BlobstoreError> {
   if (!SYSTEM_ERROR.test(errno(cause) ?? "")) throw cause;
-  return err(storageFailure(`blobstore/filesystem: could not ${action} ${JSON.stringify(key)}`, cause));
+  return err(storageFailure(`blobstore/filesystem: could not ${action} the ${action === "list" ? "files" : "file"}`, cause, { call: `${action} ${JSON.stringify(key)}` }));
 }
+
+const moveSourceMissing = (from: string, cause: unknown): Err<BlobstoreError> =>
+  err(failure("NOT_FOUND", "blobstore/filesystem: the file to move was not found", { cause: new Error(`move ${JSON.stringify(from)}`, { cause }) }));
 
 async function walkFiles(dir: string, visit: (path: string, name: string) => Promise<void>, accepts: (name: string) => boolean = () => true): Promise<void> {
   let entries;
@@ -135,7 +138,7 @@ export function createBlobstoreFilesystem(config: Config): Blobstore {
       try {
         await stat(source);
       } catch (cause) {
-        if (errno(cause) === "ENOENT") return err(failure("NOT_FOUND", `blobstore/filesystem: ${JSON.stringify(from)} not found`, { cause }));
+        if (errno(cause) === "ENOENT") return moveSourceMissing(from, cause);
         return failedOrRethrow("move", from, cause);
       }
       try {

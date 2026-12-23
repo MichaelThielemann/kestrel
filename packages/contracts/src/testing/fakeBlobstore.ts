@@ -15,7 +15,8 @@ export interface FakeBlobstore extends Blobstore {
 export function createFakeBlobstore(): FakeBlobstore {
   const blobs = new Map<string, Uint8Array>();
   let failing: { cause: unknown } | undefined;
-  const failed = (what: string): Err<BlobstoreError> | undefined => (failing === undefined ? undefined : err(storageFailure(`blobstore/fake: could not ${what}`, failing.cause)));
+  const failed = (action: "write" | "read" | "remove" | "move" | "list", key: string): Err<BlobstoreError> | undefined =>
+    failing === undefined ? undefined : err(storageFailure(`blobstore/fake: could not ${action} the ${action === "list" ? "files" : "file"}`, failing.cause, { call: `${action} ${JSON.stringify(key)}` }));
   return {
     failWith(cause) {
       failing = { cause };
@@ -24,34 +25,34 @@ export function createFakeBlobstore(): FakeBlobstore {
       failing = undefined;
     },
     async put(key, data) {
-      const refused = failed(`write ${JSON.stringify(key)}`);
+      const refused = failed("write", key);
       if (refused !== undefined) return refused;
       blobs.set(key, new Uint8Array(data));
       return ok(undefined);
     },
     async get(key) {
-      const refused = failed(`read ${JSON.stringify(key)}`);
+      const refused = failed("read", key);
       if (refused !== undefined) return refused;
       const data = blobs.get(key);
       return ok(data === undefined ? null : new Uint8Array(data));
     },
     async remove(key) {
-      const refused = failed(`remove ${JSON.stringify(key)}`);
+      const refused = failed("remove", key);
       if (refused !== undefined) return refused;
       blobs.delete(key);
       return ok(undefined);
     },
     async move(from, to) {
-      const refused = failed(`move ${JSON.stringify(from)}`);
+      const refused = failed("move", from);
       if (refused !== undefined) return refused;
       const data = blobs.get(from);
-      if (data === undefined) return err(failure("NOT_FOUND", `blobstore/fake: ${JSON.stringify(from)} not found`));
+      if (data === undefined) return err(failure("NOT_FOUND", "blobstore/fake: the file to move was not found", { cause: new Error(`move ${JSON.stringify(from)}`) }));
       blobs.delete(from);
       blobs.set(to, data);
       return ok(undefined);
     },
     async list(prefix) {
-      const refused = failed(`list ${JSON.stringify(prefix)}`);
+      const refused = failed("list", prefix);
       if (refused !== undefined) return refused;
       const infos: BlobInfo[] = [];
       for (const [key, data] of blobs) if (key.startsWith(prefix)) infos.push({ key, size: data.byteLength });

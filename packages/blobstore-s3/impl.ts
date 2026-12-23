@@ -88,7 +88,7 @@ export function createBlobstoreS3(config: Config, client: S3Like = createClient(
     return config.prefix + key;
   };
 
-  const failed = (what: string, cause: unknown): Err<BlobstoreError> => err(storageFailure(`blobstore/s3: ${what}`, cause));
+  const failed = (what: string, call: string, cause: unknown): Err<BlobstoreError> => err(storageFailure(`blobstore/s3: ${what}`, cause, { call }));
 
   return {
     close() {
@@ -100,7 +100,7 @@ export function createBlobstoreS3(config: Config, client: S3Like = createClient(
         await client.send(command);
         return ok();
       } catch (cause) {
-        return failed(`could not write ${JSON.stringify(key)}`, cause);
+        return failed("could not write the file", `PutObject ${JSON.stringify(fullKey(key))}`, cause);
       }
     },
     async get(key): Promise<Result<Uint8Array | null, BlobstoreError>> {
@@ -110,7 +110,7 @@ export function createBlobstoreS3(config: Config, client: S3Like = createClient(
         return ok(out.Body ? await out.Body.transformToByteArray() : null);
       } catch (cause) {
         if (cause instanceof NoSuchKey || nameAndStatus(cause).name === "NoSuchKey") return ok(null);
-        return failed(`could not read ${JSON.stringify(key)}`, cause);
+        return failed("could not read the file", `GetObject ${JSON.stringify(fullKey(key))}`, cause);
       }
     },
     async remove(key): Promise<Result<void, BlobstoreError>> {
@@ -119,24 +119,26 @@ export function createBlobstoreS3(config: Config, client: S3Like = createClient(
         await client.send(command);
         return ok();
       } catch (cause) {
-        return failed(`could not remove ${JSON.stringify(key)}`, cause);
+        return failed("could not remove the file", `DeleteObject ${JSON.stringify(fullKey(key))}`, cause);
       }
     },
     async move(from, to): Promise<Result<void, BlobstoreError>> {
       const source = fullKey(from);
       const copySource = `${config.bucket}/${source.split("/").map(encodeURIComponent).join("/")}`;
-      const copy = new CopyObjectCommand({ Bucket: config.bucket, Key: fullKey(to), CopySource: copySource, MetadataDirective: "COPY" });
+      const target = fullKey(to);
+      const copy = new CopyObjectCommand({ Bucket: config.bucket, Key: target, CopySource: copySource, MetadataDirective: "COPY" });
+      const copyCall = `CopyObject ${JSON.stringify(source)} to ${JSON.stringify(target)}`;
       try {
         await client.send(copy);
       } catch (cause) {
         const { name, $metadata } = nameAndStatus(cause);
-        if (name === "NoSuchKey" || (name !== "NoSuchBucket" && $metadata?.httpStatusCode === 404)) return err(failure("NOT_FOUND", `blobstore/s3: ${JSON.stringify(from)} not found`, { cause }));
-        return failed(`could not copy ${JSON.stringify(from)} to ${JSON.stringify(to)}`, cause);
+        if (name === "NoSuchKey" || (name !== "NoSuchBucket" && $metadata?.httpStatusCode === 404)) return err(failure("NOT_FOUND", "blobstore/s3: the file to move was not found", { cause: new Error(copyCall, { cause }) }));
+        return failed("could not move the file", copyCall, cause);
       }
       try {
         await client.send(new DeleteObjectCommand({ Bucket: config.bucket, Key: source }));
       } catch (cause) {
-        return failed(`copied ${JSON.stringify(from)} to ${JSON.stringify(to)}, could not remove ${JSON.stringify(from)}`, cause);
+        return failed("copied the file, could not remove the original", `DeleteObject ${JSON.stringify(source)}, copied to ${JSON.stringify(target)}`, cause);
       }
       return ok();
     },
@@ -149,7 +151,7 @@ export function createBlobstoreS3(config: Config, client: S3Like = createClient(
         try {
           answer = await client.send(command);
         } catch (cause) {
-          return failed(`could not list ${JSON.stringify(prefix)}`, cause);
+          return failed("could not list the files", `ListObjectsV2 ${JSON.stringify(config.prefix + prefix)}`, cause);
         }
         const page = boundaryCast<{ Contents?: Array<{ Key?: string; Size?: number }>; NextContinuationToken?: string }>(answer, "host");
         for (const item of page.Contents ?? []) {
