@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
@@ -16,6 +15,7 @@ import { acceptRun, continueRun, createScenario, deployUntil } from "./scenario.
 import { updateKeys } from "./layout.ts";
 import type { ObjectStore } from "../store.ts";
 import { UPDATE_EXIT } from "./types.ts";
+import { tempDir } from "../../../../test-fixtures/tempDir.ts";
 
 const field = (value: unknown, name: string): unknown => (typeof value === "object" && value !== null ? Reflect.get(value, name) : undefined);
 
@@ -301,7 +301,7 @@ describe("questions and refusals when a credential equals a word of them", { tim
 
   it("print the refusal of a pending content migration without a local start as written", async () => {
     const h = createUpdateHarness();
-    const work = mkdtempSync(join(tmpdir(), "kestrel-ops-fixed-"));
+    const work = tempDir("kestrel-ops-fixed-");
     try {
       const database = join(work, "copy.sqlite");
       const db = new DatabaseSync(database);

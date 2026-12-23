@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it, expect, afterAll } from "vitest";
 import { createBlobstoreFilesystem } from "@michaelthielemann/kestrel-blobstore-filesystem/impl";
@@ -15,6 +14,7 @@ import { err, ok } from "@michaelthielemann/kestrel/result";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import type { Introspection, Manifest, RunObserver } from "@michaelthielemann/kestrel";
 import { COLLECTION, FOLDERS, createMediaDefault, nameFor, parseProvenance, publicTreeOf, publishedFileOf, safeName, urlNameOf, type Config } from "./impl.ts";
+import { tempDir as makeTempDir } from "../../test-fixtures/tempDir.ts";
 
 function fakeBlobstore(): Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }> } {
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
@@ -1137,7 +1137,7 @@ describe("media/default", () => {
     });
 
     it("keeps the on-disk tree under <root>/media by id and prunes emptied directories on delete", async () => {
-      const root = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "media-fs-"));
+      const root = makeTempDir("media-fs-");
       roots.push(root);
       const media = await createMediaDefault({ ...BASE_CONFIG, allowedTypes: ["image/*"], deniedTypes: [] }, createBlobstoreFilesystem({ root }), createFakePersistence(), noLogger);
       const exists = async (...parts: string[]): Promise<boolean> => stat(join(root, ...parts)).then(() => true, () => false);
@@ -1159,7 +1159,7 @@ describe("media/default", () => {
       for (const dir of dirs) await rm(dir, { recursive: true, force: true });
     });
     const tempDir = async (): Promise<string> => {
-      const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "media-export-"));
+      const dir = makeTempDir("media-export-");
       dirs.push(dir);
       return dir;
     };

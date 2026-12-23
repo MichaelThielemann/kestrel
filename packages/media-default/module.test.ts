@@ -1,6 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rm } from "node:fs/promises";
 import { describe, it, expect } from "vitest";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
@@ -20,6 +18,7 @@ import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import module, { configSchema } from "./module.ts";
 import { createMediaDefault, type Config, type Media } from "./impl.ts";
 import { provesObjectBinding } from "../../scripts/objectBinding.globalSetup.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 function fakeBlobstore(): Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }> } {
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
@@ -574,7 +573,7 @@ describe("media/default steps via runPipeline", () => {
   it("export: copies every media item to the target directory", async () => {
     const { media } = await makeInstance();
     await media.upload({ filename: "a.png", contentType: "image/png", data: new Uint8Array([1]) });
-    const dir = await mkdtemp(join(tmpdir(), "media-module-export-"));
+    const dir = tempDir("media-module-export-");
     try {
       const res = await runPipeline(pipeline(`media.export:${dir}`), {}, { modules: [{ module, instance: media }] });
       expect(res.status).toBe(200);

@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
-import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -13,6 +12,7 @@ import { s3Server } from "../fakeS3Server.fixture.ts";
 import { MemoryBucket, memoryStore } from "../memoryStore.ts";
 import { BUILT_RELEASE, seedStoredModel } from "./builtRelease.fixture.ts";
 import { CloudFoundryRun, RUN_LOCATION, RUN_PREFIXES } from "./cloudFoundryRun.fixture.ts";
+import { tempDir } from "../../../../test-fixtures/tempDir.ts";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
 const BUCKET = "kestrel-test";
@@ -67,7 +67,7 @@ beforeEach(async () => {
   bucket = new MemoryBucket(BUCKET);
   server = s3Server(bucket, BUCKET);
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  base = mkdtempSync(join(realpathSync(tmpdir()), "kestrel-ops-clean-container-"));
+  base = realpathSync(tempDir("kestrel-ops-clean-container-"));
 });
 
 afterEach(async () => {

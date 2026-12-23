@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -15,6 +14,7 @@ import { readUpdateRun } from "./journal.ts";
 import { changedTables, migrateCopy } from "./migrate.ts";
 import { releaseStorages } from "./storages.ts";
 import type { UpdateContext, UpdatePlan } from "./types.ts";
+import { tempDir } from "../../../../test-fixtures/tempDir.ts";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
 const MODULES = { "kestrel-media-default": "media-default", "kestrel-images-default": "images-default", "kestrel-persistence-sqlite": "persistence-sqlite", "kestrel-sanitize-svg": "sanitize-svg" };
@@ -33,7 +33,7 @@ function harness(options: UpdateHarnessOptions = {}): UpdateHarness {
 }
 
 function workDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), "kestrel-ops-migrate-"));
+  const dir = tempDir("kestrel-ops-migrate-");
   dirs.push(dir);
   return dir;
 }

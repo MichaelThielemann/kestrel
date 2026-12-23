@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadEnvironments, updateSettings, UPDATE_DEFAULTS, type Environment } from "../environments.ts";
 import { localTarget } from "../target.ts";
 import { createUpdateHarness, type UpdateHarness } from "./harness.fixture.ts";
 import { isUpdateTarget } from "./target.ts";
+import { tempDir } from "../../../../test-fixtures/tempDir.ts";
 
 const harnesses: UpdateHarness[] = [];
 afterEach(async () => {
@@ -93,7 +93,7 @@ describe("the stand-in update target", () => {
 
 describe("the update block of an environment", () => {
   it("applies its defaults and refuses keys it does not know", () => {
-    const root = mkdtempSync(join(tmpdir(), "kestrel-ops-update-settings-"));
+    const root = tempDir("kestrel-ops-update-settings-");
     try {
       const base = { target: { adapter: "fake" }, storage: { bucket: "b" }, app: { replicaPrefix: "database/", mediaPrefix: "media/", deliveryPrefix: "www/" }, backups: { prefix: "kestrel-backups/" } };
       const write = (env: Record<string, unknown>): Environment | undefined => {

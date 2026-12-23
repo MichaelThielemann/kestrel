@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBlobstoreFilesystem } from "@michaelthielemann/kestrel-blobstore-filesystem/impl";
@@ -15,6 +14,7 @@ import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import module, { configSchema } from "./module.ts";
 import { COLLECTION, createMediaDefault, type Config, type MediaItem } from "./impl.ts";
 import { ID_KEY_LAYOUT, MISSING_ORIGINAL, MODULE, STORAGE_VERSION, migrations, storage, type SvgSanitizer } from "./storage.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const OLD_ITEMS_SCHEMA = {
   filename: "string", folder: "string", contentType: "string", size: "number", key: { type: "string", unique: true }, checksum: "string", status: "string", createdAt: "number", updatedAt: "number",
@@ -71,7 +71,7 @@ const DB_WRITES = ["createOne", "createMany", "updateOne", "updateMany", "delete
 const BLOB_WRITES = ["put", "remove", "move"];
 
 async function oldStore(items: readonly OldItem[] = OLD_ITEMS, extras = true): Promise<{ db: Persistence; blobs: Blobstore }> {
-  const root = await mkdtemp(join(tmpdir(), "kestrel-media-storage-"));
+  const root = tempDir("kestrel-media-storage-");
   tempDirs.push(root);
   const db = createPersistenceSqlite({ file: ":memory:" });
   const blobs = createBlobstoreFilesystem({ root });
@@ -437,7 +437,7 @@ describe("media-default storage: converting 5.x items to the id key layout", () 
   });
 
   it("finds nothing to convert in a 6.x store whose purge stopped after marking an item removing, also next to an item of the same name", async () => {
-    const root = await mkdtemp(join(tmpdir(), "kestrel-media-storage-"));
+    const root = tempDir("kestrel-media-storage-");
     tempDirs.push(root);
     const db = createPersistenceSqlite({ file: ":memory:" });
     const blobs = createBlobstoreFilesystem({ root });
@@ -506,7 +506,7 @@ describe("media-default storage: 5.x SVGs with a sanitizer", () => {
   it("gives a cleaned SVG the time of the run as updatedAt, so exportTo writes it again over a 5.x export of the same size", async () => {
     const SAME_SIZE = '<svg xmlns="http://www.w3.org/2000/svg"><rect onload="x" width="1"/></svg>';
     const { db, blobs } = await oldStore([{ id: "s4", folder: "brand", filename: "mark.svg", contentType: "image/svg+xml", blob: SAME_SIZE }, SVG_ITEMS[2]!], false);
-    const exported = await mkdtemp(join(tmpdir(), "kestrel-media-export-"));
+    const exported = tempDir("kestrel-media-export-");
     tempDirs.push(exported);
     await mkdir(join(exported, "brand"), { recursive: true });
     await writeFile(join(exported, "brand", "mark.svg"), SAME_SIZE);
@@ -634,7 +634,7 @@ describe("media-default storage: the start-up guard", () => {
   });
 
   it("records the version row on a fresh store and starts", async () => {
-    const root = await mkdtemp(join(tmpdir(), "kestrel-media-storage-"));
+    const root = tempDir("kestrel-media-storage-");
     tempDirs.push(root);
     const db = createPersistenceSqlite({ file: ":memory:" });
     const blobs = createBlobstoreFilesystem({ root });

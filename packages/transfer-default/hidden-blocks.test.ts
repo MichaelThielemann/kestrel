@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { strFromU8, unzipSync } from "fflate";
 import { afterEach, describe, expect, it } from "vitest";
@@ -32,6 +31,7 @@ import type { CompactRow } from "./rows.ts";
 import type { ReportEntry } from "./control.ts";
 import { deriveTransferPipelines, moduleOfSteps, type ExportRoute, type TransferRoute } from "./derive.ts";
 import module from "./module.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const blobstore = defineModule({
   name: "blobstore/test",
@@ -306,7 +306,7 @@ describe("transfer/default: hidden blocks in an export", () => {
   });
 
   it("keeps the block fields an export resolved at its start when the export routes change", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-transfer-hidden-"));
+    const dir = tempDir("kestrel-transfer-hidden-");
     try {
       const file = join(dir, "site.sqlite");
       const before = await boot(EXPORTS, file);
@@ -503,7 +503,7 @@ describe("transfer/default: an import that drops the hidden blocks of a complete
   });
 
   it("keeps the fields resolved at the check when the export routes change before the import", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-transfer-hidden-"));
+    const dir = tempDir("kestrel-transfer-hidden-");
     try {
       const source = await boot();
       const site = await seed(source);

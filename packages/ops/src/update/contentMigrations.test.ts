@@ -1,5 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,6 +7,7 @@ import type { LocalBootConfig } from "../environments.ts";
 import { notesOf, OpsError } from "../errors.ts";
 import { ledgerIds, runContentMigrations } from "./contentMigrations.ts";
 import { createUpdateHarness, type UpdateHarness } from "./harness.fixture.ts";
+import { tempDir } from "../../../../test-fixtures/tempDir.ts";
 
 const harnesses: UpdateHarness[] = [];
 const dirs: string[] = [];
@@ -61,7 +61,7 @@ function counter(file: string): number {
 }
 
 function workDir(): string {
-  const work = mkdtempSync(join(tmpdir(), "kestrel-ops-content-"));
+  const work = tempDir("kestrel-ops-content-");
   dirs.push(work);
   return work;
 }

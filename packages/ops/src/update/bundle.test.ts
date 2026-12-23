@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,6 +7,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { projectFacts, writeBundle, type BundleInfo } from "../bundle.ts";
 import { OpsError } from "../errors.ts";
 import { runUpdate } from "./command.ts";
+import { tempDir } from "../../../../test-fixtures/tempDir.ts";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
 const LINKED = { "kestrel-ops": "ops", "kestrel-target-cloudfoundry": "target-cloudfoundry", "kestrel-media-default": "media-default", "kestrel-images-default": "images-default", "kestrel-authn-multi": "authn-multi", "kestrel-persistence-sqlite": "persistence-sqlite", "kestrel-sanitize-svg": "sanitize-svg" };
@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 function project(manifest = "deploy/manifest.yml"): string {
-  const base = mkdtempSync(join(realpathSync(tmpdir()), "kestrel-ops-update-bundle-"));
+  const base = realpathSync(tempDir("kestrel-ops-update-bundle-"));
   dirs.push(base);
   const root = join(base, "project");
   const scope = join(root, "node_modules", "@michaelthielemann");
@@ -37,7 +37,7 @@ function project(manifest = "deploy/manifest.yml"): string {
 const PRESET_BRINGS = { "kestrel-media-default": "media-default", "kestrel-images-default": "images-default", "kestrel-authn-multi": "authn-multi", "kestrel-persistence-sqlite": "persistence-sqlite", "kestrel-sanitize-svg": "sanitize-svg" };
 
 function presetProject(): string {
-  const base = mkdtempSync(join(realpathSync(tmpdir()), "kestrel-ops-update-bundle-preset-"));
+  const base = realpathSync(tempDir("kestrel-ops-update-bundle-preset-"));
   dirs.push(base);
   const root = join(base, "project");
   const scope = join(root, "node_modules", "@michaelthielemann");

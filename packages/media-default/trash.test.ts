@@ -1,6 +1,4 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readdir, rm } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Document, Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -11,6 +9,7 @@ import { failure } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { COLLECTION, FOLDERS, createMediaDefault, type Config, type Media } from "./impl.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 type MemoryBlobs = Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }> };
 
@@ -91,7 +90,7 @@ describe("media/default trash: the library no longer shows a trashed item", () =
     await put(media, "kept.png");
     const gone = await put(media, "gone.png");
     expectOk(await media.trash([gone.id]));
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "media-trash-export-"));
+    const dir = tempDir("media-trash-export-");
     try {
       expect(expectOk(await media.exportTo(dir)).written).toBe(1);
       expect(await readdir(dir)).toEqual(["kept.png"]);

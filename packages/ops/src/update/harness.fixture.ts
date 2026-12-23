@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { updateSettings, loadEnvironments, type UpdateSettings } from "../environments.ts";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
@@ -15,6 +14,7 @@ import { fakeRelease, FakeUpdateTarget, type FakeRelease } from "./fakeUpdateTar
 import { RUN_STEP } from "./journal.ts";
 import { defaultSteps } from "./steps.ts";
 import type { DatabaseCheck, UpdateContext, UpdateRun, UpdateSteps } from "./types.ts";
+import { tempDir } from "../../../../test-fixtures/tempDir.ts";
 
 /** Options of {@link createUpdateHarness}. */
 export interface UpdateHarnessOptions {
@@ -67,7 +67,7 @@ export interface UpdateHarness {
 
 /** Builds an {@link UpdateHarness}; the app is stopped until a test starts it. */
 export function createUpdateHarness(options: UpdateHarnessOptions = {}): UpdateHarness {
-  const root = mkdtempSync(join(tmpdir(), "kestrel-ops-update-"));
+  const root = tempDir("kestrel-ops-update-");
   const releaseDir = join(root, "release");
   const toRelease = fakeRelease({ runtime: "7.0.0", ...options.to });
   mkdirSync(releaseDir, { recursive: true });
