@@ -99,6 +99,7 @@ describe("the end of a run whose write found another version", () => {
   it("ends as cancelled with its job, and says nothing about any other end", async () => {
     const { db, row } = await stored({ pass: "import", storedAt: 7 }, "cancelled");
     expect(expectOk(await staleEnd(db, row, stale(7), 5))).toEqual({ state: "settled", outcome: "cancelled" });
+    expect(expectOk(await staleEnd(db, { ...row, pass: "relink" }, stale(7), 5))).toEqual({ state: "settled", reason: "relink-not-run" });
     for (const end of [{ status: 200 }, { status: 409, details: { reason: "exists" } }]) expect(expectOk(await staleEnd(db, row, end, 5))).toBeNull();
     expect(expectOk(await staleEnd(db, { ...row, pass: "check" }, stale(8), 5))).toBeNull();
   });

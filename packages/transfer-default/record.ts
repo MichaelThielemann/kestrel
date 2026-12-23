@@ -56,10 +56,10 @@ export function createRecorder({ db, content, now }: { db: Persistence; content?
      * version before it is held to this one, which is answered.
      */
     async recordWrite(runId: string, written: unknown): Promise<Result<number, KestrelError>> {
-      if (!isRecord(written) || typeof written.updatedAt !== "number") return err(failure("INTERNAL", "transfer/default: transfer.recordWrite must follow the step that writes the document; the result of the step before it has no updatedAt"));
+      if (!isRecord(written) || typeof written.updatedAt !== "number") return err(failure("INTERNAL", `transfer/default: cannot note the version run ${runId} has written: the result of the step before transfer.recordWrite has no updatedAt`, { hint: "put transfer.recordWrite directly behind the step that writes the document, as deriveTransferPipelines does" }));
       const found = await db.findOne<EntryRow>(ENTRIES, { runId, state: "running" });
       if (isErr(found)) return found;
-      if (found.value === null) return err(failure("CONFLICT", "transfer/default: the run no longer holds its entry, another run took it over"));
+      if (found.value === null) return err(failure("CONFLICT", `transfer/default: cannot note the version run ${runId} has written: another run took its entry over`));
       const { jobId, area, collection, sourceId, storedAt } = found.value;
       const moved = await db.updateMany<EntryRow>(ENTRIES, { jobId, area, collection, sourceId, storedAt: storedAt ?? null }, { storedAt: written.updatedAt });
       return isErr(moved) ? moved : ok(written.updatedAt);

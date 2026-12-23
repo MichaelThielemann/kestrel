@@ -407,6 +407,8 @@ entry's `failure` is the `details.reason` of the step that failed.
 | `invalid` | the check found the entry invalid and named no reason |
 | `conflict` | the entry collides with a stored one, and the check named no reason |
 | `changed` | the site holds the entry with other content, and the import does not write over it |
+| `changed-since-check` | somebody changed the stored document after the check, so the import leaves it alone |
+| `version-not-noted` | the check noted no version of the stored document, so nobody can tell whether it was changed since, and the import leaves it alone |
 | `not-checked` | the check pass has no result for the entry |
 | `broken-reference` | a link or media id in the entry points at nothing, and includeBroken is off |
 | `hidden-blocks` | the stored document has hidden blocks the file lacks, and removeHiddenBlocks is off |

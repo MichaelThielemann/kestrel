@@ -14,7 +14,7 @@ export const LANDED: readonly Outcome[] = ["created", "updated", "unchanged", "d
 /** Whether the document of a settled entry is stored: the import wrote it, or left the entry out over a document the target already has. */
 export function isStored(row: EntryRow): boolean {
   if (row.outcome === null) return false;
-  return LANDED.includes(row.outcome) || (row.outcome === "skipped" && row.area === "content" && (row.check?.existingId !== undefined || LEFT_ALONE.includes(row.reason ?? "")));
+  return LANDED.includes(row.outcome) || (row.outcome === "skipped" && row.area === "content" && (row.check?.existingId !== undefined || (row.reason !== null && LEFT_ALONE.includes(row.reason))));
 }
 
 /** What an event of the transfer module says about the entry it raises; `null` when it is none. */

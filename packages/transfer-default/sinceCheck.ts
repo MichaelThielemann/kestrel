@@ -18,8 +18,8 @@ const NOT_NOTED = "version-not-noted";
  */
 export const LEFT_ALONE: readonly string[] = [CHANGED_SINCE, NOT_NOTED];
 
-function leftAlone(row: Pick<EntryRow, "pass">, reason = CHANGED_SINCE): Partial<EntryRow> {
-  return { state: "settled", reason, failure: null, ...(row.pass === "relink" ? {} : { outcome: "skipped" as const }) };
+function leftAlone(row: Pick<EntryRow, "pass">, noted = true): Partial<EntryRow> {
+  return { state: "settled", ...(noted ? { reason: CHANGED_SINCE } : { reason: NOT_NOTED }), failure: null, ...(row.pass === "relink" ? {} : { outcome: "skipped" as const }) };
 }
 
 function renamed(value: unknown, ids: ReadonlyMap<string, string>): unknown {
@@ -66,7 +66,7 @@ export async function sinceCheck({ db, content }: { db: Persistence; content?: C
   if (document === null) return ok(single ? { query: { expectedUpdatedAt: NOTHING_STORED } } : {});
   if (storedAt !== null && document.updatedAt <= storedAt) return ok({ query: { expectedUpdatedAt: storedAt } });
   const accepted: Since = { query: { expectedUpdatedAt: document.updatedAt }, held: { storedAt: document.updatedAt } };
-  const ends = leftAlone(row, storedAt === null ? NOT_NOTED : CHANGED_SINCE);
+  const ends = leftAlone(row, storedAt !== null);
   if (row.pass === "relink") return ok(storedAt === null && comparedWith(content, row.collection, row.locale, writtenBefore(row, data, ids), document) === "unchanged" ? accepted : { ends });
   const status = comparedWith(content, row.collection, row.locale, data, document);
   if (status === "unchanged") return ok({ ends: { state: "settled", outcome: "unchanged", reason: null, failure: null } });
@@ -86,6 +86,6 @@ export async function staleEnd(db: Persistence, row: EntryRow, event: Pick<RunEn
   if (!own && row.attempts >= maxAttempts) return ok(leftAlone(row));
   const job = await db.findOne<JobRow>(JOBS, { id: row.jobId });
   if (isErr(job)) return job;
-  if (job.value?.phase === "cancelled") return ok({ state: "settled", ...(row.pass === "relink" ? {} : { outcome: "cancelled" as const }) });
+  if (job.value?.phase === "cancelled") return ok({ state: "settled", ...(row.pass === "relink" ? { reason: "relink-not-run" } : { outcome: "cancelled" as const }) });
   return ok({ state: "pending", generation: row.generation + 1, runId: null, attempts: own ? row.attempts - 1 : row.attempts });
 }
