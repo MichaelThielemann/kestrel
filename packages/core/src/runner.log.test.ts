@@ -55,6 +55,23 @@ describe("the log line of a failed step", () => {
     expect(lines[0]).toMatchObject({ message: 'pipeline "p" step "one" threw string', data: { error: "gone", code: "INTERNAL" } });
   });
 
+  it("keeps the status, the step line and the end event of a run whose error cannot be read", async () => {
+    const refuse = () => {
+      throw new Error("from the value");
+    };
+    const refusing = new Proxy({}, { get: refuse, getPrototypeOf: refuse, has: refuse });
+    const circle = new AggregateError([], "all failed");
+    circle.errors = [circle];
+    const unnamed = Object.defineProperty(new Error("x"), "name", { get: refuse });
+    const cases: [Step, number][] = [[fails(failure("TRANSIENT", "busy", { cause: refusing })), 503], [fails(failure("TRANSIENT", "busy", { cause: circle })), 503], [throws(refusing), 500], [throws(unnamed), 500], [throws(Object.create(null)), 500]];
+    for (const [fn, status] of cases) {
+      const { logger, lines, steps } = collectingLogger();
+      const ended: number[] = [];
+      const res = await runPipeline({ name: "p", steps: [step("one", fn)] }, request, logger, { runEnd: (event) => void ended.push(event.status) });
+      expect([res.status, res.step, lines.length, steps.length, ended]).toEqual([status, "one", 1, 1, [status]]);
+    }
+  });
+
   it("writes one line for every returned failure of status 500 or above, without a cause as well", async () => {
     const { logger, lines } = collectingLogger();
     const full = failure("TRANSIENT", "media/default: a.jpg is not stored: disk full", { details: { reason: "storage-full", key: "a.jpg" }, hint: "free space on the volume" });
@@ -102,27 +119,33 @@ describe("the log lines of an atomic group", () => {
   it("say in the one line of the failed step that its group is rolled back", async () => {
     const returned = await group(fails(failure("TRANSIENT", "database is busy")));
     expect(returned.lines).toEqual([
-      { level: "error", message: 'pipeline "p" step "a" failed with TRANSIENT; its atomic group is rolled back', data: { runId: returned.res.runId, requestId: "req-1", pipeline: "p", step: "a", error: "database is busy", code: "TRANSIENT" } },
+      { level: "error", message: 'pipeline "p" step "a" failed with TRANSIENT; its atomic group is to be rolled back', data: { runId: returned.res.runId, requestId: "req-1", pipeline: "p", step: "a", error: "database is busy", code: "TRANSIENT" } },
     ]);
     const thrown = await group(throws(new Error("boom")));
     expect(thrown.lines).toHaveLength(1);
-    expect(thrown.lines[0]).toMatchObject({ level: "error", message: 'pipeline "p" step "a" threw Error; its atomic group is rolled back' });
+    expect(thrown.lines[0]).toMatchObject({ level: "error", message: 'pipeline "p" step "a" threw Error; its atomic group is to be rolled back' });
     const refused = await group(fails(failure("CONFLICT", "stale", { details: { reason: "stale" } })));
     expect(refused.lines).toEqual([
-      { level: "warn", message: 'pipeline "p" step "a" failed with CONFLICT; its atomic group is rolled back', data: { runId: refused.res.runId, requestId: "req-1", pipeline: "p", step: "a", code: "CONFLICT", reason: "stale" } },
+      { level: "warn", message: 'pipeline "p" step "a" failed with CONFLICT; its atomic group is to be rolled back', data: { runId: refused.res.runId, requestId: "req-1", pipeline: "p", step: "a", code: "CONFLICT", reason: "stale" } },
     ]);
   });
 
   it("carry the error of the scope when it cannot begin, commit or finish in time", async () => {
     const error = failure("TRANSIENT", "store/disk: the disk is full", { cause: new Error("ENOSPC"), details: { reason: "storage-full" }, hint: "free space" });
     const expected = { requestId: "req-1", pipeline: "p", error: "store/disk: the disk is full", cause: "ENOSPC", code: "TRANSIENT", reason: "storage-full", hint: "free space" };
-    for (const [phase, level, message, at] of [["begin", "warn", "atomic group could not begin", "a"], ["timeout", "error", "atomic group timed out", "a"], ["commit", "error", "atomic group failed to commit", "b"]] as const) {
+    for (const [phase, level, message, at] of [["begin", "error", "atomic group could not begin", "a"], ["timeout", "error", "atomic group timed out", "a"], ["commit", "error", "atomic group failed to commit", "b"]] as const) {
       const { res, lines } = await group(passes, async () => ({ kind: "failed", phase, error }));
       expect(res.status).toBe(503);
       expect(lines).toHaveLength(1);
       expect(lines[0]).toMatchObject({ level, message, data: { ...expected, runId: res.runId, step: at } });
       expect(String(lines[0]?.data.stack)).toContain("ENOSPC");
     }
+  });
+
+  it("are a warn without the text when the scope refuses to begin with a status below 500", async () => {
+    const { res, lines } = await group(passes, async () => ({ kind: "failed", phase: "begin", error: failure("CONFLICT", "another group is open", { details: { reason: "nested" } }) }));
+    expect(res.status).toBe(409);
+    expect(lines).toEqual([{ level: "warn", message: "atomic group could not begin", data: { runId: res.runId, requestId: "req-1", pipeline: "p", step: "a", code: "CONFLICT", reason: "nested" } }]);
   });
 
   it("carry the error of a failed rollback, and the failure that made it necessary once", async () => {
@@ -133,7 +156,7 @@ describe("the log lines of an atomic group", () => {
     });
     expect(afterStep.res).toMatchObject({ status: 503, error: "database is busy" });
     expect(afterStep.lines.map(({ message, data }) => [message, data.error, data.cause])).toEqual([
-      ['pipeline "p" step "a" failed with TRANSIENT; its atomic group is rolled back', "database is busy", undefined],
+      ['pipeline "p" step "a" failed with TRANSIENT; its atomic group is to be rolled back', "database is busy", undefined],
       ["atomic group failed to roll back", "rollback failed", "disk I/O error"],
     ]);
     const afterCommit = await group(passes, async () => ({ kind: "failed", phase: "rollback", error: broken, original: failure("INTERNAL", "commit failed") }));

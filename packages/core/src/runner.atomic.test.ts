@@ -126,7 +126,7 @@ describe("runPipeline: atomic groups", () => {
     expect(res.code).toBe("TRANSIENT");
     expect(res.step).toBe("b");
     expect(rows).toEqual([]);
-    expect(errors).toEqual(['pipeline "p" step "b" failed with TRANSIENT; its atomic group is rolled back']);
+    expect(errors).toEqual(['pipeline "p" step "b" failed with TRANSIENT; its atomic group is to be rolled back']);
     expect(warnings).toEqual([]);
   });
 
@@ -190,7 +190,7 @@ describe("runPipeline: atomic groups", () => {
   });
 
   it("a group could not begin -> 503, naming the group's first step", async () => {
-    const { logger, warnings } = collectingLogger();
+    const { logger, errors, warnings } = collectingLogger();
     const scope: AtomicScope = async () => ({ kind: "failed", phase: "begin", error: failure("TRANSIENT", "busy", { details: { retryAfterSeconds: 1 } }) });
     const res = await runPipeline(
       { name: "p", steps: [looseStep("first", 1, async (ctx) => ok(ctx)), looseStep("second", 1, async (ctx) => ok(ctx))] },
@@ -201,7 +201,8 @@ describe("runPipeline: atomic groups", () => {
     );
     expect(res.status).toBe(503);
     expect(res.step).toBe("first");
-    expect(warnings.some((m) => m.includes("atomic group could not begin"))).toBe(true);
+    expect(errors).toEqual(["atomic group could not begin"]);
+    expect(warnings).toEqual([]);
   });
 
   it("outside a group, nothing changes: no atomicScope is ever called", async () => {

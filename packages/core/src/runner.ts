@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { AtomicScope } from "./atomic.ts";
 import { createContext, DONE, requestIdOf, type Context, type ContextInput, type Trigger } from "./context.ts";
-import { errorData } from "./errorData.ts";
+import { isError } from "./causes.ts";
+import { errorData, thrownName } from "./errorData.ts";
 import { logWarn, type Logger, type StepLog } from "./logger.ts";
 import type { RunEndEvent, RunObserver, RunStartEvent, StepStartEvent } from "./observer.ts";
 import type { ResolvedStep } from "./registry.ts";
@@ -266,22 +267,23 @@ function lineData(run: RunFrame, step: string, failed: Record<string, unknown>):
 }
 
 function stepLine(run: RunFrame, step: ResolvedStep, what: string): string {
-  return `pipeline "${run.ids.pipeline}" step "${step.name}" ${what}${step.atomic === undefined ? "" : "; its atomic group is rolled back"}`;
+  return `pipeline "${run.ids.pipeline}" step "${step.name}" ${what}${step.atomic === undefined ? "" : "; its atomic group is to be rolled back"}`;
+}
+
+function logByStatus(run: RunFrame, step: string, line: string, failed: KestrelError): void {
+  const { error, ...known } = errorData(failed);
+  if (failed.status < 500) logWarn(run.logger, line, lineData(run, step, known));
+  else run.logger.error(line, lineData(run, step, { error, ...known }));
 }
 
 function logFailure(run: RunFrame, step: ResolvedStep, failed: KestrelError): void {
-  const refused = failed.status < 500;
-  if (refused && failed.cause === undefined && failed.hint === undefined && step.atomic === undefined) return;
-  const line = stepLine(run, step, `failed with ${failed.code}`);
-  const { error, ...known } = errorData(failed);
-  if (refused) logWarn(run.logger, line, lineData(run, step.name, known));
-  else run.logger.error(line, lineData(run, step.name, { error, ...known }));
+  if (failed.status < 500 && failed.cause === undefined && failed.hint === undefined && step.atomic === undefined) return;
+  logByStatus(run, step.name, stepLine(run, step, `failed with ${failed.code}`), failed);
 }
 
 function logThrown(run: RunFrame, step: ResolvedStep, thrown: unknown): void {
   const { error, stack, ...rest } = errorData(thrown);
-  const type = thrown instanceof Error ? thrown.name : typeof thrown;
-  run.logger.error(stepLine(run, step, `threw ${type}`), lineData(run, step.name, { error, ...rest, code: "INTERNAL", ...(stack === undefined ? {} : { stack }) }));
+  run.logger.error(stepLine(run, step, `threw ${thrownName(thrown)}`), lineData(run, step.name, { error, ...rest, code: "INTERNAL", ...(stack === undefined ? {} : { stack }) }));
 }
 
 async function runStep(step: ResolvedStep, ctx: Context, run: RunFrame, descriptionsSoFar: StepDescription[]): Promise<StepOutcome> {
@@ -351,9 +353,8 @@ async function runStep(step: ResolvedStep, ctx: Context, run: RunFrame, descript
     return { kind: "ok", ctx: after };
   } catch (caught) {
     log("error", 500);
-    const error = caught instanceof Error ? caught : new Error(String(caught));
     logThrown(run, step, caught);
-    const unexpected = `${pipelineName}/${step.name}: unexpected ${error.name}`;
+    const unexpected = `${pipelineName}/${step.name}: unexpected ${isError(caught) ? thrownName(caught) : "Error"}`;
     return {
       kind: "throw",
       thrownMessage: unexpected,
@@ -501,7 +502,7 @@ async function execute(pipeline: ResolvedPipeline, input: ContextInput, initial:
 
     if (outcome.kind === "failed") {
       if (outcome.phase === "begin") {
-        logWarn(logger, "atomic group could not begin", lineData(run, firstStepName, errorData(outcome.error)));
+        logByStatus(run, firstStepName, "atomic group could not begin", outcome.error);
         return finish(trace(errorResult(runId, firstStepName, outcome.error)));
       }
       if (outcome.phase === "timeout") {

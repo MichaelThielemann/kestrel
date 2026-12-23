@@ -1,6 +1,10 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
+import type { AtomicScope } from "../atomic.ts";
+import type { Context } from "../context.ts";
+import { failure } from "../errors.ts";
 import type { Logger } from "../logger.ts";
-import type { Runner } from "../runner.ts";
+import { ok } from "../result.ts";
+import { runPipeline, type Runner } from "../runner.ts";
 import { createCronEntry, startCron } from "./cron.ts";
 
 function collectingLogger() {
@@ -187,6 +191,23 @@ describe("startCron", () => {
     expect(errors).toHaveLength(2);
     expect(errorLines[0]).toEqual({ message: 'cron "* * * * *" pipeline "sync" ended with 400', data: { runId: "r1", pipeline: "sync", step: "sync.read", error: "no source", code: "VALIDATION", reason: "no-source" } });
     stop();
+  });
+
+  it("leaves one error line for a run that cannot begin its atomic group", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+    const { logger, warnings, errorLines } = collectingLogger();
+    const atomicScope: AtomicScope = async () => ({ kind: "failed", phase: "begin", error: failure("TRANSIENT", "no connection within 5 s", { details: { reason: "storage-busy" } }) });
+    const steps = [{ name: "page.publish", description: { summary: "test", reads: [], writes: [] }, fn: async (ctx: Context) => ok(ctx), atomic: 1 }];
+    const run: Runner = (name, input) => runPipeline({ name, steps }, input, logger, {}, { atomicScope });
+
+    const stop = startCron([createCronEntry("* * * * *", "publishDue")], run, logger);
+    await vi.advanceTimersByTimeAsync(60_000);
+    stop();
+    expect(warnings).toEqual([]);
+    expect(errorLines).toEqual([
+      { message: "atomic group could not begin", data: { runId: expect.any(String) as unknown, pipeline: "publishDue", step: "page.publish", trigger: "cron * * * * *", error: "no connection within 5 s", code: "TRANSIENT", reason: "storage-busy" } },
+    ]);
   });
 
   it("logs a rejecting run instead of leaving the rejection unhandled", async () => {
