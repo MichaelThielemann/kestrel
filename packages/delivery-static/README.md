@@ -97,11 +97,22 @@ page shows: a re-render because one of those changed reports the same value. A f
 files. `null` means unknown: a `draft`, such a failed render, one with no earlier files, or a status that a release
 without this field stored or rendered since.
 
-A client that saved a document waits until the value is at least the `updatedAt` of its save and `stale` is `false`.
-It does not wait for equality, because a later save replaces the value. It stops waiting on `draft` (nothing is
-published) and on `staleFailed` (the re-render is given up), and treats `null` as unknown, not as older. With several
-instances, a slow render of an older version can overwrite the file for a moment after a newer one was stored, before
-the output is marked `stale` again.
+A client that waits for the render of its save keeps two values: the `updatedAt` of the saved document, and the
+`updatedAt` of the locale's status entry as read just before saving. A client that saved the locale as not published
+does not wait. Otherwise it reads the status until the first matching row:
+
+| Entry of the saved locale | Result |
+|---|---|
+| `sourceUpdatedAt` is at least the saved document's `updatedAt`, and `stale` is `false` | rendered |
+| `staleFailed` is `true`, and the entry's `updatedAt` has changed | failed |
+| `state` is `error`, `stale` is `false`, and the entry's `updatedAt` has changed | failed |
+| `state` is `draft`, and the entry's `updatedAt` has changed | not published |
+| anything else, including no entry and `sourceUpdatedAt: null` | keep waiting |
+| the time limit is reached | unknown |
+
+An entry that did not exist before the save counts as changed. The value is compared with "at least", not for
+equality, because a later save replaces it. With several instances, a slow render of an older version can overwrite
+the file for a moment after a newer one was stored, before the output is marked `stale` again.
 
 ## Withheld addresses
 
