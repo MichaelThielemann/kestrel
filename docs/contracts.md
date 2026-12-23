@@ -310,7 +310,37 @@ persistenceContractTests(async () => createPersistenceSqlite({ file: ":memory:" 
 
 `blobstore@1.move(from, to)` against a missing `from` key fails with an error message that
 contains `not found` (pinned by the contract test) — an adapter must not let a technical error
-(e.g. `NoSuchKey`) through untranslated.
+(e.g. `NoSuchKey`) through untranslated. Every other failure of an IO call is an `Err(TRANSIENT)` with a
+[storage reason](#storage-reasons), never a rejection.
+
+## Storage reasons
+
+`helpers/storage-reason` turns an error of the file system, of S3 or of SQLite into one of nine words, which stands in
+`details.reason` of the failure and never changes its name. `retryable` is fixed per reason: where it is `false`, the
+same call fails until somebody removes the cause. The hint goes to the log line only.
+
+| Reason | `retryable` | Typical signs | Hint |
+|---|---|---|---|
+| `storage-access-denied` | no | `EACCES`, `EPERM`, `AccessDenied`, 403 | give the server's account or access key the right to read, write, list and delete there |
+| `storage-credentials-rejected` | no | `InvalidAccessKeyId`, `SignatureDoesNotMatch`, 401 | enter a valid access key and check the server's clock |
+| `storage-full` | no | `ENOSPC`, `EDQUOT`, `SQLITE_FULL`, `QuotaExceeded`, 507 | free space or raise the quota |
+| `storage-read-only` | no | `EROFS`, `SQLITE_READONLY` | mount the storage writable |
+| `storage-unreachable` | yes | `ECONNREFUSED`, `ENOTFOUND`, a timeout, 502, 504 | check the endpoint and the network |
+| `storage-missing` | no | `ENOENT`, `ENOTDIR`, `NoSuchBucket` | create the bucket or folder, or correct the setting that names it |
+| `storage-busy` | yes | `EBUSY`, `EMFILE`, `SQLITE_BUSY`, 429, 500, 503 | wait; background work is repeated |
+| `storage-damaged` | no | `EIO`, `SQLITE_IOERR`, `SQLITE_CORRUPT` | check the disk and restore a backup |
+| `storage-unknown` | no | anything else | – |
+
+A provider answers a failed IO call with `storageFailure(what, cause)`, which builds the `TRANSIENT` failure with the
+reason, its text, `retryable`, the hint and the cause. Only the error of the IO call goes through it: a wiring error or a
+bug of the provider still throws. `storageReasonOf(cause)` reads a `details.reason` along the `cause` chain before it
+looks at error codes, so a provider for another kind of storage sets the reason itself.
+
+Two questions of a caller have their own answer. A loop over entries asks `causedOutsideEntry(error)` of
+`helpers/entry-failure`: a failure with the code `TRANSIENT`, or a `retryable` one, stops the loop at its place and costs
+the entry no attempt, any other failure belongs to the entry. A writer that has to clean up after a failed `put` asks
+`wroteNothing(error)`: only `storage-access-denied`, `storage-credentials-rejected`, `storage-read-only` and
+`storage-missing` say for certain that no object was left.
 
 ## What else lives in the contracts package
 
@@ -348,7 +378,7 @@ Not every file under `packages/contracts/src/` is a contract plus its test. The 
 - **`links.ts`** declares the frozen `content@1` underpinning (`INTERNAL_REF`, `InternalRef`,
   `LinkTarget`) at the package's top level; **`helpers/links.ts`**'s `collectInternalRefs` is its
   runtime counterpart and may change independently. **`helpers/persistence.owned`,
-  `helpers/mediaType`, `helpers/blocks`, `helpers/content-schema`, `helpers/guards`, `helpers/content-locale`, `helpers/step-argument`, `helpers/json-schema`, `helpers/html-allowlist`, `helpers/instance-lock`, `helpers/process-lock`, `helpers/restore-sidecar`, `helpers/database-file`, `helpers/prepared-restore` and `helpers/deleteRefusals`**, documented in
+  `helpers/mediaType`, `helpers/storage-reason`, `helpers/entry-failure`, `helpers/blocks`, `helpers/content-schema`, `helpers/guards`, `helpers/content-locale`, `helpers/step-argument`, `helpers/json-schema`, `helpers/html-allowlist`, `helpers/instance-lock`, `helpers/process-lock`, `helpers/restore-sidecar`, `helpers/database-file`, `helpers/prepared-restore` and `helpers/deleteRefusals`**, documented in
   `packages/contracts/README.md`, are pure helpers shared by modules — not contracts either.
 - **Content writes in a booted manifest** (`helpers/content-writes.ts`): `isContentWrite` tells a stored document
   from a read by a `content@1` step's `describe()` (`storesDocument: false` marks a step that writes `result` and may answer

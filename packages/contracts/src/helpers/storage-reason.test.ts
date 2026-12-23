@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import { failure } from "../errors.ts";
+import { STORAGE_REASONS, storageFailure, storageReasonOf, type StorageReason, wroteNothing } from "./storage-reason.ts";
+
+const errorWith = (fields: Record<string, unknown>, message = "boom"): Error => Object.assign(new Error(message), fields);
+const answer = (name: string, status: number): Error => errorWith({ name, $metadata: { httpStatusCode: status } });
+
+describe("storageReasonOf", () => {
+  const cases: ReadonlyArray<readonly [StorageReason, string, unknown]> = [
+    ["storage-access-denied", "EACCES", errorWith({ code: "EACCES" })],
+    ["storage-access-denied", "EPERM", errorWith({ code: "EPERM" })],
+    ["storage-access-denied", "S3 AccessDenied", answer("AccessDenied", 403)],
+    ["storage-access-denied", "a 403 without a known name", answer("Forbidden", 403)],
+    ["storage-access-denied", "SQLITE_PERM", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 3 })],
+    ["storage-credentials-rejected", "InvalidAccessKeyId", answer("InvalidAccessKeyId", 403)],
+    ["storage-credentials-rejected", "SignatureDoesNotMatch", answer("SignatureDoesNotMatch", 403)],
+    ["storage-credentials-rejected", "ExpiredToken", answer("ExpiredToken", 400)],
+    ["storage-credentials-rejected", "RequestTimeTooSkewed", answer("RequestTimeTooSkewed", 403)],
+    ["storage-credentials-rejected", "a client without credentials", errorWith({ name: "CredentialsProviderError" })],
+    ["storage-credentials-rejected", "a 401", answer("Unauthorized", 401)],
+    ["storage-full", "ENOSPC", errorWith({ code: "ENOSPC" })],
+    ["storage-full", "EDQUOT", errorWith({ code: "EDQUOT" })],
+    ["storage-full", "SQLITE_FULL", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 13 })],
+    ["storage-full", "QuotaExceeded", answer("QuotaExceeded", 403)],
+    ["storage-full", "a 507", answer("XMinioStorageFull", 507)],
+    ["storage-read-only", "EROFS", errorWith({ code: "EROFS" })],
+    ["storage-read-only", "SQLITE_READONLY", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 8 })],
+    ["storage-unreachable", "ECONNREFUSED", errorWith({ code: "ECONNREFUSED" })],
+    ["storage-unreachable", "ENOTFOUND", errorWith({ code: "ENOTFOUND" })],
+    ["storage-unreachable", "EAI_AGAIN", errorWith({ code: "EAI_AGAIN" })],
+    ["storage-unreachable", "ETIMEDOUT", errorWith({ code: "ETIMEDOUT" })],
+    ["storage-unreachable", "ECONNRESET", errorWith({ code: "ECONNRESET" })],
+    ["storage-unreachable", "EPIPE", errorWith({ code: "EPIPE" })],
+    ["storage-unreachable", "TimeoutError", errorWith({ name: "TimeoutError" })],
+    ["storage-unreachable", "a 502", answer("BadGateway", 502)],
+    ["storage-missing", "NoSuchBucket", answer("NoSuchBucket", 404)],
+    ["storage-missing", "ENOENT", errorWith({ code: "ENOENT" })],
+    ["storage-missing", "ENOTDIR", errorWith({ code: "ENOTDIR" })],
+    ["storage-busy", "EBUSY", errorWith({ code: "EBUSY" })],
+    ["storage-busy", "EMFILE", errorWith({ code: "EMFILE" })],
+    ["storage-busy", "SlowDown", answer("SlowDown", 503)],
+    ["storage-busy", "a 429", answer("TooManyRequests", 429)],
+    ["storage-busy", "a 500", answer("InternalError", 500)],
+    ["storage-busy", "an error the client marks as retryable", errorWith({ $retryable: { throttling: true } })],
+    ["storage-busy", "SQLITE_BUSY", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 5 })],
+    ["storage-busy", "SQLITE_LOCKED", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 6 })],
+    ["storage-damaged", "EIO", errorWith({ code: "EIO" })],
+    ["storage-damaged", "an extended SQLITE_IOERR", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 10 | (1 << 8) })],
+    ["storage-damaged", "SQLITE_CORRUPT", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 11 })],
+    ["storage-damaged", "SQLITE_NOTADB", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 26 })],
+    ["storage-unknown", "an error without a sign", errorWith({})],
+    ["storage-unknown", "an unmapped errno", errorWith({ code: "ENAMETOOLONG" })],
+    ["storage-unknown", "a SQLite constraint", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 19 })],
+    ["storage-unknown", "something that is no object", "boom"],
+    ["storage-unknown", "nothing", undefined],
+  ];
+
+  it.each(cases)("answers %s for %s", (reason, _what, cause) => {
+    expect(storageReasonOf(cause)).toBe(reason);
+  });
+
+  it("covers every reason", () => {
+    expect(new Set(cases.map(([reason]) => reason))).toEqual(new Set(Object.keys(STORAGE_REASONS)));
+  });
+
+  it("finds the cause behind the errors wrapped around it", () => {
+    const wrapped = new Error("outer", { cause: failure("INTERNAL", "middle", { cause: errorWith({ code: "ENOSPC" }) }) });
+    expect(storageReasonOf(wrapped)).toBe("storage-full");
+  });
+
+  it("takes a reason a provider set over every sign in the chain", () => {
+    const named = failure("TRANSIENT", "other store: write refused", { details: { reason: "storage-read-only" }, cause: errorWith({ code: "EACCES" }) });
+    expect(storageReasonOf(named)).toBe("storage-read-only");
+    expect(storageReasonOf(errorWith({ code: "EACCES", cause: named }))).toBe("storage-read-only");
+  });
+
+  it("ignores a reason that is none of the nine", () => {
+    expect(storageReasonOf(failure("TRANSIENT", "scope", { details: { reason: "scope-timeout" }, cause: errorWith({ code: "ENOSPC" }) }))).toBe("storage-full");
+    expect(storageReasonOf(failure("TRANSIENT", "scope", { details: { reason: "toString" } }))).toBe("storage-unknown");
+  });
+
+  it("ends on a chain that leads back to itself", () => {
+    const loop = errorWith({});
+    loop.cause = new Error("inner", { cause: loop });
+    expect(storageReasonOf(loop)).toBe("storage-unknown");
+  });
+});
+
+describe("STORAGE_REASONS", () => {
+  it("lets only a busy and an unreachable store be tried again", () => {
+    const retryable = Object.entries(STORAGE_REASONS).filter(([, info]) => info.retryable).map(([reason]) => reason);
+    expect(retryable.sort()).toEqual(["storage-busy", "storage-unreachable"]);
+  });
+
+  it("gives every known reason a hint and the unknown one none", () => {
+    const silent = Object.entries(STORAGE_REASONS).filter(([, info]) => info.hint === undefined).map(([reason]) => reason);
+    expect(silent).toEqual(["storage-unknown"]);
+  });
+});
+
+describe("storageFailure", () => {
+  it("answers TRANSIENT with the reason, its text, its hint and the original error", () => {
+    const cause = errorWith({ code: "EACCES" }, "EACCES: permission denied, open '/srv/blobs/a.txt'");
+    expect(storageFailure('store: could not write "a.txt"', cause)).toEqual({
+      code: "TRANSIENT",
+      status: 503,
+      message: 'store: could not write "a.txt": access denied',
+      retryable: false,
+      details: { reason: "storage-access-denied" },
+      cause,
+      hint: STORAGE_REASONS["storage-access-denied"].hint,
+    });
+  });
+
+  it("marks a store that may answer later as retryable", () => {
+    expect(storageFailure("store: could not list", errorWith({ code: "ECONNREFUSED" }))).toMatchObject({ retryable: true, details: { reason: "storage-unreachable" } });
+  });
+
+  it("puts the reason beside the details of the caller and does not let them replace it", () => {
+    expect(storageFailure("restore: could not write the image", errorWith({ code: "ENOSPC" }), { bytes: 7, reason: "other" }).details).toEqual({ bytes: 7, reason: "storage-full" });
+  });
+
+  it("carries no hint when the cause is unknown", () => {
+    const error = storageFailure("store: could not list", new Error("boom"));
+    expect(error).toMatchObject({ message: "store: could not list: cause unknown", retryable: false });
+    expect(error).not.toHaveProperty("hint");
+  });
+});
+
+describe("wroteNothing", () => {
+  it("holds only for a refusal that comes before the first byte", () => {
+    const certain = Object.keys(STORAGE_REASONS).filter((reason) => wroteNothing(failure("TRANSIENT", "store: could not write", { details: { reason } })));
+    expect(certain.sort()).toEqual(["storage-access-denied", "storage-credentials-rejected", "storage-missing", "storage-read-only"]);
+  });
+
+  it("does not hold for an error that says nothing about its cause", () => {
+    expect(wroteNothing(new Error("boom"))).toBe(false);
+  });
+});
