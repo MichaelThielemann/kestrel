@@ -589,7 +589,7 @@ bare process without a server, anonymous resident memory):
 
 | Original | limit 1 | limit 2 |
 |---|---|---|
-| 24 MP progressive JPEG turned by EXIF | 203–207 MB | 271–285 MB |
+| 24 MP JPEGs, alternately turned by EXIF and progressive | 203–207 MB | 271–285 MB |
 | 49 MP baseline JPEG | 227–228 MB | 281–284 MB |
 | 49 MP progressive JPEG | 281 MB | 448–475 MB |
 | 49 MP progressive JPEG turned by EXIF | 376–377 MB | killed at 512 MB |

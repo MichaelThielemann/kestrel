@@ -554,6 +554,42 @@ describe("images/default: another instance relies on a picture whose holder has 
   });
 });
 
+describe("images/default: a holder that is asked again each time it lets a picture go", () => {
+  it("lets go after a few rounds, and a run in the background renders what was asked last", async () => {
+    const w = await world();
+    const other = await w.open();
+    let asked = 0;
+    let holding = false;
+    const db: Persistence = {
+      ...w.db,
+      updateMany: async (...args: Parameters<Persistence["updateMany"]>) => {
+        const [collection, filter, patch] = args;
+        if (holding && asked < 6 && collection === ITEMS && filter.mediaId === "a" && "writer" in patch && patch.writer === "") {
+          asked += 1;
+          expectOk(await other.setFraming("a", { focus: { x: asked / 10, y: 0, w: 0.1, h: 0.1 } }));
+        }
+        return w.db.updateMany(...args);
+      },
+    };
+    const images = await w.open({ db });
+    await rendered(w, images, ["a"]);
+    const { run } = await busyWith(w, images, "b");
+    holding = true;
+    expectOk(await images.plan(["a"]));
+    holding = false;
+    expect(asked).toBe(6);
+    expect(await w.item("a")).toMatchObject({ writer: "" });
+    expect(await w.asked("a")).toBe(true);
+    expect(w.renders.started).toEqual(["b/thumb"]);
+    w.renders.letGo();
+    await run;
+    for (const instance of [images, other]) await whenIdle(instance);
+    expect(await w.item("a")).toMatchObject({ writer: "", request: "" });
+    expect((await w.rows("a")).find((row) => row.size === "square")).toMatchObject({ state: "done", renderedCrop: "350,0,600,600" });
+    await Promise.all([images.close(), other.close()]);
+  });
+});
+
 describe("images/default: crops that arrive faster than their picture renders", () => {
   it("do not keep the slot from the other pictures", async () => {
     const w = await world();
