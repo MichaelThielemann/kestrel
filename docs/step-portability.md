@@ -88,6 +88,7 @@ prefix).
 | `authn.requireAbsentUser` | beside |
 | `authn.createUser` | beside |
 | `authn.identifyActor` | beside |
+| `authn.checkRecipient` | beside |
 | `authn.importUser` | beside |
 | `authn.planImport` | beside |
 | `authn.listUsers` | beside |

@@ -246,6 +246,9 @@ lockout recovery raises), `helpers/persistence.owned` (`ownedPersistence`),
 `helpers/transfer` (`GENERATED_ID`, `isGeneratedId` — the lower-case UUID form every module generates its ids in,
 the only form a step that takes an id from outside accepts — and `actorSteps`, `actorStepDescriptions`,
 the `authn.identifyActor` step an authn module builds on its own user lookup),
+`helpers/recipient` (`recipientSteps`, `recipientStepDescriptions`, `RecipientRefusal` — the `authn.checkRecipient` step
+an authn module builds on the same lookup and on its optional `authz@1` provider: it ends an event run that would notify
+an account that is gone, deactivated or without a permission),
 `helpers/password` (`hashPassword`, `hashPasswordAsync`, `checkPasswordHash`, `malformedHashError`, `deriveKey`,
 `verifyParsedPassword`, `verifyPassword`, `verifyPasswordAsync`, `weakerThan`, `SCRYPT_PARAMS`, `SCRYPT2_PARAMS`,
 `MAX_SCRYPT_MEMORY`),

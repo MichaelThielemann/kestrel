@@ -227,6 +227,7 @@ username is `CONFLICT` (409), the last admin guard is `LAST_ADMIN` (409).
 | `authn.loadSession` | `token` | `result` | `UNAUTHENTICATED`, `TRANSIENT` |
 | `authn.createUser` | – | `result` | `VALIDATION`, `CONFLICT`, `TRANSIENT` |
 | `authn.identifyActor` | `actor` | `identity` | `UNAUTHENTICATED`, `FORBIDDEN` (not an event run), `TRANSIENT` |
+| `authn.checkRecipient:<path>?permission=<permission>` | `payload` | `result?` | `VALIDATION`, `FORBIDDEN` (not an event run), `TRANSIENT` |
 | `authn.importUser` | `params.id` | `result` | `VALIDATION`, `CONFLICT` (`details.reason` `exists` or `username`), `TRANSIENT` |
 | `authn.planImport` | `params.id` | `importCheck` | `VALIDATION`, `TRANSIENT` |
 | `authn.listUsers` | – | `result` | `TRANSIENT` |
@@ -241,6 +242,15 @@ username is `CONFLICT` (409), the last admin guard is `LAST_ADMIN` (409).
 | `authn.endSessions` | `identity`, `params.id` | `result` | `VALIDATION` (self), `TRANSIENT` |
 | `authn.requireRecentAuth:<seconds>` | `token` | – | `UNAUTHENTICATED`, `REAUTH_REQUIRED`, `TRANSIENT` |
 | `authn.confirmPassword` | `token` | `result` | `VALIDATION`, `UNAUTHENTICATED`, `TRANSIENT` |
+
+**Checking a recipient.** `authn.checkRecipient:<path>?permission=<permission>` guards an event run that notifies one
+account, such as `authn.checkRecipient:userId?permission=pages.manage` before `inbox.deliver`. It reads the user id at
+that payload path and asks `authz@1` with the account's current roles. The run ends without an error, and with the
+reason in the result, when the account does not exist or is deactivated (`{ skipped: "no-account" }`) and when it lacks
+the permission (`{ skipped: "no-permission" }`). A failure to read the account or the permission fails the run, so a
+queue repeats it and no message is lost to an outage. The step writes no `identity`: the run does not act as that
+account. It runs only on an event trigger, and boot fails when a pipeline uses it without a provider of `authz@1`. It
+is this module's own step, not part of the `authn` step set.
 
 **Importing users.** Three steps serve a pipeline that writes a user taken from a file, outside any request.
 They are this module's own, not part of the `authn` step set. `authn.identifyActor` runs only on an event trigger
@@ -328,6 +338,7 @@ concerns), an e-mail field.
 | `authn.requireAbsentUser` | Require that params.id is the id of no user, active or not; the guard of the routes that clean up after a deleted user. An id that is not a UUID, the form of every user id, is refused | `params.id` | – | – | – | 400 params.id is not a user id; 409 the user still exists | beside | yes |
 | `authn.createUser` | Create a user | – | `result` | { username: string, password: string, roles?: string[] } | { id: string, username: string, roles: string[], active: boolean, createdAt: number, … } | 400 invalid input; 409 another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`) | beside | no |
 | `authn.identifyActor` | Identify the user an event run acts for (actor.userId) with the account's current claims; refuses any trigger but an event, and an unknown or deactivated account | `actor` | `identity` | – | – | 401 the run names no acting user, or the account does not exist or is deactivated; 403 the run's trigger is not an event | beside | no |
+| `authn.checkRecipient:<arg>` | End an event run without an error unless the account at payload.<arg> exists, is active and holds the permission; the result names the reason and no account. A failure to read either fails the run | `payload` | `result?` | – | – (ends: { skipped: "no-account" \| "no-permission", … }) | 400 the event names no account at that path; 403 the run's trigger is not an event | beside | yes |
 | `authn.importUser` | Create the user of an imported entry under params.id, deactivated and with a password nobody knows; an administrator sets a password and activates it. Only a lower-case UUID is accepted as id | `params.id` | `result` | { username: string, roles?: string[], active?: boolean } | { id: string, username: string, roles: string[], active: boolean, createdAt: number, … } | 400 the id is not a lower-case UUID, or the name or a role is empty; 409 the id is taken (`details.reason` `exists`) or another user has the name, trimmed, in NFC and ignoring letter case (`username`) | beside | no |
 | `authn.planImport` | Compare an imported user with the stored user of params.id, else with the one whose name matches trimmed, in NFC and ignoring letter case, and write the verdict to importCheck; writes nothing else | `params.id` | `importCheck` | { username: string, roles?: string[], active?: boolean } | – | 400 the id is not a lower-case UUID, or the name or a role is empty | beside | no |
 | `authn.listUsers` | List users | – | `result` | – | object[] | – | beside | no |

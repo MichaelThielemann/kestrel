@@ -1136,6 +1136,12 @@ section and later are checked against the rule reference.
   event started. The module raises no event and writes no audit entry. `examples/minimal` wires
   `GET /admin/inbox`, `GET /admin/inbox/unread`, `POST /admin/inbox/read`, `POST /admin/inbox/remove`, a message on
   `user.updated` and the clean-up.
+- `authn-single`, `authn-multi`: `authn.checkRecipient:<path>?permission=<permission>` guards an event run that notifies
+  one account. It ends the run without an error when the account is gone, deactivated or without the permission in
+  `authz@1`, naming the reason and no account, and fails it when either cannot be read, so a queue repeats it. It writes
+  no `identity`, runs only on an event trigger and refuses the boot without a provider of `authz@1`, which
+  `authn-single` now takes as an optional dependency. `contracts`: `helpers/recipient` (`recipientSteps`,
+  `recipientStepDescriptions`) builds the step for any authn module.
 - `transfer-default`: `transfer.failed` is raised once, with `jobId`, `userId`, `kind` and `reason`, when a job ends in
   phase `failed` without finishing: an upload that is refused (a checksum that does not match, an archive that fails
   staging), or an export that cannot be read or packed. The module declares it in `emits`, so

@@ -1564,6 +1564,7 @@
         "authn.requireAbsentUser",
         "authn.createUser",
         "authn.identifyActor",
+        "authn.checkRecipient",
         "authn.importUser",
         "authn.planImport",
         "authn.listUsers",
@@ -13737,6 +13738,41 @@
           "401": "the run names no acting user, or the account does not exist or is deactivated",
           "403": "the run's trigger is not an event"
         }
+      }
+    },
+    {
+      "name": "authn.checkRecipient",
+      "module": "authn/multi",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "End an event run without an error unless the account at payload.<arg> exists, is active and holds the permission; the result names the reason and no account. A failure to read either fails the run",
+        "reads": [
+          "payload"
+        ],
+        "writes": [
+          "result?"
+        ],
+        "terminalOutput": {
+          "type": "object",
+          "properties": {
+            "skipped": {
+              "type": "string",
+              "enum": [
+                "no-account",
+                "no-permission"
+              ]
+            }
+          },
+          "required": [
+            "skipped"
+          ]
+        },
+        "errors": {
+          "400": "the event names no account at that path",
+          "403": "the run's trigger is not an event"
+        },
+        "atomicSafe": true
       }
     },
     {

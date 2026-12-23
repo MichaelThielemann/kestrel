@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { AUTHN } from "@michaelthielemann/kestrel-contracts/authn";
+import { AUTHZ, type Authz } from "@michaelthielemann/kestrel-contracts/authz";
+import { recipientStepDescriptions, recipientSteps } from "@michaelthielemann/kestrel-contracts/helpers/recipient";
 import { sessionCookie, sessionStepDescriptions, sessionSteps } from "@michaelthielemann/kestrel-contracts/helpers/session";
 import { actorStepDescriptions, actorSteps } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import type { Context } from "@michaelthielemann/kestrel/context";
@@ -27,14 +29,17 @@ function credentials(payload: Record<string, unknown>): Record<string, string> {
 
 const IDENTITY_OUTPUT: JsonSchema = { type: "object", properties: { id: { type: "string" }, claims: { type: "object", properties: { roles: { type: "array", items: { type: "string" } } }, required: ["roles"], additionalProperties: true } }, required: ["id", "claims"] };
 
+type Instance = AuthnSingle & { readonly authz: Authz | undefined };
+
 export default defineModule({
   name: "authn/single",
   provides: [AUTHN],
   requires: [],
+  optional: [AUTHZ],
   configSchema,
 
-  async setup(config): Promise<AuthnSingle> {
-    return createAuthnSingle(config);
+  async setup(config, deps): Promise<Instance> {
+    return { ...createAuthnSingle(config), authz: deps.find(AUTHZ) };
   },
 
   steps: (authn) => ({
@@ -47,6 +52,7 @@ export default defineModule({
     },
     ...sessionSteps(authn, () => authn.sessionCookie),
     ...actorSteps((id) => authn.actorIdentity(id)),
+    ...recipientSteps((id) => authn.actorIdentity(id), () => authn.authz),
   }),
 
   describe: () => ({
@@ -54,5 +60,6 @@ export default defineModule({
     ...sessionStepDescriptions,
     loadIdentity: { effect: "none", summary: "Current identity", reads: ["identity"], writes: ["result"], output: IDENTITY_OUTPUT, errors: { 401: "not authenticated" } },
     ...actorStepDescriptions,
+    ...recipientStepDescriptions,
   }),
 });

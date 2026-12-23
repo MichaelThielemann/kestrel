@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { AUTHN } from "@michaelthielemann/kestrel-contracts/authn";
-import { AUTHZ } from "@michaelthielemann/kestrel-contracts/authz";
+import { AUTHZ, type Authz } from "@michaelthielemann/kestrel-contracts/authz";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { announceRecoveries } from "@michaelthielemann/kestrel-contracts/helpers/events.recovery";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import "@michaelthielemann/kestrel-contracts/verifiedUser";
 import "@michaelthielemann/kestrel-contracts/transferContext";
+import { recipientStepDescriptions, recipientSteps } from "@michaelthielemann/kestrel-contracts/helpers/recipient";
 import { actorStepDescriptions, actorSteps } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import { clearedSessionCookie, sessionCookie, sessionStepDescriptions, sessionSteps, NOT_AUTHENTICATED } from "@michaelthielemann/kestrel-contracts/helpers/session";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
@@ -105,7 +106,7 @@ function windowSeconds(arg: string): number {
   return Number(arg);
 }
 
-type Instance = AuthnMulti & { readonly recoveryFor: string | null; readonly logger: Logger; announce?: () => () => Promise<void>; settle?: (() => Promise<void>) | undefined; settling?: Promise<void> | undefined };
+type Instance = AuthnMulti & { readonly recoveryFor: string | null; readonly logger: Logger; readonly authz: Authz | undefined; announce?: () => () => Promise<void>; settle?: (() => Promise<void>) | undefined; settling?: Promise<void> | undefined };
 
 const RECOVERY_EVENT = "user.passwordSet";
 
@@ -131,7 +132,7 @@ export default defineModule({
     const guarded = await guardStorage(storage(), { db: deps.get(PERSISTENCE), mode: config.storageMigrations });
     if (isErr(guarded)) throw new Error(guarded.error.message);
     const authn = await createAuthnMulti(config, deps.get(PERSISTENCE), Date.now, deps.find(AUTHZ), deps.logger);
-    const instance: Instance = { ...authn, recoveryFor: config.recovery === undefined ? null : recoveryName(config.recovery.username), logger: deps.logger };
+    const instance: Instance = { ...authn, recoveryFor: config.recovery === undefined ? null : recoveryName(config.recovery.username), logger: deps.logger, authz: deps.find(AUTHZ) };
     const db = deps.get(PERSISTENCE);
     const events = deps.find(EVENTS);
     const listening = events !== undefined && deps.eventTriggers.some((entry) => entry.event === RECOVERY_EVENT);
@@ -204,6 +205,7 @@ export default defineModule({
       return ok({ ...ctx, result: created.value });
     },
     ...actorSteps((id) => authn.actorIdentity(id)),
+    ...recipientSteps((id) => authn.actorIdentity(id), () => authn.authz),
     importUser: async (ctx: Context) => {
       const user = importedUser(ctx);
       if (typeof user === "string") return ctx.fail("VALIDATION", `authn.importUser: ${user}`);
@@ -399,6 +401,7 @@ export default defineModule({
       errors: { 400: "invalid input", 409: "another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`)" },
     },
     ...actorStepDescriptions,
+    ...recipientStepDescriptions,
     importUser: {
       effect: "write",
       summary: "Create the user of an imported entry under params.id, deactivated and with a password nobody knows; an administrator sets a password and activates it. Only a lower-case UUID is accepted as id",

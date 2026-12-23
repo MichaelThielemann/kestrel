@@ -1,6 +1,6 @@
 # authn/single
 One user from config (`username`, scrypt `passwordHash`, `roles` → `claims.roles`), sessions held in memory with a TTL.
-Needs no other contract.
+Needs no other contract; `authz@1` is optional and used only by `authn.checkRecipient`.
 
 Every step returns a `Result`; the in-memory implementation never answers `TRANSIENT`, so the only
 client-visible failure is `UNAUTHENTICATED` (401). `authn.loadIdentity` and `authn.logout` expect a
@@ -10,6 +10,12 @@ pipeline that runs `authn.requireUser` first (boot's dataflow check enforces it)
 `authn.identifyActor` writes the configured user's `identity` for an event run whose `actor.userId` is the
 configured `username`; another user is `UNAUTHENTICATED`, a trigger other than an event `FORBIDDEN`. It is a step
 of this module, not part of the `authn` step set.
+
+`authn.checkRecipient:<path>?permission=<permission>` guards an event run that notifies one account: the user id at
+that payload path must be the configured `username` and hold the permission in `authz@1`. Otherwise the run ends without
+an error, with `{ skipped: "no-account" }` or `{ skipped: "no-permission" }`. A failure of `authz@1` fails the run, a
+trigger other than an event is `FORBIDDEN`, and without a provider of `authz@1` boot fails. It writes no `identity` and
+is a step of this module as well.
 
 Login derives the scrypt key on the libuv thread pool (`verifyPasswordAsync`) and does so for any
 username, so a wrong username takes as long as a wrong password.
@@ -55,7 +61,7 @@ multi-factor requirement uses `authn-multi` with `mfa-totp`.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-authn-single` – module `authn/single`: provides `authn@1`.
+`@michaelthielemann/kestrel-authn-single` – module `authn/single`: provides `authn@1`; optional `authz@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|
@@ -73,5 +79,6 @@ multi-factor requirement uses `authn-multi` with `mfa-totp`.
 | `authn.loadIdentity` | Current identity | `identity` | `result` | – | { id: string, claims: object, … } | 401 not authenticated | portable | no |
 | `authn.logout` | End the current session and remove the session cookie | `token` | `responseHeaders`, `result` | – | { ok: boolean, … } | 401 not authenticated | portable | no |
 | `authn.identifyActor` | Identify the user an event run acts for (actor.userId) with the account's current claims; refuses any trigger but an event, and an unknown or deactivated account | `actor` | `identity` | – | – | 401 the run names no acting user, or the account does not exist or is deactivated; 403 the run's trigger is not an event | beside | no |
+| `authn.checkRecipient:<arg>` | End an event run without an error unless the account at payload.<arg> exists, is active and holds the permission; the result names the reason and no account. A failure to read either fails the run | `payload` | `result?` | – | – (ends: { skipped: "no-account" \| "no-permission", … }) | 400 the event names no account at that path; 403 the run's trigger is not an event | beside | yes |
 
 <!-- kestrel-docs:end -->
