@@ -10,8 +10,8 @@ import { err, ok } from "@michaelthielemann/kestrel/result";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { DEFAULT_DECODE_ONCE_MAX_BYTES, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_MAX_ATTEMPTS, DEFAULT_RENDER_TIMEOUT_MS, ITEMS, VARIANTS, createImages } from "./impl.ts";
 import type { Config, Variant } from "./impl.ts";
-import { decodePixels, type Decoder } from "./session.ts";
-import type { Renderer } from "./generate.ts";
+import { createSessions, decodePixels, type Decoder, type Pixels, type SessionRequest } from "./session.ts";
+import { render as renderOriginal, type Renderer } from "./generate.ts";
 import type { Size } from "./sizes.ts";
 
 type MemoryBlobstore = Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }>; onPut: { current: (key: string) => void } };
@@ -438,6 +438,72 @@ describe("images/default: a decode that fails", () => {
     release.open();
     await closing;
     expectOk(await run);
+  });
+});
+
+describe("images/default: the decoded pixels are freed", () => {
+  const PLANNED = { width: 320, height: 192, format: "webp" };
+
+  function keeping(wrapped: Decoder = decodePixels): { decode: Decoder; kept: Pixels[] } {
+    const kept: Pixels[] = [];
+    return {
+      decode: async (data, options) => {
+        const pixels = await wrapped(data, options);
+        kept.push(pixels);
+        return pixels;
+      },
+      kept,
+    };
+  }
+
+  const request = (signal: AbortSignal = new AbortController().signal): SessionRequest => ({ decodeOnce: true, signal });
+
+  it("frees them when the run ends", async () => {
+    const { decode, kept } = keeping();
+    const w = await setup({ m1: await jpeg() }, { decode });
+    expectOk(await w.images.generate("m1"));
+    expect(kept.map((pixels) => pixels.data.byteLength)).toEqual([0]);
+    expect(await w.states()).toEqual(["done", "done"]);
+  });
+
+  it("keeps them and their share of the budget until a render that is still running has settled", async () => {
+    const { decode, kept } = keeping();
+    const open = createSessions(renderOriginal, decode, PICTURE);
+    const data = await jpeg();
+    const session = await open(data, request());
+    const running = session.render(THUMB, PLANNED);
+    session.close();
+    expect(kept[0]!.data.byteLength).toBe(PICTURE);
+    const meanwhile = await open(data, request());
+    expect(meanwhile.decoded).toBe(false);
+    const rendered = await running;
+    expect([rendered.width, rendered.height]).toEqual([320, 192]);
+    const stats = await sharp(rendered.data).stats();
+    expect(Math.round(stats.channels[2]!.mean)).toBeGreaterThan(140);
+    expect(kept[0]!.data.byteLength).toBe(0);
+    const after = await open(data, request());
+    expect(after.decoded).toBe(true);
+    after.close();
+    await expect(session.render(THUMB, PLANNED)).rejects.toThrow(/closed/);
+  });
+
+  it("frees the pixels of a decode nobody waits for any more", async () => {
+    const abandoned = new AbortController();
+    const { decode, kept } = keeping(async (data, options) => {
+      abandoned.abort();
+      return decodePixels(data, options);
+    });
+    const open = createSessions(renderOriginal, decode, PICTURE);
+    const session = await open(await jpeg(), request(abandoned.signal));
+    expect(session.decoded).toBe(false);
+    expect(kept.map((pixels) => pixels.data.byteLength)).toEqual([0]);
+  });
+
+  it("leaves pixels alone that are only a part of a larger buffer", async () => {
+    const shared = new Uint8Array(PICTURE + 8);
+    const open = createSessions(renderOriginal, async () => ({ data: shared.subarray(8), width: WIDTH, height: HEIGHT, channels: 3 }), PICTURE);
+    (await open(await jpeg(), request())).close();
+    expect(shared.byteLength).toBe(PICTURE + 8);
   });
 });
 

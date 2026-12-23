@@ -538,6 +538,8 @@ progressive (an interlaced PNG included) or turned by its EXIF orientation, beca
 while it is decoded. The default of 160000000 holds two plain pictures of 24 megapixels, or one progressive or
 turned picture of 26; with transparency a picture takes a third more. `0` turns it off. A run that does not fit
 reads the original for every size, at once and without waiting, and so does a renderer of its own.
+The pixels are freed, and their share given back, when the run ends; a render that is still running then, after a
+timeout, keeps both until it has settled.
 
 If the decode fails, what it reserved is given back and the run reads the original for every size, so each size
 records its own attempt and error. The decode has its own `renderTimeoutMs`; if it times out, the first open size
@@ -570,10 +572,15 @@ server, resident memory over that at the start of the renders, two runs each, th
 
 | Original (24 MP) | reserved | one, per size | one, default | five, per size | five, default |
 |---|---|---|---|---|---|
-| baseline JPEG | 72 MB | 85–86 MB | 128–134 MB | 245–251 MB | 361–363 MB |
-| JPEG turned by EXIF | 144 MB | 133–150 MB | 186–187 MB | 447–478 MB | 452–489 MB |
-| progressive JPEG | 144 MB | 151–158 MB | 148–150 MB | 466–501 MB | 466–520 MB |
-| PNG | 72 MB | 63–66 MB | 133–135 MB | 186–187 MB | 308–318 MB |
+| baseline JPEG | 72 MB | 85–89 MB | 134 MB | 243–250 MB | 348–367 MB |
+| JPEG turned by EXIF | 144 MB | 145 MB | 185 MB | 392–408 MB | 475–502 MB |
+| progressive JPEG | 144 MB | 157–161 MB | 149–150 MB | 460–466 MB | 477–516 MB |
+| PNG | 72 MB | 65 MB | 134 MB | 182–185 MB | 327–328 MB |
+
+The figures for one render, in both tables, hold while one picture renders at a time. Renders of different pictures
+can overlap today: a queue that handles several events at once, the render after a saved focus or crop, and the
+repair pass of `images.resume` run beside each other, uploads and the sync job, and no limit spans them. Only the
+decoded pictures are bounded by `decodeOnceMaxBytes`; what each render needs besides adds up.
 
 **The image library's operation cache** is turned off (`sharp.cache(false)`) when the module starts, also when
 a renderer of its own is passed in. The cache keeps the decoders of recent renders open, and a progressive JPEG sits

@@ -13,7 +13,7 @@ export interface Pixels {
   channels: 1 | 2 | 3 | 4;
 }
 
-/** Decodes an original into pixels, turned as its EXIF orientation says and converted to sRGB. */
+/** Decodes an original into pixels, turned as its EXIF orientation says and converted to sRGB. The caller owns them and frees a buffer they fill completely. */
 export type Decoder = (original: Uint8Array, options: RenderOptions) => Promise<Pixels>;
 
 /** Renders the sizes of one original during one run. */
@@ -21,7 +21,7 @@ export interface RenderSession {
   /** Whether opening the session decoded the original. */
   readonly decoded: boolean;
   render(size: Size, planned: Planned): Promise<Rendered>;
-  /** Gives back what the session holds. */
+  /** Frees what the session holds and gives back its share of the budget, at once or when the last running render has settled. */
   close(): void;
 }
 
@@ -48,6 +48,14 @@ async function decodeCost(original: Uint8Array, limitInputPixels: number | undef
   return { bytes: width * height * (channels < 3 ? channels + 2 : channels) * factor, factor };
 }
 
+function resizable(buffer: ArrayBufferLike): buffer is ArrayBuffer & { transfer(byteLength: number): ArrayBuffer } {
+  return buffer instanceof ArrayBuffer && "transfer" in buffer;
+}
+
+function free({ data: { buffer, byteOffset, byteLength } }: Pixels): void {
+  if (resizable(buffer) && byteOffset === 0 && byteLength === buffer.byteLength) buffer.transfer(0);
+}
+
 function createBudget(max: number): (bytes: number) => (() => void) | null {
   let taken = 0;
   return (bytes) => {
@@ -58,6 +66,35 @@ function createBudget(max: number): (bytes: number) => (() => void) | null {
       if (held) taken -= bytes;
       held = false;
     };
+  };
+}
+
+function decodedSession(decoded: Pixels, options: RenderOptions, release: () => void): RenderSession {
+  let pixels: Pixels | null = decoded;
+  let running = 0;
+  let closed = false;
+  const freeWhenUnread = (): void => {
+    if (!closed || running > 0 || pixels === null) return;
+    free(pixels);
+    pixels = null;
+    release();
+  };
+  return {
+    decoded: true,
+    render: async (size, planned) => {
+      if (closed || pixels === null) throw new Error("the render session is closed");
+      running += 1;
+      try {
+        return await renderPixels(pixels, size, planned, options);
+      } finally {
+        running -= 1;
+        freeWhenUnread();
+      }
+    },
+    close: () => {
+      closed = true;
+      freeWhenUnread();
+    },
   };
 }
 
@@ -79,6 +116,7 @@ export function createSessions(renderImage: Renderer, decode: Decoder | null, ma
       throw cause;
     }
     if (signal.aborted) {
+      free(pixels);
       release();
       return fromOriginal;
     }
@@ -86,19 +124,11 @@ export function createSessions(renderImage: Renderer, decode: Decoder | null, ma
     if (needed > cost.bytes) {
       release();
       release = take(needed);
-      if (release === null) return fromOriginal;
+      if (release === null) {
+        free(pixels);
+        return fromOriginal;
+      }
     }
-    const held = release;
-    return {
-      decoded: true,
-      render: async (size, planned) => {
-        if (pixels === null) throw new Error("the render session is closed");
-        return renderPixels(pixels, size, planned, options);
-      },
-      close: () => {
-        pixels = null;
-        held();
-      },
-    };
+    return decodedSession(pixels, options, release);
   };
 }
