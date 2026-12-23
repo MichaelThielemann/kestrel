@@ -6,8 +6,8 @@ import { createFileComparison, storedNames, type FileComparison } from "./compar
 import { nextTurn, sha256, sha256InSlices } from "./encoding.ts";
 import type { IndexEntry } from "./entries.ts";
 import type { ExportCount, IndexCollection } from "./indexes.ts";
-import { createOwnedFiles, filesDigest, isCertain, leftAsTheyAre, recordedDigest, stoppedFailure, WRITE_ROUNDS, type OwnedFilePut, type OwnedFileRecord, type OwnedFileRecords, type OwnedFilesConfig, type OwnedFilesDeps } from "./ownedfiles.ts";
-import { cutAtWord, SEARCH_CONTENT_TYPE, SEARCH_DIRECTORY, searchContentOf, searchEntryOf, searchFileName, searchLinePieces, searchPageOf, type SearchPage, type SearchText } from "./search.ts";
+import { createOwnedFiles, filesDigest, isCertain, leftAsTheyAre, recordedDigest, stoppedFailure, WRITE_ROUNDS, type OwnedFilePut, type OwnedFileRecord, type OwnedFileRecords, type OwnedFilesConfig, type OwnedFilesDeps, type OwnedFileVersion } from "./ownedfiles.ts";
+import { cutAtWord, SEARCH_CONTENT_TYPE, SEARCH_DIRECTORY, searchContentOf, searchEntryOf, searchFileName, searchLinePieces, searchPageOf, type SearchContent, type SearchPage, type SearchText } from "./search.ts";
 import type { SearchCollection } from "./search-format.ts";
 import type { SearchCollectionPlan } from "./searchplan.ts";
 import { createSearchSources } from "./searchsources.ts";
@@ -44,9 +44,7 @@ export interface SearchFilesDeps {
   defaultLocale?: string | undefined;
   /** Every page the index files list, read afresh, and how many outputs serve a file. */
   collect(): Promise<Result<IndexCollection, KestrelError>>;
-  /** The same for the published pages, rendered or not. */
-  collectWaiting(): Promise<Result<IndexCollection, KestrelError>>;
-  /** Whether published documents wait for their first render and no export has written the files before. */
+  /** Whether published documents wait for their first render and no export has written the files before; asked while no output serves a file. */
   waitsForRender(): Promise<Result<boolean, KestrelError>>;
   records: OwnedFileRecords;
   stopping(): boolean;
@@ -131,7 +129,7 @@ function ownersOf(entries: readonly IndexEntry[], locale: string): Map<string, s
   return new Map(entries.filter((entry) => entry.locale === locale).map((entry) => [entry.path, ownerOf(entry)]));
 }
 
-function isLineOf(line: string, { path, title, description }: IndexEntry): boolean {
+function isTitledAs(line: string, { path, title, description }: IndexEntry): boolean {
   const shown: unknown = JSON.parse(line);
   const own = searchEntryOf({ url: path, title, description }, { headings: [], text: "" });
   return isRecord(shown) && shown.title === own.title && shown.description === own.description;
@@ -145,11 +143,28 @@ export function holdsForeignPage(entry: IndexEntry, hash: string): boolean {
   return writer === null || (writer !== entry.rowId && !(entry.sharedWith ?? []).includes(writer));
 }
 
+type Listing = Omit<IndexCollection, "candidates" | "seen">;
+
+interface StoredFile {
+  version: OwnedFileVersion | undefined;
+  content: SearchContent | null;
+}
+
+function anchoredOn(path: string, collections: readonly SearchCollection[]): Pick<SearchPage, "anchored"> {
+  return { anchored: new Map(collections.flatMap(({ source }) => (source?.page === path && source.anchor !== undefined ? [[source.anchor, source.anchored ?? []] as const] : []))) };
+}
+
+function isLineOf(entry: IndexEntry, { line, index }: { line: string; index: number }, version: OwnedFileVersion | undefined): "recorded" | "titled" | null {
+  const recorded = version === undefined ? "" : ownerAt(version.owners, index);
+  if (recorded === ownerOf(entry)) return "recorded";
+  return recorded === "" && isTitledAs(line, entry) ? "titled" : null;
+}
+
 export interface SearchFiles {
   /** Writes the search index file of every delivered locale from the stored HTML. With `alone` it does not let other due work run between two pages. */
   exportAll(alone?: boolean): Promise<Result<ExportCount, KestrelError>>;
-  /** Takes every page that is not among the entries of `collected` out of the stored files and the kept texts, and removes the file of a locale that is not delivered. While published pages wait for their first render it takes out only what is not theirs. */
-  prune(collected: Pick<IndexCollection, "candidates" | "entries">): Promise<Result<void, KestrelError>>;
+  /** Takes every page that is not among the entries of `collected` out of the stored files and the kept texts, removes the files `removeLeftovers` does, and answers how many entries stay. */
+  prune(collected: Listing): Promise<Result<{ entries: number }, KestrelError>>;
   /** Removes the recorded files that belong to no delivered locale, and all of them without `enabled`, each only while it holds what an export wrote. */
   removeLeftovers(): Promise<Result<void, KestrelError>>;
   /** Compares the stored files with their records, see {@link createFileComparison}. */
@@ -203,6 +218,15 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     };
   };
 
+  const readStored = async (name: string, locale: string, record: OwnedFileRecord): Promise<Result<StoredFile | null, KestrelError>> => {
+    const stored = await blobs.get(files.keyOf(name));
+    if (isErr(stored) && stored.error.code !== "NOT_FOUND") return stored;
+    const body = isErr(stored) ? null : stored.value;
+    if (body === null) return ok(null);
+    const hash = await sha256InSlices(body);
+    return ok({ version: record.find((candidate) => candidate.hash === hash), content: searchContentOf(new TextDecoder().decode(body), locale) });
+  };
+
   const writeLocale = async (locale: string, readPage: PageReader, round = 1): Promise<Result<{ entries: number; hash: string }, KestrelError>> => {
     await nextTurn();
     if (deps.stopping()) return err(stoppedFailure());
@@ -212,14 +236,28 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     const collected = await deps.collect();
     if (isErr(collected)) return collected;
     cache.keepOnly(rowIdsOf(collected.value.entries));
+    const before = collected.value.waiting === 0 ? ok(null) : await readStored(name, locale, basis.value);
+    if (isErr(before)) return before;
+    const keptLines = new Map((before.value?.content?.lines ?? []).map(({ url, line }, index) => [url, { line, index }]));
     const lines: string[] = [];
     let owners = "";
-    const listed = new Map<string, PageText>();
+    const listed = new Map<string, Pick<SearchPage, "anchored">>();
     const left = new Map<string, "page-noindex" | "page-not-rendered">();
     const anchors = sources.anchors(collected.value);
     for (const entry of collected.value.entries) {
       if (entry.locale !== locale) continue;
       if (deps.stopping()) return err(stoppedFailure());
+      if (entry.waits === true) {
+        const kept = keptLines.get(entry.path);
+        if (kept === undefined || isLineOf(entry, kept, before.value?.version) === null) {
+          left.set(entry.path, "page-not-rendered");
+          continue;
+        }
+        listed.set(entry.path, anchoredOn(entry.path, before.value?.content?.collections ?? []));
+        lines.push(kept.line);
+        owners += ownerOf(entry);
+        continue;
+      }
       const page = await readPage(entry, anchors.get(entry.rowId) ?? []);
       if (isErr(page)) return page;
       const where = { type: entry.type, id: entry.docId, locale, path: entry.path };
@@ -267,6 +305,7 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     const readPage = pageReader();
     const anchors = sources.anchors(collected.value);
     for (const entry of collected.value.entries) {
+      if (entry.waits === true) continue;
       if (!alone) await deps.interleave();
       if (deps.stopping()) return err(stoppedFailure());
       const page = await readPage(entry, anchors.get(entry.rowId) ?? []);
@@ -283,62 +322,45 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     return ok({ entries, seen, files: filesDigest(hashes) });
   };
 
-  interface Listing extends Pick<IndexCollection, "candidates" | "entries" | "delivered"> {
-    waiting: boolean;
-  }
-
-  const listingOf = async (collected: Pick<IndexCollection, "candidates" | "entries" | "delivered">): Promise<Result<Listing, KestrelError>> => {
-    const waits = collected.candidates === 0 ? await deps.waitsForRender() : ok(false);
-    if (isErr(waits)) return waits;
-    if (!waits.value) return ok({ ...collected, waiting: false });
-    const published = await deps.collectWaiting();
-    return isErr(published) ? published : ok({ ...published.value, waiting: true });
-  };
-
-  const pruneLocale = async (locale: string, listing: Listing, relist: () => Promise<Result<Listing, KestrelError>>): Promise<Result<{ behind: boolean; again?: boolean }, KestrelError>> => {
+  const pruneLocale = async (locale: string, listing: Listing, relist: () => Promise<Result<Listing, KestrelError>>): Promise<Result<{ entries: number; behind: boolean; again?: boolean }, KestrelError>> => {
     const name = searchFileName(locale);
     const record = await files.record(name);
     if (isErr(record)) return record;
     const known = files.held(name, record.value);
     if (known !== undefined) {
       const current = new Set(ownersOf(listing.entries, locale).values());
-      if (ownersIn(known.owners).every((owner) => current.has(owner))) return ok({ behind: false });
+      const owners = ownersIn(known.owners);
+      if (owners.every((owner) => current.has(owner))) return ok({ entries: owners.length, behind: false });
     }
     files.release(name);
-    const stored = await blobs.get(files.keyOf(name));
-    if (isErr(stored) && stored.error.code !== "NOT_FOUND") return stored;
-    const body = isErr(stored) ? null : stored.value;
-    if (body === null) {
+    const stored = await readStored(name, locale, record.value);
+    if (isErr(stored)) return stored;
+    if (stored.value === null) {
       const discarded = await files.discard(name, record.value);
       if (isErr(discarded)) return discarded;
       if (!discarded.value) files.hold(name, { hash: "", owners: "" }, []);
-      return ok({ behind: false, again: discarded.value });
+      return ok({ entries: 0, behind: false, again: discarded.value });
     }
-    const hash = await sha256InSlices(body);
-    const version = record.value.find((candidate) => candidate.hash === hash);
-    const content = searchContentOf(new TextDecoder().decode(body), locale);
+    const { version, content } = stored.value;
     const lines = content?.lines ?? null;
     const isAttributed = version !== undefined && version.owners.length === (lines ?? []).length * OWNER_CHARS;
-    if (lines === null && listing.waiting && version?.owners === "") return ok({ behind: false });
+    if (lines === null && listing.waiting > 0 && version?.owners === "") return ok({ entries: 0, behind: false });
     if (lines === null && version === undefined) {
       const copyGone = await files.removeOwnCopy(name, record.value);
-      return isErr(copyGone) ? copyGone : ok({ behind: false });
+      return isErr(copyGone) ? copyGone : ok({ entries: 0, behind: false });
     }
     const kept = ({ entries, waiting }: Listing): Content & { urls: Set<string>; behind: boolean } => {
       const current = new Map(entries.filter((entry) => entry.locale === locale).map((entry) => [entry.path, entry]));
-      const result = { collections: isAttributed || waiting ? (content?.collections ?? []) : [], lines: [] as string[], owners: "", urls: new Set<string>(), behind: lines === null };
+      const result = { collections: isAttributed || waiting > 0 ? (content?.collections ?? []) : [], lines: [] as string[], owners: "", urls: new Set<string>(), behind: lines === null };
       for (const [index, { url, line }] of (lines ?? []).entries()) {
         const entry = current.get(url);
         if (entry === undefined) continue;
-        const owner = ownerOf(entry);
-        const recorded = version === undefined ? "" : ownerAt(version.owners, index);
-        if (recorded !== owner && !(waiting && recorded === "" && isLineOf(line, entry))) {
-          result.behind ||= !waiting;
-          continue;
-        }
+        const own = isLineOf(entry, { line, index }, version);
+        if (own !== "recorded") result.behind ||= entry.waits !== true;
+        if (own === null || (own === "titled" && waiting === 0)) continue;
         result.lines.push(line);
         result.urls.add(url);
-        result.owners += owner;
+        result.owners += ownerOf(entry);
       }
       return result;
     };
@@ -348,56 +370,57 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
       if (isErr(copied)) return copied;
       if (!isCertain(record.value) || !copied.value) {
         const settled = await put(name, locale, left, record.value);
-        return isErr(settled) ? settled : ok({ behind: false, again: settled.value.again });
+        return isErr(settled) ? settled : ok({ entries: lines.length, behind: left.behind, again: settled.value.again });
       }
-      files.hold(name, version, record.value);
-      if (version.owners === left.owners) return ok({ behind: false });
+      if (version.owners === left.owners) {
+        files.hold(name, version, record.value);
+        return ok({ entries: lines.length, behind: false });
+      }
       const attributed = await put(name, locale, left, record.value);
-      return isErr(attributed) ? attributed : ok({ behind: false, again: attributed.value.again });
+      return isErr(attributed) ? attributed : ok({ entries: lines.length, behind: left.behind, again: attributed.value.again });
     }
     const fresh = await relist();
     if (isErr(fresh)) return fresh;
     left = kept(fresh.value);
     const written = await put(name, locale, { ...left, collections: sources.without(left.collections, locale, left.urls, fresh.value) }, record.value);
-    return isErr(written) ? written : ok({ behind: left.behind, again: written.value.again });
+    return isErr(written) ? written : ok({ entries: left.lines.length, behind: left.behind, again: written.value.again });
   };
 
   const isWritten = (name: string): boolean => config.enabled && names.has(name);
 
   const prune: SearchFiles["prune"] = async (collected) => {
-    const pruned = await files.locked(async (): Promise<Result<{ behind: boolean }, KestrelError>> => {
+    const pruned = await files.locked(async (): Promise<Result<{ entries: number; behind: boolean }, KestrelError>> => {
       cache.keepOnly(rowIdsOf(collected.entries));
       const leftovers = await files.removeOthers(isWritten);
       if (isErr(leftovers)) return leftovers;
-      const listing = await listingOf(collected);
-      if (isErr(listing)) return listing;
+      if (!config.enabled) return ok({ entries: 0, behind: false });
       let fresh: Listing | undefined;
       const relist = async (): Promise<Result<Listing, KestrelError>> => {
         if (fresh === undefined) {
           const again = await deps.collect();
           if (isErr(again)) return again;
-          const listed = await listingOf(again.value);
-          if (isErr(listed)) return listed;
-          fresh = listed.value;
+          fresh = again.value;
         }
         return ok(fresh);
       };
+      let entries = 0;
       let behind = false;
       for (const locale of deps.locales) {
-        let result = await pruneLocale(locale, listing.value, relist);
+        let result = await pruneLocale(locale, collected, relist);
         for (let round = 1; !isErr(result) && result.value.again === true && round < WRITE_ROUNDS; round++) {
           fresh = undefined;
-          result = await pruneLocale(locale, listing.value, relist);
+          result = await pruneLocale(locale, collected, relist);
         }
         if (isErr(result)) return result;
+        entries += result.value.entries;
         behind ||= result.value.behind || result.value.again === true;
         await nextTurn();
       }
-      return ok({ behind });
+      return ok({ entries, behind });
     });
     if (isErr(pruned)) return pruned;
     if (pruned.value.behind) await deps.onBehind();
-    return ok();
+    return ok({ entries: pruned.value.entries });
   };
 
   const digest: SearchFiles["digest"] = async () => {

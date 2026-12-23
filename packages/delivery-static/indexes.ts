@@ -154,10 +154,8 @@ export interface IndexFilesDeps {
   hasLocales: boolean;
   types: string[];
   filterFor(type: string): Filter;
-  /** Visits every candidate of `type` in pages. */
+  /** Visits every candidate of `type` in pages, the ones that wait for their first render included. */
   candidates(type: string, visit: (page: IndexCandidate[]) => Promise<Result<void, KestrelError>>): Promise<Result<void, KestrelError>>;
-  /** The same for the published pages of `type`, rendered or not, at the address their render would have. */
-  waiting(type: string, visit: (page: IndexCandidate[]) => Promise<Result<void, KestrelError>>): Promise<Result<void, KestrelError>>;
   /** Whether a document of a delivered type is published in a delivered locale whose output is not withheld. */
   publishedExists(): Promise<Result<boolean, KestrelError>>;
   /** Whether an export has ever succeeded without being skipped. Until then the files may come from a database that was lost, so an export that finds no rendered page leaves them alone. */
@@ -187,6 +185,8 @@ export interface SeenPages {
 /** Every page the index files list, and how many outputs serve a file. */
 export interface IndexCollection {
   candidates: number;
+  /** How many more pages are online but wait for their first render; their entries have `waits`. */
+  waiting: number;
   entries: IndexEntry[];
   /** Every page with a file, also one the index files leave out; absent unless a collection of the search names a page. */
   delivered?: Array<Pick<IndexCandidate, "type" | "docId" | "locale" | "path">>;
@@ -197,6 +197,8 @@ export interface IndexCollection {
 export interface ExportCount {
   entries: number;
   skipped?: true;
+  /** Set by an index export that listed pages that wait for their first render. */
+  waiting?: true;
   /** The digest of {@link SeenPages} the files depend on. */
   seen?: string;
   /** {@link filesDigest} of the files the export wrote. */
@@ -360,16 +362,19 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
 
   const namesPages = (config.search.collections ?? []).some(({ source }) => typeof source?.page === "string");
 
-  const collectFrom = async (visitPages: IndexFilesDeps["candidates"]): Promise<Result<IndexCollection, KestrelError>> => {
+  const collect = async (): Promise<Result<IndexCollection, KestrelError>> => {
     let candidates = 0;
+    let waiting = 0;
     const delivered: NonNullable<IndexCollection["delivered"]> = [];
     const watched = watchPages();
     const entries: IndexEntry[] = [];
     for (const type of deps.types) {
       const batched = content.model().types[type]?.kind === "multi";
-      const visited = await visitPages(type, async (page) => {
+      const visited = await deps.candidates(type, async (page) => {
         if (deps.stopping()) return err(stoppedFailure());
-        candidates += page.length;
+        const waits = page.filter((candidate) => candidate.waits === true).length;
+        waiting += waits;
+        candidates += page.length - waits;
         watched.add(type, page);
         if (namesPages) for (const { docId, locale, path } of page) delivered.push({ type, docId, locale, path });
         const listed = page.filter((candidate) => {
@@ -381,10 +386,8 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
       });
       if (isErr(visited)) return visited;
     }
-    return ok({ candidates, entries: dedupeEntries(entries), ...(namesPages ? { delivered } : {}), seen: watched.seen() });
+    return ok({ candidates, waiting, entries: dedupeEntries(entries), ...(namesPages ? { delivered } : {}), seen: watched.seen() });
   };
-
-  const collect = (): Promise<Result<IndexCollection, KestrelError>> => collectFrom((type, visit) => deps.candidates(type, visit));
 
   const waitsForRender = async (writes: "indexes" | "llmsFull" | "search"): Promise<Result<boolean, KestrelError>> => {
     const written = await deps.hasWritten(writes);
@@ -402,7 +405,6 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
       locales: deps.locales,
       defaultLocale: deps.defaultLocale,
       collect,
-      collectWaiting: () => collectFrom((type, visit) => deps.waiting(type, visit)),
       waitsForRender: () => waitsForRender("search"),
       records: deps.searchRecords,
       stopping: () => deps.stopping(),
@@ -434,13 +436,21 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     return ok({ indexes: digestOf((name) => listing.has(name)), llmsFull: digestOf((name) => name === LLMS_FULL_KEY), search: search.value });
   };
 
-  const sitemapPresent = async (): Promise<Result<boolean, KestrelError>> => {
-    const key = `${config.prefix}${SITEMAP_KEY}`;
+  const isPresent = async (name: IndexFileName): Promise<Result<boolean, KestrelError>> => {
+    const key = `${config.prefix}${name}`;
     const listed = await blobs.list(key);
     return isErr(listed) ? listed : ok(listed.value.some((entry) => entry.key === key));
   };
 
-  const writeIndexes = async ({ candidates, entries, seen: { list } }: IndexCollection, records: ReadonlyMap<string, OwnedFileRecord>): Promise<Result<ExportCount & { again: boolean }, KestrelError>> => {
+  const tellUntouched = (files: readonly string[], searchKept: boolean): void => {
+    const unchanged = [...files, ...(searchKept ? ["the search entries of the published pages"] : [])];
+    logWarn(logger, `delivery/static: published pages exist but none has a rendered output yet, so the export listed no pages${unchanged.length === 0 ? "" : `; unchanged: ${unchanged.join(", ")}`}`, {
+      code: "no-page-rendered",
+      hint: "fix the error the publish status of the pages shows, or run delivery.checkBuild if they were never rendered",
+    });
+  };
+
+  const writeIndexes = async ({ candidates, waiting, entries, seen: { list } }: IndexCollection, records: ReadonlyMap<string, OwnedFileRecord>, searchKept: boolean): Promise<Result<ExportCount & { again: boolean }, KestrelError>> => {
     const hashes = new Map<string, string>();
     let again = false;
     const basisOf = (name: string): OwnedFileRecord => records.get(name) ?? [];
@@ -461,10 +471,12 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     const waits = candidates === 0 ? await waitsForRender("indexes") : ok(false);
     if (isErr(waits)) return waits;
     if (waits.value) {
-      logWarn(logger, `delivery/static: published documents exist but none has a rendered output yet; sitemap.xml and llms.txt are left as they are${config.search.enabled ? ", and the search index keeps the entries of the published pages" : ""}`);
-      const present = sitemapOn ? await sitemapPresent() : ok(false);
-      if (isErr(present)) return present;
-      const robots = await writeRobots(present.value);
+      const sitemap = sitemapOn ? await isPresent(SITEMAP_KEY) : ok(false);
+      if (isErr(sitemap)) return sitemap;
+      const llms = await isPresent(LLMS_KEY);
+      if (isErr(llms)) return llms;
+      tellUntouched([...(sitemap.value ? [SITEMAP_KEY] : []), ...(llms.value ? [LLMS_KEY] : [])], searchKept);
+      const robots = await writeRobots(sitemap.value);
       if (isErr(robots)) return robots;
       const left = [...records].filter(([name]) => listing.has(name) && !hashes.has(name));
       return ok({ entries: 0, skipped: true, seen: list, ...leftAsTheyAre([...left, ...[...hashes].map(([name, hash]) => [name, [{ hash, owners: "" }]] as const)]), again });
@@ -484,7 +496,7 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     }
     const robots = await writeRobots(hashes.has(SITEMAP_KEY));
     if (isErr(robots)) return robots;
-    return ok({ entries: entries.length, seen: list, files: filesDigest(hashes), again });
+    return ok({ entries: entries.length, ...(waiting === 0 ? {} : { waiting: true }), seen: list, files: filesDigest(hashes), again });
   };
 
   const exportIndexes: IndexFiles["exportIndexes"] = () =>
@@ -495,8 +507,8 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
         if (isErr(records)) return records;
         const collected = await collect();
         if (isErr(collected)) return collected;
-        const search = config.search.enabled ? await searchFiles.prune(collected.value) : await searchFiles.removeLeftovers();
-        const exported = await writeIndexes(collected.value, records.value);
+        const search = await searchFiles.prune(collected.value);
+        const exported = await writeIndexes(collected.value, records.value, !isErr(search) && search.value.entries > 0);
         if (isErr(exported)) return exported;
         const { again, ...count } = exported.value;
         if (again && round < WRITE_ROUNDS) continue;

@@ -759,8 +759,8 @@ section and later are checked against the rule reference.
   `delivery.searchStale`, checked at boot, and in the background loop it runs once no render is due. The new step
   `delivery.readSearchIndex` answers `GET /_search/:file`, and `delivery.readStaleStatus` gains `exports.search`.
   `delivery.exportIndexes` takes a page that is unpublished, deleted, moved, redirected or set to `noindex` out of the
-  files and their gzip copies without waiting for a render. With a new database over the same store the files keep the
-  entries of the published pages until one of them is rendered. What a second process writes late, from an older
+  files and their gzip copies without waiting for a render. With a new database over the same store each published page
+  keeps its old entry until it is rendered again. What a second process writes late, from an older
   configuration or an older read as during a rolling deploy, is put right by the next `delivery.resumeStale`, also when
   that process is closed in the middle of the write. `seo.noindex` thereby also takes a page out of the site
   search. `data-kestrel-search="off"` on an element keeps its text out; on `<main>` the address, title and description
@@ -1449,6 +1449,11 @@ section and later are checked against the rule reference.
 - `delivery-static`: a page that was withdrawn leaves `sitemap.xml`, `llms.txt` and `llms-full.txt` also while the only
   other published pages wait for their first render. Before the first export of a new database these files still stay as
   they are until a page is rendered.
+- `delivery-static`: with a new database over the same store, `sitemap.xml` and `llms.txt` keep every published page that
+  is still online with its old file until it is rendered again. Before, they listed only the pages rendered so far, so
+  they shrank to one page with the first render and stayed short while others failed. A page leaves them once its render
+  has failed `dependencies.maxAttempts` times. The warning about an export that lists no pages, because none has a
+  rendered output yet, has the code `no-page-rendered`, a `hint`, and names only the files that stay.
 - `site-default`: pages in a tree that breaks a rule can be saved again. A home page with subpages, a home page
   holding a mounted collection, a home page with a parent and pages deeper than a lowered `maxDepth` no longer
   refuse every save, not even a new title, `site.indexMounts` keeps a mount the home page already holds, and

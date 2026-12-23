@@ -2,7 +2,7 @@ import { gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { ContentModel, FieldDefinition } from "@michaelthielemann/kestrel-contracts/content";
-import { err, ok } from "@michaelthielemann/kestrel-contracts/errors";
+import { err, failure, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
@@ -29,6 +29,8 @@ const TEAM: Record<string, FieldDefinition> = { name: { type: "text" }, bio: { t
 const localized: ContentModel = { locales: ["de", "en"], defaultLocale: "de", types: { pages: { kind: "multi", fields: FIELDS }, team: { kind: "multi", fields: TEAM } } };
 const single: ContentModel = { types: { pages: { kind: "multi", fields: plain(FIELDS) }, team: { kind: "multi", fields: TEAM } } };
 
+const urlsIn = (file: string): string[] => boundaryCast<SearchIndex>(JSON.parse(file), "json").entries.map(({ url }) => url);
+
 interface Options {
   model?: ContentModel;
   config?: Record<string, unknown>;
@@ -43,6 +45,12 @@ afterEach(async () => {
 async function site({ model = localized, config: more = {} }: Options = {}) {
   const db = createFakePersistence();
   const content = await createContentDefault(model, db);
+  const failingRead = { id: "", in: 0 };
+  const findOne = db.findOne.bind(db);
+  db.findOne = async (collection, filter) => {
+    if (collection === STATE && filter.id === failingRead.id && --failingRead.in === 0) return err(failure("TRANSIENT", "database is locked"));
+    return findOne(collection, filter);
+  };
   const files = new Map<string, Uint8Array>();
   const puts: string[] = [];
   const refused = new Set<string>();
@@ -50,6 +58,7 @@ async function site({ model = localized, config: more = {} }: Options = {}) {
     async put(key, data) {
       puts.push(key);
       files.set(key, data);
+      if (key === "site/_search/de.json") written.push(urlsIn(new TextDecoder().decode(data)));
       return ok();
     },
     get: async (key) => ok(files.get(key) ?? null),
@@ -62,18 +71,21 @@ async function site({ model = localized, config: more = {} }: Options = {}) {
     list: async (prefix) => ok([...files].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
   };
   const state = { down: false };
+  const failing = new Set<string>();
+  const written: string[][] = [];
   const redirected = new Set<string>();
   const renderer: Renderer = {
     formats: () => ["html"],
     async render({ path, document }) {
       if (redirected.has(path)) return ok({ kind: "withheld", reason: "redirected", target: "/ziel" });
-      if (state.down) throw new Error("renderer unavailable");
+      if (state.down || failing.has(path)) throw new Error("renderer unavailable");
       return ok({ kind: "rendered", data: `<html><body><main>${typeof document.text === "string" ? document.text : ""}</main></body></html>`, contentType: "text/html", extension: "html" });
     },
   };
   const asked = new Set<string>();
-  const lines: string[] = [];
-  const logger: Logger = { step() {}, info() {}, warn: (message) => void lines.push(message), error: (message) => void lines.push(message) };
+  const lines: Array<{ message: string; data: unknown }> = [];
+  const note = (message: string, data?: unknown): void => void lines.push({ message, data });
+  const logger: Logger = { step() {}, info() {}, warn: note, error: note };
   let offset = 0;
   const start = async (changed: Record<string, unknown> = {}): Promise<Delivery> => {
     const config = configSchema.parse({ types: { pages: {} }, prefix: "site/", siteUrl: "https://example.org", precompress: true, search: { enabled: true }, dependencies: { render: "events" }, ...more, ...changed });
@@ -86,6 +98,7 @@ async function site({ model = localized, config: more = {} }: Options = {}) {
     const data = files.get(`site/_search/${name}`);
     return data === undefined ? undefined : new TextDecoder().decode(name.endsWith(".gz") ? gunzipSync(data) : data);
   };
+  const textOf = (name: string): string => new TextDecoder().decode(files.get(`site/${name}`));
   const read = (locale = "de"): SearchIndex => boundaryCast<SearchIndex>(JSON.parse(text(`${locale}.json`) ?? '{"entries":[]}'), "json");
   const first = model.defaultLocale === undefined ? {} : { locale: model.defaultLocale };
   const recover = async (): Promise<string[]> => {
@@ -105,14 +118,19 @@ async function site({ model = localized, config: more = {} }: Options = {}) {
   return {
     db,
     content,
+    failingRead,
     files,
     puts,
     refused,
+    failing,
+    written,
     state,
     redirected,
     asked,
     lines,
     text,
+    sitemap: (): string[] => [...textOf("sitemap.xml").matchAll(/<loc>https:\/\/example\.org(.*?)<\/loc>/g)].map(([, path = ""]) => path),
+    llms: (): string[] => [...textOf("llms.txt").matchAll(/\]\(https:\/\/example\.org(.*?)\)/g)].map(([, path = ""]) => path),
     recover,
     exportAll,
     now: () => delivery,
@@ -219,11 +237,24 @@ describe("the search index while the published pages wait for their first render
     expect(s.stored()).toEqual(before);
   });
 
-  it("is named in the log with the reason", async () => {
-    const { s } = await twoPages();
+  const SEARCH = "the search entries of the published pages";
+  it.each<[string, Options, string[], string]>([
+    ["every file", {}, [], `; unchanged: sitemap.xml, llms.txt, ${SEARCH}`],
+    ["the lists alone while the search is off", { config: { search: { enabled: false } } }, [], "; unchanged: sitemap.xml, llms.txt"],
+    ["no sitemap.xml that is turned off", { config: { sitemap: false } }, [], `; unchanged: llms.txt, ${SEARCH}`],
+    ["no file that is not stored", {}, ["site/sitemap.xml", "site/llms.txt"], `; unchanged: ${SEARCH}`],
+    ["no search entries when none is stored", {}, ["site/_search/de.json", "site/_search/en.json"], "; unchanged: sitemap.xml, llms.txt"],
+  ])("is named in the log with the cause and a fix: %s", async (_which, options, gone, unchanged) => {
+    const { s } = await twoPages(options);
     await s.lose();
-    await s.exportAll();
-    expect(s.lines).toContain("delivery/static: published documents exist but none has a rendered output yet; sitemap.xml and llms.txt are left as they are, and the search index keeps the entries of the published pages");
+    for (const file of gone) s.files.delete(file);
+    expectOk(await s.now().exportIndexes());
+    expect(s.lines.filter(({ message }) => message.includes("rendered output"))).toEqual([
+      {
+        message: `delivery/static: published pages exist but none has a rendered output yet, so the export listed no pages${unchanged}`,
+        data: { code: "no-page-rendered", hint: "fix the error the publish status of the pages shows, or run delivery.checkBuild if they were never rendered" },
+      },
+    ]);
   });
 });
 
@@ -288,6 +319,19 @@ describe("a page that goes while the others wait for their first render", () => 
     expect(s.urls()).toEqual(["/a"]);
   });
 
+  it.each([1, 2, 3, 4, 5, 6])("leaves it also after read %i of the record of the file failed in the first export", async (read) => {
+    const { s, b } = await twoPages();
+    await s.lose();
+    expectOk(await s.now().resumeStale());
+    Object.assign(s.failingRead, { id: "search-file:de.json", in: read });
+    await s.now().exportIndexes();
+    s.failingRead.id = "";
+    await s.save(b, { status: "draft" });
+    expectOk(await s.now().exportIndexes());
+    expect(s.urls()).toEqual(["/a"]);
+    expect(s.text("de.json.gz")).toBe(s.text("de.json"));
+  });
+
   it("asks for no search index export, which would write nothing yet", async () => {
     const { s, b } = await twoPages();
     await s.lose();
@@ -330,6 +374,149 @@ describe("a page that goes while the others wait for their first render", () => 
   });
 });
 
+describe("the index files while some of the published pages still wait for their first render", () => {
+  const SLUGS = ["a", "b", "c", "d", "e"] as const;
+  const ALL = SLUGS.map((slug) => `/${slug}`);
+  const without = (...gone: string[]): string[] => ALL.filter((path) => !gone.includes(path));
+
+  async function fivePages(options: Options = {}) {
+    const s = await site(options);
+    const ids = new Map<string, string>();
+    for (const slug of SLUGS) ids.set(slug, await s.page(slug));
+    await s.exportAll();
+    return { s, idOf: (slug: string): string => ids.get(slug) ?? "" };
+  }
+
+  const listed = (s: Site): Record<string, string[]> => ({ search: s.urls(), sitemap: s.sitemap(), llms: s.llms() });
+  const every = (paths: string[]): Record<string, string[]> => ({ search: paths, sitemap: paths, llms: paths });
+  const texts = (s: Site): string[] => s.read().entries.map(({ text }) => text);
+
+  it("name every page all the time, a rendered one with its new text", async () => {
+    const { s, idOf } = await fivePages();
+    await s.lose();
+    s.written.length = 0;
+    for (const slug of SLUGS) expectOk(await s.content.update("pages", idOf(slug), { text: `Neu ${slug}` }, { locale: "de" }));
+    s.state.down = false;
+    for (const [index, slug] of SLUGS.entries()) {
+      await s.publish(idOf(slug));
+      expectOk(await s.now().exportIndexes());
+      expect(listed(s), `${slug}, index export`).toEqual(every(ALL));
+      expectOk(await s.now().exportSearchIndex());
+      expect(listed(s), `${slug}, search export`).toEqual(every(ALL));
+      expect(texts(s)).toEqual(SLUGS.map((other, at) => `${at <= index ? "Neu" : "Text"} ${other}`));
+      expect(s.text("de.json.gz")).toBe(s.text("de.json"));
+    }
+    expect(s.written.filter((urls) => urls.length < SLUGS.length)).toEqual([]);
+  });
+
+  it("are complete after the first export when every page is rendered before it", async () => {
+    const { s, idOf } = await fivePages();
+    await s.lose();
+    s.state.down = false;
+    for (const slug of SLUGS) await s.publish(idOf(slug));
+    expectOk(await s.now().exportIndexes());
+    expect(listed(s)).toEqual(every(ALL));
+  });
+
+  it("name every page all the time while the background loop renders them", async () => {
+    const { s } = await fivePages({ config: { dependencies: { render: "background", indexesDelayMs: 0 } } });
+    await s.lose();
+    s.written.length = 0;
+    s.state.down = false;
+    s.failing.add("/c");
+    expectOk(await s.now().checkBuild("next"));
+    const isRendered = async (): Promise<boolean> => expectOk(await s.db.count(STATUS, { state: "live" })) === SLUGS.length - 1 && expectOk(await s.now().readStaleStatus()).exports.search !== null;
+    for (const deadline = Date.now() + 5000; !(await isRendered()) && Date.now() < deadline; ) await new Promise((resolve) => setTimeout(resolve, 10));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(await isRendered()).toBe(true);
+    expect(listed(s)).toEqual(every(ALL));
+    expect(s.written.filter((urls) => urls.length < SLUGS.length)).toEqual([]);
+  });
+
+  it("name a page that keeps failing until its attempts are used up", async () => {
+    const { s, idOf } = await fivePages({ config: { dependencies: { render: "events", maxAttempts: 3, backoffSeconds: [60] } } });
+    await s.lose();
+    s.state.down = false;
+    s.failing.add("/c");
+    expectOk(await s.now().checkBuild("next"));
+    for (const slug of without("/c")) expectOk(await s.now().republishOutput({ type: "pages", docId: idOf(slug.slice(1)), locale: "de" }));
+    for (let attempt = 1; attempt < 3; attempt++) {
+      await s.now().republishOutput({ type: "pages", docId: idOf("c"), locale: "de" });
+      await s.recover();
+      await s.exportAll();
+      await s.restart();
+      expect(listed(s), String(attempt)).toEqual(every(ALL));
+    }
+    await s.now().republishOutput({ type: "pages", docId: idOf("c"), locale: "de" });
+    await s.restart();
+    await s.recover();
+    expect(listed(s)).toEqual(every(without("/c")));
+    const asked = await s.recover();
+    expect([INDEXES_STALE, SEARCH_STALE, LLMS_STALE].filter((name) => asked.includes(name))).toEqual([]);
+    s.failing.clear();
+    await s.publish(idOf("c"));
+    await s.exportAll();
+    expect(listed(s)).toEqual(every(ALL));
+  });
+
+  it("drop a page that goes, and do not bring it back", async () => {
+    const { s, idOf } = await fivePages();
+    await s.lose();
+    s.state.down = false;
+    await s.publish(idOf("a"));
+    await s.exportAll();
+    s.state.down = true;
+    await s.save(idOf("b"), { status: "draft" });
+    expectOk(await s.now().exportIndexes());
+    expect(listed(s)).toEqual(every(without("/b")));
+    await s.save(idOf("a"), { status: "draft" });
+    expectOk(await s.now().exportIndexes());
+    expect(listed(s)).toEqual(every(without("/a", "/b")));
+    await s.exportAll();
+    await s.recover();
+    expect(listed(s)).toEqual(every(without("/a", "/b")));
+  });
+
+  it("do not name a waiting page whose file is no longer stored, nor one that never had any", async () => {
+    const { s, idOf } = await fivePages();
+    await s.lose();
+    for (const name of ["index.html", "index.html.gz"]) s.files.delete(`site/c/${name}`);
+    await s.page("f");
+    s.state.down = false;
+    await s.publish(idOf("a"));
+    await s.exportAll();
+    expect(listed(s)).toEqual(every(without("/c")));
+  });
+
+  it("do not name a waiting page at the address of a rendered one", async () => {
+    const { s, idOf } = await fivePages();
+    await s.lose();
+    s.state.down = false;
+    await s.publish(idOf("a"));
+    const { id } = expectOk(await s.content.create("pages", { slug: "a", title: "Doppelt", status: "published" }, { locale: "de" }));
+    await s.exportAll();
+    expect(listed(s)).toEqual(every(ALL));
+    expect(s.read().entries[0]?.title).toBe("Titel a");
+    await s.save(idOf("a"), { status: "draft" });
+    s.state.down = true;
+    await s.publish(id);
+    await s.exportAll();
+    expect(s.urls()).toEqual(without("/a"));
+  });
+
+  it("are written as ever on a new site, whose pages have never been stored", async () => {
+    const s = await site();
+    s.state.down = true;
+    const a = await s.page("a");
+    await s.page("b");
+    await s.exportAll();
+    s.state.down = false;
+    await s.publish(a);
+    await s.exportAll();
+    expect(listed(s)).toEqual(every(["/a"]));
+  });
+});
+
 describe("a search file that is not the module's own", () => {
   it("is left as it is while the pages wait for their first render", async () => {
     const { s } = await twoPages();
@@ -353,11 +540,11 @@ describe("the collections of the search index while the published pages wait for
 
   async function withTeam() {
     const s = await site({ config: COLLECTIONS });
-    await s.page("a");
+    const a = await s.page("a");
     const b = await s.page("b", { text: '<p id="team-7">Text b</p>' });
     await s.exportAll();
     expect(s.read().collections?.[1]?.source).toMatchObject({ page: "/b", anchored: ["7"] });
-    return { s, b };
+    return { s, a, b };
   }
 
   it("stay with the page a hit leads to", async () => {
@@ -367,6 +554,20 @@ describe("the collections of the search index while the published pages wait for
     await s.recover();
     await s.exportAll();
     expect(s.stored()).toEqual(before);
+  });
+
+  it("stay with that page while it waits and another page is rendered, and show its new anchors once it is", async () => {
+    const { s, a, b } = await withTeam();
+    const before = s.read().collections;
+    await s.lose();
+    expectOk(await s.content.update("pages", b, { text: '<p id="team-8">Text b</p>' }, { locale: "de" }));
+    s.state.down = false;
+    await s.publish(a);
+    await s.exportAll();
+    expect(s.read().collections).toEqual(before);
+    await s.publish(b);
+    await s.exportAll();
+    expect(s.read().collections?.[1]?.source).toMatchObject({ page: "/b", anchored: ["8"] });
   });
 
   it("name that page no longer once it goes, before and after the first export", async () => {

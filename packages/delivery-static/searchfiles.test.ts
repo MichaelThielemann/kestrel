@@ -691,9 +691,8 @@ describe("the text kept in memory", () => {
         async collect() {
           state.collects += 1;
           if (state.collects === state.failCollectAt) return err(failure("TRANSIENT", "database gone"));
-          return ok({ candidates: state.pages.length, entries: state.pages, seen: { list: "", html: "seen", paths: new Map<string, string>() } });
+          return ok({ candidates: state.pages.length, waiting: 0, entries: state.pages, seen: { list: "", html: "seen", paths: new Map<string, string>() } });
         },
-        collectWaiting: () => Promise.reject(new Error("n/a")),
         waitsForRender: async () => ok(false),
         records: { ...rows(), lapsed: rows() },
         stopping: () => false,
@@ -702,7 +701,7 @@ describe("the text kept in memory", () => {
       },
       cache,
     );
-    return { cache, state, files, blobs };
+    return { cache, state, files: { ...files, prune: (entries: IndexEntry[]) => files.prune({ waiting: 0, entries }) }, blobs };
   }
 
   it("is dropped with the index export after a page was withdrawn", async () => {
@@ -710,7 +709,7 @@ describe("the text kept in memory", () => {
     const s = setUp([secret, open]);
     expectOk(await s.files.exportAll());
     expect(s.cache.get("geheim")?.text).toBe(SECRET);
-    expectOk(await s.files.prune({ candidates: 1, entries: [open] }));
+    expectOk(await s.files.prune([open]));
     expect(s.cache.get("geheim")).toBeUndefined();
     expect(s.cache.chars).toBe("Bleibt".length);
   });
@@ -730,7 +729,7 @@ describe("the text kept in memory", () => {
     expectOk(await s.files.exportAll());
     s.state.pages = [open];
     s.blobs.failPut.add("_search/de.json");
-    expectErr(await s.files.prune({ candidates: 1, entries: [open] }), "TRANSIENT");
+    expectErr(await s.files.prune([open]), "TRANSIENT");
     expect(s.cache.get("geheim")).toBeUndefined();
   });
 
@@ -751,7 +750,7 @@ describe("the text kept in memory", () => {
     const exporting = s.files.exportAll();
     await reading.waiting;
     s.state.pages = [open];
-    expectOk(await s.files.prune({ candidates: 1, entries: [open] }));
+    expectOk(await s.files.prune([open]));
     reading.open();
     expectOk(await exporting);
     expect(s.cache.get("geheim")).toBeUndefined();
@@ -808,7 +807,7 @@ describe("the text kept in memory", () => {
     const [first, late] = [page("a", "Erste"), page("b", "Neue")];
     const s = setUp([first, late]);
     expectOk(await s.files.exportAll());
-    expectOk(await s.files.prune({ candidates: 1, entries: [first] }));
+    expectOk(await s.files.prune([first]));
     expect(new TextDecoder().decode(s.blobs.files.get("_search/de.json"))).toContain("Neue");
   });
 });

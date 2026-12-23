@@ -6,7 +6,7 @@ export interface StoredHtml {
   hash: string;
 }
 
-/** A status row that serves a file: it has a path and is `live` or `error`. While no row does, also a published page at the address its render would have. */
+/** A status row that serves a file: it has a path and is `live` or `error`. With `waits`, a published page no row serves. */
 export interface IndexCandidate {
   rowId: string;
   type: string;
@@ -14,6 +14,8 @@ export interface IndexCandidate {
   locale: string;
   path: string;
   state: "live" | "error";
+  /** The page is online with the file of a state that was lost, and waits for its first render, see `WaitingPages`. */
+  waits?: true;
   /** The blob key `html()` reads. */
   htmlKey?: string;
   /** Names the stored HTML together with `htmlKey`: two candidates of the same row with the same revision and key read the same HTML while the blob keeps its size. Without both, the HTML is read on every export. */
@@ -46,7 +48,7 @@ function preferred(a: IndexEntry, b: IndexEntry): IndexEntry {
   return a.rowId <= b.rowId ? a : b;
 }
 
-/** One entry per URL, the `live` row first and then the lower row id, sorted by URL. */
+/** One entry per URL, the `live` row first and then the lower row id, sorted by URL. A page that waits gives way to any that is rendered. */
 export function dedupeEntries(entries: readonly IndexEntry[]): IndexEntry[] {
   const byUrl = new Map<string, IndexEntry[]>();
   for (const entry of entries) {
@@ -54,7 +56,9 @@ export function dedupeEntries(entries: readonly IndexEntry[]): IndexEntry[] {
     if (seen === undefined) byUrl.set(entry.url, [entry]);
     else seen.push(entry);
   }
-  const single = [...byUrl.values()].map((pages) => {
+  const single = [...byUrl.values()].map((found) => {
+    const rendered = found.filter(({ waits }) => waits !== true);
+    const pages = rendered.length === 0 ? found : rendered;
     const listed = pages.reduce(preferred);
     return pages.length === 1 ? listed : { ...listed, sharedWith: pages.filter((page) => page !== listed).map((page) => page.rowId).sort(), sharedHashes: pages.filter((page) => page !== listed).flatMap((page) => page.htmlHashes ?? []) };
   });

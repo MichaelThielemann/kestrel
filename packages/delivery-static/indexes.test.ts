@@ -409,7 +409,7 @@ describe("delivery.exportIndexes", () => {
     expect(h.text("sitemap.xml")).toBeUndefined();
     expect(h.text("llms.txt")).toBeUndefined();
     expect(h.text("robots.txt")).toBe("User-agent: *\nAllow: /\n");
-    expect(h.logger.warnings).toContain("delivery/static: published documents exist but none has a rendered output yet; sitemap.xml and llms.txt are left as they are");
+    expect(h.logger.warnings).toContain("delivery/static: published pages exist but none has a rendered output yet, so the export listed no pages");
     expect(expectOk(await h.delivery.readStaleStatus()).exports.indexes).toMatchObject({ entries: 0, error: null, skipped: true });
   });
 

@@ -244,13 +244,22 @@ larger than that is a piece of its own), with a turn of the event loop between t
 megabytes does not hold the process either.
 
 **Guard.** When published documents exist but no row serves a file yet (before the first render, or after
-every first render failed), sitemap.xml and llms.txt are left as they are and a warning is logged, unless the module
-has written them before: then they are written without the pages that are gone; robots.txt
+every first render failed), sitemap.xml and llms.txt are left as they are, unless the module
+has written them before: then they are written without the pages that are gone. A warning with the code
+`no-page-rendered` names the files that stay. robots.txt
 is still written, with a `Sitemap:` line only when a sitemap.xml from an earlier export is there, and the
-outcome is recorded with `skipped: true`. The search index files keep the entries of the pages that are still
-published, see "Search index" below. A site whose every page is `noindex`, or that has nothing published, gets
+outcome is recorded with `skipped: true`. A site whose every page is `noindex`, or that has nothing published, gets
 no sitemap.xml (one found there is removed, since the sitemaps.org schema needs at least one `<url>`), a robots.txt
 without a `Sitemap:` line, and an llms.txt without sections.
+
+**After the delivery state was lost**, as with a new database over the same store, the pages stay online with the files
+of the lost state until each is rendered again. Until then a page also stays listed in sitemap.xml, without `<lastmod>`,
+in llms.txt and in the search index, as long as it is published, its HTML file is stored at its address, and its first
+render is still ahead: it has no status row, or it has attempts left. A page that fails `dependencies.maxAttempts`
+times leaves them, unless no page has been rendered at all. A page without a status row waits until a render is asked
+for, so run `delivery.checkBuild` at the start, as the boot pipeline does. llms-full.txt keeps no page that waits: it is
+left as it is until the first page is rendered, and lists rendered pages only from then on. Until that first render
+sitemap.xml, llms.txt and llms-full.txt also keep a page that was withdrawn meanwhile; the search index does not.
 
 **sitemap.xml** (`application/xml; charset=utf-8`) lists one `<url>` per entry: `<loc>`, `<lastmod>` from the
 document's own `updatedAt` for `live` entries only, and, for a document with more than one listed locale, an
@@ -399,13 +408,15 @@ like any failed index export. An export that was already reading pages reads the
 leaves out what went meanwhile. The changed text of a page that stays online, and a robots meta that only the rendered
 page has, follow with the next `delivery.exportSearchIndex`.
 
-**After the delivery state was lost**, as with a new database over the same store, the files stay while published pages
-exist and none has a rendered output yet, so a renderer that fails at that moment does not empty the search. Even then
-`delivery.exportIndexes` takes out every entry whose page is no longer published at that address, is `noindex`, withheld
-or unpublished, or lies below `unlistedPaths` or `reservedPaths`, and corrects `collections` with it. The lost state also
-said which page an entry belongs to. Until the first such export has recorded that again, an entry stays only if it has
-the title and the description of the page that is published at its address, so one whose page was given another title
-meanwhile goes until the page is rendered. A file that is not in the format of the search index is left as it is.
+**After the delivery state was lost**, a page that waits for its first render keeps its old entry, and a rendered one gets
+a new entry with the next `delivery.exportSearchIndex`; see the paragraph of the same name above for which pages wait.
+Even then `delivery.exportIndexes` takes out every entry whose page is no longer published at that address, is `noindex`,
+withheld or unpublished, or lies below `unlistedPaths` or `reservedPaths`, and corrects `collections` with it. The lost
+state also said which page an entry belongs to. Until the first such export has recorded that again, an entry counts as
+that of the page at its address if it has its title and its description. So the entry of a page that was given another
+title meanwhile goes until the page is rendered. And when another page has taken the address before that export, with the
+same title and the same description or none, the old text stays in its entry until that page is rendered. A file that is
+not in the format of the search index is left as it is while no page is rendered.
 
 **Collections in the search.** `search.collections` (default `{}`) names collections, so that a search can say what a hit
 is, narrow the results to one collection, and find entries that have no pages:

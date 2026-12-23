@@ -28,6 +28,7 @@ import { createRetries } from "./retries.ts";
 import { createScheduler } from "./scheduler.ts";
 import type { SearchCollectionPlan } from "./searchplan.ts";
 import { createUndelivered } from "./undelivered.ts";
+import { createWaitingPages } from "./waitingpages.ts";
 
 /** An export that reads the stored HTML and runs in the background loop once no render is due. */
 export interface DeferredExport {
@@ -133,6 +134,7 @@ export class Runtime {
   readonly commit: ReturnType<typeof createCommit>;
   readonly render: ReturnType<typeof createRender>;
   readonly copies: ReturnType<typeof createCopies>;
+  readonly waitingpages: ReturnType<typeof createWaitingPages>;
   readonly exportfiles: ReturnType<typeof createExportfiles>;
   readonly datafiles: ReturnType<typeof createDatafiles>;
   readonly mediachanges: ReturnType<typeof createMediaChanges>;
@@ -155,6 +157,7 @@ export class Runtime {
     this.commit = createCommit(this);
     this.copies = createCopies(this);
     this.render = createRender(this);
+    this.waitingpages = createWaitingPages(this);
     this.exportfiles = createExportfiles(this);
     this.datafiles = createDatafiles(this);
     this.mediachanges = createMediaChanges(this);
