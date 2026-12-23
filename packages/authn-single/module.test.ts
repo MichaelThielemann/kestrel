@@ -191,3 +191,13 @@ describe("authn/single account named by the request", () => {
     }
   });
 });
+
+describe("authn/single account names a header cannot carry as they are", () => {
+  it.each(["Łukasz", "admin "])("passes the configured user %j named percent-encoded", async (username) => {
+    const instance = await module.setup(configSchema.parse({ username, passwordHash: hashPassword("secret") }), deps);
+    const loggedIn = await runPipeline(loginPipeline, { body: { username, password: "secret" } }, { modules: [{ module, instance }] });
+    const authorization = `Bearer ${boundaryCast<{ token: string }>(loggedIn.result, "json").token}`;
+    const res = await runPipeline(requirePipeline, { headers: { authorization, [ACCOUNT_HEADER]: encodeURIComponent(username) } }, { modules: [{ module, instance }] });
+    expect(res.status).toBe(200);
+  });
+});

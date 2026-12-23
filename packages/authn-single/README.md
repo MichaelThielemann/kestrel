@@ -25,11 +25,19 @@ repeated anywhere. A
 the same origin (`Sec-Fetch-Site: same-origin`, or an `Origin` matching `Host`); otherwise
 `authn.identifyUser` and `authn.requireUser` answer `FORBIDDEN` (403).
 
+**Account precondition.** A client may send the optional header `x-kestrel-account` with the `id` of the account its
+page was loaded for, percent-encoded as by `encodeURIComponent`. `authn.identifyUser` and `authn.requireUser` then
+answer `CONFLICT` (409, `details.reason` `otherAccount`) when the session belongs to another account or the value is not
+validly encoded, and `UNAUTHENTICATED` (401) when there is no valid session.
+An absent or empty header changes nothing. `@michaelthielemann/kestrel-contracts/helpers/session` exports the name as
+`ACCOUNT_HEADER`, the encoding as `accountHeaderValue(id)` and the reason as `OTHER_ACCOUNT_REASON`. The core's CORS
+answer does not allow the header, so a cross-origin client cannot send it.
+
 | Step | reads | writes | errors |
 |---|---|---|---|
 | `authn.login` | – | `token`, `identity`, `responseHeaders`, `result` | `UNAUTHENTICATED` |
-| `authn.identifyUser` | – | `token?`, `identity?` | `FORBIDDEN` |
-| `authn.requireUser` | – | `token`, `identity` | `UNAUTHENTICATED`, `FORBIDDEN` |
+| `authn.identifyUser` | – | `token?`, `identity?` | `UNAUTHENTICATED`, `FORBIDDEN`, `CONFLICT` |
+| `authn.requireUser` | – | `token`, `identity` | `UNAUTHENTICATED`, `FORBIDDEN`, `CONFLICT` |
 | `authn.loadIdentity` | `identity` | `result` | `UNAUTHENTICATED` |
 | `authn.logout` | `token` | `responseHeaders`, `result` | `UNAUTHENTICATED` |
 

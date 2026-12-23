@@ -157,6 +157,14 @@ by the cookie rather than a bearer token must come from the same origin (`Sec-Fe
 same-origin`, or an `Origin` matching `Host`); otherwise `authn.identifyUser` and
 `authn.requireUser` answer `FORBIDDEN` (403).
 
+**Account precondition.** A client may send the optional header `x-kestrel-account` with the `id` of the account its
+page was loaded for, percent-encoded as by `encodeURIComponent`. `authn.identifyUser` and `authn.requireUser` then
+answer `CONFLICT` (409, `details.reason` `otherAccount`) when the session belongs to another account or the value is not
+validly encoded, without counting the request as activity, and `UNAUTHENTICATED` (401) when there is no valid session.
+An absent or empty header changes nothing. `@michaelthielemann/kestrel-contracts/helpers/session` exports the name as
+`ACCOUNT_HEADER`, the encoding as `accountHeaderValue(id)` and the reason as `OTHER_ACCOUNT_REASON`. The core's CORS
+answer does not allow the header, so a cross-origin client cannot send it.
+
 **Idle limit.** A session lasts `sessionTtlSeconds` from its login, however much it is used; nothing
 extends it. `idleTimeoutSeconds` (a whole number, at least 120, no default) ends it earlier when it
 has seen no request for that long: `resolve` then answers `null` and deletes the row, as for a session
@@ -210,8 +218,8 @@ username is `CONFLICT` (409), the last admin guard is `LAST_ADMIN` (409).
 | Step | reads | writes | errors |
 |---|---|---|---|
 | `authn.login` | – | `token`, `identity`, `responseHeaders`, `result` | `UNAUTHENTICATED`, `TRANSIENT` |
-| `authn.identifyUser` | – | `token?`, `identity?` | `FORBIDDEN`, `TRANSIENT` |
-| `authn.requireUser` | – | `token`, `identity` | `UNAUTHENTICATED`, `FORBIDDEN`, `TRANSIENT` |
+| `authn.identifyUser` | – | `token?`, `identity?` | `UNAUTHENTICATED`, `FORBIDDEN`, `CONFLICT`, `TRANSIENT` |
+| `authn.requireUser` | – | `token`, `identity` | `UNAUTHENTICATED`, `FORBIDDEN`, `CONFLICT`, `TRANSIENT` |
 | `authn.loadIdentity` | `identity` | `result` | `UNAUTHENTICATED` |
 | `authn.logout` | `token` | `responseHeaders`, `result` | `UNAUTHENTICATED`, `TRANSIENT` |
 | `authn.loadSession` | `token` | `result` | `UNAUTHENTICATED`, `TRANSIENT` |

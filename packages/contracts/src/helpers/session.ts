@@ -105,14 +105,28 @@ export function isBackgroundRequest(headers: Record<string, string>): boolean {
 
 /**
  * The optional request header naming the id of the account the caller expects to act as, as `loadIdentity` answered
- * it. `identifyUser` and `requireUser` then answer `CONFLICT` with `OTHER_ACCOUNT_REASON` when the session belongs to
- * another account, and `UNAUTHENTICATED` when there is no session. An empty value counts as no header. The header
- * only ever refuses a request.
+ * it, percent-encoded as by `encodeURIComponent` (`accountHeaderValue`), since an id may hold what a header cannot
+ * carry. `identifyUser` and `requireUser` then answer `CONFLICT` with `OTHER_ACCOUNT_REASON` when the session belongs
+ * to another account or the value is not validly encoded, and `UNAUTHENTICATED` when there is no session. An empty
+ * value counts as no header. The header only ever refuses a request.
  */
 export const ACCOUNT_HEADER = "x-kestrel-account";
 
 /** The `details.reason` of the `CONFLICT` answered when the session belongs to another account than `ACCOUNT_HEADER` names. */
 export const OTHER_ACCOUNT_REASON = "otherAccount";
+
+/** The value of `ACCOUNT_HEADER` for the account with this id. */
+export function accountHeaderValue(id: string): string {
+  return encodeURIComponent(id);
+}
+
+function namesAccount(value: string, id: string): boolean {
+  try {
+    return decodeURIComponent(value) === id;
+  } catch {
+    return false;
+  }
+}
 
 function expectedAccount(headers: Record<string, string>): string | undefined {
   const value = headers[ACCOUNT_HEADER];
@@ -162,7 +176,7 @@ export function sessionSteps(authn: SessionAuthn, cookie: () => SessionCookieOpt
     const found = await resolve(token, true);
     if (isErr(found)) return found;
     if (!found.value) return unauthenticated();
-    if (found.value.id !== account) {
+    if (!namesAccount(account, found.value.id)) {
       return err(failure("CONFLICT", "authn: request refused, the session belongs to another account than the one the page was loaded for", { details: { reason: OTHER_ACCOUNT_REASON }, hint: "reload the page" }));
     }
     if (background || authn.resolveWithoutActivity === undefined) return found;

@@ -4,11 +4,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { boot, definePipeline, type Kestrel, type PipelineDefinition } from "@michaelthielemann/kestrel";
+import { sessionStepDescriptions } from "@michaelthielemann/kestrel-contracts/helpers/session";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { KestrelConfigInput } from "@michaelthielemann/kestrel/defineConfig";
 import { loadConfig, loadModules, loadPipelines } from "@michaelthielemann/kestrel/load";
 
 const root = dirname(fileURLToPath(import.meta.url));
+const SESSION_STEPS = new Set(Object.keys(sessionStepDescriptions).map((name) => `authn.${name}`));
 
 const JPEG = Buffer.from(
   "/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCdABmX/9k=",
@@ -179,9 +181,9 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses, $na
 
   if (variant.guarded && !variant.trash) {
     it("runs no refusing step in the shipped delete pipelines that the answer does not cover", () => {
-      const refusing = (name: string) => kestrel?.describe().pipelines.find((pipeline) => pipeline.name === name)?.steps.filter((step) => step.description.errors?.[409] !== undefined).map((step) => step.spec);
-      expect(refusing("deletePage")).toEqual(["authn.requireUser", "references.guard:pages", "site.indexPath:pages"]);
-      expect(refusing("deleteMedia")).toEqual(["authn.requireUser", "references.guard:media"]);
+      const refusing = (name: string) => kestrel?.describe().pipelines.find((pipeline) => pipeline.name === name)?.steps.filter((step) => !SESSION_STEPS.has(step.spec) && step.description.errors?.[409] !== undefined).map((step) => step.spec);
+      expect(refusing("deletePage")).toEqual(["references.guard:pages", "site.indexPath:pages"]);
+      expect(refusing("deleteMedia")).toEqual(["references.guard:media"]);
     });
   }
 

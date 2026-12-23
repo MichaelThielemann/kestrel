@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createContext } from "@michaelthielemann/kestrel/context";
 import { expectErr, expectOk } from "../testing/result.ts";
 import { createAuthnFake } from "../testing/fakeAuthn.ts";
-import { ACCOUNT_HEADER, BACKGROUND_HEADER, clearedSessionCookie, isBackgroundRequest, NOT_AUTHENTICATED, OTHER_ACCOUNT_REASON, requestToken, sessionCookie, sessionCookieName, sessionStepDescriptions, sessionSteps } from "./session.ts";
+import { ACCOUNT_HEADER, accountHeaderValue, BACKGROUND_HEADER, clearedSessionCookie, isBackgroundRequest, NOT_AUTHENTICATED, OTHER_ACCOUNT_REASON, requestToken, sessionCookie, sessionCookieName, sessionStepDescriptions, sessionSteps } from "./session.ts";
 
 describe("session cookie names", () => {
   it("uses the __Host- prefix whenever the cookie is Secure, and the plain name only without Secure", () => {
@@ -157,6 +157,37 @@ describe("session steps with the account the page was loaded for", () => {
       for (const step of both) {
         const error = expectErr(await steps[step](ctx("GET /pages", { ...bearer, [ACCOUNT_HEADER]: value })), "CONFLICT");
         expect(JSON.stringify(error).length).toBeLessThan(300);
+      }
+    }
+  });
+
+  const ids = ["Łukasz", "admin ", "100%", "%41", "Doe, Jane", "eagle 🦅"];
+
+  async function signedInAs(id: string) {
+    const authn = createAuthnFake(id, "long-enough");
+    const session = expectOk(await authn.login({ username: id, password: "long-enough" }));
+    return { steps: sessionSteps(authn, () => cookie), bearer: { authorization: `Bearer ${session?.token ?? ""}` } };
+  }
+
+  it.each(ids)("passes the account %j named percent-encoded", async (id) => {
+    const { steps, bearer } = await signedInAs(id);
+    for (const step of both) {
+      expect(expectOk(await steps[step](ctx("GET /pages", { ...bearer, [ACCOUNT_HEADER]: encodeURIComponent(id) }))).identity?.id).toBe(id);
+    }
+  });
+
+  it.each(ids)("encodes %j as a value a request can carry unchanged", (id) => {
+    const value = accountHeaderValue(id);
+    expect(new Headers({ [ACCOUNT_HEADER]: value }).get(ACCOUNT_HEADER)).toBe(value);
+    expect(decodeURIComponent(value)).toBe(id);
+  });
+
+  it("takes a value that is not validly encoded for another account", async () => {
+    for (const [id, value] of [["%zz", "%zz"], ["alice", "%"], ["alice", "alice%E0%A4"]] as const) {
+      const { steps, bearer } = await signedInAs(id);
+      for (const step of both) {
+        const error = expectErr(await steps[step](ctx("GET /pages", { ...bearer, [ACCOUNT_HEADER]: value })), "CONFLICT");
+        expect(error.details).toEqual({ reason: OTHER_ACCOUNT_REASON });
       }
     }
   });

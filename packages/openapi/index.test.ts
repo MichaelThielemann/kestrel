@@ -267,3 +267,30 @@ describe("kestrel-openapi required query parameters", () => {
     ]);
   });
 });
+
+describe("kestrel-openapi error statuses several steps declare", () => {
+  const module = defineModule({
+    name: "errors/x",
+    provides: [],
+    requires: [],
+    configSchema: z.object({}),
+    async setup() { return {}; },
+    steps: () => ({ account: pass, again: pass, references: pass, broken: pass }),
+    describe: () => ({
+      account: { summary: "a", reads: [], writes: [], errors: { 409: "another account", 401: "not authenticated" } },
+      again: { summary: "b", reads: [], writes: [], errors: { 401: "not authenticated" } },
+      references: { summary: "c", reads: [], writes: [], errors: { 409: "still referenced" } },
+      broken: { summary: "d", reads: [], writes: [], errors: { 500: "the stored data is damaged" } },
+    }),
+  });
+
+  it("names every distinct text of a status in the order of the steps, in place of the default text", async () => {
+    const kestrel = await boot({ config: { modules: [{ use: "./errors", config: {} }], triggers: [{ http: "DELETE /things", pipeline: "remove" }], http: null }, modules: { "./errors": module }, pipelines: [definePipeline({ name: "remove", steps: ["errors.account", "errors.again", "errors.references", "errors.broken"] })], logger: silentLogger });
+    const doc = boundaryCast<OpenApiDocument>(generateOpenApi(kestrel, { title: "t", version: "1" }), "json");
+    const responses = doc.paths["/things"]?.delete?.responses;
+    expect(responses?.["409"]?.description).toBe("another account; still referenced");
+    expect(responses?.["401"]?.description).toBe("not authenticated");
+    expect(responses?.["500"]?.description).toBe("the stored data is damaged");
+    await kestrel.stop();
+  });
+});

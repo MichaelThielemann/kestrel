@@ -4,11 +4,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { boot, definePipeline, type Kestrel, type PipelineDefinition } from "@michaelthielemann/kestrel";
+import { sessionStepDescriptions } from "@michaelthielemann/kestrel-contracts/helpers/session";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { KestrelConfigInput } from "@michaelthielemann/kestrel/defineConfig";
 import { loadConfig, loadModules, loadPipelines } from "@michaelthielemann/kestrel/load";
 
 const root = dirname(fileURLToPath(import.meta.url));
+const SESSION_STEPS = new Set(Object.keys(sessionStepDescriptions).map((name) => `authn.${name}`));
 
 interface Answer {
   status: number;
@@ -178,8 +180,8 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses for 
   });
 
   it("runs no refusing step in the shipped translation delete that the answer does not cover", () => {
-    const refusing = kestrel?.describe().pipelines.find((pipeline) => pipeline.name === "deletePageTranslation")?.steps.filter((step) => step.description.errors?.[409] !== undefined).map((step) => step.spec);
-    expect(refusing).toEqual(["authn.requireUser", ...(variant.workflow ? ["workflow.guard:pages?write=removeTranslation"] : []), "content.removeTranslation:pages", "site.indexPath:pages"]);
+    const refusing = kestrel?.describe().pipelines.find((pipeline) => pipeline.name === "deletePageTranslation")?.steps.filter((step) => !SESSION_STEPS.has(step.spec) && step.description.errors?.[409] !== undefined).map((step) => step.spec);
+    expect(refusing).toEqual([...(variant.workflow ? ["workflow.guard:pages?write=removeTranslation"] : []), "content.removeTranslation:pages", "site.indexPath:pages"]);
   });
 
   it("refuses nothing for a draft translation nothing depends on", async () => {

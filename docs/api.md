@@ -227,14 +227,16 @@ never relies on that.
 | POST | `/me/confirm-password` | `{ password }` | `{ ok: true }`; marks the session as freshly authenticated for the routes that answer 403 `REAUTH_REQUIRED`; 400 on a wrong password, 429 after 5 wrong passwords in 5 minutes |
 
 **Optional precondition: the account a page was loaded for.** A client may send the request header
-`x-kestrel-account` with the `id` that `GET /me` answered when the page was loaded. Every route behind
-`authn.identifyUser` or `authn.requireUser` then runs only for a session of that account. A session of another account
-answers `409 CONFLICT` with `details.reason` `otherAccount` and `retryable: false`, and does not count as activity of
-that session. A request with the header and no valid session answers `401`, also on a route that anonymous callers may
-use. The check runs after the same-origin check of a cookie request. An absent or empty header changes nothing, and the
-header only ever refuses a request. No answer names an account.
-`@michaelthielemann/kestrel-contracts/helpers/session` exports the name as `ACCOUNT_HEADER` and the reason as
-`OTHER_ACCOUNT_REASON`. The CORS answer does not allow the header, so a client from another origin cannot send it today.
+`x-kestrel-account` with the `id` that `GET /me` answered when the page was loaded, percent-encoded as by
+`encodeURIComponent` (an account name may hold what a header cannot carry); a value that is not validly encoded counts
+as another account. Every route behind `authn.identifyUser` or `authn.requireUser` then runs only for a session of that
+account. A session of another account answers `409 CONFLICT` with `details.reason` `otherAccount` and
+`retryable: false`, and does not count as activity of that session. A request with the header and no valid session
+answers `401`, also on a route that anonymous callers may use. The check runs after the same-origin check of a cookie
+request. An absent or empty header changes nothing, and the header only ever refuses a request. No answer names an
+account. `@michaelthielemann/kestrel-contracts/helpers/session` exports the name as `ACCOUNT_HEADER`, the encoding as
+`accountHeaderValue(id)` and the reason as `OTHER_ACCOUNT_REASON`. The CORS answer does not allow the header, so a
+client from another origin cannot send it.
 
 ## Users (permission `users.manage`, i.e. admin)
 

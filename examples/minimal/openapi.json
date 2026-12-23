@@ -361,7 +361,7 @@
             }
           },
           "403": {
-            "description": "missing permission audit.read",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission audit.read",
             "content": {
               "application/json": {
                 "schema": {
@@ -540,7 +540,7 @@
             }
           },
           "403": {
-            "description": "this account has no role",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role",
             "content": {
               "application/json": {
                 "schema": {
@@ -663,7 +663,7 @@
             }
           },
           "403": {
-            "description": "missing permission system.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission system.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -777,7 +777,7 @@
             }
           },
           "403": {
-            "description": "missing permission images.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission images.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -987,7 +987,7 @@
             }
           },
           "403": {
-            "description": "missing permission images.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission images.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -1007,7 +1007,7 @@
             }
           },
           "409": {
-            "description": "images are shutting down",
+            "description": "the session belongs to another account than the one the request names; images are shutting down",
             "content": {
               "application/json": {
                 "schema": {
@@ -1159,7 +1159,7 @@
             }
           },
           "403": {
-            "description": "missing permission images.read",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission images.read",
             "content": {
               "application/json": {
                 "schema": {
@@ -1313,7 +1313,7 @@
             }
           },
           "403": {
-            "description": "missing permission images.write",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission images.write",
             "content": {
               "application/json": {
                 "schema": {
@@ -1323,7 +1323,7 @@
             }
           },
           "409": {
-            "description": "a size collides with a config size",
+            "description": "the session belongs to another account than the one the request names; a size collides with a config size",
             "content": {
               "application/json": {
                 "schema": {
@@ -1716,7 +1716,7 @@
             }
           },
           "403": {
-            "description": "missing permission images.read",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission images.read",
             "content": {
               "application/json": {
                 "schema": {
@@ -1881,7 +1881,7 @@
             }
           },
           "403": {
-            "description": "missing permission images.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission images.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -1891,7 +1891,7 @@
             }
           },
           "409": {
-            "description": "a fresh job is already running",
+            "description": "the session belongs to another account than the one the request names; a fresh job is already running",
             "content": {
               "application/json": {
                 "schema": {
@@ -2032,7 +2032,7 @@
             }
           },
           "401": {
-            "description": "no signed-in caller",
+            "description": "not authenticated; no signed-in caller",
             "content": {
               "application/json": {
                 "schema": {
@@ -2042,7 +2042,7 @@
             }
           },
           "403": {
-            "description": "this account has no role",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role",
             "content": {
               "application/json": {
                 "schema": {
@@ -2145,7 +2145,7 @@
             }
           },
           "401": {
-            "description": "no signed-in caller",
+            "description": "not authenticated; no signed-in caller",
             "content": {
               "application/json": {
                 "schema": {
@@ -2155,7 +2155,7 @@
             }
           },
           "403": {
-            "description": "this account has no role",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role",
             "content": {
               "application/json": {
                 "schema": {
@@ -2285,7 +2285,7 @@
             }
           },
           "401": {
-            "description": "no signed-in caller",
+            "description": "not authenticated; no signed-in caller",
             "content": {
               "application/json": {
                 "schema": {
@@ -2295,7 +2295,7 @@
             }
           },
           "403": {
-            "description": "this account has no role",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role",
             "content": {
               "application/json": {
                 "schema": {
@@ -2411,7 +2411,7 @@
             }
           },
           "401": {
-            "description": "no signed-in caller",
+            "description": "not authenticated; no signed-in caller",
             "content": {
               "application/json": {
                 "schema": {
@@ -2421,7 +2421,7 @@
             }
           },
           "403": {
-            "description": "this account has no role",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role",
             "content": {
               "application/json": {
                 "schema": {
@@ -3049,7 +3049,7 @@
             }
           },
           "403": {
-            "description": "missing permission insights.read",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission insights.read",
             "content": {
               "application/json": {
                 "schema": {
@@ -3388,7 +3388,7 @@
             }
           },
           "403": {
-            "description": "missing permission insights.read",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission insights.read",
             "content": {
               "application/json": {
                 "schema": {
@@ -3554,7 +3554,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -3668,7 +3668,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -3807,7 +3807,7 @@
             }
           },
           "403": {
-            "description": "missing permission media.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission media.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -3958,7 +3958,7 @@
             }
           },
           "403": {
-            "description": "missing permission media.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission media.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -4242,7 +4242,7 @@
             }
           },
           "403": {
-            "description": "missing permission media.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission media.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -4252,7 +4252,7 @@
             }
           },
           "409": {
-            "description": "stripImageMetadata is off",
+            "description": "the session belongs to another account than the one the request names; stripImageMetadata is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -4407,7 +4407,7 @@
             }
           },
           "403": {
-            "description": "missing permission migrations.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission migrations.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -4574,7 +4574,7 @@
             }
           },
           "403": {
-            "description": "missing permission migrations.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission migrations.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -4584,7 +4584,7 @@
             }
           },
           "409": {
-            "description": "another apply() is already running",
+            "description": "the session belongs to another account than the one the request names; another apply() is already running",
             "content": {
               "application/json": {
                 "schema": {
@@ -4812,7 +4812,7 @@
             }
           },
           "403": {
-            "description": "missing permission news.read",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission news.read",
             "content": {
               "application/json": {
                 "schema": {
@@ -5051,7 +5051,7 @@
             }
           },
           "403": {
-            "description": "missing permission news.write",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission news.write",
             "content": {
               "application/json": {
                 "schema": {
@@ -5061,7 +5061,7 @@
             }
           },
           "409": {
-            "description": "a document with that id already exists",
+            "description": "the session belongs to another account than the one the request names; the write would change the workflow state, the document is in a locked state, or the translation is live; a document with that id already exists",
             "content": {
               "application/json": {
                 "schema": {
@@ -5288,7 +5288,7 @@
             }
           },
           "403": {
-            "description": "missing permission news.delete",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission news.delete",
             "content": {
               "application/json": {
                 "schema": {
@@ -5473,7 +5473,7 @@
             }
           },
           "403": {
-            "description": "missing permission news.read",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission news.read",
             "content": {
               "application/json": {
                 "schema": {
@@ -5740,7 +5740,7 @@
             }
           },
           "403": {
-            "description": "missing permission news.write",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission news.write",
             "content": {
               "application/json": {
                 "schema": {
@@ -5760,7 +5760,7 @@
             }
           },
           "409": {
-            "description": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)",
+            "description": "the session belongs to another account than the one the request names; the write would change the workflow state, the document is in a locked state, or the translation is live; expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6096,7 +6096,7 @@
             }
           },
           "403": {
-            "description": "missing permission news.publish",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission news.publish",
             "content": {
               "application/json": {
                 "schema": {
@@ -6116,7 +6116,7 @@
             }
           },
           "409": {
-            "description": "stale, the state does not allow the transition, or a condition blocks it",
+            "description": "the session belongs to another account than the one the request names; stale, the state does not allow the transition, or a condition blocks it",
             "content": {
               "application/json": {
                 "schema": {
@@ -6251,7 +6251,7 @@
             }
           },
           "403": {
-            "description": "missing permission news.publish",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission news.publish",
             "content": {
               "application/json": {
                 "schema": {
@@ -6448,7 +6448,7 @@
             }
           },
           "403": {
-            "description": "missing permission news.publish",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission news.publish",
             "content": {
               "application/json": {
                 "schema": {
@@ -6468,7 +6468,7 @@
             }
           },
           "409": {
-            "description": "the transition does not start from the state the document will be in",
+            "description": "the session belongs to another account than the one the request names; the transition does not start from the state the document will be in",
             "content": {
               "application/json": {
                 "schema": {
@@ -6770,7 +6770,7 @@
             }
           },
           "403": {
-            "description": "missing permission news.publish",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission news.publish",
             "content": {
               "application/json": {
                 "schema": {
@@ -6790,7 +6790,7 @@
             }
           },
           "409": {
-            "description": "stale, the state does not allow the transition, or a condition blocks it",
+            "description": "the session belongs to another account than the one the request names; stale, the state does not allow the transition, or a condition blocks it",
             "content": {
               "application/json": {
                 "schema": {
@@ -6925,7 +6925,7 @@
             }
           },
           "403": {
-            "description": "missing permission news.publish",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission news.publish",
             "content": {
               "application/json": {
                 "schema": {
@@ -7122,7 +7122,7 @@
             }
           },
           "403": {
-            "description": "missing permission news.publish",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission news.publish",
             "content": {
               "application/json": {
                 "schema": {
@@ -7142,7 +7142,7 @@
             }
           },
           "409": {
-            "description": "the transition does not start from the state the document will be in",
+            "description": "the session belongs to another account than the one the request names; the transition does not start from the state the document will be in",
             "content": {
               "application/json": {
                 "schema": {
@@ -7400,7 +7400,7 @@
             }
           },
           "400": {
-            "description": "missing id",
+            "description": "unknown or missing locale; missing id",
             "content": {
               "application/json": {
                 "schema": {
@@ -7420,7 +7420,7 @@
             }
           },
           "403": {
-            "description": "missing permission news.delete",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission news.delete",
             "content": {
               "application/json": {
                 "schema": {
@@ -7440,7 +7440,7 @@
             }
           },
           "409": {
-            "description": "last translation – remove the document; or expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)",
+            "description": "the session belongs to another account than the one the request names; the write would change the workflow state, the document is in a locked state, or the translation is live; last translation – remove the document; or expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7696,7 +7696,7 @@
             }
           },
           "403": {
-            "description": "missing permission news.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission news.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -7949,7 +7949,7 @@
             }
           },
           "403": {
-            "description": "missing permission news.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission news.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -8223,7 +8223,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -8462,7 +8462,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -8719,7 +8719,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -8957,7 +8957,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -9171,7 +9171,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.write",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.write",
             "content": {
               "application/json": {
                 "schema": {
@@ -9526,7 +9526,7 @@
             }
           },
           "400": {
-            "description": "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
+            "description": "missing id or revisionId; the restored fields fail validation; missing id; schema violation (path and message per problem, and the properties the schema does not allow); a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED); validation failed; the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
             "content": {
               "application/json": {
                 "schema": {
@@ -9546,7 +9546,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.write",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.write",
             "content": {
               "application/json": {
                 "schema": {
@@ -9556,7 +9556,7 @@
             }
           },
           "404": {
-            "description": "not found",
+            "description": "no such revision; not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -9566,7 +9566,7 @@
             }
           },
           "409": {
-            "description": "another document holds the path",
+            "description": "the session belongs to another account than the one the request names; the revision carries no snapshot; expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); another document holds the path",
             "content": {
               "application/json": {
                 "schema": {
@@ -9576,7 +9576,7 @@
             }
           },
           "500": {
-            "description": "a subscribed handler failed",
+            "description": "a migration failed (message names the migration, document and locale); a subscribed handler failed",
             "content": {
               "application/json": {
                 "schema": {
@@ -9586,7 +9586,7 @@
             }
           },
           "503": {
-            "description": "the store is unavailable",
+            "description": "the revision could not be written; the store is unavailable",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -9891,7 +9891,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.write",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.write",
             "content": {
               "application/json": {
                 "schema": {
@@ -10056,7 +10056,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -10219,7 +10219,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -10417,7 +10417,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -10663,7 +10663,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -10786,7 +10786,7 @@
             }
           },
           "403": {
-            "description": "missing permission redirects.read",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission redirects.read",
             "content": {
               "application/json": {
                 "schema": {
@@ -10977,7 +10977,7 @@
             }
           },
           "403": {
-            "description": "missing permission redirects.write",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission redirects.write",
             "content": {
               "application/json": {
                 "schema": {
@@ -11148,7 +11148,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -11262,7 +11262,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -11475,7 +11475,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -11682,7 +11682,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -11896,7 +11896,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -12156,7 +12156,7 @@
             }
           },
           "400": {
-            "description": "unknown locale",
+            "description": "missing id; unknown locale",
             "content": {
               "application/json": {
                 "schema": {
@@ -12176,7 +12176,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -12295,7 +12295,7 @@
             }
           },
           "403": {
-            "description": "missing permission system.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission system.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -12421,7 +12421,7 @@
             }
           },
           "403": {
-            "description": "the last password check is older than the window (`REAUTH_REQUIRED`)",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission system.manage; the last password check is older than the window (`REAUTH_REQUIRED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12441,7 +12441,7 @@
             }
           },
           "409": {
-            "description": "a snapshot or segment has no checksum, does not match it or, with signingKey, carries no valid signature",
+            "description": "the session belongs to another account than the one the request names; a snapshot or segment has no checksum, does not match it or, with signingKey, carries no valid signature",
             "content": {
               "application/json": {
                 "schema": {
@@ -12568,7 +12568,7 @@
             }
           },
           "403": {
-            "description": "missing permission system.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission system.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -12758,7 +12758,7 @@
             }
           },
           "403": {
-            "description": "missing permission system.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission system.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -12923,7 +12923,7 @@
             }
           },
           "400": {
-            "description": "no user id, or an id that is not a UUID",
+            "description": "params.id is not a user id; no user id, or an id that is not a UUID",
             "content": {
               "application/json": {
                 "schema": {
@@ -12943,7 +12943,7 @@
             }
           },
           "403": {
-            "description": "the last password check is older than the window (`REAUTH_REQUIRED`)",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage; the last password check is older than the window (`REAUTH_REQUIRED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12953,7 +12953,7 @@
             }
           },
           "409": {
-            "description": "the user still exists",
+            "description": "the session belongs to another account than the one the request names; the user still exists",
             "content": {
               "application/json": {
                 "schema": {
@@ -13142,7 +13142,7 @@
             }
           },
           "400": {
-            "description": "no user id, or the former author again",
+            "description": "params.id is not a user id; the value is neither a user id, { id } nor null, or the user is not active; no user id, or the former author again",
             "content": {
               "application/json": {
                 "schema": {
@@ -13162,7 +13162,7 @@
             }
           },
           "403": {
-            "description": "missing permission users.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -13182,7 +13182,7 @@
             }
           },
           "409": {
-            "description": "the user still exists",
+            "description": "the session belongs to another account than the one the request names; the user still exists",
             "content": {
               "application/json": {
                 "schema": {
@@ -13314,7 +13314,7 @@
             }
           },
           "400": {
-            "description": "no user id, or the former actor again",
+            "description": "params.id is not a user id; the value is neither a user id, { id } nor null, or the user is not active; no user id, or the former actor again",
             "content": {
               "application/json": {
                 "schema": {
@@ -13334,7 +13334,7 @@
             }
           },
           "403": {
-            "description": "missing permission users.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -13354,7 +13354,7 @@
             }
           },
           "409": {
-            "description": "the user still exists",
+            "description": "the session belongs to another account than the one the request names; the user still exists",
             "content": {
               "application/json": {
                 "schema": {
@@ -13982,7 +13982,7 @@
             }
           },
           "400": {
-            "description": "the password is missing or wrong",
+            "description": "an account name longer than 320 characters; the password is missing or wrong",
             "content": {
               "application/json": {
                 "schema": {
@@ -14002,7 +14002,7 @@
             }
           },
           "403": {
-            "description": "this account has no role",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role",
             "content": {
               "application/json": {
                 "schema": {
@@ -14129,7 +14129,7 @@
             }
           },
           "400": {
-            "description": "wrong current password (`details.field` `current`), missing fields, or new one too short",
+            "description": "an account name longer than 320 characters; wrong current password (`details.field` `current`), missing fields, or new one too short",
             "content": {
               "application/json": {
                 "schema": {
@@ -14149,7 +14149,7 @@
             }
           },
           "403": {
-            "description": "this account has no role",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role",
             "content": {
               "application/json": {
                 "schema": {
@@ -14375,7 +14375,7 @@
             }
           },
           "400": {
-            "description": "a sort by a field, or a search or filter over a field, the caller's grant does not name whole",
+            "description": "invalid folder, unknown locale, invalid type, or limit above maxLimit; a sort by a field, or a search or filter over a field, the caller's grant does not name whole",
             "content": {
               "application/json": {
                 "schema": {
@@ -14385,7 +14385,7 @@
             }
           },
           "401": {
-            "description": "no identity and no ids (unless anonymousList is \"all\")",
+            "description": "no valid session, although the request names an account with x-kestrel-account; not authenticated; no identity and no ids (unless anonymousList is \"all\")",
             "content": {
               "application/json": {
                 "schema": {
@@ -14395,7 +14395,7 @@
             }
           },
           "403": {
-            "description": "no field grant on media for a caller without an identity or a configured role",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; missing permission media.read; no ids and, with an authz module, no listPermission; no field grant on media for a caller without an identity or a configured role",
             "content": {
               "application/json": {
                 "schema": {
@@ -15611,7 +15611,7 @@
             }
           },
           "400": {
-            "description": "no file, invalid folder/provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)",
+            "description": "invalid svg; no file, invalid folder/provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)",
             "content": {
               "application/json": {
                 "schema": {
@@ -15631,7 +15631,7 @@
             }
           },
           "403": {
-            "description": "missing permission media.write",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission media.write",
             "content": {
               "application/json": {
                 "schema": {
@@ -15641,7 +15641,7 @@
             }
           },
           "409": {
-            "description": "the folder already has a file with that name, `details.field: \"location\"` (per-file for a multi-file request); the same bytes again are idempotent, not a conflict",
+            "description": "the session belongs to another account than the one the request names; the folder already has a file with that name, `details.field: \"location\"` (per-file for a multi-file request); the same bytes again are idempotent, not a conflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -15651,7 +15651,7 @@
             }
           },
           "413": {
-            "description": "file exceeds maxBytes (per-file for a multi-file request)",
+            "description": "svg too large; file exceeds maxBytes (per-file for a multi-file request)",
             "content": {
               "application/json": {
                 "schema": {
@@ -15862,7 +15862,7 @@
             }
           },
           "403": {
-            "description": "missing permission media.delete",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission media.delete",
             "content": {
               "application/json": {
                 "schema": {
@@ -15872,7 +15872,7 @@
             }
           },
           "409": {
-            "description": "still referenced",
+            "description": "the session belongs to another account than the one the request names; still referenced",
             "content": {
               "application/json": {
                 "schema": {
@@ -15982,7 +15982,7 @@
             }
           },
           "401": {
-            "description": "not authenticated",
+            "description": "no valid session, although the request names an account with x-kestrel-account; not authenticated",
             "content": {
               "application/json": {
                 "schema": {
@@ -15992,7 +15992,7 @@
             }
           },
           "403": {
-            "description": "no field grant on media for a caller without an identity or a configured role",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; missing permission media.read; no field grant on media for a caller without an identity or a configured role",
             "content": {
               "application/json": {
                 "schema": {
@@ -16405,7 +16405,7 @@
             }
           },
           "403": {
-            "description": "missing permission media.write",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission media.write",
             "content": {
               "application/json": {
                 "schema": {
@@ -16425,7 +16425,7 @@
             }
           },
           "409": {
-            "description": "the folder already has a file with that name, `details.field: \"location\"`",
+            "description": "the session belongs to another account than the one the request names; the folder already has a file with that name, `details.field: \"location\"`",
             "content": {
               "application/json": {
                 "schema": {
@@ -16706,7 +16706,7 @@
             }
           },
           "401": {
-            "description": "not authenticated",
+            "description": "no valid session, although the request names an account with x-kestrel-account; not authenticated",
             "content": {
               "application/json": {
                 "schema": {
@@ -16716,7 +16716,7 @@
             }
           },
           "403": {
-            "description": "no field grant on mediaFile for a caller without an identity or a configured role",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; missing permission media.read; no field grant on mediaFile for a caller without an identity or a configured role",
             "content": {
               "application/json": {
                 "schema": {
@@ -16827,7 +16827,7 @@
             }
           },
           "401": {
-            "description": "not authenticated",
+            "description": "no valid session, although the request names an account with x-kestrel-account; not authenticated",
             "content": {
               "application/json": {
                 "schema": {
@@ -16837,7 +16837,7 @@
             }
           },
           "403": {
-            "description": "no field grant on mediaFile for a caller without an identity or a configured role",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; missing permission media.read; no field grant on mediaFile for a caller without an identity or a configured role",
             "content": {
               "application/json": {
                 "schema": {
@@ -16962,7 +16962,7 @@
             }
           },
           "400": {
-            "description": "unknown locale",
+            "description": "missing id, or an invalid focus or crop; missing media id; unknown locale",
             "content": {
               "application/json": {
                 "schema": {
@@ -16982,7 +16982,7 @@
             }
           },
           "403": {
-            "description": "no field grant on media for a caller without an identity or a configured role",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission media.write; no field grant on media for a caller without an identity or a configured role",
             "content": {
               "application/json": {
                 "schema": {
@@ -16992,7 +16992,7 @@
             }
           },
           "404": {
-            "description": "not found",
+            "description": "media item not found, not ready, hidden or without variants; media item not found or not ready; not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -17199,7 +17199,7 @@
             }
           },
           "401": {
-            "description": "not authenticated",
+            "description": "no valid session, although the request names an account with x-kestrel-account; not authenticated",
             "content": {
               "application/json": {
                 "schema": {
@@ -17209,7 +17209,7 @@
             }
           },
           "403": {
-            "description": "no field grant on mediaFile for a caller without an identity or a configured role",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; missing permission media.read; no field grant on mediaFile for a caller without an identity or a configured role",
             "content": {
               "application/json": {
                 "schema": {
@@ -17316,7 +17316,7 @@
             }
           },
           "401": {
-            "description": "no identity (unless anonymousList is \"all\")",
+            "description": "not authenticated; no identity (unless anonymousList is \"all\")",
             "content": {
               "application/json": {
                 "schema": {
@@ -17326,7 +17326,7 @@
             }
           },
           "403": {
-            "description": "with an authz module, no listPermission",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission media.read; with an authz module, no listPermission",
             "content": {
               "application/json": {
                 "schema": {
@@ -17438,7 +17438,7 @@
             }
           },
           "403": {
-            "description": "missing permission media.write",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission media.write",
             "content": {
               "application/json": {
                 "schema": {
@@ -17643,7 +17643,7 @@
             }
           },
           "400": {
-            "description": "invalid path",
+            "description": "missing or invalid path; invalid path",
             "content": {
               "application/json": {
                 "schema": {
@@ -17663,7 +17663,7 @@
             }
           },
           "403": {
-            "description": "missing permission media.delete",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission media.delete",
             "content": {
               "application/json": {
                 "schema": {
@@ -17683,7 +17683,7 @@
             }
           },
           "409": {
-            "description": "folder not empty or still referenced",
+            "description": "the session belongs to another account than the one the request names; folder not empty (without `recursive`; `details.field` `path`, `details.reason` `not-empty`); still referenced; folder not empty or still referenced",
             "content": {
               "application/json": {
                 "schema": {
@@ -17795,7 +17795,7 @@
             }
           },
           "403": {
-            "description": "missing permission media.write",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission media.write",
             "content": {
               "application/json": {
                 "schema": {
@@ -17815,7 +17815,7 @@
             }
           },
           "409": {
-            "description": "target folder already exists (`details.reason` `exists`), or the target lies inside the folder (`into-itself`); `details.field` is `path`",
+            "description": "the session belongs to another account than the one the request names; target folder already exists (`details.reason` `exists`), or the target lies inside the folder (`into-itself`); `details.field` is `path`",
             "content": {
               "application/json": {
                 "schema": {
@@ -18217,7 +18217,7 @@
             }
           },
           "403": {
-            "description": "missing permission media.write",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission media.write",
             "content": {
               "application/json": {
                 "schema": {
@@ -18469,7 +18469,7 @@
             }
           },
           "403": {
-            "description": "missing permission media.delete",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission media.delete",
             "content": {
               "application/json": {
                 "schema": {
@@ -18694,7 +18694,7 @@
             }
           },
           "403": {
-            "description": "missing permission media.delete",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission media.delete",
             "content": {
               "application/json": {
                 "schema": {
@@ -18961,7 +18961,7 @@
             }
           },
           "403": {
-            "description": "missing permission media.delete",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission media.delete",
             "content": {
               "application/json": {
                 "schema": {
@@ -19152,7 +19152,7 @@
             }
           },
           "400": {
-            "description": "no ids selected and no body.ids, or more than 200 body.ids",
+            "description": "no ids or more than 200; no ids selected and no body.ids, or more than 200 body.ids",
             "content": {
               "application/json": {
                 "schema": {
@@ -19172,7 +19172,7 @@
             }
           },
           "403": {
-            "description": "missing permission media.delete",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission media.delete",
             "content": {
               "application/json": {
                 "schema": {
@@ -19474,7 +19474,7 @@
             }
           },
           "403": {
-            "description": "missing permission media.write",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission media.write",
             "content": {
               "application/json": {
                 "schema": {
@@ -19635,7 +19635,7 @@
             }
           },
           "400": {
-            "description": "a sort by a field, or a search or filter over a field, the caller's grant does not name whole",
+            "description": "invalid limit, offset, sort or locale; a sort by a field, or a search or filter over a field, the caller's grant does not name whole",
             "content": {
               "application/json": {
                 "schema": {
@@ -19645,7 +19645,7 @@
             }
           },
           "401": {
-            "description": "not authenticated",
+            "description": "no valid session, although the request names an account with x-kestrel-account; not authenticated",
             "content": {
               "application/json": {
                 "schema": {
@@ -19655,7 +19655,7 @@
             }
           },
           "403": {
-            "description": "no field grant on pages for a caller without an identity or a configured role",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; missing permission pages.read; no field grant on pages for a caller without an identity or a configured role",
             "content": {
               "application/json": {
                 "schema": {
@@ -19921,7 +19921,7 @@
             }
           },
           "400": {
-            "description": "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
+            "description": "schema violation (path and message per problem, and the properties the schema does not allow); a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED); validation failed; the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
             "content": {
               "application/json": {
                 "schema": {
@@ -19941,7 +19941,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.write",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.write",
             "content": {
               "application/json": {
                 "schema": {
@@ -19951,7 +19951,7 @@
             }
           },
           "409": {
-            "description": "another document holds the path",
+            "description": "the session belongs to another account than the one the request names; a document with that id already exists; another document holds the path",
             "content": {
               "application/json": {
                 "schema": {
@@ -19971,7 +19971,7 @@
             }
           },
           "503": {
-            "description": "the store is unavailable",
+            "description": "the revision could not be written; the store is unavailable",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -20196,7 +20196,7 @@
             }
           },
           "400": {
-            "description": "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
+            "description": "missing id; the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
             "content": {
               "application/json": {
                 "schema": {
@@ -20216,7 +20216,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.delete",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.delete",
             "content": {
               "application/json": {
                 "schema": {
@@ -20226,7 +20226,7 @@
             }
           },
           "409": {
-            "description": "another document holds the path",
+            "description": "the session belongs to another account than the one the request names; still referenced; another document holds the path",
             "content": {
               "application/json": {
                 "schema": {
@@ -20341,7 +20341,7 @@
             }
           },
           "401": {
-            "description": "not authenticated",
+            "description": "no valid session, although the request names an account with x-kestrel-account; not authenticated",
             "content": {
               "application/json": {
                 "schema": {
@@ -20351,7 +20351,7 @@
             }
           },
           "403": {
-            "description": "no field grant on pages for a caller without an identity or a configured role",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; missing permission pages.read; no field grant on pages for a caller without an identity or a configured role",
             "content": {
               "application/json": {
                 "schema": {
@@ -20645,7 +20645,7 @@
             }
           },
           "400": {
-            "description": "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
+            "description": "schema violation (path and message per problem, and the properties the schema does not allow); a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED); validation failed; the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
             "content": {
               "application/json": {
                 "schema": {
@@ -20665,7 +20665,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.write",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.write",
             "content": {
               "application/json": {
                 "schema": {
@@ -20685,7 +20685,7 @@
             }
           },
           "409": {
-            "description": "another document holds the path",
+            "description": "the session belongs to another account than the one the request names; expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); another document holds the path",
             "content": {
               "application/json": {
                 "schema": {
@@ -20705,7 +20705,7 @@
             }
           },
           "503": {
-            "description": "the store is unavailable",
+            "description": "the revision could not be written; the store is unavailable",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -20878,7 +20878,7 @@
             }
           },
           "401": {
-            "description": "no signed-in caller",
+            "description": "not authenticated; no signed-in caller",
             "content": {
               "application/json": {
                 "schema": {
@@ -20888,7 +20888,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.write",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.write",
             "content": {
               "application/json": {
                 "schema": {
@@ -20998,7 +20998,7 @@
             }
           },
           "401": {
-            "description": "no signed-in caller",
+            "description": "not authenticated; no signed-in caller",
             "content": {
               "application/json": {
                 "schema": {
@@ -21008,7 +21008,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.write",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.write",
             "content": {
               "application/json": {
                 "schema": {
@@ -21298,7 +21298,7 @@
             }
           },
           "400": {
-            "description": "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
+            "description": "unknown or missing locale; missing id; the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
             "content": {
               "application/json": {
                 "schema": {
@@ -21318,7 +21318,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.delete",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.delete",
             "content": {
               "application/json": {
                 "schema": {
@@ -21338,7 +21338,7 @@
             }
           },
           "409": {
-            "description": "another document holds the path",
+            "description": "the session belongs to another account than the one the request names; last translation – remove the document; or expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); another document holds the path",
             "content": {
               "application/json": {
                 "schema": {
@@ -21469,7 +21469,7 @@
             }
           },
           "401": {
-            "description": "not authenticated",
+            "description": "no valid session, although the request names an account with x-kestrel-account; not authenticated",
             "content": {
               "application/json": {
                 "schema": {
@@ -21479,7 +21479,7 @@
             }
           },
           "403": {
-            "description": "missing permission redirects.read",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; missing permission redirects.read",
             "content": {
               "application/json": {
                 "schema": {
@@ -21697,7 +21697,7 @@
             }
           },
           "400": {
-            "description": "validation failed",
+            "description": "schema violation (path and message per problem, and the properties the schema does not allow); Row N: <reason>; details carries { row, field, reason, path? }; validation failed",
             "content": {
               "application/json": {
                 "schema": {
@@ -21717,7 +21717,7 @@
             }
           },
           "403": {
-            "description": "missing permission redirects.write",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission redirects.write",
             "content": {
               "application/json": {
                 "schema": {
@@ -21727,7 +21727,7 @@
             }
           },
           "409": {
-            "description": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)",
+            "description": "the session belongs to another account than the one the request names; expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)",
             "content": {
               "application/json": {
                 "schema": {
@@ -21918,7 +21918,7 @@
             }
           },
           "403": {
-            "description": "missing permission users.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -22035,7 +22035,7 @@
             }
           },
           "401": {
-            "description": "not authenticated",
+            "description": "no valid session, although the request names an account with x-kestrel-account; not authenticated",
             "content": {
               "application/json": {
                 "schema": {
@@ -22045,7 +22045,7 @@
             }
           },
           "403": {
-            "description": "no field grant on settings for a caller without an identity or a configured role",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; missing permission settings.read; no field grant on settings for a caller without an identity or a configured role",
             "content": {
               "application/json": {
                 "schema": {
@@ -22271,7 +22271,7 @@
             }
           },
           "400": {
-            "description": "validation failed",
+            "description": "schema violation (path and message per problem, and the properties the schema does not allow); validation failed",
             "content": {
               "application/json": {
                 "schema": {
@@ -22291,7 +22291,7 @@
             }
           },
           "403": {
-            "description": "missing permission settings.write",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission settings.write",
             "content": {
               "application/json": {
                 "schema": {
@@ -22301,7 +22301,7 @@
             }
           },
           "409": {
-            "description": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)",
+            "description": "the session belongs to another account than the one the request names; expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)",
             "content": {
               "application/json": {
                 "schema": {
@@ -22450,7 +22450,7 @@
             }
           },
           "401": {
-            "description": "not authenticated",
+            "description": "no valid session, although the request names an account with x-kestrel-account; not authenticated",
             "content": {
               "application/json": {
                 "schema": {
@@ -22460,7 +22460,7 @@
             }
           },
           "403": {
-            "description": "no field grant on pages for a caller without an identity or a configured role",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; missing permission pages.read; no field grant on pages for a caller without an identity or a configured role",
             "content": {
               "application/json": {
                 "schema": {
@@ -22592,7 +22592,7 @@
             }
           },
           "403": {
-            "description": "missing permission users.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -22765,7 +22765,7 @@
             }
           },
           "400": {
-            "description": "invalid input",
+            "description": "the value is not an array of known role names; invalid input",
             "content": {
               "application/json": {
                 "schema": {
@@ -22785,7 +22785,7 @@
             }
           },
           "403": {
-            "description": "the last password check is older than the window (`REAUTH_REQUIRED`)",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage; the last password check is older than the window (`REAUTH_REQUIRED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -22795,7 +22795,7 @@
             }
           },
           "409": {
-            "description": "another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`)",
+            "description": "the session belongs to another account than the one the request names; another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23021,7 +23021,7 @@
             }
           },
           "403": {
-            "description": "the last password check is older than the window (`REAUTH_REQUIRED`)",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage; the last password check is older than the window (`REAUTH_REQUIRED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23041,7 +23041,7 @@
             }
           },
           "409": {
-            "description": "the last active admin cannot be deleted (`LAST_ADMIN`)",
+            "description": "the session belongs to another account than the one the request names; the last active admin cannot be deleted (`LAST_ADMIN`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23176,7 +23176,7 @@
             }
           },
           "403": {
-            "description": "missing permission users.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -23368,7 +23368,7 @@
             }
           },
           "400": {
-            "description": "neither username nor roles given, or an empty one",
+            "description": "the value is not an array of known role names; neither username nor roles given, or an empty one",
             "content": {
               "application/json": {
                 "schema": {
@@ -23388,7 +23388,7 @@
             }
           },
           "403": {
-            "description": "the last password check is older than the window (`REAUTH_REQUIRED`)",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage; the last password check is older than the window (`REAUTH_REQUIRED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23408,7 +23408,7 @@
             }
           },
           "409": {
-            "description": "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), or the last active admin would lose the admin permission (`LAST_ADMIN`)",
+            "description": "the session belongs to another account than the one the request names; another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), or the last active admin would lose the admin permission (`LAST_ADMIN`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23540,7 +23540,7 @@
             }
           },
           "403": {
-            "description": "the last password check is older than the window (`REAUTH_REQUIRED`)",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage; the last password check is older than the window (`REAUTH_REQUIRED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23734,7 +23734,7 @@
             }
           },
           "403": {
-            "description": "the last password check is older than the window (`REAUTH_REQUIRED`)",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage; the last password check is older than the window (`REAUTH_REQUIRED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23754,7 +23754,7 @@
             }
           },
           "409": {
-            "description": "the last active admin cannot be deactivated (`LAST_ADMIN`)",
+            "description": "the session belongs to another account than the one the request names; the last active admin cannot be deactivated (`LAST_ADMIN`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23864,7 +23864,7 @@
             }
           },
           "403": {
-            "description": "the last password check is older than the window (`REAUTH_REQUIRED`)",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage; the last password check is older than the window (`REAUTH_REQUIRED`)",
             "content": {
               "application/json": {
                 "schema": {

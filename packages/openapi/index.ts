@@ -109,14 +109,19 @@ function fileResponse(pipeline: ResolvedPipeline): Record<string, unknown> {
   return { ...response, "x-kestrel-answers": Object.fromEntries(answers) };
 }
 
+function declaredErrors(descriptions: readonly StepDescription[]): Record<number, string> {
+  const texts = new Map<string, Set<string>>();
+  for (const d of descriptions) for (const [status, text] of Object.entries(d.errors ?? {})) texts.set(status, (texts.get(status) ?? new Set()).add(text));
+  return Object.fromEntries([...texts].map(([status, distinct]) => [status, [...distinct].join("; ")]));
+}
+
 function operation(route: Route, pipeline: ResolvedPipeline, params: string[], schemas: Record<string, JsonSchema>): Record<string, unknown> {
   const descriptions = pipeline.steps.map((s) => s.description).filter((d): d is StepDescription => d !== undefined);
   const inputs = descriptions.map((d) => d.input).filter((i): i is JsonSchema => i !== undefined);
   const output = resolveResultSchema(descriptions);
   const binary = descriptions.some((d) => d.binary);
   const multipart = descriptions.some((d) => d.multipart);
-  const errors: Record<number, string> = { ...DEFAULT_ERRORS };
-  for (const d of descriptions) Object.assign(errors, d.errors ?? {});
+  const errors: Record<number, string> = { ...DEFAULT_ERRORS, ...declaredErrors(descriptions) };
   if (["POST", "PUT", "PATCH"].includes(route.method)) errors[400] = errors[400] ?? "invalid body";
   const security = descriptions.map((d) => d.security).filter((s) => s !== undefined);
   const query: Record<string, JsonSchema> = {};
