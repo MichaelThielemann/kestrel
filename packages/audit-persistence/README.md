@@ -62,6 +62,10 @@ refuses any other at boot.
 a stopped server and record `user.passwordSet` and `user.secondFactorReset` with `identityId` `cli`, the account's
 id in `params.id` and no `ip`. Account ids of `authn-multi` are UUIDs, so `cli` names no account.
 
+**Entries of a lockout recovery.** The `recovery` option of `authn-multi` and `mfa-totp` raises the same two events
+with `identityId` `recovery`, the account's id in `params.id`, no `ip` and the time of the recovery. They are recorded
+where an event trigger runs `audit.record` on them; see "Locked out" in the `authn-multi` README.
+
 **Events a module emits.** `audit.record`, `audit.recordAs` and `audit.recordActor` read the envelope a
 pipeline's event carries (`eventId`, `event`, `at`, `identity`, `params`). An event a module declares in its `emits`
 and raises with its own data carries only the `eventId`, `event` and `at` the delivery module adds, no `identity`

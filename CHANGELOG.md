@@ -497,6 +497,11 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `authn-multi`, `mfa-totp`: an applied `recovery` raises `user.passwordSet` and `user.secondFactorReset` through
+  `events@1`, with the actor `recovery` and the account id, so a project's event triggers can write an audit entry and
+  notify the account's owner. Both modules declare the events in `emits` and use `events@1` when one is configured;
+  without a trigger the event stays pending and follows at the first start that has one. `helpers/events.recovery`
+  holds the shared sending.
 - `content-default`, `workflow-default`, `site-default`: the steps `content.translationRefusals`,
   `workflow.translationRefusals` and `site.translationRefusals`, each with `?deletedBy=<pipeline>`, say in a referrer
   answer asked with `?locale=` what removing that translation is refused for, under `translation`: `lastTranslation`,

@@ -86,13 +86,28 @@ session again and leaves a password or a second factor set since alone; only ano
 While `recovery` is set, every start reports the boot warning `recovery-set` of this module (and of `mfa-totp`): it
 is logged, listed in `kestrel.warnings`, in the warnings of `checkBoot()` and of the manifest, and so shows wherever a
 host lists boot warnings and in `kestrel check`. The start that applies the value logs a warning that names the
-account and its id; that line is the only record of the change, there is no audit entry. A hash that is not a
+account and its id. A hash that is not a
 `scrypt$` or `scrypt2$` hash, or a `scrypt2` hash outside the bounds above, stops the start; one that checks no
 password logs a warning and changes nothing. The CLI's
 `kestrel user set-password <name>` sets a password without changing the configuration, but only while the server is
 stopped and its database file is at hand, and `kestrel user reset-mfa <name>` resets a lost second factor on the
 same terms; use `recovery` where the server cannot be stopped, for example on Cloud Foundry, where the file lives
 on the container's disk.
+
+**The record of a recovery.** The module raises `user.passwordSet` through `events@1`, and `mfa-totp` raises
+`user.secondFactorReset`: the names `kestrel user` records. The data is `{ eventId, event, at,
+identity: { id: "recovery" }, params: {}, id: <account id>, ip: null }`, `at` being the time of the recovery, with no
+password, hash or account name. Neither module writes an entry itself: the project's event triggers decide, for
+example a pipeline `audit.record` on both names (`events@1` and a delivery module, `events/direct` or
+`events/queue`, are needed). Without them the event stays pending in the recovery's row, also after `recovery` is
+removed from the config, and is sent at the first start that has a trigger for it. It is sent at the end of boot and
+marked as sent once `emit` resolved; a failed `emit` is logged and tried again at the next start. A process that
+ends in between, or two processes that start together, can send it twice with one `eventId`, which `audit.record`
+and `inbox.deliver` store once. A recovery applied by an earlier release raises nothing.
+
+With `events/direct`, `emit` only hands the event to memory until `start()` runs, and the row is marked as sent then.
+If the process ends, or the boot fails, between the end of boot and `start()`, or `start({ localStart: true })` leaves
+event triggers off, there is no entry and none follows: the warning the applying start logs is then the only record.
 
 **Risks.** `recovery` is a way into any account, so treat the configuration and the environment that feed it like
 the database:
@@ -264,7 +279,7 @@ concerns), an e-mail field.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-authn-multi` – module `authn/multi`: provides `authn@1`; requires `persistence@2`; optional `authz@1`.
+`@michaelthielemann/kestrel-authn-multi` – module `authn/multi`: provides `authn@1`; requires `persistence@2`; optional `authz@1`, `events@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

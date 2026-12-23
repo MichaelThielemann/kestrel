@@ -24,7 +24,9 @@ An event raised before `start()`, for instance in a module's `setup()`, is held 
 one at a time, without making the caller wait; at most 1000 are held. Nothing held is stored: if the
 process ends, or the boot fails, before `start()`, or `start({ localStart: true })` leaves event
 triggers off, those events are never delivered. A `stop()` in these cases logs one `warn` naming
-them; a process that is killed logs nothing.
+them; a process that is killed logs nothing. This also holds for the `user.passwordSet` and
+`user.secondFactorReset` a lockout recovery raises: `authn-multi` and `mfa-totp` count them as sent once `emit`
+resolved, so one lost here gets no audit entry, and the warning the applying start logged remains the record.
 
 `events.relay`, placed after a pipeline's last `events.emit:`, reports what that run's own emits
 already delivered — the subscribed pipelines have run by the time it executes, inline, during

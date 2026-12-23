@@ -1,5 +1,23 @@
 {
   "additive": [
+    {
+      "collection": "authn_recoveries",
+      "fields": [
+        "announced",
+        "eventId",
+        "userId"
+      ],
+      "note": "Nullable columns that only let the event of an applied recovery be sent: a row without them counts as announced, so no stored row needs converting."
+    },
+    {
+      "collection": "mfa_recoveries",
+      "fields": [
+        "announced",
+        "eventId",
+        "userId"
+      ],
+      "note": "Nullable columns that only let the event of an applied recovery be sent: a row without them counts as announced, so no stored row needs converting."
+    },
     { "collection": "content_model", "note": "A new collection that starts empty: it records the declared content model on the first start, so no stored row needs converting." },
     { "collection": "media_items", "fields": ["metadataState"], "note": "A nullable column that only records what media.stripStored found: a row without it counts as pending or uncleanable by its content type, so no stored row needs converting." },
     { "collection": "media_items", "fields": ["replaceClaim", "replaceUntil"], "note": "Nullable columns that only mark a replacement under way: a row without them is not claimed, so no stored row needs converting." },

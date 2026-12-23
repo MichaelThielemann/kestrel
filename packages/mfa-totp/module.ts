@@ -2,6 +2,8 @@ import { z } from "zod";
 import { AUTHN, type Authn } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHZ } from "@michaelthielemann/kestrel-contracts/authz";
 import "@michaelthielemann/kestrel-contracts/knownDevice";
+import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
+import { announceRecoveries } from "@michaelthielemann/kestrel-contracts/helpers/events.recovery";
 import { customFailure, err, failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Context } from "@michaelthielemann/kestrel/context";
@@ -9,7 +11,7 @@ import type { Manifest } from "@michaelthielemann/kestrel";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { createMfaTotp, recoverFactor, type FindAccount, type MfaTotp } from "./impl.ts";
+import { createMfaTotp, recoverFactor, RECOVERIES, type FindAccount, type MfaTotp } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 export const configSchema = z
@@ -38,7 +40,9 @@ export const configSchema = z
 /** The status of every refusal that concerns the second factor rather than the password. */
 export const SECOND_FACTOR_STATUS = 401;
 
-type Instance = MfaTotp & { authn: Authn; logger: Logger; recoveryFor: string | null };
+type Instance = MfaTotp & { authn: Authn; logger: Logger; recoveryFor: string | null; announce?: () => () => Promise<void>; settle?: (() => Promise<void>) | undefined };
+
+const RECOVERY_EVENT = "user.secondFactorReset";
 
 function loginsWithoutCheck(manifest: Manifest): string[] {
   return manifest.pipelines
@@ -81,7 +85,8 @@ export default defineModule({
   name: "mfa/totp",
   provides: [],
   requires: [PERSISTENCE, AUTHN],
-  optional: [AUTHZ],
+  optional: [AUTHZ, EVENTS],
+  emits: [RECOVERY_EVENT],
   configSchema,
 
   async setup(config, deps): Promise<Instance> {
@@ -89,8 +94,15 @@ export default defineModule({
     const authn = deps.get(AUTHN);
     const mfa = await createMfaTotp(config, db, Date.now, deps.find(AUTHZ));
     if (config.recovery) await recoverFactor(db, config.recovery, accountFinder(authn), deps.logger);
-    return { ...mfa, authn, logger: deps.logger, recoveryFor: config.recovery === undefined ? null : config.recovery.username.normalize("NFC").trim() };
+    const instance: Instance = { ...mfa, authn, logger: deps.logger, recoveryFor: config.recovery === undefined ? null : config.recovery.username.normalize("NFC").trim() };
+    const events = deps.find(EVENTS);
+    if (events && deps.eventTriggers.some((entry) => entry.event === RECOVERY_EVENT)) {
+      instance.announce = () => announceRecoveries({ db, events, collection: RECOVERIES, event: RECOVERY_EVENT, module: "mfa/totp", logger: deps.logger });
+    }
+    return instance;
   },
+
+  teardown: (mfa) => mfa.settle?.(),
 
   attach: (mfa, kestrel) => {
     if (mfa.recoveryFor !== null) {
@@ -100,6 +112,7 @@ export default defineModule({
     }
     const problems = loginsWithoutCheck(kestrel.describe()).map((pipeline) => `mfa/totp: pipeline "${pipeline}" runs authn.login without mfa.check right after it – a sign-in through it would open a session with the password alone; put mfa.check directly after authn.login`);
     if (problems.length > 0) throw new Error(problems.join("\n"));
+    mfa.settle = mfa.announce?.();
   },
 
   steps: (mfa) => ({

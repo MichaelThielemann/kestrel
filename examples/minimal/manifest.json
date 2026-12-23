@@ -1204,7 +1204,8 @@
         "persistence@2"
       ],
       "optional": [
-        "authz@1"
+        "authz@1",
+        "events@1"
       ],
       "config": {
         "schema": {
@@ -1511,7 +1512,9 @@
       ],
       "eventHook": false,
       "atomicScope": false,
-      "emits": []
+      "emits": [
+        "user.passwordSet"
+      ]
     },
     {
       "name": "authz/roles",

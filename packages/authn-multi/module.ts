@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { AUTHN } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHZ } from "@michaelthielemann/kestrel-contracts/authz";
+import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
+import { announceRecoveries } from "@michaelthielemann/kestrel-contracts/helpers/events.recovery";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import "@michaelthielemann/kestrel-contracts/verifiedUser";
@@ -13,7 +15,7 @@ import { customFailure } from "@michaelthielemann/kestrel/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { storage } from "./storage.ts";
-import { createAuthnMulti, sessionId, type AuthnMulti, type ImportedUser } from "./impl.ts";
+import { createAuthnMulti, sessionId, RECOVERIES, type AuthnMulti, type ImportedUser } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 const SESSION_TIMES_SCHEMA: JsonSchema = {
@@ -102,7 +104,9 @@ function windowSeconds(arg: string): number {
   return Number(arg);
 }
 
-type Instance = AuthnMulti & { readonly recoveryFor: string | null; readonly logger: Logger };
+type Instance = AuthnMulti & { readonly recoveryFor: string | null; readonly logger: Logger; announce?: () => () => Promise<void>; settle?: (() => Promise<void>) | undefined };
+
+const RECOVERY_EVENT = "user.passwordSet";
 
 function recoveryName(username: string): string {
   return username.normalize("NFC").trim();
@@ -118,17 +122,26 @@ export default defineModule({
   name: "authn/multi",
   provides: [AUTHN],
   requires: [PERSISTENCE],
-  optional: [AUTHZ],
+  optional: [AUTHZ, EVENTS],
+  emits: [RECOVERY_EVENT],
   configSchema,
 
   async setup(config, deps): Promise<Instance> {
     const guarded = await guardStorage(storage(), { db: deps.get(PERSISTENCE), mode: config.storageMigrations });
     if (isErr(guarded)) throw new Error(guarded.error.message);
     const authn = await createAuthnMulti(config, deps.get(PERSISTENCE), Date.now, deps.find(AUTHZ), deps.logger);
-    return { ...authn, recoveryFor: config.recovery === undefined ? null : recoveryName(config.recovery.username), logger: deps.logger };
+    const instance: Instance = { ...authn, recoveryFor: config.recovery === undefined ? null : recoveryName(config.recovery.username), logger: deps.logger };
+    const events = deps.find(EVENTS);
+    if (events && deps.eventTriggers.some((entry) => entry.event === RECOVERY_EVENT)) {
+      instance.announce = () => announceRecoveries({ db: deps.get(PERSISTENCE), events, collection: RECOVERIES, event: RECOVERY_EVENT, module: "authn/multi", logger: deps.logger });
+    }
+    return instance;
   },
 
+  teardown: (authn) => authn.settle?.(),
+
   attach: (authn, kestrel) => {
+    authn.settle = authn.announce?.();
     if (authn.recoveryFor === null) return;
     const warning = recoverySetWarning("authn/multi", authn.recoveryFor);
     if (kestrel.warn) kestrel.warn(warning);

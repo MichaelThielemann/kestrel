@@ -1201,7 +1201,8 @@ replica generations and backups above are where they are stored outside the live
 Whoever holds `audit.read` (in this instance the admin role, through `*`) reads every audit entry through
 `GET /admin/audit`, with its client address `ip` and, while `recordAttemptedUsername` is on (the default), the
 username typed into a failed sign-in. An entry whose `identityId` is `cli` comes from `kestrel user` on the server
-itself; `GET /admin/audit?identityId=cli` lists these.
+itself; `GET /admin/audit?identityId=cli` lists these. One with `recovery` comes from the `recovery` option of
+`authn-multi` or `mfa-totp`, applied at a start.
 
 **Access requests.** A copy of the data is `kestrel restore --to local <dir> --backup <id>` (with
 `kestrel-ops`; without it, read the SQLite file directly). The rows of one person are in `authn_users`

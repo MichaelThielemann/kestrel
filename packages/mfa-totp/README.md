@@ -97,6 +97,12 @@ Until the account has set up a new factor, anyone who knows its password can set
 `authn-multi` README. Keep at least two administrator accounts so that none of this is needed; `authn-multi` warns
 at boot while only one is left.
 
+A recovery raises `user.secondFactorReset` through `events@1` with `identity: { id: "recovery" }` and the account id;
+the project's event triggers decide whether it is recorded. Without a trigger it stays pending and is sent at the
+first start that has one, with the time of the recovery. With `events/direct`, a process that ends between the end of
+boot and `start()` loses it, and the warning the applying start logs is then the only record. "The record of a
+recovery" in the `authn-multi` README has the details.
+
 **Resetting.** `mfa.reset` (`params.id`) removes another user's factor and answers
 `{ ok, enrollmentCode }` — not the caller's own (400); a user who lost the device signs in with a recovery
 code. Run it after a
@@ -121,7 +127,7 @@ from a running session.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-mfa-totp` – module `mfa/totp`: provides no contract; requires `persistence@2`, `authn@1`; optional `authz@1`.
+`@michaelthielemann/kestrel-mfa-totp` – module `mfa/totp`: provides no contract; requires `persistence@2`, `authn@1`; optional `authz@1`, `events@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

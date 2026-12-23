@@ -1,3 +1,4 @@
+import { pendingRecoveryEvent, RECOVERY_EVENT_FIELDS } from "@michaelthielemann/kestrel-contracts/helpers/events.recovery";
 import { createHash, randomBytes } from "node:crypto";
 import type { Authn, AuthnError, Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import type { Authz } from "@michaelthielemann/kestrel-contracts/authz";
@@ -182,7 +183,7 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
   if (isErr(usersReady)) throw new Error(`authn/multi: setup failed: ${usersReady.error.message}`);
   const sessionsReady = await db.ensureCollection(SESSIONS, { userId: "string", expiresAt: "number", authTime: "number", lastSeenAt: "number" }, { indexes: [["userId"]] });
   if (isErr(sessionsReady)) throw new Error(`authn/multi: setup failed: ${sessionsReady.error.message}`);
-  const recoveriesReady = await db.ensureCollection(RECOVERIES, { appliedAt: "number" });
+  const recoveriesReady = await db.ensureCollection(RECOVERIES, { appliedAt: "number", ...RECOVERY_EVENT_FIELDS });
   if (isErr(recoveriesReady)) throw new Error(`authn/multi: setup failed: ${recoveriesReady.error.message}`);
   const stored = await db.findMany<SessionRow>(SESSIONS, {});
   if (isErr(stored)) throw new Error(`authn/multi: setup failed: ${stored.error.message}`);
@@ -304,7 +305,7 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
     if (isErr(updated)) throw new Error(`authn/multi: setup failed: ${updated.error.message}`);
     const ended = await db.deleteMany(SESSIONS, { userId: user.id });
     if (isErr(ended)) throw new Error(`authn/multi: setup failed: ${ended.error.message}`);
-    const marked = await db.createOne<RecoveryRow>(RECOVERIES, { id, appliedAt: now() });
+    const marked = await db.createOne<RecoveryRow>(RECOVERIES, { id, appliedAt: now(), ...pendingRecoveryEvent(user.id) });
     if (isErr(marked) && marked.error.code !== "CONFLICT") throw new Error(`authn/multi: setup failed: ${marked.error.message}`);
     if (logger) logWarn(logger, `authn/multi: recovery set a new password for account "${username}" and ended its sessions`, { userId: user.id });
     if (logger && !user.active) logWarn(logger, `authn/multi: account "${username}" is deactivated; recovery does not activate it`, { userId: user.id });

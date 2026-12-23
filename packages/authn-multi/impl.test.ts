@@ -515,7 +515,7 @@ describe("authn/multi recovery at boot", () => {
     const rows = expectOk(await db.findMany(RECOVERIES, {})).items;
     expect(rows).toHaveLength(1);
     for (const part of passwordHash.split("$").slice(-2)) expect(JSON.stringify(rows)).not.toContain(part);
-    expect(Object.keys(rows[0] ?? {}).sort()).toEqual(["appliedAt", "id"]);
+    expect(Object.keys(rows[0] ?? {}).sort()).toEqual(["announced", "appliedAt", "eventId", "id", "userId"]);
   });
 
   it("creates no account for a name nobody has, and applies once the account exists", async () => {
