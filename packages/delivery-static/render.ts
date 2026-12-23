@@ -9,7 +9,7 @@ import { sha256 } from "./encoding.ts";
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import { KEPT_HASHES, STATUS } from "./constants.ts";
 import type { Delivery, DeliveryError, Flight, PublishStatus, RenderOutcome, RenderUpload, StatusRow, Withheld, Work } from "./types.ts";
-import { bytes, errorText, filesKept, keyFor, reservedMatch, transientOnly } from "./helpers.ts";
+import { bytes, errorText, filesKept, hashesOf, keyFor, reservedMatch, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createRender(rt: Runtime) {
@@ -165,7 +165,10 @@ export function createRender(rt: Runtime) {
     const noteHashes = (key: string, stored: boolean): void => {
       for (const written of [key, copyKeyOf(key)]) {
         const hash = upload.hashes[written];
-        if (hash !== undefined) hashes[written] = stored ? [hash] : [...new Set([hash, ...(before?.writtenHashes?.[written] ?? [])])].slice(0, KEPT_HASHES);
+        if (hash === undefined) continue;
+        const known = before === null ? undefined : hashesOf(before)?.[written];
+        if (stored) hashes[written] = [hash];
+        else if (known !== undefined) hashes[written] = [...new Set([hash, ...known])].slice(0, KEPT_HASHES);
       }
     };
     for (const { output: out } of rendered.outputs) {

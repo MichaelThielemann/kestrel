@@ -5,8 +5,15 @@ import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { hashOfStored } from "./encoding.ts";
 import type { DeliveryError, PendingRemoval, RenderUpload, StateRow, StatusRow } from "./types.ts";
 import { COPY_SUFFIX, LOST_RENDER, MARKABLE, PATH_CHANGE, ROW_PAGE, STATE, STATUS } from "./constants.ts";
-import { filesKept, keyFor, transientOnly, withheldWithoutFiles } from "./helpers.ts";
+import { filesKept, hashesOf, keyFor, sourceOf, transientOnly, withheldWithoutFiles } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
+
+interface OwnFiles {
+  kept: Record<string, string>;
+  hashes: Record<string, string[]>;
+  foreign: Record<string, string>;
+  unknown: string[];
+}
 
 export function createRemoval(rt: Runtime) {
   const { config, blobs, db, logger, now, claimTtlMs, startedAt } = rt.env;
@@ -78,14 +85,16 @@ export function createRemoval(rt: Runtime) {
     return ok(held);
   };
 
-  const ownFiles = async (row: Pick<StatusRow, "path" | "writtenKeys" | "writtenHashes" | "withheld">): Promise<Result<{ kept: Record<string, string>; hashes: Record<string, string[]>; foreign: Record<string, string> }, DeliveryError>> => {
-    const own: { kept: Record<string, string>; hashes: Record<string, string[]>; foreign: Record<string, string> } = { kept: {}, hashes: {}, foreign: {} };
+  const ownFiles = async (row: StatusRow): Promise<Result<OwnFiles, DeliveryError>> => {
+    const own: OwnFiles = { kept: {}, hashes: {}, foreign: {}, unknown: [] };
+    const hashes = hashesOf(row);
     for (const [format, key] of Object.entries(recordedKeys(row))) {
       const stored = await storedHash(key);
       if (isErr(stored)) return stored;
       if (stored.value === null) continue;
-      const known = row.writtenHashes?.[key];
-      if (known !== undefined && !known.includes(stored.value)) {
+      const known = hashes?.[key];
+      if (known === undefined) own.unknown.push(key);
+      else if (!known.includes(stored.value)) {
         own.foreign[key] = stored.value;
         continue;
       }
@@ -97,9 +106,10 @@ export function createRemoval(rt: Runtime) {
 
   const disown = async (rows: readonly StatusRow[], keys: readonly string[]): Promise<Result<void, DeliveryError>> => {
     for (const row of rows) {
-      const unknown = keys.filter((key) => row.writtenHashes?.[key] === undefined);
+      const hashes = hashesOf(row);
+      const unknown = keys.filter((key) => hashes?.[key] === undefined);
       if (unknown.length === 0) continue;
-      const updated = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, { writtenHashes: { ...row.writtenHashes, ...Object.fromEntries(unknown.map((key) => [key, []])) } });
+      const updated = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, { writtenHashes: { ...hashes, ...Object.fromEntries(unknown.map((key) => [key, []])) }, sourceUpdatedAt: sourceOf(row), sourceRowVersion: row.version });
       if (isErr(updated)) return err(dbFailure(updated.error));
     }
     return ok();
@@ -121,7 +131,7 @@ export function createRemoval(rt: Runtime) {
       const lost: string[] = [];
       for (const key of Object.values(row.writtenKeys ?? {})) {
         if (!keys.includes(key)) continue;
-        const known = row.writtenHashes?.[key];
+        const known = hashesOf(row)?.[key];
         const stored = await storedHash(key);
         if (isErr(stored)) return stored;
         if (known === undefined || (stored.value !== null && known.includes(stored.value))) claimed.add(key);
@@ -138,7 +148,7 @@ export function createRemoval(rt: Runtime) {
     for (const key of keys) {
       const stored = await storedHash(key);
       if (isErr(stored)) return stored;
-      if (stored.value === null || row.writtenHashes?.[key]?.includes(stored.value) !== true) return ok(false);
+      if (stored.value === null || hashesOf(row)?.[key]?.includes(stored.value) !== true) return ok(false);
     }
     return ok(keys.length > 0);
   };
@@ -220,12 +230,18 @@ export function createRemoval(rt: Runtime) {
     if (isErr(dropped)) logger.error("delivery/static: could not drop the note of a finished upload, the next recovery pass settles it again", { error: dropped.error.message });
   };
 
-  const settleUpload = async (upload: RenderUpload): Promise<Result<void, DeliveryError>> => {
-    const { path, output, hashes } = upload;
-    const held = await holding(Object.fromEntries(upload.keys.filter((key) => underPath(key, path) && hashes[key] !== undefined).map((key) => [key, hashes[key] ?? ""])));
-    if (isErr(held) || held.value.length === 0) return isErr(held) ? held : ok();
+  const settleUpload = async (upload: RenderUpload): Promise<Result<{ complete: boolean }, DeliveryError>> => {
+    const { path, hashes } = upload;
+    const noted = Object.fromEntries(upload.keys.filter((key) => underPath(key, path) && hashes[key] !== undefined).map((key) => [key, hashes[key] ?? ""]));
+    const held = await holding(noted);
+    if (isErr(held)) return held;
+    const settled = held.value.length === 0 ? ok() : await settleHeld(upload, held.value);
+    return isErr(settled) ? settled : ok({ complete: held.value.length === Object.keys(noted).length });
+  };
+
+  const settleHeld = async ({ path, output, hashes }: RenderUpload, held: readonly string[]): Promise<Result<void, DeliveryError>> => {
     const isOwn = (row: StatusRow): boolean => row.type === output.type && row.docId === output.docId && row.locale === output.locale;
-    const holdsOwn = (row: StatusRow, key: string): boolean => row.writtenHashes?.[key]?.includes(hashes[key] ?? "") === true;
+    const holdsOwn = (row: StatusRow, key: string): boolean => hashesOf(row)?.[key]?.includes(hashes[key] ?? "") === true;
     const owners = await ownersOf(path);
     if (isErr(owners)) return owners;
     const { serving, keeping } = owners.value;
@@ -236,19 +252,18 @@ export function createRemoval(rt: Runtime) {
       logWarn(logger, `delivery/static: a render of ${late} ended after the page had left ${path}, where ${pages.join(", ")} is delivered; ${what}`, { path, late, delivered: pages });
     };
     if (serving.length > 0) {
-      if (serving.some((row) => held.value.every((key) => holdsOwn(row, key)))) return ok();
-      const disowned = await disown(serving.filter((row) => !isOwn(row)), held.value);
+      if (serving.some((row) => held.every((key) => holdsOwn(row, key)))) return ok();
+      const disowned = await disown(serving.filter((row) => !isOwn(row)), held);
       if (isErr(disowned)) return disowned;
       if (others.length > 0) warn("that page is rendered again, because the late render replaced its file");
       return afterRemoval(path);
     }
-    if (keeping.some(isOwn)) return ok();
-    const foreign = held.value.filter((key) => !keeping.some((row) => holdsOwn(row, key)));
+    const foreign = held.filter((key) => !keeping.some((row) => holdsOwn(row, key)));
     if (foreign.length === 0) return ok();
     const claims = await dropClaims(keeping, foreign);
     if (isErr(claims)) return claims;
     const removed = await removeFiles(path, foreign);
-    if (!isErr(removed) && keeping.length > 0) warn("that address is redirected and kept its files, which the late render had replaced, so they are removed");
+    if (!isErr(removed) && others.length > 0) warn("that address is redirected and kept its files, which the late render had replaced, so they are removed");
     return removed;
   };
 
@@ -265,6 +280,12 @@ export function createRemoval(rt: Runtime) {
     }
   };
 
+  const settleNote = async (note: RenderUpload | { path: string; keys: string[] }): Promise<Result<{ complete: boolean }, DeliveryError>> => {
+    if ("output" in note) return settleUpload(note);
+    const removed = await removeStaleKeys(note.path, note.keys);
+    return isErr(removed) ? removed : ok({ complete: true });
+  };
+
   const resumeLostRenders = async (at: number): Promise<Result<void, DeliveryError>> => {
     for (let offset = 0; ; ) {
       const page = await db.findMany<StateRow>(STATE, { id: { like: `${LOST_RENDER}%` }, updatedAt: { lte: abandonedBefore(at) } }, { sort: { id: "asc" }, limit: ROW_PAGE, offset });
@@ -272,9 +293,10 @@ export function createRemoval(rt: Runtime) {
       let kept = 0;
       for (const row of page.value.items) {
         const entry = parseUpload(row.value);
-        const removed = entry === null ? ok() : "output" in entry ? await settleUpload(entry) : await removeStaleKeys(entry.path, entry.keys);
-        if (isErr(removed)) {
-          logger.error("delivery/static: could not remove the files of a render that lost, the next recovery pass tries again", { path: entry?.path, error: removed.error.message });
+        const old = row.updatedAt === null || row.updatedAt <= at - claimTtlMs;
+        const settled = entry === null ? ok({ complete: true }) : await settleNote(entry);
+        if (isErr(settled)) logger.error("delivery/static: could not remove the files of a render that lost, the next recovery pass tries again", { path: entry?.path, error: settled.error.message });
+        if (isErr(settled) || (!settled.value.complete && !old)) {
           kept += 1;
           continue;
         }

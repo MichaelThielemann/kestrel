@@ -1075,10 +1075,11 @@ section and later are checked against the rule reference.
   itself, the other page is rendered again and a warning names the address and both pages; after a process stopped in
   between, the first `delivery.resumeStale` after the start does so. Each status row now records the hash of the files its
   own render stored, in the new column `writtenHashes`: a page that is redirected later keeps only files that are its
-  own, and `llms-full.txt` and the search index read no others. A row without a hash keeps its files as before.
+  own, and `llms-full.txt` and the search index read no others. A row without a hash keeps its files as before, and a
+  warning names each redirected address that keeps files of unknown origin.
   On 6.x, publish the page that took over the address once more. **Existing damage is repaired only when every page is
   rendered again.** The update does that by itself only if the project runs `delivery.checkBuild` with a new build id at
-  boot; otherwise run "publish all" once, see the
+  boot; otherwise run "publish all" once. An address that is redirected by then is not repaired and needs a look, see the
   [upgrade guide](docs/upgrading.md#delivery-static-publish-every-page-once).
 - `site-default`: pages in a tree that breaks a rule can be saved again. A home page with subpages, a home page
   holding a mounted collection, a home page with a parent and pages deeper than a lowered `maxDepth` no longer

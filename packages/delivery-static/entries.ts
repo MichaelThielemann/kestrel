@@ -20,7 +20,7 @@ export interface IndexCandidate {
   revision?: string;
   html(): Promise<Result<StoredHtml | null, KestrelError>>;
   /** The hashes the HTML file can have as this page's own output; absent when the status row does not say. */
-  htmlHashes?: readonly string[];
+  htmlHashes?: readonly string[] | undefined;
   /** The status row this process last wrote the HTML file for, `undefined` when it wrote none and `null` while it replaces the output of another row. */
   writtenFor?(): string | null | undefined;
 }

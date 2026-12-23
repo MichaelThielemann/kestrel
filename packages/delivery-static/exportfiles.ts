@@ -6,7 +6,7 @@ import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { SearchFileRecord, SearchFileVersion, SearchFilesDeps } from "./searchfiles.ts";
 import type { Delivery, DeliveryError, ExportOutcome, StateRow, StatusRow } from "./types.ts";
 import { APPLIED_OPTIONS, INDEXES_OUTCOME, INDEXES_REQUESTED, LLMS_FULL_OUTCOME, MARKABLE, PENDING_OPTIONS, SEARCH_FILE, SEARCH_OUTCOME, STATE, STATUS } from "./constants.ts";
-import { keyFor, transientOnly } from "./helpers.ts";
+import { hashesOf, keyFor, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createExportfiles(rt: Runtime) {
@@ -32,7 +32,7 @@ export function createExportfiles(rt: Runtime) {
     state: rowState,
     htmlKey: htmlKeyOf(row, path),
     ...(row.version === null ? {} : { revision: `${row.version}.${state.outputWrites.get(htmlKeyOf(row, path))?.count ?? 0}` }),
-    ...(row.writtenHashes?.[htmlKeyOf(row, path)] === undefined ? {} : { htmlHashes: row.writtenHashes[htmlKeyOf(row, path)] ?? [] }),
+    htmlHashes: hashesOf(row)?.[htmlKeyOf(row, path)],
     writtenFor: () => state.outputWrites.get(htmlKeyOf(row, path))?.rowId,
     html: async () => {
       const blob = await blobs.get(htmlKeyOf(row, path));

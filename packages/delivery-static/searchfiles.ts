@@ -234,7 +234,7 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     return () => (sizes ??= blobs.list(config.prefix).then((listed) => (isErr(listed) ? new Map() : new Map(listed.value.map((file) => [file.key, file.size])))));
   };
 
-  type PageReader = (entry: IndexEntry) => Promise<Result<PageText | null, KestrelError>>;
+  type PageReader = (entry: IndexEntry) => Promise<Result<PageText | "missing" | "foreign", KestrelError>>;
 
   const pageReader = (): PageReader => {
     const read = new Map<string, PageText>();
@@ -249,7 +249,8 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
       }
       const stored = await entry.html();
       if (isErr(stored)) return stored;
-      if (stored.value === null || holdsForeignPage(entry, stored.value.hash)) return ok(null);
+      if (stored.value === null) return ok("missing");
+      if (holdsForeignPage(entry, stored.value.hash)) return ok("foreign");
       const { text: html, hash } = stored.value;
       const found = searchTextOf(html);
       if (found === null) logger.info("delivery/static: the delivered page has a robots meta with noindex, the search index leaves it out", { type: entry.type, id: entry.docId, locale: entry.locale, path: entry.path });
@@ -272,8 +273,13 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
       if (deps.stopping()) return err(stopped());
       const page = await readPage(entry);
       if (isErr(page)) return page;
-      if (page.value === null) {
-        logger.error("delivery/static: rendered output missing for the search index, the page is left out", { type: entry.type, id: entry.docId, locale, path: entry.path });
+      const where = { type: entry.type, id: entry.docId, locale, path: entry.path };
+      if (page.value === "missing") {
+        logger.error("delivery/static: rendered output missing for the search index, the page is left out", where);
+        continue;
+      }
+      if (page.value === "foreign") {
+        logWarn(logger, "delivery/static: the stored file is not what the last render of the page stored, the search index leaves the page out", where);
         continue;
       }
       cache.set(entry.rowId, page.value);

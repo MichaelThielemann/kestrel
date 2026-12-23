@@ -1,4 +1,4 @@
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
@@ -7,10 +7,11 @@ import { err, failure, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Document, NewDocument } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
-import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { findManyOf } from "@michaelthielemann/kestrel-contracts/testing/findMany";
+import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
-import { createDeliveryStatic, OUTPUT_STALE, STATE, STATUS, type Delivery, type OutputTarget } from "./impl.ts";
+import { createDeliveryStatic, OUTPUT_STALE, STATE, STATUS, type Delivery, type OutputTarget, type StatusRow } from "./impl.ts";
 import { configSchema } from "./module.ts";
 
 const model: ContentModel = {
@@ -74,8 +75,8 @@ async function setUp(config: Record<string, unknown> = {}) {
   const warnings: Array<{ message: string; data: unknown }> = [];
   const logger: Logger = { step() {}, info() {}, error() {}, warn: (message, data) => void warnings.push({ message, data }) };
   const clock = { offset: 0 };
-  const start = async (): Promise<Delivery> => {
-    const parsed = configSchema.parse({ types: { pages: {} }, prefix: "site/", robots: { policy: "allow" }, precompress: true, llms: { full: true }, search: { enabled: true }, dependencies: { render: "events" }, ...config });
+  const start = async (more: Record<string, unknown> = {}): Promise<Delivery> => {
+    const parsed = configSchema.parse({ types: { pages: {} }, prefix: "site/", robots: { policy: "allow" }, precompress: true, llms: { full: true }, search: { enabled: true }, dependencies: { render: "events" }, ...config, ...more });
     const events = {
       async emit(name: string, data: Record<string, unknown>) {
         if (name === OUTPUT_STALE) jobs.push({ type: String(data.type), docId: String(data.docId), locale: String(data.locale) });
@@ -411,6 +412,12 @@ describe("a page that is redirected after another page's output reached its path
     alone.redirected.add(page);
     await alone.publish(page);
     expect(alone.text(FILE)).toContain(NEW);
+    const named = alone.warnings.filter(({ message }) => message.includes("does not say whether its own render stored them"));
+    expect(named.map(({ data }) => data)).toEqual([{ type: "pages", docId: page, locale: "", path: "/a", keys: [FILE, `${FILE}.gz`] }]);
+    await alone.publish(page);
+    expect(alone.warnings.filter(({ message }) => message.includes("does not say whether its own render stored them"))).toHaveLength(1);
+    expectOk(await (await alone.start({ redirectedFiles: "remove" })).publish("pages", page));
+    expect([alone.files.has(FILE), alone.files.has(`${FILE}.gz`)]).toEqual([false, false]);
 
     for (const how of ["late render", "guest"] as const) {
       const s = await setUp();
@@ -442,6 +449,148 @@ describe("a page that is redirected after another page's output reached its path
       await s.settle();
       nowhere(s);
     }
+  });
+});
+
+describe("a page that is redirected while its own render is still uploading", () => {
+  const withdrawals = ["was deleted", "was set to draft and renamed"] as const;
+
+  for (const withdrawn of withdrawals) {
+    it(`leaves neither its page file nor the gzip copy behind once it ${withdrawn}`, async () => {
+      const s = await setUp();
+      const page = await s.create("a", NEW);
+      await s.publish(page);
+      expectOk(await s.content.update("pages", page, { text: OLD }));
+      const held = hold(s, "put", OLD);
+      const slow = s.delivery.publish("pages", page);
+      await held.reached;
+      s.redirected.add(page);
+      await s.publish(page);
+      held.open();
+      expectOk(await slow);
+      await s.work();
+      expect([s.files.has(FILE), s.files.has(`${FILE}.gz`)]).toEqual([false, false]);
+      expect(expectOk(await s.delivery.status("pages", page))[0]).toMatchObject({ state: "withheld", withheld: { filesKept: false } });
+      expect(s.warnings.filter(({ message }) => message.includes("a render of pages/"))).toEqual([]);
+      await LEAVES[withdrawn]!(s, page);
+      for (let pass = 0; pass < 2; pass++) {
+        s.clock.offset += 301_000;
+        expectOk(await s.delivery.resumeStale());
+        await s.work();
+      }
+      expect([...s.files.keys()].filter((key) => key.includes("index.html"))).toEqual([]);
+      expect(expectOk(await s.db.count(STATE, { id: { like: "lost-render:%" } }))).toBe(0);
+    });
+  }
+
+  it("leaves no page file either when only the gzip copy was there to keep", async () => {
+    const s = await setUp();
+    const page = await s.create("a", NEW);
+    await s.publish(page);
+    const copy = s.files.get(`${FILE}.gz`)!;
+    s.files.delete(FILE);
+    expectOk(await s.content.update("pages", page, { text: OLD }));
+    const held = hold(s, "put", OLD);
+    const slow = s.delivery.publish("pages", page);
+    await held.reached;
+    s.files.set(`${FILE}.gz`, copy);
+    s.redirected.add(page);
+    await s.publish(page);
+    held.open();
+    expectOk(await slow);
+    await s.work();
+    await LEAVES["was deleted"]!(s, page);
+    expect([...s.files.keys()].filter((key) => key.includes("index.html"))).toEqual([]);
+  });
+});
+
+describe("a status row an earlier release wrote in between", () => {
+  const saveOnEarlierRelease = async (s: Site, id: string, text: string): Promise<void> => {
+    expectOk(await s.content.update("pages", id, { text }));
+    const row = expectOk(await s.db.findOne<StatusRow>(STATUS, { docId: id }));
+    expectOk(await s.db.updateMany<StatusRow>(STATUS, { docId: id }, { version: (row?.version ?? 0) + 1 }));
+    const data = new TextEncoder().encode(`<main><h1>Titel</h1><p>${text}</p></main>`);
+    s.files.set(FILE, data);
+    s.files.set(`${FILE}.gz`, gzipSync(data));
+  };
+
+  it("does not count the page as another one's: the index files take its text and a redirect keeps its files", async () => {
+    const s = await setUp();
+    const page = await s.create("a", "Erste Fassung");
+    await s.publish(page);
+    await saveOnEarlierRelease(s, page, NEW);
+    const next = await s.start();
+    for (const run of ["exportIndexes", "exportLlmsFull", "exportSearchIndex"] as const) expectOk(await next[run]());
+    for (const file of EVERYWHERE) expect(s.text(file), file).toContain(NEW);
+    s.redirected.add(page);
+    expectOk(await next.publish("pages", page));
+    expect(s.text(FILE)).toContain(NEW);
+    expect(expectOk(await next.status("pages", page))[0]).toMatchObject({ withheld: { filesKept: true } });
+  });
+
+  it("does not trust the old hashes again after a render that failed", async () => {
+    for (const failing of ["renderer", "upload"] as const) {
+      const s = await setUp();
+      const page = await s.create("a", "Erste Fassung");
+      await s.publish(page);
+      await saveOnEarlierRelease(s, page, NEW);
+      expectOk(await s.content.update("pages", page, { text: "Dritte Fassung" }));
+      if (failing === "upload") s.failPut.add(FILE);
+      else s.hooks.render = () => Promise.reject(new Error("renderer unavailable"));
+      expect(expectOk(await s.delivery.publish("pages", page))[0]?.state).toBe("error");
+      s.failPut.clear();
+      delete s.hooks.render;
+      s.redirected.add(page);
+      await s.publish(page);
+      expect(s.text(FILE), failing).toContain(NEW);
+    }
+  });
+
+  it("still learns that another page wrote its file since", async () => {
+    const s = await setUp();
+    const old = await s.create("a", OLD);
+    await s.publish(old);
+    const held = hold(s, "put", OLD);
+    const late = s.delivery.publish("pages", old);
+    await held.reached;
+    await LEAVES["was deleted"]!(s, old);
+    const successor = await s.create("a", "Erste Fassung");
+    await s.publish(successor);
+    await saveOnEarlierRelease(s, successor, NEW);
+    held.open();
+    expectOk(await late);
+    expect(s.text(FILE)).toContain(OLD);
+    expect(expectOk(await s.delivery.status("pages", successor))[0]).toMatchObject({ state: "live", sourceUpdatedAt: null });
+    s.redirected.add(successor);
+    await s.settle();
+    for (const file of EVERYWHERE) expect(s.text(file), file).not.toContain(OLD);
+  });
+});
+
+describe("a page that was unpublished in two attempts", () => {
+  it("still tells a page without hashes at its path that the file is not its own", async () => {
+    const s = await setUp();
+    const successor = await s.create("a", NEW);
+    await s.publish(successor);
+    expectOk(await s.db.updateMany<StatusRow>(STATUS, { docId: successor }, { writtenHashes: null }));
+    expectOk(await s.content.update("pages", successor, { slug: "x" }));
+    const guest = await s.create("a", OLD);
+    await s.publish(guest);
+    expectOk(await s.content.remove("pages", guest));
+    const findMany = s.db.findMany.bind(s.db);
+    let failing = true;
+    s.db.findMany = findManyOf(async (collection, filter, options) => {
+      if (!failing || collection !== STATUS || filter.path !== "/a") return findMany(collection, filter, options);
+      failing = false;
+      return err(failure("TRANSIENT", "database busy"));
+    });
+    expectErr(await s.delivery.unpublish("pages", guest), "TRANSIENT");
+    s.db.findMany = findMany;
+    expectOk(await s.delivery.unpublish("pages", guest));
+    expectOk(await s.content.update("pages", successor, { slug: "a" }));
+    s.redirected.add(successor);
+    await s.settle();
+    expect(s.text(FILE) + s.text(`${FILE}.gz`)).not.toContain(OLD);
   });
 });
 
@@ -483,8 +632,12 @@ describe("a note of an upload the process did not finish", () => {
     await stopped.reached;
     expect(s.text(FILE)).toContain(OLD);
     const next = await restart();
+    s.warnings.length = 0;
     for (const run of ["exportIndexes", "exportLlmsFull", "exportSearchIndex"] as const) expectOk(await next[run]());
     for (const file of EVERYWHERE.slice(2)) expect(s.text(file), file).not.toContain(OLD);
+    const said = s.warnings.filter(({ message }) => message.includes("not what the last render of the page stored"));
+    expect(new Set(said.map(({ message }) => (message.includes("llms-full.txt") ? "llms-full.txt" : "search index")))).toEqual(new Set(["llms-full.txt", "search index"]));
+    for (const { data } of said) expect(data).toEqual({ type: "pages", id: successor, locale: "", path: "/a" });
     s.jobs.length = 0;
     expectOk(await next.resumeStale());
     expect(s.jobs).toEqual([{ type: "pages", docId: successor, locale: "" }]);
@@ -492,7 +645,61 @@ describe("a note of an upload the process did not finish", () => {
     expect(s.text(FILE)).toContain(NEW);
   });
 
-  it("is dropped without a warning or a render when no file holds what it names", async () => {
+  it("has a page whose own upload was cut off rendered again, which brings it back into the index files", async () => {
+    const s = await setUp();
+    const page = await s.create("a", "Erste Fassung");
+    await s.publish(page);
+    expectOk(await s.content.update("pages", page, { text: OLD }));
+    const stopped = gate();
+    s.hooks.stored = async (key) => {
+      if (key !== `${FILE}.gz`) return;
+      stopped.arrive();
+      await new Promise(() => {});
+    };
+    void s.delivery.publish("pages", page);
+    await stopped.reached;
+    delete s.hooks.stored;
+    s.clock.offset = 2000;
+    const next = await s.start();
+    const exported = async (): Promise<string[]> => {
+      for (const run of ["exportIndexes", "exportLlmsFull", "exportSearchIndex"] as const) expectOk(await next[run]());
+      return EVERYWHERE.slice(2).filter((file) => s.text(file).includes(OLD));
+    };
+    expect(await exported()).toEqual([]);
+    s.jobs.length = 0;
+    expectOk(await next.resumeStale());
+    expect(s.jobs).toEqual([{ type: "pages", docId: page, locale: "" }]);
+    expect(s.warnings.filter(({ message }) => message.includes("a render of pages/"))).toEqual([]);
+    expectOk(await next.republishOutput(s.jobs[0]!));
+    expect(await exported()).toEqual(EVERYWHERE.slice(2));
+  });
+
+  it("finds an upload that lands only after the first recovery pass", async () => {
+    for (const taken of [true, false]) {
+      const s = await setUp();
+      const old = await s.create("a", OLD);
+      const held = hold(s, "put", OLD);
+      void s.delivery.publish("pages", old);
+      await held.reached;
+      await LEAVES["was deleted"]!(s, old);
+      const successor = taken ? await s.create("a", NEW) : null;
+      if (successor !== null) await s.publish(successor);
+      s.clock.offset = 2000;
+      const next = await s.start();
+      expectOk(await next.resumeStale());
+      expect(s.jobs).toEqual([]);
+      const data = new TextEncoder().encode(`<main><h1>Titel</h1><p>${OLD}</p></main>`);
+      s.files.set(FILE, data);
+      s.clock.offset += 301_000;
+      expectOk(await next.resumeStale());
+      for (let job = s.jobs.shift(); job !== undefined; job = s.jobs.shift()) expectOk(await next.republishOutput(job));
+      expect(s.text(FILE)).not.toContain(OLD);
+      expect(s.files.has(FILE)).toBe(taken);
+      expect(expectOk(await s.db.count(STATE, { id: { like: "lost-render:%" } }))).toBe(0);
+    }
+  });
+
+  it("is dropped without a warning or a render once claimTtlSeconds passed and no file holds what it names", async () => {
     const { s, old, stopped, resume, restart } = await killed("after status");
     resume();
     await stopped.reached;
@@ -502,6 +709,9 @@ describe("a note of an upload the process did not finish", () => {
     const successor = await s.create("a", NEW);
     expectOk(await next.publish("pages", successor));
     s.jobs.length = 0;
+    expectOk(await next.resumeStale());
+    expect(expectOk(await s.db.count(STATE, { id: { like: "lost-render:%" } }))).toBe(1);
+    s.clock.offset += 301_000;
     expectOk(await next.resumeStale());
     expect(s.jobs).toEqual([]);
     expect(s.warnings.filter(({ message }) => message.includes("a render of pages/"))).toEqual([]);

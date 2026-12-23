@@ -87,9 +87,17 @@ export function filesKept(row: Pick<StatusRow, "writtenKeys">): boolean {
   return Object.keys(row.writtenKeys ?? {}).length > 0;
 }
 
+/** The stored `writtenHashes`, or `undefined` when the row was written again without them. Unpublishing raises the version of a row by one and stores no file, so it leaves them valid. */
+export function hashesOf(row: Pick<StatusRow, "writtenHashes" | "sourceRowVersion" | "version" | "state">): Record<string, string[]> | undefined {
+  if (typeof row.version !== "number" || typeof row.sourceRowVersion !== "number") return undefined;
+  const valid = row.sourceRowVersion === row.version || (row.state === "deleted" && row.sourceRowVersion === row.version - 1);
+  return valid ? (row.writtenHashes ?? undefined) : undefined;
+}
+
 /** Whether the row recorded what it wrote for every one of `keys`. */
-export function hashesKnown(row: Pick<StatusRow, "writtenHashes">, keys: readonly string[]): boolean {
-  return keys.every((key) => (row.writtenHashes?.[key]?.length ?? 0) > 0);
+export function hashesKnown(row: Parameters<typeof hashesOf>[0], keys: readonly string[]): boolean {
+  const hashes = hashesOf(row);
+  return keys.every((key) => (hashes?.[key]?.length ?? 0) > 0);
 }
 
 /** A withheld row, or the tombstone of one, that stores no file: it owns nothing under its path. */

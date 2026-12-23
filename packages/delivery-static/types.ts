@@ -40,7 +40,7 @@ export interface StatusRow extends Document {
   path: string | null;
   /** The blob key each format wrote for this row's live or error output; `null` when they are not recorded yet. */
   writtenKeys: Record<string, string> | null;
-  /** Per key of `writtenKeys` the sha256 (hex) its content can have as this row's own last render left it, of the unpacked content for a gzip copy: several after a write that failed, none when the file is known to hold the output of another page. A key without an entry, and `null` on a row stored without the column, is unknown. */
+  /** Per key of `writtenKeys` the sha256 (hex) its content can have as this row's own last render left it, of the unpacked content for a gzip copy: several after a write that failed, none when the file is known to hold the output of another page. A key without an entry, and `null` on a row stored without the column, is unknown. Read it with `hashesOf`, since it holds only while `sourceRowVersion` equals `version`. */
   writtenHashes?: Record<string, string[]> | null;
   error: string | null;
   /** Set while `state` is `withheld`; a tombstone keeps it. */
@@ -49,7 +49,7 @@ export interface StatusRow extends Document {
   updatedAt: number;
   /** See `PublishStatus.sourceUpdatedAt`; holds only while `sourceRowVersion` equals `version`. Absent on a row stored without it. */
   sourceUpdatedAt?: number | null;
-  /** The `version` the row had when `sourceUpdatedAt` was written. */
+  /** The `version` the row had when `sourceUpdatedAt` and `writtenHashes` were written; a release that knows neither raises `version` alone. */
   sourceRowVersion?: number | null;
   version: number | null;
   depSet: string | null;

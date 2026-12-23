@@ -589,20 +589,36 @@ redirected page keeps only files that still have such a hash; any other file at 
 page and is removed, unless another page is delivered there. The address then answers `404` until the redirect in front
 of the files answers it. The same check decides when a page leaves a path that a redirected page or a page whose own move
 is not rendered yet still names: a delivered page there is rendered again unless its file is already its own.
-`llms-full.txt` and the search index take no text from a file with the hash of another page, also right after a restart. A
-file that something outside this module changed counts as foreign too, so do not rewrite delivered files in place.
+`llms-full.txt` and the search index take no text from a file with another hash and log a warning that names the page,
+also right after a restart.
 
-A row without a hash, stored before 7.0 and not rendered since, says nothing about its file, so no page goes offline for
-it: a redirected page keeps the file and records the hash it has then. Only when another page is known to have written the
-file since, a late render or a page that leaves the path, it counts as foreign. Damage from before 7.0 is therefore not
-found; rendering every page once after the update repairs it.
+This has three consequences:
+
+- **Files rewritten outside this module.** A job that changes delivered HTML in place, to minify it for example, makes the
+  file count as foreign. `llms-full.txt` and the search index then hold no text of that page until its next render, and
+  the page loses the file when it is redirected. Do such work in the renderer.
+- **A process killed during an upload.** When it stops between storing a page's new file and writing its status row, the
+  file has a hash the row does not know. The page itself is served, but its text is missing from `llms-full.txt` and it
+  is missing from the search index until the first `delivery.resumeStale` after the start has marked it and it is
+  rendered again.
+- **A redirect during a page's own upload.** When a page is redirected while an earlier render of it is still uploading,
+  the files that render stores are removed, because the row no longer tracks them. In this case alone a redirected page
+  loses files of its own, and its address answers `404` until the redirect in front of the files answers it.
+
+A row without a hash says nothing about its file, so no page goes offline for it. That is a row stored before 7.0 and not
+rendered since, or one that an earlier release wrote again after a rollback: the hashes count only while the row still has
+the version they were written with. A redirected page keeps such a file, records the hash it has then and logs one
+warning that names the address, so that you can check it. Only when another page is known to have written the file since, a
+late render or a page that leaves the path, it counts as foreign. Damage from before 7.0 is therefore not found; rendering
+every page once after the update repairs it, except at redirected addresses (see the upgrade guide).
 
 Before the first upload each render notes the path, the keys and the hashes in `delivery_state` (`lost-render:<id>`) and
 drops the note once its status row is written. A note that stays, because the process stopped in between or the blob
 store could not remove a file, is settled the same way by `delivery.resumeStale`: a note of an earlier process by the
 first run after the start, any other once `claimTtlSeconds` have passed. With the usual cron of five minutes, a page such
-a stop damaged is rendered again after at most five minutes and the time the render waits. A note that names nothing a
-file still holds is dropped without a log line or a render. A render whose note cannot be written stores nothing and
+a stop damaged is rendered again after at most five minutes and the time the render waits. A note whose files are not all
+stored as noted stays until `claimTtlSeconds` have passed, so an upload that lands only after the first run is still
+found; then it is dropped, without a log line or a render when it never matched a file. A render whose note cannot be written stores nothing and
 counts as a failed attempt. `delivery.unpublish` leaves a `deleted` row for every locale
 (also one that was never rendered), which blocks a render still in flight, and which `delivery.resumeStale` removes
 after `claimTtlSeconds`; reads never return it.

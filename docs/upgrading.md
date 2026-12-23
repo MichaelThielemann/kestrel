@@ -699,15 +699,25 @@ In 6.0.0 to 6.1.0 a page that was withdrawn or moved while it was being rendered
 took over its address, and nothing rendered that page again. 7.0 no longer does this, but it does not look for files
 damaged before. Render every page once after the update:
 
-- A project whose boot pipeline runs `delivery.checkBuild` with a build id that changes with every deploy needs nothing: the
-  first start on 7.0 marks every output, and they are rendered in the background.
+- A project whose boot pipeline runs `delivery.checkBuild` with a build id that changes with every deploy does this with the
+  first start on 7.0, which marks every output; they are rendered in the background.
 - Any other project runs "publish all" (`delivery.publishAll:<type>`, or `delivery.markAll:<type>` in the background) for
   every delivered type.
 
-Status rows get the new column `writtenHashes` with their next render, the hash of the files the page itself stored. A
-page that is already redirected at its first render on 7.0 has no such hash, so with `redirectedFiles: "keep"` it keeps
-whatever is stored at its address. When the redirect is answered in front of the files, nobody sees them; otherwise set
-`redirectedFiles: "remove"` for that run.
+This repairs every page that is delivered. In both cases, also look at the addresses that are redirected by then, because
+rendering stores no new file there. Status rows get the new column `writtenHashes` with their next render, the hash of the
+files the page itself stored. A page that is already redirected at its first render on 7.0 has no such hash, so with
+`redirectedFiles: "keep"`, the default, it keeps whatever is stored at its address, also the text of another page. For each
+of them the log has one warning, `… is redirected and keeps the files stored at <path>, but its status row does not say
+whether its own render stored them`. When the redirect is answered in front of the files, nobody sees these files.
+Otherwise open each named address without the redirect, and if one shows another page:
+
+1. Set `redirectedFiles: "remove"` in the config of `delivery/static` and restart.
+2. Publish the named pages once, or run "publish all". This removes the kept files of every redirected page it renders, so
+   those addresses answer `404` until the redirect answers them.
+3. Set the option back to `"keep"` and restart.
+
+After a rollback to 6.x and another update, a page saved in between counts as one without a hash; the same applies to it.
 
 A file whose content no longer has that hash counts as the output of another page: `llms-full.txt` and the search index take
 no text from it, and a redirected page does not keep it. A job of your own that rewrites delivered HTML in place, to minify

@@ -3,7 +3,8 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contract
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import type { DeliveryError, Flight, RenderOutcome, StatusRow, Target, Work } from "./types.ts";
 import { DEPENDENCY_SETS, REMARKABLE, STATUS } from "./constants.ts";
-import { hashesKnown, readsOf, sourceOf } from "./helpers.ts";
+import { hashesKnown, hashesOf, readsOf, sourceOf } from "./helpers.ts";
+import { logWarn } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
 
 export function createCommit(rt: Runtime) {
@@ -19,9 +20,9 @@ export function createCommit(rt: Runtime) {
 
   const write = async (flight: Flight, output: OutputRef, before: StatusRow | null, renderId: string, target: Target, work: Work, uploads: { settled: boolean }): Promise<Result<RenderOutcome, DeliveryError>> => {
     const mayKeep = target.state === "withheld" && target.withheld.reason === "redirected" && config.redirectedFiles === "keep" && before !== null && before.path === target.path;
-    const own = mayKeep ? await rt.removal.ownFiles(before) : ok({ kept: {}, hashes: {}, foreign: {} });
+    const own = mayKeep ? await rt.removal.ownFiles(before) : ok({ kept: {}, hashes: {}, foreign: {}, unknown: [] });
     if (isErr(own)) return own;
-    const { kept, hashes: keptHashes, foreign } = own.value;
+    const { kept, hashes: keptHashes, foreign, unknown } = own.value;
     const set = await rt.depsets.recordSet(output, before, renderId, work.set);
     const dropOwnSet = async (): Promise<void> => {
       if (set === null) return;
@@ -39,7 +40,9 @@ export function createCommit(rt: Runtime) {
     const withheld = target.state === "withheld" ? target.withheld : null;
     const newKeys: Record<string, string> | null = target.state === "live" ? work.written : target.state === "withheld" ? kept : target.path === null ? {} : null;
     const failedAtPath = target.state === "error" && target.path !== null && work.renderPath === target.path && work.hashes !== undefined;
-    const newHashes: Record<string, string[]> | null | undefined = target.state === "live" ? (work.hashes ?? {}) : target.state === "withheld" ? keptHashes : target.path === null ? null : failedAtPath ? { ...before?.writtenHashes, ...work.hashes } : undefined;
+    const beforeHashes = before === null ? undefined : hashesOf(before);
+    const errorHashes = failedAtPath ? { ...beforeHashes, ...work.hashes } : (beforeHashes ?? null);
+    const newHashes: Record<string, string[]> | null = target.state === "live" ? (work.hashes ?? {}) : target.state === "withheld" ? keptHashes : target.path === null ? null : errorHashes;
     const beforeKeys = before === null ? [] : Object.values(rt.removal.recordedKeys(before));
     const leftPath = before !== null && oldPath !== null && oldPath !== target.path ? rt.removal.leftBehind(oldPath, beforeKeys, { own: false }) : [];
     const currentKeys = new Set(Object.values(work.written));
@@ -64,7 +67,7 @@ export function createCommit(rt: Runtime) {
       depCount: set?.count ?? null,
       ...(target.state === "live" ? { publishedAt: at } : {}),
       ...(newKeys === null ? {} : { writtenKeys: newKeys }),
-      ...(newHashes === undefined ? {} : { writtenHashes: newHashes }),
+      writtenHashes: newHashes,
       pendingRemoval: pending,
     };
     let won: boolean;
@@ -84,7 +87,7 @@ export function createCommit(rt: Runtime) {
         state: target.state,
         path: target.path,
         writtenKeys: newKeys,
-        writtenHashes: newHashes ?? null,
+        writtenHashes: newHashes,
         error: target.error,
         withheld,
         publishedAt: target.state === "live" ? at : null,
@@ -124,6 +127,7 @@ export function createCommit(rt: Runtime) {
           if (isErr(cleared)) logger.error("delivery/static: could not record that the files an output left are removed, the recovery pass removes them again", { ...output, error: cleared.error.message });
         }
       }
+      if (unknown.length > 0) logWarn(logger, `delivery/static: ${output.type}/${output.docId}${output.locale === "" ? "" : `/${output.locale}`} is redirected and keeps the files stored at ${target.path}, but its status row does not say whether its own render stored them; check that they show this page`, { ...output, path: target.path, keys: unknown });
       const previousSet = before?.depSet ?? null;
       if (previousSet !== null && previousSet !== set?.setId) logged("could not retire the previous dependency set, the sweep removes it", output)(await rt.depsets.setState(previousSet, "retired"));
       if (set !== null) logged("could not adopt the new dependency set, the sweep adopts it", output)(await rt.depsets.setState(set.setId, "current"));
@@ -164,7 +168,7 @@ export function createCommit(rt: Runtime) {
     }
     const stillServed = current !== null && (current.state === "live" || current.state === "error");
     if (Object.keys(work.written).length > 0 && work.renderPath !== null && !(stillServed && current.path === work.renderPath)) {
-      const settled = work.upload === undefined ? ok() : await rt.removal.settleUpload({ ...work.upload, keys: Object.values(work.written) });
+      const settled: Result<unknown, DeliveryError> = work.upload === undefined ? ok() : await rt.removal.settleUpload({ ...work.upload, keys: Object.values(work.written) });
       if (isErr(settled)) {
         uploads.settled = false;
         logger.error("delivery/static: could not remove the files of a render that lost, the recovery pass removes them", { ...output, path: work.renderPath, error: settled.error.message });

@@ -523,8 +523,11 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
         forget(entry.rowId);
         const stored = await entry.html();
         if (isErr(stored)) return stored;
-        if (stored.value === null || holdsForeignPage(entry, stored.value.hash)) {
-          logger.error("delivery/static: rendered output missing for llms-full.txt", { type: entry.type, id: entry.docId, locale: entry.locale, path: entry.path });
+        const where = { type: entry.type, id: entry.docId, locale: entry.locale, path: entry.path };
+        if (stored.value === null) {
+          logger.error("delivery/static: rendered output missing for llms-full.txt", where);
+        } else if (holdsForeignPage(entry, stored.value.hash)) {
+          logWarn(logger, "delivery/static: the stored file is not what the last render of the page stored, llms-full.txt takes no text from it", where);
         } else {
           const { text: page, hash } = stored.value;
           const main = extractMain(page);
