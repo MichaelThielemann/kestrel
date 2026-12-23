@@ -1,4 +1,5 @@
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { countWrites } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { isErr } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
@@ -17,7 +18,7 @@ export async function prepareEnv(config: Config, blobs: Blobstore, db: Persisten
   if (isErr(backfilled)) throw new Error(`media/default: cannot backfill the status of "${COLLECTION}": ${backfilled.error.message}`);
 
   return {
-    env: { config, blobs, db, logger, now, fallbackLocale: config.defaultLocale ?? config.locales[0] ?? "", retentionMs: (config.trashRetentionDays ?? DEFAULT_TRASH_RETENTION_DAYS) * DAY_MS },
+    env: { config, ...countWrites(blobs), db, logger, now, fallbackLocale: config.defaultLocale ?? config.locales[0] ?? "", retentionMs: (config.trashRetentionDays ?? DEFAULT_TRASH_RETENTION_DAYS) * DAY_MS },
     state: { sanitizedRuns: new Set<string>() },
   };
 }

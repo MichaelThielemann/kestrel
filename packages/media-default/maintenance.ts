@@ -2,7 +2,8 @@ import { mkdir, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, relative, resolve as resolvePath, sep } from "node:path";
 import type { Document, Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { logWarn } from "@michaelthielemann/kestrel/logger";
+import { createEntryLoop } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
+import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
 import type { Media, MediaError, MediaItem, MetadataStatus, StripStoredOutcome } from "./types.ts";
 import { COLLECTION, LEGACY_KEYS, READY, SCAN_PAGE, STRIP_STORED_PAGE, STRIPPABLE_TYPES, UNSTRIPPABLE_TYPES } from "./constants.ts";
@@ -10,7 +11,7 @@ import { exportTargetPath, isReady } from "./helpers.ts";
 import { canonicalIdOf, publicTreeOf, publishedFileOf } from "./names.ts";
 
 export function createMaintenance(rt: Runtime) {
-  const { config, blobs, db, logger, now, fallbackLocale } = rt.env;
+  const { config, blobs, db, logger, now, fallbackLocale, writes } = rt.env;
   const { sanitizedRuns } = rt.state;
 
   const stripStored: Media["stripStored"] = async (options = {}) => {
@@ -132,13 +133,22 @@ export function createMaintenance(rt: Runtime) {
     let written = 0;
     let removed = 0;
     let missing = 0;
+    const refused = new Set<string>();
+    const files = createEntryLoop<string, MediaError>({
+      writes,
+      failed: async (id, error) => {
+        logger.error(`media/default: could not bring the public copy of ${id} up to date`, { id, ...errorData(error) });
+        refused.add(id);
+        return ok();
+      },
+    });
     const protect = new Set<string>();
     const expected = new Set<string>();
     const removeCopyIfListed = async (key: string): Promise<Result<void, MediaError>> => {
       if (depth1.delete(key)) removed += 1;
       return blobs.remove(key);
     };
-    const processed = await rt.rows.eachItem({}, async (visited) => {
+    const processed = await rt.rows.eachItem({}, (visited) => files.handle(visited.id, async () => {
       let item = visited;
       let status = item.status;
       if (status === "uploading") {
@@ -204,25 +214,32 @@ export function createMaintenance(rt: Runtime) {
       }
       written += 1;
       return ok();
-    });
+    }));
     if (isErr(processed)) return processed;
-    for (const [key, entry] of depth1) {
-      if (protect.has(entry.id) || expected.has(key)) continue;
-      const current = await rt.rows.readyRow(entry.id);
-      if (isErr(current)) return current;
-      if (current.value !== null && rt.locations.copyKey(entry.id, publishedFileOf(current.value).name) === key) continue;
-      const dropped = await blobs.remove(key);
-      if (isErr(dropped)) return dropped;
-      const after = await rt.rows.readyRow(entry.id);
-      if (isErr(after)) return after;
-      if (after.value !== null && rt.locations.copyKey(entry.id, publishedFileOf(after.value).name) === key) {
-        const rewritten = await rt.removal.writeCopy(entry.id);
-        if (isErr(rewritten)) return rewritten;
-        continue;
-      }
-      removed += 1;
+    for (const [key, { id }] of depth1) {
+      if (protect.has(id) || expected.has(key)) continue;
+      const owned = async (): Promise<Result<boolean, MediaError>> => {
+        const row = await rt.rows.readyRow(id);
+        if (isErr(row)) return row;
+        return ok(row.value !== null && rt.locations.copyKey(id, publishedFileOf(row.value).name) === key);
+      };
+      const cleared = await files.handle(id, async () => {
+        const current = await owned();
+        if (isErr(current)) return current;
+        if (current.value) return ok();
+        const dropped = await blobs.remove(key);
+        if (isErr(dropped)) return dropped;
+        const after = await owned();
+        if (isErr(after)) return after;
+        if (after.value) return rt.removal.writeCopy(id);
+        removed += 1;
+        return ok();
+      });
+      if (isErr(cleared)) return cleared;
     }
-    return ok({ written, removed, missing });
+    const ended = await files.end();
+    if (isErr(ended)) return ended;
+    return ok({ written, removed, missing: missing + refused.size });
   };
 
   const publicCopyEnabled: Media["publicCopyEnabled"] = () => {

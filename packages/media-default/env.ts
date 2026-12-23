@@ -6,6 +6,8 @@ import type { Config } from "./types.ts";
 export interface Env {
   config: Config;
   blobs: Blobstore;
+  /** How many writes `blobs` has taken so far. */
+  writes: () => number;
   db: Persistence;
   logger: Logger;
   now: () => number;
