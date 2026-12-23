@@ -22,12 +22,18 @@ export function networkCause(error: unknown): string {
     const text = CAUSES[code] ?? (CERTIFICATE.test(code) ? "the certificate of the server is not accepted" : undefined);
     if (text !== undefined) return `${text} (${code})`;
   }
-  return `cause unknown (${inner instanceof Error ? inner.message : String(inner)})`;
+  return `cause unknown (${withoutCredentials(inner instanceof Error ? inner.message : String(inner))})`;
 }
 
-/** The address of `url` for a message, without credentials and query. */
+/** `text` without the user and the password of an address it quotes: everything from the first `://` to the last `@` after it is left out. */
+export function withoutCredentials(text: string): string {
+  return text.replace(/:\/\/.*@/s, "://");
+}
+
+/** The address of `url` for a message, without credentials and query; anything but an address stays as it is. */
 export function shownUrl(url: string): string {
-  if (!URL.canParse(url)) return url;
-  const parsed = new URL(url);
-  return `${parsed.origin}${parsed.pathname}`;
+  if (!url.includes("://")) return url;
+  if (!URL.canParse(url)) return withoutCredentials(url).replace(/[?#].*$/s, "");
+  const { protocol, host, pathname } = new URL(url);
+  return `${protocol}//${host}${pathname}`;
 }

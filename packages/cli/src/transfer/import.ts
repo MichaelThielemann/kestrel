@@ -124,7 +124,7 @@ export async function runImport(client: TransferClient, file: string, choice: Im
     if (!(await confirmLoss(risk))) throw new TransferError(`nothing was imported; the checked job ${id} stays until the server removes it`);
   }
   await client.call("transfer.confirm", { params: { id }, json: { conflictMode: choice.conflictMode, ...(choice.includeBroken ? { includeBroken: true } : {}), ...(choice.removeHiddenBlocks ? { removeHiddenBlocks: true } : {}) } }).catch(adding((error) => (error.uncertain ? `it is not known whether the import ${id} began` : `the import ${id} did not begin, and nothing was imported`)));
-  const job = await waitFor(client, id, ["finished"], reporter).catch(adding((error) => (error instanceof JobEnded ? "what it imported until then stays" : `the server goes on with the import ${id}, and what it imports stays`)));
+  const job = await waitFor(client, id, ["finished"], reporter).catch(adding((error) => (error instanceof JobEnded ? "what it imported until then stays" : `the import ${id} had begun, and the end of this command does not stop it; whether it still runs is not known, and what it imported stays`)));
   out.write(["import:", ...overview(job.summary), ""].join("\n"));
   return { job, report: await readReport(client, id).catch(adding(() => `the import ${id} is finished, only its report is missing`)) };
 }

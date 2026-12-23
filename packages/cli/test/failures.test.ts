@@ -65,6 +65,12 @@ describe("networkCause", () => {
   it("shows an address without its credentials and query", () => {
     expect(shownUrl("https://ada:pass-phrase@example.org/api/openapi.json?token=abc")).toBe("https://example.org/api/openapi.json");
     expect(shownUrl("./openapi.json")).toBe("./openapi.json");
+    expect(shownUrl("https://ada:pass/phrase@example.org:port/openapi.json?token=abc")).toBe("https://example.org:port/openapi.json");
+    expect(shownUrl("ftp://ada:pass-phrase@example.org/openapi.json")).toBe("ftp://example.org/openapi.json");
+  });
+
+  it("leaves the credentials out of an address the inner text quotes", () => {
+    expect(networkCause(new TypeError("Request cannot be constructed from a URL that includes credentials: https://ada:pass phrase@example.org/openapi.json"))).toBe("cause unknown (Request cannot be constructed from a URL that includes credentials: https://example.org/openapi.json)");
   });
 });
 
@@ -91,6 +97,19 @@ describe("kestrel transfer: a server that does not answer as expected", () => {
     expect(requested.code).toBe(1);
     expect(requested.stderr).toContain(`kestrel transfer: authn.login: no answer from ${url}/login: nothing accepts connections there (ECONNREFUSED)\n`);
     expect(described.stderr + requested.stderr).not.toContain("fetch failed");
+  });
+
+  it("refuses an address of the description that holds credentials or cannot be read, and never prints them", async () => {
+    const url = `http://127.0.0.1:${await freePort()}`;
+    const refused = await exportFrom(url, "--openapi", "https://ada:pass-phrase@example.org/openapi.json");
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain("cannot read the API description at https://example.org/openapi.json, so the operations of authn.login, transfer.startExport, transfer.job, transfer.exportPart are unknown: the address holds a user name or a password, which is not sent\nhint: download the description and give the file with --openapi <file>\n");
+    for (const address of ["https://ada:pass-phrase@example.org:port/", "HTTPS://ada:pass-phrase@example.org/", "ftp://ada:pass-phrase@example.org/openapi.json"]) {
+      const other = await exportFrom(url, "--openapi", address);
+      expect(other.code, address).toBe(1);
+      expect(other.stderr, address).toContain("cannot read the API description at");
+      expect(refused.stderr + other.stderr + other.stdout, address).not.toMatch(/ada|pass-phrase/);
+    }
   });
 
   it("names the status and the type of an answer that is not a Kestrel server's, and never prints its body", async () => {
@@ -148,8 +167,8 @@ describe("runImport: what is left at the server when a request fails", () => {
     expect(await failure(client(["checked"], "transfer.confirm", new TransferError("409 stale check")))).toBe("409 stale check; the import job-1 did not begin, and nothing was imported");
   });
 
-  it("says that the server goes on when only the progress cannot be read", async () => {
-    expect(await failure(client(["checked", "importing"], "transfer.job", new TransferError("no answer", { uncertain: true })))).toBe("no answer; the server goes on with the import job-1, and what it imports stays");
+  it("leaves open whether the server goes on when the progress cannot be read", async () => {
+    for (const reason of ["no answer", "404 no such job"]) expect(await failure(client(["checked", "importing"], "transfer.job", new TransferError(reason)))).toBe(`${reason}; the import job-1 had begun, and the end of this command does not stop it; whether it still runs is not known, and what it imported stays`);
   });
 
   it("says what stays when the job was cancelled at the server, and that only the report is missing after a finished one", async () => {

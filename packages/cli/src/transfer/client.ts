@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import { networkCause, shownUrl } from "./network.ts";
+import { networkCause, shownUrl, withoutCredentials } from "./network.ts";
 
 /** An HTTP operation of the server: its method and its path template with `{name}` parameters. */
 export interface Operation {
@@ -95,7 +95,10 @@ export function parsePathOption(value: string): { step: string; operation: Opera
 
 async function readDescription(base: string, source: string | undefined): Promise<unknown> {
   const location = source ?? `${base}/openapi.json`;
-  if (!/^https?:\/\//.test(location)) return parseDescription(readFileSync(location, "utf8"));
+  if (!/^https?:\/\//i.test(location)) return parseDescription(readFileSync(location, "utf8"));
+  if (!URL.canParse(location)) throw new TransferError("it is no valid address", { hint: DESCRIPTION_HINT });
+  const { username, password } = new URL(location);
+  if (username !== "" || password !== "") throw new TransferError("the address holds a user name or a password, which is not sent", { hint: "download the description and give the file with --openapi <file>" });
   const response = await fetch(location, { headers: { accept: "application/json" } }).catch((cause: unknown) => {
     throw new TransferError(networkCause(cause), { cause, hint: URL_HINT });
   });
@@ -130,7 +133,7 @@ export async function resolveOperations(base: string, needed: readonly TransferS
   try {
     description = await readDescription(base, source);
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = withoutCredentials(error instanceof Error ? error.message : String(error));
     const hint = (error instanceof TransferError ? error.hint : undefined) ?? DESCRIPTION_HINT;
     throw new TransferError(`cannot read the API description at ${shownUrl(source ?? `${base}/openapi.json`)}, so the operations of ${open.join(", ")} are unknown: ${reason}`, { cause: error, hint });
   }
