@@ -133,7 +133,12 @@ export function loadTrashStep(content: Instance) {
 function conflictCause(check: ImportCheck): string {
   if (check.reason !== "path") return `${check.existingId ?? "another entry"} holds a value that must be unique`;
   const path = check.path?.path;
-  return `${typeof path === "string" ? `path ${path}` : "its public path"} is taken or reserved; free the path`;
+  const named = typeof path === "string" ? `path ${path}` : "its public path";
+  const conflict = check.path?.conflict;
+  if (conflict?.reason === "taken") return `${named} is taken by ${conflict.id ?? "another entry"}; free the path`;
+  if (conflict?.reason === "reserved") return `${named} lies under a reserved path; only another slug helps`;
+  if (conflict?.reason === "locale") return `${named} starts with a locale code; only another slug helps`;
+  return `${named} cannot be used; only another slug helps`;
 }
 
 export function requireRestorableStep(content: Instance) {

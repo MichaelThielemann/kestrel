@@ -592,7 +592,10 @@ describe("refusals of the trash steps", () => {
       writes: { "test.check": ["importCheck"] },
     });
     expect((await restore({ status: "conflict", reason: "unique", existingId: "other" })).error).toBe(`notes/${id} cannot be restored: other holds a value that must be unique`);
-    expect((await restore({ status: "conflict", reason: "path", path: { path: "/first", conflict: { reason: "taken", id: "other" } } })).error).toBe(`notes/${id} cannot be restored: path /first is taken or reserved; free the path`);
+    const refused = async (reason: "taken" | "reserved" | "locale") => (await restore({ status: "conflict", reason: "path", path: { path: "/first", conflict: { reason, ...(reason === "taken" ? { id: "other" } : {}) } } })).error;
+    expect(await refused("taken")).toBe(`notes/${id} cannot be restored: path /first is taken by other; free the path`);
+    expect(await refused("reserved")).toBe(`notes/${id} cannot be restored: path /first lies under a reserved path; only another slug helps`);
+    expect(await refused("locale")).toBe(`notes/${id} cannot be restored: path /first starts with a locale code; only another slug helps`);
   });
 });
 

@@ -380,11 +380,11 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     return ok(fromRow(typeName, row.value, locale.value));
   };
 
-  const matchingDocument = async (typeName: string, id: string | undefined, fields: Record<string, unknown>, locale: string | undefined): Promise<Result<{ stored: Document | null; clash: boolean }, ContentError>> => {
+  const matchingDocument = async (typeName: string, id: string | undefined, fields: Record<string, unknown>, locale: string | undefined): Promise<Result<{ stored: Document | null; clashId: string | undefined }, ContentError>> => {
     const type = typeOf(typeName);
     if (type.kind === "single") {
       const stored = await single(typeName);
-      return isErr(stored) ? stored : ok({ stored: stored.value, clash: false });
+      return isErr(stored) ? stored : ok({ stored: stored.value, clashId: undefined });
     }
     const byId = id === undefined ? ok(null) : await db.findOne<Document>(typeName, { id });
     if (isErr(byId)) return byId;
@@ -397,8 +397,8 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       if (found.value) byUnique.set(found.value.id, found.value);
     }
     const others = [...byUnique.values()].filter((doc) => doc.id !== byId.value?.id);
-    if (byId.value) return ok({ stored: byId.value, clash: others.length > 0 });
-    return ok({ stored: others[0] ?? null, clash: others.length > 1 });
+    if (byId.value) return ok({ stored: byId.value, clashId: others[0]?.id });
+    return ok({ stored: others[0] ?? null, clashId: others.length > 1 ? others[0]?.id : undefined });
   };
 
   const planImport: ImportWrites["planImport"] = async (typeName, id, data, options) => {
@@ -410,9 +410,9 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     const fields = validation.data;
     const match = await matchingDocument(typeName, id, fields, locale.value);
     if (isErr(match)) return match;
-    const { stored, clash } = match.value;
+    const { stored, clashId } = match.value;
     if (stored === null) return ok({ status: "new" });
-    if (clash) return ok({ status: "conflict", existingId: stored.id, reason: "unique" });
+    if (clashId !== undefined) return ok({ status: "conflict", existingId: clashId, reason: "unique" });
     const current: Record<string, unknown> = fromRow(typeName, stored, locale.value);
     const same = Object.keys(fields).every((field) => deepEqual(fields[field] ?? null, current[field] ?? null));
     return ok(same ? { status: "unchanged", existingId: stored.id } : { status: "changed", existingId: stored.id, reason: "differs" });

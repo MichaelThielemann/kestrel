@@ -163,7 +163,7 @@ describe("content.planImport", () => {
     await instance.imports.createWithId("notes", first, NOTE);
     const second = randomUUID();
     await instance.imports.createWithId("notes", second, { ...NOTE, slug: "second" });
-    expect(await plan(instance, "notes", second, NOTE)).toEqual({ status: "conflict", existingId: second, reason: "unique" });
+    expect(await plan(instance, "notes", second, NOTE)).toEqual({ status: "conflict", existingId: first, reason: "unique" });
   });
 
   it("compares a single type with its one stored document", async () => {
@@ -179,5 +179,16 @@ describe("content.planImport", () => {
     const { instance } = await boot();
     const res = await run(["content.planImport:notes"], { params: { id: randomUUID() }, body: { ...NOTE, status: "archived" } }, instance);
     expect(res.status).toBe(400);
+  });
+});
+
+describe("content.planImport on a clash", () => {
+  it("names the document that holds the unique value, not the entry's own", async () => {
+    const { instance } = await boot();
+    const own = randomUUID();
+    const other = randomUUID();
+    await instance.imports.createWithId("notes", own, NOTE);
+    await instance.imports.createWithId("notes", other, { ...NOTE, slug: "second" });
+    expect(await plan(instance, "notes", own, { ...NOTE, slug: "second" })).toEqual({ status: "conflict", existingId: other, reason: "unique" });
   });
 });
