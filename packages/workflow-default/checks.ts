@@ -5,13 +5,19 @@ import type { ExpandedWorkflow } from "./definitions.ts";
 
 const GATED = new Set(["workflow.apply", "workflow.schedule", "workflow.unschedule"]);
 const UNTRIGGERED = new Set(["workflow.applyScheduled", "workflow.emitDue", "workflow.emitMissed", "workflow.loadMissed"]);
-const RAISES: Readonly<Record<string, { event: string; unheard: string }>> = {
-  "workflow.emitDue": { event: "workflow.due", unheard: "no planned transition runs; add a trigger on workflow.due to a pipeline that runs workflow.applyScheduled:<collection>" },
-  "workflow.emitMissed": { event: "workflow.missed", unheard: "nobody is told of a missed schedule and it is not reported later; add a trigger on workflow.missed to a pipeline that runs workflow.loadMissed:<collection>, or remove workflow.emitMissed" },
+interface Raised {
+  event: string;
+  taker: string;
+  unheard: (of: string) => string;
+  otherFix: string;
+}
+const RAISES: Readonly<Record<string, Raised>> = {
+  "workflow.emitDue": { event: "workflow.due", taker: "workflow.applyScheduled", unheard: (of) => `no pipeline runs a planned transition${of}; only a module that subscribes with events.on hears the event`, otherFix: "" },
+  "workflow.emitMissed": { event: "workflow.missed", taker: "workflow.loadMissed", unheard: (of) => `only a module that subscribes with events.on hears of a missed schedule${of}, and it counts as reported`, otherFix: ", or remove workflow.emitMissed if no module subscribes" },
 };
 const ATOMIC = new Set(["workflow.apply", "workflow.applyScheduled"]);
 
-function argumentOf(step: PipelineStepManifest): string {
+function argumentOf(step: Pick<PipelineStepManifest, "spec">): string {
   const colon = step.spec.indexOf(":");
   return colon === -1 ? "" : step.spec.slice(colon + 1);
 }
@@ -71,16 +77,28 @@ export function runsStep(manifest: Pick<SchedulePipelines, "pipelines">, name: s
 
 /**
  * Every schedule step whose other half is missing, shaped for `kestrel.warn`: one that raises an event no trigger
- * listens to, and `workflow.loadMissed` without a pipeline that raises what it waits for.
+ * listens to, or that no triggered pipeline takes for a collection a pipeline plans for, and `workflow.loadMissed`
+ * without a pipeline that raises what it waits for. A triggered pipeline without the step that takes the event for one
+ * collection counts as one that takes it for all.
  */
 export function wiredByHalves(manifest: SchedulePipelines): ModuleWarningInput[] {
-  const heard = new Set(manifest.triggers.events.map(({ event }) => event));
   const reported = runsStep(manifest, "workflow.emitMissed");
+  const targetsOf = (steps: SchedulePipelines["pipelines"][number]["steps"], name: string) => steps.filter((step) => step.name === name).map((step) => parseStepArgument(argumentOf(step)).target);
+  const planned = new Set(manifest.pipelines.flatMap(({ steps }) => targetsOf(steps, "workflow.schedule")));
+  const gaps = ({ event, taker, unheard, otherFix }: Raised): string[] => {
+    const add = `Add a trigger on ${event} to a pipeline that runs ${taker}`;
+    const triggered = new Set(manifest.triggers.events.filter((trigger) => trigger.event === event).map(({ pipeline }) => pipeline));
+    if (triggered.size === 0) return [`no trigger listens to ${event}, so ${unheard("")}. ${add}:<collection>${otherFix}`];
+    const taken = manifest.pipelines.filter(({ name }) => triggered.has(name)).map(({ steps }) => targetsOf(steps, taker));
+    if (taken.some((targets) => targets.length === 0)) return [];
+    const missing = [...planned].filter((collection) => !taken.flat().includes(collection));
+    return missing.map((collection) => `no trigger on ${event} runs ${taker}:${collection}, so ${unheard(` of "${collection}"`)}. ${add}:${collection}`);
+  };
   return manifest.pipelines.flatMap(({ name: pipeline, steps }) =>
     steps.flatMap(({ name, spec }) => {
-      const runs = `pipeline "${pipeline}" runs ${spec}, but`;
       const raised = RAISES[name];
-      if (raised !== undefined && !heard.has(raised.event)) return [{ check: "schedule-event-without-trigger", pipeline, message: `${runs} no trigger listens to ${raised.event}, so ${raised.unheard}` }];
+      const runs = `pipeline "${pipeline}" runs ${spec}, but`;
+      if (raised !== undefined) return gaps(raised).map((gap) => ({ check: "schedule-event-without-trigger", pipeline, message: `${runs} ${gap}` }));
       if (name !== "workflow.loadMissed" || reported) return [];
       return [{ check: "missed-schedules-not-reported", pipeline, message: `${runs} no pipeline runs workflow.emitMissed, so no missed schedule reaches it; add workflow.emitMissed behind workflow.emitDue in the cron pipeline` }];
     }),

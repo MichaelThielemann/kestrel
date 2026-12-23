@@ -219,11 +219,15 @@ The write that marks a schedule `missed` also marks it as not reported. `workflo
 the process ends in between, the event is raised again after the claim expired, with the same `eventId`; a receiver that
 must act once compares it, as `inbox.deliver` does. The step adds `missed: { emitted, failed }` to the result.
 Only a schedule marked `missed` while a pipeline runs `workflow.emitMissed` is reported. One that was missed before, by an
-earlier release or without the step in a pipeline, never is, so adding the step raises no events for the past.
+earlier release or without the step in a pipeline, never is, so adding the step raises no events for the past. The
+process that marks a schedule decides this by its own pipelines, so every process on one database needs the same ones.
 
 Boot warns (`schedule-event-without-trigger`) for a pipeline that runs `workflow.emitDue` or `workflow.emitMissed`
-without a trigger on the event it raises, and (`missed-schedules-not-reported`) for one that runs `workflow.loadMissed`
-while no pipeline runs `workflow.emitMissed`.
+without a trigger on the event it raises, and for each collection with a `workflow.schedule` step whose
+`workflow.applyScheduled` or `workflow.loadMissed` no trigger on that event runs. It stays silent about collections when
+a triggered pipeline has neither step, since that one may take every collection, and it cannot see a module that
+subscribes with `events.on`. It also warns (`missed-schedules-not-reported`) for a pipeline that runs
+`workflow.loadMissed` while no pipeline runs `workflow.emitMissed`.
 
 A pipeline per collection turns the event into a message:
 

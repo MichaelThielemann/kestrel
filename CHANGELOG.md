@@ -1150,8 +1150,8 @@ section and later are checked against the rule reference.
   what is missed from then on; a schedule planned before and missed afterwards counts. The new nullable column
   `announced` of `workflow_schedules` keeps what was reported. A schedule refused as `invalid` leaves one warning in the
   log with the text of the refusal. Boot warns when a pipeline raises `workflow.due` or `workflow.missed` and no trigger
-  listens to it, and when one runs `workflow.loadMissed` while none runs `workflow.emitMissed`. `examples/minimal` stores
-  a message in the inbox for a missed schedule.
+  listens to it or none takes it for a collection that can be planned, and when one runs `workflow.loadMissed` while
+  none runs `workflow.emitMissed`. `examples/minimal` stores a message in the inbox for a missed schedule.
 - `authn-single`, `authn-multi`: `authn.checkRecipient:<path>?permission=<permission>` guards an event run that notifies
   one account. It ends the run without an error when the account is gone, deactivated or without the permission in
   `authz@1`, naming the reason and no account, and fails it when either cannot be read, so a queue repeats it. It writes
