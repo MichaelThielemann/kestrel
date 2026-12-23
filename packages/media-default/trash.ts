@@ -1,12 +1,14 @@
-import { err, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
+import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { createEntryLoop } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
+import { errorData } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
-import type { Media, MediaError, MediaItem, MoveOutcome, RestoreOutcome, TrashedItem, TrashOutcome } from "./types.ts";
+import type { Media, MediaError, MediaItem, MoveFailure, MoveOutcome, PurgeOutcome, RestoreOutcome, TrashedItem, TrashOutcome } from "./types.ts";
 import { isLive, isReady, safeFolder } from "./helpers.ts";
 import { COLLECTION, FOLDERS, REMOVING, TRASHED } from "./constants.ts";
 import { searchMatches } from "./searchTexts.ts";
 
 export function createTrash(rt: Runtime) {
-  const { db, now, retentionMs } = rt.env;
+  const { db, logger, now, retentionMs, writes } = rt.env;
 
   const trash: Media["trash"] = async (ids) => {
     const outcome: MoveOutcome = { ids: [], unchanged: [], skipped: [], trashVersions: {} };
@@ -163,24 +165,49 @@ export function createTrash(rt: Runtime) {
     return ok(outcome);
   };
 
-  const purge: Media["purge"] = async (ids) => {
-    const outcome: TrashOutcome = { ids: [], skipped: [] };
-    for (const id of new Set(ids)) {
-      const ended = await db.updateMany(COLLECTION, { id, status: TRASHED }, { status: REMOVING });
-      if (isErr(ended)) return ended;
-      if (ended.value === 0) {
-        const found = await db.findOne<MediaItem>(COLLECTION, { id });
-        if (isErr(found)) return found;
-        if (found.value?.status !== REMOVING) {
-          outcome.skipped.push({ id, reason: found.value !== null && isReady(found.value) ? "not_trashed" : "not_found" });
-          continue;
-        }
+  const purgeOne = async (id: string, outcome: PurgeOutcome): Promise<Result<void, MediaError>> => {
+    const ended = await db.updateMany(COLLECTION, { id, status: TRASHED }, { status: REMOVING });
+    if (isErr(ended)) return ended;
+    if (ended.value === 0) {
+      const found = await db.findOne<MediaItem>(COLLECTION, { id });
+      if (isErr(found)) return found;
+      if (found.value?.status !== REMOVING) {
+        outcome.skipped.push({ id, reason: found.value !== null && isReady(found.value) ? "not_trashed" : "not_found" });
+        return ok();
       }
-      const removed = await rt.removal.removeItem(id);
-      if (isErr(removed)) return removed;
-      outcome.ids.push(id);
     }
-    return ok(outcome);
+    const removed = await rt.removal.removeItem(id);
+    if (isErr(removed)) return removed;
+    outcome.ids.push(id);
+    return ok();
+  };
+
+  const purge: Media["purge"] = async (ids) => {
+    const outcome: PurgeOutcome = { ids: [], skipped: [] };
+    const refusals = new Map<string, MediaError>();
+    const items = createEntryLoop<string, MediaError>({ writes, failed: async () => ok() });
+    const untried = [...new Set(ids)];
+    let stopped: MediaError | null = null;
+    for (let id = untried.shift(); id !== undefined; id = untried.shift()) {
+      const current = id;
+      const handled = await items.handle(current, async () => {
+        const purged = await purgeOne(current, outcome);
+        if (isErr(purged)) refusals.set(current, purged.error);
+        return purged;
+      });
+      if (!isErr(handled)) continue;
+      stopped = handled.error;
+      break;
+    }
+    const failed: MoveFailure[] = [];
+    for (const [id, error] of refusals) {
+      failed.push({ id, message: error.message });
+      logger.error(`media/default: could not delete ${id}: ${error.message}`, { id, ...errorData(error) });
+    }
+    if (stopped !== null) for (const id of untried) failed.push({ id, message: `not tried, because the store refused another item: ${stopped.message}` });
+    if (failed.length > 0) outcome.failed = failed;
+    const first = stopped ?? [...refusals.values()][0];
+    return outcome.ids.length === 0 && first !== undefined ? err(first) : ok(outcome);
   };
 
   return { trash, trashFolder, restore, listTrash, trashIds, selectTrash, purge };

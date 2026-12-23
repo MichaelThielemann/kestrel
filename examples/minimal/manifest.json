@@ -8514,7 +8514,7 @@
         "errors": {
           "400": "not exactly one file, an invalid provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels`)",
           "404": "not found or not ready",
-          "409": "replaceOriginals is off (`details.reason` `replace-disabled`), the item is being replaced by another request (`details.reason` `replace-in-progress`), or the item changed while it was replaced",
+          "409": "replaceOriginals is off (`details.reason` `replace-disabled`), the item is being replaced by another request (`details.reason` `replace-in-progress`), or the item changed while it was replaced (`details.reason` `stale`)",
           "413": "file exceeds maxBytes",
           "415": "type not allowed, an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\", or a file that is not published as the type of the stored one (`details.reason` `type-mismatch`, `details.expected` the type)"
         }
@@ -10630,7 +10630,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Delete trashed items for good, each as media.remove: the ids in result.ids when an earlier step selected them (its result.skipped is kept), otherwise body.ids (at most 200); an item whose purge stopped halfway is finished, any other id that is not trashed is skipped",
+        "summary": "Delete trashed items for good, each as media.remove: the ids in result.ids when an earlier step selected them (its result.skipped is kept), otherwise body.ids (at most 200); an item whose purge stopped halfway is finished, any other id that is not trashed is skipped; an item the store refuses to delete is in result.failed and the others are deleted, and the step stops when the store refuses two in a row or can answer later",
         "reads": [
           "result.ids?",
           "result.skipped?"
@@ -10680,6 +10680,25 @@
                   "reason"
                 ]
               }
+            },
+            "failed": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "message"
+                ]
+              },
+              "description": "ids whose delete was not finished, with the store's message, or that were not tried because the store refused another one; none is in ids, and a repeated purge finishes them. When nothing was deleted and one failed, the step answers with the error instead. Absent when none"
             }
           },
           "required": [
@@ -10698,7 +10717,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Compare the blobs under the media prefix with the media_items rows; with `delete` also removes blobs that no row points at (rows are never deleted, nor the 5.x-layout blobs listed in legacyKeys)",
+        "summary": "Compare the blobs under the media prefix with the media_items rows; with `delete` also removes blobs that no row points at (rows are never deleted, nor the 5.x-layout blobs listed in legacyKeys); when the blobstore refuses to remove one, it goes on with the others and then fails with the keys it could not remove in `details.keys`",
         "reads": [],
         "writes": [
           "result"
@@ -28989,7 +29008,7 @@
           "module": "media/default",
           "description": {
             "effect": "write",
-            "summary": "Delete trashed items for good, each as media.remove: the ids in result.ids when an earlier step selected them (its result.skipped is kept), otherwise body.ids (at most 200); an item whose purge stopped halfway is finished, any other id that is not trashed is skipped",
+            "summary": "Delete trashed items for good, each as media.remove: the ids in result.ids when an earlier step selected them (its result.skipped is kept), otherwise body.ids (at most 200); an item whose purge stopped halfway is finished, any other id that is not trashed is skipped; an item the store refuses to delete is in result.failed and the others are deleted, and the step stops when the store refuses two in a row or can answer later",
             "reads": [
               "result.ids?",
               "result.skipped?"
@@ -29048,6 +29067,25 @@
             },
             "errors": {
               "400": "no ids selected and no body.ids, or more than 200 body.ids"
+                },
+                "failed": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "message"
+                    ]
+                  },
+                  "description": "ids whose delete was not finished, with the store's message, or that were not tried because the store refused another one; none is in ids, and a repeated purge finishes them. When nothing was deleted and one failed, the step answers with the error instead. Absent when none"
             }
           }
         },
@@ -39558,7 +39596,7 @@
           "module": "media/default",
           "description": {
             "effect": "write",
-            "summary": "Delete trashed items for good, each as media.remove: the ids in result.ids when an earlier step selected them (its result.skipped is kept), otherwise body.ids (at most 200); an item whose purge stopped halfway is finished, any other id that is not trashed is skipped",
+            "summary": "Delete trashed items for good, each as media.remove: the ids in result.ids when an earlier step selected them (its result.skipped is kept), otherwise body.ids (at most 200); an item whose purge stopped halfway is finished, any other id that is not trashed is skipped; an item the store refuses to delete is in result.failed and the others are deleted, and the step stops when the store refuses two in a row or can answer later",
             "reads": [
               "result.ids?",
               "result.skipped?"
@@ -39626,6 +39664,25 @@
           "module": "images/default",
           "description": {
             "effect": "write",
+                },
+                "failed": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "message"
+                    ]
+                  },
+                  "description": "ids whose delete was not finished, with the store's message, or that were not tried because the store refused another one; none is in ids, and a repeated purge finishes them. When nothing was deleted and one failed, the step answers with the error instead. Absent when none"
             "summary": "Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge)",
             "reads": [
               "result.ids"
@@ -39833,7 +39890,7 @@
           "module": "media/default",
           "description": {
             "effect": "write",
-            "summary": "Delete trashed items for good, each as media.remove: the ids in result.ids when an earlier step selected them (its result.skipped is kept), otherwise body.ids (at most 200); an item whose purge stopped halfway is finished, any other id that is not trashed is skipped",
+            "summary": "Delete trashed items for good, each as media.remove: the ids in result.ids when an earlier step selected them (its result.skipped is kept), otherwise body.ids (at most 200); an item whose purge stopped halfway is finished, any other id that is not trashed is skipped; an item the store refuses to delete is in result.failed and the others are deleted, and the step stops when the store refuses two in a row or can answer later",
             "reads": [
               "result.ids?",
               "result.skipped?"
@@ -39901,6 +39958,25 @@
           "module": "images/default",
           "description": {
             "effect": "write",
+                },
+                "failed": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "message"
+                    ]
+                  },
+                  "description": "ids whose delete was not finished, with the store's message, or that were not tried because the store refused another one; none is in ids, and a repeated purge finishes them. When nothing was deleted and one failed, the step answers with the error instead. Absent when none"
             "summary": "Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge)",
             "reads": [
               "result.ids"

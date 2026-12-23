@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { createFakePersistence, type FakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
+import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { COLLECTION, createMediaDefault, type Config, type Media, type MediaItem } from "./impl.ts";
+import module from "./module.ts";
 
 type Line = { message: string; fields: unknown };
 
@@ -170,6 +173,24 @@ describe("media/default: an item another call changed meanwhile", () => {
     expectOk(await w.media.trash([item.id]));
     w.db.updateMany = async (collection, filter, patch) => ("trashVersion" in patch ? ok(0) : updateMany(collection, filter, patch));
     expect(expectErr(await w.media.restore([item.id]), "TRANSIENT").message).toBe(`media/default: ${item.id} was not restored, because other calls changed it during each of 3 attempts`);
+  });
+});
+
+describe("media.upload with several files", () => {
+  const upload = (w: World, files: Array<{ filename: string; contentType: string; data: Uint8Array }>) =>
+    runPipeline(definePipeline({ name: "uploadMedia", steps: ["media.upload"] }), { files: files.map((file) => ({ field: "file", ...file })), requestId: "req-1" }, { modules: [{ module, instance: w.media }] });
+
+  it("logs each refused file with the cause and the fix, and answers it without the fix", async () => {
+    const w = await world({ allowedTypes: ["text/plain", "image/*"], maxBytes: 64 });
+    const refused = await upload(w, [text("one"), { filename: "photo.avif", contentType: "image/avif", data: avif() }, text("x".repeat(65))]);
+    expect(refused).toMatchObject({ status: 200, result: { items: [{ filename: "note.txt" }], errors: [{ filename: "photo.avif", status: 415, details: { reason: "metadata-format", format: "image/avif" } }, { filename: "note.txt", status: 413 }] } });
+    expect(JSON.stringify(refused.result)).not.toContain("hint");
+    const line = { message: "media/default: a file was left out of an upload of several", fields: expect.objectContaining({ runId: expect.any(String) as unknown, requestId: "req-1" }) as unknown };
+    expect(w.warnings).toEqual([line, line]);
+    expect(w.warnings.map((warning) => warning.fields)).toMatchObject([
+      { filename: "photo.avif", code: "UNSUPPORTED", reason: "metadata-format", error: expect.stringContaining("photo.avif") as unknown, hint: expect.stringContaining("unstrippableImages") as unknown },
+      { filename: "note.txt", code: "PAYLOAD_TOO_LARGE", error: "media/default: file exceeds 64 bytes" },
+    ]);
   });
 });
 

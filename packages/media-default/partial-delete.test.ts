@@ -1,0 +1,138 @@
+import { describe, expect, it } from "vitest";
+import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { eventEnvelope } from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
+import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
+import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import type { Context } from "@michaelthielemann/kestrel/context";
+import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
+import type { KestrelError } from "@michaelthielemann/kestrel/errors";
+import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
+import { err, ok } from "@michaelthielemann/kestrel/result";
+import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
+import { COLLECTION, createMediaDefault, type Config } from "./impl.ts";
+import module from "./module.ts";
+
+const CONFIG: Config = { allowedTypes: ["*"], deniedTypes: [], maxBytes: 1000, locales: [], prefix: "media/", publicPath: "/media", publicCopy: { prefix: "site/" }, uploadStaleAfterMs: 900_000, anonymousList: "ids" };
+const DENIED = storageFailure("could not delete the file", Object.assign(new Error("refused"), { code: "EACCES" }));
+const LATER = storageFailure("could not delete the file", Object.assign(new Error("refused"), { code: "ECONNREFUSED" }));
+
+async function world() {
+  const store = createFakeBlobstore();
+  const db = createFakePersistence();
+  const refused = new Map<string, KestrelError<"TRANSIENT">>();
+  const tried: string[] = [];
+  const blobs: Blobstore = {
+    ...store,
+    remove: async (key) => {
+      const refusal = [...refused].find(([part]) => key.includes(part))?.[1];
+      if (refusal === undefined) return store.remove(key);
+      tried.push(key);
+      return err(refusal);
+    },
+  };
+  const errors: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
+  const infos: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
+  const logger: Logger = { ...silentLogger, error: (message, data) => void errors.push({ message, data }), info: (message, data) => void infos.push({ message, data }) };
+  const media = await createMediaDefault(CONFIG, blobs, db, logger);
+  const trashed = async (...names: string[]): Promise<string[]> => {
+    const ids: string[] = [];
+    for (const [index, name] of names.entries()) ids.push(expectOk(await media.upload({ filename: `${name}.png`, contentType: "image/png", data: new Uint8Array([index, 1]) })).item.id);
+    expectOk(await media.trash(ids));
+    return ids;
+  };
+  const statusOf = async (id: string): Promise<unknown> => expectOk(await db.findOne<{ id: string; status?: string }>(COLLECTION, { id }))?.status ?? null;
+  return { media, store, refused, tried, errors, infos, trashed, statusOf };
+}
+
+describe("media.purge while the store refuses to delete", () => {
+  it("deletes the other items when one is refused for good, and names that one", async () => {
+    const w = await world();
+    const [first = "", second = "", third = ""] = await w.trashed("a", "b", "c");
+    w.refused.set(second, DENIED);
+    expect(expectOk(await w.media.purge([first, second, third]))).toEqual({ ids: [first, third], skipped: [], failed: [{ id: second, message: DENIED.message }] });
+    expect([await w.statusOf(first), await w.statusOf(third)]).toEqual([null, null]);
+    expect(w.errors).toEqual([{ message: `media/default: could not delete ${second}: ${DENIED.message}`, data: expect.objectContaining({ id: second, reason: "storage-access-denied" }) as unknown }]);
+
+    w.refused.clear();
+    expect(expectOk(await w.media.purge([second]))).toEqual({ ids: [second], skipped: [] });
+  });
+
+  it.each([
+    { when: "at the second item when the store refuses all of them for good", refusal: DENIED, tried: 2 },
+    { when: "at the first item when the store can answer later", refusal: LATER, tried: 1 },
+  ])("stops $when, answers its failure and leaves the rest in the trash", async ({ refusal, tried }) => {
+    const w = await world();
+    const ids = await w.trashed("a", "b", "c", "d");
+    w.refused.set("", refusal);
+    expect(expectErr(await w.media.purge(ids), "TRANSIENT")).toBe(refusal);
+    expect(w.tried).toHaveLength(tried);
+    expect(await Promise.all(ids.slice(tried).map(w.statusOf))).toEqual(ids.slice(tried).map(() => "trashed"));
+  });
+
+  it("answers what it deleted before the store stopped, and names every other id once", async () => {
+    const w = await world();
+    const [first = "", second = "", third = ""] = await w.trashed("a", "b", "c");
+    w.refused.set(second, LATER);
+    expect(expectOk(await w.media.purge([first, second, third, "no-such-id"]))).toEqual({
+      ids: [first],
+      skipped: [],
+      failed: [
+        { id: second, message: LATER.message },
+        { id: third, message: `not tried, because the store refused another item: ${LATER.message}` },
+        { id: "no-such-id", message: `not tried, because the store refused another item: ${LATER.message}` },
+      ],
+    });
+    expect(await w.statusOf(third)).toBe("trashed");
+    expect(w.errors.map((line) => line.data?.id)).toEqual([second]);
+  });
+
+  it("hands the later steps of the pipeline only the ids it deleted", async () => {
+    const w = await world();
+    const [first = "", second = "", third = ""] = await w.trashed("a", "b", "c");
+    w.refused.set(second, DENIED);
+    const handed: unknown[] = [];
+    const later = { "test.later": async (ctx: Context) => (handed.push(eventEnvelope("media.deleted", ctx).envelope.ids), ok(ctx)) };
+    const purged = await runPipeline(definePipeline({ name: "test", steps: ["media.selectTrash", "media.purge", "test.later"] }), { body: { ids: [first, second, third, "no-such-id"] } }, { modules: [{ module, instance: w.media }], steps: later });
+    expect(purged).toMatchObject({ status: 200, result: { ids: [first, third], skipped: [{ id: "no-such-id", reason: "not_found" }], failed: [{ id: second, message: DENIED.message }] } });
+    expect(handed).toEqual([[first, third]]);
+  });
+});
+
+describe("media.reconcile with delete while the store refuses to delete", () => {
+  const strays = (...names: string[]): string[] => names.map((name) => `media/stray-${name}/x.png`);
+
+  it("deletes the other files, then fails and names every file it could not delete", async () => {
+    const w = await world();
+    const keys = strays("a", "b", "c", "d", "e");
+    for (const key of keys) expectOk(await w.store.put(key, new Uint8Array([1])));
+    w.refused.set("stray-b", DENIED).set("stray-d", DENIED);
+    const failed = expectErr(await w.media.reconcile({ delete: true }), "TRANSIENT");
+    expect(failed).toMatchObject({
+      message: `media/default: 2 of 5 files without a media item could not be deleted: ${DENIED.message}`,
+      retryable: false,
+      details: { reason: "storage-access-denied", keys: strays("b", "d") },
+    });
+    expect(expectOk(await w.store.list("media/")).map((info) => info.key).sort()).toEqual(strays("b", "d"));
+    expect(w.errors.map((line) => line.data)).toEqual(strays("b", "d").map((key) => expect.objectContaining({ key, reason: "storage-access-denied" }) as unknown));
+    expect(w.infos).toEqual([{ message: "media/default: blobstore and media_items disagree", data: { blobsWithoutRow: 5, rowsWithoutBlob: 0, deleted: 3 } }]);
+  });
+
+  it.each([
+    { when: "at the second file when the store refuses all of them for good", refusal: DENIED, tried: ["a", "b"], rest: 2 },
+    { when: "at the first file when the store can answer later", refusal: LATER, tried: ["a"], rest: 3 },
+  ])("stops $when, and says how many it did not try", async ({ refusal, tried, rest }) => {
+    const w = await world();
+    for (const key of strays("a", "b", "c", "d")) expectOk(await w.store.put(key, new Uint8Array([1])));
+    w.refused.set("stray", refusal);
+    const failed = expectErr(await w.media.reconcile({ delete: true }), "TRANSIENT");
+    expect(failed).toMatchObject({
+      message: `media/default: ${tried.length} of 4 files without a media item could not be deleted, and ${rest} were not tried: ${refusal.message}`,
+      retryable: refusal.retryable,
+      details: { keys: strays(...tried) },
+    });
+    w.refused.clear();
+    expect(expectOk(await w.media.reconcile({ delete: true })).blobsWithoutRow).toEqual(strays("a", "b", "c", "d"));
+  });
+});

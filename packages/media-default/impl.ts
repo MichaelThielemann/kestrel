@@ -18,6 +18,7 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
 
   const api: Media = {
     upload: rt.uploads.upload,
+    logLeftOut: rt.uploads.logLeftOut,
     uploadWithId: rt.uploads.uploadWithId,
     planImport: rt.uploads.planImport,
     replace: rt.replacement.replace,

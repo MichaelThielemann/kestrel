@@ -10,7 +10,7 @@ import { COLLECTION, PIXELS_HINT, READY, SVG } from "./constants.ts";
 import { isReady, keyFor, metadataStateOf, parseProvenance, safeFolder, unstrippableMessage } from "./helpers.ts";
 import { imageSize } from "./imageSize.ts";
 import { stripImageMetadata } from "./stripMetadata.ts";
-import { nameFor } from "./names.ts";
+import { nameFor, safeName } from "./names.ts";
 
 export function createUploads(rt: Runtime) {
   const { config, blobs, db, logger, now, fallbackLocale } = rt.env;
@@ -193,5 +193,8 @@ export function createUploads(rt: Runtime) {
     return ok(sameBytes(item, prepared.value) ? { status: "unchanged", existingId: item.id, reason: "same-file" } : { status: "conflict", existingId: item.id, reason: "location" });
   };
 
-  return { stripOne, noteFailure, prepareUpload, upload, uploadWithId, planImport };
+  const logLeftOut: Media["logLeftOut"] = (filename, error, { runId, requestId }) =>
+    logWarn(logger, "media/default: a file was left out of an upload of several", { filename: safeName(filename), runId, ...(requestId === undefined ? {} : { requestId }), ...errorData(error) });
+
+  return { stripOne, noteFailure, logLeftOut, prepareUpload, upload, uploadWithId, planImport };
 }

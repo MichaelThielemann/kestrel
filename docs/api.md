@@ -712,7 +712,7 @@ replaces that row (no lasting 409). Only `ready` items are visible: `GET /media`
 hides everything else, `GET /media/:id`, `GET /media/:id/file` and `GET /media/:id/:name` answer 404.
 A reconciliation between the private blob store and `media_items` is available as the step
 `media.reconcile` (`{ blobsWithoutRow, rowsWithoutBlob }`; with `delete: true`, blobs without a row
-are deleted, rows never; a key counts as orphaned only when it has the shape `<prefix><id>/<name>`
+are deleted, rows never, and one the store refuses to delete fails the step after the others are gone, with its key in `details.keys`; a key counts as orphaned only when it has the shape `<prefix><id>/<name>`
 and no item has that id, so variants stored under the same or a nested prefix are never touched); [`../examples/minimal`](../examples/minimal) doesn't wire up a route or a
 cron for it yet.
 

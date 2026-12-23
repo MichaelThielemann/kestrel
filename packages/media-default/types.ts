@@ -154,10 +154,16 @@ export interface TrashOutcome {
   skipped: Array<{ id: string; reason: TrashSkipReason }>;
 }
 
-/** An id a trash or restore could not finish, with the message of the store that refused. */
+/** An id a trash, restore or purge could not finish, with the message of the store that refused. */
 export interface MoveFailure {
   id: string;
   message: string;
+}
+
+/** The outcome of a purge: `ids` holds the items that are deleted. */
+export interface PurgeOutcome extends TrashOutcome {
+  /** Ids whose delete was not finished, or not tried because the store refused another one; none of them is in `ids`, and a repeated purge finishes them. Absent when there is none. */
+  failed?: MoveFailure[];
 }
 
 /** Why `stripStored` could not clean an item or write its public copy: its bytes are `missing`, it cannot be read to its end or is not a cleanable format (`unreadable`), the public copy could not be written (`copy-write`), or a store refused or the item changed meanwhile (`unknown`). */
@@ -282,6 +288,8 @@ export interface PreparedUpload {
 export interface Media extends MediaFiles, MediaView {
   /** Stores a file under the `canonicalMediaType` form of its declared type, refusing a type that is not exactly one media type. `svgSanitized` says an SVG's bytes passed `sanitize.svg`; `media.upload` sets it from {@link Media.sanitizesSvg}, never from the request. */
   upload(file: { filename: string; contentType: string; data: Uint8Array }, folder?: string, provenance?: unknown, svgSanitized?: boolean): Promise<Result<Upload, MediaError>>;
+  /** Writes the log line of a file `media.upload` left out of a request with several files: the answer names the refusal, the line also its cause and the fix. */
+  logLeftOut(filename: string, error: MediaError, run: { runId: string; requestId?: string | undefined }): void;
   /** `upload` with the item id given, which must be a lower-case UUID, except that `maxPixels` is not checked. The same id with the same folder, name and bytes is the item already there (`created: false`); the id taken otherwise is `CONFLICT` with `details.reason: "exists"`; the folder and name taken under another id stay `CONFLICT` on `location`; an upload under the id still under way is `TRANSIENT`. */
   uploadWithId(id: string, file: UploadedFile, folder?: string, provenance?: unknown, svgSanitized?: boolean): Promise<Result<Upload, MediaError>>;
   /** Puts the bytes of `file` under the ready item `id`, keeping its id, key, public URL, name, folder and texts, and records the new `size`, `checksum`, `width`, `height` and `updatedAt`; the public copy is written again. `null` for an id that is not a ready item. Only with `replaceOriginals`, `CONFLICT` (`details.reason: "replace-disabled"`) otherwise. The new file must be published as the same type as the stored one, else `UNSUPPORTED` with `details.reason: "type-mismatch"` and `details.expected`; the type, size, metadata and `maxPixels` checks are those of `upload`. The same bytes again change nothing (`replaced: false`). The earlier bytes are gone for good; the variants of an image are not touched, `images.refresh` renders them again. `provenance` describes the new file; omitted means unknown. */
@@ -314,12 +322,13 @@ export interface Media extends MediaFiles, MediaView {
   trashIds(options?: { expired?: boolean }): Promise<Result<string[], MediaError>>;
   /** Keeps the trashed ids among `ids`, and those whose purge stopped halfway, reporting every other id as not found or not trashed. */
   selectTrash(ids: string[]): Promise<Result<TrashOutcome, MediaError>>;
-  /** Deletes trashed items for good, each as `remove` does, and finishes the delete of an item whose purge stopped halfway; any other id is left alone. */
-  purge(ids: string[]): Promise<Result<TrashOutcome, MediaError>>;
+  /** Deletes trashed items for good, each as `remove` does, and finishes the delete of an item whose purge stopped halfway; any other id is left alone. It goes on past an item the store refuses, stops when the store refuses two in a row or can answer later, and answers the failure only when it deleted nothing. */
+  purge(ids: string[]): Promise<Result<PurgeOutcome, MediaError>>;
   /** Removes the metadata of the ready JPEG, PNG, WebP and GIF originals that were stored with it, in pages of at most `limit` items (100 without it) after the id `after`: rewrites the blob and the public copy, and records the new `size` and `checksum` with the earlier checksum in `sourceChecksum`. An item without such metadata is left alone, one that cannot be cleaned is named in `failed`, and a failure for one item does not stop the others. `CONFLICT` while `stripImageMetadata` is off. */
   stripStored(options?: { limit?: number; after?: string }): Promise<Result<StripStoredOutcome, MediaError>>;
   /** How many ready originals still wait for `stripStored`, and which ones cannot be cleaned (a format that has no cleaning, or a file that cannot be read to its end); rows without a state are classified by their type. Both are `0` and empty while `stripImageMetadata` is off. */
   metadataStatus(): Promise<Result<MetadataStatus, MediaError>>;
+  /** Compares the stored files with the items. With `delete` it deletes the files without an item, goes on past one the store refuses, and then fails with every such key in `details.keys`; it stops when the store refuses two in a row or can answer later. */
   reconcile(options?: { delete?: boolean }): Promise<Result<Reconciliation, MediaError>>;
   syncPublic(): Promise<Result<PublicSync, MediaError>>;
   toPublicItem(item: MediaItem): PublicMediaItem;

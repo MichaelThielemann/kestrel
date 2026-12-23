@@ -77,6 +77,32 @@ export function createMaintenance(rt: Runtime) {
     return ok({ pending: pending.value, uncleanable });
   };
 
+  const removeOrphans = async (keys: readonly string[]): Promise<{ deleted: number; failure: MediaError | null }> => {
+    const refused: string[] = [];
+    let cause: MediaError | null = null;
+    let tried = 0;
+    const files = createEntryLoop<string, MediaError>({ writes, failed: async () => ok() });
+    for (const key of keys) {
+      tried += 1;
+      const handled = await files.handle(key, async () => {
+        const removed = await blobs.remove(key);
+        if (!isErr(removed)) return removed;
+        logger.error("media/default: could not delete a file without a media item", { key, ...errorData(removed.error) });
+        refused.push(key);
+        cause ??= removed.error;
+        return removed;
+      });
+      if (!isErr(handled)) continue;
+      cause = handled.error;
+      break;
+    }
+    const deleted = tried - refused.length;
+    if (cause === null) return { deleted, failure: null };
+    const untried = keys.length - tried;
+    const message = `media/default: ${refused.length} of ${keys.length} files without a media item could not be deleted${untried === 0 ? "" : `, and ${untried} were not tried`}: ${cause.message}`;
+    return { deleted, failure: failure("TRANSIENT", message, { cause, details: { keys: refused } }) };
+  };
+
   const reconcile: Media["reconcile"] = async (options = {}) => {
     const storedIds = new Set<string>();
     const rowsWithoutBlob: string[] = [];
@@ -105,15 +131,11 @@ export function createMaintenance(rt: Runtime) {
     });
     if (isErr(walked)) return walked;
     const blobsWithoutRow = [...present].filter(([, id]) => !storedIds.has(id)).map(([key]) => key).sort();
-    if (options.delete === true) {
-      for (const key of blobsWithoutRow) {
-        const dropped = await blobs.remove(key);
-        if (isErr(dropped)) return dropped;
-      }
-    }
+    const dropped = options.delete === true ? await removeOrphans(blobsWithoutRow) : { deleted: 0, failure: null };
     if (blobsWithoutRow.length > 0 || rowsWithoutBlob.length > 0) {
-      logger.info("media/default: blobstore and media_items disagree", { blobsWithoutRow: blobsWithoutRow.length, rowsWithoutBlob: rowsWithoutBlob.length, deleted: options.delete === true ? blobsWithoutRow.length : 0 });
+      logger.info("media/default: blobstore and media_items disagree", { blobsWithoutRow: blobsWithoutRow.length, rowsWithoutBlob: rowsWithoutBlob.length, deleted: dropped.deleted });
     }
+    if (dropped.failure !== null) return err(dropped.failure);
     return ok({ blobsWithoutRow, rowsWithoutBlob: rowsWithoutBlob.sort(), legacyKeys: legacyKeys.sort() });
   };
 

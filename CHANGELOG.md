@@ -1612,6 +1612,15 @@ section and later are checked against the rule reference.
   shows it as `new` before anything is written.
 - `transfer-default`: looking up the entry of a run and the entries of a document no longer reads every entry of the job. Two
   indexes on `transfer_entries` for it are built at the first start.
+- `media-default`: `media.purge` deletes the other items when the store refuses one, where it stopped there and answered
+  the error, so `images.removeMany` and `media.deleted` never ran for the items it had already deleted. The answer has the
+  new optional field `failed: [{ id, message }]`, absent when nothing failed, and `ids` holds only what is deleted. The step
+  still answers the error when it deleted nothing. A client that reads `ids` and `skipped` changes nothing.
+- `media-default`: `media.reconcile` with `delete` and `media.reconcileDelete` delete the other files when the store
+  refuses one, and then fail with the keys they could not delete in `details.keys`, where they stopped at the first and
+  named none.
+- `media-default`: a file that `media.upload` leaves out of a request with several files has a log line with its name, the
+  cause and the fix as `hint`, as the refusal of a single file has. The answer is unchanged.
 - `transfer-default`: `transfer.check` that loses against another request, such as a `transfer.confirm`, leaves the
   entries alone. It reset them first and was refused only then: the import that had won could finish without writing
   anything, lose the report of documents it had replaced, or leave an account active that the file marks inactive. The
