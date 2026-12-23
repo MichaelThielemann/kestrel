@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -226,12 +226,86 @@ describe("images/default isolation.process: a process that ends during a render"
     expect(expectOk(await w.db.findOne<ItemLease>(ITEMS, { mediaId: "a" }))).toMatchObject({ writer: "", request: "" });
   });
 
-  it.runIf(linux)("counts one that goes over memoryLimitMb as a failed attempt that names the limit", async () => {
-    const w = await world({ a: await picture("#336699") }, isolated({ sizes: [size("greedy", 80), THUMB], isolation: { process: true, memoryLimitMb: 250 } }));
+  it.each([
+    ["names the limit", "greedy", "the render process went over memoryLimitMb (250 MB)"],
+    ["ends also when its last message does not get out", "greedy-mute", "the render process was ended by SIGKILL"],
+  ])("counts one that goes over memoryLimitMb as a failed attempt, and %s", async (_what, name, error) => {
+    const w = await world({ a: await picture("#336699") }, isolated({ sizes: [size(name, 80), THUMB], isolation: { process: true, memoryLimitMb: 250 } }));
     expectOk(await w.images.plan(["a"]));
     expectOk(await w.images.generate("a"));
-    expect((await w.rows("a")).get("greedy")).toMatchObject({ state: "error", attempts: 1, errorCode: "render-crashed", error: "the render process went over memoryLimitMb (250 MB)" });
+    expect((await w.rows("a")).get(name)).toMatchObject({ state: "error", attempts: 1, errorCode: "render-crashed", error });
     expect((await w.rows("a")).get("thumb")!.state).toBe("done");
+  });
+});
+
+describe("images/default isolation.process: an answer that does not fit", () => {
+  it.each(["answers-null", "answers-text", "answers-unknown-kind", "answers-without-data", "answers-nothing", "answers-another-request", "fails-without-text"])("ends the process and costs the variant one attempt (%s)", async (name) => {
+    const w = await world({ a: await picture("#336699") }, isolated({ sizes: [size(name, 80), THUMB] }));
+    expectOk(await w.images.plan(["a"]));
+    expectOk(await w.images.generate("a"));
+    const rows = await w.rows("a");
+    expect(rows.get(name)).toMatchObject({ state: "error", attempts: 1, errorCode: "render-crashed", error: "the render process sent an answer that does not fit its request" });
+    expect(rows.get("thumb")!.state).toBe("done");
+    expect(expectOk(await w.db.findOne<ItemLease>(ITEMS, { mediaId: "a" }))).toMatchObject({ writer: "", request: "" });
+  });
+
+  it("is what a process that closes its connection leaves, and it does not stay", async () => {
+    const w = await world({ a: await picture("#336699") }, isolated({ sizes: [size("leaves", 80), THUMB] }));
+    expectOk(await w.images.plan(["a"]));
+    expectOk(await w.images.generate("a"));
+    const rows = await w.rows("a");
+    expect(rows.get("leaves")).toMatchObject({ state: "error", attempts: 1, errorCode: "render-crashed" });
+    expect(rows.get("thumb")!.state).toBe("done");
+    if (linux) expect(renderChildren()).toHaveLength(1);
+  });
+});
+
+describe("images/default isolation.process: a process that cannot be started", () => {
+  it.each([["is missing", "/nowhere/node"], ["is refused at once", "node\0"]])("later on fails the variant, not the server, and the next attempt renders (the program %s)", async (_why, program) => {
+    const w = await world({ a: await picture("#336699") }, isolated({ sizes: [size("abort", 80), THUMB] }));
+    expectOk(await w.images.plan(["a"]));
+    const { execPath } = process;
+    try {
+      process.execPath = program;
+      expectOk(await w.images.generate("a"));
+    } finally {
+      process.execPath = execPath;
+    }
+    const rows = await w.rows("a");
+    expect(rows.get("abort")).toMatchObject({ state: "error", errorCode: "render-crashed" });
+    expect(rows.get("thumb")).toMatchObject({ state: "error", attempts: 1, errorCode: "render-crashed", error: expect.stringMatching(/^the render process (failed|could not be started): /) as unknown });
+    expectOk(await w.images.generate("a"));
+    expect((await w.rows("a")).get("thumb")).toMatchObject({ state: "done", attempts: 2 });
+  });
+
+  it("fails the start when it is not ready in time, and is ended", async () => {
+    mark("never-ready");
+    await expect(startRenderProcesses({ decodeOnceMaxBytes: 0, headerLimitMs: 5000, startLimitMs: 1500, file: FIXTURE })).rejects.toThrow(/does not start: the render process was not ready after 1\.5 s/);
+    if (linux) await until("the process ended", () => renderChildren().length === 0);
+  });
+});
+
+describe.runIf(linux)("images/default isolation.process: memoryLimitMb", () => {
+  it("ends a process in the middle of decoding a large picture, not after it", async () => {
+    const original = await sharp({ create: { width: 8700, height: 5900, channels: 3, background: "#336699" } }).jpeg({ progressive: true }).toBuffer();
+    const processes = await startRenderProcesses({ decodeOnceMaxBytes: 400_000_000, headerLimitMs: 5000, memoryLimitMb: 150 });
+    const [pid] = renderChildren();
+    let peak = 0;
+    const watch = setInterval(() => {
+      try {
+        peak = Math.max(peak, Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${pid!}/status`, "utf8"))?.[1] ?? 0) / 1024);
+      } catch {
+        clearInterval(watch);
+      }
+    }, 2);
+    try {
+      await expect(processes.open(original, { decodeOnce: true, signal: new AbortController().signal, started: () => {} })).rejects.toThrow("the render process went over memoryLimitMb (150 MB)");
+      expect(peak).toBeGreaterThan(150);
+      expect(peak).toBeLessThan(320);
+    } finally {
+      clearInterval(watch);
+      await processes.close();
+    }
   });
 });
 
@@ -346,6 +420,25 @@ describe.runIf(linux)("images/default isolation.process: what a process holds", 
     await (await starting).close();
   });
 
+  it("is not the pixels of a picture that is done, nor the image library's cache", async () => {
+    mark("report-cache");
+    const processes = await startRenderProcesses({ decodeOnceMaxBytes: 200_000_000, headerLimitMs: 5000, file: FIXTURE });
+    const report = join(tmpdir(), `kestrel-render-${process.pid}-cache`);
+    marks.push(report);
+    try {
+      await until("the cache is reported", () => existsSync(report));
+      expect(JSON.parse(readFileSync(report, "utf8"))).toMatchObject({ memory: { max: 0 }, files: { max: 0 }, items: { max: 0 } });
+      const [pid] = renderChildren();
+      const held = (): number => Number(/RssAnon:\s+(\d+)/.exec(readFileSync(`/proc/${pid!}/status`, "utf8"))![1]) / 1024;
+      const session = await processes.open(await picture("#336699", 6000, 4000), { decodeOnce: true, signal: new AbortController().signal, started: () => {} });
+      const open = held();
+      session.close();
+      await until("the pixels are freed", () => held() < open - 50);
+    } finally {
+      await processes.close();
+    }
+  });
+
   it("is one picture at a time: as many processes as slots, and one more for headers", async () => {
     const ids = ["a", "b", "c", "d", "e"];
     const data = await picture("#336699");
@@ -414,6 +507,33 @@ describe.runIf(linux)("images/default isolation.process: the end of a process", 
     server.stdout.on("data", (data: Buffer) => { output += data.toString(); });
     const code = await new Promise((resolve) => server.on("close", resolve));
     expect([output, code]).toEqual(["closed\n", 0]);
+  });
+
+  it("comes also when the server is gone before the process has started", async () => {
+    const server = spawn(process.execPath, [PARENT, FIXTURE, "thumb", "early"], { stdio: ["ignore", "pipe", "pipe"] });
+    let errors = "";
+    server.stderr.on("data", (data: Buffer) => { errors += data.toString(); });
+    const everyoneLeft = new Promise<void>((resolve) => server.on("close", () => resolve()));
+    let pids: number[] = [];
+    server.stdout.once("data", () => {
+      pids = renderChildren(server.pid);
+      server.kill("SIGKILL");
+    });
+    await everyoneLeft;
+    expect(pids).toHaveLength(1);
+    expect(["Z", undefined]).toContain(statOf(pids[0]!)?.state);
+    expect(errors).not.toMatch(/ERR_IPC_CHANNEL_CLOSED|Error/);
+  });
+
+  it("is not followed by a new process when it comes with close()", async () => {
+    const processes = await startRenderProcesses({ decodeOnceMaxBytes: 0, headerLimitMs: 5000 });
+    process.kill(renderChildren()[0]!, "SIGSTOP");
+    const reading = processes.header(new Uint8Array(1), 1_000_000).then(() => "read", (cause: Error) => cause.message);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await processes.close();
+    expect(await reading).toBe("images are shutting down");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(renderChildren()).toEqual([]);
   });
 
   it.each([

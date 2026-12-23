@@ -799,7 +799,7 @@ A build that bundles these libraries is subject to those licences when it is pas
 | `decodeOnceMaxBytes` | integer | no | `160000000` |
 | `renderConcurrency` | integer | no | `1` |
 | `isolation` | object | no | – |
-| `isolation.process` | boolean | no | `false` |
+| `isolation.process` | boolean | no | – |
 | `isolation.memoryLimitMb` | integer | no | – |
 | `storageMigrations` | enum | no | `"check"` |
 

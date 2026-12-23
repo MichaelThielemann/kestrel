@@ -1,7 +1,14 @@
+import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import sharp from "sharp";
 import { startRenderProcesses } from "./renderProcess.ts";
 
 const [file, size, ending] = process.argv.slice(2);
+if (ending === "early") {
+  writeFileSync(join(tmpdir(), `kestrel-render-${process.pid}-starts-late`), "");
+  setTimeout(() => process.stdout.write("starting\n"), 200);
+}
 const processes = await startRenderProcesses({ decodeOnceMaxBytes: 0, headerLimitMs: 10_000, ...(file === undefined || file === "" ? {} : { file }) });
 if (ending === "close") {
   await processes.close();

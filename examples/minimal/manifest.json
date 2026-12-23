@@ -1032,7 +1032,6 @@
               "properties": {
                 "process": {
                   "type": "boolean",
-                  "default": false,
                   "description": "Whether pictures are read and rendered in a process of their own, so that a crash of the image library ends that process and not the server"
                 },
                 "memoryLimitMb": {
@@ -1041,6 +1040,9 @@
                   "description": "The most resident memory a render process may use, in MB; one that goes over it ends, and its render counts as a failed attempt"
                 }
               },
+              "required": [
+                "process"
+              ],
               "additionalProperties": false
             },
             "storageMigrations": {
@@ -1203,10 +1205,9 @@
             "required": false,
             "secret": false,
             "set": false,
-            "status": "default",
-            "value": false,
-            "redacted": false,
-            "default": false
+            "status": "missing",
+            "value": null,
+            "redacted": false
           },
           {
             "path": "isolation.memoryLimitMb",

@@ -113,6 +113,11 @@ describe("images/default configSchema", () => {
     for (const bad of [0, 17, 1.5, "2"]) expect(configSchema.safeParse({ renderConcurrency: bad }).success).toBe(false);
   });
 
+  it("accepts isolation only with a decision on process, and a memory limit of at least 128 MB", () => {
+    for (const good of [{ process: true }, { process: false }, { process: true, memoryLimitMb: 128 }]) expect(configSchema.parse({ isolation: good }).isolation).toEqual(good);
+    for (const bad of [{ memoryLimitMb: 500 }, {}, { process: true, memoryLimitMb: 127 }, { process: true, limit: 1 }]) expect(configSchema.safeParse({ isolation: bad }).success).toBe(false);
+  });
+
   it("accepts a positive whole limitInputPixels and rejects anything else", () => {
     expect(configSchema.parse({ limitInputPixels: 60_000_000 }).limitInputPixels).toBe(60_000_000);
     for (const bad of [0, -1, 1.5, "50000000"]) expect(configSchema.safeParse({ limitInputPixels: bad }).success).toBe(false);

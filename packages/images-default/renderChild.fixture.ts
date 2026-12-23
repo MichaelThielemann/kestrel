@@ -1,6 +1,7 @@
-import { rmSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import sharp from "sharp";
 import { render } from "./generate.ts";
 import { serveRenders } from "./renderServer.ts";
 import { decodePixels, type Decoder } from "./session.ts";
@@ -14,17 +15,29 @@ function once(what: string): boolean {
   }
 }
 
+const CEILING = 50;
 const held: Uint8Array[] = [];
+let answerWith: unknown;
 
 function misbehave(how: string): void {
   if (how === "abort") process.abort();
   if (how === "killed") process.kill(process.pid, "SIGKILL");
   if (how === "exit") process.exit(0);
   if (how === "stuck") for (;;) void how;
-  if (how !== "hang" && how !== "greedy") return;
-  process.send = () => true;
-  if (how === "greedy") setInterval(() => held.push(new Uint8Array(8 * 1024 * 1024).fill(1)), 5);
-  else setInterval(() => {}, 1000);
+  if (how === "leaves") {
+    process.removeAllListeners("disconnect");
+    process.disconnect();
+    setInterval(() => {}, 1000);
+  }
+  if (how !== "hang" && how !== "greedy" && how !== "greedy-mute") return;
+  const send = process.send?.bind(process);
+  process.send = (message: { kind: string }, ...rest: never[]) => how === "greedy" && message.kind === "over-limit" ? (send?.(message, ...rest) ?? false) : true;
+  if (how === "hang") setInterval(() => {}, 1000);
+  else {
+    setInterval(() => {
+      if (held.length < CEILING) held.push(new Uint8Array(8 * 1024 * 1024).fill(1));
+    }, 5);
+  }
 }
 
 const decode: Decoder = async (original, options) => {
@@ -35,7 +48,24 @@ const decode: Decoder = async (original, options) => {
 
 if (once("start")) process.exit(7);
 if (once("starts-late")) await new Promise((resolve) => setTimeout(resolve, 2500));
-process.on("message", (message: { kind: string; size?: { name: string } }) => {
+if (once("never-ready")) process.send = () => true;
+const send = process.send?.bind(process);
+const WRONG: Record<string, (id: number) => unknown> = {
+  "answers-null": () => null,
+  "answers-text": () => "done",
+  "answers-unknown-kind": (id) => ({ kind: "progress", id }),
+  "answers-without-data": (id) => ({ kind: "answer", id, value: { width: 1, height: 1, format: "webp", ext: "webp", contentType: "image/webp" } }),
+  "answers-nothing": (id) => ({ kind: "answer", id }),
+  "answers-another-request": (id) => ({ kind: "answer", id: id + 1, value: true }),
+  "fails-without-text": (id) => ({ kind: "failure", id }),
+};
+process.on("message", (message: { kind: string; id: number; size?: { name: string } }) => {
+  const wrong = WRONG[message.size?.name ?? ""];
+  if (wrong !== undefined) {
+    process.send = () => true;
+    answerWith = wrong(message.id);
+    send?.(answerWith);
+  }
   if (message.kind === "header" && (once("header") || once("header-again"))) process.abort();
   if (message.kind === "header" && once("header-hangs")) misbehave("hang");
   if (message.kind !== "render") return;
@@ -43,3 +73,4 @@ process.on("message", (message: { kind: string; size?: { name: string } }) => {
   if (once("render")) process.abort();
 });
 serveRenders(render, decode);
+if (once("report-cache")) writeFileSync(join(tmpdir(), `kestrel-render-${process.ppid}-cache`), JSON.stringify(sharp.cache()));

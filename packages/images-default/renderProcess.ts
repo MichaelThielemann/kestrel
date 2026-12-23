@@ -1,11 +1,11 @@
 import { fork, type ChildProcess } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { RenderCrashed } from "./failureCodes.ts";
 import type { Rendered } from "./generate.ts";
 import { errorMessage } from "./helpers.ts";
-import { MEMORY_LIMIT_EXIT_CODE, type NumberedRequest, type RenderMessage, type RenderRequest, type RenderSettings } from "./renderServer.ts";
+import type { NumberedRequest, RenderRequest, RenderSettings } from "./renderServer.ts";
 import type { SessionOpener } from "./session.ts";
 
 /** How long a render process may take from its start until it is ready. */
@@ -14,7 +14,7 @@ export const START_LIMIT_MS = 15_000;
 /** How long a render process without work is kept for the next one. */
 export const IDLE_LIMIT_MS = 30_000;
 
-/** The environment variables a render process gets, where the server has them: the allocator, thread and library settings that decide how it uses memory, and the folder for temporary files. */
+/** The environment variables a render process gets, where the server has them: the settings of the allocator, the threads and the image library, its protection against untrusted formats among them, and the folder for temporary files. */
 export const RENDER_ENVIRONMENT = [
   "LD_LIBRARY_PATH",
   "LD_PRELOAD",
@@ -27,7 +27,10 @@ export const RENDER_ENVIRONMENT = [
   "TMP",
   "TMPDIR",
   "UV_THREADPOOL_SIZE",
+  "VIPS_BLOCK_UNTRUSTED",
   "VIPS_CONCURRENCY",
+  "VIPS_DISC_THRESHOLD",
+  "VIPS_MAX_COORD",
 ] as const;
 
 export interface RenderProcessOptions extends RenderSettings {
@@ -35,6 +38,7 @@ export interface RenderProcessOptions extends RenderSettings {
   headerLimitMs: number;
   /** The file a render process runs. */
   file?: string;
+  startLimitMs?: number;
   idleLimitMs?: number;
 }
 
@@ -71,9 +75,20 @@ function offerToTheKernel(pid: number | undefined): void {
   }
 }
 
+const MISFIT = "the render process sent an answer that does not fit its request";
+
+type Fits<T> = (value: unknown) => value is T;
+type Dimensions = { width: number; height: number };
+
+const isNothing: Fits<undefined> = (value) => value === undefined;
+const isBoolean: Fits<boolean> = (value) => typeof value === "boolean";
+const isHeader: Fits<Dimensions | null> = (value): value is Dimensions | null => value === null || (isRecord(value) && Number.isSafeInteger(value.width) && Number.isSafeInteger(value.height));
+const isRendered: Fits<Rendered> = (value): value is Rendered =>
+  isRecord(value) && value.data instanceof Uint8Array && typeof value.width === "number" && typeof value.height === "number" && typeof value.format === "string" && typeof value.ext === "string" && typeof value.contentType === "string";
+
 interface Child {
   readonly ended: boolean;
-  ask(request: RenderRequest, signal?: AbortSignal): Promise<unknown>;
+  ask<T>(request: RenderRequest, fits: Fits<T>, signal: AbortSignal): Promise<T>;
   tell(request: RenderRequest): void;
   busy(): boolean;
   hold(held: boolean): void;
@@ -82,13 +97,23 @@ interface Child {
   exited: Promise<void>;
 }
 
+function forkChild(file: string, settings: RenderSettings): ChildProcess {
+  try {
+    return fork(file, [JSON.stringify(settings)], { env: environment(), execArgv: [], serialization: "advanced", stdio: ["ignore", "ignore", "inherit", "ipc"] });
+  } catch (cause) {
+    throw new RenderCrashed(`the render process could not be started: ${errorMessage(cause)}`);
+  }
+}
+
 function startChild(file: string, settings: RenderSettings): Child {
-  const child: ChildProcess = fork(file, [JSON.stringify(settings)], { env: environment(), execArgv: [], serialization: "advanced", stdio: ["ignore", "ignore", "inherit", "ipc"] });
+  const child = forkChild(file, settings);
   offerToTheKernel(child.pid);
-  const waiting = new Map<number, { resolve: (value: unknown) => void; reject: (cause: Error) => void }>();
+  const waiting = new Map<number, { answer: (value: unknown) => boolean; reject: (cause: Error) => void }>();
   let lastId = 0;
   let ended: RenderCrashed | null = null;
   let disconnected = false;
+  let left: string | null = null;
+  let overLimit = false;
   let becomeReady: () => void = () => {};
   let failStart: (cause: Error) => void = () => {};
   let leave: () => void = () => {};
@@ -109,16 +134,32 @@ function startChild(file: string, settings: RenderSettings): Child {
     for (const { reject } of waiting.values()) reject(ended);
     waiting.clear();
   };
-  child.on("message", (raw) => {
-    const message = boundaryCast<RenderMessage>(raw, "host");
+  const misfit = (): void => {
+    end(MISFIT);
+    kill();
+  };
+  const conclude = (): void => {
+    if (left === null || !disconnected) return;
+    end(overLimit ? `the render process went over memoryLimitMb (${settings.memoryLimitMb ?? 0} MB)` : left);
+    leave();
+  };
+  child.on("message", (message: unknown) => {
+    if (!isRecord(message)) {
+      misfit();
+      return;
+    }
     if (message.kind === "ready") {
       becomeReady();
       return;
     }
-    const asked = waiting.get(message.id);
-    waiting.delete(message.id);
-    if (message.kind === "answer") asked?.resolve(message.value);
-    else asked?.reject(new Error(message.message));
+    if (message.kind === "over-limit") {
+      overLimit = true;
+      kill();
+      return;
+    }
+    const asked = typeof message.id === "number" ? waiting.get(message.id) : undefined;
+    if (asked !== undefined && message.kind === "failure" && typeof message.message === "string") asked.reject(new Error(message.message));
+    else if (asked === undefined || message.kind !== "answer" || !asked.answer(message.value)) misfit();
   });
   child.on("error", (cause) => {
     end(`the render process failed: ${cause.message}`);
@@ -126,13 +167,13 @@ function startChild(file: string, settings: RenderSettings): Child {
     if (child.pid === undefined) leave();
   });
   child.on("exit", (code, signal) => {
-    if (code === MEMORY_LIMIT_EXIT_CODE) end(`the render process went over memoryLimitMb (${settings.memoryLimitMb ?? 0} MB)`);
-    else end(signal === null ? `the render process ended with exit code ${code}` : `the render process was ended by ${signal}`);
-    leave();
+    left = signal === null ? `the render process ended with exit code ${code}` : `the render process was ended by ${signal}`;
+    conclude();
   });
   child.on("disconnect", () => {
     disconnected = true;
     kill();
+    conclude();
   });
   const post = (request: RenderRequest, id: number): void => {
     const numbered: NumberedRequest = { ...request, id };
@@ -144,18 +185,24 @@ function startChild(file: string, settings: RenderSettings): Child {
     get ended() {
       return ended !== null || disconnected;
     },
-    ask: async (request, signal) => {
+    ask: async <T>(request: RenderRequest, fits: Fits<T>, signal: AbortSignal): Promise<T> => {
       if (ended !== null) throw ended;
       const id = (lastId += 1);
-      signal?.addEventListener("abort", kill, { once: true });
-      if (signal?.aborted) kill();
+      signal.addEventListener("abort", kill, { once: true });
+      if (signal.aborted) kill();
       try {
-        return await new Promise<unknown>((resolve, reject) => {
-          waiting.set(id, { resolve, reject });
+        return await new Promise<T>((resolve, reject) => {
+          const answer = (value: unknown): boolean => {
+            if (!fits(value)) return false;
+            resolve(value);
+            return true;
+          };
+          waiting.set(id, { answer, reject });
           post(request, id);
         });
       } finally {
-        signal?.removeEventListener("abort", kill);
+        waiting.delete(id);
+        signal.removeEventListener("abort", kill);
       }
     },
     tell: (request) => {
@@ -179,7 +226,7 @@ function startChild(file: string, settings: RenderSettings): Child {
 }
 
 /** Starts the render processes of one instance and waits until a first one is ready, so an instance that cannot render fails at its start. One process serves one picture at a time; a further one starts when all are busy, and one without work ends after a while. */
-export async function startRenderProcesses({ headerLimitMs, file = renderFile(), idleLimitMs = IDLE_LIMIT_MS, ...settings }: RenderProcessOptions): Promise<RenderProcesses> {
+export async function startRenderProcesses({ headerLimitMs, file = renderFile(), startLimitMs = START_LIMIT_MS, idleLimitMs = IDLE_LIMIT_MS, ...settings }: RenderProcessOptions): Promise<RenderProcesses> {
   if (!existsSync(file)) {
     throw new Error(`images/default: isolation.process is on, but the file of the render process is missing: ${file} – a bundler or a copy of the installation left it out; keep it in the folder of the module's other files together with the files and packages it imports, or turn isolation.process off`);
   }
@@ -194,7 +241,7 @@ export async function startRenderProcesses({ headerLimitMs, file = renderFile(),
     void child.exited.then(() => children.delete(child));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new RenderCrashed(`the render process was not ready after ${START_LIMIT_MS / 1000} s`)), START_LIMIT_MS);
+      timer = setTimeout(() => reject(new RenderCrashed(`the render process was not ready after ${startLimitMs / 1000} s`)), startLimitMs);
     });
     try {
       await Promise.race([child.ready, late]);
@@ -208,17 +255,17 @@ export async function startRenderProcesses({ headerLimitMs, file = renderFile(),
   }
 
   async function take(): Promise<Child> {
-    if (closing) throw new Error("images are shutting down");
     for (let kept = idle.pop(); kept !== undefined; kept = idle.pop()) {
       clearTimeout(kept.timer);
       kept.child.hold(true);
       try {
-        await kept.child.ask({ kind: "ping" }, AbortSignal.timeout(START_LIMIT_MS));
+        await kept.child.ask({ kind: "ping" }, isNothing, AbortSignal.timeout(startLimitMs));
         return kept.child;
       } catch {
         kept.child.kill();
       }
     }
+    if (closing) throw new Error("images are shutting down");
     return start();
   }
 
@@ -243,7 +290,7 @@ export async function startRenderProcesses({ headerLimitMs, file = renderFile(),
     started();
     let decoded: boolean;
     try {
-      decoded = boundaryCast<boolean>(await child.ask({ kind: "open", original, decodeOnce, options }, signal), "host");
+      decoded = await child.ask({ kind: "open", original, decodeOnce, options }, isBoolean, signal);
     } catch (cause) {
       giveBack(child);
       throw cause;
@@ -256,7 +303,7 @@ export async function startRenderProcesses({ headerLimitMs, file = renderFile(),
       },
       render: async (size, planned, watch) => {
         watch.started();
-        return boundaryCast<Rendered>(await child.ask({ kind: "render", size, planned }, watch.signal), "host");
+        return child.ask({ kind: "render", size, planned }, isRendered, watch.signal);
       },
       close: () => {
         if (closed) return;
@@ -269,9 +316,8 @@ export async function startRenderProcesses({ headerLimitMs, file = renderFile(),
 
   async function readHeader(original: Uint8Array, limitInputPixels: number): Promise<{ width: number; height: number } | null> {
     const child = await take();
-    const limit = AbortSignal.timeout(headerLimitMs);
     try {
-      return boundaryCast<{ width: number; height: number } | null>(await child.ask({ kind: "header", original, limitInputPixels }, limit), "host");
+      return await child.ask({ kind: "header", original, limitInputPixels }, isHeader, AbortSignal.timeout(headerLimitMs));
     } finally {
       giveBack(child);
     }

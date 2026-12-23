@@ -41,7 +41,7 @@ export const configSchema = z
     renderConcurrency: z.number().int().min(1).max(16).default(DEFAULT_RENDER_CONCURRENCY).describe("The most pictures one process renders at the same time, over uploads, saved crops, the sync job and images.resume; each one needs memory for its original and its decoded pixels"),
     isolation: z
       .object({
-        process: z.boolean().default(false).describe("Whether pictures are read and rendered in a process of their own, so that a crash of the image library ends that process and not the server"),
+        process: z.boolean().describe("Whether pictures are read and rendered in a process of their own, so that a crash of the image library ends that process and not the server"),
         memoryLimitMb: z.number().int().min(128).optional().describe("The most resident memory a render process may use, in MB; one that goes over it ends, and its render counts as a failed attempt"),
       })
       .strict()
