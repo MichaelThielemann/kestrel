@@ -9,7 +9,7 @@ import { assertKey, createBlobstoreFilesystem } from "./impl.ts";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof FsPromises>();
-  return { ...actual, writeFile: vi.fn(actual.writeFile), readdir: vi.fn(actual.readdir), stat: vi.fn(actual.stat), lstat: vi.fn(actual.lstat) };
+  return { ...actual, mkdir: vi.fn(actual.mkdir), writeFile: vi.fn(actual.writeFile), readdir: vi.fn(actual.readdir), stat: vi.fn(actual.stat), lstat: vi.fn(actual.lstat) };
 });
 
 const roots: string[] = [];
@@ -125,6 +125,58 @@ describe("blobstore/filesystem", () => {
     }
     expectOk(await store.put("a.txt", new Uint8Array([2])));
     expect(Array.from(expectOk(await store.get("a.txt")) ?? [])).toEqual([2]);
+  });
+
+  const folderVanishes = async (path: string, times = 1) => {
+    const made = await vi.importActual<typeof FsPromises>("node:fs/promises");
+    for (let round = 0; round < times; round += 1) {
+      vi.mocked(mkdir).mockImplementationOnce(async (dir, options) => {
+        const first = await made.mkdir(dir, options);
+        await rm(path, { recursive: true });
+        return first;
+      });
+    }
+  };
+
+  it("writes and moves into a folder that the removal of its last file took away in between", async () => {
+    const root = await fresh();
+    const store = createBlobstoreFilesystem({ root });
+    await folderVanishes(join(root, "a"));
+    expectOk(await store.put("a/b/x.txt", new Uint8Array([1])));
+    await folderVanishes(join(root, "c"));
+    expectOk(await store.move("a/b/x.txt", "c/x.txt"));
+    expect(expectOk(await store.list("")).map((info) => info.key)).toEqual(["c/x.txt"]);
+  });
+
+  it("answers a permanent failure when the folder is gone again at the second attempt, and tries no third time", async () => {
+    const root = await fresh();
+    const store = createBlobstoreFilesystem({ root });
+    await folderVanishes(join(root, "a"), 2);
+    expect(expectErr(await store.put("a/x.txt", new Uint8Array([1])), "TRANSIENT")).toMatchObject({ retryable: false, details: { reason: "storage-missing" } });
+    expectOk(await store.put("a/x.txt", new Uint8Array([1])));
+  });
+
+  it("answers NOT_FOUND when the source of a move vanishes on the way", async () => {
+    const root = await fresh();
+    const store = createBlobstoreFilesystem({ root });
+    expectOk(await store.put("a.txt", new Uint8Array([1])));
+    vi.mocked(mkdir).mockImplementationOnce(async () => {
+      await rm(join(root, "a.txt"));
+      return undefined;
+    });
+    expect(expectErr(await store.move("a.txt", "b.txt"), "NOT_FOUND").message).toBe("blobstore/filesystem: the file to move was not found");
+  });
+
+  it("leaves a file out of the list that was removed while the list was read", async () => {
+    const root = await fresh();
+    const store = createBlobstoreFilesystem({ root });
+    for (const key of ["a.txt", "b.txt", "c.txt"]) expectOk(await store.put(key, new Uint8Array([1])));
+    const real = await vi.importActual<typeof FsPromises>("node:fs/promises");
+    vi.mocked(stat).mockImplementationOnce(async (path) => {
+      await rm(path);
+      return real.stat(path);
+    });
+    expect(expectOk(await store.list(""))).toHaveLength(2);
   });
 
   it("rejects a key ending in the temporary-file suffix", () => {

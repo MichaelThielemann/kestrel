@@ -37,6 +37,38 @@ function failedOrRethrow(action: "write" | "read" | "remove" | "move" | "list", 
 const moveSourceMissing = (from: string, cause: unknown): Err<BlobstoreError> =>
   err(failure("NOT_FOUND", "blobstore/filesystem: the file to move was not found", { cause: new Error(`move ${JSON.stringify(from)}`, { cause }) }));
 
+async function exists(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return true;
+  } catch (cause) {
+    if (errno(cause) === "ENOENT") return false;
+    throw cause;
+  }
+}
+
+async function sizeUnlessGone(path: string): Promise<number | null> {
+  try {
+    return (await stat(path)).size;
+  } catch (cause) {
+    if (errno(cause) === "ENOENT" && !(await exists(path))) return null;
+    throw cause;
+  }
+}
+
+async function inFolderOf(path: string, write: () => Promise<void>): Promise<void> {
+  const attempt = async (): Promise<void> => {
+    await mkdir(dirname(path), { recursive: true });
+    await write();
+  };
+  try {
+    await attempt();
+  } catch (cause) {
+    if (errno(cause) !== "ENOENT") throw cause;
+    await attempt();
+  }
+}
+
 async function walkFiles(dir: string, visit: (path: string, name: string) => Promise<void>, accepts: (name: string) => boolean = () => true): Promise<void> {
   let entries;
   try {
@@ -104,9 +136,10 @@ export function createBlobstoreFilesystem(config: Config): Blobstore {
       const path = pathOf(key);
       const tmp = join(dirname(path), `.${randomBytes(12).toString("hex")}${TMP_SUFFIX}`);
       try {
-        await mkdir(dirname(path), { recursive: true });
-        await writeFile(tmp, data);
-        await rename(tmp, path);
+        await inFolderOf(path, async () => {
+          await writeFile(tmp, data);
+          await rename(tmp, path);
+        });
         return ok();
       } catch (cause) {
         await rm(tmp, { force: true }).catch(() => undefined);
@@ -142,11 +175,11 @@ export function createBlobstoreFilesystem(config: Config): Blobstore {
         return failedOrRethrow("move", from, cause);
       }
       try {
-        await mkdir(dirname(target), { recursive: true });
-        await rename(source, target);
+        await inFolderOf(target, () => rename(source, target));
         await prune(dirname(source));
         return ok();
       } catch (cause) {
+        if (errno(cause) === "ENOENT" && !(await exists(source).catch(() => true))) return moveSourceMissing(from, cause);
         return failedOrRethrow("move", from, cause);
       }
     },
@@ -162,7 +195,8 @@ export function createBlobstoreFilesystem(config: Config): Blobstore {
           start,
           async (path, name) => {
             if (name.endsWith(LEGACY_META) || name.endsWith(TMP_SUFFIX)) return;
-            out.push({ key: relative(root, path).split(sep).join("/"), size: (await stat(path)).size });
+            const size = await sizeUnlessGone(path);
+            if (size !== null) out.push({ key: relative(root, path).split(sep).join("/"), size });
           },
           (name) => name.startsWith(parts.partial),
         );
