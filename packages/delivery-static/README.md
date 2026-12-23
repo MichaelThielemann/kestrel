@@ -460,7 +460,9 @@ publishedDataFields({ types: { pages: {} }, data }, model);
 
 A field that is published as a whole is named by its path alone, so only a grant of that path covers it. `_path` (the
 address of an entry's page) and `_lang` (see `fallback`) are named as well; the module adds both, so no grant of a content
-field stands for them. A collection whose reading takes a permission anonymous callers lack is public with the first field
+field stands for them. A link in a rich text field is published as the path of the page it leads to, so with such a field,
+here `bio`, `_path` is named for every type of `types`. A field that only `sort` names is not named, although the order of
+the entries tells something about its values. A collection whose reading takes a permission anonymous callers lack is public with the first field
 listed here, whatever its field grants say, so compare that too.
 
 | Option | |

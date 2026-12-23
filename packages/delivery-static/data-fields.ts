@@ -11,8 +11,11 @@ function pathsOf(cut: JsonCut): string[] {
  * The paths the data files publish with this configuration, per content type, in the notation of a field grant:
  * `name`, `openingHours[].day`, and the path alone for a json field that is published as a whole. The fields of a
  * referenced entry stand under its own type, so a type can be named that `data.collections` does not list. `id`,
- * `_path` for a type whose entries have pages, and `_lang` where `fallback` can fill a field are among them. It
- * derives from the same plan as the files, and throws for a configuration that boot refuses.
+ * `_path` for a type whose entries have pages, and `_lang` where `fallback` can fill a field are among them. A link in
+ * a rich text field is published as the path of its page, so with such a field `_path` stands under every type of
+ * `types`. A field that only `sort` names is missing: its values are not in the files, but the order of the entries
+ * tells something about them. It derives from the same plan as the files, and throws for a configuration that boot
+ * refuses.
  */
 export function publishedDataFields(config: Pick<z.input<typeof configSchema>, "data" | "types">, model: ContentModel): Record<string, string[]> {
   const published = new Map<string, Set<string>>();
@@ -25,6 +28,9 @@ export function publishedDataFields(config: Pick<z.input<typeof configSchema>, "
     }
     if (plan.fallback && (model.locales?.length ?? 0) > 1 && fields.some((field) => plan.localized.has(field.name))) paths.add("_lang");
   };
-  for (const { plan } of planData(configSchema.parse({ types: config.types, data: config.data }), model).values()) add(plan, plan.fields);
+  const parsed = configSchema.parse({ types: config.types, data: config.data });
+  const sources = [...planData(parsed, model).values()];
+  for (const { plan } of sources) add(plan, plan.fields);
+  if (sources.some((source) => source.linked)) for (const type of Object.keys(parsed.types)) published.set(type, (published.get(type) ?? new Set<string>()).add("_path"));
   return Object.fromEntries([...published].map(([type, paths]) => [type, [...paths]]));
 }

@@ -1116,9 +1116,13 @@ describe("data files that are newer than the database, as after a restore", () =
 describe("the published paths as field grants", () => {
   const types = { pages: { home: "home" }, blog: {} };
 
-  function writtenPaths(type: string, item: Record<string, unknown>, found: Map<string, Set<string>>): void {
+  function writtenPaths(type: string, item: Record<string, unknown>, found: Map<string, Set<string>>, pages: ReadonlyMap<string, string>): void {
     const own = found.get(type) ?? new Set<string>();
     found.set(type, own);
+    for (const [, path = ""] of JSON.stringify(item).matchAll(/href=\\"(\/[^"\\]*)/g)) {
+      const linked = pages.get(path) ?? path;
+      found.set(linked, (found.get(linked) ?? new Set<string>()).add("_path"));
+    }
     const walk = (path: string, value: unknown): void => {
       if (Array.isArray(value)) for (const entry of value) walk(`${path}[]`, entry);
       else if (typeof value === "object" && value !== null) for (const [name, member] of Object.entries(value)) walk(`${path}.${name}`, member);
@@ -1129,7 +1133,7 @@ describe("the published paths as field grants", () => {
       const target = typeof field === "object" && field.type === "ref" ? field.to : undefined;
       if (target !== undefined) own.add(name);
       if (name === "_lang") own.add(name);
-      else if (target !== undefined && value !== null) writtenPaths(target, boundaryCast<Record<string, unknown>>(value, "json"), found);
+      else if (target !== undefined && value !== null) writtenPaths(target, boundaryCast<Record<string, unknown>>(value, "json"), found, pages);
       else if (target === undefined) walk(name, value);
     }
   }
@@ -1148,12 +1152,14 @@ describe("the published paths as field grants", () => {
     const h = await harness({ collections: listed });
     const department = expectOk(await h.content.create("departments", { name: "Vertrieb", phone: "1", budget: "2", hours: { monday: "9", days: [{ day: "mo", from: 9 }] }, active: true }, { locale: "de" })).id;
     const profile = await h.page("pages", { slug: "anna", seo: { title: "x" } });
-    const values = { name: "Anna", bio: "<p>Text</p>", note: SECRET, since: 5, openingHours: [{ day: "mo", internal: SECRET, slots: [{ from: 9, to: 17 }] }], tags: ["a", "b"], department, profile };
+    const post = await h.page("blog", { slug: "neu" });
+    const values = { name: "Anna", bio: `<p>Text <a href="kestrel:pages:${profile}">1</a> <a href="kestrel:blog:${post}">2</a></p>`, note: SECRET, since: 5, openingHours: [{ day: "mo", internal: SECRET, slots: [{ from: 9, to: 17 }] }], tags: ["a", "b"], department, profile };
     const id = await h.member(values);
     expectOk(await h.content.update("team", id, { role: "Role", status: "published" }, { locale: "en" }));
     expectOk(await h.delivery.exportData());
+    const pages = new Map(expectOk(await h.db.findMany<{ id: string; type: string; path: string }>(STATUS, {})).items.map((row) => [row.path, row.type]));
     const found = new Map<string, Set<string>>();
-    for (const collection of Object.keys(listed)) for (const locale of ["de", "en"]) for (const item of h.items(collection, locale)) writtenPaths(collection, item, found);
+    for (const collection of Object.keys(listed)) for (const locale of ["de", "en"]) for (const item of h.items(collection, locale)) writtenPaths(collection, item, found, pages);
     return found;
   }
 
@@ -1176,7 +1182,17 @@ describe("the published paths as field grants", () => {
       team: ["id", "name", "role", "bio", "since", "openingHours[].day", "openingHours[].slots[].from", "tags[]", "department", "profile", "_lang"],
       departments: ["id", "name", "phone", "hours.monday", "hours"],
       pages: ["id", "_path"],
+      blog: ["_path"],
     });
+  });
+
+  it("name the path of every type with pages a link in a rich text field can lead to, also in one of a referenced entry", () => {
+    const withText: ContentModel = { ...model, types: { ...model.types, departments: { kind: "multi", fields: { name: "text", text: "richtext" } } } };
+    const listed = (fields: string[]) => publishedDataFields({ types, data: { collections: { team: { liveWhen: {}, fields }, departments: { liveWhen: {}, fields: ["name", "text"] } } } }, withText);
+    expect(listed(["name"])).toEqual({ team: ["id", "name"], departments: ["id", "name", "text"], pages: ["_path"], blog: ["_path"] });
+    const own = (fields: string[]) => publishedDataFields({ types, data: { collections: { team: { liveWhen: {}, fields } } } }, model);
+    expect(own(["name", "profile"])).toEqual({ team: ["id", "name", "profile"], pages: ["id", "_path"] });
+    expect(own(["bio"])).toEqual({ team: ["id", "bio"], pages: ["_path"], blog: ["_path"] });
   });
 
   it("name the path of an entry with a page, and the languages only where one can be filled from another", () => {
