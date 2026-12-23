@@ -310,8 +310,14 @@ describe("persistence/sqlite: a database closed while a group runs", () => {
 
 const FAULTS = [
   { errcode: 13, name: "FULL", reason: "storage-full" },
-  { errcode: 10, name: "IOERR", reason: "storage-damaged" },
+  { errcode: 10, name: "IOERR", reason: "storage-io-failed" },
+  { errcode: 266, name: "IOERR_READ", reason: "storage-io-failed" },
+  { errcode: 522, name: "IOERR_SHORT_READ", reason: "storage-io-failed" },
+  { errcode: 778, name: "IOERR_WRITE", reason: "storage-io-failed" },
+  { errcode: 1034, name: "IOERR_FSYNC", reason: "storage-io-failed" },
+  { errcode: 1546, name: "IOERR_TRUNCATE", reason: "storage-io-failed" },
   { errcode: 11, name: "CORRUPT", reason: "storage-damaged" },
+  { errcode: 267, name: "CORRUPT_VTAB", reason: "storage-damaged" },
   { errcode: 26, name: "NOTADB", reason: "storage-damaged" },
   { errcode: 8, name: "READONLY", reason: "storage-read-only" },
 ] as const;
@@ -370,7 +376,7 @@ describe("persistence/sqlite: reportStorageFaults", () => {
       await withFailingPrepare(/^UPDATE/, () => sqliteError(`simulated ${name}`, errcode), async () => {
         await expect(db.updateOne("rows", "seed", { name: "alpha" })).rejects.toThrow();
       });
-      expect(db.health()).toEqual({ ok: false, reason: `persistence/sqlite: storage fault ${reason}: simulated ${name}`, restartRequired: name === "IOERR" || name === "CORRUPT" || name === "NOTADB" });
+      expect(db.health()).toEqual({ ok: false, reason: `persistence/sqlite: storage fault ${reason}: simulated ${name}`, restartRequired: /^(IOERR|CORRUPT|NOTADB)/.test(name) });
       db.close();
     }
   });
@@ -404,7 +410,7 @@ describe("persistence/sqlite: reportStorageFaults", () => {
       );
       expect(outcome).toMatchObject({ kind: "failed", phase: sql === "COMMIT" ? "commit" : "begin" });
       expect(db.health()).toMatchObject({ ok: false, restartRequired: false });
-      expect(reasonOf(db.health())).toContain("storage-damaged");
+      expect(reasonOf(db.health())).toContain("storage-io-failed");
       db.close();
     }
   });
@@ -416,7 +422,7 @@ describe("persistence/sqlite: reportStorageFaults", () => {
       await expect(checkpoint.checkpoint()).rejects.toBe(walFault);
     });
     expect(checkpoint.health()).toMatchObject({ ok: false, restartRequired: false });
-    expect(reasonOf(checkpoint.health())).toContain("storage-damaged");
+    expect(reasonOf(checkpoint.health())).toContain("storage-io-failed");
     checkpoint.close();
 
     const copy = join(process.env.TMPDIR ?? tmpdir(), "kestrel-unused-copy.db");
@@ -434,7 +440,7 @@ describe("persistence/sqlite: reportStorageFaults", () => {
       await expect(snapshot.snapshot(copy)).rejects.toBe(copyFault);
     });
     expect(snapshot.health()).toMatchObject({ ok: false, restartRequired: false });
-    expect(reasonOf(snapshot.health())).toContain("storage-damaged");
+    expect(reasonOf(snapshot.health())).toContain("storage-io-failed");
     snapshot.close();
   });
 

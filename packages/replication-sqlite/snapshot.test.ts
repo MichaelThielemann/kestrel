@@ -1422,7 +1422,7 @@ describe("replication/sqlite failed snapshot upload", () => {
   it.each([
     ["storage-unknown", { name: "InternalError" }],
     ["storage-full", { code: "ENOSPC" }],
-    ["storage-damaged", { code: "EIO" }],
+    ["storage-io-failed", { code: "EIO" }],
     ["storage-unreachable", { code: "ECONNRESET" }],
     ["storage-access-denied", { name: "AccessDenied", $metadata: { attempts: 2 } }],
     ["storage-access-denied", { name: "AccessDenied" }],

@@ -178,8 +178,10 @@ lock contention, a busy database, a unique conflict and a wiring error never cha
 as it does with `reportStorageFaults: false`, on every method including `checkpoint()` and `snapshot()`; with
 `reportStorageFaults: true` (the default) `health()` also remembers the first such fault of that
 store and reports `{ ok: false, reason: "persistence/sqlite: storage fault <reason>: <SQLite message>",
-restartRequired: false }` from then on. The reason is `storage-full`, `storage-read-only`, or `storage-damaged` for an I/O
-error and a corrupt or foreign file, as `helpers/storage-reason` of the contracts package names them. The report holds until the process restarts, since nothing proves
+restartRequired: false }` from then on. The reason is `storage-full`, `storage-read-only`, `storage-io-failed` for an I/O
+error or `storage-damaged` for a corrupt or foreign file, as `helpers/storage-reason` of the contracts package names them.
+An I/O error does not say that the data is damaged: SQLite also answers it for an exhausted quota or a file size limit, so
+free space first, and restore a backup only when `PRAGMA integrity_check` reports damage. The report holds until the process restarts, since nothing proves
 the cause is gone; an unusable store after a failed rollback still reports its own state, with
 `restartRequired: true`, first. A busy database, a unique conflict and a wiring error are not storage
 faults. A `snapshot()` whose copy finds its target filesystem full is not recorded, since the database itself is

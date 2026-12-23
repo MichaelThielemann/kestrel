@@ -89,7 +89,7 @@ describe("blobstore/filesystem", () => {
     ["EACCES", "storage-access-denied", "access denied"],
     ["ENOSPC", "storage-full", "no space left"],
     ["EROFS", "storage-read-only", "storage is read-only"],
-    ["EIO", "storage-damaged", "storage damaged"],
+    ["EIO", "storage-io-failed", "read or write failed; the stored data may be intact"],
     ["ENAMETOOLONG", "storage-unknown", "cause unknown"],
   ])("answers %s as a TRANSIENT Err that is not retryable, with the reason %s", async (code, reason, text) => {
     const store = createBlobstoreFilesystem({ root: await fresh() });

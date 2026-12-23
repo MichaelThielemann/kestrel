@@ -17,7 +17,7 @@ import { incompatibleColumns, incompatibleError, warnSchemaDrift, type Incompati
 
 export { incompatibleColumns, type IncompatibleColumn, type TableColumn };
 export { declaredIndexName } from "./indexes.ts";
-import { storageFaultOf, type StorageFault } from "./storageFault.ts";
+import { RESTART_REASONS, storageFaultOf, type StorageFault } from "./storageFault.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 export interface Config {
@@ -502,7 +502,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     health(): ModuleHealth {
       if (unusable) return { ok: false, reason: "persistence/sqlite: the store is unusable after a failed rollback", restartRequired: true };
       if (config.reportStorageFaults !== false && storageFault !== null) {
-        const restartRequired = config.restartOnStorageFault === true && storageFault.reason === "storage-damaged";
+        const restartRequired = config.restartOnStorageFault === true && RESTART_REASONS.has(storageFault.reason);
         return { ok: false, reason: `persistence/sqlite: storage fault ${storageFault.reason}: ${storageFault.message}`, restartRequired };
       }
       return { ok: true };

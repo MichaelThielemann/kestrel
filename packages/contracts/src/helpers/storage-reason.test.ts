@@ -56,9 +56,17 @@ describe("storageReasonOf", () => {
     ["storage-busy", "an error the client marks as retryable", errorWith({ $retryable: { throttling: true } })],
     ["storage-busy", "SQLITE_BUSY", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 5 })],
     ["storage-busy", "SQLITE_LOCKED", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 6 })],
-    ["storage-damaged", "EIO", errorWith({ code: "EIO" })],
-    ["storage-damaged", "an extended SQLITE_IOERR", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 10 | (1 << 8) })],
+    ["storage-io-failed", "EIO", errorWith({ code: "EIO" })],
+    ["storage-io-failed", "SQLITE_IOERR", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 10 })],
+    ["storage-io-failed", "SQLITE_IOERR_READ", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 266 })],
+    ["storage-io-failed", "SQLITE_IOERR_SHORT_READ", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 522 })],
+    ["storage-io-failed", "SQLITE_IOERR_WRITE", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 778 })],
+    ["storage-io-failed", "SQLITE_IOERR_FSYNC", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 1034 })],
+    ["storage-io-failed", "SQLITE_IOERR_TRUNCATE", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 1546 })],
+    ["storage-damaged", "SQLITE_IOERR_DATA", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 8202 })],
+    ["storage-damaged", "SQLITE_IOERR_CORRUPTFS", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 8458 })],
     ["storage-damaged", "SQLITE_CORRUPT", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 11 })],
+    ["storage-damaged", "SQLITE_CORRUPT_VTAB", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 267 })],
     ["storage-damaged", "SQLITE_NOTADB", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 26 })],
     ["storage-unknown", "an error without a sign", errorWith({})],
     ["storage-unknown", "an unmapped errno", errorWith({ code: "ENAMETOOLONG" })],
@@ -102,6 +110,18 @@ describe("STORAGE_REASONS", () => {
   it("lets only a busy store, an unreachable one and an expired key be tried again", () => {
     const retryable = Object.entries(STORAGE_REASONS).filter(([, info]) => info.retryable).map(([reason]) => reason);
     expect(retryable.sort()).toEqual(["storage-busy", "storage-credentials-expired", "storage-unreachable"]);
+  });
+
+  it("says in the text, which reaches every reader, what a failure means for the stored data", () => {
+    expect(STORAGE_REASONS["storage-io-failed"].text).toBe("read or write failed; the stored data may be intact");
+    expect(STORAGE_REASONS["storage-damaged"].text).toBe("storage damaged; part of the stored data may be unreadable");
+    expect(storageFailure("store: could not write", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 778 })).message).toBe("store: could not write: read or write failed; the stored data may be intact");
+  });
+
+  it("keeps the hint to the fix: no word on the data or on work that goes on, and no restore", () => {
+    const hints = Object.values(STORAGE_REASONS).flatMap(({ hint }) => (hint === undefined ? [] : [hint]));
+    expect(hints.filter((hint) => /\b(data|work|restore|backup|intact|lost)\b/.test(hint))).toEqual([]);
+    expect(STORAGE_REASONS["storage-io-failed"].hint).toMatch(/^free space or raise the quota;.*disk;.*PRAGMA integrity_check/);
   });
 
   it("gives every known reason a hint and the unknown one none", () => {

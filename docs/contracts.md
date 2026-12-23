@@ -315,7 +315,7 @@ contains `not found` (pinned by the contract test) — an adapter must not let a
 
 ## Storage reasons
 
-`helpers/storage-reason` turns an error of the file system, of S3 or of SQLite into one of twelve words, which stands in
+`helpers/storage-reason` turns an error of the file system, of S3 or of SQLite into one of thirteen words, which stands in
 `details.reason` of the failure and never changes its name. `retryable` is fixed per reason: where it is `false`, the
 same call fails until somebody removes the cause. The hint goes to the log line only.
 
@@ -330,9 +330,15 @@ same call fails until somebody removes the cause. The hint goes to the log line 
 | `storage-missing` | no | `ENOENT`, `ENOTDIR`, `NoSuchBucket` | create the bucket or folder, or correct the setting that names it |
 | `storage-misconfigured` | no | `PermanentRedirect`, `AuthorizationHeaderMalformed`, `EPROTO`, a certificate that is refused, 301 | correct the region, the endpoint and the TLS setup of the store |
 | `storage-unsupported` | no | `NotImplemented`, 501 | use a storage that supports the operation the log line names |
-| `storage-busy` | yes | `EBUSY`, `EMFILE`, `SQLITE_BUSY`, `SlowDown`, `OperationAborted`, 429, 500, 503 | wait; background work is repeated |
-| `storage-damaged` | no | `EIO`, `SQLITE_IOERR`, `SQLITE_CORRUPT` | check the disk and restore a backup |
+| `storage-busy` | yes | `EBUSY`, `EMFILE`, `SQLITE_BUSY`, `SlowDown`, `OperationAborted`, 429, 500, 503 | wait |
+| `storage-io-failed` | no | `EIO`, `SQLITE_IOERR`, which SQLite also answers for an exhausted quota or a file size limit | free space or raise the quota; check the disk; run `PRAGMA integrity_check` on a database |
+| `storage-damaged` | no | `SQLITE_CORRUPT`, `SQLITE_NOTADB`, `SQLITE_IOERR_DATA`, `SQLITE_IOERR_CORRUPTFS` | check the disk; run `PRAGMA integrity_check` on a database |
 | `storage-unknown` | no | anything else | – |
+
+What a failure means for the stored data stands in the message, since the hint does not leave the log: `storage-io-failed`
+reads "read or write failed; the stored data may be intact", `storage-damaged` "storage damaged; part of the stored data may be
+unreadable". Restore a backup only when `PRAGMA integrity_check` reports damage: it replaces everything written since the
+backup was made.
 
 A provider answers a failed IO call with `storageFailure(what, cause, { call, details })`, which builds the `TRANSIENT`
 failure with the reason, its text, `retryable`, the hint and the cause. A visitor or an editor can read the message, so

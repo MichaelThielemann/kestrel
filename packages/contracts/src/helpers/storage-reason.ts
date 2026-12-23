@@ -6,9 +6,9 @@ import { isRecord } from "./guards.ts";
 export interface StorageReasonInfo {
   /** Whether the same call can succeed later without a change by the operator. */
   readonly retryable: boolean;
-  /** The cause as it stands in a message, free of paths, addresses and exception text. */
+  /** The cause as it stands in a message, with what it means for the stored data where that is known; free of paths, addresses and exception text. */
   readonly text: string;
-  /** What the operator can do about it; absent when no fix is known. */
+  /** The fix alone, as only the log line shows it; absent when no fix is known. */
   readonly hint?: string;
 }
 
@@ -24,6 +24,7 @@ export type StorageReason =
   | "storage-misconfigured"
   | "storage-unsupported"
   | "storage-busy"
+  | "storage-io-failed"
   | "storage-damaged"
   | "storage-unknown";
 
@@ -38,8 +39,9 @@ export const STORAGE_REASONS: Readonly<Record<StorageReason, StorageReasonInfo>>
   "storage-missing": { retryable: false, text: "bucket or folder missing", hint: "create the bucket or folder, or correct the setting that names it" },
   "storage-misconfigured": { retryable: false, text: "wrong region, endpoint or TLS setup", hint: "correct the region, the endpoint and the TLS setup of the store" },
   "storage-unsupported": { retryable: false, text: "operation not supported by the storage", hint: "use a storage that supports the operation this line names" },
-  "storage-busy": { retryable: true, text: "storage busy", hint: "wait; background work is repeated" },
-  "storage-damaged": { retryable: false, text: "storage damaged", hint: "check the disk and restore a backup" },
+  "storage-busy": { retryable: true, text: "storage busy", hint: "wait" },
+  "storage-io-failed": { retryable: false, text: "read or write failed; the stored data may be intact", hint: "free space or raise the quota; check the disk; run PRAGMA integrity_check on a database" },
+  "storage-damaged": { retryable: false, text: "storage damaged; part of the stored data may be unreadable", hint: "check the disk; run PRAGMA integrity_check on a database" },
   "storage-unknown": { retryable: false, text: "cause unknown" },
 };
 
@@ -71,7 +73,7 @@ const BY_CODE: ReadonlyMap<unknown, StorageReason> = new Map<unknown, StorageRea
   ["EAGAIN", "storage-busy"],
   ["EMFILE", "storage-busy"],
   ["ENFILE", "storage-busy"],
-  ["EIO", "storage-damaged"],
+  ["EIO", "storage-io-failed"],
 ]);
 
 const BY_NAME: ReadonlyMap<unknown, StorageReason> = new Map<unknown, StorageReason>([
@@ -101,10 +103,15 @@ const BY_SQLITE_RESULT: ReadonlyMap<number, StorageReason> = new Map([
   [5, "storage-busy"],
   [6, "storage-busy"],
   [8, "storage-read-only"],
-  [10, "storage-damaged"],
+  [10, "storage-io-failed"],
   [11, "storage-damaged"],
   [13, "storage-full"],
   [26, "storage-damaged"],
+]);
+
+const BY_SQLITE_EXTENDED_RESULT: ReadonlyMap<number, StorageReason> = new Map([
+  [8202, "storage-damaged"],
+  [8458, "storage-damaged"],
 ]);
 
 const BY_STATUS: ReadonlyMap<number, StorageReason> = new Map([
@@ -144,7 +151,7 @@ function isStorageReason(value: string): value is StorageReason {
 
 function signOf(link: object): StorageReason | undefined {
   const errcode: unknown = Reflect.get(link, "errcode");
-  if (typeof errcode === "number") return BY_SQLITE_RESULT.get(errcode & 0xff);
+  if (typeof errcode === "number") return BY_SQLITE_EXTENDED_RESULT.get(errcode) ?? BY_SQLITE_RESULT.get(errcode & 0xff);
   const known = BY_CODE.get(Reflect.get(link, "code")) ?? BY_NAME.get(Reflect.get(link, "name"));
   if (known !== undefined) return known;
   const metadata: unknown = Reflect.get(link, "$metadata");

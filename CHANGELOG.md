@@ -12,7 +12,7 @@ section and later are checked against the rule reference.
 - `blobstore-filesystem`, `blobstore-s3`: a permanent error of the storage, such as a full disk, a folder without write
   permission, a refused key or a missing bucket, is answered as `TRANSIENT` with `retryable: false`, so a request gets 503
   with the cause in `details.reason` and without `Retry-After`, where the store threw and the request got 500 `INTERNAL`.
-  The twelve reasons are listed in `docs/contracts.md` § Storage reasons, and `docs/operations.md` says how interrupted
+  The thirteen reasons are listed in `docs/contracts.md` § Storage reasons, and `docs/operations.md` says how interrupted
   work goes on after the fix. A bug in the provider still throws. Code that calls a store repeats a call only when
   `retryable` is `true`. A `blobstore@1` of your own answers a failed IO call with `storageFailure(what, cause, { call })`
   of `@michaelthielemann/kestrel-contracts/helpers/storage-reason`, or sets `details.reason` and `retryable` itself.
@@ -50,7 +50,8 @@ section and later are checked against the rule reference.
   `details.reason` of that cause.
   Upgrade rule: none, by hand
 - `persistence-sqlite`: the health text of a storage fault names the reason, `storage fault storage-full: …`, where it was
-  `storage fault FULL: …`; `IOERR`, `CORRUPT` and `NOTADB` are `storage-damaged`, `READONLY` is `storage-read-only`.
+  `storage fault FULL: …`; `IOERR` is `storage-io-failed`, `CORRUPT` and `NOTADB` are `storage-damaged`,
+  `READONLY` is `storage-read-only`.
   Upgrade rule: none, by hand
 - `ops`: `status` reports the protection of the replica as `unknown` when the store rejects the key itself
   (`InvalidAccessKeyId`, `SignatureDoesNotMatch`), where every 403 counted as `yes`.
@@ -655,7 +656,7 @@ section and later are checked against the rule reference.
 
 ### Added
 
-- `contracts`: `helpers/storage-reason` names the cause of a storage error in one of twelve words (`storageReasonOf`,
+- `contracts`: `helpers/storage-reason` names the cause of a storage error in one of thirteen words (`storageReasonOf`,
   `STORAGE_REASONS`), builds the failure a store answers (`storageFailure`) and says whether a failed write left nothing
   behind (`wroteNothing`). `helpers/entry-failure` runs a loop over entries (`createEntryLoop`, with `countWrites` and
   `causedOutsideEntry`): it goes on past one entry a store refuses and halts when the store refuses the next one too.
