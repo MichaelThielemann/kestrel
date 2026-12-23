@@ -156,7 +156,7 @@ export function createPublicCopy(rt: Runtime) {
 
     if (renderOutstanding) {
       const started = await rt.sync.beginSync(false);
-      if (isErr(started) && started.error.code !== "CONFLICT") logger.error("images: public-copy sync could not start a sync job", { error: started.error.message });
+      if (isErr(started) && started.error.code !== "CONFLICT") logger.error("images: public-copy sync could not start a sync job", errorData(started.error));
     }
     return ok({ written, removed, planned, missing: missing + refused.size });
   };

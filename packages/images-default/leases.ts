@@ -5,7 +5,7 @@ import { errorData } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
 import type { ItemLease, Lease, Variant } from "./types.ts";
-import { errorMessage, SERVE_ROUNDS, UNDECODABLE } from "./helpers.ts";
+import { SERVE_ROUNDS, UNDECODABLE } from "./helpers.ts";
 import { ITEMS, VARIANTS } from "./collections.ts";
 import { eligible } from "./generate.ts";
 import type { Slot } from "./slots.ts";
@@ -193,7 +193,7 @@ export function createLeases(rt: Runtime) {
 
   async function letGo<T>(lease: Lease, outcome: Result<T, KestrelError>, keepAsking: boolean): Promise<Result<T, KestrelError>> {
     const left = await db.updateMany<ItemLease>(ITEMS, { mediaId: lease.mediaId, writer: lease.token }, letGoPatch(lease, keepAsking));
-    if (isErr(left)) logger.error(`images: could not release media/${lease.mediaId}`, { mediaId: lease.mediaId, error: left.error.message });
+    if (isErr(left)) logger.error(`images: could not release media/${lease.mediaId}`, { mediaId: lease.mediaId, ...errorData(left.error) });
     return outcome;
   }
 
@@ -298,7 +298,7 @@ export function createLeases(rt: Runtime) {
         if (isErr(done)) logger.error(`images: background ${what} for ${mediaId} failed`, { mediaId, ...errorData(done.error) });
       },
       (cause: unknown) => {
-        logger.error(`images: background ${what} for ${mediaId} failed`, { mediaId, error: errorMessage(cause) });
+        logger.error(`images: background ${what} for ${mediaId} failed`, { mediaId, ...errorData(cause) });
       },
     );
     placingQueue.add(promise);

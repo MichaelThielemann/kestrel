@@ -4,7 +4,7 @@ import { errorData } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
 import type { Images, ItemLease, Job, Variant } from "./types.ts";
-import { errorMessage, NEW_ITEM_WINDOW_MS, REPAIR_SAMPLE, takeTurns } from "./helpers.ts";
+import { NEW_ITEM_WINDOW_MS, REPAIR_SAMPLE, takeTurns } from "./helpers.ts";
 import { ITEMS, JOBS, VARIANTS } from "./collections.ts";
 import { ELIGIBLE } from "./generate.ts";
 import { spec } from "./sizes.ts";
@@ -38,10 +38,10 @@ export function createSync(rt: Runtime) {
     const beat = setInterval(() => {
       db.updateOne<Job>(JOBS, jobId, { updatedAt: now() }).then(
         (kept) => {
-          if (isErr(kept)) logger.error("images: could not mark the sync job as running", { job: jobId, error: kept.error.message });
+          if (isErr(kept)) logger.error("images: could not mark the sync job as running", { job: jobId, ...errorData(kept.error) });
         },
         (cause: unknown) => {
-          logger.error("images: could not mark the sync job as running", { job: jobId, error: errorMessage(cause) });
+          logger.error("images: could not mark the sync job as running", { job: jobId, ...errorData(cause) });
         },
       );
     }, config.staleAfterMs / 3);
@@ -224,19 +224,19 @@ export function createSync(rt: Runtime) {
     if (rt.leases.stopping()) return;
     const total = await library.count(ELIGIBLE);
     if (isErr(total)) {
-      logger.error("images: could not check for a size-set shortfall", { error: total.error.message });
+      logger.error("images: could not check for a size-set shortfall", errorData(total.error));
       return;
     }
     if (total.value === 0) return;
     for (const size of state.effective) {
       const matching = await db.count(VARIANTS, { size: size.name, spec: spec(size) });
       if (isErr(matching)) {
-        logger.error("images: could not check for a size-set shortfall", { error: matching.error.message });
+        logger.error("images: could not check for a size-set shortfall", errorData(matching.error));
         return;
       }
       if (matching.value < total.value) {
         const started = await beginSync(false);
-        if (isErr(started) && started.error.code !== "CONFLICT") logger.error("images: the size set changed, but the sync job that places it could not start", { error: started.error.message });
+        if (isErr(started) && started.error.code !== "CONFLICT") logger.error("images: the size set changed, but the sync job that places it could not start", errorData(started.error));
         return;
       }
     }
@@ -310,7 +310,7 @@ export function createSync(rt: Runtime) {
     for (const row of [...stalePending.value.items, ...stalePlanned.value.items, ...failedOnce.value.items, ...respecced]) {
       if (!tried.has(row.mediaId)) continue;
       const passed = await db.updateMany<Variant>(VARIANTS, { id: row.id, state: row.state, updatedAt: row.updatedAt }, { updatedAt: now() });
-      if (isErr(passed)) logger.error(`images: repair pass could not move media/${row.mediaId} behind the rows still waiting`, { mediaId: row.mediaId, size: row.size, error: passed.error.message });
+      if (isErr(passed)) logger.error(`images: repair pass could not move media/${row.mediaId} behind the rows still waiting`, { mediaId: row.mediaId, size: row.size, ...errorData(passed.error) });
     }
     const resumed = await resumeStalledJob();
     return refused === null || isErr(resumed) ? resumed : err(refused);
@@ -323,12 +323,12 @@ export function createSync(rt: Runtime) {
           if (isErr(swept)) logger.error("images: could not remove the variants of items that are no longer ready", errorData(swept.error));
         },
         (cause: unknown) => {
-          logger.error("images: could not remove the variants of items that are no longer ready", { error: errorMessage(cause) });
+          logger.error("images: could not remove the variants of items that are no longer ready", errorData(cause));
         },
       )
       .then(() => detectAndStartSync())
       .catch((cause: unknown) => {
-        logger.error("images: could not check for a size-set shortfall", { error: errorMessage(cause) });
+        logger.error("images: could not check for a size-set shortfall", errorData(cause));
       });
     detections.add(detecting);
     void detecting.then(() => detections.delete(detecting));
@@ -369,12 +369,12 @@ export function createSync(rt: Runtime) {
     await endRenders();
     const found = await currentJob();
     if (isErr(found)) {
-      logger.error("images: could not read the sync job while shutting down", { job: state.currentJobId, error: found.error.message });
+      logger.error("images: could not read the sync job while shutting down", { job: state.currentJobId, ...errorData(found.error) });
       return;
     }
     if (found.value && found.value.state === "running") {
       const paused = await db.updateOne<Job>(JOBS, found.value.id, { state: "paused", updatedAt: now() });
-      if (isErr(paused)) logger.error("images: could not pause the sync job while shutting down", { job: found.value.id, error: paused.error.message });
+      if (isErr(paused)) logger.error("images: could not pause the sync job while shutting down", { job: found.value.id, ...errorData(paused.error) });
     }
   };
 

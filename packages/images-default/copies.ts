@@ -36,7 +36,7 @@ export function createCopies(rt: Runtime) {
       const withdrawn = await blobs.remove(key);
       if (isErr(withdrawn)) return withdrawn;
     }
-    return err(failure("TRANSIENT", `images: media/${mediaId} was hidden and shown while its copy ${file} was written – write it again`));
+    return err(failure("TRANSIENT", `images: media/${mediaId} was hidden during each of 3 attempts to write its copy ${file}, so the copy was removed`));
   }
 
   async function removeAllCopies(mediaId: string): Promise<Result<number, KestrelError>> {

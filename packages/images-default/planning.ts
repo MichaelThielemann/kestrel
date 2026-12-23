@@ -34,7 +34,7 @@ export function createPlanning(rt: Runtime) {
     const again = await rt.store.readMedia(item.id);
     if (isErr(again)) return again;
     if (again.value === null) return ok(undefined);
-    return err(failure("INTERNAL", `images: the stored bytes of media/${item.id} are missing`));
+    return err(failure("INTERNAL", `images: media/${item.id} is ready, but its original has no stored bytes, so none of its sizes can be placed or rendered`, { hint: "put the missing original back from a copy of the blob store" }));
   }
 
   function plannedCrop(size: Size, decodable: boolean, ow: number, oh: number, framing: Framing | null): PixelCrop | null {

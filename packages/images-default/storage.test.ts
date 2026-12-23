@@ -94,6 +94,7 @@ describe("images-default storage: slots for 5.x variant rows", () => {
     const run = report.modules[0]!.migrations[0]!;
     expect(run.detected.pending).toBe(13);
     expect(run.plan?.counts).toEqual({ variants: 10, duplicateVariants: 3, unusableVariants: 1, retired: 3, unusableRetired: 1 });
+    expect(run.plan?.notes).toContainEqual({ item: "v10", reason: "a variant row that names no size gets no slot and is dropped" });
     expect(counter.writes).toBe(0);
   });
 
@@ -106,6 +107,11 @@ describe("images-default storage: slots for 5.x variant rows", () => {
     const outcome = report.modules[0]!.migrations[0]!.outcome!;
     expect(outcome.counts).toEqual({ variantsSlotted: 6, variantsDropped: 4, retiredSlotted: 1, retiredDropped: 2 });
     expect(outcome.notes.map((n) => n.item).sort()).toEqual(["r2", "r3", "v02", "v03", "v05", "v10"]);
+    expect(outcome.notes.filter((n) => ["r2", "r3", "v10"].includes(n.item))).toEqual([
+      { item: "v10", reason: "a variant row that names no size got no slot and was dropped" },
+      { item: "r2", reason: "a second retired row of m1/thumb.jpg was dropped; r1 stays" },
+      { item: "r3", reason: "a retired row that names no file got no slot and was dropped" },
+    ]);
     expect(expectOk(await storageVersionOf(db, MODULE))).toMatchObject({ version: STORAGE_VERSION, migrations: [VARIANT_SLOTS] });
   });
 

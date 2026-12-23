@@ -1,5 +1,5 @@
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
-import { logWarn } from "@michaelthielemann/kestrel/logger";
+import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
 import type { ItemLease, Lease, RunOptions, Variant } from "./types.ts";
@@ -64,7 +64,7 @@ export function createRuns(rt: Runtime) {
   async function runIn(slot: Slot, mediaId: string, needs: Needs, left: Promise<Result<string | undefined, KestrelError>> | null): Promise<Result<Variant[], KestrelError>> {
     try {
       const mark = left === null ? undefined : await left;
-      if (mark !== undefined && isErr(mark)) logger.error(`images: could not leave a request on media/${mediaId} while its render waited`, { mediaId, error: mark.error.message });
+      if (mark !== undefined && isErr(mark)) logger.error(`images: could not leave a request on media/${mediaId} while its render waited`, { mediaId, ...errorData(mark.error) });
       const own = mark === undefined || isErr(mark) ? undefined : mark.value;
       return await rt.leases.withItem(mediaId, (lease) => work(lease, needs, slot, own), () => handOver(mediaId, needs), { slot, asked: own, serves: needs.repair === true });
     } finally {
@@ -101,7 +101,7 @@ export function createRuns(rt: Runtime) {
     if (waited < RENDER_WAIT_WARNING_MS) return;
     nextWarningAt = performance.now() + RENDER_WAIT_WARNING_MS;
     const waitedSeconds = Math.round(waited / 1000);
-    logWarn(logger, `images: the render of media/${mediaId} has waited ${waitedSeconds} s for its turn, ${waitingRuns.size} pictures wait; events-queue counts the wait as run time, so put the pipelines that run images.generate or images.refresh into one lane, or raise lockTtlSeconds and runTimeoutSeconds above the wait`, { mediaId, waitedSeconds, waiting: waitingRuns.size });
+    logWarn(logger, `images: the render of media/${mediaId} has waited ${waitedSeconds} s for its turn, ${waitingRuns.size} pictures wait; events-queue counts the wait as run time`, { mediaId, waitedSeconds, waiting: waitingRuns.size, hint: "put the pipelines that run images.generate or images.refresh into one lane, or raise lockTtlSeconds and runTimeoutSeconds above the wait" });
   }
 
   function watchWaits(): void {

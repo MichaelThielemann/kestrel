@@ -1370,6 +1370,11 @@ section and later are checked against the rule reference.
   promised that a repetition after `Retry-After` helps.
 - `delivery-static`, `images-default`, `media-default`, `transfer-default`, `replication-sqlite`: the log line of work a
   store failure interrupted has `cause`, which names the file or object, `reason` and `hint` beside `error`.
+- `images-default`: `images.plan` and `images.generate` of a ready item whose original has no stored bytes answer
+  `images: media/<id> is ready, but its original has no stored bytes, so none of its sizes can be placed or rendered`,
+  where the text was `the stored bytes of media/<id> are missing`. The code stays `INTERNAL`. The log lines of the module
+  carry `reason`, `cause` and `hint` of the failure beside `error`, and the warning about a render that waits long has the
+  two ways out in `hint`.
 - `images-default`: one process renders one picture at a time. Wirings that rendered several at once now render one
   after another: `events-direct`, `events-queue` with `relayPipelines: "all"` (its default) and `events.relay` in the
   upload pipeline, and `generateImageVariants` and `refreshImageVariants` in separate lanes. Uploads that arrive

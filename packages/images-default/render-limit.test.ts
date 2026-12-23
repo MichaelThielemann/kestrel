@@ -1006,7 +1006,8 @@ describe("images/default: the warning about runs that wait long for a slot", () 
       expect(w.warnings).toEqual([]);
       vi.advanceTimersByTime(1);
       expect(w.warnings).toMatchObject([{ fields: { mediaId: "a", waitedSeconds: 60, waiting: 2 } }]);
-      expect(w.warnings[0]!.message).toMatch(/media\/a .*60 s.*lane.*lockTtlSeconds.*runTimeoutSeconds/);
+      expect(w.warnings[0]!.message).toBe("images: the render of media/a has waited 60 s for its turn, 2 pictures wait; events-queue counts the wait as run time");
+      expect(w.warnings[0]!.fields).toMatchObject({ hint: "put the pipelines that run images.generate or images.refresh into one lane, or raise lockTtlSeconds and runTimeoutSeconds above the wait" });
       vi.advanceTimersByTime(RENDER_WAIT_WARNING_MS - 1);
       expect(w.warnings).toHaveLength(1);
       vi.advanceTimersByTime(1);

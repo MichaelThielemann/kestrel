@@ -3,10 +3,11 @@ import { withEventIdentity } from "@michaelthielemann/kestrel-contracts/helpers/
 import type { MediaFile, MediaFilter, MediaScan } from "@michaelthielemann/kestrel-contracts/media";
 import type { Document, Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import { errorData } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
 import type { FramingRow, Hidden, Owner, Retired, Variant, VariantCounts } from "./types.ts";
-import { cropOf, errorMessage, EVENT_CHUNK, fileOf, isEmptyFraming, PAGE, renderedCropOf, sizeNameOf, slotOf, VARIANTS_CHANGED } from "./helpers.ts";
+import { cropOf, EVENT_CHUNK, fileOf, isEmptyFraming, PAGE, renderedCropOf, sizeNameOf, slotOf, VARIANTS_CHANGED } from "./helpers.ts";
 import { FRAMING, HIDDEN, RETIRED, VARIANTS } from "./collections.ts";
 import { type FramingView, framingView } from "./framed.ts";
 import { EMPTY_FRAMING, formatCrop, type Framing, parseFraming } from "./framing.ts";
@@ -28,7 +29,7 @@ export function createStore(rt: Runtime) {
     for (let i = 0; i < ids.length; i += EVENT_CHUNK) {
       const chunk = ids.slice(i, i + EVENT_CHUNK);
       void bus.emit(VARIANTS_CHANGED, withEventIdentity(VARIANTS_CHANGED, { id: null, ids: chunk, identity: null, params: {} })).catch((cause: unknown) => {
-        logger.error(`images: ${VARIANTS_CHANGED} was rejected by a subscriber`, { ids: chunk, error: errorMessage(cause) });
+        logger.error(`images: ${VARIANTS_CHANGED} was rejected by a subscriber`, { ids: chunk, ...errorData(cause) });
       });
     }
   }
@@ -104,7 +105,7 @@ export function createStore(rt: Runtime) {
       if (!isErr(created)) return ok(undefined);
       if (created.error.code !== "CONFLICT") return created;
     }
-    return err(failure("TRANSIENT", `images: the framing of media/${mediaId} was written by another process at the same time – set it again`));
+    return err(failure("TRANSIENT", `images: the framing of media/${mediaId} was not saved, because other calls wrote and removed it at the same time`));
   }
 
   async function framingRowsOf(mediaIds: string[]): Promise<Result<Map<string, FramingRow>, KestrelError>> {
@@ -156,7 +157,7 @@ export function createStore(rt: Runtime) {
       if (isErr(updated)) return updated;
       if (updated.value > 0) return ok(true);
     }
-    return err(failure("TRANSIENT", `images: media/${mediaId} was hidden and shown at the same time – hide or show it again`));
+    return err(failure("TRANSIENT", `images: media/${mediaId} could not be marked as ${hidden ? "hidden" : "shown"}, because other calls changed its mark at the same time`));
   }
 
   async function eachMediaFile(filter: MediaFilter, visit: (file: MediaFile) => Promise<Result<void, KestrelError>>): Promise<Result<void, KestrelError>> {

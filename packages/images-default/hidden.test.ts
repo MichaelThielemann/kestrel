@@ -7,7 +7,7 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import { createFakeMedia, type FakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fakeMedia";
 import { createFakePersistence, type FakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
-import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import type { Introspection, Manifest } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createContext, type Context, type Step } from "@michaelthielemann/kestrel/context";
@@ -122,6 +122,31 @@ describe("images/default hidden items", () => {
     for (const row of rows) expect(w.blobs.blobs.has(row.key)).toBe(true);
     expect(expectOk(await images.read("a", "thumb.webp"))).toBeNull();
     expect(expectOk(await images.read("b", "thumb.webp"))).toMatchObject({ variant: "done" });
+    await images.close();
+  });
+
+  it("says what was not done when other calls change the mark of the item at every attempt", async () => {
+    const w = await world();
+    const images = await rendered(w);
+    expectOk(await images.hide(["b"]));
+    const updateMany = w.db.updateMany.bind(w.db);
+    w.db.updateMany = async (collection, filter, patch) => (collection === HIDDEN ? ok(0) : updateMany(collection, filter, patch));
+    expect(expectErr(await images.show(["b"]), "TRANSIENT").message).toBe("images: media/b could not be marked as shown, because other calls changed its mark at the same time");
+    await images.close();
+  });
+
+  it("says that a copy was removed when the item is hidden at every attempt to write it", async () => {
+    const w = await world();
+    w.media.remove("b");
+    const images = await w.open([THUMB]);
+    expectOk(await images.generate("a"));
+    w.blobs.blobs.delete("site/media/a/variants/thumb.webp");
+    const count = w.db.count.bind(w.db);
+    let asked = 0;
+    w.db.count = async (collection, filter) => (collection === HIDDEN ? ok((asked += 1) % 2 === 0 ? 1 : 0) : count(collection, filter));
+    const failed = expectErr(await images.syncPublic(), "TRANSIENT");
+    expect(failed.message).toBe("images: media/a was hidden during each of 3 attempts to write its copy thumb.webp, so the copy was removed");
+    expect(copiesOf(w.blobs, "a")).toEqual([]);
     await images.close();
   });
 

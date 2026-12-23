@@ -388,7 +388,8 @@ describe("images/default reads media only through media@1", () => {
     addMedia(media, "m1", await jpeg(400, 300));
     media.loseBytes("m1");
     const failed = expectErr(await images.plan(["m1"]), "INTERNAL");
-    expect(failed.message).toBe("images: the stored bytes of media/m1 are missing");
+    expect(failed.message).toBe("images: media/m1 is ready, but its original has no stored bytes, so none of its sizes can be placed or rendered");
+    expect(failed.hint).toBe("put the missing original back from a copy of the blob store");
   });
 
   it("asks the provider for the ids of a list once, and counts only eligible items", async () => {
@@ -746,21 +747,22 @@ describe("images/default size-set check at attach", () => {
   });
 
   it("logs a sync job that cannot start after a size-set change instead of dropping the failure", async () => {
-    const errors: Array<{ message: string; error: unknown }> = [];
-    const logger: Logger = { step() {}, info() {}, error: (message, fields) => errors.push({ message, error: (fields as { error?: unknown } | undefined)?.error }) };
+    const errors: Array<{ message: string; fields: unknown }> = [];
+    const logger: Logger = { step() {}, info() {}, error: (message, fields) => errors.push({ message, fields }) };
     const { images, db, blobs, media } = await make({ publicCopy: { prefix: "site/" } }, undefined, fixedRenderer);
     const id = addMedia(media, "m1", await jpeg(400, 300));
     expectOk(await images.generate(id));
     const createOne = db.createOne.bind(db);
-    db.createOne = async (collection, doc) => (collection === JOBS ? err(failure("TRANSIENT", "store busy")) : createOne(collection, doc));
+    db.createOne = async (collection, doc) => (collection === JOBS ? err(failure("TRANSIENT", "store busy", { cause: new Error("SQLITE_BUSY"), details: { reason: "storage-busy" }, hint: "look for the other writer" })) : createOne(collection, doc));
     const reopened = await createImages({ ...baseConfig, publicCopy: { prefix: "site/" } }, { blobs, db, media, logger, render: fixedRenderer }, () => 1000);
     expectOk(await reopened.register([{ name: "extra", width: 100 }]));
-    expect(errors).toContainEqual({ message: "images: the size set changed, but the sync job that places it could not start", error: "store busy" });
+    const line = errors.find((entry) => entry.message === "images: the size set changed, but the sync job that places it could not start");
+    expect(line?.fields).toMatchObject({ error: "store busy", code: "TRANSIENT", reason: "storage-busy", cause: "SQLITE_BUSY", hint: "look for the other writer" });
   });
 
   it("logs a store that throws during the check instead of leaving a rejected promise, and close waits for the check", async () => {
-    const errors: string[] = [];
-    const logger: Logger = { step() {}, info() {}, error: (message) => errors.push(message) };
+    const errors: Array<{ message: string; fields: unknown }> = [];
+    const logger: Logger = { step() {}, info() {}, error: (message, fields) => errors.push({ message, fields }) };
     const blobs = fakeBlobstore();
     const db = createFakePersistence();
     const media = createFakeMedia();
@@ -789,7 +791,9 @@ describe("images/default size-set check at attach", () => {
     expect(closed).toBe(false);
     release();
     await closing;
-    expect(errors).toContain("images: could not check for a size-set shortfall");
+    const line = errors.find((entry) => entry.message === "images: could not check for a size-set shortfall");
+    expect(line?.fields).toMatchObject({ error: "database is not open" });
+    expect(line?.fields).toHaveProperty("stack");
   });
 });
 

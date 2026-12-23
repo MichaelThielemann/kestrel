@@ -96,7 +96,7 @@ export function storage(): ModuleStorage {
       for (const row of variants.value) {
         if (row.mediaId === null || row.size === null) {
           unusable += 1;
-          notes.push({ item: row.id, reason: "variant row without an item or size is dropped" });
+          notes.push({ item: row.id, reason: `a variant row that names no ${row.mediaId === null ? "media item" : "size"} gets no slot and is dropped` });
           continue;
         }
         const slot = slotOf(row.mediaId, row.size);
@@ -132,7 +132,7 @@ export function storage(): ModuleStorage {
             const gone = await ctx.db.deleteOne(VARIANTS, row.id);
             if (isErr(gone)) return gone;
             dropped += 1;
-            notes.push({ item: row.id, reason: "variant row without an item or size dropped" });
+            notes.push({ item: row.id, reason: `a variant row that names no ${row.mediaId === null ? "media item" : "size"} got no slot and was dropped` });
             continue;
           }
           const slot = slotOf(row.mediaId, row.size);
@@ -171,7 +171,7 @@ export function storage(): ModuleStorage {
             const gone = await ctx.db.deleteOne(RETIRED, row.id);
             if (isErr(gone)) return gone;
             retiredDropped += 1;
-            notes.push({ item: row.id, reason: slot === null ? "retired row without an item or file dropped" : `duplicate retired row of ${slot} dropped` });
+            notes.push({ item: row.id, reason: holder.value === null ? `a retired row that names no ${row.mediaId === null ? "media item" : "file"} got no slot and was dropped` : `a second retired row of ${slot} was dropped; ${holder.value.id} stays` });
             continue;
           }
           const set = await ctx.db.updateOne(RETIRED, row.id, { slot });

@@ -523,7 +523,7 @@ from the rest; items left out of a pass keep their place. An item among these th
 longer reports as ready (an `images.remove` that failed after `media.remove`) has its rows, private
 variants and public copies removed. An item it cannot place or render — for
 instance one its provider reports as ready but whose bytes it has lost, which `images.plan` and
-`images.generate` report as `INTERNAL` (`the stored bytes of media/<id> are missing`) — is logged and
+`images.generate` report as `INTERNAL` (`media/<id> is ready, but its original has no stored bytes`) — is logged and
 skipped, and the stalled job is resumed regardless. The sync job skips such an item the same way and
 counts it as failed.
 
@@ -662,7 +662,7 @@ processes on one queue. There are two ways out:
 
 While a run has waited for longer than 60 seconds, whatever started it, the module logs a warning, at most one a
 minute: it names the picture that waits longest, the time it has waited (`waitedSeconds`), how many pictures wait
-(`waiting`) and these two ways out.
+(`waiting`) and, in `hint`, these two ways out.
 
 **`images.resume` must run from a trigger**, a cron every few minutes as in `examples/minimal`: it is what renders a
 picture whose run still waited when the process stopped, a saved crop included. The start reports a boot warning
