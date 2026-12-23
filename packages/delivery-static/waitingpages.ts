@@ -1,4 +1,5 @@
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { MARKABLE, PAGE, STATUS } from "./constants.ts";
 import type { IndexCandidate } from "./entries.ts";
 import { keyFor, reservedMatch, transientOnly } from "./helpers.ts";
@@ -15,9 +16,10 @@ export interface WaitingPages {
    * Visits each published page of `type` that still waits for its first render while its HTML file is stored, at the
    * address the render would have. It waits while it has no status row or has attempts left, and as long as no page has a
    * rendered output at all. Pages that are withheld or were unpublished are not among them, nor is one at the address of
-   * another output. Visits nothing once an index export has listed rendered pages only.
+   * another output. Visits nothing once an index export has listed rendered pages only. With `only`, it visits the pages
+   * of one locale, or those of them in `ids`.
    */
-  visit(type: string, visit: Visit): Promise<Result<void, DeliveryError>>;
+  visit(type: string, visit: Visit, only?: { locale: string; ids: readonly string[] | undefined }): Promise<Result<void, DeliveryError>>;
 }
 
 export function createWaitingPages(rt: Runtime): WaitingPages {
@@ -48,7 +50,7 @@ export function createWaitingPages(rt: Runtime): WaitingPages {
 
   const hasAttemptsLeft = (row: StatusRow): boolean => row.staleToken !== null && !isRemovalMark(row.staleToken) && attemptsOf(row) < dependencies.maxAttempts;
 
-  const visit: WaitingPages["visit"] = async (type, visitPage) => {
+  const visit: WaitingPages["visit"] = async (type, visitPage, only) => {
     const recovered = await rt.exportfiles.hasRecovered();
     if (isErr(recovered)) return recovered;
     if (recovered.value) {
@@ -60,10 +62,12 @@ export function createWaitingPages(rt: Runtime): WaitingPages {
     const waits = (row: StatusRow | undefined): boolean => row === undefined || (row.path === null && row.state !== "withheld" && row.state !== "deleted" && (!served.value.isAnyRendered || hasAttemptsLeft(row)));
     const rules = siteRules(type);
     const isSingle = model.types[type]?.kind === "single";
-    for (const locale of deliveredLocales) {
+    const wanted = only?.ids === undefined ? {} : { in: [...only.ids] };
+    const idsAfter = (last: string | undefined): Filter => (last === undefined && only?.ids === undefined ? {} : { id: { ...wanted, ...(last === undefined ? {} : { gt: last }) } });
+    for (const locale of only === undefined ? deliveredLocales : [only.locale]) {
       const within = locale === "" ? {} : { locale };
       for (let last: string | undefined; ; ) {
-        const page = await content.list(type, { ...rules.filter, ...(last === undefined ? {} : { id: { gt: last } }) }, { ...within, ...(isSingle ? {} : { sort: { id: "asc" } }), limit: PAGE });
+        const page = await content.list(type, { ...rules.filter, ...idsAfter(last) }, { ...within, ...(isSingle ? {} : { sort: { id: "asc" } }), limit: PAGE });
         if (isErr(page)) return err(transientOnly(page.error, "content@1"));
         const { items } = page.value;
         const known = await db.findMany<StatusRow>(STATUS, { type, locale, docId: { in: items.map(({ id }) => id) } }, { limit: PAGE });

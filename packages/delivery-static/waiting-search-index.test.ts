@@ -14,6 +14,7 @@ import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { CHANGES } from "./constants.ts";
 import { createDeliveryStatic, DATA_STALE, DEPENDENCIES, DEPENDENCY_SETS, INDEXES_STALE, LLMS_STALE, SEARCH_STALE, STATE, STATUS, type Delivery } from "./impl.ts";
 import { configSchema } from "./module.ts";
+import type { DataItem } from "./data-format.ts";
 import type { SearchIndex } from "./search-format.ts";
 
 const HOUR = 3_600_000;
@@ -25,10 +26,11 @@ const FIELDS: Record<string, FieldDefinition> = {
   status: { type: "enum", options: ["draft", "published"], localized: true },
 };
 const plain = (fields: Record<string, FieldDefinition>): Record<string, FieldDefinition> => Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, { ...field, localized: false }]));
-const TEAM: Record<string, FieldDefinition> = { name: { type: "text" }, bio: { type: "text" }, status: { type: "enum", options: ["draft", "published"] } };
+const TEAM: Record<string, FieldDefinition> = { name: { type: "text" }, bio: { type: "text" }, profile: { type: "ref", to: "pages" }, status: { type: "enum", options: ["draft", "published"] } };
 const localized: ContentModel = { locales: ["de", "en"], defaultLocale: "de", types: { pages: { kind: "multi", fields: FIELDS }, team: { kind: "multi", fields: TEAM } } };
 const single: ContentModel = { types: { pages: { kind: "multi", fields: plain(FIELDS) }, team: { kind: "multi", fields: TEAM } } };
 
+const itemsIn = (file: Uint8Array | undefined): DataItem[] => boundaryCast<{ items: DataItem[] }>(JSON.parse(file === undefined ? '{"items":[]}' : new TextDecoder().decode(file)), "json").items;
 const urlsIn = (file: string): string[] => boundaryCast<SearchIndex>(JSON.parse(file), "json").entries.map(({ url }) => url);
 
 interface Options {
@@ -131,6 +133,8 @@ async function site({ model = localized, config: more = {} }: Options = {}) {
     text,
     sitemap: (): string[] => [...textOf("sitemap.xml").matchAll(/<loc>https:\/\/example\.org(.*?)<\/loc>/g)].map(([, path = ""]) => path),
     llms: (): string[] => [...textOf("llms.txt").matchAll(/\]\(https:\/\/example\.org(.*?)\)/g)].map(([, path = ""]) => path),
+    data: (collection: string, locale = "de"): DataItem[] => itemsIn(files.get(`site/_data/${collection}/${locale}.json`)),
+    answered: async (collection: string, locale = "de"): Promise<DataItem[]> => itemsIn(expectOk(await delivery.readData(collection, `${locale}.json`))?.data),
     recover,
     exportAll,
     now: () => delivery,
@@ -582,5 +586,87 @@ describe("the collections of the search index while the published pages wait for
       expect(s.text("de.json")).not.toContain("anchored");
       expect(s.read().collections?.map(({ name }) => name)).toEqual(["pages", "team"]);
     }
+  });
+});
+
+describe("the data files while the published pages wait for their first render", () => {
+  const DATA = { collections: { pages: { liveWhen: {}, fields: ["title"] }, team: { liveWhen: { status: "published" }, fields: ["name", "profile"] } } };
+
+  async function withData(options: Record<string, unknown> = {}) {
+    const s = await site({ config: { data: DATA, ...options } });
+    const [a, b] = [await s.page("a"), await s.page("b")];
+    const { id: ada } = expectOk(await s.content.create("team", { name: "Ada", profile: b, status: "published" }));
+    await s.exportAll();
+    expectOk(await s.now().exportData());
+    const [pageA, pageB] = [{ id: a, _path: "/a", title: "Titel a" }, { id: b, _path: "/b", title: "Titel b" }];
+    const shown = { pages: [pageA, pageB].sort((one, other) => (one.id < other.id ? -1 : 1)), team: [{ id: ada, name: "Ada", profile: { id: b, _path: "/b" } }] };
+    const withoutB = { pages: [pageA], team: [{ id: ada, name: "Ada", profile: null }] };
+    expect({ pages: s.data("pages"), team: s.data("team") }).toEqual(shown);
+    return { s, a, b, shown, withoutB };
+  }
+
+  const dataOf = async (s: Site): Promise<Record<"stored" | "answered", Record<string, DataItem[]>>> => {
+    const answered = { pages: await s.answered("pages"), team: await s.answered("team") };
+    expectOk(await s.now().exportData());
+    return { stored: { pages: s.data("pages"), team: s.data("team") }, answered };
+  };
+
+  it("keep the entries with the address their pages will have, and the references to them", async () => {
+    const { s, a, b, shown } = await withData();
+    await s.lose();
+    expect(await dataOf(s)).toEqual({ stored: shown, answered: shown });
+    await s.publish(a);
+    expect(await dataOf(s)).toEqual({ stored: shown, answered: shown });
+    s.state.down = false;
+    for (const id of [a, b]) {
+      await s.publish(id);
+      await s.exportAll();
+      expect(await dataOf(s)).toEqual({ stored: shown, answered: shown });
+    }
+  });
+
+  it.each<[string, (s: Site, id: string) => Promise<unknown>]>([
+    ["is set to draft", (s, id) => s.save(id, { status: "draft" })],
+    ["is taken offline by the delivery alone", async (s, id) => expectOk(await s.now().unpublish("pages", id))],
+    ["is left out by unlistedPaths", (s) => s.restart({ unlistedPaths: ["/b"] })],
+    ["lies below a reserved path", (s) => s.restart({ reservedPaths: ["/b"] })],
+  ])("lose an entry whose page %s, before and after another page is rendered", async (_what, go) => {
+    for (const rendered of [false, true]) {
+      const { s, a, b, withoutB } = await withData();
+      await s.lose();
+      s.state.down = !rendered;
+      if (rendered) await s.publish(a);
+      s.state.down = true;
+      expect((await dataOf(s)).stored.pages).toHaveLength(2);
+      await go(s, b);
+      expect(await dataOf(s), String(rendered)).toEqual({ stored: withoutB, answered: withoutB });
+    }
+  });
+
+  it("lose an entry whose page has used up its attempts, and the recovery pass asks for them", async () => {
+    const { s, a, b, shown, withoutB } = await withData({ dependencies: { render: "events", maxAttempts: 2, backoffSeconds: [60] } });
+    await s.lose();
+    s.state.down = false;
+    s.failing.add("/b");
+    expectOk(await s.now().checkBuild("next"));
+    const attempt = (docId: string): Promise<unknown> => s.now().republishOutput({ type: "pages", docId, locale: "de" });
+    await attempt(a);
+    await attempt(b);
+    await s.recover();
+    expect(await dataOf(s)).toEqual({ stored: shown, answered: shown });
+    await s.recover();
+    expect(s.asked.has(DATA_STALE)).toBe(false);
+    await attempt(b);
+    await s.recover();
+    expect(s.asked.has(DATA_STALE)).toBe(true);
+    expect(await dataOf(s)).toEqual({ stored: withoutB, answered: withoutB });
+  });
+
+  it("have no entry for a page that was never stored", async () => {
+    const s = await site({ config: { data: DATA } });
+    const a = await s.page("a");
+    s.state.down = true;
+    await s.page("b");
+    expect((await dataOf(s)).stored.pages).toEqual([{ id: a, _path: "/a", title: "Titel a" }]);
   });
 });

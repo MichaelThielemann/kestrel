@@ -786,7 +786,8 @@ section and later are checked against the rule reference.
   public too. Boot refuses an unknown field, a field `liveWhen` compares, a field that holds blocks, a reference to users,
   to media or to a collection that is not listed, and a listed collection with a change, in any pipeline that has a
   trigger, that reaches no `delivery.markDependents:<type>`. For a type with pages each entry carries its path, and one whose page is not delivered
-  or lies below `unlistedPaths` is left out; one with `seo.noindex` stays in, as in a public list. `itemsPerFile` splits
+  or lies below `unlistedPaths` is left out; one with `seo.noindex` stays in, as in a public list. With a new database
+  over the same store, an entry whose page is still online with its old file keeps its path. `itemsPerFile` splits
   the entries. The new step `delivery.exportData` writes the files; with `dependencies.render: "events"` it needs a trigger
   on the new event `delivery.dataStale`, checked at boot. An entry that is withdrawn, trashed or deleted leaves the files
   and their gzip copies about a second after the save, before a backlog of renders. `delivery.resumeStale` puts right what

@@ -74,7 +74,7 @@ export interface Datafiles {
 }
 
 export function createDatafiles(rt: Runtime): Datafiles {
-  const { config, content, site, blobs, db, logger, now, claimTtlMs, model, deliveredTypes, deliveredLocales, data: sources, state } = rt.env;
+  const { config, content, site, blobs, db, logger, now, claimTtlMs, model, deliveredTypes, deliveredLocales, dependencies, data: sources, state } = rt.env;
   const { siteRules, dbFailure, pagedRows, writeState, logged, recordingThrow, fileRecords } = rt.base;
   const records = fileRecords(DATA_FILE);
   const owned: OwnedFilesConfig = { directory: `${config.prefix}${DATA_DIRECTORY}`, contentType: DATA_CONTENT_TYPE, precompress: config.precompress, claimTtlMs };
@@ -91,8 +91,22 @@ export function createDatafiles(rt: Runtime): Datafiles {
     defaultLocale: model.defaultLocale,
     delivered: async (type, locale, ids) => {
       const paths = new Map<string, string>();
+      const add = ({ docId, path }: { docId: string; path: string }): void => {
+        if (reservedMatch(path, config.unlistedPaths) === undefined) paths.set(docId, path);
+      };
+      const waiting = await unobserved(() =>
+        rt.waitingpages.visit(
+          type,
+          async (pages) => {
+            pages.forEach(add);
+            return ok();
+          },
+          { locale, ids },
+        ),
+      );
+      if (isErr(waiting)) return waiting;
       const listed = await pagedRows({ type, locale, state: { in: MARKABLE }, path: { ne: null }, ...(ids === undefined ? {} : { docId: { in: [...ids] } }) }, (rows) => {
-        for (const row of rows) if (row.path !== null && reservedMatch(row.path, config.unlistedPaths) === undefined) paths.set(row.docId, row.path);
+        for (const { docId, path } of rows) if (path !== null) add({ docId, path });
         return ok();
       });
       return isErr(listed) ? listed : ok(paths);
@@ -134,6 +148,13 @@ export function createDatafiles(rt: Runtime): Datafiles {
       const delivered = await db.count(STATUS, { type: { in: source.pages }, state: { in: MARKABLE } });
       if (isErr(delivered)) return err(dbFailure(delivered.error));
       parts.push(delivered.value);
+      const recovered = await rt.exportfiles.hasRecovered();
+      if (isErr(recovered)) return recovered;
+      for (const waiting of recovered.value ? [] : [{}, { state: { in: ["draft", "error"] }, path: null, staleAttempts: { lt: dependencies.maxAttempts } }]) {
+        const rows = await db.count(STATUS, { type: { in: source.pages }, ...waiting });
+        if (isErr(rows)) return err(dbFailure(rows.error));
+        parts.push(rows.value);
+      }
     }
     const last = await db.findMany<ChangeRow>(CHANGES, { type: { in: [...types, ...source.pages.map(deliveredChange), ...(source.linked ? [PATH_CHANGE] : []), ...(source.media.length > 0 ? [mediaChange(source.plan.type)] : [])] } }, { sort: { id: "desc" }, limit: 1 });
     if (isErr(last)) return err(dbFailure(last.error));

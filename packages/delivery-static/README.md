@@ -636,7 +636,8 @@ filled there. Its id is always written; status, times and anything about who edi
 | a file of the media library (`ref` to `media`), of the entry or of a referenced one (`author.portrait`) | its public object: address, name, type, size and dimensions, `alt`, `title` and `description` in the language of the data file (`null` when it has none, also with `fallback`), `provenance.origin` and `textOrigin.<text>.kind`, which say whether a person or an AI made the file and each text, `focus`, `framing` with the displayed `width` and `height`, and `variants[]`, empty for a picture that cannot be read. `null` while it is in the trash or gone. No tool, model, folder, time, key or state |
 
 An entry of a delivered type carries `_path`. One whose page is not delivered, or lies below `unlistedPaths`, is left out,
-and a reference to it is `null`. **One with `seo.noindex` stays in the file**: the file is what a public list of the
+and a reference to it is `null`. After the delivery state was lost, an entry whose page waits for its first render keeps
+the address of that page, see "After the delivery state was lost" above. **One with `seo.noindex` stays in the file**: the file is what a public list of the
 collection shows, and a list should not lose an entry because search engines are asked to skip its page. To hold an entry
 back, give the collection a yes/no field and compare it in `liveWhen`.
 
