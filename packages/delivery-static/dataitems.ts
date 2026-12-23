@@ -5,7 +5,8 @@ import { collectInternalRefs } from "@michaelthielemann/kestrel-contracts/helper
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import type { Site, SiteRules } from "@michaelthielemann/kestrel-contracts/site";
 import { observeReads, unobserved, type ObservedRead } from "@michaelthielemann/kestrel/reads";
-import { DATA_FORMAT_VERSION, type DataItem, type DataValue } from "./data-format.ts";
+import { DATA_FORMAT_VERSION, type DataItem, type DataMedia, type DataValue } from "./data-format.ts";
+import type { ReadMedia } from "./datamedia.ts";
 import { cutJson, plainCopy, type CollectionPlan, type DataSource, type FieldPlan } from "./dataplan.ts";
 import { canonicalJson } from "./dependencies.ts";
 import { nextTurn } from "./encoding.ts";
@@ -30,6 +31,7 @@ export interface DataItemsDeps {
   linkRules(type: string): SiteRules | undefined;
   /** Told once per file about a named json member that held more than a plain value. */
   unnamed(collection: string, path: string): void;
+  media: ReadMedia;
   stopping(): boolean;
 }
 
@@ -66,6 +68,11 @@ function collatorOf(locale: string): Intl.Collator {
 
 function namesOf(fields: readonly FieldPlan[]): string[] {
   return fields.map((field) => field.name);
+}
+
+function mediaIdsOf(fields: readonly FieldPlan[], entries: readonly Entry[]): string[] {
+  const names = fields.flatMap((field) => (field.kind === "media" ? [field.name] : []));
+  return entries.flatMap(({ values }) => names.map((name) => values[name]).filter((id): id is string => typeof id === "string"));
 }
 
 function isEmpty(value: unknown): boolean {
@@ -157,14 +164,18 @@ export function createDataItems(deps: DataItemsDeps): ReadItems {
     });
   };
 
-  const itemOf = (type: string, entry: Entry, fields: readonly FieldPlan[], related: ReadonlyMap<string, ReadonlyMap<string, Entry>>, links: PendingLinks[]): DataItem => {
+  const itemOf = (type: string, entry: Entry, fields: readonly FieldPlan[], related: ReadonlyMap<string, ReadonlyMap<string, Entry>>, media: ReadonlyMap<string, DataMedia>, links: PendingLinks[]): DataItem => {
     const members: Array<[string, DataValue]> = [];
     const item: DataItem = { id: entry.id, ...(entry.path === undefined ? {} : { _path: entry.path }) };
     for (const field of fields) {
       const value = entry.values[field.name];
       if (field.kind === "relation") {
         const target = typeof value === "string" ? related.get(field.name)?.get(value) : undefined;
-        members.push([field.name, target === undefined ? null : itemOf(field.target.type, target, field.fields, new Map(), links)]);
+        members.push([field.name, target === undefined ? null : itemOf(field.target.type, target, field.fields, new Map(), media, links)]);
+        continue;
+      }
+      if (field.kind === "media") {
+        members.push([field.name, (typeof value === "string" ? media.get(value) : undefined) ?? null]);
         continue;
       }
       if (field.kind === "json") {
@@ -237,10 +248,13 @@ export function createDataItems(deps: DataItemsDeps): ReadItems {
       if (isErr(targets)) return targets;
       related.set(field.name, targets.value);
     }
+    const shown = [mediaIdsOf(plan.fields, entries), ...plan.fields.map((field) => (field.kind === "relation" ? mediaIdsOf(field.fields, [...(related.get(field.name)?.values() ?? [])]) : []))].flat();
+    const media = await deps.media(shown, locale);
+    if (isErr(media)) return media;
     const links: PendingLinks[] = [];
     const items: DataItem[] = [];
     for (const chunk of chunks(entries, READ_PAGE)) {
-      for (const entry of chunk) items.push(itemOf(plan.type, entry, plan.fields, related, links));
+      for (const entry of chunk) items.push(itemOf(plan.type, entry, plan.fields, related, media.value, links));
       await nextTurn();
     }
     const resolved = await resolveLinks(plan.type, locale, links);

@@ -2,6 +2,7 @@ import { blockFieldProblem } from "@michaelthielemann/kestrel-contracts/helpers/
 import { isErr } from "@michaelthielemann/kestrel-contracts/errors";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { DATA_DIRECTORY } from "./data-format.ts";
+import { checkMediaProviders } from "./datamedia.ts";
 import { planData } from "./dataplan.ts";
 import { validateLlmsConfig } from "./llms.ts";
 import { normalizeSiteUrl } from "./site-url.ts";
@@ -24,6 +25,8 @@ export async function prepareEnv(config: Config, deps: DeliveryDeps, now: () => 
   for (const f of config.formats) if (!supported.has(f)) throw new Error(`delivery/static: renderer does not support format "${f}" (has ${[...supported].join(", ") || "none"})`);
   validateLlmsConfig(config.llms, model, config.formats);
   const data = planData(config, model);
+  const providers = { media: deps.media, mediaView: deps.mediaView, images: deps.images };
+  await checkMediaProviders(data, providers, locales.length > 0 ? locales : [""]);
   if (config.search.enabled && !config.formats.includes("html")) throw new Error('delivery/static: search.enabled needs "html" in formats');
   if (dependencies.render === "events" && deps.events === undefined) throw new Error('delivery/static: dependencies.render "events" needs an events@1 provider');
   const events = deps.events;
@@ -94,6 +97,7 @@ export async function prepareEnv(config: Config, deps: DeliveryDeps, now: () => 
     db,
     logger,
     events,
+    ...providers,
     now,
     dependencies,
     model,

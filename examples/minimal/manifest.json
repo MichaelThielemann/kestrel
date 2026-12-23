@@ -3493,7 +3493,10 @@
         "site@1"
       ],
       "optional": [
-        "events@1"
+        "events@1",
+        "media@1",
+        "media-view@1",
+        "images@1"
       ],
       "config": {
         "schema": {
@@ -3762,7 +3765,7 @@
                           ]
                         },
                         "minItems": 1,
-                        "description": "The fields to publish, each by name; a member of a json field as openingHours[].day, a field of a referenced entry as department.name, everything in a json field, also what is added to it later, as { whole: \"openingHours\" }"
+                        "description": "The fields to publish, each by name; a member of a json field as openingHours[].day, a field of a referenced entry as department.name, the public data of a file in the media library by the field that names it, everything in a json field, also what is added to it later, as { whole: \"openingHours\" }"
                       },
                       "sort": {
                         "type": "array",

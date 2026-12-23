@@ -25,7 +25,7 @@ const model: ContentModel = {
       },
       completeWhen: { field: "approval", equals: "done" },
     },
-    departments: { kind: "multi", fields: { name: "text", lead: { type: "ref", to: "team" }, hours: "json", visible: "boolean" } },
+    departments: { kind: "multi", fields: { name: "text", lead: { type: "ref", to: "team" }, sign: { type: "ref", to: "media" }, hours: "json", visible: "boolean" } },
     places: { kind: "multi", fields: { name: "text" } },
     pages: { kind: "multi", fields: { slug: "slug", status: { type: "enum", options: ["draft", "published", "finished"] }, title: "text", body: "json" } },
   },
@@ -61,8 +61,10 @@ const REFUSED: Array<[string, Record<string, unknown>, string]> = [
   ["a reference marked as whole", { ...team([{ whole: "department" }]), departments }, '"department" is no json field'],
   ["a field that holds blocks", { pages: { liveWhen: {}, fields: ["body[].type"] } }, 'data.collections.pages.fields: "body[].type" holds blocks, which a data file does not carry'],
   ["a field that holds blocks, marked as whole", { pages: { liveWhen: {}, fields: [{ whole: "body" }] } }, '"body" holds blocks'],
-  ["a reference to media", team(["photo"]), 'data.collections.team.fields: "photo" refers to media, which a data file does not carry'],
-  ["a field of referenced media", team(["photo.filename"]), '"photo.filename" refers to media'],
+  ["a file of the media library named twice", team(["photo", "photo"]), 'data.collections.team.fields: "photo" is named twice'],
+  ["a member of a file of the media library", team(["photo.filename"]), '"photo.filename" names a member of a file in the media library, which is written as one object; name "photo"'],
+  ["a member of a file a referenced entry names", { ...team(["department.sign.path"]), departments: { liveWhen: {}, fields: ["name", "sign"] } }, '"department.sign.path" names a field that data.collections.departments.fields does not name'],
+  ["a file of a referenced entry its own collection does not name", { ...team(["department.sign"]), departments }, '"department.sign" names a field that data.collections.departments.fields does not name'],
   ["a reference to users", team(["editor"]), '"editor" refers to "users", which is no content'],
   ["a reference to a collection that is not listed", team(["place.name"]), '"place.name" refers to "places", which is not in data.collections'],
   ["a field of a reference its own collection does not name", { ...team(["department.visible"]), departments }, '"department.visible" names a field that data.collections.departments.fields does not name'],
@@ -86,7 +88,7 @@ describe("the collections a data export refuses at the start", () => {
   });
 
   it("names every refused field in one error", () => {
-    expect(() => plan({ ...team(["nickname", "photo"]), staff: { liveWhen: {}, fields: ["x"] } })).toThrow(/nickname.*photo.*staff/);
+    expect(() => plan({ ...team(["nickname", "editor"]), staff: { liveWhen: {}, fields: ["x"] } })).toThrow(/nickname.*editor.*staff/);
   });
 
   it.each([
@@ -115,6 +117,23 @@ describe("the plan of a data export", () => {
   it("names the types and the pages a file shows, and whether it holds links", () => {
     expect(plan({ ...team(["name", "department.name", "department.hours[].day", "page"]), departments }).get("team")).toMatchObject({ types: ["team", "departments", "pages"], pages: ["pages"], linked: false });
     expect(plan(team(["bio"])).get("team")).toMatchObject({ types: ["team"], pages: [], linked: true });
+  });
+});
+
+describe("the files of the media library a data export shows", () => {
+  it("are known with the type and the field that name them, own ones and those of a referenced entry", () => {
+    const sources = plan({ ...team(["photo", "department.sign"]), departments: { liveWhen: {}, fields: ["sign"] }, places: { liveWhen: {}, fields: ["name"] } });
+    const named = (collection: string): Array<[string, string]> => (sources.get(collection)?.media ?? []).map(({ plan: of, field }) => [of.type, field]);
+    expect(named("team")).toEqual([["team", "photo"], ["departments", "sign"]]);
+    expect(named("departments")).toEqual([["departments", "sign"]]);
+    expect(named("places")).toEqual([]);
+  });
+
+  it("are entries of the content model when that has a type of the name media", () => {
+    const own = { ...model, types: { ...model.types, media: { kind: "multi" as const, fields: { name: "text" as const } } } };
+    const config = (collections: Record<string, unknown>) => configSchema.parse({ types: {}, data: { collections } });
+    expect(() => planData(config(team(["photo"])), own)).toThrow('"photo" refers to "media", which is not in data.collections');
+    expect(planData(config({ ...team(["photo.name"]), media: { liveWhen: {}, fields: ["name"] } }), own).get("team")).toMatchObject({ types: ["team", "media"], media: [] });
   });
 });
 

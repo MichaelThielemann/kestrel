@@ -37,10 +37,15 @@ export interface OutputRef {
   locale: string;
 }
 
+/** What every dependency row of `depType` starts with, whatever it depends on. */
+export function typePrefix(depType: string): string {
+  return `${encodeSegment(depType)}/`;
+}
+
 /** The segment every dependency row of `depType`/`depId` starts with; `*` for `type` rows and `?` for `query` rows. */
 export function dependencyPrefix(kind: DependencyKind, depType: string, depId: string | null): string {
   const id = kind === "type" ? "*" : kind === "query" ? "?" : encodeSegment(depId ?? "");
-  return `${encodeSegment(depType)}/${id}/`;
+  return `${typePrefix(depType)}${id}/`;
 }
 
 export function dependencyRowId(dep: { kind: DependencyKind; depType: string; depId: string | null }, output: OutputRef, renderId: string, n: number): string {

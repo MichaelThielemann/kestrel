@@ -486,6 +486,14 @@ here `bio`, `_path` is named for every type of `types`. A field that only `sort`
 the entries tells something about its values. A collection whose reading takes a permission anonymous callers lack is public with the first field
 listed here, whatever its field grants say, so compare that too.
 
+A field that names a file of the media library publishes the file's public object. Its paths stand under `media`: `id`,
+`path`, `filename`, `contentType`, `size`, `width`, `height`, `alt`, `title`, `description`, `provenance.origin` and `kind`
+of `textOrigin.alt`, `textOrigin.title` and `textOrigin.description`, and with a provider of `images@1` `focus`,
+`framing.width`, `framing.height` and `size`, `width`, `height`, `format`, `path` and `crop` of `variants[]`. A composition
+without such a provider passes `{ images: false }` as third argument and gets the first fourteen. **`filename` is among
+them**: the name editors see and change in the media library, which the files always hold, also on a site whose
+`anonymousFields.media` leaves it out.
+
 | Option | |
 |---|---|
 | `liveWhen` | Required. The values an entry has while it is public, compared for equality; `{}` says that every stored entry is public. A page is read only while it is published, whatever `liveWhen` adds. A date cannot be compared, since nothing is saved when it passes: let a scheduled transition change the status |
@@ -496,8 +504,10 @@ listed here, whatever its field grants say, so compare that too.
 
 **What boot refuses**, naming collection and field: one that does not exist or is named twice, a field that `liveWhen`
 compares or that otherwise says whether an entry is public, a field that holds blocks (`omitHiddenBlocks`), a reference to
-media, to users or to a collection that is not listed, and a field of a referenced entry that its own collection does not
-name. It also refuses a collection with a change that reaches no `delivery.markDependents:<type>`. A change is every step
+users or to a collection that is not listed, a member of a file in the media library, such as `photo.alt`, and a field of a
+referenced entry that its own collection does not name. With a field that names such a file it refuses to start without a
+provider of `media@1` and `media-view@1`, with one that does not know a language the files are written in, and when no
+trigger runs a pipeline with `delivery.markDependents:media`. It also refuses a collection with a change that reaches no `delivery.markDependents:<type>`. A change is every step
 in a pipeline with a trigger that stores or removes an entry or one of its translations: the write and remove steps of the
 `content@1` module, such as `content.update:<type>`, and `workflow.apply:<type>` and `workflow.applyScheduled:<type>`. After
 each, the pipeline runs `delivery.markDependents:<type>` or raises an event that triggers a pipeline with it.
@@ -513,6 +523,7 @@ filled there. Its id is always written; status, times and anything about who edi
 | json | the members named as in a field grant, `openingHours[].day` or `address.city`, and `tags[]` for a list of plain values. A member that holds an object or a list where a plain value is named is left out, with one warning in the log. **`{ whole: "openingHours" }` publishes everything in the field, also members that are added to it later.** An internal reference inside json stays as it is stored |
 | a reference to a listed collection | `{ id }` and the fields named as `department.name`, one level deep; `null` unless that entry is in the file of its own collection in this locale |
 | a reference to a page | the same with `_path`; a page type need not be listed for `{ id, _path }` alone |
+| a file of the media library (`ref` to `media`), of the entry or of a referenced one (`author.portrait`) | its public object: address, name, type, size and dimensions, `alt`, `title` and `description` in the language of the data file (`null` when it has none, also with `fallback`), `provenance.origin` and `textOrigin.<text>.kind`, which say whether a person or an AI made the file and each text, `focus`, `framing` with the displayed `width` and `height`, and `variants[]`, empty for a picture that cannot be read. `null` while it is in the trash or gone. No tool, model, folder, time, key or state |
 
 An entry of a delivered type carries `_path`. One whose page is not delivered, or lies below `unlistedPaths`, is left out,
 and a reference to it is `null`. **One with `seo.noindex` stays in the file**: the file is what a public list of the
@@ -529,7 +540,7 @@ back, give the collection a yes/no field and compare it in `liveWhen`.
 - `version` rises only when an existing member changes its meaning or goes. A reader ignores members it does not know and
   treats another `version` as no file.
 - There is no time in the file, so the same content gives the same bytes. A site without locales gets `und.json`.
-- `DataFile`, `DataItem`, `dataFileName` and `dataFilePath` of `@michaelthielemann/kestrel-delivery-static/data-format`
+- `DataFile`, `DataItem`, `DataMedia`, `dataFileName` and `dataFilePath` of `@michaelthielemann/kestrel-delivery-static/data-format`
   describe the format; that subpath imports nothing.
 
 **When it is written.** `delivery.markDependents:<type>` asks for the files of `<type>` and of every collection that shows
@@ -539,6 +550,18 @@ that show a path: those of page types, with a reference to a page or with rich t
 and their `.gz` copies about a second after the save, also during a backlog of renders. With `"events"` each collection
 raises `delivery.dataStale` (`{ type, coalesceKey: "data:<type>" }`), and boot fails unless a trigger runs
 `delivery.exportData` on it; give that pipeline a lane of its own and `delayMs: 1000`.
+
+`delivery.markDependents:media` asks for the files of every collection with a public entry, its own or a referenced one,
+that names a changed file of the media library; a file no entry shows costs one short read per field and starts no export.
+Run the step on `media.updated`, `media.deleted`, `media.trashed`, `media.restored` and `images.variantsChanged` (see
+"Dependent outputs"). What takes content out of the data files is told at once: a file the public may no longer see, as well
+as an entry that is withdrawn, deleted or no longer covered by `liveWhen` and a page that is no longer delivered. So is
+every change while the library cannot say what the public may see, and the step then fails with the cause. The other changes
+in the media library come in long rows while many pictures are rendered, so they leave a collection a rest of ten times the
+duration of its last export, five minutes at most: the first change after the rest is told at once, and those within it
+together at its end, so the last one always arrives. That is about two seconds with 1,000 entries and 17 with 10,000. A rest
+ends early when the module closes. After a crash within a rest the recovery pass puts the files and the pages that read them
+right.
 
 Every run builds the files of a collection anew from the stored documents, one run per collection at a time. When an entry
 changed while it read, it reads again before it writes, and when one changed while it wrote, it runs once more, so a slow
@@ -555,6 +578,14 @@ what that export wrote. That repairs a
 lost event, and what an older process writes late during a rolling deploy, also when it is closed in the middle of the
 write (see "Two processes at once" above). Without a cron for the step both stay until the next export.
 
+A change in the media library leaves nothing to compare, so every pass exports each collection whose files show pictures or
+other files. A file that comes out the same is not written, and `revision` stays. Every export of such a collection also
+marks the pages whose last render read the files in another state than it wrote. So a page follows as well after a crash or
+a lost event, and one that is right is not rendered again. Only while two processes run that list other fields for the
+collection, as in a rolling deploy, each export asks once more for the pages the other process rendered. Comparing costs the
+reads: with 10,000 entries and as many pictures about 1.7 seconds per pass, with 1,000 0.15 seconds. Boot warns
+(`data-media-recovery`) when no trigger runs the step.
+
 **What is removed.** The files of a collection or a locale that is no longer listed go after the next start, and in every
 recovery pass while one turns up again; each only while it still holds what the module wrote. After a restore of the
 database, whose records are older than the files, the first recovery pass tells those of a type and a locale in the content
@@ -562,7 +593,8 @@ model by their format. A file of the site's own stays, with a warning when the m
 of a listed collection belong to the module: it overwrites them, and an export removes every part above the number it
 needs, whatever is in it.
 
-**Size.** 10,000 entries with a reference make 1.6 MB, uncompressed, and 12 MB with 1,000 characters of text each. One file
+**Size.** 10,000 entries with a reference make 1.6 MB, uncompressed, and 12 MB with 1,000 characters of text each. A picture
+with five sizes adds about 930 bytes to its entry, 9.3 MB for 10,000 (0.3 MB with gzip). One file
 works well up to about 2,000 entries with text; a written file above `data.warnBytes` (4 MiB, uncompressed) logs a warning
 that names `itemsPerFile`.
 
@@ -579,13 +611,15 @@ triggers: [{ http: "GET /_data/:collection/:file", pipeline: "serveData" }],
 definePipeline({ name: "serveData", steps: ["delivery.readData"] });
 ```
 
-The step builds the answer from the stored documents, byte for byte as an export would write it now, so it needs no export
-and a render that reads it is never behind; the page is rendered again when anything the file shows changes. It checks no
-permission. Requests for one file share a build, and an answer is kept and given again until a document, a delivered path
-or a link it shows has changed. Measured with 10,000 entries in SQLite: 5 ms for an answer that is kept, where a public
-list of 100 of them takes 9 to 25 ms; the first request after a change takes 0.2 s, 0.3 s with 1,000 characters of text, in
-which the process is never held for more than 20 ms. The kept answers take up to 16 MiB, or the size of the one answered
-last when that is larger. In a composition with `authz-roles`, end the pipeline as for the search index above.
+The step builds the answer from the stored documents, byte for byte as an export would write it now, so it needs no
+export and a render that reads it is never behind; the page is rendered again when anything the file shows changes. Only
+a change in the media library shows no sooner than it is told, or an export has found it (see "When it is written"). It
+checks no permission. Requests for one file share a build, and an answer is kept and given again until a document, a
+delivered path or a link it shows has changed. Measured with 10,000 entries in SQLite: 5 ms for an answer that is kept,
+where a public list of 100 of them takes 9 to 25 ms; the first request after a change takes 0.2 s, 0.3 s with 1,000
+characters of text, in which the process is never held for more than 20 ms, and 0.9 s when each entry shows a picture.
+The kept answers take up to 16 MiB, or the size of the one answered last when that is larger. In a composition with
+`authz-roles`, end the pipeline as for the search index above.
 
 ## Dependent outputs
 
@@ -610,7 +644,8 @@ lists bounded by time ("upcoming events", `date >= now`), which change without a
 `dependencies.maxAgeSeconds` makes `delivery.resumeStale` re-render every output older than that.
 
 **Marking.** `delivery.markDependents:<type>` runs on a change event and takes the changed ids from the payload's
-`id` and `ids`. It first asks for the data files that show `<type>` (see "Data files"). It marks every `live` or `error` output whose last render read one of those documents, any document
+`id` and `ids`. It first asks for the data files that show `<type>`, and with `media` for those that show a changed file (see
+"Data files"). It marks every `live` or `error` output whose last render read one of those documents, any document
 of `<type>` as a whole, a list the store now puts one of them in (`content.list(<type>, { ...filter, id })` decides,
 so list filters are never evaluated here), or a link whose path or published state changed. Outputs with unknown
 dependencies are marked by every change. Drafts are never marked, and a re-render raises no content event, so a
@@ -722,7 +757,8 @@ behind:
 - a file may hold anything but what that export wrote (see "Two processes at once" above).
 
 This repairs an export that was lost with its process or dead-lettered, and removes a deleted page that never got its
-export. A pass with nothing to do writes nothing, starts no export and reads no page: it looks through the status rows of
+export. A pass with nothing to do writes nothing, starts no export but those of data files that show the media library
+(see "Data files") and reads no page: it looks through the status rows of
 all delivered pages only when one was written since the last look, with `claimTtlSeconds` of margin. With 2,000 pages on
 SQLite that look takes about 30 ms, a pass without it about 4 ms. A pass that removes the status row of a deleted page
 records the request in `delivery_state`, so a restart before the export does not lose it. A changed `siteUrl` or
@@ -976,7 +1012,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-delivery-static` – module `delivery/static`: provides no contract; requires `content@1`, `renderer@2`, `blobstore@1`, `persistence@2`, `site@1`; optional `events@1`.
+`@michaelthielemann/kestrel-delivery-static` – module `delivery/static`: provides no contract; requires `content@1`, `renderer@2`, `blobstore@1`, `persistence@2`, `site@1`; optional `events@1`, `media@1`, `media-view@1`, `images@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

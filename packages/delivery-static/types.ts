@@ -3,6 +3,9 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { KestrelError, Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
+import type { ImageVariants } from "@michaelthielemann/kestrel-contracts/images";
+import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
+import type { MediaView } from "@michaelthielemann/kestrel-contracts/media-view";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Renderer, RenderWithheld } from "@michaelthielemann/kestrel-contracts/renderer2";
 import type { Site } from "@michaelthielemann/kestrel-contracts/site";
@@ -216,6 +219,11 @@ export interface DeliveryDeps {
   logger: Logger;
   /** Required with `dependencies.render: "events"`. */
   events?: Events | undefined;
+  /** Required, with `mediaView`, when `data.collections` names files of the media library. */
+  media?: MediaFiles | undefined;
+  mediaView?: MediaView | undefined;
+  /** The rendered sizes of those files; without it they have none. */
+  images?: ImageVariants | undefined;
   /** Picks the robots.txt policy when `robots.policy` is not set: `allow` for `production`, otherwise `disallow`. Defaults to `process.env.NODE_ENV`. */
   nodeEnv?: string | undefined;
 }

@@ -16,6 +16,8 @@ export { publishedDataFields } from "./data-fields.ts";
 export { keyFor, reservedMatch } from "./helpers.ts";
 export type { Config, DataExportFile, DependenciesConfig, Delivery, DeliveryDeps, DeliveryError, ExportOutcome, MovedPath, OutputTarget, PublishStatus, RowState, StaleStatus, State, StatusRow, TypeConfig, UndeliveredCount, Withheld, WithheldOutput, WithheldReason, WithheldStatus } from "./types.ts";
 
+const INDEX_OUTCOMES = [INDEXES_OUTCOME, LLMS_FULL_OUTCOME, SEARCH_OUTCOME];
+
 export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, now: () => number = Date.now): Promise<Delivery> {
   const rt = new Runtime(await prepareEnv(config, deps, now));
   rt.scheduler.start();
@@ -29,7 +31,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
   const requestOutdated = async (rowsSwept: boolean, requested: ReadonlySet<string> = new Set()): Promise<ReadonlySet<string>> => {
     const outdated = await rt.exportfiles.outdated(rowsSwept);
     if (isErr(outdated)) logger.error("delivery/static: could not tell whether the index files and the data files are behind, the next recovery pass looks again", { error: outdated.error.message });
-    if (rowsSwept && (isErr(outdated) || outdated.value.size > 0)) logged("could not record an index export request, a restart before the export loses it", {})(await rt.exportfiles.recordIndexesRequest());
+    if (rowsSwept && (isErr(outdated) || INDEX_OUTCOMES.some((id) => outdated.value.has(id)))) logged("could not record an index export request, a restart before the export loses it", {})(await rt.exportfiles.recordIndexesRequest());
     const due = new Set(isErr(outdated) ? [] : [...outdated.value].filter((id) => !requested.has(id)));
     for (const [id, what, request] of [
       [INDEXES_OUTCOME, "index", rt.scheduler.requestIndexFiles],
@@ -303,6 +305,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       return ok({ withheld, stale, failed: failedCount, rendering, unknown, oldestStaleAt: oldest.value.items[0]?.staleAt ?? null, abandoned: state.abandoned, exports: { indexes: indexes.value, llmsFull: llmsFull.value, search: search.value, data: data.value }, undelivered, orphans: orphans.value });
     },
     async close() {
+      await rt.mediachanges.flush();
       state.stopping = true;
       clearTimeout(startExport);
       await state.loop?.stop();

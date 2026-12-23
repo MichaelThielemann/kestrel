@@ -351,7 +351,7 @@ describe("delivery/static: dependencies config and the events wiring", () => {
 
   describe("a collection in data.collections", () => {
     type Pipelines = Record<string, { steps: string[]; on?: string; http?: boolean; cron?: boolean }>;
-    const attach = (pipelines: Pipelines, collections = ["team"]) => () => {
+    const attach = (pipelines: Pipelines, collections = ["team"], more: { dataMedia?: string[]; warned?: string[] } = {}) => () => {
       const base = introspection({ pipelines: [], events: [], hook: "events/direct" }).describe();
       const storing = { summary: "", reads: [], writes: ["result"], errors: { 409: "stale" }, effect: "write" } satisfies StepDescription;
       const deleting = { summary: "", reads: [], writes: ["result"], effect: "write" } satisfies StepDescription;
@@ -386,8 +386,8 @@ describe("delivery/static: dependencies config and the events wiring", () => {
           crons: named.flatMap(([pipeline, { cron }]) => (cron === true ? [{ expression: "* * * * *", pipeline }] : [])),
         },
       };
-      const instance = { render: "background", dataCollections: collections, exportChangedOptions: () => {} };
-      module.attach!(boundaryCast<Delivery>(instance, "host"), { ...introspection({ pipelines: [], events: [], hook: "events/direct" }), describe: () => manifest });
+      const instance = { render: "background", dataCollections: collections, dataMedia: more.dataMedia, exportChangedOptions: () => {} };
+      module.attach!(boundaryCast<Delivery>(instance, "host"), { ...introspection({ pipelines: [], events: [], hook: "events/direct" }), describe: () => manifest, warn: ({ check, message }) => void more.warned?.push(`${check}: ${message}`) });
     };
     const marks = (on: string) => ({ steps: ["delivery.markDependents:team"], on });
 
@@ -419,6 +419,29 @@ describe("delivery/static: dependencies config and the events wiring", () => {
       expect(attach(wired)).not.toThrow();
       expect(attach({ ...wired, other: { steps: [step, `events.emit:${event}`], http: true } })).toThrow(`data.collections lists team, but nothing runs delivery.markDependents:team after these changes: ${step} in the pipeline other, which raises ${event}`);
       expect(attach({ ...wired, other: { steps: [step, `events.emit:${event}`], cron: true } })).toThrow(event);
+    });
+
+    describe("that names files of the media library", () => {
+      const dataMedia = ['team: "photo"'];
+      const wired: Pipelines = { teamDependents: marks("team.updated"), resume: { steps: ["delivery.resumeStale"], cron: true } };
+      const media: Pipelines = { mediaDependents: { steps: ["delivery.markDependents:media"], on: "media.updated" } };
+
+      it("refuses to start when no trigger runs the step that hears of a change in the library", () => {
+        const message = 'data.collections names files of the media library (team: "photo"), but no trigger runs a pipeline with delivery.markDependents:media, so a file that goes into the trash or gets another text would stay in the data files as it was; run the step on every event that changes a file or its sizes, such as media.updated, media.deleted, media.trashed, media.restored and images.variantsChanged';
+        expect(attach(wired, ["team"], { dataMedia })).toThrow(message);
+        expect(attach({ ...wired, mediaDependents: { steps: ["delivery.markDependents:media"] } }, ["team"], { dataMedia })).toThrow(message);
+        expect(attach({ ...wired, ...media }, ["team"], { dataMedia })).not.toThrow();
+        expect(attach(wired, ["team"], { dataMedia: [] })).not.toThrow();
+      });
+
+      it("warns when no trigger runs the recovery pass, the only thing that repairs a lost change of a file", () => {
+        const warned: string[] = [];
+        attach({ ...wired, ...media }, ["team"], { dataMedia, warned })();
+        attach({ teamDependents: marks("team.updated") }, ["team"], { warned })();
+        expect(warned).toEqual([]);
+        attach({ ...media, teamDependents: marks("team.updated"), resume: { steps: ["delivery.resumeStale"] } }, ["team"], { dataMedia, warned })();
+        expect(warned).toEqual(['data-media-recovery: data.collections names files of the media library (team: "photo"), but no trigger runs a pipeline with delivery.resumeStale, so a change whose event is lost stays out of the data files until the next export; run the step on a cron, such as */5 * * * *']);
+      });
     });
 
     it("refuses to start when a pipeline changes an entry and raises no event after it", () => {

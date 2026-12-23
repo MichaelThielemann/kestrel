@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
+import { MEDIA_TYPE } from "./datamedia.ts";
 import { canonicalJson } from "./dependencies.ts";
-import { dependencyPrefix, scan, statusIdOf } from "./keys.ts";
-import type { Delivery, DeliveryError, DependencyRow, StatusRow } from "./types.ts";
-import { ALL_OUTPUTS, DEPENDENCIES, MARKABLE, MARK_CHUNK, PAGE, REMARKABLE, STATUS, WITHHELD_CHANGE } from "./constants.ts";
+import { dependencyPrefix, scan, statusIdOf, typePrefix } from "./keys.ts";
+import { dataState, mediaChange } from "./mediachanges.ts";
+import type { Delivery, DeliveryError, DependencyRow, DependencySet, StatusRow } from "./types.ts";
+import { ALL_OUTPUTS, DEPENDENCIES, DEPENDENCY_SETS, MARKABLE, MARK_CHUNK, PAGE, REMARKABLE, STATUS, WITHHELD_CHANGE } from "./constants.ts";
 import { chunks, idExcludes, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
@@ -76,10 +78,34 @@ export function createDependents(rt: Runtime) {
     return ok({ marked: marked.value });
   };
 
+  const markBehind = async (collection: string, states: ReadonlySet<string>): Promise<Result<void, DeliveryError>> => {
+    const rows = await scan<DependencyRow>(db, DEPENDENCIES, typePrefix(dataState(collection)));
+    if (isErr(rows)) return err(dbFailure(rows.error));
+    const other = rows.value.filter(({ depId }) => depId !== null && !states.has(depId));
+    const behind = new Set<string>();
+    for (const chunk of chunks([...new Set(other.map(({ output }) => output))], MARK_CHUNK)) {
+      const outputs = await db.findMany<StatusRow>(STATUS, { id: { in: chunk }, state: { in: MARKABLE }, staleToken: null }, { limit: chunk.length });
+      if (isErr(outputs)) return err(dbFailure(outputs.error));
+      const current = outputs.value.items.flatMap(({ depSet }) => depSet ?? []);
+      const sets = await db.findMany<DependencySet>(DEPENDENCY_SETS, { id: { in: current } }, { limit: chunk.length });
+      if (isErr(sets)) return err(dbFailure(sets.error));
+      const read = new Set(sets.value.items.flatMap(({ keys }) => keys));
+      for (const { id, output } of other) if (read.has(id)) behind.add(output);
+    }
+    if (behind.size === 0) return ok();
+    const recorded = await rt.changes.recordChange(mediaChange(collection), []);
+    if (isErr(recorded)) return recorded;
+    const marked = await rt.marking.markRows([...behind], MARKABLE);
+    return isErr(marked) ? marked : ok();
+  };
+
   const markDependents: Delivery["markDependents"] = async (type, ids) => {
     const requested = await rt.scheduler.requestData(rt.datafiles.showing(type));
+    const shown = type === MEDIA_TYPE ? await rt.mediachanges.mediaChanged(ids) : ok({ marked: 0 });
     const marked = await markReaders(type, ids);
-    return isErr(requested) ? requested : marked;
+    if (isErr(requested)) return requested;
+    if (isErr(marked)) return marked;
+    return isErr(shown) ? shown : ok({ marked: marked.value.marked + shown.value.marked });
   };
 
   const markMoved: Delivery["markMoved"] = async (moves) => {
@@ -204,5 +230,5 @@ export function createDependents(rt: Runtime) {
     return ok({ paths: [...paths] });
   };
 
-  return { markReaders, markDependents, markMoved, markAll, markPaths, markWithheld, servedPaths };
+  return { markReaders, markBehind, markDependents, markMoved, markAll, markPaths, markWithheld, servedPaths };
 }

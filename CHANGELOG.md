@@ -645,6 +645,14 @@ section and later are checked against the rule reference.
   deleted in the meantime, and `restore --to local --scrub-accounts` clears the account ids of pending events. An `events@1` provider of
   your own that requires `authn@1` now fails the boot with a dependency cycle. `helpers/events.recovery`
   holds the shared sending.
+- `delivery-static`: a field of `data.collections` can name a file of the media library, such as `photo` or
+  `author.portrait`. The data file then holds its public object: address, name, type, size and dimensions, the texts
+  in the language of the data file, whether a person or an AI made it and each text, and with a provider of `images@1`
+  focus, displayed dimensions and sizes; `null` while the file is in the trash or gone. It needs providers of
+  `media@1` and `media-view@1` that know every delivered language and a trigger on `delivery.markDependents:media`,
+  and the start says what is missing. `delivery.resumeStale` exports such a collection in every pass.
+  `publishedDataFields` names the published paths under `media`; `{ images: false }` leaves out those of the sizes.
+  The type `DataMedia` is in `@michaelthielemann/kestrel-delivery-static/data-format`.
 - `delivery-static`: the option `unlistedPaths` (default `[]`) names paths whose pages, each with everything below it,
   `sitemap.xml`, `llms.txt`, `llms-full.txt` and the search index leave out, while the pages are delivered as before.
   **Set it when the web server protects a folder of the site**, with a password for example: those files name or contain

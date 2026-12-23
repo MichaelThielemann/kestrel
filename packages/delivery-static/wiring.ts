@@ -1,6 +1,7 @@
 import { contentChangeOf } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import type { AttachContext } from "@michaelthielemann/kestrel/defineModule";
+import { MEDIA_TYPE } from "./datamedia.ts";
 import { DATA_STALE, INDEXES_STALE, LLMS_STALE, OUTPUT_STALE, SEARCH_STALE } from "./constants.ts";
 
 /** Which exports are turned on, and so need a pipeline. */
@@ -8,6 +9,8 @@ export interface Wired {
   llmsFull: boolean;
   search: boolean;
   dataCollections?: readonly string[];
+  /** Per collection the fields that name files of the media library, as a message shows them. */
+  dataMedia?: readonly string[] | undefined;
 }
 
 const TRANSITIONS = new Set(["workflow.apply", "workflow.applyScheduled"]);
@@ -16,8 +19,11 @@ const TRANSITIONS = new Set(["workflow.apply", "workflow.applyScheduled"]);
  * Throws when a pipeline with a trigger stores or removes an entry of a collection in `data.collections`, or one of
  * its translations, and no `delivery.markDependents:<type>` follows: neither in the pipeline itself nor in one that an
  * event it raises afterwards triggers. The steps of a `content@1` provider and the workflow transitions count.
+ *
+ * With files of the media library in the data files it also throws when no trigger runs `delivery.markDependents:media`,
+ * and warns when none runs `delivery.resumeStale`. Which steps change such a file is not known here.
  */
-export function checkDataWiring(kestrel: AttachContext, collections: readonly string[]): void {
+export function checkDataWiring(kestrel: AttachContext, { dataCollections: collections = [], dataMedia = [] }: Pick<Wired, "dataCollections" | "dataMedia">): void {
   if (collections.length === 0) return;
   const { modules, pipelines, triggers } = kestrel.describe();
   const contentModules = new Set(modules.filter((module) => module.provides.includes("content@1")).map((module) => module.name));
@@ -29,6 +35,16 @@ export function checkDataWiring(kestrel: AttachContext, collections: readonly st
   const silent = collections.filter((type) => ![...marking(type)].some((name) => started.has(name)));
   if (silent.length > 0) {
     throw new Error(`delivery/static: data.collections lists ${silent.join(", ")}, but no trigger runs a pipeline with ${silent.map((type) => `delivery.markDependents:${type}`).join(", ")}, so an entry that is withdrawn or changed would stay in the data files as it was; run the step on every event that changes such an entry`);
+  }
+
+  if (dataMedia.length > 0) {
+    const named = `data.collections names files of the media library (${dataMedia.join("; ")})`;
+    if (![...marking(MEDIA_TYPE)].some((name) => started.has(name))) {
+      throw new Error(`delivery/static: ${named}, but no trigger runs a pipeline with delivery.markDependents:${MEDIA_TYPE}, so a file that goes into the trash or gets another text would stay in the data files as it was; run the step on every event that changes a file or its sizes, such as media.updated, media.deleted, media.trashed, media.restored and images.variantsChanged`);
+    }
+    if (!pipelines.some(({ name, steps }) => started.has(name) && steps.some((step) => step.name === "delivery.resumeStale"))) {
+      kestrel.warn?.({ check: "data-media-recovery", message: `${named}, but no trigger runs a pipeline with delivery.resumeStale, so a change whose event is lost stays out of the data files until the next export; run the step on a cron, such as */5 * * * *` });
+    }
   }
 
   const problems: string[] = [];

@@ -1,8 +1,9 @@
-import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { noteRead, unobserved, type ObservedRead } from "@michaelthielemann/kestrel/reads";
 import { DATA_DIRECTORY, dataFileName, dataFilePath } from "./data-format.ts";
 import { createDataItems, dataFilePieces, isDataFile, partsOf, type DataItems } from "./dataitems.ts";
+import { createReadMedia } from "./datamedia.ts";
 import type { DataSource } from "./dataplan.ts";
 import { createFileComparison, storedNames, type FileComparison } from "./comparefiles.ts";
 import { encodePieces, joined, nextTurn, sha256 } from "./encoding.ts";
@@ -12,6 +13,7 @@ import { CHANGES, DATA_FILE, DATA_OUTCOME, MARKABLE, PATH_CHANGE, STATUS } from 
 import { reservedMatch, transientOnly } from "./helpers.ts";
 import type { ExportCheck, RecordedOutcome } from "./exportfiles.ts";
 import type { SeenPages } from "./indexes.ts";
+import { dataState, mediaChange } from "./mediachanges.ts";
 import type { Runtime } from "./runtime.ts";
 
 export const DATA_CONTENT_TYPE = "application/json; charset=utf-8";
@@ -105,16 +107,19 @@ export function createDatafiles(rt: Runtime): Datafiles {
       told.add(field);
       logWarn(logger, `delivery/static: data.collections.${collection}.fields names ${JSON.stringify(path)}, which holds more than a plain value in at least one entry; the data file leaves it out there. Name its members, write ${path}[] for a list of plain values, or mark it with { whole: ${JSON.stringify(path)} }`, { collection, path });
     },
+    media: createReadMedia(rt.env, () => state.stopping),
     stopping: () => state.stopping,
   });
+
+  const stateOf = (locale: string, revision: string): string => `${locale}:${revision}`;
 
   const names = (filter: (source: DataSource) => boolean): string[] => [...sources].filter(([, source]) => filter(source)).map(([name]) => name);
   const showing = (type: string): string[] => names((source) => source.types.includes(type) || source.pages.includes(type));
   const among = (outcomes: ReadonlySet<string>): string[] => [...sources.keys()].filter((type) => outcomes.has(`${DATA_OUTCOME}${type}`));
   const showingPaths = (): string[] => names((source) => source.pages.length > 0 || source.linked);
 
-  const pagesOf = (source: DataSource): readonly string[] => (source.linked ? deliveredTypes : source.pages);
-  const seenBy = (source: DataSource) => (pages: SeenPages): string => sha256(JSON.stringify(pagesOf(source).map((type) => [type, pages.paths.get(type) ?? ""])));
+  const comparedPages = (source: DataSource): readonly string[] => (source.media.length > 0 ? [] : source.linked ? deliveredTypes : source.pages);
+  const seenBy = (source: DataSource) => (pages: SeenPages): string => sha256(JSON.stringify(comparedPages(source).map((type) => [type, pages.paths.get(type) ?? ""])));
 
   const fingerprint = async (source: DataSource): Promise<Result<Fingerprint, DeliveryError>> => {
     const at = now();
@@ -133,9 +138,14 @@ export function createDatafiles(rt: Runtime): Datafiles {
       if (isErr(delivered)) return err(dbFailure(delivered.error));
       parts.push(delivered.value);
     }
-    const last = await db.findMany<ChangeRow>(CHANGES, { type: { in: [...types, ...source.pages.map(deliveredChange), ...(source.linked ? [PATH_CHANGE] : [])] } }, { sort: { id: "desc" }, limit: 1 });
+    const last = await db.findMany<ChangeRow>(CHANGES, { type: { in: [...types, ...source.pages.map(deliveredChange), ...(source.linked ? [PATH_CHANGE] : []), ...(source.media.length > 0 ? [mediaChange(source.plan.type)] : [])] } }, { sort: { id: "desc" }, limit: 1 });
     if (isErr(last)) return err(dbFailure(last.error));
     parts.push(last.value.items[0]?.id ?? "");
+    if (source.media.length > 0) {
+      const written = await rt.exportfiles.readRecorded(`${DATA_OUTCOME}${source.plan.type}`);
+      if (isErr(written)) return written;
+      parts.push(written.value?.files ?? "");
+    }
     return ok({ key: JSON.stringify(parts), showsLaterChanges: newest < at });
   };
 
@@ -203,13 +213,14 @@ export function createDatafiles(rt: Runtime): Datafiles {
     return ok(out);
   };
 
-  const exportCollection = (source: DataSource): Promise<Result<{ entries: number; key: string; files: string }, DeliveryError>> =>
+  const exportCollection = (source: DataSource): Promise<Result<{ entries: number; key: string; files: string; states: Set<string> }, DeliveryError>> =>
     files.locked(async () => {
       for (let round = 1; ; round++) {
         let entries = 0;
         let key: string | undefined;
         let again = false;
         const hashes: Written["hashes"] = [];
+        const states = new Set<string>();
         const present = await presentNames(source.plan.type);
         if (isErr(present)) return present;
         for (const locale of deliveredLocales) {
@@ -221,13 +232,14 @@ export function createDatafiles(rt: Runtime): Datafiles {
           const written = await write(source, locale, read.value.items, present.value);
           if (isErr(written)) return written;
           hashes.push(...written.value.hashes);
+          states.add(stateOf(locale, read.value.items.revision));
           again ||= written.value.again;
           const answer = `${source.plan.type}/${locale}`;
           if (answers.get(answer)?.revision !== read.value.items.revision) answers.delete(answer);
         }
         const after = await fingerprint(source);
         if (isErr(after)) return after;
-        if ((after.value.key === key && !again) || round >= EXPORT_ROUNDS) return ok({ entries, key: key ?? "", files: filesDigest(hashes) });
+        if ((after.value.key === key && !again) || round >= EXPORT_ROUNDS) return ok({ entries, key: key ?? "", files: filesDigest(hashes), states });
       }
     }, source.plan.type);
 
@@ -263,13 +275,19 @@ export function createDatafiles(rt: Runtime): Datafiles {
 
   const exportOne = async (type: string, source: DataSource): Promise<Result<{ entries: number }, DeliveryError>> => {
     const startedAt = now();
-    const pages = pagesOf(source).length === 0 ? ok(null) : await rt.exportfiles.indexFiles.seen(pagesOf(source));
+    const begun = performance.now();
+    const pages = comparedPages(source).length === 0 ? ok(null) : await rt.exportfiles.indexFiles.seen(comparedPages(source));
     const exported = isErr(pages) ? err(transientOnly(pages.error, "data export")) : await exportCollection(source);
     if (isErr(exported) && state.stopping) return exported;
+    const ms = Math.ceil(performance.now() - begun);
     const seen = isErr(pages) || pages.value === null ? null : seenBy(source)(pages.value);
-    const outcome: ExportOutcome & Partial<RecordedOutcome> = isErr(exported) ? { at: now(), entries: 0, error: exported.error.message, skipped: false } : { at: now(), entries: exported.value.entries, error: null, skipped: false, startedAt, key: exported.value.key, seen, files: exported.value.files };
+    const last = isErr(exported) ? await rt.exportfiles.readRecorded(`${DATA_OUTCOME}${type}`) : ok(null);
+    const outcome: ExportOutcome & Partial<RecordedOutcome> = isErr(exported) ? { at: now(), entries: 0, error: exported.error.message, skipped: false, ms, files: isErr(last) ? null : (last.value?.files ?? null) } : { at: now(), entries: exported.value.entries, error: null, skipped: false, startedAt, ms, key: exported.value.key, seen, files: exported.value.files };
     logged("could not record the outcome of a data export", { collection: type })(await writeState(`${DATA_OUTCOME}${type}`, JSON.stringify(outcome)));
-    return isErr(exported) ? exported : ok({ entries: exported.value.entries });
+    if (isErr(exported)) return exported;
+    const marked = source.media.length > 0 ? await rt.dependents.markBehind(type, exported.value.states) : ok();
+    if (isErr(marked)) return err(failure("TRANSIENT", `delivery/static: wrote the data files of ${type}, but could not mark the pages that show them in another state; the next export marks them`, { cause: marked.error }));
+    return ok({ entries: exported.value.entries });
   };
 
   const exportDataNow = async (type?: string): Promise<Result<{ entries: number }, DeliveryError>> => {
@@ -291,10 +309,14 @@ export function createDatafiles(rt: Runtime): Datafiles {
     if (isErr(recorded)) return err(transientOnly(recorded.error, "data export"));
     const out: ExportCheck[] = [];
     for (const [type, source] of sources) {
+      if (source.media.length > 0) {
+        out.push({ id: `${DATA_OUTCOME}${type}`, key: "", stored: null, seen: null });
+        continue;
+      }
       const current = await fingerprint(source);
       if (isErr(current)) return current;
       const stored = recordedDigest([...recorded.value].filter(([name]) => partIn(type, name) !== undefined));
-      out.push({ id: `${DATA_OUTCOME}${type}`, key: current.value.key, stored, seen: pagesOf(source).length === 0 ? null : seenBy(source) });
+      out.push({ id: `${DATA_OUTCOME}${type}`, key: current.value.key, stored, seen: comparedPages(source).length === 0 ? null : seenBy(source) });
       await nextTurn();
     }
     return ok(out);
@@ -364,9 +386,10 @@ export function createDatafiles(rt: Runtime): Datafiles {
     const source = sources.get(collection);
     const part = partOf(file);
     if (source === undefined || part === undefined) return ok(null);
-    for (const type of [...source.types, ...source.pages.map(deliveredChange)]) noteRead({ kind: "type", type });
+    for (const type of [...source.types, ...source.pages.map(deliveredChange), ...(source.media.length > 0 ? [mediaChange(collection)] : [])]) noteRead({ kind: "type", type });
     const answer = await answerOf(source, part.locale);
     if (isErr(answer)) return answer;
+    if (source.media.length > 0) noteRead({ kind: "document", type: dataState(collection), id: stateOf(part.locale, answer.value.revision) });
     for (const read of answer.value.reads) noteRead(read);
     return ok(answer.value.files.get(file) ?? null);
   };

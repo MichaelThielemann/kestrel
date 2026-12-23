@@ -2,6 +2,9 @@ import { z } from "zod";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
+import { IMAGES } from "@michaelthielemann/kestrel-contracts/images";
+import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
+import { MEDIA_VIEW } from "@michaelthielemann/kestrel-contracts/media-view";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { RENDERER } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { SITE } from "@michaelthielemann/kestrel-contracts/site";
@@ -10,6 +13,8 @@ import { binaryResult, stepFactory, type BinaryResult, type Context } from "@mic
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import { mediaFieldsOf } from "./datamedia.ts";
+import { planData } from "./dataplan.ts";
 import { unlistedPathProblem } from "./helpers.ts";
 import { createDeliveryStatic, DATA_STALE, INDEX_FILE_NAMES, INDEXES_STALE, isIndexFileName, LLMS_STALE, normalizeSiteUrl, OUTPUT_STALE, SEARCH_STALE, type Delivery, type MovedPath, type SearchIndexFile, type WithheldReason } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -108,7 +113,7 @@ export const configSchema = z
             z
               .object({
                 liveWhen: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).meta({ keys: "names" }).describe("The field values an entry has while it is public, such as { status: \"published\" }; {} makes every stored entry public"),
-                fields: z.array(z.union([z.string().min(1), z.object({ whole: z.string().min(1) }).strict()])).min(1).describe("The fields to publish, each by name; a member of a json field as openingHours[].day, a field of a referenced entry as department.name, everything in a json field, also what is added to it later, as { whole: \"openingHours\" }"),
+                fields: z.array(z.union([z.string().min(1), z.object({ whole: z.string().min(1) }).strict()])).min(1).describe("The fields to publish, each by name; a member of a json field as openingHours[].day, a field of a referenced entry as department.name, the public data of a file in the media library by the field that names it, everything in a json field, also what is added to it later, as { whole: \"openingHours\" }"),
                 sort: z.array(z.string().min(1)).default([]).describe("The fields the entries are ordered by, -date for descending"),
                 itemsPerFile: z.number().int().positive().nullable().default(null).describe("Splits the entries into files of this many"),
                 fallback: z.boolean().default(false).describe("Fills an empty field from the default language, while the entry is public there too"),
@@ -240,17 +245,17 @@ export default defineModule({
   name: "delivery/static",
   provides: [],
   requires: [CONTENT, RENDERER, BLOBSTORE, PERSISTENCE, SITE],
-  optional: [EVENTS],
+  optional: [EVENTS, MEDIA, MEDIA_VIEW, IMAGES],
   emits: [OUTPUT_STALE, INDEXES_STALE, LLMS_STALE, SEARCH_STALE, DATA_STALE],
   configSchema,
 
   async setup(config, deps): Promise<Instance> {
-    const delivery = await createDeliveryStatic(config, { content: deps.get(CONTENT), site: deps.get(SITE), renderer: deps.get(RENDERER), blobs: deps.get(BLOBSTORE), db: deps.get(PERSISTENCE), logger: deps.logger, events: deps.find(EVENTS) });
-    return { ...delivery, render: config.dependencies.render, llmsFull: config.llms.full, search: config.search.enabled, dataCollections: Object.keys(config.data.collections) };
+    const delivery = await createDeliveryStatic(config, { content: deps.get(CONTENT), site: deps.get(SITE), renderer: deps.get(RENDERER), blobs: deps.get(BLOBSTORE), db: deps.get(PERSISTENCE), logger: deps.logger, events: deps.find(EVENTS), media: deps.find(MEDIA), mediaView: deps.find(MEDIA_VIEW), images: deps.find(IMAGES) });
+    return { ...delivery, render: config.dependencies.render, llmsFull: config.llms.full, search: config.search.enabled, dataCollections: Object.keys(config.data.collections), dataMedia: mediaFieldsOf(planData(config, deps.get(CONTENT).model())) };
   },
 
   attach: (instance, kestrel) => {
-    checkDataWiring(kestrel, instance.dataCollections ?? []);
+    checkDataWiring(kestrel, instance);
     if (instance.render === "events") checkEventsWiring(kestrel, instance);
     else instance.exportChangedOptions();
   },

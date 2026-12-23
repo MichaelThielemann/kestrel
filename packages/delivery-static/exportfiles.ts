@@ -12,11 +12,13 @@ import type { Runtime } from "./runtime.ts";
 /** The stored outcome of an export, with what tells whether its files still hold. */
 export interface RecordedOutcome extends ExportOutcome {
   startedAt: number;
+  /** How long an export of data files took; 0 for another export and in an outcome without it. */
+  ms: number;
   /** Names the last request and the configuration the export ran with, except the options that are recorded on their own. */
   key: string | null;
   /** The digest of the rendered pages it read. */
   seen: string | null;
-  /** The digest of the files it wrote. */
+  /** The digest of the files it wrote; of a data export that failed, of those the last one that succeeded wrote. */
   files: string | null;
   /** Whether this export or one before it succeeded without being skipped. */
   wrote: boolean;
@@ -27,7 +29,7 @@ export interface ExportCheck {
   /** The state row of the outcome. */
   id: string;
   key: string;
-  /** `recordedDigest` of the files. */
+  /** `recordedDigest` of the files; `null` makes the export due, as for data files that show files of the media library, which only an export can compare. */
   stored: string | null;
   /** What the files depend on of the rendered pages; `null` when nothing. */
   seen: ((pages: SeenPages) => string) | null;
@@ -120,7 +122,7 @@ export function createExportfiles(rt: Runtime) {
     if (raw === null || raw === undefined) return ok(null);
     try {
       const parsed: unknown = JSON.parse(raw);
-      return ok(isOutcome(parsed) ? { at: parsed.at, entries: parsed.entries, error: parsed.error, skipped: parsed.skipped === true, startedAt: typeof parsed.startedAt === "number" ? parsed.startedAt : 0, key: textOf(parsed.key), seen: textOf(parsed.seen), files: textOf(parsed.files), wrote: parsed.wrote === true || (parsed.error === null && parsed.skipped !== true) } : null);
+      return ok(isOutcome(parsed) ? { at: parsed.at, entries: parsed.entries, error: parsed.error, skipped: parsed.skipped === true, ms: typeof parsed.ms === "number" ? parsed.ms : 0, startedAt: typeof parsed.startedAt === "number" ? parsed.startedAt : 0, key: textOf(parsed.key), seen: textOf(parsed.seen), files: textOf(parsed.files), wrote: parsed.wrote === true || (parsed.error === null && parsed.skipped !== true) } : null);
     } catch {
       return ok(null);
     }

@@ -14,6 +14,11 @@ export function transientOnly(error: KestrelError, source: string): DeliveryErro
   return error;
 }
 
+/** The failure that `what` could not be read, with the one `source` answered as its cause. */
+export function unread(error: KestrelError, source: string, what: string): DeliveryError {
+  return failure("TRANSIENT", `delivery/static: could not read ${what} (${source})`, { cause: transientOnly(error, source) });
+}
+
 export function transient(message: string): DeliveryError {
   return failure("TRANSIENT", message);
 }

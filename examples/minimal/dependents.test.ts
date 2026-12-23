@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { boot, defineModule, definePipeline, type Kestrel, type RunResult } from "@michaelthielemann/kestrel";
@@ -111,6 +112,7 @@ interface Options {
   pollMs?: number;
   http?: boolean;
   redirectedFiles?: "keep" | "remove";
+  newsPhoto?: boolean;
 }
 
 interface Example {
@@ -136,7 +138,7 @@ async function bootExample(options: Options): Promise<Example> {
       const fields = boundaryCast<Record<string, string[]>>(config.anonymousFields, "host");
       return { ...m, config: { ...config, anonymous: [...boundaryCast<string[]>(config.anonymous, "host"), "speakers.read", "lineups.read"], anonymousFields: { ...fields, pages: [...(fields.pages ?? []), "lineups"] } } };
     }
-    if (m.use === "@michaelthielemann/kestrel-delivery-static") return { ...m, config: { ...config, dependencies: { render: queue ? "events" : "background", rendererReadsDocument: true, renderTimeoutSeconds: 5, claimTtlSeconds: 30 }, redirectedFiles: options.redirectedFiles ?? "keep" } };
+    if (m.use === "@michaelthielemann/kestrel-delivery-static") return { ...m, config: { ...config, dependencies: { render: queue ? "events" : "background", rendererReadsDocument: true, renderTimeoutSeconds: 5, claimTtlSeconds: 30 }, redirectedFiles: options.redirectedFiles ?? "keep", ...(options.newsPhoto === true ? { data: { collections: { news: { liveWhen: { status: "published" }, fields: ["title", "photo"] } } } } : {}) } };
     if (m.use === "@michaelthielemann/kestrel-content-default") {
       const content = boundaryCast<{ types: Record<string, { fields: Record<string, unknown> }> }>(config, "host");
       return {
@@ -146,6 +148,7 @@ async function bootExample(options: Options): Promise<Example> {
           types: {
             ...content.types,
             pages: { ...content.types.pages, fields: { ...content.types.pages!.fields, lineups: { type: "json" } } },
+            ...(options.newsPhoto === true ? { news: { ...content.types.news, fields: { ...content.types.news!.fields, photo: { type: "ref", to: "media" } } } } : {}),
             speakers: { kind: "multi", fields: { name: { type: "text", required: true }, status: { type: "enum", options: ["draft", "published"], required: true } } },
             lineups: { kind: "multi", fields: { title: { type: "text", localized: true }, headliner: { type: "text" }, speakers: { type: "json" } } },
           },
@@ -721,4 +724,42 @@ describe.each(["direct", "queue"] as const)("minimal example: the published news
       await example.dispose();
     }
   }, 30_000);
+
+  it("shows the photo of an entry as the media route answers it, without the tool and the model behind it, and follows a new text, the trash and the way back", async () => {
+    const example = await bootExample({ mode, newsPhoto: true });
+    const photo = (): unknown => {
+      const path = join(example.site, "_data", "news", "de.json");
+      return existsSync(path) ? boundaryCast<{ items: Array<{ photo: unknown }> }>(JSON.parse(readFileSync(path, "utf8")), "json").items[0]?.photo : undefined;
+    };
+    const altOf = (value: unknown): unknown => (isRecord(value) ? value.alt : value);
+    try {
+      const token = boundaryCast<{ token: string }>(await call(example, "login", { body: { username: "admin", password: "kestrel-demo" } }), "json").token;
+      const uploaded = await example.kestrel.run("uploadMedia", { trigger, headers: bearer(token), files: [{ field: "file", filename: "photo.jpg", contentType: "image/jpeg", data: TEST_JPEG }] });
+      const media = boundaryCast<{ id: string }>(uploaded.result, "json").id;
+      await call(example, "updateMedia", { token, params: { id: media }, body: { alt: "Ein See", locale: "de", provenance: { origin: "ai", tool: "painter", model: "painter-2" }, textOrigin: { alt: { kind: "ai", tool: "captions", model: "captions-1" } } }, query: { locale: "de" } });
+      const news = String((await call(example, "createNews", { token, body: { title: "Neuigkeit", status: "draft", photo: media, locale: "de" } })).id);
+      await call(example, "transitionNewsPublish", { token, params: { id: news }, query: { locale: "de" } });
+      const shown = async (): Promise<Record<string, unknown>> => {
+        const { id, path, filename, contentType, size, width, height, alt, title, description, provenance, textOrigin, focus, framing, variants } = await call(example, "getMedia", { token, params: { id: media }, query: { locale: "de" } });
+        const sized = boundaryCast<{ width: unknown; height: unknown }>(framing, "json");
+        const cut = boundaryCast<Array<Record<string, unknown>>>(variants, "json").map(({ size, width, height, format, path, crop }) => ({ size, width, height, format, path, crop }));
+        const { origin } = boundaryCast<{ origin: unknown }>(provenance, "json");
+        const kinds = Object.fromEntries(Object.entries(boundaryCast<Record<string, { kind: unknown } | null>>(textOrigin, "json")).map(([text, by]) => [text, by === null ? null : { kind: by.kind }]));
+        return { id, path, filename, contentType, size, width, height, alt, title, description, provenance: { origin }, textOrigin: kinds, focus, framing: { width: sized.width, height: sized.height }, variants: cut };
+      };
+      await settled(example);
+      await pollUntil(async () => altOf(photo()) === "Ein See" && isDeepStrictEqual(photo(), await shown()));
+      expect(boundaryCast<{ variants: unknown[] }>(photo(), "json").variants.length).toBeGreaterThan(1);
+      expect(photo()).toMatchObject({ provenance: { origin: "ai" }, textOrigin: { alt: { kind: "ai" }, title: null } });
+
+      await call(example, "updateMedia", { token, params: { id: media }, body: { alt: "Ein anderer See", locale: "de" }, query: { locale: "de" } });
+      await pollUntil(() => altOf(photo()) === "Ein anderer See");
+      await call(example, "trashMedia", { token, body: { ids: [media] } });
+      await pollUntil(() => photo() === null);
+      await call(example, "restoreMedia", { token, body: { ids: [media] } });
+      await pollUntil(async () => isDeepStrictEqual(photo(), await shown()));
+    } finally {
+      await example.dispose();
+    }
+  }, 60_000);
 });

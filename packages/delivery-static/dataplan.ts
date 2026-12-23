@@ -3,6 +3,7 @@ import type { ContentModel, FieldDefinition, TypeDefinition } from "@michaelthie
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { DataValue } from "./data-format.ts";
+import { MEDIA_TYPE } from "./datamedia.ts";
 import type { Config } from "./types.ts";
 
 export type DataConfig = Config["data"];
@@ -20,6 +21,7 @@ export interface JsonCut {
 export type FieldPlan =
   | { kind: "value" | "richtext"; name: string }
   | { kind: "json"; name: string; cut: JsonCut }
+  | { kind: "media"; name: string }
   | { kind: "relation"; name: string; target: CollectionPlan; fields: FieldPlan[] };
 
 /** How the entries of one type are read and cut. A type that is only referred to by its page has no `fields`. */
@@ -38,6 +40,15 @@ export interface CollectionPlan {
   required: string[];
 }
 
+/** A field that names files of the media library. */
+export interface MediaField {
+  /** The entries that hold it. */
+  plan: CollectionPlan;
+  field: string;
+  /** How the collection of the data file names it: `photo` or `author.portrait`. */
+  path: string;
+}
+
 /** What a data file of a collection is built from. */
 export interface DataSource {
   plan: CollectionPlan;
@@ -47,6 +58,8 @@ export interface DataSource {
   pages: string[];
   /** The file holds rich text, whose links lead to any delivered type. */
   linked: boolean;
+  /** The fields that show files of the media library, of its own entries and of referenced ones. */
+  media: MediaField[];
 }
 
 const SEGMENT = /^([^.[\]\s]+)(\[\])?$/;
@@ -68,6 +81,7 @@ function segmentsOf(path: string): Segment[] | null {
   return out;
 }
 
+const mediaIn = (plan: CollectionPlan, fields: readonly FieldPlan[], under: string): MediaField[] => fields.flatMap((field) => (field.kind === "media" ? [{ plan, field: field.name, path: `${under}${field.name}` }] : []));
 const textOf = (segments: readonly Segment[]): string => segments.map((s) => `${s.name}${s.list ? "[]" : ""}`).join(".");
 const pathOf = (field: NamedField): string => (typeof field === "string" ? field : field.whole);
 const isWhole = (field: NamedField): boolean => typeof field !== "string";
@@ -226,12 +240,18 @@ export function planData(config: Pick<Config, "data" | "types">, model: ContentM
         continue;
       }
       const target = def.to ?? "";
+      if (target === MEDIA_TYPE && typeOf(target) === undefined) {
+        if (rest.length > 0) refused(`names a member of a file in the media library, which is written as one object; name ${JSON.stringify(asked(first.name))}`);
+        else if (known !== undefined) refused("is named twice");
+        else plans.set(first.name, { kind: "media", name: first.name });
+        continue;
+      }
       if (nested) {
         refused("is a reference of a referenced entry; only one level is written");
         continue;
       }
       if (typeOf(target) === undefined) {
-        refused(target === "media" ? "refers to media, which a data file does not carry" : `refers to ${JSON.stringify(target)}, which is no content`);
+        refused(`refers to ${JSON.stringify(target)}, which is no content`);
         continue;
       }
       const own = collectionConfig(target);
@@ -291,6 +311,7 @@ export function planData(config: Pick<Config, "data" | "types">, model: ContentM
       types: [...new Set([type, ...relations.map((field) => field.target.type)])],
       pages: [...new Set([plan, ...relations.map((field) => field.target)].filter((read) => read.page).map((read) => read.type))],
       linked: [...plan.fields, ...relations.flatMap((field) => field.fields)].some((field) => field.kind === "richtext"),
+      media: [...mediaIn(plan, plan.fields, ""), ...relations.flatMap((field) => mediaIn(field.target, field.fields, `${field.name}.`))],
     });
   }
   if (problems.length > 0) throw new Error(`delivery/static: ${problems.join("; ")}`);

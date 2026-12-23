@@ -13,11 +13,13 @@ import { createChanges } from "./changes.ts";
 import { createCommit } from "./commit.ts";
 import { createCopies } from "./copies.ts";
 import { createDatafiles } from "./datafiles.ts";
+import type { MediaProviders } from "./datamedia.ts";
 import type { DataSource } from "./dataplan.ts";
 import { createDependents } from "./dependents.ts";
 import { createDepsets } from "./depsets.ts";
 import { createExportfiles } from "./exportfiles.ts";
 import { createMarking } from "./marking.ts";
+import { createMediaChanges } from "./mediachanges.ts";
 import { createOrphans } from "./orphans.ts";
 import { createRemoval } from "./removal.ts";
 import { createRender } from "./render.ts";
@@ -85,7 +87,7 @@ export function createState(): RuntimeState {
 }
 
 /** Everything the delivery modules share: the validated configuration, the providers and the mutable run state. */
-export interface Env {
+export interface Env extends MediaProviders {
   config: Config;
   content: Content;
   site: Site;
@@ -124,6 +126,7 @@ export class Runtime {
   readonly copies: ReturnType<typeof createCopies>;
   readonly exportfiles: ReturnType<typeof createExportfiles>;
   readonly datafiles: ReturnType<typeof createDatafiles>;
+  readonly mediachanges: ReturnType<typeof createMediaChanges>;
   readonly scheduler: ReturnType<typeof createScheduler>;
   readonly dependents: ReturnType<typeof createDependents>;
   readonly orphans: ReturnType<typeof createOrphans>;
@@ -143,6 +146,7 @@ export class Runtime {
     this.render = createRender(this);
     this.exportfiles = createExportfiles(this);
     this.datafiles = createDatafiles(this);
+    this.mediachanges = createMediaChanges(this);
     this.scheduler = createScheduler(this);
     this.dependents = createDependents(this);
     this.orphans = createOrphans(this);
