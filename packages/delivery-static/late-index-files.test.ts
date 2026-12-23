@@ -2,7 +2,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
-import { ok } from "@michaelthielemann/kestrel-contracts/errors";
+import { err, failure, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
@@ -464,6 +464,47 @@ describe("index files recorded by an earlier release", () => {
     expectOk(await off.delivery.exportIndexes());
     expect(off.text("sitemap.xml")).toBeUndefined();
     expect(off.text("llms-full.txt")).toBeUndefined();
+  });
+});
+
+describe("the index files of a site whose pages have no output yet", () => {
+  it("stay as they are while the renderer fails, and are written once it works", async () => {
+    const h = await harness();
+    await h.page("offen");
+    await h.exportAll();
+    const wanted = h.stored();
+    const next = await harness({ blobs: h.blobs });
+    next.state.down = true;
+    const { id } = expectOk(await next.content.create("pages", { slug: "offen", title: "Neuer Titel", text: "Neu", status: "published" }, { locale: "de" }));
+    await next.delivery.publish("pages", id);
+    expect(await recover(next)).toEqual([INDEXES_STALE, LLMS_STALE, SEARCH_STALE].sort());
+    expect(next.stored()).toEqual(wanted);
+    expect(expectOk(await next.delivery.readStaleStatus()).exports).toMatchObject({ indexes: { skipped: true }, llmsFull: { skipped: true }, search: { skipped: true } });
+    next.advance(HOUR);
+    const again = await recover(next);
+    expect([LLMS_STALE, SEARCH_STALE].filter((name) => again.includes(name))).toEqual([]);
+    expect(next.stored()).toEqual(wanted);
+    next.state.down = false;
+    expectOk(await next.delivery.publish("pages", id));
+    await recover(next);
+    for (const name of ["llms.txt", "llms-full.txt"]) expect(next.text(name)).toContain("Neuer Titel");
+  });
+
+  it("lose a withdrawn page also after an export that failed in between", async () => {
+    const h = await harness();
+    const id = await h.page("intern", { title: SECRET, text: SECRET });
+    await h.exportAll();
+    h.state.down = true;
+    await h.page("neu");
+    const put = h.blobs.put.bind(h.blobs);
+    h.blobs.put = async () => err(failure("TRANSIENT", "the store is down"));
+    await h.withdraw(id);
+    await h.delivery.exportIndexes();
+    await h.delivery.exportLlmsFull();
+    h.blobs.put = put;
+    await h.exportAll();
+    expect(Object.values(h.stored()).join("")).not.toContain(SECRET);
+    expect(Object.values(h.stored()).join("")).not.toContain("/intern");
   });
 });
 

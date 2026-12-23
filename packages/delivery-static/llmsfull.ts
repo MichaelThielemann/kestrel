@@ -4,7 +4,7 @@ import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { IndexEntry } from "./entries.ts";
 import type { ExportCount, IndexCollection } from "./indexes.ts";
 import { BODY_HEADING_OFFSET, bodyOf, extractMain, htmlToMarkdown, LLMS_FULL_KEY, llmsFullPieces, type LlmsFullPage, type LlmsHeader } from "./llms.ts";
-import { filesDigest, stoppedFailure, WRITE_ROUNDS, type OwnedFiles } from "./ownedfiles.ts";
+import { filesDigest, leftAsTheyAre, stoppedFailure, WRITE_ROUNDS, type OwnedFiles } from "./ownedfiles.ts";
 import { holdsForeignPage } from "./searchfiles.ts";
 
 const LLMS_CACHE_CHARS = 8 * 1024 * 1024;
@@ -19,7 +19,8 @@ export interface LlmsFullDeps {
   collect(): Promise<Result<IndexCollection, KestrelError>>;
   header(): Promise<Result<LlmsHeader, KestrelError>>;
   sections<T>(entries: readonly IndexEntry[], map: (entry: IndexEntry) => T): Array<{ heading: string; items: T[] }>;
-  publishedExists(): Promise<Result<boolean, KestrelError>>;
+  /** Whether published documents wait for their first render and no export has written the file before. */
+  waitsForRender(): Promise<Result<boolean, KestrelError>>;
   interleave(): Promise<void>;
   stopping(): boolean;
 }
@@ -93,11 +94,9 @@ export function createLlmsFull(deps: LlmsFullDeps): (alone?: boolean) => Promise
     const collected = await deps.collect();
     if (isErr(collected)) return collected;
     const { candidates, entries, seen } = collected.value;
-    if (candidates === 0 && basis.value.length === 0) {
-      const published = await deps.publishedExists();
-      if (isErr(published)) return published;
-      if (published.value) return ok({ entries: 0, skipped: true, seen: seen.html, files: filesDigest([]) });
-    }
+    const waits = candidates === 0 ? await deps.waitsForRender() : ok(false);
+    if (isErr(waits)) return waits;
+    if (waits.value) return ok({ entries: 0, skipped: true, seen: seen.html, ...leftAsTheyAre(basis.value.length === 0 ? [] : [[LLMS_FULL_KEY, basis.value]]) });
     const head = await deps.header();
     if (isErr(head)) return head;
     let missingMain = false;

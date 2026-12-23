@@ -254,15 +254,13 @@ describe("unlistedPaths", () => {
     await s.page("offen", "Rathaus");
     await exportAll(s.first);
     s.files.set("site/llms-full.txt", new TextEncoder().encode("### Belegschaft\n\nSource: https://example.org/intern"));
-    expectOk(await s.db.deleteMany("delivery_publish_status", {}));
-    expectOk(await s.db.deleteMany("delivery_state", { id: { in: ["sitemap", "robots", "llms", "llmsFull"] } }));
+    for (const collection of ["delivery_publish_status", "delivery_state"]) expectOk(await s.db.deleteMany(collection, {}));
     const next = await s.start(["/intern"]);
     await exportAll(next);
     expect(s.naming("/intern")).toEqual(["llms-full.txt"]);
     const [page] = expectOk(await s.content.list("pages", {}, { locale: "de" })).items;
     expectOk(await next.publish("pages", page?.id ?? ""));
     expectOk(await next.exportIndexes());
-    expectOk(await next.exportSearchIndex());
     expect(s.naming("/intern")).toEqual([]);
     expect(s.naming("/offen")).toEqual(EVERY);
   });

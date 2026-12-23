@@ -18,6 +18,8 @@ export interface RecordedOutcome extends ExportOutcome {
   seen: string | null;
   /** The digest of the files it wrote. */
   files: string | null;
+  /** Whether this export or one before it succeeded without being skipped. */
+  wrote: boolean;
 }
 
 /** What the last outcome of an export has to match while its files hold. */
@@ -97,6 +99,7 @@ export function createExportfiles(rt: Runtime) {
           return ok();
         }),
       publishedExists: () => rt.orphans.publishedWithoutRow("withheld"),
+      hasWritten: (writes) => hasWritten({ indexes: INDEXES_OUTCOME, llmsFull: LLMS_FULL_OUTCOME, search: SEARCH_OUTCOME }[writes]),
       records: indexFileRecords(),
       stopping: () => state.stopping,
       interleave: () => rt.scheduler.runDueIndexes(),
@@ -117,10 +120,15 @@ export function createExportfiles(rt: Runtime) {
     if (raw === null || raw === undefined) return ok(null);
     try {
       const parsed: unknown = JSON.parse(raw);
-      return ok(isOutcome(parsed) ? { at: parsed.at, entries: parsed.entries, error: parsed.error, skipped: parsed.skipped === true, startedAt: typeof parsed.startedAt === "number" ? parsed.startedAt : 0, key: textOf(parsed.key), seen: textOf(parsed.seen), files: textOf(parsed.files) } : null);
+      return ok(isOutcome(parsed) ? { at: parsed.at, entries: parsed.entries, error: parsed.error, skipped: parsed.skipped === true, startedAt: typeof parsed.startedAt === "number" ? parsed.startedAt : 0, key: textOf(parsed.key), seen: textOf(parsed.seen), files: textOf(parsed.files), wrote: parsed.wrote === true || (parsed.error === null && parsed.skipped !== true) } : null);
     } catch {
       return ok(null);
     }
+  };
+
+  const hasWritten = async (id: string): Promise<Result<boolean, DeliveryError>> => {
+    const last = await readRecorded(id);
+    return isErr(last) ? last : ok(last.value?.wrote === true);
   };
 
   const readOutcome = async (id: string): Promise<Result<ExportOutcome | null, DeliveryError>> => {
@@ -168,7 +176,8 @@ export function createExportfiles(rt: Runtime) {
     if (ran !== undefined && !isErr(outcome) && outcome.value.skipped !== true) logged("could not record the options of an export, the next index export repeats it", { id })(await recordApplied(ran));
     const entry: ExportOutcome = isErr(outcome) ? { at: now(), entries: 0, error: outcome.error.message, skipped: false } : { at: now(), entries: outcome.value.entries, error: null, skipped: outcome.value.skipped === true };
     const { seen, files } = isErr(outcome) ? {} : outcome.value;
-    logged("could not record the outcome of an export", { id })(await writeState(id, JSON.stringify({ ...entry, ...began, seen, files })));
+    const before = entry.error === null && !entry.skipped ? ok(true) : await hasWritten(id);
+    logged("could not record the outcome of an export", { id })(await writeState(id, JSON.stringify({ ...entry, ...began, seen, files, wrote: !isErr(before) && before.value })));
     return isErr(outcome) ? err(transientOnly(outcome.error, "index export")) : ok({ entries: outcome.value.entries });
   };
 

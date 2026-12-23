@@ -679,7 +679,7 @@ describe("the text kept in memory", () => {
           if (state.collects === state.failCollectAt) return err(failure("TRANSIENT", "database gone"));
           return ok({ candidates: state.pages.length, entries: state.pages, seen: { list: "", html: "seen", paths: new Map<string, string>() } });
         },
-        publishedExists: async () => ok(false),
+        waitsForRender: async () => ok(false),
         records: {
           all: async () => ok(stored),
           read: async (name) => ok(stored.get(name) ?? []),

@@ -5,7 +5,7 @@ import { copyKeyOf } from "./compress.ts";
 import { nextTurn, sha256, sha256InSlices } from "./encoding.ts";
 import type { IndexEntry } from "./entries.ts";
 import type { ExportCount, IndexCollection } from "./indexes.ts";
-import { createOwnedFiles, filesDigest, isCertain, recordedDigest, stoppedFailure, WRITE_ROUNDS, type OwnedFilePut, type OwnedFileRecord, type OwnedFileRecords } from "./ownedfiles.ts";
+import { createOwnedFiles, filesDigest, isCertain, leftAsTheyAre, recordedDigest, stoppedFailure, WRITE_ROUNDS, type OwnedFilePut, type OwnedFileRecord, type OwnedFileRecords } from "./ownedfiles.ts";
 import { cutAtWord, SEARCH_CONTENT_TYPE, SEARCH_DIRECTORY, searchEntryOf, searchFileName, searchLinePieces, searchLinesOf, searchTextOf, type SearchText } from "./search.ts";
 
 const SEARCH_CACHE_CHARS = 16 * 1024 * 1024;
@@ -37,7 +37,8 @@ export interface SearchFilesDeps {
   locales: readonly string[];
   /** Every page the index files list, read afresh, and how many outputs serve a file. */
   collect(): Promise<Result<IndexCollection, KestrelError>>;
-  publishedExists(): Promise<Result<boolean, KestrelError>>;
+  /** Whether published documents wait for their first render and no export has written the files before. */
+  waitsForRender(): Promise<Result<boolean, KestrelError>>;
   records: OwnedFileRecords;
   stopping(): boolean;
   /** Runs work that came due meanwhile; called before each page an export reads, never while a file is being written. */
@@ -229,12 +230,11 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     const collected = await deps.collect();
     if (isErr(collected)) return collected;
     const seen = collected.value.seen.html;
-    const recorded = await deps.records.all();
-    if (isErr(recorded)) return recorded;
-    if (collected.value.candidates === 0 && recorded.value.size === 0) {
-      const published = await deps.publishedExists();
-      if (isErr(published)) return published;
-      if (published.value) return ok({ entries: 0, skipped: true, seen, files: filesDigest([]) });
+    const waits = collected.value.candidates === 0 ? await deps.waitsForRender() : ok(false);
+    if (isErr(waits)) return waits;
+    if (waits.value) {
+      const recorded = await deps.records.all();
+      return isErr(recorded) ? recorded : ok({ entries: 0, skipped: true, seen, ...leftAsTheyAre([...recorded.value].filter(([name]) => isWritten(name))) });
     }
     const readPage = pageReader();
     for (const entry of collected.value.entries) {

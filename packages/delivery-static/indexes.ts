@@ -7,7 +7,7 @@ import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { nextTurn, sha256InSlices } from "./encoding.ts";
 import { createLlmsFull } from "./llmsfull.ts";
-import { createOwnedFiles, filesDigest, recordedDigest, stoppedFailure, WRITE_ROUNDS, type OwnedFileRecord, type OwnedFileRecords } from "./ownedfiles.ts";
+import { createOwnedFiles, filesDigest, leftAsTheyAre, recordedDigest, stoppedFailure, WRITE_ROUNDS, type OwnedFileRecord, type OwnedFileRecords } from "./ownedfiles.ts";
 import { pageUrl } from "./site-url.ts";
 import { createSearchFiles, type SearchFilesConfig, type SearchFilesDeps } from "./searchfiles.ts";
 import { buildLlmsTxt, LLMS_CONTENT_TYPE, LLMS_FULL_KEY, LLMS_KEY, type LlmsConfig, type LlmsHeader, type LlmsSection } from "./llms.ts";
@@ -157,6 +157,8 @@ export interface IndexFilesDeps {
   candidates(type: string, visit: (page: IndexCandidate[]) => Promise<Result<void, KestrelError>>): Promise<Result<void, KestrelError>>;
   /** Whether a document of a delivered type is published in a delivered locale whose output is not withheld. */
   publishedExists(): Promise<Result<boolean, KestrelError>>;
+  /** Whether an export has ever succeeded without being skipped. Until then the files may come from a database that was lost, so an export that finds no rendered page leaves them alone. */
+  hasWritten(writes: "indexes" | "llmsFull" | "search"): Promise<Result<boolean, KestrelError>>;
   /** What is stored in the files directly under the prefix. */
   records: OwnedFileRecords;
   stopping(): boolean;
@@ -374,6 +376,12 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     return ok({ candidates, entries: dedupeEntries(entries), seen: watched.seen() });
   };
 
+  const waitsForRender = async (writes: "indexes" | "llmsFull" | "search"): Promise<Result<boolean, KestrelError>> => {
+    const written = await deps.hasWritten(writes);
+    if (isErr(written) || written.value) return isErr(written) ? written : ok(false);
+    return deps.publishedExists();
+  };
+
   const searchFiles = createSearchFiles(
     { ...config.search, prefix: config.prefix, precompress: config.precompress === true, claimTtlMs: config.claimTtlMs },
     {
@@ -383,7 +391,7 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
       copiesReady: deps.copiesReady,
       locales: deps.locales,
       collect,
-      publishedExists: () => deps.publishedExists(),
+      waitsForRender: () => waitsForRender("search"),
       records: deps.searchRecords,
       stopping: () => deps.stopping(),
       interleave: () => deps.interleave(),
@@ -441,16 +449,16 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     };
     const leftGone = await files.removeOthers(kept);
     if (isErr(leftGone)) return leftGone;
-    if (candidates === 0 && !records.has(SITEMAP_KEY) && !records.has(LLMS_KEY)) {
-      const published = await deps.publishedExists();
-      if (isErr(published)) return published;
-      if (published.value) {
-        logWarn(logger, "delivery/static: published documents exist but none has a rendered output yet; sitemap.xml and llms.txt are left as they are");
-        const present = sitemapOn ? await sitemapPresent() : ok(false);
-        if (isErr(present)) return present;
-        const robots = await writeRobots(present.value);
-        return isErr(robots) ? robots : ok({ entries: 0, skipped: true, seen: list, files: filesDigest(hashes), again });
-      }
+    const waits = candidates === 0 ? await waitsForRender("indexes") : ok(false);
+    if (isErr(waits)) return waits;
+    if (waits.value) {
+      logWarn(logger, "delivery/static: published documents exist but none has a rendered output yet; sitemap.xml and llms.txt are left as they are");
+      const present = sitemapOn ? await sitemapPresent() : ok(false);
+      if (isErr(present)) return present;
+      const robots = await writeRobots(present.value);
+      if (isErr(robots)) return robots;
+      const left = [...records].filter(([name]) => listing.has(name) && !hashes.has(name));
+      return ok({ entries: 0, skipped: true, seen: list, ...leftAsTheyAre([...left, ...[...hashes].map(([name, hash]) => [name, [{ hash, owners: "" }]] as const)]), again });
     }
     const head = await header();
     if (isErr(head)) return head;
@@ -497,7 +505,7 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     collect,
     header,
     sections: sectionsOf,
-    publishedExists: () => deps.publishedExists(),
+    waitsForRender: () => waitsForRender("llmsFull"),
     interleave: () => deps.interleave(),
     stopping: () => deps.stopping(),
   });

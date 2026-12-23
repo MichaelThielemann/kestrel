@@ -120,6 +120,12 @@ export function recordedDigest(records: Iterable<readonly [name: string, record:
   return known.every(([, record]) => isCertain(record)) ? filesDigest(known.map(([name, record]) => [name, record[0]?.hash ?? ""])) : null;
 }
 
+/** What the outcome of an export that wrote nothing says about the files it left, so that it holds until one of them changes. */
+export function leftAsTheyAre(records: Iterable<readonly [name: string, record: OwnedFileRecord]>): { files?: string } {
+  const files = recordedDigest(records);
+  return files === null ? {} : { files };
+}
+
 const isSame = (one: OwnedFileVersion, other: OwnedFileVersion): boolean => one.write === other.write && one.hash === other.hash && one.owners === other.owners;
 
 function isUnchanged(before: OwnedFileRecord, now: OwnedFileRecord): boolean {
