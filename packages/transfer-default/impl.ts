@@ -204,7 +204,7 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
   const attached: Attached = { remapped: new Set(), notChecked: [], chunks: new Map(), omittedByRead: new Map(), kestrelVersion: "unknown" };
   const scheduler = createScheduler(config, { ...deps, db, now }, { remapped: () => attached.remapped });
   const exporter = createExporter(config, { ...deps, db, now }, { chunkOf: (pipeline) => attached.chunks.get(pipeline) ?? null, omittedByRead: (pipeline) => attached.omittedByRead.get(pipeline) ?? [], kestrelVersion: () => attached.kestrelVersion });
-  const control = createControl(config, { db, now });
+  const control = createControl(config, { db, now, logger: deps.logger });
   const view = async (row: Result<JobRow, KestrelError>): Promise<Result<JobView, KestrelError>> => (isErr(row) ? row : ok(viewOf(row.value, config.exports, attached.notChecked)));
   for (const [name, schema, options] of [[JOBS, JOBS_SCHEMA, undefined], [ENTRIES, ENTRIES_SCHEMA, { indexes: ENTRIES_INDEXES }]] as const) {
     const ensured = await db.ensureCollection(name, schema, options);

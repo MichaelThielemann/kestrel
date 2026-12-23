@@ -1,0 +1,239 @@
+import { randomUUID } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { failure } from "@michaelthielemann/kestrel/errors";
+import { err, ok } from "@michaelthielemann/kestrel/result";
+import type { EventData } from "@michaelthielemann/kestrel-contracts/events";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
+import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
+import { configSchema } from "./config.ts";
+import { createTransferDefault } from "./impl.ts";
+import { ENTRIES, JOBS, UNCHECKED, UNSCHEDULED, type EntryRow, type JobRow } from "./store.ts";
+
+const ANNA = "user-anna";
+const START = Date.parse("2026-12-01T10:00:00.000Z");
+const STUCK_MS = 60_000;
+const JUDGED = { state: "settled", check: { status: "conflict", reason: "username" } } as const;
+
+const BUSY = { code: "TRANSIENT", message: "the store is busy" };
+
+type Write = "claim" | "entries";
+
+async function harness() {
+  const db = createFakePersistence();
+  const raised: EventData[] = [];
+  const before: Partial<Record<Write | "first", () => Promise<unknown>>> = {};
+  const refuse = new Set<Write>();
+  const errors: Array<{ message: string; data: unknown }> = [];
+  const logger: Logger = { ...silentLogger, error: (message, data) => void errors.push({ message, data }) };
+  const miss = new Set<Write>();
+  const wrapped: Persistence = {
+    ...db,
+    async updateMany(collection, filter, patch) {
+      const write: Write | undefined = collection === ENTRIES ? "entries" : collection === JOBS && "phase" in patch ? "claim" : undefined;
+      if (write !== undefined) {
+        for (const when of ["first", write] as const) {
+          const hook = before[when];
+          delete before[when];
+          await hook?.();
+        }
+        if (miss.has(write)) return ok(0);
+        if (refuse.has(write)) return err(failure("TRANSIENT", "the store is busy", { details: { reason: "storage-busy" } }));
+      }
+      return db.updateMany(collection, filter, patch);
+    },
+  };
+  let clock = START;
+  const config = configSchema.parse({ routes: [{ pipeline: "importUser", save: "createUser", kind: "user" }, { pipeline: "importUpdateUser", save: "updateUser", kind: "updateUser" }, { pipeline: "importDeactivateUser", save: "deactivateUser", kind: "deactivateUser" }], stuckAfterSeconds: STUCK_MS / 1000 });
+  const events = { emit: async (_event: string, data: EventData) => void raised.push(data), on: () => () => undefined };
+  const transfer = await createTransferDefault(config, { db: wrapped, blobs: createFakeBlobstore(), events, logger, now: () => clock });
+  const job = expectOk(
+    await db.createOne<JobRow>(JOBS, { id: randomUUID(), userId: ANNA, size: 0, sha256: "", received: 0, parts: [], createdAt: START, updatedAt: START, expiresAt: START + 86_400_000, failure: null, manifest: null, phase: "checked", ...UNCHECKED, mode: "import", nonce: "first", generation: 1 }),
+  );
+  const entry = async (patch: Partial<EntryRow>): Promise<string> =>
+    expectOk(await db.createOne<EntryRow>(ENTRIES, { id: randomUUID(), jobId: job.id, n: 0, area: "users", collection: null, locale: null, sourceId: randomUUID(), file: null, data: { username: "clara", roles: [], active: true }, state: "staged", ...UNSCHEDULED, passes: [], updatedAt: START, ...patch })).id;
+  const set = async (patch: Partial<JobRow>): Promise<unknown> => expectOk(await db.updateMany<JobRow>(JOBS, { id: job.id }, patch));
+  const record = async (id: string, patch: Partial<EntryRow>): Promise<unknown> => expectOk(await db.updateOne<EntryRow>(ENTRIES, id, patch));
+  const jobRow = async (): Promise<JobRow | null> => expectOk(await db.findOne<JobRow>(JOBS, { id: job.id }));
+  const entryRow = async (id: string): Promise<EntryRow | null> => expectOk(await db.findOne<EntryRow>(ENTRIES, { id }));
+  const rows = async (): Promise<EntryRow[]> => expectOk(await db.findMany<EntryRow>(ENTRIES, { jobId: job.id }, { sort: { n: "asc" }, limit: 10 })).items;
+  return { transfer, jobId: job.id, before, refuse, miss, raised, errors, rows, record, entry, set, jobRow, entryRow, wait: (ms: number) => (clock += ms) };
+}
+
+describe("a check that starts while the job changes", () => {
+  it("leaves the entries as they are when another request took the job first", async () => {
+    const h = await harness();
+    const id = await h.entry(JUDGED);
+    h.before.claim = () => h.set({ phase: "importing" });
+    expect(expectErr(await h.transfer.check(h.jobId, ANNA, "import"), "CONFLICT").details).toEqual({ reason: "phase", phase: "importing" });
+    expect(await h.entryRow(id)).toMatchObject(JUDGED);
+  });
+
+  it("lets the import that was confirmed first write its entries", async () => {
+    const h = await harness();
+    const id = await h.entry({ state: "settled", check: { status: "new" } });
+    h.before.first = async () => expectOk(await h.transfer.confirm(h.jobId, ANNA, "skip", false));
+    expect(expectErr(await h.transfer.check(h.jobId, ANNA, "import"), "CONFLICT")).toMatchObject({
+      message: "transfer/default: the job changed in the meantime and is now in phase importing, so this request started no check",
+      details: { reason: "phase", phase: "importing" },
+    });
+    for (let pass = 0; pass < 2; pass++) expectOk(await h.transfer.scheduler.advance());
+    expect(await h.entryRow(id)).toMatchObject({ state: "scheduled", pass: "import" });
+    expect(h.raised).toHaveLength(1);
+  });
+
+  it("keeps what an import under way recorded, and the entry that will deactivate a user", async () => {
+    const h = await harness();
+    const id = await h.entry({ state: "settled", check: { status: "changed", existingId: randomUUID() }, data: { username: "clara", roles: [], active: false } });
+    let planned: EntryRow[] = [];
+    h.before.first = async () => {
+      expectOk(await h.transfer.confirm(h.jobId, ANNA, "overwrite", false));
+      expectOk(await h.transfer.scheduler.advance());
+      await h.record(id, { state: "settled", outcome: "updated" });
+      planned = await h.rows();
+    };
+    expectErr(await h.transfer.check(h.jobId, ANNA, "import"), "CONFLICT");
+    expect(planned.map((row) => [row.area, row.outcome, row.state])).toEqual([["users", "updated", "settled"], ["flag", null, "pending"]]);
+    expect(await h.rows()).toEqual(planned);
+  });
+
+  it("cannot be confirmed with entries whose earlier verdict is gone", async () => {
+    const h = await harness();
+    await h.entry(JUDGED);
+    h.refuse.add("entries");
+    await h.transfer.check(h.jobId, ANNA, "import");
+    h.refuse.clear();
+    expect(expectErr(await h.transfer.confirm(h.jobId, ANNA, "skip", false), "CONFLICT").details).toEqual({ reason: "phase", phase: "checking" });
+  });
+
+  it("checks nothing with the earlier verdicts when it is cut off, and transfer.advance goes on with it", async () => {
+    const h = await harness();
+    const id = await h.entry(JUDGED);
+    h.refuse.add("entries");
+    expect(expectOk(await h.transfer.check(h.jobId, ANNA, "import")).phase).toBe("checking");
+    expect(h.errors).toEqual([{ message: "transfer/default: the check was started, and resetting its entries failed; transfer.advance resets them after stuckAfterSeconds", data: expect.objectContaining({ jobId: h.jobId, reason: "storage-busy" }) as unknown }]);
+    h.refuse.clear();
+    expectOk(await h.transfer.scheduler.advance());
+    expect(h.raised).toEqual([]);
+    expect(await h.jobRow()).toMatchObject({ phase: "checking" });
+
+    h.wait(STUCK_MS + 1);
+    expectOk(await h.transfer.scheduler.advance());
+    expectOk(await h.transfer.scheduler.advance());
+    expect(h.raised).toHaveLength(1);
+    expect(await h.entryRow(id)).toMatchObject({ state: "scheduled", pass: "check", check: null });
+  });
+
+  it("raises the entries in the first pass of transfer.advance when nothing gets in its way", async () => {
+    const h = await harness();
+    const id = await h.entry(JUDGED);
+    expectOk(await h.transfer.check(h.jobId, ANNA, "import"));
+    expect(await h.entryRow(id)).toMatchObject({ state: "staged", check: null });
+    expectOk(await h.transfer.scheduler.advance());
+    expect(h.raised).toHaveLength(1);
+  });
+});
+
+describe("a retry that starts while the job changes", () => {
+  const FAILED = { state: "settled", pass: "import", route: "importUser", wave: 0, outcome: "failed", failure: BUSY } as const;
+  const UNLINKED = { state: "settled", pass: "import", wave: 0, outcome: "deferred", reason: "target-not-imported" } as const;
+
+  it("keeps the causes and answers with the phase of the job when another request took it first", async () => {
+    const h = await harness();
+    await h.set({ phase: "finished", planned: true });
+    const id = await h.entry(FAILED);
+    h.before.first = () => h.set({ phase: "importing" });
+    expect(expectErr(await h.transfer.retry(h.jobId, ANNA), "CONFLICT")).toMatchObject({
+      message: "transfer/default: the job changed in the meantime and is now in phase importing, so this request changed nothing",
+      details: { reason: "phase", phase: "importing" },
+    });
+    expect(await h.entryRow(id)).toMatchObject(FAILED);
+  });
+
+  it("is refused, with the causes kept, when its claim matches no job", async () => {
+    const h = await harness();
+    await h.set({ phase: "finished", planned: true });
+    const id = await h.entry(FAILED);
+    h.miss.add("claim");
+    expect(expectErr(await h.transfer.retry(h.jobId, ANNA), "CONFLICT").details).toEqual({ reason: "phase", phase: "finished" });
+    expect(await h.entryRow(id)).toMatchObject(FAILED);
+    h.miss.clear();
+    expect(expectOk(await h.transfer.retry(h.jobId, ANNA)).phase).toBe("importing");
+  });
+
+  it.each([
+    { what: "a failed entry", row: FAILED },
+    { what: "an entry without its reference", row: UNLINKED },
+  ])("can be repeated after the store refused the claim, with $what", async ({ row }) => {
+    const h = await harness();
+    await h.set({ phase: "finished", planned: true });
+    const id = await h.entry(row);
+    h.refuse.add("claim");
+    expectErr(await h.transfer.retry(h.jobId, ANNA), "TRANSIENT");
+    expect(await h.entryRow(id)).toMatchObject(row);
+    h.refuse.clear();
+    expect(expectOk(await h.transfer.retry(h.jobId, ANNA)).phase).toBe("importing");
+  });
+
+  it("is finished by transfer.advance when it was cut off after the claim, and the job does not end before", async () => {
+    const h = await harness();
+    await h.set({ phase: "finished", planned: true });
+    const id = await h.entry(FAILED);
+    h.refuse.add("entries");
+    expect(expectOk(await h.transfer.retry(h.jobId, ANNA)).phase).toBe("importing");
+    expect(h.errors).toEqual([{ message: "transfer/default: the retry was started, and scheduling its entries failed; transfer.advance schedules them after stuckAfterSeconds", data: expect.objectContaining({ jobId: h.jobId, reason: "storage-busy" }) as unknown }]);
+    h.refuse.clear();
+    expectOk(await h.transfer.scheduler.advance());
+    expect(await h.jobRow()).toMatchObject({ phase: "importing" });
+    expect(await h.entryRow(id)).toMatchObject(FAILED);
+
+    h.wait(STUCK_MS + 1);
+    for (let pass = 0; pass < 2; pass++) expectOk(await h.transfer.scheduler.advance());
+    expect(await h.entryRow(id)).toMatchObject({ state: "scheduled", pass: "import", outcome: null, failure: null });
+    expect(h.raised).toHaveLength(1);
+  });
+
+  it.each([
+    { what: "an entry", row: { state: "pending", pass: "import", wave: 0 } },
+    { what: "a reference", row: { state: "settled", pass: "import", wave: 0, outcome: "deferred", relink: true } },
+  ] as const)("takes up $what that a retry of an earlier release left waiting in a finished job", async ({ row }) => {
+    const h = await harness();
+    await h.set({ phase: "finished", planned: true });
+    await h.entry(row);
+    expect(expectOk(await h.transfer.retry(h.jobId, ANNA)).phase).toBe("importing");
+  });
+
+  it("still refuses a job that has nothing to try again", async () => {
+    const h = await harness();
+    await h.set({ phase: "finished", planned: true });
+    await h.entry({ state: "settled", pass: "import", wave: 0, outcome: "created" });
+    await h.entry({ n: 1, state: "settled", pass: "relink", wave: 0, outcome: "deferred", relink: true, reason: "changed-since-check" });
+    expect(expectErr(await h.transfer.retry(h.jobId, ANNA), "CONFLICT").details).toEqual({ reason: "none-failed" });
+    expect(await h.jobRow()).toMatchObject({ phase: "finished" });
+  });
+});
+
+describe("a cancel during the relink pass", () => {
+  it.each(["changed-since-check", "version-not-noted"])("keeps the reason %s of an entry the pass left alone", async (reason) => {
+    const h = await harness();
+    await h.set({ phase: "relinking", planned: true });
+    const left = await h.entry({ state: "settled", pass: "relink", outcome: "deferred", relink: true, reason });
+    const lost = await h.entry({ n: 1, state: "settled", pass: "import", outcome: "deferred", relink: true, reason: "written-before-lost-outcome" });
+    expectOk(await h.transfer.cancel(h.jobId));
+    expect(await h.entryRow(left)).toMatchObject({ outcome: "deferred", reason });
+    expect(await h.entryRow(lost)).toMatchObject({ outcome: "deferred", reason: "relink-not-run" });
+  });
+
+  it("keeps the reason of an entry whose target the import did not write", async () => {
+    const h = await harness();
+    await h.set({ phase: "relinking", planned: true });
+    const lacking = await h.entry({ state: "settled", pass: "import", outcome: "deferred", reason: "target-not-imported", relink: false });
+    const waiting = await h.entry({ n: 1, state: "pending", pass: "relink", outcome: "deferred", relink: true });
+    const written = await h.entry({ n: 2, state: "settled", pass: "import", outcome: "deferred", relink: true });
+    expectOk(await h.transfer.cancel(h.jobId));
+    expect(await h.entryRow(lacking)).toMatchObject({ state: "settled", outcome: "deferred", reason: "target-not-imported" });
+    for (const id of [waiting, written]) expect(await h.entryRow(id)).toMatchObject({ state: "settled", outcome: "deferred", reason: "relink-not-run" });
+  });
+});

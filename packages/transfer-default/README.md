@@ -230,6 +230,11 @@ entry that was started and left no outcome has the `reason` `no-outcome` or `att
 entry whose write landed before its outcome was recorded counts as created, and in a migration says it may have
 been written by this job. `transfer.retry` schedules the failed entries of a finished job again.
 
+`transfer.check` and `transfer.retry` take the job first and change its entries only then. When two requests meet, or one
+meets a `transfer.confirm`, the later one is answered `409` with the phase the job is in now, and has changed nothing. A
+request that is cut off while it changes the entries is finished by `transfer.advance` after `stuckAfterSeconds`; until
+then it starts no entry of the job.
+
 **Watching a job.** While an import runs its waves, the job's `step: { current, total }` says which of the waves it
 planned is running, for a display such as "step 2 of 5"; it is `null` before the import planned, in the relink pass
 that may follow, in every other phase and for an export. A retry runs again through the waves it planned first.

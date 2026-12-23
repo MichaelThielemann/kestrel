@@ -100,7 +100,7 @@ describe("a request the phase of the job does not allow", () => {
     expect(told(await transfer.cancel(await raced("importing", "finished")), "CONFLICT")).toEqual(moved("finished"));
     expect(told(await transfer.stage(await raced("uploaded", "staging"), ANNA), "CONFLICT")).toEqual(moved("staging"));
     const checked = await raced("checked", "importing");
-    expect(told(await transfer.check(checked, ANNA, "import"), "CONFLICT")).toEqual({ message: "transfer/default: the job changed in the meantime and is now in phase importing, so no check was started", details: { reason: "phase", phase: "importing" } });
+    expect(told(await transfer.check(checked, ANNA, "import"), "CONFLICT")).toEqual({ message: "transfer/default: the job changed in the meantime and is now in phase importing, so this request started no check", details: { reason: "phase", phase: "importing" } });
     expect(expectOk(await db.count(JOBS, {}))).toBe(4);
   });
 });
@@ -315,7 +315,7 @@ describe("the log line of an event that was not raised", () => {
     const cause = new Error("connect ECONNREFUSED");
     const { transfer, jobRow, entryRow, lines } = await harness({}, () => Promise.reject(new Error("the event was not delivered", { cause })));
     await jobRow({ kind: "export", plan: plan() });
-    const job = await jobRow({ kind: "import", phase: "checking", mode: "migration", userId: "user-ben" });
+    const job = await jobRow({ kind: "import", phase: "checking", mode: "migration", planned: true, userId: "user-ben" });
     await entryRow({ jobId: job.id });
     expectOk(await transfer.exporter.advance());
     expectOk(await transfer.scheduler.advance());

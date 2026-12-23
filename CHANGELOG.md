@@ -1612,6 +1612,18 @@ section and later are checked against the rule reference.
   shows it as `new` before anything is written.
 - `transfer-default`: looking up the entry of a run and the entries of a document no longer reads every entry of the job. Two
   indexes on `transfer_entries` for it are built at the first start.
+- `transfer-default`: `transfer.check` that loses against another request, such as a `transfer.confirm`, leaves the
+  entries alone. It reset them first and was refused only then: the import that had won could finish without writing
+  anything, lose the report of documents it had replaced, or leave an account active that the file marks inactive. The
+  message for the loser now ends in `so this request started no check`, because the winner may have started one.
+- `transfer-default`: `transfer.retry` that loses against another request is refused with `409` and leaves the entries
+  alone, where it answered as if it had started, had erased the causes of the failures and left the job `finished`. A
+  retry the store refuses can be repeated, where the next one was refused as `none-failed`, and one takes up what such a
+  retry of an earlier release left behind.
+- `transfer-default`: a check or a retry that is cut off while it changes the entries is finished by `transfer.advance`
+  after `stuckAfterSeconds`.
+- `transfer-default`: `transfer.cancel` during the relink pass keeps the reason of an entry the pass is done with, such as
+  `target-not-imported`, where it turned it into `relink-not-run`.
 - `core`: the boot error for a step without its argument names the form to write and what the argument is for.
 - `transfer-default`: an import with `conflictMode` `overwrite` writes the translations of a stored document whose own entry
   it leaves out, for broken references or hidden blocks, as the report of the check announced. They were skipped as

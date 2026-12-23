@@ -1,15 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import { errorData, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { TransferConfig } from "./config.ts";
 import { chosenBlockFields } from "./hidden-blocks.ts";
 import { BLOCK_FIELDS_HINT } from "./hints.ts";
+import { hasUndone, prepareEntries, UNDER_WAY, WAITS_FOR_REFERENCES, type ClaimedJob } from "./claims.ts";
 import { changedMeanwhile, wrongPhase } from "./phase.ts";
 import type { TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { OverwritePlan } from "./plan.ts";
-import { ENTRIES, JOBS, UNSCHEDULED, type ConflictMode, type EntryCheck, type EntryFailure, type EntryRow, type JobKind, type JobRow, type Mode, type Outcome, type Pass, type Summary } from "./store.ts";
+import { ENTRIES, JOBS, type ConflictMode, type EntryCheck, type EntryFailure, type EntryRow, type JobKind, type JobRow, type Mode, type Outcome, type Pass, type Summary } from "./store.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -49,10 +51,14 @@ function labelOf(row: EntryRow): string | null {
 }
 
 /** What the job's creator and the holders of the import permission do with a job: check, confirm, cancel, retry, read its report. */
-export function createControl(config: TransferConfig, deps: { db: Persistence; now: () => number }) {
+export function createControl(config: TransferConfig, deps: { db: Persistence; now: () => number; logger?: Logger | undefined }) {
   const { db, now } = deps;
+  const prepare = async (job: ClaimedJob, unfinished: string): Promise<void> => {
+    const prepared = await prepareEntries(db, job, now);
+    if (isErr(prepared)) deps.logger?.error(`transfer/default: ${unfinished} after stuckAfterSeconds`, { jobId: job.id, ...errorData(prepared.error) });
+  };
   return {
-    /** Starts the check pass of a staged or checked job of `userId` in `mode`; `omitHiddenBlocks` drops the hidden blocks of the incoming documents from the block fields their export routes name. */
+    /** Starts the check pass of a staged or checked job of `userId` in `mode`; `omitHiddenBlocks` drops the hidden blocks of the incoming documents from the block fields their export routes name. A reset of the entries that is cut off here is finished by `transfer.advance` before it checks one. */
     async check(jobId: string, userId: string, mode: Mode, omitHiddenBlocks = false): Promise<Result<JobRow, KestrelError>> {
       const job = await db.findOne<JobRow>(JOBS, { id: jobId });
       if (isErr(job)) return job;
@@ -64,14 +70,12 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
         const cause = content.length === 0 ? "the file holds no collection" : `no export route names a block field the file has for ${content.map((collection) => `"${collection}"`).join(", ")}`;
         return err(failure("VALIDATION", `transfer/default: omitHiddenBlocks has nothing to leave out, because ${cause}`, { details: { reason: "omit-hidden-blocks" }, ...(content.length === 0 ? {} : { hint: BLOCK_FIELDS_HINT }) }));
       }
-      const reset = await db.updateMany<EntryRow>(ENTRIES, { jobId }, { ...UNSCHEDULED, state: "staged", passes: [], updatedAt: now() });
-      if (isErr(reset)) return reset;
-      const removed = await db.deleteMany(ENTRIES, { jobId, area: { in: ["details", "flag"] } });
-      if (isErr(removed)) return removed;
       const at = now();
-      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: job.value.phase }, { phase: "checking", mode, nonce: randomUUID(), generation: job.value.generation + 1, summary: null, hiddenBlocks: null, overwrite: null, broken: null, incomplete: null, planned: false, wave: null, waves: null, conflictMode: null, removeHiddenBlocks: false, omitHiddenBlockFields: chosen === null ? null : Object.fromEntries(chosen), busyAt: 0, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS });
+      const nonce = randomUUID();
+      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: job.value.phase }, { phase: "checking", mode, nonce, generation: job.value.generation + 1, summary: null, hiddenBlocks: null, overwrite: null, broken: null, incomplete: null, planned: false, wave: null, waves: null, conflictMode: null, removeHiddenBlocks: false, omitHiddenBlockFields: chosen === null ? null : Object.fromEntries(chosen), busyAt: at, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS });
       if (isErr(updated)) return updated;
-      if (updated.value !== 1) return changedMeanwhile(db, jobId, "no check was started");
+      if (updated.value !== 1) return changedMeanwhile(db, jobId, "this request started no check");
+      await prepare({ id: jobId, phase: "checking", nonce }, "the check was started, and resetting its entries failed; transfer.advance resets them");
       const after = await db.findOne<JobRow>(JOBS, { id: jobId });
       return isErr(after) ? after : after.value === null ? err(failure("NOT_FOUND", "transfer/default: no such job")) : ok(after.value);
     },
@@ -106,33 +110,32 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       if (isErr(updated)) return updated;
       if (updated.value !== 1) return changedMeanwhile(db, jobId, "this request changed nothing");
       if (phase === "importing" || phase === "relinking") {
-        const deferred = await db.updateMany<EntryRow>(ENTRIES, { jobId, outcome: "deferred", state: { in: ["settled", "pending", "scheduled", "retrying"] } }, { state: "settled", reason: "relink-not-run", updatedAt: now() });
-        if (isErr(deferred)) return deferred;
-        const rows = await db.updateMany<EntryRow>(ENTRIES, { jobId, state: { in: ["pending", "scheduled", "retrying"] } }, { state: "settled", outcome: "cancelled", updatedAt: now() });
+        for (const waiting of WAITS_FOR_REFERENCES) {
+          const deferred = await db.updateMany<EntryRow>(ENTRIES, { jobId, outcome: "deferred", relink: true, ...waiting }, { state: "settled", reason: "relink-not-run", updatedAt: now() });
+          if (isErr(deferred)) return deferred;
+        }
+        const rows = await db.updateMany<EntryRow>(ENTRIES, { jobId, state: { in: UNDER_WAY } }, { state: "settled", outcome: "cancelled", updatedAt: now() });
         if (isErr(rows)) return rows;
       }
       const after = await db.findOne<JobRow>(JOBS, { id: jobId });
       return isErr(after) ? after : after.value === null ? err(failure("NOT_FOUND", "transfer/default: no such job")) : ok(after.value);
     },
 
-    /** Schedules the failed entries of a finished job of `userId` again, with the entries and references a stop left undone, under a new generation. */
+    /** Schedules the failed entries of a finished job of `userId` again, with the entries and references a stop left undone, under a new generation. A change of the entries that is cut off here is finished by `transfer.advance`. */
     async retry(jobId: string, userId: string): Promise<Result<JobRow, KestrelError>> {
       const job = await db.findOne<JobRow>(JOBS, { id: jobId });
       if (isErr(job)) return job;
       if (job.value === null) return err(failure("NOT_FOUND", "transfer/default: no such job"));
       if (job.value.userId !== userId) return err(failure("FORBIDDEN", "transfer/default: only the user who created the job can retry it", { details: { reason: "creator" } }));
       if (job.value.phase !== "finished" || job.value.kind === "export") return err(wrongPhase(job.value, `the ${job.value.kind} is in phase ${job.value.phase}, and only a finished import can retry its failed entries`));
-      const failed = await db.updateMany<EntryRow>(ENTRIES, { jobId, outcome: "failed" }, { state: "pending", outcome: null, failure: null, attempts: 0, runId: null, updatedAt: now() });
-      if (isErr(failed)) return failed;
-      const stopped = await db.updateMany<EntryRow>(ENTRIES, { jobId, outcome: "skipped", reason: "stopped" }, { state: "pending", outcome: null, reason: null, attempts: 0, runId: null, updatedAt: now() });
-      if (isErr(stopped)) return stopped;
-      const unlinked = await db.updateMany<EntryRow>(ENTRIES, { jobId, outcome: "deferred", reason: { in: ["relink-not-run", "target-not-imported"] } }, { relink: true, reason: null, updatedAt: now() });
-      if (isErr(unlinked)) return unlinked;
-      if (failed.value + stopped.value + unlinked.value === 0) return err(failure("CONFLICT", "transfer/default: the job has no failed entries and no unlinked references", { details: { reason: "none-failed" } }));
-      const next = await db.findMany<EntryRow>(ENTRIES, { jobId, state: "pending", pass: "import" }, { sort: { wave: "asc" }, limit: 1 });
-      if (isErr(next)) return next;
-      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: "finished" }, { phase: "importing", wave: next.value.items[0]?.wave ?? null, generation: job.value.generation + 1, finishedAt: null, updatedAt: now() });
+      const undone = await hasUndone(db, jobId);
+      if (isErr(undone)) return undone;
+      if (!undone.value) return err(failure("CONFLICT", "transfer/default: the job has no failed entries and no unlinked references", { details: { reason: "none-failed" } }));
+      const at = now();
+      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: "finished" }, { phase: "importing", planned: true, busyAt: at, wave: null, generation: job.value.generation + 1, finishedAt: null, updatedAt: at });
       if (isErr(updated)) return updated;
+      if (updated.value !== 1) return changedMeanwhile(db, jobId, "this request changed nothing");
+      await prepare({ id: jobId, phase: "importing", nonce: job.value.nonce }, "the retry was started, and scheduling its entries failed; transfer.advance schedules them");
       const after = await db.findOne<JobRow>(JOBS, { id: jobId });
       return isErr(after) ? after : after.value === null ? err(failure("NOT_FOUND", "transfer/default: no such job")) : ok(after.value);
     },

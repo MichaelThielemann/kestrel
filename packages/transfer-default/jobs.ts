@@ -10,6 +10,7 @@ import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { FoundRef, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
+import { isClaimed, resumeClaim } from "./claims.ts";
 import type { TransferConfig } from "./config.ts";
 import { checkPipelineOf, CONTENT_KINDS, scheduledEvent, type RouteKind, type TransferRoute } from "./derive.ts";
 import { documentOf, dropSettledNotes, eventData, givenUp, isStored, LANDED, withLines } from "./entryRun.ts";
@@ -367,6 +368,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   };
 
   const advanceJob = async (job: JobRow): Promise<KestrelError | null> => {
+    if (isClaimed(job)) return resumeClaim(db, job, now, stuckMs);
     const released = await release(job);
     if (released !== null) return released;
     if (job.phase === "checking") {
