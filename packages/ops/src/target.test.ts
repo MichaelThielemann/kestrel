@@ -333,6 +333,8 @@ describe("status", () => {
     const tool = memoryStore(new MemoryBucket("protect"));
     const denied: ObjectStore = { ...tool, delete: async () => Promise.reject(Object.assign(new Error("Access Denied"), { name: "AccessDenied", $metadata: { httpStatusCode: 403 } })) };
     expect(await probeProtection(tool, denied, LOCATION, "r1")).toBe("yes");
+    const rejected: ObjectStore = { ...tool, delete: async () => Promise.reject(Object.assign(new Error("no such key"), { name: "InvalidAccessKeyId", $metadata: { httpStatusCode: 403 } })) };
+    expect(await probeProtection(tool, rejected, LOCATION, "r4")).toBe("unknown");
     expect(await probeProtection(tool, tool, LOCATION, "r2")).toBe("no");
     expect(await probeProtection(tool, null, LOCATION, "r3")).toBe("unknown");
   });

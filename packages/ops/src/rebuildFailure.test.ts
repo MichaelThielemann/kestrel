@@ -124,7 +124,7 @@ describe("a restore whose rebuild of the current database finds the local disk f
       const restored = await h.run(["restore", "--backup", id, "--yes", "--answers", answersFor(h)]);
       diskFull.on = false;
       expect(restored.stderr).not.toContain("cannot be read");
-      expect(restored.stderr).toContain("no space left to write the restored image");
+      expect(restored.stderr).toMatch(/could not write the restored image.*: no space left; free space or raise the quota/);
       expect(restored.code).toBe(1);
       await expectUnchanged(h, bucket);
     } finally {

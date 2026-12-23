@@ -1,15 +1,15 @@
-/** The SQLite failures that say the storage itself is at fault, by primary result code. */
-export type StorageFaultClass = "FULL" | "IOERR" | "CORRUPT" | "NOTADB" | "READONLY";
+import { storageReasonOf, type StorageReason } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 
 export interface StorageFault {
-  class: StorageFaultClass;
+  reason: StorageReason;
   message: string;
 }
 
-const STORAGE_FAULT_CLASS: Readonly<Record<number, StorageFaultClass>> = { 13: "FULL", 10: "IOERR", 11: "CORRUPT", 26: "NOTADB", 8: "READONLY" };
+const FAULTS: ReadonlySet<StorageReason> = new Set(["storage-full", "storage-read-only", "storage-damaged"]);
 
+/** The SQLite failures that say the storage itself is at fault; null for every other error, such as a busy database. */
 export function storageFaultOf(cause: unknown): StorageFault | null {
-  if (!(cause instanceof Error) || !("errcode" in cause) || typeof cause.errcode !== "number") return null;
-  const faultClass = STORAGE_FAULT_CLASS[cause.errcode & 0xff];
-  return faultClass === undefined ? null : { class: faultClass, message: cause.message };
+  if (!(cause instanceof Error) || !("errcode" in cause)) return null;
+  const reason = storageReasonOf(cause);
+  return FAULTS.has(reason) ? { reason, message: cause.message } : null;
 }

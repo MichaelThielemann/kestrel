@@ -309,11 +309,11 @@ describe("persistence/sqlite: a database closed while a group runs", () => {
 });
 
 const FAULTS = [
-  { errcode: 13, name: "FULL" },
-  { errcode: 10, name: "IOERR" },
-  { errcode: 11, name: "CORRUPT" },
-  { errcode: 26, name: "NOTADB" },
-  { errcode: 8, name: "READONLY" },
+  { errcode: 13, name: "FULL", reason: "storage-full" },
+  { errcode: 10, name: "IOERR", reason: "storage-damaged" },
+  { errcode: 11, name: "CORRUPT", reason: "storage-damaged" },
+  { errcode: 26, name: "NOTADB", reason: "storage-damaged" },
+  { errcode: 8, name: "READONLY", reason: "storage-read-only" },
 ] as const;
 
 function reasonOf(health: ModuleHealth): string {
@@ -346,7 +346,7 @@ async function rowsStore(reportStorageFaults: boolean | undefined, restartOnStor
 }
 
 describe("persistence/sqlite: reportStorageFaults", () => {
-  for (const { errcode, name } of FAULTS) {
+  for (const { errcode, name, reason } of FAULTS) {
     it(`a statement that fails with ${name} is thrown as before and health() reports it unless the option is off`, async () => {
       for (const option of [true, false, undefined]) {
         const db = await rowsStore(option);
@@ -355,7 +355,7 @@ describe("persistence/sqlite: reportStorageFaults", () => {
           await expect(db.updateOne("rows", "seed", { name: "alpha" })).rejects.toBe(fault);
         });
         if (option !== false) {
-          expect(db.health()).toEqual({ ok: false, reason: `persistence/sqlite: storage fault ${name}: simulated ${name}`, restartRequired: false });
+          expect(db.health()).toEqual({ ok: false, reason: `persistence/sqlite: storage fault ${reason}: simulated ${name}`, restartRequired: false });
         } else {
           expect(db.health()).toEqual({ ok: true });
         }
@@ -365,12 +365,12 @@ describe("persistence/sqlite: reportStorageFaults", () => {
   }
 
   it("with restartOnStorageFault, requires a restart for an I/O error or a corrupt or foreign file and not for a full disk or a read-only database", async () => {
-    for (const { errcode, name } of FAULTS) {
+    for (const { errcode, name, reason } of FAULTS) {
       const db = await rowsStore(undefined, true);
       await withFailingPrepare(/^UPDATE/, () => sqliteError(`simulated ${name}`, errcode), async () => {
         await expect(db.updateOne("rows", "seed", { name: "alpha" })).rejects.toThrow();
       });
-      expect(db.health()).toEqual({ ok: false, reason: `persistence/sqlite: storage fault ${name}: simulated ${name}`, restartRequired: name === "IOERR" || name === "CORRUPT" || name === "NOTADB" });
+      expect(db.health()).toEqual({ ok: false, reason: `persistence/sqlite: storage fault ${reason}: simulated ${name}`, restartRequired: name === "IOERR" || name === "CORRUPT" || name === "NOTADB" });
       db.close();
     }
   });
@@ -381,7 +381,7 @@ describe("persistence/sqlite: reportStorageFaults", () => {
       await expect(db.updateOne("rows", "seed", { name: "alpha" })).rejects.toThrow(/simulated full/);
     });
     expect(db.health()).toMatchObject({ ok: false, restartRequired: false });
-    expect(reasonOf(db.health())).toContain("FULL");
+    expect(reasonOf(db.health())).toContain("storage-full");
     db.close();
   });
 
@@ -404,7 +404,7 @@ describe("persistence/sqlite: reportStorageFaults", () => {
       );
       expect(outcome).toMatchObject({ kind: "failed", phase: sql === "COMMIT" ? "commit" : "begin" });
       expect(db.health()).toMatchObject({ ok: false, restartRequired: false });
-      expect(reasonOf(db.health())).toContain("IOERR");
+      expect(reasonOf(db.health())).toContain("storage-damaged");
       db.close();
     }
   });
@@ -416,7 +416,7 @@ describe("persistence/sqlite: reportStorageFaults", () => {
       await expect(checkpoint.checkpoint()).rejects.toBe(walFault);
     });
     expect(checkpoint.health()).toMatchObject({ ok: false, restartRequired: false });
-    expect(reasonOf(checkpoint.health())).toContain("IOERR");
+    expect(reasonOf(checkpoint.health())).toContain("storage-damaged");
     checkpoint.close();
 
     const copy = join(process.env.TMPDIR ?? tmpdir(), "kestrel-unused-copy.db");
@@ -434,7 +434,7 @@ describe("persistence/sqlite: reportStorageFaults", () => {
       await expect(snapshot.snapshot(copy)).rejects.toBe(copyFault);
     });
     expect(snapshot.health()).toMatchObject({ ok: false, restartRequired: false });
-    expect(reasonOf(snapshot.health())).toContain("IOERR");
+    expect(reasonOf(snapshot.health())).toContain("storage-damaged");
     snapshot.close();
   });
 
@@ -475,7 +475,7 @@ describe("persistence/sqlite: reportStorageFaults", () => {
     healthy.close();
   });
 
-  it("a database file damaged underneath the store is reported as CORRUPT or NOTADB", async () => {
+  it("a database file damaged underneath the store is reported as storage-damaged", async () => {
     const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-sqlite-"));
     const file = join(dir, "damaged.db");
     const seed = createPersistenceSqlite({ file });
@@ -495,7 +495,7 @@ describe("persistence/sqlite: reportStorageFaults", () => {
     await expect(withOption.findMany("rows", {})).rejects.toThrow();
     await expect(without.findMany("rows", {})).rejects.toThrow();
     expect(withOption.health()).toMatchObject({ ok: false, restartRequired: false });
-    expect(reasonOf(withOption.health())).toMatch(/storage fault (CORRUPT|NOTADB)/);
+    expect(reasonOf(withOption.health())).toMatch(/storage fault storage-damaged: /);
     expect(without.health()).toEqual({ ok: true });
     withOption.close();
     without.close();

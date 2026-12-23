@@ -1,3 +1,4 @@
+import { storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { listBackups, type BackupSummary } from "./backup.ts";
 import { runtimeVersion, type OpsContext } from "./context.ts";
 import { environmentProblems } from "./environments.ts";
@@ -36,14 +37,6 @@ export interface StatusReport {
 
 const MISSED_BEATS = 3;
 
-const isAccessDenied = (cause: unknown): boolean => {
-  if (typeof cause !== "object" || cause === null) return false;
-  const name: unknown = Reflect.get(cause, "name");
-  const meta: unknown = Reflect.get(cause, "$metadata");
-  const status: unknown = typeof meta === "object" && meta !== null ? Reflect.get(meta, "httpStatusCode") : undefined;
-  return name === "AccessDenied" || status === 403;
-};
-
 /**
  * Writes a probe with the tool's credentials and tries to delete it with the app's: only an access-denied answer
  * proves the backups are out of the app's reach. The tool's credentials delete the probe afterwards; a delete that
@@ -58,7 +51,7 @@ export async function probeProtection(tool: ObjectStore, app: ObjectStore | null
     await app.delete(key);
     return (await tool.head(key)) === null ? "no" : "unknown";
   } catch (cause) {
-    return isAccessDenied(cause) ? "yes" : "unknown";
+    return storageReasonOf(cause) === "storage-access-denied" ? "yes" : "unknown";
   } finally {
     await tool.delete(key).catch((cause: unknown) => {
       if (cause instanceof Interrupted) throw cause;

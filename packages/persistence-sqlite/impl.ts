@@ -17,7 +17,7 @@ import { incompatibleColumns, incompatibleError, warnSchemaDrift, type Incompati
 
 export { incompatibleColumns, type IncompatibleColumn, type TableColumn };
 export { declaredIndexName } from "./indexes.ts";
-import { storageFaultOf, type StorageFault, type StorageFaultClass } from "./storageFault.ts";
+import { storageFaultOf, type StorageFault } from "./storageFault.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 export interface Config {
@@ -38,7 +38,6 @@ export interface Config {
 
 type FaultReporter = (cause: unknown) => void;
 
-const RESTART_CLASSES: ReadonlySet<StorageFaultClass> = new Set(["IOERR", "CORRUPT", "NOTADB"]);
 
 class AcquireTimeout extends Error {}
 
@@ -482,7 +481,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
           rmSync(file, { force: true });
           db.prepare("VACUUM INTO ?").run(file);
         } catch (cause) {
-          if (storageFaultOf(cause)?.class !== "FULL") noteFault(cause);
+          if (storageFaultOf(cause)?.reason !== "storage-full") noteFault(cause);
           throw cause;
         }
       };
@@ -503,8 +502,8 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     health(): ModuleHealth {
       if (unusable) return { ok: false, reason: "persistence/sqlite: the store is unusable after a failed rollback", restartRequired: true };
       if (config.reportStorageFaults !== false && storageFault !== null) {
-        const restartRequired = config.restartOnStorageFault === true && RESTART_CLASSES.has(storageFault.class);
-        return { ok: false, reason: `persistence/sqlite: storage fault ${storageFault.class}: ${storageFault.message}`, restartRequired };
+        const restartRequired = config.restartOnStorageFault === true && storageFault.reason === "storage-damaged";
+        return { ok: false, reason: `persistence/sqlite: storage fault ${storageFault.reason}: ${storageFault.message}`, restartRequired };
       }
       return { ok: true };
     },

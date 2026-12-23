@@ -177,8 +177,9 @@ lock contention, a busy database, a unique conflict and a wiring error never cha
 (`CORRUPT`) or foreign (`NOTADB`) database file or a read-only database (`READONLY`) throws or answers exactly
 as it does with `reportStorageFaults: false`, on every method including `checkpoint()` and `snapshot()`; with
 `reportStorageFaults: true` (the default) `health()` also remembers the first such fault of that
-store and reports `{ ok: false, reason: "persistence/sqlite: storage fault <class>: <SQLite message>",
-restartRequired: false }` from then on. The report holds until the process restarts, since nothing proves
+store and reports `{ ok: false, reason: "persistence/sqlite: storage fault <reason>: <SQLite message>",
+restartRequired: false }` from then on. The reason is `storage-full`, `storage-read-only`, or `storage-damaged` for an I/O
+error and a corrupt or foreign file, as `helpers/storage-reason` of the contracts package names them. The report holds until the process restarts, since nothing proves
 the cause is gone; an unusable store after a failed rollback still reports its own state, with
 `restartRequired: true`, first. A busy database, a unique conflict and a wiring error are not storage
 faults. A `snapshot()` whose copy finds its target filesystem full is not recorded, since the database itself is
