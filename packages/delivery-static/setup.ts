@@ -1,6 +1,8 @@
 import { blockFieldProblem } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 import { isErr } from "@michaelthielemann/kestrel-contracts/errors";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
+import { DATA_DIRECTORY } from "./data-format.ts";
+import { planData } from "./dataplan.ts";
 import { validateLlmsConfig } from "./llms.ts";
 import { normalizeSiteUrl } from "./site-url.ts";
 import { createState, type Env } from "./runtime.ts";
@@ -21,6 +23,7 @@ export async function prepareEnv(config: Config, deps: DeliveryDeps, now: () => 
   const supported = new Set(renderer.formats());
   for (const f of config.formats) if (!supported.has(f)) throw new Error(`delivery/static: renderer does not support format "${f}" (has ${[...supported].join(", ") || "none"})`);
   validateLlmsConfig(config.llms, model, config.formats);
+  const data = planData(config, model);
   if (config.search.enabled && !config.formats.includes("html")) throw new Error('delivery/static: search.enabled needs "html" in formats');
   if (dependencies.render === "events" && deps.events === undefined) throw new Error('delivery/static: dependencies.render "events" needs an events@1 provider');
   const events = deps.events;
@@ -81,8 +84,9 @@ export async function prepareEnv(config: Config, deps: DeliveryDeps, now: () => 
     logger.info("delivery/static: the scan for orphaned output files is off because prefix does not end in /; set a prefix such as \"site/\" to turn it on, or orphanScanSeconds: null to silence this");
   }
 
+  const dataRoot = `/${DATA_DIRECTORY.slice(0, -1)}`;
   return {
-    config,
+    config: data.size === 0 || config.reservedPaths.includes(dataRoot) ? config : { ...config, reservedPaths: [...config.reservedPaths, dataRoot] },
     content,
     site,
     renderer,
@@ -100,6 +104,7 @@ export async function prepareEnv(config: Config, deps: DeliveryDeps, now: () => 
     claimTtlMs: dependencies.claimTtlSeconds * 1000,
     deliveredTypes: Object.keys(config.types),
     deliveredLocales: locales.length > 0 ? [...locales] : [""],
+    data,
     uploadedAssets: new Set<string>(),
     warnedUnread: new Set<string>(),
     state: createState(),

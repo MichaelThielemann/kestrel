@@ -179,6 +179,7 @@ export function createUndelivered(rt: Runtime) {
         const cleared = await db.updateMany<StatusRow>(STATUS, { id: current.id, state: "deleted" }, { path: null, writtenKeys: {}, writtenHashes: null });
         if (isErr(cleared)) return err(dbFailure(cleared.error));
       }
+      if (tombstoned) await rt.datafiles.pageChanged(type, id, rt.datafiles.servedAt(current), null);
       if (tombstoned && current.depSet !== null) logged("could not remove the dependency set of an unpublished output, the sweep removes it", output)(await rt.depsets.retireSet(current.depSet, false));
     }
     return ok(count);

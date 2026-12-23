@@ -162,7 +162,9 @@ export function createExportfiles(rt: Runtime) {
     const written = await indexFiles.exportIndexes();
     await nextTurn();
     const repeated = await runWithNewOptions(!isErr(written));
-    return recorded(INDEXES_OUTCOME, startedAt)(isErr(repeated) && !isErr(written) ? repeated : written);
+    const removed = await rt.datafiles.removeLeftovers();
+    const after = isErr(repeated) ? repeated : removed;
+    return recorded(INDEXES_OUTCOME, startedAt)(isErr(after) && !isErr(written) ? after : written);
   };
   const exportLlmsFullNow: Delivery["exportLlmsFull"] = async () => recorded(LLMS_FULL_OUTCOME)(await indexFiles.exportLlmsFull());
 

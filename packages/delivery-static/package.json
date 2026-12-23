@@ -1,7 +1,7 @@
 {
   "name": "@michaelthielemann/kestrel-delivery-static",
   "version": "6.1.0",
-  "description": "Steps delivery.publish/unpublish/readStatus/publishAll: renders published documents per locale via renderer@2, stores them in blobstore@1, tracks a publish status and writes sitemap.xml, robots.txt, llms.txt and a search index.",
+  "description": "Steps delivery.publish/unpublish/readStatus/publishAll: renders published documents per locale via renderer@2, stores them in blobstore@1, tracks a publish status and writes sitemap.xml, robots.txt, llms.txt, a search index and the public entries of collections as JSON.",
   "type": "module",
   "license": "Apache-2.0",
   "author": "Michael Thielemann",
@@ -11,7 +11,8 @@
   "exports": {
     ".": "./module.ts",
     "./impl": "./impl.ts",
-    "./site-url": "./site-url.ts"
+    "./site-url": "./site-url.ts",
+    "./data-format": "./data-format.ts"
   },
   "publishConfig": {
     "exports": {
@@ -26,6 +27,10 @@
       "./site-url": {
         "types": "./dist/site-url.d.ts",
         "default": "./dist/site-url.js"
+      },
+      "./data-format": {
+        "types": "./dist/data-format.d.ts",
+        "default": "./dist/data-format.js"
       }
     }
   },

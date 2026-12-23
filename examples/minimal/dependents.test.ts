@@ -152,7 +152,7 @@ async function bootExample(options: Options): Promise<Example> {
         },
       };
     }
-    if (queue && m.use === "@michaelthielemann/kestrel-events-direct") return { use: "@michaelthielemann/kestrel-events-queue", config: { pollMs: options.pollMs ?? 10, maxAttempts: 3, backoffSeconds: [1], relayMs: 5000, relayPipelines: options.relayPipelines ?? ["publishPage", "unpublishPage"], delayMs: { refreshIndexes: 1000, refreshLlms: 3000, refreshSearch: 3000 }, lanes: options.lanes ?? { pages: ["republishOutput", "refreshLlms", "refreshSearch"], indexes: ["refreshIndexes"], variants: ["generateImageVariants"] } } };
+    if (queue && m.use === "@michaelthielemann/kestrel-events-direct") return { use: "@michaelthielemann/kestrel-events-queue", config: { pollMs: options.pollMs ?? 10, maxAttempts: 3, backoffSeconds: [1], relayMs: 5000, relayPipelines: options.relayPipelines ?? ["publishPage", "unpublishPage"], delayMs: { refreshIndexes: 1000, refreshLlms: 3000, refreshSearch: 3000, refreshData: 1000 }, lanes: options.lanes ?? { pages: ["republishOutput", "refreshLlms", "refreshSearch"], indexes: ["refreshIndexes"], data: ["refreshData"], variants: ["generateImageVariants"] } } };
     return m;
   });
   const reading: ReadingRenderer = { calls: [], failPaths: new Set(), delayMs: 0, hold: () => ({ reached: Promise.resolve(), release() {} }) };
@@ -185,13 +185,14 @@ async function bootExample(options: Options): Promise<Example> {
   );
   if (queue) {
     triggers = triggers.filter((t) => !("event" in t && t.event === "media.uploaded"));
-    triggers.push({ event: "media.uploaded", pipeline: "planImageVariants" }, { event: "images.planned", pipeline: "generateImageVariants" }, { event: "delivery.outputStale", pipeline: "republishOutput" }, { event: "delivery.indexesStale", pipeline: "refreshIndexes" }, { event: "delivery.llmsStale", pipeline: "refreshLlms" }, { event: "delivery.searchStale", pipeline: "refreshSearch" });
+    triggers.push({ event: "media.uploaded", pipeline: "planImageVariants" }, { event: "images.planned", pipeline: "generateImageVariants" }, { event: "delivery.outputStale", pipeline: "republishOutput" }, { event: "delivery.indexesStale", pipeline: "refreshIndexes" }, { event: "delivery.llmsStale", pipeline: "refreshLlms" }, { event: "delivery.searchStale", pipeline: "refreshSearch" }, { event: "delivery.dataStale", pipeline: "refreshData" });
     pipelines.push(
       definePipeline({ name: "planImageVariants", steps: ["images.plan", "events.emit:images.planned"] }),
       definePipeline({ name: "republishOutput", steps: ["delivery.republishOutput"] }),
       definePipeline({ name: "refreshIndexes", steps: ["delivery.exportIndexes"] }),
       definePipeline({ name: "refreshLlms", steps: ["delivery.exportLlmsFull"] }),
       definePipeline({ name: "refreshSearch", steps: ["delivery.exportSearchIndex"] }),
+      definePipeline({ name: "refreshData", steps: ["delivery.exportData"] }),
       definePipeline({ name: "queueStatus", steps: ["events.readQueueStatus"] }),
     );
   }
@@ -689,4 +690,35 @@ describe("minimal example: a rule change over pages that stay redirected, with a
       await example.dispose();
     }
   }, 60_000);
+});
+
+describe.each(["direct", "queue"] as const)("minimal example: the published news as a data file, with %s events", (mode) => {
+  it("writes a news entry once it is published and takes it out once it is withdrawn during a render", async () => {
+    const example = await bootExample({ mode });
+    const file = (name: string): string => {
+      const path = join(example.site, "_data", "news", name);
+      return existsSync(path) ? readFileSync(path, "utf8") : "";
+    };
+    try {
+      const token = boundaryCast<{ token: string }>(await call(example, "login", { body: { username: "admin", password: "kestrel-demo" } }), "json").token;
+      await call(example, "setSettings", { token, body: { title: "Festival", locale: "de" } });
+      await call(example, "createPage", { token, body: { slug: "schnell", title: "Seite", status: "published" } });
+      const id = String((await call(example, "createNews", { token, body: { title: "Neuigkeit", body: "Text", status: "draft", locale: "de" } })).id);
+      await settled(example);
+      await pollUntil(() => file("de.json") !== "");
+      expect(file("de.json")).not.toContain(id);
+      await call(example, "transitionNewsPublish", { token, params: { id }, query: { locale: "de" } });
+      await pollUntil(() => file("de.json").includes(`{"id":"${id}","title":"Neuigkeit","body":"Text"}`));
+      expect(file("en.json")).not.toContain(id);
+      const render = example.reading.hold("/schnell");
+      await call(example, "setSettings", { token, body: { title: "Anderer Name", locale: "de" } });
+      await render.reached;
+      await call(example, "transitionNewsUnpublish", { token, params: { id }, query: { locale: "de" } });
+      if (mode === "direct") render.release();
+      await pollUntil(() => file("de.json") !== "" && !file("de.json").includes(id));
+      render.release();
+    } finally {
+      await example.dispose();
+    }
+  }, 30_000);
 });

@@ -8,12 +8,12 @@ import { Runtime } from "./runtime.ts";
 import { prepareEnv } from "./setup.ts";
 import type { Config, Delivery, DeliveryDeps, StaleStatus, StateRow, StatusRow } from "./types.ts";
 
-export { STATUS, DEPENDENCIES, DEPENDENCY_SETS, STATE, CHANGES, OUTPUT_STALE, INDEXES_STALE, LLMS_STALE, SEARCH_STALE } from "./constants.ts";
+export { STATUS, DEPENDENCIES, DEPENDENCY_SETS, STATE, CHANGES, OUTPUT_STALE, INDEXES_STALE, LLMS_STALE, SEARCH_STALE, DATA_STALE } from "./constants.ts";
 export { normalizeSiteUrl, pageUrl } from "./site-url.ts";
 export { INDEX_FILE_NAMES, INDEX_FILE_TYPES, isIndexFileName, type IndexFile, type IndexFileName, type SearchIndexFile } from "./indexes.ts";
 export type { SearchIndexEntry } from "./search.ts";
 export { keyFor, reservedMatch } from "./helpers.ts";
-export type { Config, DependenciesConfig, Delivery, DeliveryDeps, DeliveryError, ExportOutcome, MovedPath, OutputTarget, PublishStatus, RowState, StaleStatus, State, StatusRow, TypeConfig, UndeliveredCount, Withheld, WithheldOutput, WithheldReason, WithheldStatus } from "./types.ts";
+export type { Config, DataExportFile, DependenciesConfig, Delivery, DeliveryDeps, DeliveryError, ExportOutcome, MovedPath, OutputTarget, PublishStatus, RowState, StaleStatus, State, StatusRow, TypeConfig, UndeliveredCount, Withheld, WithheldOutput, WithheldReason, WithheldStatus } from "./types.ts";
 
 export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, now: () => number = Date.now): Promise<Delivery> {
   const rt = new Runtime(await prepareEnv(config, deps, now));
@@ -21,6 +21,8 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
   const { content, blobs, db, logger, dependencies, claimTtlMs, uploadedAssets, deliveredTypes, state } = rt.env;
   const { typeConfig, dbFailure, toPublic, readRow, pagedRows, logged, writeState } = rt.base;
   const optionsChanged = await rt.exportfiles.optionsChanged();
+  const leftovers = await rt.datafiles.leftovers();
+  await rt.datafiles.warnAboutPages();
   let startExport: NodeJS.Timeout | undefined;
 
   return {
@@ -74,6 +76,8 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       if (isErr(read)) return err(transientOnly(read.error, "blobstore@1"));
       return read;
     },
+    exportData: rt.datafiles.exportDataNow,
+    readData: rt.datafiles.readData,
     markDependents: rt.dependents.markDependents,
     markMoved: rt.dependents.markMoved,
     markAll: rt.dependents.markAll,
@@ -136,11 +140,13 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     },
     requestIndexes: rt.scheduler.requestIndexesNow,
     exportChangedOptions() {
-      if (dependencies.render !== "background" || startExport !== undefined || (!isErr(optionsChanged) && !optionsChanged.value)) return;
+      const indexes = isErr(optionsChanged) || optionsChanged.value || isErr(leftovers) || leftovers.value;
+      if (dependencies.render !== "background" || startExport !== undefined || (!indexes && rt.env.data.size === 0)) return;
       startExport = setTimeout(() => {
         if (state.stopping) return;
-        state.indexesWindowAt ??= now();
+        if (indexes) state.indexesWindowAt ??= now();
         state.loop?.wake();
+        void rt.scheduler.requestDataOnce(async () => ok([]), 0);
       }, Math.max(START_EXPORT_DELAY_MS, dependencies.indexesDelayMs));
       startExport.unref();
     },
@@ -212,6 +218,10 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       }
       const searchGone = await rt.exportfiles.indexFiles.removeSearchLeftovers();
       if (isErr(searchGone)) logger.error("delivery/static: could not remove the search index files that are no longer written, the next recovery pass tries again", { error: searchGone.error.message });
+      const dataRequested = await rt.scheduler.requestDataOnce(rt.datafiles.behind);
+      if (isErr(dataRequested)) logger.error("delivery/static: could not request the data files from the recovery pass, the next one tries again", { error: dataRequested.error.message });
+      const leftGone = await rt.datafiles.removeLeftovers();
+      if (isErr(leftGone)) logger.error("delivery/static: could not remove the data files of a collection that is no longer listed, the next recovery pass tries again", { error: leftGone.error.message });
       const orphans = await rt.orphans.removeOrphans();
       if (isErr(orphans)) logger.error("delivery/static: the one-time removal of orphaned output files failed, the next recovery pass tries again", { error: orphans.error.message });
       const scanned = await rt.orphans.scanOrphans();
@@ -250,6 +260,8 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       if (isErr(llmsFull)) return llmsFull;
       const search = await rt.exportfiles.readOutcome(SEARCH_OUTCOME);
       if (isErr(search)) return search;
+      const data = await rt.datafiles.readOutcome();
+      if (isErr(data)) return data;
       const delivered = await rt.undelivered.readDelivered();
       if (isErr(delivered)) return delivered;
       const undelivered = delivered.value === null || delivered.value.outputs.length === 0 ? null : { at: delivered.value.at, outputs: delivered.value.outputs };
@@ -265,7 +277,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
         return ok();
       });
       if (isErr(listed)) return listed;
-      return ok({ withheld, stale, failed: failedCount, rendering, unknown, oldestStaleAt: oldest.value.items[0]?.staleAt ?? null, abandoned: state.abandoned, exports: { indexes: indexes.value, llmsFull: llmsFull.value, search: search.value }, undelivered, orphans: orphans.value });
+      return ok({ withheld, stale, failed: failedCount, rendering, unknown, oldestStaleAt: oldest.value.items[0]?.staleAt ?? null, abandoned: state.abandoned, exports: { indexes: indexes.value, llmsFull: llmsFull.value, search: search.value, data: data.value }, undelivered, orphans: orphans.value });
     },
     async close() {
       state.stopping = true;

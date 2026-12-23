@@ -1,6 +1,7 @@
 import { configSchema } from "./module.ts";
 import { INDEX_FILE_NAMES, ROBOTS_KEY, SITEMAP_KEY, type IndexFileName } from "./indexes.ts";
 import { LLMS_FULL_KEY, LLMS_KEY } from "./llms.ts";
+import { DATA_DIRECTORY } from "./data-format.ts";
 import { SEARCH_DIRECTORY } from "./search.ts";
 
 /** One kind of blob key the module writes: `prefix` followed by `pattern`. */
@@ -28,6 +29,7 @@ export function blobKeyTemplates(input: unknown): BlobKeyTemplate[] {
   };
   const files: Array<{ name: string; pattern: string }> = INDEX_FILE_NAMES.filter((file) => written[file]).map((file) => ({ name: file, pattern: file }));
   if (config.search.enabled) files.push({ name: "search index", pattern: `${SEARCH_DIRECTORY}{locale}.json` });
+  if (Object.keys(config.data.collections).length > 0) files.push({ name: "data file", pattern: `${DATA_DIRECTORY}{collection}/{file}.json` });
   return [
     { name: "rendered output", option: "prefix", prefix: config.prefix, pattern: "{path/}index.{extension}" },
     ...files.map(({ name, pattern }) => ({ name, option: "prefix", prefix: config.prefix, pattern })),

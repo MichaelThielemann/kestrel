@@ -12,6 +12,8 @@ import { createBase } from "./base.ts";
 import { createChanges } from "./changes.ts";
 import { createCommit } from "./commit.ts";
 import { createCopies } from "./copies.ts";
+import { createDatafiles } from "./datafiles.ts";
+import type { DataSource } from "./dataplan.ts";
 import { createDependents } from "./dependents.ts";
 import { createDepsets } from "./depsets.ts";
 import { createExportfiles } from "./exportfiles.ts";
@@ -29,6 +31,12 @@ export interface DeferredExport {
   failures: number;
 }
 
+/** When the data files of one collection are due in the background loop. */
+export interface DataWindow {
+  dueAt: number;
+  failures: number;
+}
+
 export interface RuntimeState {
   abandoned: number;
   stopping: boolean;
@@ -37,6 +45,10 @@ export interface RuntimeState {
   indexesFailures: number;
   llmsFull: DeferredExport;
   search: DeferredExport;
+  /** The collections whose data files wait for an export, with `dependencies.render: "background"`. */
+  dataDue: Map<string, DataWindow>;
+  /** This process has asked for every data file once. */
+  dataStarted: boolean;
   renderStarts: number;
   rendersInFlight: number;
   buildChecked: boolean;
@@ -58,6 +70,8 @@ export function createState(): RuntimeState {
     indexesFailures: 0,
     llmsFull: { requested: false, retryAt: null, failures: 0 },
     search: { requested: false, retryAt: null, failures: 0 },
+    dataDue: new Map(),
+    dataStarted: false,
     renderStarts: 0,
     rendersInFlight: 0,
     buildChecked: false,
@@ -91,6 +105,8 @@ export interface Env {
   startedAt: number;
   deliveredTypes: string[];
   deliveredLocales: string[];
+  /** What the data files of each collection are built from, by collection. */
+  data: ReadonlyMap<string, DataSource>;
   uploadedAssets: Set<string>;
   warnedUnread: Set<string>;
   state: RuntimeState;
@@ -107,6 +123,7 @@ export class Runtime {
   readonly render: ReturnType<typeof createRender>;
   readonly copies: ReturnType<typeof createCopies>;
   readonly exportfiles: ReturnType<typeof createExportfiles>;
+  readonly datafiles: ReturnType<typeof createDatafiles>;
   readonly scheduler: ReturnType<typeof createScheduler>;
   readonly dependents: ReturnType<typeof createDependents>;
   readonly orphans: ReturnType<typeof createOrphans>;
@@ -125,6 +142,7 @@ export class Runtime {
     this.copies = createCopies(this);
     this.render = createRender(this);
     this.exportfiles = createExportfiles(this);
+    this.datafiles = createDatafiles(this);
     this.scheduler = createScheduler(this);
     this.dependents = createDependents(this);
     this.orphans = createOrphans(this);

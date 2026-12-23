@@ -34,8 +34,8 @@ output is stored exactly as the renderer returned it: this module never scans or
 any media reference it contains (a URL a media module already returned as data) reaches the export
 unchanged, in whatever spelling the renderer produced.
 `precompress: true` (default `false`) writes a gzip copy `<key>.gz` next to every text file this module writes: the
-pages, the assets the renderer returns, `robots.txt`, `sitemap.xml`, `llms.txt`, `llms-full.txt` and the search index
-files. Images, PDF and
+pages, the assets the renderer returns, `robots.txt`, `sitemap.xml`, `llms.txt`, `llms-full.txt`, the search index
+files and the data files. Images, PDF and
 other binary content get none. A server that serves the export from the file system can hand the copy out as it is
 (nginx `gzip_static on;`) instead of compressing the file on every request; with a store behind another service, such
 as S3, the copies are written but nothing serves them, so leave the option off there. Set `gzip_static` only together
@@ -72,6 +72,7 @@ published. Only wiring bugs throw (unknown type, unconfigured type, an asset pat
 | `delivery.exportIndexes` | – | `result._indexes` | TRANSIENT |
 | `delivery.exportLlmsFull` | – | `result._llmsFull` | TRANSIENT |
 | `delivery.exportSearchIndex` | – | `result._searchIndex` | TRANSIENT |
+| `delivery.exportData` | `payload.type` | `result._data` | VALIDATION, TRANSIENT |
 | `delivery.markDependents:<type>` | `payload.id`, `payload.ids` | `result._dependents` | TRANSIENT |
 | `delivery.markMoved` | `payload.moves` | `result._moved` | VALIDATION, TRANSIENT |
 | `delivery.markAll:<type>` | – | `result.marked` | TRANSIENT |
@@ -86,6 +87,7 @@ published. Only wiring bugs throw (unknown type, unconfigured type, an asset pat
 | `delivery.readStaleStatus` | – | `result` | TRANSIENT |
 | `delivery.readIndexFile:<file>` | – | `result` (the file) | NOT_FOUND (not exported), TRANSIENT |
 | `delivery.readSearchIndex` | `params.file` | `result` (the file) | NOT_FOUND (not exported, or not the file of a delivered locale), TRANSIENT |
+| `delivery.readData` | `params.collection`, `params.file` | `result` (the file) | NOT_FOUND (not listed, or no part of this name), TRANSIENT |
 
 Status rows (`readStatus`, `_delivery`) also carry `stale` (marked for a re-render), `staleSince`, `staleFailed`
 (the re-render failed `dependencies.maxAttempts` times), `staleError` and `dependencies` (how many dependencies the
@@ -187,7 +189,7 @@ all of them, readable without the password. List every such folder in `unlistedP
 ```
 
 The pages at a listed path and everything below it are left out of `sitemap.xml` (also as an `hreflang` alternate),
-`llms.txt`, `llms-full.txt` and the search index, and are delivered as before. An entry is compared by whole segments
+`llms.txt`, `llms-full.txt`, the search index and the data files, and are delivered as before. An entry is compared by whole segments
 with the path as it is delivered, without a base path of `siteUrl`: `/intern` covers `/intern` and `/intern/gehalt`, not
 `/internet`. A locale prefix is part of the path, so each language needs its own entry. Upper and lower case differ.
 Boot refuses an entry that cannot match, such as `/`, one without a leading or with a trailing slash, with a query, `..`,
@@ -269,8 +271,8 @@ switch to keep one of the site's own.
 **Unchanged files** are not written again: each process keeps a hash of what it last wrote per file, so
 the first export after a start always writes. The result gains `_indexes: { entries }` or
 `_llmsFull: { entries }`; the outcome of each export (`at`, `entries`, `error`, `skipped`) is stored in `delivery_state`
-and answered by `delivery.readStaleStatus` as `exports: { indexes, llmsFull, search }`, with `search` as the outcome of
-the search index export (see below). Every export answers `TRANSIENT` once the process is stopping.
+and answered by `delivery.readStaleStatus` as `exports: { indexes, llmsFull, search, data }`, with `search` as the outcome
+of the search index export and `data` as that of the data files (see below). Every export answers `TRANSIENT` once the process is stopping.
 
 **Reading a file back.** `delivery.readIndexFile:<file>` answers one of the four files, named by its argument
 (`sitemap.xml`, `robots.txt`, `llms.txt` or `llms-full.txt`), as a binary result: the bytes stored at
@@ -424,6 +426,113 @@ every file while the option is off answer `NOT_FOUND` (404). The answer has the 
 `headers.cache-control` and `headers.etag`, as `examples/minimal` does. Add `/_search` to `reservedPaths` when an origin
 answers it, so no page is delivered below it.
 
+## Data files
+
+With a collection in `data.collections` (none by default) `delivery.exportData` writes its public entries as JSON,
+`<prefix>_data/<collection>/<locale>.json`, so any page can list, filter or search them without a server. It needs neither
+pages for the entries nor the search index, and it never puts a collection into the search index.
+
+```ts
+data: {
+  collections: {
+    team: { liveWhen: { status: "published" }, fields: ["name", "role", "bio", "openingHours[].day", "department.name", "profile"], sort: ["name"] },
+    departments: { liveWhen: {}, fields: ["name"] },
+  },
+}
+```
+
+**Naming a field publishes it.** The files are readable by anyone, whatever the grants of the API say, and nobody has to
+log in for them. Do not list a collection that only a protected area shows.
+
+| Option | |
+|---|---|
+| `liveWhen` | Required. The values an entry has while it is public, compared for equality; `{}` says that every stored entry is public. A page is read only while it is published, whatever `liveWhen` adds. A date cannot be compared, since nothing is saved when it passes: let a scheduled transition change the status |
+| `fields` | Required. Every field to publish. There is no way to name all of them, so a field added to the model later stays out until someone names it |
+| `sort` | `["-date", "name"]`: descending with `-`, texts by the collation of the locale, empty values last, entries that are equal by id. Without it by id. The field need not be named in `fields`; the order then tells something about it |
+| `itemsPerFile` | Splits the entries in their order into files of this many |
+| `fallback` | Fills an empty field from the default locale while the entry is public there too, and names it in `_lang` |
+
+**What boot refuses**, naming collection and field: one that does not exist or is named twice, a field that `liveWhen`
+compares or that otherwise says whether an entry is public, a field that holds blocks (`omitHiddenBlocks`), a reference to
+media, to users or to a collection that is not listed, a field of a referenced entry that its own collection does not
+name, and a collection whose changes run no `delivery.markDependents:<type>`.
+
+**What is in it.** An entry is in the file of a locale while it is public there and its required localized fields are
+filled there. Its id is always written; status, times and anything about who edited it never are.
+
+| Field | In the file |
+|---|---|
+| text, slug, enum, number, boolean | the stored value, `null` when empty |
+| date | milliseconds |
+| rich text | the stored HTML with its internal links resolved by `site@1`; a link to something that is not published, or to a type this module does not deliver, is broken as on a page (`href="#" data-kestrel-broken="…"`) |
+| json | the members named as in a field grant, `openingHours[].day` or `address.city`, and `tags[]` for a list of plain values. A member that holds an object or a list where a plain value is named is left out, with one warning in the log. **`{ whole: "openingHours" }` publishes everything in the field, also members that are added to it later.** An internal reference inside json stays as it is stored |
+| a reference to a listed collection | `{ id }` and the fields named as `department.name`, one level deep; `null` unless that entry is in the file of its own collection in this locale |
+| a reference to a page | the same with `_path`; a page type need not be listed for `{ id, _path }` alone |
+
+An entry of a delivered type carries `_path`. One whose page is not delivered, or lies below `unlistedPaths`, is left out,
+and a reference to it is `null`. **One with `seo.noindex` stays in the file**: the file is what a public list of the
+collection shows, and a list should not lose an entry because search engines are asked to skip its page. To hold an entry
+back, give the collection a yes/no field and compare it in `liveWhen`.
+
+```json
+{ "version": 1, "collection": "team", "locale": "de", "total": 42, "files": 1, "revision": "9f2c4b0a77d1e358", "items": [{ "id": "…", "name": "…", "department": { "id": "…", "name": "…" } }] }
+```
+
+- A split collection continues in `de.2.json`, `de.3.json`; `files` is their number and `total` counts the entries of all.
+- `revision` names the content and is the same in every part of one export. A reader that meets two revisions while it
+  loads the parts starts over once.
+- `version` rises only when an existing member changes its meaning or goes. A reader ignores members it does not know and
+  treats another `version` as no file.
+- There is no time in the file, so the same content gives the same bytes. A site without locales gets `und.json`.
+- `DataFile`, `DataItem`, `dataFileName` and `dataFilePath` of `@michaelthielemann/kestrel-delivery-static/data-format`
+  describe the format; that subpath imports nothing.
+
+**When it is written.** `delivery.markDependents:<type>` asks for the files of `<type>` and of every collection that shows
+one of its fields. `delivery.requestIndexes`, and a page that starts or stops being delivered or moves, ask for the files
+that show a path: those of page types, with a reference to a page or with rich text. With `"background"` the export runs
+`dependencies.indexesDelayMs` later, before the next render, so a withdrawn, trashed or deleted entry is gone from the files
+and their `.gz` copies about a second after the save, also during a backlog of renders. With `"events"` each collection
+raises `delivery.dataStale` (`{ type, coalesceKey: "data:<type>" }`), and boot fails unless a trigger runs
+`delivery.exportData` on it; give that pipeline a lane of its own and `delayMs: 1000`.
+
+Every run builds the files of a collection anew from the stored documents, one run per collection at a time. When an entry
+changed while it read, it reads again before it writes, and when one changed while it wrote, it runs once more, so a slow
+export does not bring back what another process has taken out. A run that fails leaves the files as they were, is retried
+after `dependencies.backoffSeconds` and shows in `exports.data` of `delivery.readStaleStatus`: the latest time, the
+entries of all collections and the first error with its collection.
+
+Every file is written again after a start, so a changed option takes effect without a save: about a second later with
+`"background"`, and with `"events"` with the first `delivery.requestIndexes` or `delivery.resumeStale` of the process.
+`delivery.resumeStale` also asks for a collection whose stored entries differ from those of its last export, which repairs
+a lost event. The files of a collection or a locale that is no longer listed are removed after the next start, and surplus
+parts with the run that needs fewer; each only while it still holds what the module wrote, so a file of the site's own
+stays. The files of a listed collection belong to the module, which overwrites them.
+
+**Size.** 10,000 entries with a reference make 1.6 MB, uncompressed, and 12 MB with 1,000 characters of text each. One file
+works well up to about 2,000 entries with text; a written file above `data.warnBytes` (4 MiB, uncompressed) logs a warning
+that names `itemsPerFile`.
+
+**Serving the files.** Protect `/_data/` no less than the most protected entry in it, send `Cache-Control: no-cache`, and
+compress `application/json`. With a collection listed, `/_data` counts as one of the `reservedPaths`: no page or asset is
+written at it or below it, and boot warns about a page that was delivered there before. An origin answers the files with
+`delivery.readData`:
+
+```ts
+triggers: [{ http: "GET /_data/:collection/:file", pipeline: "serveData" }],
+```
+
+```ts
+definePipeline({ name: "serveData", steps: ["delivery.readData"] });
+```
+
+The step builds the answer from the stored documents, byte for byte as an export would write it now, so it needs no export
+and a render that reads it is never behind; the page is rendered again when anything the file shows changes. It checks no
+permission. Requests for one file share a build, and an answer is kept and given again until a document, a delivered path
+or a link it shows has changed. Measured with 10,000 entries in SQLite: 5 ms for an answer that is kept, where a public
+list of 100 of them takes 9 to 25 ms; the first request after a change takes 0.2 s, 0.3 s with 1,000 characters of text, in
+which the process is never held for more than 20 ms. The kept answers take up to 16 MiB, or the size of the one answered
+last when that is larger. In a composition with `authz-roles`, end the pipeline as for the search index above.
+
 ## Dependent outputs
 
 A published output (document × locale) shows more than its own document: the settings, the documents its blocks
@@ -447,7 +556,7 @@ lists bounded by time ("upcoming events", `date >= now`), which change without a
 `dependencies.maxAgeSeconds` makes `delivery.resumeStale` re-render every output older than that.
 
 **Marking.** `delivery.markDependents:<type>` runs on a change event and takes the changed ids from the payload's
-`id` and `ids`. It marks every `live` or `error` output whose last render read one of those documents, any document
+`id` and `ids`. It first asks for the data files that show `<type>` (see "Data files"). It marks every `live` or `error` output whose last render read one of those documents, any document
 of `<type>` as a whole, a list the store now puts one of them in (`content.list(<type>, { ...filter, id })` decides,
 so list filters are never evaluated here), or a link whose path or published state changed. Outputs with unknown
 dependencies are marked by every change. Drafts are never marked, and a re-render raises no content event, so a
@@ -834,6 +943,9 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `search.enabled` | boolean | no | `false` |
 | `search.maxTextChars` | integer | no | `null` |
 | `search.warnBytes` | integer | no | `4194304` |
+| `data` | object | no | `{}` |
+| `data.warnBytes` | integer | no | `4194304` |
+| `data.collections` | record | no | `{}` |
 | `dependencies` | object | no | `{}` |
 | `dependencies.render` | enum | no | `"background"` |
 | `dependencies.rendererReadsDocument` | boolean | no | `false` |
@@ -857,27 +969,31 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `delivery.exportIndexes` | Write sitemap.xml, robots.txt and llms.txt from the outputs that serve a file (live or error) of every delivered type, skipping noindex pages, and with `search.enabled` take the pages that are no longer among them out of the search index files, without waiting for a render (adds `_indexes: { entries }` to the result) | – | `result._indexes` | – | { _indexes: object, … } | 503 a file could not be written or a dependency failed | – | no |
 | `delivery.exportLlmsFull` | Write llms-full.txt from the stored HTML of the same entries when `llms.full` is set (adds `_llmsFull: { entries }` to the result) | – | `result._llmsFull` | – | { _llmsFull: object, … } | 503 the file could not be written or a dependency failed | – | no |
 | `delivery.exportSearchIndex` | Write one search index file per delivered locale, `_search/<locale>.json` under the prefix, from the stored HTML of the same entries when `search.enabled` is set (adds `_searchIndex: { entries }` to the result) | – | `result._searchIndex` | – | { _searchIndex: object, … } | 503 a file could not be written or a dependency failed | – | no |
-| `delivery.markDependents:<arg>` | Mark every published output whose last render read the changed <arg> (payload id and ids) for a re-render, and start it outside the request (adds `_dependents: { marked }` to the result) | `payload` | `result._dependents` | object | { _dependents: object, … } | 503 the marks or their jobs could not be written | – | no |
+| `delivery.exportData` | Write the data files of the collection payload.type, or of every collection in `data.collections` without it, `_data/<collection>/<locale>.json` under the prefix, from the stored documents that are public now (adds `_data: { entries }` to the result) | `payload` | `result._data` | { type?: string, … } | { _data: object, … } | 400 payload.type is no string; 503 a file could not be written or a dependency failed | – | no |
+| `delivery.markDependents:<arg>` | Mark every published output whose last render read the changed <arg> (payload id and ids) for a re-render, and start it outside the request; with `data.collections`, ask for the data files that show <arg> as well (adds `_dependents: { marked }` to the result) | `payload` | `result._dependents` | object | { _dependents: object, … } | 503 the marks or their jobs could not be written | – | no |
 | `delivery.markMoved` | Mark the outputs of every delivered locale of every document in payload.moves (site.pathsMoved) and every output linking to one of them for a re-render at its new path, and start it outside the request (adds `_moved: { marked }` to the result) | `payload` | `result._moved` | { moves: object[], … } | { _moved: object, … } | 400 payload.moves is missing or malformed; 503 the marks or their jobs could not be written | – | no |
 | `delivery.markAll:<arg>` | Mark every <arg> output for a re-render in the background, including documents that were never delivered (adds `marked` to the result) | – | `result` | – | { marked: integer, … } | 503 the marks or their jobs could not be written | – | no |
 | `delivery.checkBuild` | Mark every delivered output for a re-render when payload.build differs from the stored build or result._databaseRestoredAt, set by an earlier step, names a database restore not handled yet, then store both | `payload`, `result._databaseRestoredAt?` | `result` | { build: string, … } | { changed: boolean, restored: boolean, marked: integer, … } | 400 payload.build is missing; 503 the marks could not be written; the build is not stored | – | no |
 | `delivery.republishOutput` | Render one marked output (payload type, docId, locale) under a claim; a failed render is recorded on the output and answered as an error so the event delivery retries it | `payload` | `result` | { type: string, docId: string, locale: string, … } | { rendered: boolean, state: "live" \| "error" \| "draft" \| "withheld" \| null, … } | 400 payload needs type, docId and locale; 503 the render failed or another render holds the output | – | no |
-| `delivery.requestIndexes` | Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here | – | – | – | – | 503 with dependencies.render "events": the export request could not be queued | – | no |
-| `delivery.resumeStale` | Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export when the index files may be behind | – | `result` | – | { released: integer, swept: integer, dispatched: integer, aged: integer, orphans: integer, undelivered: object[], … } | – | – | no |
+| `delivery.requestIndexes` | Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here, and for the data files that show the path of a page | – | – | – | – | 503 with dependencies.render "events": the export request could not be queued | – | no |
+| `delivery.resumeStale` | Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export when the index files may be behind and for the data files that miss a change | – | `result` | – | { released: integer, swept: integer, dispatched: integer, aged: integer, orphans: integer, undelivered: object[], … } | – | – | no |
 | `delivery.retryStale` | Reset the attempts of every output whose re-render failed maxAttempts times and start it again (adds `retried` to the result) | – | `result` | – | { retried: integer, … } | – | – | no |
-| `delivery.readStaleStatus` | How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt and search index exports, and the outputs unpublished because their type or locale is no longer delivered | – | `result` | – | { stale: integer, failed: integer, rendering: integer, unknown: integer, oldestStaleAt: number \| null, abandoned: integer, exports: object, undelivered: object \| null, orphans: object \| null, withheld: object, … } | – | – | yes |
+| `delivery.readStaleStatus` | How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, and the outputs unpublished because their type or locale is no longer delivered | – | `result` | – | { stale: integer, failed: integer, rendering: integer, unknown: integer, oldestStaleAt: number \| null, abandoned: integer, exports: object, undelivered: object \| null, orphans: object \| null, withheld: object, … } | – | – | yes |
 | `delivery.readIndexFile:<arg>` | Answer <arg> as the last export stored it under the prefix, with the content type the export writes it with, its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export | – | `result` | – | – | 404 no <arg> has been exported; 503 the blob store could not be read | – | no |
 | `delivery.readSearchIndex` | Answer the search index file params.file, `<locale>.json` of a delivered locale, as the last export stored it, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export | `params.file` | `result` | – | – | 404 the name is not the file of a delivered locale, the search is off or no export has written the file; 503 the blob store could not be read | – | no |
+| `delivery.readData` | Answer the data file params.file (`<locale>.json` or `<locale>.<part>.json`) of the collection params.collection as an export would write it now, built from the stored documents, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) | `params.collection`, `params.file` | `result` | – | – | 404 the collection is not in `data.collections`, or it has no part of this name; 503 the documents could not be read | – | no |
 
 Pipelines in `examples/minimal` using these steps:
 
 - **mediaDependents** (event media.updated, event media.deleted, event media.trashed, event media.restored, event images.variantsChanged): **`delivery.markDependents:media`**
+- **newsDependents** (event news.created, event news.updated, event news.translationRemoved, event news.deleted): **`delivery.markDependents:news`**
 - **pageDependents** (event page.created, event page.updated, event page.restored, event page.translationRemoved, event page.deleted): **`delivery.markDependents:pages`**
 - **pagePublishStatus** (GET /admin/publish-status/pages/:id): `authn.requireUser` → `authz.requireRole` → `authz.require:pages.manage` → **`delivery.readStatus:pages`**
 - **pathsMovedDelivery** (event site.pathsMoved): **`delivery.markMoved`**
 - **publishAllPages** (POST /admin/publish-all/pages): `authn.requireUser` → `authz.requireRole` → `authz.require:pages.manage` → **`delivery.publishAll:pages`** → `redirects.export` → **`delivery.requestIndexes`**
 - **publishPage** (event page.created, event page.updated, event page.restored, event page.translationRemoved): **`delivery.publish:pages`** → **`delivery.requestIndexes`**
 - **resumeStalePages** (cron */5 * * * *): **`delivery.resumeStale`**
+- **serveData** (GET /_data/:collection/:file): **`delivery.readData`** → `authz.fields:indexFile?shape=file`
 - **serveSearchIndex** (GET /_search/:file): **`delivery.readSearchIndex`** → `authz.fields:indexFile?shape=file`
 - **settingsDependents** (event settings.updated): **`delivery.markDependents:settings`** → **`delivery.requestIndexes`**
 - **unpublishPage** (event page.deleted): **`delivery.unpublish:pages`** → **`delivery.requestIndexes`**

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { createBackgroundLoop, type PassOutcome } from "./loop.ts";
 import type { Delivery, DeliveryError, RenderOutcome, StatusRow } from "./types.ts";
-import { INDEXES_COALESCE_KEY, INDEXES_STALE, LLMS_COALESCE_KEY, LLMS_STALE, LOOP_BATCH, SEARCH_COALESCE_KEY, SEARCH_STALE, STATUS } from "./constants.ts";
+import { DATA_STALE, INDEXES_COALESCE_KEY, INDEXES_STALE, LLMS_COALESCE_KEY, LLMS_STALE, LOOP_BATCH, SEARCH_COALESCE_KEY, SEARCH_STALE, STATUS } from "./constants.ts";
 import { errorText, transient } from "./helpers.ts";
 import type { DeferredExport, Runtime } from "./runtime.ts";
 
@@ -45,9 +45,9 @@ export function createScheduler(rt: Runtime) {
     return outcome;
   };
 
-  const raise = async (event: string, coalesceKey: string, what: string): Promise<Result<void, DeliveryError>> => {
+  const raise = async (event: string, coalesceKey: string, what: string, more: Record<string, string> = {}): Promise<Result<void, DeliveryError>> => {
     try {
-      await events?.emit(event, { coalesceKey });
+      await events?.emit(event, { ...more, coalesceKey });
     } catch (error) {
       return err(transient(`delivery/static: could not queue the ${what} export (${errorText(error)})`));
     }
@@ -76,13 +76,39 @@ export function createScheduler(rt: Runtime) {
 
   const requestSearchIndex = async (): Promise<Result<void, DeliveryError>> => (config.search.enabled ? requestDeferred(state.search, SEARCH_STALE, SEARCH_COALESCE_KEY, "search index") : ok());
 
+  const requestData = async (collections: readonly string[], inMs: number = dependencies.indexesDelayMs): Promise<Result<void, DeliveryError>> => {
+    if (dependencies.render === "background") {
+      for (const collection of collections) {
+        const known = state.dataDue.get(collection);
+        state.dataDue.set(collection, { failures: known?.failures ?? 0, dueAt: Math.min(known?.dueAt ?? Number.POSITIVE_INFINITY, now() + inMs) });
+      }
+      if (collections.length > 0) state.loop?.wake();
+      return ok();
+    }
+    for (const type of collections) {
+      const raised = await raise(DATA_STALE, `data:${type}`, `${type} data`, { type });
+      if (isErr(raised)) return raised;
+    }
+    return ok();
+  };
+
+  const requestDataOnce = async (collections: () => Promise<Result<readonly string[], DeliveryError>>, inMs?: number): Promise<Result<void, DeliveryError>> => {
+    const wanted = state.dataStarted ? await collections() : ok([...rt.env.data.keys()]);
+    if (isErr(wanted)) return wanted;
+    const requested = await requestData(wanted.value, inMs);
+    if (!isErr(requested)) state.dataStarted = true;
+    return requested;
+  };
+
   const requestIndexesNow: Delivery["requestIndexes"] = async () => {
     logged("could not record an index export request, a restart before the export loses it", {})(await rt.exportfiles.recordIndexesRequest());
     const indexes = await requestIndexFiles();
     if (isErr(indexes)) return indexes;
     const llmsFull = await requestLlmsFull();
     if (isErr(llmsFull)) return llmsFull;
-    return requestSearchIndex();
+    const search = await requestSearchIndex();
+    if (isErr(search)) return search;
+    return requestDataOnce(async () => ok(rt.datafiles.showingPaths()));
   };
 
   const entryPath = (row: Pick<StatusRow, "state" | "path"> | null): string | null => (row !== null && (row.state === "live" || row.state === "error") ? row.path : null);
@@ -137,8 +163,25 @@ export function createScheduler(rt: Runtime) {
     logger.error("delivery/static: the index export failed, the re-renders go on and the export is retried", { error: failed, attempts: state.indexesFailures, retryAt: state.indexesRetryAt });
   };
 
+  const dataWakeAt = (): number | null => (state.dataDue.size === 0 ? null : Math.min(...[...state.dataDue.values()].map(({ dueAt }) => dueAt)));
+
+  const runDueData = async (): Promise<void> => {
+    for (const [collection, window] of [...state.dataDue]) {
+      if (state.stopping || now() < window.dueAt) continue;
+      state.dataDue.delete(collection);
+      const failed = await attempt(() => rt.datafiles.exportDataNow(collection));
+      if (failed === null || state.stopping) continue;
+      const failures = window.failures + 1;
+      const retryAt = now() + exportBackoffMs(failures);
+      state.dataDue.set(collection, { failures, dueAt: Math.min(state.dataDue.get(collection)?.dueAt ?? retryAt, retryAt) });
+      logger.error("delivery/static: the data export failed, the files stay as they are and the export is retried", { collection, error: failed, attempts: failures, retryAt });
+    }
+  };
+
   const runDueIndexes = async (): Promise<void> => {
-    if (dependencies.render === "background" && indexesDue()) await runIndexesWindow();
+    if (dependencies.render !== "background") return;
+    await runDueData();
+    if (indexesDue()) await runIndexesWindow();
   };
 
   const runDeferred = async (deferred: DeferredExport, run: () => Promise<Result<{ entries: number }, DeliveryError>>, what: string): Promise<void> => {
@@ -162,7 +205,7 @@ export function createScheduler(rt: Runtime) {
 
   const pass = async (): Promise<PassOutcome> => {
     unwrap(await releaseExpiredClaims());
-    if (indexesDue()) await runIndexesWindow();
+    await runDueIndexes();
     const at = now();
     const due = await db.findMany<StatusRow>(STATUS, { staleRetryAt: { lte: at }, claimedBy: null, staleAttempts: { lt: dependencies.maxAttempts }, type: { in: deliveredTypes } }, { sort: { staleRetryAt: "asc" }, limit: LOOP_BATCH });
     if (isErr(due)) throw new Error(due.error.message);
@@ -174,6 +217,7 @@ export function createScheduler(rt: Runtime) {
       if (isErr(mine)) throw new Error(mine.error.message);
       for (const row of mine.value.items) {
         try {
+          await runDueData();
           if (row.staleToken !== null && !state.stopping) {
             const renewed = await db.updateMany<StatusRow>(STATUS, { id: row.id, claimedBy: token }, { claimedAt: now() });
             if (isErr(renewed) || renewed.value !== 1) continue;
@@ -196,7 +240,7 @@ export function createScheduler(rt: Runtime) {
     }
     const next = await db.findMany<StatusRow>(STATUS, { staleRetryAt: { gt: at }, staleAttempts: { lt: dependencies.maxAttempts } }, { sort: { staleRetryAt: "asc" }, limit: 1 });
     if (isErr(next)) throw new Error(next.error.message);
-    const wakeAts = [next.value.items[0]?.staleRetryAt ?? null, indexesDueAt(), deferredWakeAt(state.llmsFull), deferredWakeAt(state.search)].filter((v): v is number => v !== null);
+    const wakeAts = [next.value.items[0]?.staleRetryAt ?? null, indexesDueAt(), deferredWakeAt(state.llmsFull), deferredWakeAt(state.search), dataWakeAt()].filter((v): v is number => v !== null);
     if (wakeAts.length === 0) return { busy: false, sleepMs: null };
     return { busy: false, sleepMs: Math.max(0, Math.min(...wakeAts) - now()) };
   };
@@ -205,5 +249,5 @@ export function createScheduler(rt: Runtime) {
     if (dependencies.render === "background" && state.loop === undefined) state.loop = createBackgroundLoop(pass, logger, "delivery/static");
   };
 
-  return { start, claim, release, recordFailure, renderMarked, raise, requestIndexFiles, requestLlmsFull, requestSearchIndex, requestIndexesNow, entryPath, requestAfterRender, releaseExpiredClaims, unwrap, exportBackoffMs, attempt, indexesDueAt, indexesDue, runIndexesWindow, runDueIndexes, pass };
+  return { start, claim, release, recordFailure, renderMarked, raise, requestIndexFiles, requestLlmsFull, requestSearchIndex, requestData, requestDataOnce, requestIndexesNow, entryPath, requestAfterRender, releaseExpiredClaims, unwrap, exportBackoffMs, attempt, indexesDueAt, indexesDue, runIndexesWindow, runDueIndexes, pass };
 }

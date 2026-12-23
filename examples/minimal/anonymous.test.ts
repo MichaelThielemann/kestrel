@@ -268,6 +268,7 @@ async function seed(base: string): Promise<Seeded> {
   await ok(base, "PUT", "/settings", { token, json: { locale: "de", title: "Seite", description: "Beschreibung", navigation: [{ label: "Start", path: "/" }] } });
   await ok(base, "PUT", "/redirects", { token, json: { rules: [{ from: "/alt", to: "/programm" }] } });
   await ok(base, "PATCH", `/pages/${homeId}`, { token, json: { locale: "en", title: "SENTINEL-EN-DRAFT" } });
+  await ok(base, "POST", "/admin/news", { token, json: { title: "SENTINEL-DRAFT-NEWS", body: "SENTINEL-DRAFT-NEWS", status: "draft", locale: "de" } });
   await searchIndexed(base, "/programm");
   const item = await ok(base, "GET", `/media/${mediaId}`, { token });
   const variants = boundaryCast<Array<{ path: string }>>(item.variants, "json");
@@ -280,6 +281,7 @@ function requestsFor(s: Seeded): Record<string, string[]> {
     "GET /settings": ["/settings", "/settings?locale=en"],
     "GET /redirects.json": ["/redirects.json"],
     "GET /_search/:file": ["/_search/de.json", "/_search/en.json"],
+    "GET /_data/:collection/:file": ["/_data/news/de.json", "/_data/news/en.json"],
     "GET /site/*path": ["/site/", "/site/en", "/site/programm", "/site/alt", "/site/entwurf"],
     "GET /pages": ["/pages", "/pages?locale=en"],
     "GET /pages/:id": [`/pages/${s.homeId}`, `/pages/${s.homeId}?locale=en`, `/pages/${s.programmId}`, `/pages/${s.draftId}`],

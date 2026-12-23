@@ -12,7 +12,7 @@ export function createDependents(rt: Runtime) {
   const { content, site, db, logger, now, model, locales, deliveredTypes, deliveredLocales } = rt.env;
   const { typeConfig, dbFailure, pagedRows } = rt.base;
 
-  const markDependents: Delivery["markDependents"] = async (type, ids) => {
+  const markReaders: Delivery["markDependents"] = async (type, ids) => {
     const changed = [...new Set(ids)];
     const recorded = await rt.changes.recordChange(type, changed);
     if (isErr(recorded)) return recorded;
@@ -74,6 +74,12 @@ export function createDependents(rt: Runtime) {
     const marked = await rt.marking.markRows([...outputs], MARKABLE);
     if (isErr(marked)) return marked;
     return ok({ marked: marked.value });
+  };
+
+  const markDependents: Delivery["markDependents"] = async (type, ids) => {
+    const requested = await rt.scheduler.requestData(rt.datafiles.showing(type));
+    const marked = await markReaders(type, ids);
+    return isErr(requested) ? requested : marked;
   };
 
   const markMoved: Delivery["markMoved"] = async (moves) => {
@@ -198,5 +204,5 @@ export function createDependents(rt: Runtime) {
     return ok({ paths: [...paths] });
   };
 
-  return { markDependents, markMoved, markAll, markPaths, markWithheld, servedPaths };
+  return { markReaders, markDependents, markMoved, markAll, markPaths, markWithheld, servedPaths };
 }

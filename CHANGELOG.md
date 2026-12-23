@@ -553,6 +553,24 @@ section and later are checked against the rule reference.
   of the page stay in the file. A page that only the web server protects is in the files like any other unless
   `unlistedPaths` names it.
   `examples/minimal` turns the option on and serves the files.
+- `delivery-static`: the option `data: { warnBytes, collections }` (no collection by default) writes the public entries of
+  the listed collections as JSON, `<prefix>_data/<collection>/<locale>.json`, for pages that show, filter or search them
+  without a server. A collection names the values an entry has while it is public (`liveWhen`) and every field to publish;
+  **naming a field makes it readable by anyone**. There is no way to name all fields, and nothing publishes a field or a
+  member of a json field that nobody named: `openingHours[].day` is one member, `{ whole: "openingHours" }` everything in
+  the field, also what is added to it later. `department.name` writes a field of a referenced entry while that entry is
+  public too. Boot refuses an unknown field, a field `liveWhen` compares, a field that holds blocks, a reference to users,
+  to media or to a collection that is not listed, and a listed collection whose changes run no
+  `delivery.markDependents:<type>`. For a type with pages each entry carries its path, and one whose page is not delivered
+  or lies below `unlistedPaths` is left out; one with `seo.noindex` stays in, as in a public list. `itemsPerFile` splits
+  the entries. The new step `delivery.exportData` writes the files; with `dependencies.render: "events"` it needs a trigger
+  on the new event `delivery.dataStale`, checked at boot. An entry that is withdrawn, trashed or deleted leaves the files
+  and their gzip copies about a second after the save, before a backlog of renders. The new step `delivery.readData`
+  answers `GET /_data/:collection/:file` from the stored documents, and `delivery.readStaleStatus` gains `exports.data`.
+  `@michaelthielemann/kestrel-delivery-static/data-format` exports the types of the files.
+  With a collection listed, **`/_data` is a reserved path**: no page or asset is written at it or below it, and boot warns
+  about a page that was delivered there before, which needs another address.
+  `examples/minimal` exports its published news and serves the files.
 - `content-default`, `workflow-default`, `site-default`: the steps `content.translationRefusals`,
   `workflow.translationRefusals` and `site.translationRefusals`, each with `?deletedBy=<pipeline>`, say in a referrer
   answer asked with `?locale=` what removing that translation is refused for, under `translation`: `lastTranslation`,

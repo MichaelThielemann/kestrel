@@ -131,7 +131,7 @@ export interface StaleStatus {
   oldestStaleAt: number | null;
   abandoned: number;
   /** The last index export (sitemap.xml, robots.txt, llms.txt), the last llms-full.txt export and the last search index export; `null` before the first run. */
-  exports: { indexes: ExportOutcome | null; llmsFull: ExportOutcome | null; search: ExportOutcome | null };
+  exports: { indexes: ExportOutcome | null; llmsFull: ExportOutcome | null; search: ExportOutcome | null; /** Over every collection of `data.collections`: the latest time, the sum of the entries, and the first error with its collection. */ data: ExportOutcome | null };
   /** The outputs unpublished since the delivered types or locales last changed, and when; `null` when that change unpublished none. */
   undelivered: { at: number; outputs: UndeliveredCount[] } | null;
   /** The last scan for page outputs no status row owns: when it ran, how many paths it found and the first 20; `null` before the first scan. The scan only reports. */
@@ -141,6 +141,9 @@ export interface StaleStatus {
 }
 
 export type WithheldOutput = { type: string; docId: string; locale: string; path: string } & WithheldStatus;
+
+/** One data file as `readData` answers it; `name` is `<locale>.json` or `<locale>.<part>.json`. */
+export type DataExportFile = SearchIndexFile;
 
 export interface OutputTarget {
   type: string;
@@ -159,7 +162,9 @@ export interface Delivery {
   exportLlmsFull(): Promise<Result<{ entries: number }, DeliveryError>>;
   /** Writes the search index file of every delivered locale from the stored HTML when `search.enabled` is set, and records the outcome. */
   exportSearchIndex(): Promise<Result<{ entries: number }, DeliveryError>>;
-  /** Marks every `live` or `error` output whose last render read one of `ids` of `type`, a list `type`'s store now puts one of them in, a link whose path changed, or nothing known. */
+  /** Writes the data files of `collection`, or of every collection in `data.collections`, from the stored documents, and removes the files of collections that are no longer listed. */
+  exportData(collection?: string): Promise<Result<{ entries: number }, DeliveryError>>;
+  /** With `data.collections`, first asks for the data files that show `type`. Marks every `live` or `error` output whose last render read one of `ids` of `type`, a list `type`'s store now puts one of them in, a link whose path changed, or nothing known. */
   markDependents(type: string, ids: readonly string[]): Promise<Result<{ marked: number }, DeliveryError>>;
   /** Marks the outputs of every delivered locale of every moved document, whichever of its locales moved, since each output embeds the paths of all locales; then marks every output whose last render linked to one of them at a path that changed. A move costs one render per delivered locale of each moved document. */
   markMoved(moves: readonly MovedPath[]): Promise<Result<{ marked: number }, DeliveryError>>;
@@ -175,11 +180,11 @@ export interface Delivery {
   checkBuild(build: string, databaseRestoredAt?: number | null): Promise<Result<{ changed: boolean; restored: boolean; marked: number }, DeliveryError>>;
   /** Renders one marked output under a claim; a failed render answers `Err` after recording the attempt on the row. */
   republishOutput(target: OutputTarget): Promise<Result<{ rendered: boolean; state: State | null }, DeliveryError>>;
-  /** Asks for an index export and, with `llms.full` or `search.enabled`, an llms-full.txt or a search index export, without running any of them here. */
+  /** Asks for an index export and, with `llms.full` or `search.enabled`, an llms-full.txt or a search index export, without running any of them here; also for the data files that show the path of a page, and the first time in a process for all of them. */
   requestIndexes(): Promise<Result<void, DeliveryError>>;
-  /** With `dependencies.render: "background"`, asks for an index export about a second later when `unlistedPaths` or the search options differ from those of the last export. */
+  /** With `dependencies.render: "background"`, asks for every data file about a second later, and for an index export when `unlistedPaths` or the search options differ from those of the last export or a collection has left `data.collections`. */
   exportChangedOptions(): void;
-  /** The recovery pass; it also asks for an index export every time, for llms-full.txt while its last export failed, and for the search index while its last export failed or its files may hold anything but what that export wrote. `undelivered` lists the outputs this pass unpublished because their type or locale is no longer delivered. */
+  /** The recovery pass; it also asks for an index export every time, for llms-full.txt while its last export failed, for the search index while its last export failed or its files may hold anything but what that export wrote, and for the data files that miss a change, the first time in a process for all of them. `undelivered` lists the outputs this pass unpublished because their type or locale is no longer delivered. */
   resumeStale(): Promise<Result<{ released: number; swept: number; dispatched: number; aged: number; orphans: number; undelivered: UndeliveredCount[] }, DeliveryError>>;
   retryStale(): Promise<Result<{ retried: number }, DeliveryError>>;
   readStaleStatus(): Promise<Result<StaleStatus, DeliveryError>>;
@@ -187,6 +192,8 @@ export interface Delivery {
   readIndexFile(name: IndexFileName): Promise<Result<IndexFile | null, DeliveryError>>;
   /** Reads `_search/<file>` under the prefix as the last export stored it, `file` being `<locale>.json` of a delivered locale; `null` for any other name, without `search.enabled` and when none is there. It never starts an export. */
   readSearchIndex(file: string): Promise<Result<SearchIndexFile | null, DeliveryError>>;
+  /** Builds the data file `file` of `collection` from the stored documents, byte for byte as an export writes it; `null` for a collection that is not listed and for a name no part has. */
+  readData(collection: string, file: string): Promise<Result<DataExportFile | null, DeliveryError>>;
   /** Stops the background loop; exports that start afterwards answer `TRANSIENT`. */
   close(): Promise<void>;
 }

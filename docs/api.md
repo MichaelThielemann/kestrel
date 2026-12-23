@@ -1028,6 +1028,40 @@ protects, with a password for example, is in the file like any other** unless `u
 `search.warnBytes` (4 MiB) logs a warning. The outcome of the last export is `exports.search` of
 `delivery.readStaleStatus`. The sizes and the memory it takes are in the delivery-static README, "Search index".
 
+### Collections as data: `/_data/<collection>/<locale>.json`
+
+With a collection in `data.collections` (none by default, the published news in the example) `delivery-static` writes its
+public entries as JSON next to the pages, `site/_data/news/de.json` and `site/_data/news/en.json` in the example, for a page
+that shows, filters or searches them in the browser. nginx serves them statically; the example also answers them itself:
+
+| Method | Path | Response |
+|---|---|---|
+| GET | `/_data/:collection/:file` | `<locale>.json`, and `<locale>.2.json` and up for a collection split by `itemsPerFile`, as `application/json; charset=utf-8`, public, with an `ETag` and `Cache-Control: no-cache`; built from the stored entries, so it never waits for an export; 404 for any other name |
+
+```json
+{ "version": 1, "collection": "news", "locale": "de", "total": 42, "files": 1, "revision": "9f2c4b0a77d1e358", "items": [{ "id": "…", "title": "…", "body": "…" }] }
+```
+
+`total` counts the entries over all `files`. `revision` is the same in every part of one export: when two parts differ in
+it, start over once. An empty field is `null`, a date milliseconds, rich text sanitised HTML with resolved links. Ignore
+unknown members, and treat a `version` other than `1` as no file.
+
+```ts
+data: {
+  collections: {
+    team: { liveWhen: { status: "published" }, fields: ["name", "role", "openingHours[].day", "department.name"], sort: ["name"] },
+    departments: { liveWhen: {}, fields: ["name"] },
+  },
+}
+```
+
+**Everything under `/_data/` is public**, also a page's entries when only the web server protects the page, unless
+`unlistedPaths` names its folder. A field is in the file only when `fields` names it, and boot stops for a field that does
+not exist or must not be named. A withdrawn, trashed or deleted entry leaves the files about a second after the save, and
+the pages that show it are rendered again. An entry with `seo.noindex` stays, as it stays in a public list; to hold one
+back, give the collection a yes/no field and compare it in `liveWhen`. The outcome of the last export is `exports.data` of
+`delivery.readStaleStatus`. Field types, sizes and the rules are in the delivery-static README, "Data files".
+
 ## Database replication (admin, permission `system.manage`)
 
 The SQLite database is continuously replicated to the blob store (a snapshot per generation plus

@@ -2568,7 +2568,8 @@
             "status": "set",
             "value": [
               "/media",
-              "/_search"
+              "/_search",
+              "/_data"
             ],
             "redacted": false,
             "default": []
@@ -3701,6 +3702,104 @@
               "additionalProperties": false,
               "default": {}
             },
+            "data": {
+              "type": "object",
+              "properties": {
+                "warnBytes": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "default": 4194304,
+                  "description": "The uncompressed size of a data file above which an export logs a warning"
+                },
+                "collections": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "liveWhen": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
+                        },
+                        "description": "The field values an entry has while it is public, such as { status: \"published\" }; {} makes every stored entry public"
+                      },
+                      "fields": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "whole": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "whole"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "minItems": 1,
+                        "description": "The fields to publish, each by name; a member of a json field as openingHours[].day, a field of a referenced entry as department.name, everything in a json field, also what is added to it later, as { whole: \"openingHours\" }"
+                      },
+                      "sort": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "default": [],
+                        "description": "The fields the entries are ordered by, -date for descending"
+                      },
+                      "itemsPerFile": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "exclusiveMinimum": 0
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "description": "Splits the entries into files of this many"
+                      },
+                      "fallback": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Fills an empty field from the default language, while the entry is public there too"
+                      }
+                    },
+                    "required": [
+                      "liveWhen",
+                      "fields"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "default": {},
+                  "description": "The collections whose public entries are written to <prefix>_data/<collection>/<locale>.json, readable by anyone"
+                }
+              },
+              "additionalProperties": false,
+              "default": {}
+            },
             "dependencies": {
               "type": "object",
               "properties": {
@@ -4104,6 +4203,72 @@
             "default": 4194304
           },
           {
+            "path": "data",
+            "type": "object",
+            "required": false,
+            "secret": false,
+            "set": true,
+            "status": "set",
+            "value": {
+              "warnBytes": 4194304,
+              "collections": {
+                "news": {
+                  "liveWhen": {
+                    "status": "published"
+                  },
+                  "fields": [
+                    "title",
+                    "body"
+                  ],
+                  "sort": [
+                    "title"
+                  ],
+                  "itemsPerFile": null,
+                  "fallback": false
+                }
+              }
+            },
+            "redacted": false,
+            "default": {}
+          },
+          {
+            "path": "data.warnBytes",
+            "type": "integer",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": 4194304,
+            "redacted": false,
+            "default": 4194304
+          },
+          {
+            "path": "data.collections",
+            "type": "record",
+            "required": false,
+            "secret": false,
+            "set": true,
+            "status": "set",
+            "value": {
+              "news": {
+                "liveWhen": {
+                  "status": "published"
+                },
+                "fields": [
+                  "title",
+                  "body"
+                ],
+                "sort": [
+                  "title"
+                ],
+                "itemsPerFile": null,
+                "fallback": false
+              }
+            },
+            "redacted": false,
+            "default": {}
+          },
+          {
             "path": "dependencies",
             "type": "object",
             "required": false,
@@ -4251,6 +4416,7 @@
         "delivery.exportIndexes",
         "delivery.exportLlmsFull",
         "delivery.exportSearchIndex",
+        "delivery.exportData",
         "delivery.markDependents",
         "delivery.markMoved",
         "delivery.markAll",
@@ -4261,7 +4427,8 @@
         "delivery.retryStale",
         "delivery.readStaleStatus",
         "delivery.readIndexFile",
-        "delivery.readSearchIndex"
+        "delivery.readSearchIndex",
+        "delivery.readData"
       ],
       "eventHook": false,
       "atomicScope": false,
@@ -4269,7 +4436,8 @@
         "delivery.outputStale",
         "delivery.indexesStale",
         "delivery.llmsStale",
-        "delivery.searchStale"
+        "delivery.searchStale",
+        "delivery.dataStale"
       ]
     },
     {
@@ -18764,12 +18932,60 @@
       }
     },
     {
+      "name": "delivery.exportData",
+      "module": "delivery/static",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "Write the data files of the collection payload.type, or of every collection in `data.collections` without it, `_data/<collection>/<locale>.json` under the prefix, from the stored documents that are public now (adds `_data: { entries }` to the result)",
+        "reads": [
+          "payload"
+        ],
+        "writes": [
+          "result._data"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        },
+        "extendsOutput": {
+          "type": "object",
+          "properties": {
+            "_data": {
+              "type": "object",
+              "properties": {
+                "entries": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "entries"
+              ]
+            }
+          },
+          "required": [
+            "_data"
+          ]
+        },
+        "errors": {
+          "400": "payload.type is no string",
+          "503": "a file could not be written or a dependency failed"
+        }
+      }
+    },
+    {
       "name": "delivery.markDependents",
       "module": "delivery/static",
       "factory": true,
       "description": {
         "effect": "write",
-        "summary": "Mark every published output whose last render read the changed <arg> (payload id and ids) for a re-render, and start it outside the request (adds `_dependents: { marked }` to the result)",
+        "summary": "Mark every published output whose last render read the changed <arg> (payload id and ids) for a re-render, and start it outside the request; with `data.collections`, ask for the data files that show <arg> as well (adds `_dependents: { marked }` to the result)",
         "reads": [
           "payload"
         ],
@@ -19036,7 +19252,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here",
+        "summary": "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here, and for the data files that show the path of a page",
         "reads": [],
         "writes": [],
         "errors": {
@@ -19050,7 +19266,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export when the index files may be behind",
+        "summary": "Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export when the index files may be behind and for the data files that miss a change",
         "reads": [],
         "writes": [
           "result"
@@ -19137,7 +19353,7 @@
       "factory": false,
       "description": {
         "effect": "read",
-        "summary": "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt and search index exports, and the outputs unpublished because their type or locale is no longer delivered",
+        "summary": "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, and the outputs unpublished because their type or locale is no longer delivered",
         "reads": [],
         "writes": [
           "result"
@@ -19255,12 +19471,42 @@
                     "error",
                     "skipped"
                   ]
+                },
+                "data": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "at": {
+                      "type": "number"
+                    },
+                    "entries": {
+                      "type": "integer"
+                    },
+                    "error": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "skipped": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "entries",
+                    "error",
+                    "skipped"
+                  ]
                 }
               },
               "required": [
                 "indexes",
                 "llmsFull",
-                "search"
+                "search",
+                "data"
               ]
             },
             "undelivered": {
@@ -19480,6 +19726,27 @@
         "errors": {
           "404": "the name is not the file of a delivered locale, the search is off or no export has written the file",
           "503": "the blob store could not be read"
+        }
+      }
+    },
+    {
+      "name": "delivery.readData",
+      "module": "delivery/static",
+      "factory": false,
+      "description": {
+        "effect": "read",
+        "summary": "Answer the data file params.file (`<locale>.json` or `<locale>.<part>.json`) of the collection params.collection as an export would write it now, built from the stored documents, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public)",
+        "reads": [
+          "params.collection",
+          "params.file"
+        ],
+        "writes": [
+          "result"
+        ],
+        "binary": true,
+        "errors": {
+          "404": "the collection is not in `data.collections`, or it has no part of this name",
+          "503": "the documents could not be read"
         }
       }
     },
@@ -34089,7 +34356,7 @@
           "module": "delivery/static",
           "description": {
             "effect": "write",
-            "summary": "Mark every published output whose last render read the changed media (payload id and ids) for a re-render, and start it outside the request (adds `_dependents: { marked }` to the result)",
+            "summary": "Mark every published output whose last render read the changed media (payload id and ids) for a re-render, and start it outside the request; with `data.collections`, ask for the data files that show media as well (adds `_dependents: { marked }` to the result)",
             "reads": [
               "payload"
             ],
@@ -34485,6 +34752,52 @@
               "400": "missing ids or more than 200 ids"
             },
             "atomicSafe": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "newsDependents",
+      "steps": [
+        {
+          "spec": "delivery.markDependents:news",
+          "name": "delivery.markDependents",
+          "module": "delivery/static",
+          "description": {
+            "effect": "write",
+            "summary": "Mark every published output whose last render read the changed news (payload id and ids) for a re-render, and start it outside the request; with `data.collections`, ask for the data files that show news as well (adds `_dependents: { marked }` to the result)",
+            "reads": [
+              "payload"
+            ],
+            "writes": [
+              "result._dependents"
+            ],
+            "input": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "extendsOutput": {
+              "type": "object",
+              "properties": {
+                "_dependents": {
+                  "type": "object",
+                  "properties": {
+                    "marked": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "marked"
+                  ]
+                }
+              },
+              "required": [
+                "_dependents"
+              ]
+            },
+            "errors": {
+              "503": "the marks or their jobs could not be written"
+            }
           }
         }
       ]
@@ -34933,7 +35246,7 @@
           "module": "delivery/static",
           "description": {
             "effect": "write",
-            "summary": "Mark every published output whose last render read the changed pages (payload id and ids) for a re-render, and start it outside the request (adds `_dependents: { marked }` to the result)",
+            "summary": "Mark every published output whose last render read the changed pages (payload id and ids) for a re-render, and start it outside the request; with `data.collections`, ask for the data files that show pages as well (adds `_dependents: { marked }` to the result)",
             "reads": [
               "payload"
             ],
@@ -37148,7 +37461,7 @@
           "module": "delivery/static",
           "description": {
             "effect": "write",
-            "summary": "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here",
+            "summary": "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here, and for the data files that show the path of a page",
             "reads": [],
             "writes": [],
             "errors": {
@@ -37336,7 +37649,7 @@
           "module": "delivery/static",
           "description": {
             "effect": "write",
-            "summary": "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here",
+            "summary": "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here, and for the data files that show the path of a page",
             "reads": [],
             "writes": [],
             "errors": {
@@ -42282,7 +42595,7 @@
           "module": "delivery/static",
           "description": {
             "effect": "write",
-            "summary": "Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export when the index files may be behind",
+            "summary": "Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export when the index files may be behind and for the data files that miss a change",
             "reads": [],
             "writes": [
               "result"
@@ -43777,6 +44090,60 @@
               "409": "the transition does not start from the state the document will be in"
             },
             "atomicSafe": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "serveData",
+      "steps": [
+        {
+          "spec": "delivery.readData",
+          "name": "delivery.readData",
+          "module": "delivery/static",
+          "description": {
+            "effect": "read",
+            "summary": "Answer the data file params.file (`<locale>.json` or `<locale>.<part>.json`) of the collection params.collection as an export would write it now, built from the stored documents, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public)",
+            "reads": [
+              "params.collection",
+              "params.file"
+            ],
+            "writes": [
+              "result"
+            ],
+            "binary": true,
+            "errors": {
+              "404": "the collection is not in `data.collections`, or it has no part of this name",
+              "503": "the documents could not be read"
+            }
+          }
+        },
+        {
+          "spec": "authz.fields:indexFile?shape=file",
+          "name": "authz.fields",
+          "module": "authz/roles",
+          "description": {
+            "effect": "none",
+            "summary": "Keep only the indexFile fields the caller may see: anonymousFields.indexFile without an identity or a configured role; otherwise everything when one of its roles has no field grant for indexFile, else the union of its roles' grants and the anonymous one",
+            "reads": [
+              "identity?",
+              "result?"
+            ],
+            "writes": [
+              "result?"
+            ],
+            "errors": {
+              "403": "no field grant on indexFile for a caller without an identity or a configured role"
+            },
+            "narrows": {
+              "shape": "file",
+              "answers": {
+                "anonymous": [
+                  "headers.cache-control",
+                  "headers.etag"
+                ]
+              }
+            }
           }
         }
       ]
@@ -45966,7 +46333,7 @@
           "module": "delivery/static",
           "description": {
             "effect": "write",
-            "summary": "Mark every published output whose last render read the changed settings (payload id and ids) for a re-render, and start it outside the request (adds `_dependents: { marked }` to the result)",
+            "summary": "Mark every published output whose last render read the changed settings (payload id and ids) for a re-render, and start it outside the request; with `data.collections`, ask for the data files that show settings as well (adds `_dependents: { marked }` to the result)",
             "reads": [
               "payload"
             ],
@@ -46007,7 +46374,7 @@
           "module": "delivery/static",
           "description": {
             "effect": "write",
-            "summary": "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here",
+            "summary": "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here, and for the data files that show the path of a page",
             "reads": [],
             "writes": [],
             "errors": {
@@ -47913,7 +48280,7 @@
           "module": "delivery/static",
           "description": {
             "effect": "write",
-            "summary": "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here",
+            "summary": "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here, and for the data files that show the path of a page",
             "reads": [],
             "writes": [],
             "errors": {
@@ -51292,6 +51659,11 @@
       },
       {
         "method": "GET",
+        "path": "/_data/:collection/:file",
+        "pipeline": "serveData"
+      },
+      {
+        "method": "GET",
         "path": "/pages",
         "pipeline": "listPages"
       },
@@ -51697,6 +52069,22 @@
       {
         "event": "page.deleted",
         "pipeline": "pageDependents"
+      },
+      {
+        "event": "news.created",
+        "pipeline": "newsDependents"
+      },
+      {
+        "event": "news.updated",
+        "pipeline": "newsDependents"
+      },
+      {
+        "event": "news.translationRemoved",
+        "pipeline": "newsDependents"
+      },
+      {
+        "event": "news.deleted",
+        "pipeline": "newsDependents"
       },
       {
         "event": "settings.updated",

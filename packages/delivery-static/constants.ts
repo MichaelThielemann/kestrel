@@ -18,6 +18,9 @@ export const LLMS_STALE = "delivery.llmsStale";
 /** Raised through `events@1` with `dependencies.render: "events"` and `search.enabled`, by `delivery.requestIndexes` and after a re-render; its data carries `coalesceKey: "search"`. */
 export const SEARCH_STALE = "delivery.searchStale";
 
+/** Raised through `events@1` with `dependencies.render: "events"` and `data.collections`, once per collection whose data files show a change; its data carries the collection as `type` and `coalesceKey: "data:<type>"`. */
+export const DATA_STALE = "delivery.dataStale";
+
 export const PAGE = 100;
 export const MARK_CHUNK = 200;
 export const ROW_PAGE = 500;
@@ -41,6 +44,9 @@ export const INDEXES_OUTCOME = "export:indexes";
 export const LLMS_FULL_OUTCOME = "export:llmsFull";
 export const SEARCH_OUTCOME = "export:search";
 export const SEARCH_FILE = "search-file:";
+/** Followed by the collection: how its last data export ended, and what it was built from. */
+export const DATA_OUTCOME = "export:data:";
+export const DATA_FILE = "data-file:";
 /** Followed by the id of an outcome: the options that export last ran with. */
 export const APPLIED_OPTIONS = "applied:";
 export const PENDING_OPTIONS = "pending";

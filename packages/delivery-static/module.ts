@@ -7,12 +7,13 @@ import { RENDERER } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { SITE } from "@michaelthielemann/kestrel-contracts/site";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { binaryResult, stepFactory, type BinaryResult, type Context } from "@michaelthielemann/kestrel/context";
-import { defineModule, type AttachContext } from "@michaelthielemann/kestrel/defineModule";
+import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { unlistedPathProblem } from "./helpers.ts";
-import { createDeliveryStatic, INDEX_FILE_NAMES, INDEXES_STALE, isIndexFileName, LLMS_STALE, normalizeSiteUrl, OUTPUT_STALE, SEARCH_STALE, type Delivery, type MovedPath, type SearchIndexFile, type WithheldReason } from "./impl.ts";
+import { createDeliveryStatic, DATA_STALE, INDEX_FILE_NAMES, INDEXES_STALE, isIndexFileName, LLMS_STALE, normalizeSiteUrl, OUTPUT_STALE, SEARCH_STALE, type Delivery, type MovedPath, type SearchIndexFile, type WithheldReason } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { checkDataWiring, checkEventsWiring, type Wired } from "./wiring.ts";
 
 const dependenciesSchema = z
   .object({
@@ -98,6 +99,28 @@ export const configSchema = z
       })
       .strict()
       .prefault({}),
+    data: z
+      .object({
+        warnBytes: z.number().int().positive().default(4_194_304).describe("The uncompressed size of a data file above which an export logs a warning"),
+        collections: z
+          .record(
+            z.string(),
+            z
+              .object({
+                liveWhen: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).meta({ keys: "names" }).describe("The field values an entry has while it is public, such as { status: \"published\" }; {} makes every stored entry public"),
+                fields: z.array(z.union([z.string().min(1), z.object({ whole: z.string().min(1) }).strict()])).min(1).describe("The fields to publish, each by name; a member of a json field as openingHours[].day, a field of a referenced entry as department.name, everything in a json field, also what is added to it later, as { whole: \"openingHours\" }"),
+                sort: z.array(z.string().min(1)).default([]).describe("The fields the entries are ordered by, -date for descending"),
+                itemsPerFile: z.number().int().positive().nullable().default(null).describe("Splits the entries into files of this many"),
+                fallback: z.boolean().default(false).describe("Fills an empty field from the default language, while the entry is public there too"),
+              })
+              .strict(),
+          )
+          .meta({ keys: "names" })
+          .default({})
+          .describe("The collections whose public entries are written to <prefix>_data/<collection>/<locale>.json, readable by anyone"),
+      })
+      .strict()
+      .prefault({}),
     dependencies: dependenciesSchema.prefault({}),
   })
   .strict()
@@ -141,30 +164,7 @@ function exportedFile(file: SearchIndexFile): BinaryResult {
   return result;
 }
 
-type Instance = Delivery & { render: "events" | "background"; llmsFull: boolean; search: boolean };
-
-function checkEventsWiring(kestrel: AttachContext, { llmsFull, search }: Pick<Instance, "llmsFull" | "search">): void {
-  const manifest = kestrel.describe();
-  const stepsOf = new Map(manifest.pipelines.map((p) => [p.name, p.steps.map((s) => s.name)]));
-  const subscribed = (event: string, step: string): boolean => manifest.triggers.events.some((t) => t.event === event && (stepsOf.get(t.pipeline) ?? []).includes(step));
-  const required: Array<[string, string]> = [
-    [OUTPUT_STALE, "delivery.republishOutput"],
-    [INDEXES_STALE, "delivery.exportIndexes"],
-    ...(llmsFull ? [[LLMS_STALE, "delivery.exportLlmsFull"] satisfies [string, string]] : []),
-    ...(search ? [[SEARCH_STALE, "delivery.exportSearchIndex"] satisfies [string, string]] : []),
-  ];
-  for (const [event, step] of required) if (!subscribed(event, step)) throw new Error(`delivery/static: dependencies.render "events" needs a trigger that runs a pipeline with ${step} on "${event}"`);
-  const hook = manifest.modules.find((m) => m.eventHook);
-  const answersOnlyRequests = (pipeline: string): boolean => {
-    const { http, crons, events } = manifest.triggers;
-    const own = events.filter((t) => t.pipeline === pipeline);
-    return own.length > 0 && own.every((t) => t.event === INDEXES_STALE) && ![...http, ...crons].some((t) => t.pipeline === pipeline);
-  };
-  if (![...stepsOf].some(([name, steps]) => steps.includes("delivery.requestIndexes") || steps.includes("delivery.resumeStale") || (steps.includes("delivery.exportIndexes") && !answersOnlyRequests(name)))) {
-    kestrel.warn?.({ check: "index-exports", message: 'dependencies.render is "events" but no pipeline runs delivery.requestIndexes or delivery.resumeStale, or delivery.exportIndexes on a trigger of its own, so nothing asks for an index export: a page that was withdrawn, a changed unlistedPaths and a turned on search do not reach sitemap.xml, the llms files and the search index. Run delivery.requestIndexes after every publish and unpublish and in the pipeline that runs delivery.checkBuild at boot, and delivery.resumeStale on a cron' });
-  }
-  if (hook?.name === "events/direct") throw new Error('delivery/static: dependencies.render "events" would run every re-render inside the request that marked it under events/direct; use "background" or the queue');
-}
+type Instance = Delivery & Wired & { render: "events" | "background" };
 
 const ENVELOPE_INPUT = { type: "object", additionalProperties: true };
 const NULLABLE_NUMBER = { type: ["number", "null"] };
@@ -217,7 +217,7 @@ const STALE_STATUS_SCHEMA = {
     unknown: { type: "integer" },
     oldestStaleAt: NULLABLE_NUMBER,
     abandoned: { type: "integer" },
-    exports: { type: "object", properties: { indexes: EXPORT_OUTCOME, llmsFull: EXPORT_OUTCOME, search: EXPORT_OUTCOME }, required: ["indexes", "llmsFull", "search"] },
+    exports: { type: "object", properties: { indexes: EXPORT_OUTCOME, llmsFull: EXPORT_OUTCOME, search: EXPORT_OUTCOME, data: EXPORT_OUTCOME }, required: ["indexes", "llmsFull", "search", "data"] },
     undelivered: { type: ["object", "null"], properties: { at: { type: "number" }, outputs: UNDELIVERED_COUNTS }, required: ["at", "outputs"] },
     orphans: { type: ["object", "null"], properties: { at: { type: "number" }, count: { type: "integer" }, paths: { type: "array", items: { type: "string" } } }, required: ["at", "count", "paths"] },
     withheld: {
@@ -241,15 +241,16 @@ export default defineModule({
   provides: [],
   requires: [CONTENT, RENDERER, BLOBSTORE, PERSISTENCE, SITE],
   optional: [EVENTS],
-  emits: [OUTPUT_STALE, INDEXES_STALE, LLMS_STALE, SEARCH_STALE],
+  emits: [OUTPUT_STALE, INDEXES_STALE, LLMS_STALE, SEARCH_STALE, DATA_STALE],
   configSchema,
 
   async setup(config, deps): Promise<Instance> {
     const delivery = await createDeliveryStatic(config, { content: deps.get(CONTENT), site: deps.get(SITE), renderer: deps.get(RENDERER), blobs: deps.get(BLOBSTORE), db: deps.get(PERSISTENCE), logger: deps.logger, events: deps.find(EVENTS) });
-    return { ...delivery, render: config.dependencies.render, llmsFull: config.llms.full, search: config.search.enabled };
+    return { ...delivery, render: config.dependencies.render, llmsFull: config.llms.full, search: config.search.enabled, dataCollections: Object.keys(config.data.collections) };
   },
 
   attach: (instance, kestrel) => {
+    checkDataWiring(kestrel, instance.dataCollections ?? []);
     if (instance.render === "events") checkEventsWiring(kestrel, instance);
     else instance.exportChangedOptions();
   },
@@ -319,6 +320,13 @@ export default defineModule({
       if (isErr(exported)) return ctx.fail("TRANSIENT", `delivery.exportSearchIndex: the search index was not written completely – try again (${exported.error.message})`);
       return ok({ ...ctx, result: { ...previousResult(ctx), _searchIndex: exported.value } });
     },
+    exportData: async (ctx: Context) => {
+      const { type } = ctx.payload;
+      if (type !== undefined && typeof type !== "string") return ctx.fail("VALIDATION", "delivery.exportData: payload.type must be the name of a collection");
+      const exported = await delivery.exportData(type);
+      if (isErr(exported)) return ctx.fail("TRANSIENT", `delivery.exportData: the data files were not written completely – try again (${exported.error.message})`);
+      return ok({ ...ctx, result: { ...previousResult(ctx), _data: exported.value } });
+    },
     markDependents: stepFactory((type: string) => async (ctx: Context) => {
       const marked = await delivery.markDependents(type, changedIds(ctx.payload));
       if (isErr(marked)) return ctx.fail(marked.error);
@@ -384,6 +392,12 @@ export default defineModule({
       const file = await delivery.readSearchIndex(ctx.params.file ?? "");
       if (isErr(file)) return ctx.fail(file.error);
       if (file.value === null) return ctx.fail("NOT_FOUND", "delivery.readSearchIndex: no search index of this name has been exported");
+      return ok({ ...ctx, result: exportedFile(file.value) });
+    },
+    readData: async (ctx: Context) => {
+      const file = await delivery.readData(ctx.params.collection ?? "", ctx.params.file ?? "");
+      if (isErr(file)) return ctx.fail(file.error);
+      if (file.value === null) return ctx.fail("NOT_FOUND", "delivery.readData: no data file of this name");
       return ok({ ...ctx, result: exportedFile(file.value) });
     },
   }),
@@ -460,9 +474,18 @@ export default defineModule({
       extendsOutput: { type: "object", properties: { _searchIndex: ENTRIES }, required: ["_searchIndex"] },
       errors: { 503: "a file could not be written or a dependency failed" },
     },
+    exportData: {
+      effect: "write",
+      summary: "Write the data files of the collection payload.type, or of every collection in `data.collections` without it, `_data/<collection>/<locale>.json` under the prefix, from the stored documents that are public now (adds `_data: { entries }` to the result)",
+      reads: ["payload"],
+      writes: ["result._data"],
+      input: { type: "object", properties: { type: { type: "string" } }, required: [], additionalProperties: true },
+      extendsOutput: { type: "object", properties: { _data: ENTRIES }, required: ["_data"] },
+      errors: { 400: "payload.type is no string", 503: "a file could not be written or a dependency failed" },
+    },
     markDependents: (type: string) => ({
       effect: "write" as const,
-      summary: `Mark every published output whose last render read the changed ${type} (payload id and ids) for a re-render, and start it outside the request (adds \`_dependents: { marked }\` to the result)`,
+      summary: `Mark every published output whose last render read the changed ${type} (payload id and ids) for a re-render, and start it outside the request; with \`data.collections\`, ask for the data files that show ${type} as well (adds \`_dependents: { marked }\` to the result)`,
       reads: ["payload"],
       writes: ["result._dependents"],
       input: ENVELOPE_INPUT,
@@ -506,14 +529,14 @@ export default defineModule({
     },
     requestIndexes: {
       effect: "write",
-      summary: "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here",
+      summary: "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here, and for the data files that show the path of a page",
       reads: [],
       writes: [],
       errors: { 503: 'with dependencies.render "events": the export request could not be queued' },
     },
     resumeStale: {
       effect: "write",
-      summary: "Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export when the index files may be behind",
+      summary: "Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export when the index files may be behind and for the data files that miss a change",
       reads: [],
       writes: ["result"],
       output: { type: "object", properties: { released: { type: "integer" }, swept: { type: "integer" }, dispatched: { type: "integer" }, aged: { type: "integer" }, orphans: { type: "integer" }, undelivered: UNDELIVERED_COUNTS }, required: ["released", "swept", "dispatched", "aged", "orphans", "undelivered"] },
@@ -527,7 +550,7 @@ export default defineModule({
     },
     readStaleStatus: {
       effect: "read",
-      summary: "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt and search index exports, and the outputs unpublished because their type or locale is no longer delivered",
+      summary: "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, and the outputs unpublished because their type or locale is no longer delivered",
       reads: [],
       writes: ["result"],
       output: STALE_STATUS_SCHEMA,
@@ -548,6 +571,14 @@ export default defineModule({
       writes: ["result"],
       binary: true,
       errors: { 404: "the name is not the file of a delivered locale, the search is off or no export has written the file", 503: "the blob store could not be read" },
+    },
+    readData: {
+      effect: "read",
+      summary: "Answer the data file params.file (`<locale>.json` or `<locale>.<part>.json`) of the collection params.collection as an export would write it now, built from the stored documents, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public)",
+      reads: ["params.collection", "params.file"],
+      writes: ["result"],
+      binary: true,
+      errors: { 404: "the collection is not in `data.collections`, or it has no part of this name", 503: "the documents could not be read" },
     },
   }),
 });

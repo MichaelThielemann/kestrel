@@ -154,6 +154,7 @@ export function createCommit(rt: Runtime) {
         if (isErr(marked)) return err(dbFailure(marked.error));
         if (marked.value > 0) state.loop?.wake();
       }
+      await rt.datafiles.pageChanged(output.type, output.docId, rt.datafiles.servedAt(before), rt.datafiles.servedAt(target));
       const after = await db.findOne<StatusRow>(STATUS, { id: ownId });
       if (isErr(after)) return err(dbFailure(after.error));
       return ok({ status: after.value === null ? null : toPublic(after.value), failure: work.failure });

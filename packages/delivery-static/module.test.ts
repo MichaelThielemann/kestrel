@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT, type Content, type ContentDocument, type ContentModel } from "@michaelthielemann/kestrel-contracts/content";
@@ -331,6 +332,23 @@ describe("delivery/static: dependencies config and the events wiring", () => {
     expect(() => checkEventsWiring(introspection({ ...complete, hook: "events/queue" }), true, true)).not.toThrow();
   });
 
+  it("needs a trigger that runs delivery.exportData on delivery.dataStale only with data.collections", () => {
+    const attach = (parts: Parameters<typeof introspection>[0]) => () => module.attach!(boundaryCast<Delivery>({ render: "events", llmsFull: true, search: false, dataCollections: ["team"] }, "host"), introspection(parts));
+    const pipelines = [...wired.pipelines, { name: "teamDependents", steps: ["delivery.markDependents:team"] }];
+    const events = [...wired.events, { event: "team.updated", pipeline: "teamDependents" }];
+    expect(attach({ pipelines, events, hook: "events/queue" })).toThrow('dependencies.render "events" needs a trigger that runs a pipeline with delivery.exportData on "delivery.dataStale"');
+    expect(attach({ pipelines: [...pipelines, { name: "refreshData", steps: ["delivery.exportData"] }], events: [...events, { event: "delivery.dataStale", pipeline: "refreshData" }], hook: "events/queue" })).not.toThrow();
+  });
+
+  it("refuses a collection in data.collections whose changes run no delivery.markDependents, also in background mode", () => {
+    const attach = (steps: string[], events: Array<{ event: string; pipeline: string }>) => () =>
+      module.attach!(boundaryCast<Delivery>({ render: "background", dataCollections: ["team", "departments"], exportChangedOptions: () => {} }, "host"), introspection({ pipelines: [{ name: "changed", steps }], events, hook: "events/direct" }));
+    const triggered = [{ event: "team.updated", pipeline: "changed" }];
+    expect(attach(["delivery.markDependents:team"], triggered)).toThrow("data.collections lists departments, but no trigger runs a pipeline with delivery.markDependents:departments");
+    expect(attach(["delivery.markDependents:team", "delivery.markDependents:departments"], [])).toThrow("data.collections lists team, departments, but no trigger runs a pipeline");
+    expect(attach(["delivery.markDependents:team", "delivery.markDependents:departments"], triggered)).not.toThrow();
+  });
+
   it("refuses an exportLlms subscriber in place of exportLlmsFull", () => {
     const pipelines = [wired.pipelines[0]!, wired.pipelines[1]!, { name: "refreshLlms", steps: ["delivery.exportLlms"] }];
     expect(() => checkEventsWiring(introspection({ ...wired, pipelines, hook: "events/queue" }))).toThrow(/delivery\.exportLlmsFull/);
@@ -379,6 +397,28 @@ describe("delivery/static dependency steps via runPipeline", () => {
     const result = await runPipeline(pipeline, { payload: { id: null, ids: ["a", "b"] } }, { modules: [{ module, instance }] });
     expect(result.status).toBe(200);
     expect(result.result).toEqual({ _dependents: { marked: 0 } });
+  });
+
+  it("exportData writes one collection or all, and readData answers a file with its hash as ETag, 404 for one that is not there", async () => {
+    const { content, put } = fakeContent();
+    const blobs = fakeBlobs();
+    const config = configSchema.parse({ types: { pages: pagesType }, prefix: "site/", data: { collections: { pages: { liveWhen: {}, fields: ["title"] } } } });
+    const instance = boundaryCast<Delivery>(await module.setup(config, moduleDeps({ content, site, renderer: fakeRenderer(), blobs, db: createFakePersistence() })), "host");
+    put("p1", { slug__de: "kontakt", title__de: "Kontakt", status__de: "published" });
+    const run = (step: string, input: Parameters<typeof runPipeline>[1]) => runPipeline(definePipeline({ name: "data", steps: [step] }), input, { modules: [{ module, instance }] });
+    await run("delivery.publish:pages", { payload: { id: "p1" } });
+    expect((await run("delivery.exportData", { payload: { type: "pages" } })).result).toEqual({ _data: { entries: 1 } });
+    expect((await run("delivery.exportData", {})).result).toEqual({ _data: { entries: 1 } });
+    expect((await run("delivery.exportData", { payload: { type: "team" } })).result).toEqual({ _data: { entries: 0 } });
+    expect(await run("delivery.exportData", { payload: { type: 1 } })).toMatchObject({ status: 400, code: "VALIDATION" });
+    const file = blobs.blobs.get("site/_data/pages/de.json");
+    expect(file?.contentType).toBe("application/json; charset=utf-8");
+    const answer = await run("delivery.readData", { params: { collection: "pages", file: "de.json" } });
+    expect(answer.result).toMatchObject({ contentType: "application/json; charset=utf-8", filename: "de.json", headers: { etag: `"${createHash("sha256").update(file!.data).digest("hex")}"`, "cache-control": "no-cache" } });
+    expect(boundaryCast<{ data: Uint8Array }>(answer.result, "host").data).toEqual(file!.data);
+    expect(new TextDecoder().decode(file!.data)).toContain('{"id":"p1","_path":"/kontakt","title":"Kontakt"}');
+    for (const params of [{ collection: "pages", file: "fr.json" }, { collection: "team", file: "de.json" }, {}]) expect(await run("delivery.readData", { params })).toMatchObject({ status: 404, code: "NOT_FOUND" });
+    await instance.close();
   });
 
   it("checkBuild answers VALIDATION without a build", async () => {

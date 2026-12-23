@@ -296,6 +296,7 @@ const UNDECLARED_READ_EXCEPTIONS = new Map<string, string>([
     "delivery-static/exportIndexes",
     "delivery-static/exportLlmsFull",
     "delivery-static/exportSearchIndex",
+    "delivery-static/exportData",
     "delivery-static/markAll",
     "delivery-static/markDependents",
     "delivery-static/markMoved",
