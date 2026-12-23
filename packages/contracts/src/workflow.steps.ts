@@ -45,8 +45,8 @@ export interface WorkflowStepAccess {
  *   `payload` where a restore or an import (`origin=import`) keeps it. With `origin=import` in a run whose
  *   `transferJob` is a migration, a new document keeps the file's status only when it is the initial state or
  *   `identity` holds the permission of a transition into it, and every status not kept is reported through
- *   `transferJob`. It declares the read of `transferJob` only with `origin=import` and the one of `identity` only with
- *   `origin=import` or `origin=trash`, the arguments under which it reads them. Before a translation removal it runs as `write=removeTranslation` and refuses to remove a locale
+ *   `transferJob`. It declares the reads of `identity` and `transferJob` only with `origin=import`, the one argument
+ *   under which it reads them. Before a translation removal it runs as `write=removeTranslation` and refuses to remove a locale
  *   in the live state.
  * - `apply`: runs one transition for the caller in `identity`; `result` is the updated document plus `_workflow`,
  *   the `HistoryEntry` written. A stored `updatedAt` other than `expectedUpdatedAt` is refused as stale.
