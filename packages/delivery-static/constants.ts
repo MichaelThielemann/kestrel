@@ -15,6 +15,9 @@ export const INDEXES_STALE = "delivery.indexesStale";
 /** Raised through `events@1` with `dependencies.render: "events"` and `llms.full`, by `delivery.requestIndexes` and after a re-render; its data carries `coalesceKey: "llms"`. */
 export const LLMS_STALE = "delivery.llmsStale";
 
+/** Raised through `events@1` with `dependencies.render: "events"` and `search.enabled`, by `delivery.requestIndexes` and after a re-render; its data carries `coalesceKey: "search"`. */
+export const SEARCH_STALE = "delivery.searchStale";
+
 export const PAGE = 100;
 export const MARK_CHUNK = 200;
 export const ROW_PAGE = 500;
@@ -23,6 +26,7 @@ export const RESUME_MIN_AGE_MS = 60_000;
 export const UNPUBLISH_TRIES = 5;
 export const LLMS_COALESCE_KEY = "llms";
 export const INDEXES_COALESCE_KEY = "indexes";
+export const SEARCH_COALESCE_KEY = "search";
 export const BUILD = "build";
 export const ORPHANS = "orphans";
 export const COPIES = "precompress";
@@ -34,6 +38,8 @@ export const ORPHAN_SCAN = "orphans:scan";
 export const ORPHAN_SCAN_PATHS = 20;
 export const INDEXES_OUTCOME = "export:indexes";
 export const LLMS_FULL_OUTCOME = "export:llmsFull";
+export const SEARCH_OUTCOME = "export:search";
+export const SEARCH_FILE = "search-file:";
 export const INDEXES_REQUESTED = "export:indexes:requested";
 export const LOST_RENDER = "lost-render:";
 export const DELIVERED_CONFIG = "delivered-config";

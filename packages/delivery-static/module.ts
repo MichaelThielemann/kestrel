@@ -80,6 +80,14 @@ export const configSchema = z
       })
       .strict()
       .prefault({}),
+    search: z
+      .object({
+        enabled: z.boolean().default(false).describe("Writes one search index file per locale, <prefix>_search/<locale>.json, from the delivered pages"),
+        maxTextChars: z.number().int().nonnegative().nullable().default(null).describe("The most characters of text a page puts into the search index, cut at a word end; null keeps all of it"),
+        warnBytes: z.number().int().positive().default(4_194_304).describe("The uncompressed size of a search index file above which an export logs a warning"),
+      })
+      .strict()
+      .prefault({}),
     dependencies: dependenciesSchema.prefault({}),
   })
   .strict()

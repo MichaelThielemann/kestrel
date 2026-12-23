@@ -39,7 +39,7 @@ const PAGES: Array<{ url: string; title: string; description?: string; html: str
 
 describe("the search index file format", () => {
   it("is what the delivered pages of the German fixture give, byte for byte", () => {
-    const entries = PAGES.map(({ html, ...rest }) => searchEntryOf(rest, searchTextOf(html), null));
+    const entries = PAGES.map(({ html, ...rest }) => searchEntryOf(rest, searchTextOf(html)));
     expect([...searchIndexPieces("de", entries)].join("")).toBe(fixture);
   });
 
@@ -55,7 +55,7 @@ describe("the search index file format", () => {
 
   it("leaves an empty description out and a heading that repeats the title", () => {
     const text = searchTextOf(page("<h1>Kontakt</h1><h2>Anfahrt</h2>"));
-    expect(searchEntryOf({ url: "/kontakt", title: " Kon&shy;takt ".replace("&shy;", "\u00AD"), description: " \n " }, text, null)).toEqual({ url: "/kontakt", title: "Kontakt", headings: ["Anfahrt"], text: "" });
+    expect(searchEntryOf({ url: "/kontakt", title: " Kon&shy;takt ".replace("&shy;", "\u00AD"), description: " \n " }, text)).toEqual({ url: "/kontakt", title: "Kontakt", headings: ["Anfahrt"], text: "" });
   });
 });
 

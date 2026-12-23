@@ -9,7 +9,7 @@ import type { Site } from "@michaelthielemann/kestrel-contracts/site";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import type { ObservedRead } from "@michaelthielemann/kestrel/reads";
 import type { DependencyKind } from "./keys.ts";
-import type { IndexFile, IndexFileName } from "./indexes.ts";
+import type { IndexFile, IndexFileName, SearchIndexFile } from "./indexes.ts";
 import type { configSchema } from "./module.ts";
 
 export type Config = z.output<typeof configSchema>;
@@ -99,7 +99,7 @@ export interface ExportOutcome {
   at: number;
   entries: number;
   error: string | null;
-  /** The export wrote neither sitemap.xml nor llms.txt (or llms-full.txt), because published documents exist but none has a rendered output yet. */
+  /** The export wrote neither sitemap.xml nor llms.txt (or llms-full.txt, or a search index file), because published documents exist but none has a rendered output yet. */
   skipped: boolean;
 }
 
@@ -128,8 +128,8 @@ export interface StaleStatus {
   unknown: number;
   oldestStaleAt: number | null;
   abandoned: number;
-  /** The last index export (sitemap.xml, robots.txt, llms.txt) and the last llms-full.txt export; `null` before the first run. */
-  exports: { indexes: ExportOutcome | null; llmsFull: ExportOutcome | null };
+  /** The last index export (sitemap.xml, robots.txt, llms.txt), the last llms-full.txt export and the last search index export; `null` before the first run. */
+  exports: { indexes: ExportOutcome | null; llmsFull: ExportOutcome | null; search: ExportOutcome | null };
   /** The outputs unpublished since the delivered types or locales last changed, and when; `null` when that change unpublished none. */
   undelivered: { at: number; outputs: UndeliveredCount[] } | null;
   /** The last scan for page outputs no status row owns: when it ran, how many paths it found and the first 20; `null` before the first scan. The scan only reports. */
@@ -151,10 +151,12 @@ export interface Delivery {
   unpublish(type: string, id: string): Promise<Result<number, DeliveryError>>;
   status(type: string, id: string): Promise<Result<PublishStatus[], DeliveryError>>;
   publishAll(type: string): Promise<Result<{ documents: number; live: number; errors: number; withheld: number }, DeliveryError>>;
-  /** Writes sitemap.xml, robots.txt and llms.txt from the status rows and the published documents, and records the outcome. */
+  /** Writes sitemap.xml, robots.txt and llms.txt from the status rows and the published documents, and records the outcome. With `search.enabled` it also takes every page out of the search index files that is no longer listed, without waiting for a render. */
   exportIndexes(): Promise<Result<{ entries: number }, DeliveryError>>;
   /** Writes llms-full.txt from the stored HTML when `llms.full` is set, and records the outcome. */
   exportLlmsFull(): Promise<Result<{ entries: number }, DeliveryError>>;
+  /** Writes the search index file of every delivered locale from the stored HTML when `search.enabled` is set, and records the outcome. */
+  exportSearchIndex(): Promise<Result<{ entries: number }, DeliveryError>>;
   /** Marks every `live` or `error` output whose last render read one of `ids` of `type`, a list `type`'s store now puts one of them in, a link whose path changed, or nothing known. */
   markDependents(type: string, ids: readonly string[]): Promise<Result<{ marked: number }, DeliveryError>>;
   /** Marks the outputs of every delivered locale of every moved document, whichever of its locales moved, since each output embeds the paths of all locales; then marks every output whose last render linked to one of them at a path that changed. A move costs one render per delivered locale of each moved document. */
@@ -171,14 +173,16 @@ export interface Delivery {
   checkBuild(build: string, databaseRestoredAt?: number | null): Promise<Result<{ changed: boolean; restored: boolean; marked: number }, DeliveryError>>;
   /** Renders one marked output under a claim; a failed render answers `Err` after recording the attempt on the row. */
   republishOutput(target: OutputTarget): Promise<Result<{ rendered: boolean; state: State | null }, DeliveryError>>;
-  /** Asks for an index export and, with `llms.full`, an llms-full.txt export, without running either here. */
+  /** Asks for an index export and, with `llms.full` or `search.enabled`, an llms-full.txt or a search index export, without running any of them here. */
   requestIndexes(): Promise<Result<void, DeliveryError>>;
-  /** The recovery pass; it also asks for an index export every time, and for llms-full.txt while its last export failed. `undelivered` lists the outputs this pass unpublished because their type or locale is no longer delivered. */
+  /** The recovery pass; it also asks for an index export every time, and for llms-full.txt or the search index while its last export failed. `undelivered` lists the outputs this pass unpublished because their type or locale is no longer delivered. */
   resumeStale(): Promise<Result<{ released: number; swept: number; dispatched: number; aged: number; orphans: number; undelivered: UndeliveredCount[] }, DeliveryError>>;
   retryStale(): Promise<Result<{ retried: number }, DeliveryError>>;
   readStaleStatus(): Promise<Result<StaleStatus, DeliveryError>>;
   /** Reads one index file under the prefix as the last export stored it, `null` when none is there; it never starts an export. */
   readIndexFile(name: IndexFileName): Promise<Result<IndexFile | null, DeliveryError>>;
+  /** Reads `_search/<file>` under the prefix as the last export stored it, `file` being `<locale>.json` of a delivered locale; `null` for any other name, without `search.enabled` and when none is there. It never starts an export. */
+  readSearchIndex(file: string): Promise<Result<SearchIndexFile | null, DeliveryError>>;
   /** Stops the background loop; exports that start afterwards answer `TRANSIENT`. */
   close(): Promise<void>;
 }

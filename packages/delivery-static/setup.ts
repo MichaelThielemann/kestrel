@@ -21,6 +21,7 @@ export async function prepareEnv(config: Config, deps: DeliveryDeps, now: () => 
   const supported = new Set(renderer.formats());
   for (const f of config.formats) if (!supported.has(f)) throw new Error(`delivery/static: renderer does not support format "${f}" (has ${[...supported].join(", ") || "none"})`);
   validateLlmsConfig(config.llms, model, config.formats);
+  if (config.search.enabled && !config.formats.includes("html")) throw new Error('delivery/static: search.enabled needs "html" in formats');
   if (dependencies.render === "events" && deps.events === undefined) throw new Error('delivery/static: dependencies.render "events" needs an events@1 provider');
   const events = deps.events;
   const siteUrl = config.siteUrl === undefined ? undefined : normalizeSiteUrl(config.siteUrl);

@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
@@ -6,8 +5,11 @@ import { err, failure, isErr, ok, type KestrelError, type Result } from "@michae
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { copyKeyOf, gzipBytes, isCompressible } from "./compress.ts";
+import { encodePieces, joined, nextTurn, sha256, sha256InSlices } from "./encoding.ts";
 import { pageUrl } from "./site-url.ts";
+import { createSearchFiles, type SearchFilesConfig, type SearchFilesDeps } from "./searchfiles.ts";
 import { BODY_HEADING_OFFSET, bodyOf, buildLlmsTxt, extractMain, htmlToMarkdown, LLMS_CONTENT_TYPE, LLMS_FULL_KEY, LLMS_KEY, llmsFullPieces, type LlmsConfig, type LlmsFullPage, type LlmsFullSection, type LlmsSection } from "./llms.ts";
+import { SEARCH_CONTENT_TYPE, SEARCH_DIRECTORY } from "./search.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 export { normalizeSiteUrl, pageUrl } from "./site-url.ts";
@@ -38,12 +40,27 @@ export interface IndexFile {
   sha256: string;
 }
 
+/** One search index file as an export stored it; `name` is `<locale>.json`. */
+export type SearchIndexFile = Omit<IndexFile, "name"> & { name: string };
+
 /** Reads `<prefix><name>` as an export stored it; `null` when there is none. Writes nothing and starts no export. */
 export async function readIndexFile(blobs: Blobstore, prefix: string, name: IndexFileName): Promise<Result<IndexFile | null, KestrelError>> {
-  const read = await blobs.get(`${prefix}${name}`);
+  const stored = await readStored(blobs, `${prefix}${name}`);
+  if (isErr(stored)) return stored;
+  return ok(stored.value === null ? null : { name, contentType: INDEX_FILE_TYPES[name], ...stored.value });
+}
+
+/** Reads `<prefix>_search/<name>` as an export stored it; `null` when there is none. */
+export async function readSearchFile(blobs: Blobstore, prefix: string, name: string): Promise<Result<SearchIndexFile | null, KestrelError>> {
+  const stored = await readStored(blobs, `${prefix}${SEARCH_DIRECTORY}${name}`);
+  if (isErr(stored)) return stored;
+  return ok(stored.value === null ? null : { name, contentType: SEARCH_CONTENT_TYPE, ...stored.value });
+}
+
+async function readStored(blobs: Blobstore, key: string): Promise<Result<Pick<IndexFile, "data" | "sha256"> | null, KestrelError>> {
+  const read = await blobs.get(key);
   if (isErr(read)) return read.error.code === "NOT_FOUND" ? ok(null) : read;
-  if (read.value === null) return ok(null);
-  return ok({ name, data: read.value, contentType: INDEX_FILE_TYPES[name], sha256: await sha256InSlices(read.value) });
+  return ok(read.value === null ? null : { data: read.value, sha256: await sha256InSlices(read.value) });
 }
 
 export type RobotsPolicy = "allow" | "disallow";
@@ -149,6 +166,7 @@ export interface IndexFilesConfig {
   prefix: string;
   /** Writes a gzip copy `<name>.gz` next to every text index file. */
   precompress?: boolean;
+  search: Pick<SearchFilesConfig, "enabled" | "maxTextChars" | "warnBytes">;
 }
 
 export interface IndexFilesDeps {
@@ -172,8 +190,13 @@ export interface IndexFilesDeps {
     write(file: OwnedFile, hash: string | null): Promise<Result<void, KestrelError>>;
   };
   stopping(): boolean;
-  /** Runs work that came due meanwhile; called before each page an llms-full.txt export reads. */
+  /** Runs work that came due meanwhile; called before each page an llms-full.txt or a search index export reads. */
   interleave(): Promise<void>;
+  /** The delivered locales, `[""]` on a site without locales. */
+  locales: readonly string[];
+  searchRecords: SearchFilesDeps["records"];
+  /** Asks for a search index export. */
+  onSearchBehind(): Promise<void>;
 }
 
 /** An index file that is removed only while it still holds what an export of this module wrote. */
@@ -188,41 +211,12 @@ export interface ExportCount {
 export interface IndexFiles {
   exportIndexes(): Promise<Result<ExportCount, KestrelError>>;
   exportLlmsFull(): Promise<Result<ExportCount, KestrelError>>;
+  exportSearchIndex(): Promise<Result<ExportCount, KestrelError>>;
 }
 
 const REMOVED = "-";
 const LLMS_CACHE_CHARS = 8 * 1024 * 1024;
 const READ_BATCH = 50;
-const ENCODE_CHARS = 1 << 18;
-const HASH_SLICE_BYTES = 1 << 20;
-
-function nextTurn(): Promise<void> {
-  return new Promise((resolve) => setImmediate(resolve));
-}
-
-function sha256(body: Uint8Array): string {
-  return createHash("sha256").update(body).digest("hex");
-}
-
-async function sha256InSlices(body: Uint8Array): Promise<string> {
-  const hash = createHash("sha256");
-  for (let offset = 0; offset < body.byteLength; offset += HASH_SLICE_BYTES) {
-    if (offset > 0) await nextTurn();
-    hash.update(body.subarray(offset, offset + HASH_SLICE_BYTES));
-  }
-  return hash.digest("hex");
-}
-
-async function joined(parts: readonly Uint8Array[]): Promise<Uint8Array> {
-  const out = new Uint8Array(parts.reduce((size, part) => size + part.length, 0));
-  let offset = 0;
-  for (const part of parts) {
-    if (offset > 0) await nextTurn();
-    out.set(part, offset);
-    offset += part.length;
-  }
-  return out;
-}
 
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() !== "" ? value : undefined;
@@ -243,37 +237,11 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
 
   const stopped = (): KestrelError => failure("TRANSIENT", "delivery/static: the process is stopping, the export runs again after the restart");
 
-  const encode = async (pieces: Iterable<string>): Promise<Result<{ parts: Uint8Array[]; hash: string }, KestrelError>> => {
-    const encoder = new TextEncoder();
-    const hash = createHash("sha256");
-    const parts: Uint8Array[] = [];
-    let pending: string[] = [];
-    let pendingChars = 0;
-    const flush = (): void => {
-      const part = encoder.encode(pending.join(""));
-      hash.update(part);
-      parts.push(part);
-      pending = [];
-      pendingChars = 0;
-    };
-    for (const piece of pieces) {
-      if (pendingChars >= ENCODE_CHARS) {
-        flush();
-        await nextTurn();
-        if (deps.stopping()) return err(stopped());
-      }
-      pending.push(piece);
-      pendingChars += piece.length;
-    }
-    flush();
-    return ok({ parts, hash: hash.digest("hex") });
-  };
-
   const putIfChanged = async (name: string, pieces: Iterable<string>, contentType: string): Promise<Result<string, KestrelError>> => {
     const key = `${config.prefix}${name}`;
-    const encoded = await encode(pieces);
-    if (isErr(encoded)) return encoded;
-    const { parts, hash } = encoded.value;
+    const encoded = await encodePieces(pieces, () => deps.stopping());
+    if (encoded === null) return err(stopped());
+    const { parts, hash } = encoded;
     if (written.get(key) === hash) return ok(hash);
     written.delete(key);
     const body = await joined(parts);
@@ -411,6 +379,22 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     return ok({ candidates, entries: dedupeEntries(entries) });
   };
 
+  const searchFiles = createSearchFiles(
+    { ...config.search, prefix: config.prefix, precompress: config.precompress === true },
+    {
+      blobs,
+      logger,
+      copiesReady: deps.copiesReady,
+      locales: deps.locales,
+      collect,
+      publishedExists: () => deps.publishedExists(),
+      records: deps.searchRecords,
+      stopping: () => deps.stopping(),
+      interleave: () => deps.interleave(),
+      onBehind: () => deps.onSearchBehind(),
+    },
+  );
+
   const sectionsOf = <T>(entries: readonly IndexEntry[], map: (entry: IndexEntry) => T): Array<{ heading: string; items: T[] }> =>
     deps.types.map((type) => ({ heading: config.llms.headings[type] ?? type, items: entries.filter((e) => e.type === type).map(map) }));
 
@@ -482,10 +466,15 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
 
   const exportIndexes: IndexFiles["exportIndexes"] = async () => {
     if (deps.stopping()) return err(stopped());
-    const sitemapOn = config.sitemap && config.siteUrl !== undefined;
     const collected = await collect();
     if (isErr(collected)) return collected;
-    const { candidates, entries } = collected.value;
+    const search = config.search.enabled ? await searchFiles.prune(collected.value.entries) : await searchFiles.removeAll();
+    const exported = await writeIndexes(collected.value);
+    return isErr(exported) || !isErr(search) ? exported : search;
+  };
+
+  const writeIndexes = async ({ candidates, entries }: { candidates: number; entries: IndexEntry[] }): Promise<Result<ExportCount, KestrelError>> => {
+    const sitemapOn = config.sitemap && config.siteUrl !== undefined;
     if (candidates === 0) {
       const published = await deps.publishedExists();
       if (isErr(published)) return published;
@@ -572,5 +561,5 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     return ok({ entries: entries.length });
   };
 
-  return { exportIndexes, exportLlmsFull };
+  return { exportIndexes, exportLlmsFull, exportSearchIndex: () => searchFiles.exportAll() };
 }

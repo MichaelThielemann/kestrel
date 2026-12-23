@@ -1,15 +1,17 @@
 import { err, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
-import { INDEX_FILE_NAMES, isIndexFileName, readIndexFile } from "./indexes.ts";
-import { ALL_OUTPUTS, BUILD, ORPHANS, PAGE, RESTORE, RESUME_MIN_AGE_MS, ROW_PAGE, STATE, STATUS, INDEXES_OUTCOME, LLMS_FULL_OUTCOME, MARKABLE, WITHHELD_LISTED } from "./constants.ts";
+import { INDEX_FILE_NAMES, isIndexFileName, readIndexFile, readSearchFile } from "./indexes.ts";
+import { searchFileName } from "./search.ts";
+import { ALL_OUTPUTS, BUILD, ORPHANS, PAGE, RESTORE, RESUME_MIN_AGE_MS, ROW_PAGE, STATE, STATUS, INDEXES_OUTCOME, LLMS_FULL_OUTCOME, MARKABLE, SEARCH_OUTCOME, WITHHELD_LISTED } from "./constants.ts";
 import { filesKept, transient, transientOnly } from "./helpers.ts";
 import { Runtime } from "./runtime.ts";
 import { prepareEnv } from "./setup.ts";
 import type { Config, Delivery, DeliveryDeps, StaleStatus, StateRow, StatusRow } from "./types.ts";
 
-export { STATUS, DEPENDENCIES, DEPENDENCY_SETS, STATE, CHANGES, OUTPUT_STALE, INDEXES_STALE, LLMS_STALE } from "./constants.ts";
+export { STATUS, DEPENDENCIES, DEPENDENCY_SETS, STATE, CHANGES, OUTPUT_STALE, INDEXES_STALE, LLMS_STALE, SEARCH_STALE } from "./constants.ts";
 export { normalizeSiteUrl, pageUrl } from "./site-url.ts";
-export { INDEX_FILE_NAMES, INDEX_FILE_TYPES, isIndexFileName, type IndexFile, type IndexFileName } from "./indexes.ts";
+export { INDEX_FILE_NAMES, INDEX_FILE_TYPES, isIndexFileName, type IndexFile, type IndexFileName, type SearchIndexFile } from "./indexes.ts";
+export type { SearchIndexEntry } from "./search.ts";
 export { keyFor, reservedMatch } from "./helpers.ts";
 export type { Config, DependenciesConfig, Delivery, DeliveryDeps, DeliveryError, ExportOutcome, MovedPath, OutputTarget, PublishStatus, RowState, StaleStatus, State, StatusRow, TypeConfig, UndeliveredCount, Withheld, WithheldOutput, WithheldReason, WithheldStatus } from "./types.ts";
 
@@ -57,9 +59,16 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     },
     exportIndexes: rt.exportfiles.exportIndexesNow,
     exportLlmsFull: rt.exportfiles.exportLlmsFullNow,
+    exportSearchIndex: rt.exportfiles.exportSearchIndexNow,
     async readIndexFile(name) {
       if (!isIndexFileName(name)) throw new Error(`delivery/static: "${String(name)}" is not an index file (${INDEX_FILE_NAMES.join(", ")})`);
       const read = await readIndexFile(blobs, config.prefix, name);
+      if (isErr(read)) return err(transientOnly(read.error, "blobstore@1"));
+      return read;
+    },
+    async readSearchIndex(file) {
+      if (!config.search.enabled || !rt.env.deliveredLocales.some((locale) => searchFileName(locale) === file)) return ok(null);
+      const read = await readSearchFile(blobs, config.prefix, file);
       if (isErr(read)) return err(transientOnly(read.error, "blobstore@1"));
       return read;
     },
@@ -181,9 +190,15 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       if (isErr(behind)) logger.error("delivery/static: could not tell whether the index files are behind, the recovery pass asks for an export", { error: behind.error.message });
       if (removedEvidence || isErr(behind)) logged("could not record an index export request, a restart before the export loses it", {})(await rt.exportfiles.recordIndexesRequest());
       if (isErr(behind) || behind.value) logged("could not request an index export from the recovery pass", {})(await rt.scheduler.requestIndexFiles());
-      const llmsFull = config.llms.full ? await rt.exportfiles.readOutcome(LLMS_FULL_OUTCOME) : ok(null);
-      if (isErr(llmsFull)) logger.error("delivery/static: could not read the outcome of the last llms-full.txt export", { error: llmsFull.error.message });
-      else if (llmsFull.value?.error !== null && llmsFull.value?.error !== undefined) logged("could not request an llms-full.txt export from the recovery pass", {})(await rt.scheduler.requestLlmsFull());
+      for (const [wanted, id, what, request] of [
+        [config.llms.full, LLMS_FULL_OUTCOME, "llms-full.txt", rt.scheduler.requestLlmsFull],
+        [config.search.enabled, SEARCH_OUTCOME, "search index", rt.scheduler.requestSearchIndex],
+      ] as const) {
+        if (!wanted) continue;
+        const last = await rt.exportfiles.readOutcome(id);
+        if (isErr(last)) logger.error(`delivery/static: could not read the outcome of the last ${what} export`, { error: last.error.message });
+        else if (last.value !== null && last.value.error !== null) logged(`could not request the ${what} export from the recovery pass`, {})(await request());
+      }
       const orphans = await rt.orphans.removeOrphans();
       if (isErr(orphans)) logger.error("delivery/static: the one-time removal of orphaned output files failed, the next recovery pass tries again", { error: orphans.error.message });
       const scanned = await rt.orphans.scanOrphans();
@@ -220,6 +235,8 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       if (isErr(indexes)) return indexes;
       const llmsFull = await rt.exportfiles.readOutcome(LLMS_FULL_OUTCOME);
       if (isErr(llmsFull)) return llmsFull;
+      const search = await rt.exportfiles.readOutcome(SEARCH_OUTCOME);
+      if (isErr(search)) return search;
       const delivered = await rt.undelivered.readDelivered();
       if (isErr(delivered)) return delivered;
       const undelivered = delivered.value === null || delivered.value.outputs.length === 0 ? null : { at: delivered.value.at, outputs: delivered.value.outputs };
@@ -235,7 +252,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
         return ok();
       });
       if (isErr(listed)) return listed;
-      return ok({ withheld, stale, failed: failedCount, rendering, unknown, oldestStaleAt: oldest.value.items[0]?.staleAt ?? null, abandoned: state.abandoned, exports: { indexes: indexes.value, llmsFull: llmsFull.value }, undelivered, orphans: orphans.value });
+      return ok({ withheld, stale, failed: failedCount, rendering, unknown, oldestStaleAt: oldest.value.items[0]?.staleAt ?? null, abandoned: state.abandoned, exports: { indexes: indexes.value, llmsFull: llmsFull.value, search: search.value }, undelivered, orphans: orphans.value });
     },
     async close() {
       state.stopping = true;

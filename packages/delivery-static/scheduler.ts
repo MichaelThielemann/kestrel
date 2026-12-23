@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { createBackgroundLoop, type PassOutcome } from "./loop.ts";
 import type { Delivery, DeliveryError, RenderOutcome, StatusRow } from "./types.ts";
-import { INDEXES_COALESCE_KEY, INDEXES_STALE, LLMS_COALESCE_KEY, LLMS_STALE, LOOP_BATCH, STATUS } from "./constants.ts";
+import { INDEXES_COALESCE_KEY, INDEXES_STALE, LLMS_COALESCE_KEY, LLMS_STALE, LOOP_BATCH, SEARCH_COALESCE_KEY, SEARCH_STALE, STATUS } from "./constants.ts";
 import { errorText, transient } from "./helpers.ts";
-import type { Runtime } from "./runtime.ts";
+import type { DeferredExport, Runtime } from "./runtime.ts";
 
 export function createScheduler(rt: Runtime) {
   const { config, db, logger, events, now, dependencies, claimTtlMs, deliveredTypes, state } = rt.env;
@@ -63,27 +63,33 @@ export function createScheduler(rt: Runtime) {
     return raise(INDEXES_STALE, INDEXES_COALESCE_KEY, "index");
   };
 
-  const requestLlmsFull = async (): Promise<Result<void, DeliveryError>> => {
-    if (!config.llms.full) return ok();
+  const requestDeferred = async (deferred: DeferredExport, event: string, coalesceKey: string, what: string): Promise<Result<void, DeliveryError>> => {
     if (dependencies.render === "background") {
-      state.llmsFullRequested = true;
+      deferred.requested = true;
       state.loop?.wake();
       return ok();
     }
-    return raise(LLMS_STALE, LLMS_COALESCE_KEY, "llms-full.txt");
+    return raise(event, coalesceKey, what);
   };
+
+  const requestLlmsFull = async (): Promise<Result<void, DeliveryError>> => (config.llms.full ? requestDeferred(state.llmsFull, LLMS_STALE, LLMS_COALESCE_KEY, "llms-full.txt") : ok());
+
+  const requestSearchIndex = async (): Promise<Result<void, DeliveryError>> => (config.search.enabled ? requestDeferred(state.search, SEARCH_STALE, SEARCH_COALESCE_KEY, "search index") : ok());
 
   const requestIndexesNow: Delivery["requestIndexes"] = async () => {
     logged("could not record an index export request, a restart before the export loses it", {})(await rt.exportfiles.recordIndexesRequest());
     const indexes = await requestIndexFiles();
     if (isErr(indexes)) return indexes;
-    return requestLlmsFull();
+    const llmsFull = await requestLlmsFull();
+    if (isErr(llmsFull)) return llmsFull;
+    return requestSearchIndex();
   };
 
   const entryPath = (row: Pick<StatusRow, "state" | "path"> | null): string | null => (row !== null && (row.state === "live" || row.state === "error") ? row.path : null);
 
   const requestAfterRender = async (before: StatusRow): Promise<void> => {
     logged("could not request an llms-full.txt export after a re-render", { id: before.id })(await requestLlmsFull());
+    logged("could not request a search index export after a re-render", { id: before.id })(await requestSearchIndex());
     const after = await db.findOne<StatusRow>(STATUS, { id: before.id });
     if (!isErr(after) && entryPath(after.value) === entryPath(before)) return;
     logged("could not request an index export after a re-render", { id: before.id })(await requestIndexFiles());
@@ -135,20 +141,22 @@ export function createScheduler(rt: Runtime) {
     if (dependencies.render === "background" && indexesDue()) await runIndexesWindow();
   };
 
-  const runLlmsFull = async (): Promise<void> => {
-    state.llmsFullRequested = false;
-    state.llmsFullRetryAt = null;
-    const failed = await attempt(rt.exportfiles.exportLlmsFullNow);
+  const runDeferred = async (deferred: DeferredExport, run: () => Promise<Result<{ entries: number }, DeliveryError>>, what: string): Promise<void> => {
+    deferred.requested = false;
+    deferred.retryAt = null;
+    const failed = await attempt(run);
     if (failed === null) {
-      state.llmsFullFailures = 0;
+      deferred.failures = 0;
       return;
     }
     if (state.stopping) return;
-    state.llmsFullFailures += 1;
-    state.llmsFullRequested = true;
-    state.llmsFullRetryAt = now() + exportBackoffMs(state.llmsFullFailures);
-    logger.error("delivery/static: the llms-full.txt export failed and is retried", { error: failed, attempts: state.llmsFullFailures, retryAt: state.llmsFullRetryAt });
+    deferred.failures += 1;
+    deferred.requested = true;
+    deferred.retryAt = now() + exportBackoffMs(deferred.failures);
+    logger.error(`delivery/static: the ${what} export failed and is retried`, { error: failed, attempts: deferred.failures, retryAt: deferred.retryAt });
   };
+
+  const deferredDue = (deferred: DeferredExport): boolean => !state.stopping && deferred.requested && state.indexesWindowAt === null && (deferred.retryAt === null || now() >= deferred.retryAt);
 
   const pass = async (): Promise<PassOutcome> => {
     unwrap(await releaseExpiredClaims());
@@ -176,13 +184,17 @@ export function createScheduler(rt: Runtime) {
       }
       return { busy: true, sleepMs: null };
     }
-    if (!state.stopping && state.llmsFullRequested && state.indexesWindowAt === null && (state.llmsFullRetryAt === null || now() >= state.llmsFullRetryAt)) {
-      await runLlmsFull();
+    if (deferredDue(state.search)) {
+      await runDeferred(state.search, rt.exportfiles.exportSearchIndexNow, "search index");
+      return { busy: true, sleepMs: null };
+    }
+    if (deferredDue(state.llmsFull)) {
+      await runDeferred(state.llmsFull, rt.exportfiles.exportLlmsFullNow, "llms-full.txt");
       return { busy: true, sleepMs: null };
     }
     const next = await db.findMany<StatusRow>(STATUS, { staleRetryAt: { gt: at }, staleAttempts: { lt: dependencies.maxAttempts } }, { sort: { staleRetryAt: "asc" }, limit: 1 });
     if (isErr(next)) throw new Error(next.error.message);
-    const wakeAts = [next.value.items[0]?.staleRetryAt ?? null, indexesDueAt(), state.llmsFullRequested ? state.llmsFullRetryAt : null].filter((v): v is number => v !== null);
+    const wakeAts = [next.value.items[0]?.staleRetryAt ?? null, indexesDueAt(), state.llmsFull.requested ? state.llmsFull.retryAt : null, state.search.requested ? state.search.retryAt : null].filter((v): v is number => v !== null);
     if (wakeAts.length === 0) return { busy: false, sleepMs: null };
     return { busy: false, sleepMs: Math.max(0, Math.min(...wakeAts) - now()) };
   };
@@ -191,5 +203,5 @@ export function createScheduler(rt: Runtime) {
     if (dependencies.render === "background" && state.loop === undefined) state.loop = createBackgroundLoop(pass, logger, "delivery/static");
   };
 
-  return { start, claim, release, recordFailure, renderMarked, raise, requestIndexFiles, requestLlmsFull, requestIndexesNow, entryPath, requestAfterRender, releaseExpiredClaims, unwrap, exportBackoffMs, attempt, indexesDueAt, indexesDue, runIndexesWindow, runDueIndexes, runLlmsFull, pass };
+  return { start, claim, release, recordFailure, renderMarked, raise, requestIndexFiles, requestLlmsFull, requestSearchIndex, requestIndexesNow, entryPath, requestAfterRender, releaseExpiredClaims, unwrap, exportBackoffMs, attempt, indexesDueAt, indexesDue, runIndexesWindow, runDueIndexes, pass };
 }

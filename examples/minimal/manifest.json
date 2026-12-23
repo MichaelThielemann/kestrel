@@ -3591,6 +3591,37 @@
               "additionalProperties": false,
               "default": {}
             },
+            "search": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Writes one search index file per locale, <prefix>_search/<locale>.json, from the delivered pages"
+                },
+                "maxTextChars": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "The most characters of text a page puts into the search index, cut at a word end; null keeps all of it"
+                },
+                "warnBytes": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "default": 4194304,
+                  "description": "The uncompressed size of a search index file above which an export logs a warning"
+                }
+              },
+              "additionalProperties": false,
+              "default": {}
+            },
             "dependencies": {
               "type": "object",
               "properties": {
@@ -3932,6 +3963,54 @@
             },
             "redacted": false,
             "default": {}
+          },
+          {
+            "path": "search",
+            "type": "object",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": {
+              "enabled": false,
+              "maxTextChars": null,
+              "warnBytes": 4194304
+            },
+            "redacted": false,
+            "default": {}
+          },
+          {
+            "path": "search.enabled",
+            "type": "boolean",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": false,
+            "redacted": false,
+            "default": false
+          },
+          {
+            "path": "search.maxTextChars",
+            "type": "integer",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": null,
+            "redacted": false,
+            "default": null
+          },
+          {
+            "path": "search.warnBytes",
+            "type": "integer",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": 4194304,
+            "redacted": false,
+            "default": 4194304
           },
           {
             "path": "dependencies",

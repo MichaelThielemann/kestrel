@@ -22,15 +22,21 @@ import { createRender } from "./render.ts";
 import { createScheduler } from "./scheduler.ts";
 import { createUndelivered } from "./undelivered.ts";
 
+/** An export that reads the stored HTML and runs in the background loop once no render is due. */
+export interface DeferredExport {
+  requested: boolean;
+  retryAt: number | null;
+  failures: number;
+}
+
 export interface RuntimeState {
   abandoned: number;
   stopping: boolean;
   indexesWindowAt: number | null;
   indexesRetryAt: number | null;
   indexesFailures: number;
-  llmsFullRequested: boolean;
-  llmsFullRetryAt: number | null;
-  llmsFullFailures: number;
+  llmsFull: DeferredExport;
+  search: DeferredExport;
   renderStarts: number;
   rendersInFlight: number;
   buildChecked: boolean;
@@ -48,9 +54,8 @@ export function createState(): RuntimeState {
     indexesWindowAt: null,
     indexesRetryAt: null,
     indexesFailures: 0,
-    llmsFullRequested: false,
-    llmsFullRetryAt: null,
-    llmsFullFailures: 0,
+    llmsFull: { requested: false, retryAt: null, failures: 0 },
+    search: { requested: false, retryAt: null, failures: 0 },
     renderStarts: 0,
     rendersInFlight: 0,
     buildChecked: false,

@@ -634,6 +634,10 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `llms.titleField` | string | no | `"title"` |
 | `llms.seoField` | string | no | `"seo"` |
 | `llms.headings` | record | no | `{}` |
+| `search` | object | no | `{}` |
+| `search.enabled` | boolean | no | `false` |
+| `search.maxTextChars` | integer | no | `null` |
+| `search.warnBytes` | integer | no | `4194304` |
 | `dependencies` | object | no | `{}` |
 | `dependencies.render` | enum | no | `"background"` |
 | `dependencies.rendererReadsDocument` | boolean | no | `false` |

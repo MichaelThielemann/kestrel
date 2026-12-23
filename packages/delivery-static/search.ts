@@ -105,19 +105,41 @@ export function keepsOutOfSearch(html: string): boolean {
 }
 
 /** The entry of a page: an empty description is left out, and so is a heading that repeats the title. */
-export function searchEntryOf(page: { url: string; title: string; description?: string | undefined }, content: SearchText, maxTextChars: number | null): SearchIndexEntry {
+export function searchEntryOf(page: { url: string; title: string; description?: string | undefined }, content: SearchText): SearchIndexEntry {
   const title = plain(page.title);
   const description = plain(page.description ?? "");
-  return { url: page.url, title, ...(description === "" ? {} : { description }), headings: content.headings.filter((heading) => heading !== title), text: cutAtWord(content.text, maxTextChars) };
+  return { url: page.url, title, ...(description === "" ? {} : { description }), headings: content.headings.filter((heading) => heading !== title), text: content.text };
 }
+
+const headOf = (locale: string): string => `{"version":${SEARCH_INDEX_VERSION},"locale":${JSON.stringify(locale === "" ? "und" : locale)},"entries":[`;
+const FILE_END = "]}";
+const LINE_URL = /^\{"url":("(?:[^"\\]|\\.)*")/;
 
 /** A search index file in consecutive pieces, one line per entry in the order given; their concatenation is the file. */
 export function* searchIndexPieces(locale: string, entries: readonly SearchIndexEntry[]): Generator<string> {
-  yield* searchFilePieces(locale === "" ? "und" : locale, entries.map((entry) => JSON.stringify(entry)));
+  yield* searchLinePieces(locale, entries.map((entry) => JSON.stringify(entry)));
 }
 
-function* searchFilePieces(locale: string, lines: readonly string[]): Generator<string> {
-  yield `{"version":${SEARCH_INDEX_VERSION},"locale":${JSON.stringify(locale)},"entries":[`;
+/** The same file from the lines of its entries, as `searchLinesOf` reads them back. */
+export function* searchLinePieces(locale: string, lines: readonly string[]): Generator<string> {
+  yield headOf(locale);
   for (const [index, line] of lines.entries()) yield `${index === 0 ? "\n" : ",\n"}${line}`;
-  yield `${lines.length === 0 ? "" : "\n"}]}\n`;
+  yield `${lines.length === 0 ? "" : "\n"}${FILE_END}\n`;
+}
+
+/** The entry lines of a search index file `searchIndexPieces` wrote for this locale, each with its `url`; `null` for any other content. */
+export function searchLinesOf(file: string, locale: string): Array<{ url: string; line: string }> | null {
+  const [head, ...rest] = file.split("\n");
+  if (head === `${headOf(locale)}${FILE_END}` && rest.length === 1 && rest[0] === "") return [];
+  if (head !== headOf(locale) || rest.pop() !== "" || rest.pop() !== FILE_END) return null;
+  const lines: Array<{ url: string; line: string }> = [];
+  for (const [index, raw] of rest.entries()) {
+    const line = index < rest.length - 1 && raw.endsWith(",") ? raw.slice(0, -1) : raw;
+    const quoted = LINE_URL.exec(line)?.[1];
+    if (quoted === undefined || !line.endsWith("}")) return null;
+    const url: unknown = JSON.parse(quoted);
+    if (typeof url !== "string") return null;
+    lines.push({ url, line });
+  }
+  return lines;
 }

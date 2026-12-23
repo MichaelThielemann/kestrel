@@ -629,7 +629,7 @@ describe("delivery.exportIndexes", () => {
   it("records each export's outcome for readStaleStatus, the error of a failed one included", async () => {
     const h = await harness({ config: { llms: { full: true } } });
     await seed(h);
-    expect(expectOk(await h.delivery.readStaleStatus()).exports).toEqual({ indexes: null, llmsFull: null });
+    expect(expectOk(await h.delivery.readStaleStatus()).exports).toEqual({ indexes: null, llmsFull: null, search: null });
     expectOk(await h.delivery.exportIndexes());
     h.blobs.failPut.add("site/llms-full.txt");
     expectErr(await h.delivery.exportLlmsFull(), "TRANSIENT");
