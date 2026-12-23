@@ -10,7 +10,7 @@ import { encodePieces, joined, nextTurn, sha256 } from "./encoding.ts";
 import { createOwnedFiles, filesDigest, recordedDigest, stoppedFailure, type OwnedFilesConfig, type OwnedFilesDeps } from "./ownedfiles.ts";
 import type { ChangeRow, DataExportFile, DeliveryError, ExportOutcome, StatusRow } from "./types.ts";
 import { CHANGES, DATA_FILE, DATA_OUTCOME, MARKABLE, PATH_CHANGE, STATUS } from "./constants.ts";
-import { reservedMatch, transientOnly } from "./helpers.ts";
+import { failedOutcome, reservedMatch, transientOnly } from "./helpers.ts";
 import type { ExportCheck, RecordedOutcome } from "./exportfiles.ts";
 import type { SeenPages } from "./indexes.ts";
 import { dataState, mediaChange } from "./mediachanges.ts";
@@ -75,7 +75,7 @@ export interface Datafiles {
 
 export function createDatafiles(rt: Runtime): Datafiles {
   const { config, content, site, blobs, db, logger, now, claimTtlMs, model, deliveredTypes, deliveredLocales, data: sources, state } = rt.env;
-  const { dbFailure, pagedRows, writeState, logged, fileRecords } = rt.base;
+  const { dbFailure, pagedRows, writeState, logged, recordingThrow, fileRecords } = rt.base;
   const records = fileRecords(DATA_FILE);
   const owned: OwnedFilesConfig = { directory: `${config.prefix}${DATA_DIRECTORY}`, contentType: DATA_CONTENT_TYPE, precompress: config.precompress, claimTtlMs };
   const ownedDeps: OwnedFilesDeps = { blobs, logger, records, now, copiesReady: () => rt.copies.copiesReady(), stopping: () => state.stopping };
@@ -276,15 +276,23 @@ export function createDatafiles(rt: Runtime): Datafiles {
   const exportOne = async (type: string, source: DataSource): Promise<Result<{ entries: number }, DeliveryError>> => {
     const startedAt = now();
     const begun = performance.now();
+    const id = `${DATA_OUTCOME}${type}`;
+    const msSoFar = (): number => Math.ceil(performance.now() - begun);
+    const record = async (outcome: ExportOutcome & Partial<RecordedOutcome>): Promise<void> => logged("could not record the outcome of a data export", { collection: type })(await writeState(id, JSON.stringify(outcome)));
+    const recordFailed = async (failed: DeliveryError): Promise<void> => {
+      const ms = msSoFar();
+      const last = await rt.exportfiles.readRecorded(id);
+      await record({ ...failedOutcome(now(), failed), ms, files: isErr(last) ? null : (last.value?.files ?? null) });
+    };
     const pages = comparedPages(source).length === 0 ? ok(null) : await rt.exportfiles.indexFiles.seen(comparedPages(source));
-    const exported = isErr(pages) ? err(transientOnly(pages.error, "data export")) : await exportCollection(source);
-    if (isErr(exported) && state.stopping) return exported;
-    const ms = Math.ceil(performance.now() - begun);
+    const exported = isErr(pages) ? err(transientOnly(pages.error, "data export")) : await recordingThrow(() => exportCollection(source), recordFailed);
+    if (isErr(exported)) {
+      if (!state.stopping) await recordFailed(exported.error);
+      return exported;
+    }
+    const ms = msSoFar();
     const seen = isErr(pages) || pages.value === null ? null : seenBy(source)(pages.value);
-    const last = isErr(exported) ? await rt.exportfiles.readRecorded(`${DATA_OUTCOME}${type}`) : ok(null);
-    const outcome: ExportOutcome & Partial<RecordedOutcome> = isErr(exported) ? { at: now(), entries: 0, error: exported.error.message, skipped: false, ms, files: isErr(last) ? null : (last.value?.files ?? null) } : { at: now(), entries: exported.value.entries, error: null, skipped: false, startedAt, ms, key: exported.value.key, seen, files: exported.value.files };
-    logged("could not record the outcome of a data export", { collection: type })(await writeState(`${DATA_OUTCOME}${type}`, JSON.stringify(outcome)));
-    if (isErr(exported)) return exported;
+    await record({ at: now(), entries: exported.value.entries, error: null, skipped: false, startedAt, ms, key: exported.value.key, seen, files: exported.value.files });
     const marked = source.media.length > 0 ? await rt.dependents.markBehind(type, exported.value.states) : ok();
     if (isErr(marked)) return err(failure("TRANSIENT", `delivery/static: wrote the data files of ${type}, but could not mark the pages that show them in another state; the next export marks them`, { cause: marked.error }));
     return ok({ entries: exported.value.entries });
@@ -330,7 +338,8 @@ export function createDatafiles(rt: Runtime): Datafiles {
       if (one.value !== null) ran.push({ ...one.value, error: one.value.error === null ? null : `${name}: ${one.value.error}` });
     }
     if (ran.length === 0) return ok(null);
-    return ok({ at: Math.max(...ran.map(({ at }) => at)), entries: ran.reduce((sum, { entries }) => sum + entries, 0), error: ran.find(({ error }) => error !== null)?.error ?? null, skipped: false });
+    const failed = ran.find(({ error }) => error !== null);
+    return ok({ at: Math.max(...ran.map(({ at }) => at)), entries: ran.reduce((sum, { entries }) => sum + entries, 0), error: failed?.error ?? null, ...(failed?.reason === undefined ? {} : { reason: failed.reason }), skipped: false });
   };
 
   const buildAnswer = async (source: DataSource, locale: string, id: string): Promise<Result<Answer, DeliveryError>> => {

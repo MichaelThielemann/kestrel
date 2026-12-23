@@ -57,7 +57,7 @@ export function createMarking(rt: Runtime) {
     const token = await writeMarks([rowId], REMARKABLE);
     if (isErr(token)) {
       logger.error(`delivery/static: could not mark an output ${why}`, { ...output, error: token.error.message });
-      return err(transient(`delivery/static: could not mark ${output.type}/${output.docId}/${output.locale} ${why} – try again (${token.error.message})`));
+      return err(transient(`delivery/static: could not mark ${output.type}/${output.docId}/${output.locale} ${why} – try again (${token.error.message})`, token.error));
     }
     const dispatched = await dispatchToken(token.value);
     if (isErr(dispatched)) logger.error(`delivery/static: marked an output ${why} but could not raise its job; it stays marked and the recovery pass raises it`, { ...output, error: dispatched.error.message });

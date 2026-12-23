@@ -15,7 +15,7 @@ import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { mediaFieldsOf } from "./datamedia.ts";
 import { planData } from "./dataplan.ts";
-import { unlistedPathProblem } from "./helpers.ts";
+import { transient, unlistedPathProblem } from "./helpers.ts";
 import { createDeliveryStatic, DATA_STALE, INDEX_FILE_NAMES, INDEXES_STALE, isIndexFileName, LLMS_STALE, normalizeSiteUrl, OUTPUT_STALE, SEARCH_STALE, type Delivery, type MovedPath, type SearchIndexFile, type WithheldReason } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { checkDataWiring, checkEventsWiring, type Wired } from "./wiring.ts";
@@ -209,7 +209,7 @@ const STATUS_SCHEMA = {
 
 const MARKED = { type: "object", properties: { marked: { type: "integer" } }, required: ["marked"] };
 
-const EXPORT_OUTCOME = { type: ["object", "null"], properties: { at: { type: "number" }, entries: { type: "integer" }, error: NULLABLE_STRING, skipped: { type: "boolean" } }, required: ["at", "entries", "error", "skipped"] };
+const EXPORT_OUTCOME = { type: ["object", "null"], properties: { at: { type: "number" }, entries: { type: "integer" }, error: NULLABLE_STRING, reason: { type: "string" }, skipped: { type: "boolean" } }, required: ["at", "entries", "error", "skipped"] };
 
 const UNDELIVERED_COUNTS = { type: "array", items: { type: "object", properties: { type: { type: "string" }, locale: { type: "string" }, count: { type: "integer" } }, required: ["type", "locale", "count"] } };
 
@@ -312,24 +312,24 @@ export default defineModule({
     }),
     exportIndexes: async (ctx: Context) => {
       const exported = await delivery.exportIndexes();
-      if (isErr(exported)) return ctx.fail("TRANSIENT", `delivery.exportIndexes: sitemap.xml, robots.txt and llms.txt were not written – try again (${exported.error.message})`);
+      if (isErr(exported)) return ctx.fail(transient(`delivery.exportIndexes: sitemap.xml, robots.txt and llms.txt were not written: ${exported.error.message}`, exported.error));
       return ok({ ...ctx, result: { ...previousResult(ctx), _indexes: exported.value } });
     },
     exportLlmsFull: async (ctx: Context) => {
       const exported = await delivery.exportLlmsFull();
-      if (isErr(exported)) return ctx.fail("TRANSIENT", `delivery.exportLlmsFull: llms-full.txt was not written – try again (${exported.error.message})`);
+      if (isErr(exported)) return ctx.fail(transient(`delivery.exportLlmsFull: llms-full.txt was not written: ${exported.error.message}`, exported.error));
       return ok({ ...ctx, result: { ...previousResult(ctx), _llmsFull: exported.value } });
     },
     exportSearchIndex: async (ctx: Context) => {
       const exported = await delivery.exportSearchIndex();
-      if (isErr(exported)) return ctx.fail("TRANSIENT", `delivery.exportSearchIndex: the search index was not written completely – try again (${exported.error.message})`);
+      if (isErr(exported)) return ctx.fail(transient(`delivery.exportSearchIndex: the search index was not written completely: ${exported.error.message}`, exported.error));
       return ok({ ...ctx, result: { ...previousResult(ctx), _searchIndex: exported.value } });
     },
     exportData: async (ctx: Context) => {
       const { type } = ctx.payload;
       if (type !== undefined && typeof type !== "string") return ctx.fail("VALIDATION", "delivery.exportData: payload.type must be the name of a collection");
       const exported = await delivery.exportData(type);
-      if (isErr(exported)) return ctx.fail("TRANSIENT", `delivery.exportData: the data files were not written completely – try again (${exported.error.message})`);
+      if (isErr(exported)) return ctx.fail(transient(`delivery.exportData: the data files were not written completely: ${exported.error.message}`, exported.error));
       return ok({ ...ctx, result: { ...previousResult(ctx), _data: exported.value } });
     },
     markDependents: stepFactory((type: string) => async (ctx: Context) => {

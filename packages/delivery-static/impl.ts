@@ -172,7 +172,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
         rendered = true;
         const outcome = await rt.scheduler.renderMarked(row.value);
         if (isErr(outcome)) return outcome;
-        if (outcome.value.failure !== null) return err(transient(`delivery/static: re-rendering ${target.type}/${target.docId}/${target.locale} failed: ${outcome.value.failure}`));
+        if (outcome.value.failure !== null) return err(transient(`delivery/static: re-rendering ${target.type}/${target.docId}/${target.locale} failed: ${outcome.value.failure}`, outcome.value.cause));
         return ok({ rendered: true, state: outcome.value.status?.state ?? null });
       } finally {
         await rt.scheduler.release(found.value.id, token.value);

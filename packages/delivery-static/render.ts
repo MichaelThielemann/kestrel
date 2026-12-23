@@ -137,8 +137,10 @@ export function createRender(rt: Runtime) {
     const doc = linked.value;
     const path = site.pathOf(type, doc, options);
     const keptPath = before !== null && (before.state === "live" || before.state === "error" || (before.state === "withheld" && filesKept(before))) ? before.path : null;
-    const failed = (message: string, work: Omit<Work, "failure" | "set">, reads: ObservedRead[]): Promise<Result<RenderOutcome, DeliveryError>> =>
-      rt.commit.commit(flight, output, before, renderId, { state: "error", path: keptPath, error: message }, { ...work, set: { kind: "failure", reads }, failure: message });
+    const failed = async (message: string, work: Omit<Work, "failure" | "set">, reads: ObservedRead[], cause?: KestrelError): Promise<Result<RenderOutcome, DeliveryError>> => {
+      const outcome = await rt.commit.commit(flight, output, before, renderId, { state: "error", path: keptPath, error: message }, { ...work, set: { kind: "failure", reads }, failure: message });
+      return isErr(outcome) || cause === undefined ? outcome : ok({ ...outcome.value, cause });
+    };
     if (path === null) return rt.commit.commit(flight, output, before, renderId, { state: "error", path: null, error: "no public path" }, { renderPath: null, written: {}, set: { kind: "empty" }, failure: null });
     const reservedPage = reservedMatch(path, config.reservedPaths);
     if (reservedPage !== undefined) return failed(`path ${path} is reserved (${reservedPage})`, { renderPath: null, written: {} }, linkScope.reads);
@@ -185,12 +187,12 @@ export function createRender(rt: Runtime) {
           const assetKey = `${config.prefix}${asset.path.replace(/^\/+/, "")}`;
           if (uploadedAssets.has(assetKey)) continue;
           const put = await putFile(assetKey, bytes(asset.data), asset.contentType, null, false);
-          if (isErr(put)) return failed(put.error.message, { renderPath: path, written }, reads);
+          if (isErr(put)) return failed(put.error.message, { renderPath: path, written }, reads, put.error);
           uploadedAssets.add(assetKey);
         }
       }
       const noted = await rt.removal.noteUpload(renderId, upload);
-      if (isErr(noted)) return failed(noted.error.message, { renderPath: null, written: {} }, reads);
+      if (isErr(noted)) return failed(noted.error.message, { renderPath: null, written: {} }, reads, noted.error);
       for (const { format, output: out } of rendered.outputs) {
         const key = keyFor(config.prefix, path, out.extension);
         written[format] = key;
@@ -198,7 +200,7 @@ export function createRender(rt: Runtime) {
           written[copyKeyOf(format)] = copy;
         }, leftPath);
         if (isErr(stored) || stored.value === "stored") noteHashes(key, !isErr(stored));
-        if (isErr(stored)) return failed(stored.error.message, { renderPath: path, written, upload, hashes }, reads);
+        if (isErr(stored)) return failed(stored.error.message, { renderPath: path, written, upload, hashes }, reads, stored.error);
         if (stored.value === "skipped") {
           delete written[format];
           return await rt.commit.commit(flight, output, before, renderId, { state: "live", path, error: null, sourceUpdatedAt: view.updatedAt }, { renderPath: path, written, upload, hashes, set: { kind: "none" }, failure: null });

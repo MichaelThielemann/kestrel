@@ -1,8 +1,9 @@
 import { failure, type KestrelError } from "@michaelthielemann/kestrel-contracts/errors";
+import { storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import type { ObservedRead } from "@michaelthielemann/kestrel/reads";
 import type { OutputRef } from "./keys.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import type { Change, DeliveryError, SetPlan, StatusRow, WithheldReason } from "./types.ts";
+import type { Change, DeliveryError, ExportOutcome, SetPlan, StatusRow, WithheldReason } from "./types.ts";
 import { PATH_CHANGE, SEQUENCE_WIDTH, WITHHELD_CHANGE } from "./constants.ts";
 
 export function isTransientError(error: KestrelError): error is DeliveryError {
@@ -19,8 +20,18 @@ export function unread(error: KestrelError, source: string, what: string): Deliv
   return failure("TRANSIENT", `delivery/static: could not read ${what} (${source})`, { cause: transientOnly(error, source) });
 }
 
-export function transient(message: string): DeliveryError {
-  return failure("TRANSIENT", message);
+export function transient(message: string, cause?: unknown): DeliveryError {
+  return failure("TRANSIENT", message, cause === undefined ? {} : { cause });
+}
+
+export function failedOutcome(at: number, error: KestrelError): ExportOutcome {
+  const reason = error.details?.reason;
+  return { at, entries: 0, error: error.message, ...(typeof reason === "string" ? { reason } : {}), skipped: false };
+}
+
+export function thrownExport(cause: unknown): DeliveryError {
+  const reason = storageReasonOf(cause);
+  return failure("TRANSIENT", "delivery/static: the export stopped on an unexpected error", { cause, ...(reason === "storage-unknown" ? {} : { details: { reason } }) });
 }
 
 export function errorText(error: unknown): string {

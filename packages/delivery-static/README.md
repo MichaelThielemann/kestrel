@@ -275,6 +275,10 @@ the first export after a start always writes, and so does one that finds that an
 `_llmsFull: { entries }`; the outcome of each export (`at`, `entries`, `error`, `skipped`) is stored in `delivery_state`
 and answered by `delivery.readStaleStatus` as `exports: { indexes, llmsFull, search, data }`, with `search` as the outcome
 of the search index export and `data` as that of the data files (see below). Every export answers `TRANSIENT` once the process is stopping.
+A failed export records `error` and, when the cause is a storage reason (see [contracts](../../docs/contracts.md#storage-reasons)), `reason`;
+the step answers the same failure as `TRANSIENT` with `retryable: false` when only the operator can end it. The loop repeats a
+failed export after `dependencies.backoffSeconds` for as long as it fails, so nothing has to be started again after the fix.
+An export that stops on an unexpected error is recorded as failed as well, and the error goes to the log.
 
 **Reading a file back.** `delivery.readIndexFile:<file>` answers one of the four files, named by its argument
 (`sitemap.xml`, `robots.txt`, `llms.txt` or `llms-full.txt`), as a binary result: the bytes stored at
@@ -989,7 +993,8 @@ backup taken before the removal completed runs it again on the restored database
 removal (a file that cannot be deleted, a listing that fails) is logged and retried on the next run; the recovery pass
 still succeeds and answers `orphans: 0`. It answers `{ released, swept, dispatched, aged, orphans, undelivered }`, with
 `undelivered` listing `{ type, locale, count }` for the outputs this pass unpublished (`locale` is `""` on a site
-without locales). `delivery.retryStale` gives outputs that failed `maxAttempts` times new attempts.
+without locales). `delivery.retryStale` gives outputs that failed `maxAttempts` times new attempts, all of them with one run,
+for example after a store that refused every write works again.
 `delivery.readStaleStatus` answers `{ stale, failed, rendering, unknown, oldestStaleAt, abandoned, exports,
 undelivered, orphans, withheld }`, with `undelivered` as `{ at, outputs }` for the outputs unpublished since the delivered types or
 locales last changed, or `null` when that change unpublished none, and `orphans` as `{ at, count, paths }` of the last

@@ -104,6 +104,8 @@ export interface ExportOutcome {
   at: number;
   entries: number;
   error: string | null;
+  /** The `details.reason` of the failure, such as a `StorageReason`; absent when it named none. */
+  reason?: string;
   /** The export wrote neither sitemap.xml nor llms.txt (or llms-full.txt, or a search index file), because published documents exist but none has a rendered output yet. */
   skipped: boolean;
 }
@@ -299,4 +301,6 @@ export interface Flight {
 export interface RenderOutcome {
   status: PublishStatus | null;
   failure: string | null;
+  /** The failure of the store or the database behind `failure`; absent when the render itself failed. */
+  cause?: KestrelError;
 }

@@ -6,7 +6,7 @@ import type { OwnedFileRecord, OwnedFileRecords, OwnedFileRows, OwnedFileVersion
 import type { DeliveryError, PublishStatus, StateRow, StatusRow, TypeConfig } from "./types.ts";
 import { INDEX_FILE_ROWS, LAPSED, ROW_PAGE, STATE, STATUS } from "./constants.ts";
 import { isIndexFileName } from "./indexes.ts";
-import { filesKept, sourceOf, transient, transientOnly } from "./helpers.ts";
+import { errorText, filesKept, sourceOf, thrownExport, transient, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
 const RECORD_TRIES = 20;
@@ -59,6 +59,15 @@ export function createBase(rt: Runtime) {
 
   const logged = (what: string, data: object) => (outcome: Result<void, DeliveryError>): void => {
     if (isErr(outcome)) logger.error(`delivery/static: ${what}`, { ...data, error: outcome.error.message });
+  };
+
+  const recordingThrow = async <T, E>(run: () => Promise<Result<T, E>>, record: (failed: DeliveryError) => Promise<unknown>): Promise<Result<T, E>> => {
+    try {
+      return await run();
+    } catch (error) {
+      await record(thrownExport(error)).catch((second: unknown) => logger.error("delivery/static: could not record the outcome of an export", { error: errorText(second) }));
+      throw error;
+    }
   };
 
   const writeState = async (id: string, value: string): Promise<Result<void, DeliveryError>> => {
@@ -134,5 +143,5 @@ export function createBase(rt: Runtime) {
 
   const indexFileRecords = (): OwnedFileRecords => ({ ...indexFileRows(""), lapsed: indexFileRows(LAPSED) });
 
-  return { typeConfig, dbFailure, attemptsOf, backoffMs, toPublic, readRow, pagedRows, logged, writeState, fileRecords, indexFileRecords };
+  return { typeConfig, dbFailure, attemptsOf, backoffMs, toPublic, readRow, pagedRows, logged, recordingThrow, writeState, fileRecords, indexFileRecords };
 }
