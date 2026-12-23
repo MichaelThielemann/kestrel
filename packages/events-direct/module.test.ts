@@ -1,14 +1,14 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { z } from "zod";
 import { boot, defineModule, definePipeline } from "@michaelthielemann/kestrel";
 import { eventDeliveryStepTests, type EventDeliveryFixture } from "@michaelthielemann/kestrel-contracts/events.steps.contract.test";
-import type { EventData, Events } from "@michaelthielemann/kestrel-contracts/events";
+import { EVENTS, type EventData, type Events } from "@michaelthielemann/kestrel-contracts/events";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Context, StepResult } from "@michaelthielemann/kestrel/context";
 import { failure, type CoreCode, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import type { RunResult, Runner } from "@michaelthielemann/kestrel/runner";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
-import { err } from "@michaelthielemann/kestrel/result";
+import { err, ok as success } from "@michaelthielemann/kestrel/result";
 import busModule from "@michaelthielemann/kestrel-events-inmemory";
 import { createEventsInmemory } from "@michaelthielemann/kestrel-events-inmemory/impl";
 import module from "./module.ts";
@@ -267,5 +267,141 @@ describe("events/direct in a booted instance", () => {
     expect(kestrel.health()).toEqual({ ok: true, restartRequired: false, modules: [] });
 
     await kestrel.stop();
+  });
+});
+
+describe("events/direct events raised before start", () => {
+  const trigger = (event: string) => ({ event, pipeline: "onThing" });
+
+  async function bootEmitting(raise: ReadonlyArray<{ event: string; data: EventData }>) {
+    const seen: Array<{ event: unknown; n: unknown }> = [];
+    const warnings: string[] = [];
+    const emitter = defineModule({
+      name: "probe/emit",
+      provides: [],
+      requires: [EVENTS],
+      emits: ["thing.happened", "other.happened"],
+      configSchema: z.object({}).strict(),
+      async setup(_config, deps) {
+        for (const { event, data } of raise) await deps.get(EVENTS).emit(event, data);
+        return {};
+      },
+    });
+    const record = defineModule({
+      name: "probe/record",
+      provides: [],
+      requires: [],
+      configSchema: z.object({}).strict(),
+      async setup() {
+        return {};
+      },
+      steps: () => ({
+        see: async (ctx: Context) => {
+          seen.push({ event: ctx.payload.event, n: ctx.payload.n });
+          return success(ctx);
+        },
+      }),
+      describe: () => ({ see: { summary: "records the event", reads: [], writes: [] } }),
+    });
+    const kestrel = await boot({
+      config: {
+        modules: [
+          { use: "@michaelthielemann/kestrel-events-inmemory", config: {} },
+          { use: "@michaelthielemann/kestrel-events-direct", config: {} },
+          { use: "./emit.ts", config: {} },
+          { use: "./record.ts", config: {} },
+        ],
+        triggers: [trigger("thing.happened"), trigger("other.happened")],
+        http: null,
+      },
+      modules: { "@michaelthielemann/kestrel-events-inmemory": busModule, "@michaelthielemann/kestrel-events-direct": module, "./emit.ts": emitter, "./record.ts": record },
+      pipelines: [definePipeline({ name: "onThing", steps: ["probe.see"] })],
+      logger: { ...silentLogger, warn: (message) => void warnings.push(message) },
+    });
+    return { kestrel, seen, warnings };
+  }
+
+  const raised = [
+    { event: "thing.happened", data: { n: 1, secretValue: "not for a log" } },
+    { event: "other.happened", data: { n: 2 } },
+    { event: "thing.happened", data: { n: 3 } },
+  ];
+
+  it("runs the pipelines once, in the order raised, when start() hands over the runner", async () => {
+    const { kestrel, seen, warnings } = await bootEmitting(raised);
+    expect(seen).toEqual([]);
+
+    await kestrel.start();
+    await vi.waitFor(() => expect(seen).toHaveLength(3));
+    await kestrel.stop();
+
+    expect(seen).toEqual([
+      { event: "thing.happened", n: 1 },
+      { event: "other.happened", n: 2 },
+      { event: "thing.happened", n: 3 },
+    ]);
+    expect(warnings).toEqual([]);
+  });
+
+  it.each([
+    ["without a start", async () => {}],
+    ["after a local start", async (kestrel: { start(options: { localStart: boolean }): Promise<unknown> }) => void (await kestrel.start({ localStart: true }))],
+  ])("names the events it drops on stop, %s", async (_name, begin) => {
+    const { kestrel, seen, warnings } = await bootEmitting(raised);
+    await begin(kestrel);
+    await kestrel.stop();
+
+    expect(seen).toEqual([]);
+    expect(warnings.filter((message) => message.startsWith("events/direct"))).toEqual(["events/direct: stopped before start(), dropped 3 event(s) that were never delivered: thing.happened, other.happened, thing.happened"]);
+    expect(warnings.join()).not.toContain("not for a log");
+  });
+
+  it("holds a limited number of events and says so once", async () => {
+    const many = Array.from({ length: 1002 }, (_, n) => ({ event: "thing.happened", data: { n } }));
+    const { kestrel, seen, warnings } = await bootEmitting(many);
+
+    await kestrel.start();
+    await vi.waitFor(() => expect(seen).toHaveLength(1000));
+    await kestrel.stop();
+
+    expect(warnings).toEqual(['events/direct: holds 1000 events raised before start(), further ones are dropped, the first one "thing.happened"']);
+  });
+});
+
+describe("events/direct held events that are being delivered", () => {
+  const held = [
+    { name: "page.created", data: { n: 1 } },
+    { name: "page.created", data: { n: 2 } },
+    { name: "page.created", data: { n: 3 } },
+  ];
+
+  it("goes on with the next event when a pipeline throws", async () => {
+    const seen: unknown[] = [];
+    const run: Runner = async (_pipeline, input) => {
+      seen.push(input.payload?.n);
+      throw new Error("boom");
+    };
+
+    const stop = startEventTriggers(createEventsInmemory(), [{ event: "page.created", pipeline: "p" }], run, silentLogger, undefined, undefined, held);
+    await vi.waitFor(() => expect(seen).toEqual([1, 2, 3]));
+    stop();
+  });
+
+  it("names what is left when it is stopped midway", async () => {
+    const seen: unknown[] = [];
+    const warnings: string[] = [];
+    let finish = (): void => {};
+    const run: Runner = async (_pipeline, input) => {
+      seen.push(input.payload?.n);
+      await new Promise<void>((resolve) => (finish = resolve));
+      return { runId: "r", status: 200 };
+    };
+
+    const stop = startEventTriggers(createEventsInmemory(), [{ event: "page.created", pipeline: "p" }], run, { ...silentLogger, warn: (message) => void warnings.push(message) }, undefined, undefined, held);
+    stop();
+    finish();
+
+    await vi.waitFor(() => expect(warnings).toEqual(["events/direct: stopped, dropped 2 event(s) raised before start(): page.created, page.created"]));
+    expect(seen).toEqual([1]);
   });
 });

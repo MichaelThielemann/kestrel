@@ -19,6 +19,13 @@ provides the core's `triggers.event` hook, so exactly one of `events/direct` or 
 be configured whenever a pipeline has an event trigger. Not included: delivery across processes or
 restarts, retries, or a dead-letter list — for those, use `events/queue`.
 
+An event raised before `start()`, for instance in a module's `setup()`, is held in memory, and
+`emit` resolves at once. `start()` delivers the held events to their pipelines in the order raised,
+one at a time, without making the caller wait; at most 1000 are held. Nothing held is stored: if the
+process ends, or the boot fails, before `start()`, or `start({ localStart: true })` leaves event
+triggers off, those events are never delivered. A `stop()` in these cases logs one `warn` naming
+them; a process that is killed logs nothing.
+
 `events.relay`, placed after a pipeline's last `events.emit:`, reports what that run's own emits
 already delivered — the subscribed pipelines have run by the time it executes, inline, during
 `events.emit`. It adds `_events: { status, pipelines: [{ event, pipeline, status, attempts, dead,

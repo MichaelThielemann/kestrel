@@ -8,7 +8,7 @@ import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
-import { createDeadDeliveries, createRelayReports, startEventTriggers, type DeadDeliveries, type RelayReports } from "./impl.ts";
+import { createDeadDeliveries, createRelayReports, holdEvents, startEventTriggers, type DeadDeliveries, type HeldEvents, type RelayReports } from "./impl.ts";
 
 const SWEEP_AFTER_MS = 60_000;
 
@@ -17,6 +17,7 @@ interface DirectInstance {
   reports: RelayReports;
   dead: DeadDeliveries;
   logger: Logger;
+  held?: HeldEvents;
 }
 
 export default defineModule({
@@ -26,10 +27,18 @@ export default defineModule({
   configSchema: z.object({}).strict(),
 
   async setup(_config, deps): Promise<DirectInstance> {
-    return { bus: deps.get(EVENTS), reports: createRelayReports(), dead: createDeadDeliveries(deps.bootStartedAt ?? Date.now()), logger: deps.logger };
+    const bus = deps.get(EVENTS);
+    const held = holdEvents(bus, deps.eventTriggers.map((entry) => entry.event), deps.logger);
+    return { bus, reports: createRelayReports(), dead: createDeadDeliveries(deps.bootStartedAt ?? Date.now()), logger: deps.logger, held };
   },
 
-  triggers: { event: (instance, entries, run, logger) => startEventTriggers(instance.bus, entries, run, logger, instance.reports, instance.dead) },
+  triggers: { event: (instance, entries, run, logger) => startEventTriggers(instance.bus, entries, run, logger, instance.reports, instance.dead, instance.held?.release()) },
+
+  teardown: (instance) => {
+    const dropped = instance.held?.names() ?? [];
+    instance.held?.release();
+    if (dropped.length > 0) logWarn(instance.logger, `events/direct: stopped before start(), dropped ${dropped.length} event(s) that were never delivered: ${dropped.join(", ")}`);
+  },
 
   steps: (instance) => ({
     emit: stepFactory((spec: string) => async (ctx: Context) => {

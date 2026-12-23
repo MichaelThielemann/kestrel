@@ -1011,6 +1011,10 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `events-direct`: an event raised before `start()`, such as `migrations.applied` or one a module raises in `setup()`,
+  reaches its pipelines: the module subscribes in `setup()`, holds up to 1000 events in memory and delivers them in
+  order when `start()` runs. Before, nothing was subscribed yet and the event was lost. A `stop()` without a `start()`
+  that delivers them logs their names.
 - `site-default`: pages in a tree that breaks a rule can be saved again. A home page with subpages, a home page
   holding a mounted collection, a home page with a parent and pages deeper than a lowered `maxDepth` no longer
   refuse every save, not even a new title, `site.indexMounts` keeps a mount the home page already holds, and

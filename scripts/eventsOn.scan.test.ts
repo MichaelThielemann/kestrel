@@ -102,6 +102,6 @@ describe("events.on receiver classification", () => {
 
 describe("events.on call sites", () => {
   it("finds the two delivery subscriptions and nothing else", () => {
-    expect(eventSubscriptionsByFile()).toEqual({ "packages/events-direct/impl.ts": 1, "packages/events-queue/module.ts": 1 });
+    expect(eventSubscriptionsByFile()).toEqual({ "packages/events-direct/impl.ts": 2, "packages/events-queue/module.ts": 1 });
   });
 });

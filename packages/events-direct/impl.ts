@@ -1,9 +1,9 @@
 import { withEventIdentity } from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
-import type { Events } from "@michaelthielemann/kestrel-contracts/events";
+import type { EventData, Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { DeliveryStatus, RelayEntry } from "@michaelthielemann/kestrel-contracts/events.steps";
 import type { ContextInput } from "@michaelthielemann/kestrel/context";
 import type { EventEntry } from "@michaelthielemann/kestrel/defineModule";
-import type { Logger } from "@michaelthielemann/kestrel/logger";
+import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { Runner } from "@michaelthielemann/kestrel/runner";
 
 /** The failed deliveries of one process; nothing here retries, so each one is final. */
@@ -60,46 +60,109 @@ export function createRelayReports(now: () => number = Date.now): RelayReports {
   };
 }
 
+const HELD_LIMIT = 1000;
+
+/** An event raised before `start()` handed over the runner. */
+export interface HeldEvent {
+  readonly name: string;
+  readonly data: EventData;
+}
+
+/** The events kept in memory until there is a runner to deliver them to. */
+export interface HeldEvents {
+  /** Unsubscribes and hands the held events over, in the order raised; a second call answers none. */
+  release(): HeldEvent[];
+  /** The names of the events still held, in the order raised. */
+  names(): string[];
+}
+
+/**
+ * Subscribes to `names` and keeps what is raised, up to 1000 events; further ones are dropped with one `warn`.
+ * An `emit` resolves at once while its event is held, so a module may await it in `setup()`.
+ */
+export function holdEvents(events: Events, names: readonly string[], logger: Logger): HeldEvents {
+  let held: HeldEvent[] = [];
+  let full = false;
+  let offs = [...new Set(names)].map((event) =>
+    events.on(event, async (name, data) => {
+      if (held.length < HELD_LIMIT) {
+        held.push({ name, data: withEventIdentity(name, data) });
+        return;
+      }
+      if (!full) logWarn(logger, `events/direct: holds ${HELD_LIMIT} events raised before start(), further ones are dropped, the first one "${name}"`);
+      full = true;
+    }),
+  );
+  return {
+    release() {
+      for (const off of offs) off();
+      offs = [];
+      const released = held;
+      held = [];
+      return released;
+    },
+    names: () => held.map((event) => event.name),
+  };
+}
+
 /**
  * Subscribes the configured `{ event, pipeline }` entries to the bus and returns the unsubscribe.
  * One bus subscription per distinct event name: `withEventIdentity` runs once per emit, before any
  * subscribed pipeline of that event sees the data, so all of them get the same `eventId`/`event`/`at`
- * rather than each minting its own when the emitter did not supply one.
+ * rather than each minting its own when the emitter did not supply one. The `backlog` is then delivered to
+ * those pipelines one event at a time; what is left of it when the returned stop function runs is dropped
+ * with one `warn` naming the events.
  */
-export function startEventTriggers(events: Events, entries: readonly EventEntry[], run: Runner, logger: Logger, reports?: RelayReports, dead?: DeadDeliveries): () => void {
+export function startEventTriggers(events: Events, entries: readonly EventEntry[], run: Runner, logger: Logger, reports?: RelayReports, dead?: DeadDeliveries, backlog: readonly HeldEvent[] = []): () => void {
   const pipelinesByEvent = new Map<string, string[]>();
   for (const entry of entries) {
     const pipelines = pipelinesByEvent.get(entry.event) ?? [];
     pipelines.push(entry.pipeline);
     pipelinesByEvent.set(entry.event, pipelines);
   }
-  const offs = [...pipelinesByEvent].map(([event, pipelines]) =>
-    events.on(event, async (name, data) => {
-      const payload = withEventIdentity(name, data);
-      const input: ContextInput = { trigger: { kind: "event", name }, payload };
-      const runId = typeof payload.runId === "string" ? payload.runId : undefined;
-      if (runId !== undefined) input.parentRunId = runId;
-      const thrown: unknown[] = [];
-      for (const pipeline of pipelines) {
-        try {
-          const res = await run(pipeline, input);
-          const failed = res.status >= 400;
-          if (failed) {
-            logger.error(`event "${name}" pipeline "${pipeline}" ended with ${res.status}`, { runId: res.runId, parentRunId: input.parentRunId ?? null, error: res.error, code: res.code, retryable: res.retryable });
-            dead?.record();
-          }
-          if (runId !== undefined) reports?.record(runId, { event: name, pipeline, status: failed ? "error" : "done", attempts: 1, dead: failed, error: failed ? (res.error ?? res.code ?? `status ${res.status}`) : null });
-        } catch (error) {
-          logger.error(`event "${name}" pipeline "${pipeline}" threw`, { error });
+  const deliver = async (name: string, data: EventData, pipelines: readonly string[], report: RelayReports | undefined): Promise<void> => {
+    const payload = withEventIdentity(name, data);
+    const input: ContextInput = { trigger: { kind: "event", name }, payload };
+    const runId = typeof payload.runId === "string" ? payload.runId : undefined;
+    if (runId !== undefined) input.parentRunId = runId;
+    const thrown: unknown[] = [];
+    for (const pipeline of pipelines) {
+      try {
+        const res = await run(pipeline, input);
+        const failed = res.status >= 400;
+        if (failed) {
+          logger.error(`event "${name}" pipeline "${pipeline}" ended with ${res.status}`, { runId: res.runId, parentRunId: input.parentRunId ?? null, error: res.error, code: res.code, retryable: res.retryable });
           dead?.record();
-          if (runId !== undefined) reports?.record(runId, { event: name, pipeline, status: "error", attempts: 1, dead: true, error: error instanceof Error ? error.message : String(error) });
-          thrown.push(error);
         }
+        if (runId !== undefined) report?.record(runId, { event: name, pipeline, status: failed ? "error" : "done", attempts: 1, dead: failed, error: failed ? (res.error ?? res.code ?? `status ${res.status}`) : null });
+      } catch (error) {
+        logger.error(`event "${name}" pipeline "${pipeline}" threw`, { error });
+        dead?.record();
+        if (runId !== undefined) report?.record(runId, { event: name, pipeline, status: "error", attempts: 1, dead: true, error: error instanceof Error ? error.message : String(error) });
+        thrown.push(error);
       }
-      if (thrown.length > 0) throw thrown.length === 1 ? thrown[0] : new AggregateError(thrown, `events/direct: ${thrown.length} pipeline(s) threw for "${name}"`);
-    }),
-  );
+    }
+    if (thrown.length > 0) throw thrown.length === 1 ? thrown[0] : new AggregateError(thrown, `events/direct: ${thrown.length} pipeline(s) threw for "${name}"`);
+  };
+  const offs = [...pipelinesByEvent].map(([event, pipelines]) => events.on(event, (name, data) => deliver(name, data, pipelines, reports)));
+  let stopped = false;
+  const drain = async (): Promise<void> => {
+    for (const [index, { name, data }] of backlog.entries()) {
+      if (stopped) {
+        const left = backlog.slice(index).map((event) => event.name);
+        logWarn(logger, `events/direct: stopped, dropped ${left.length} event(s) raised before start(): ${left.join(", ")}`);
+        return;
+      }
+      try {
+        await deliver(name, data, pipelinesByEvent.get(name) ?? [], undefined);
+      } catch {
+        continue;
+      }
+    }
+  };
+  void drain();
   return () => {
+    stopped = true;
     for (const off of offs) off();
   };
 }
