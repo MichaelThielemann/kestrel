@@ -16,9 +16,8 @@ function isEnoent(cause: unknown): boolean {
 }
 
 function refused(action: string, cause: unknown): Result<never, BlobstoreError> {
-  const reason = storageReasonOf(cause);
   const code = isErrno(cause) && cause.code !== undefined ? ` (${cause.code})` : "";
-  return err(failure("TRANSIENT", `blobstore stand-in: could not ${action}: ${reason === undefined ? "cause unknown" : STORAGE_REASONS[reason].text}${code}`, { cause }));
+  return err(failure("TRANSIENT", `blobstore stand-in: could not ${action}: ${STORAGE_REASONS[storageReasonOf(cause)].text}${code}`, { cause }));
 }
 
 function createStandInBlobstore(root: string): Blobstore {

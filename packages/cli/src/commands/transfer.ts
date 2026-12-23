@@ -8,6 +8,7 @@ import { parsePathOption, resolveOperations, TransferClient, TransferError, type
 import { runExport } from "../transfer/export.ts";
 import { noteLines, runImport, type ConfirmLoss, type ImportChoice } from "../transfer/import.ts";
 import type { Reporter } from "../transfer/jobs.ts";
+import { describedLines, describeThrown } from "../thrown.ts";
 import { COMMAND_USAGE } from "../usage.ts";
 
 const FLAGS = {
@@ -95,7 +96,7 @@ function confirmer(args: StrictArgs): ConfirmLoss {
 async function allowWrite(args: StrictArgs, file: string): Promise<string> {
   if (!existsSync(file) || args.booleans.has("force")) return file;
   if (await askYes(`${file} exists.`)) return file;
-  throw new TransferError(`${file} exists; give --force to replace it`);
+  throw new TransferError(`${file} exists, so nothing was written`, { hint: "give --force to replace it" });
 }
 
 const LOOPBACK = /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/i;
@@ -194,11 +195,10 @@ export async function run(argv: readonly string[]): Promise<number> {
       return 2;
     }
     if (error instanceof TransferError) {
-      process.stderr.write(`kestrel transfer: ${error.message}\n`);
+      process.stderr.write(`kestrel transfer: ${describedLines(error)}`);
       return 1;
     }
-    const message = error instanceof Error ? error.message : String(error);
-    process.stderr.write(`kestrel transfer: ${message}\n`);
+    process.stderr.write(`kestrel transfer: ${describedLines(describeThrown(`the ${sub ?? "command"}`, error))}`);
     return 1;
   }
 }

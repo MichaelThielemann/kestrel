@@ -97,7 +97,7 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   `recorded in the audit log` after the result. An audit module that does not boot or cannot store the entry does
   not stop the change: the command says on standard error that no entry was written and why, and still exits `0`.
   It prints the result before it writes the entry, and waits at most 5 seconds for the entry and for the modules
-  to shut down. An audit module that cannot be imported, such as a package that is not installed, stops the
+  to shut down; it names a module that does not. An audit module that cannot be imported, such as a package that is not installed, stops the
   command with nothing changed. An audit module
   whose setup takes longer than 10 seconds is skipped: the change is made without an entry, and the command says so on
   standard error. An entry that is not confirmed within 5 seconds may still be written. The
@@ -150,7 +150,9 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   `transfer.advance` moves the jobs on; the command only reads their progress, every `--poll` milliseconds
   (default 1000), and prints it to standard error. The summary lists the notes of the report, such as a
   workflow state a migration did not keep, with document and locale. `--report` writes the import's report as JSON; `--json` prints
-  the result as JSON. Exit `0` done, `1` refused, failed or an import with failed entries, `2` usage error. What a job does,
+  the result as JSON. When a request gets no answer, the command names the address and why, such as a refused
+  connection or a certificate that is not accepted, and for a started import that the server goes on with it: read
+  its state in the admin before running the command again. Exit `0` done, `1` refused, failed or an import with failed entries, `2` usage error. What a job does,
   its modes and its report are described in the README of `@michaelthielemann/kestrel-transfer-default`.
 - `status`, `backup`, `restore` and `update` work on the environments `kestrel.environments.json`
   describes, through `@michaelthielemann/kestrel-ops`: the state of the app, its replica and its
@@ -181,6 +183,9 @@ pnpm dlx @michaelthielemann/kestrel-cli@6 upgrade check
 ```
 
 Both pick the `kestrel-cli` name, so an older `kestrel` binary in the project is never run instead.
+
+An error names what failed and the cause; where a fix is known, it follows on standard error as a line of its own
+that begins with `hint:`.
 
 **Host packages.** A package that loads a project in its own shape registers a plugin in its own
 `package.json`:

@@ -199,7 +199,7 @@ describe("kestrel user audit entry", { timeout: 120_000 }, () => {
         expect(result.code).toBe(0);
         expect(result.stdout).toContain("recorded in the audit log");
         if (command === "reset-mfa") expect(result.stdout).toMatch(/^enrollment code: \S+$/m);
-        expect(result.stderr).toContain("the modules did not shut down within 5 s");
+        expect(result.stderr).toContain("audit/custom did not shut down within 5 s; the command ends without waiting for it");
       } finally {
         removeDir(dir);
       }

@@ -41,8 +41,8 @@ export async function runExport(client: TransferClient, choice: ExportChoice, ta
       reporter.progress.write(`downloaded part ${part + 1}/${parts}\n`);
     }
     const sha256 = pending.digest();
-    if (typeof job.size === "number" && pending.size !== job.size) throw new TransferError(`the download has ${pending.size} bytes, the export ${job.size}`);
-    if (typeof job.sha256 === "string" && job.sha256 !== "" && job.sha256 !== sha256) throw new TransferError("the download does not match the sha256 checksum of the export");
+    if (typeof job.size === "number" && pending.size !== job.size) throw new TransferError(`the download has ${pending.size} bytes, the export ${job.size}, so it is incomplete and nothing was written`, { hint: "run the export again" });
+    if (typeof job.sha256 === "string" && job.sha256 !== "" && job.sha256 !== sha256) throw new TransferError("the download does not match the sha256 checksum of the export, so it is damaged and nothing was written", { hint: "run the export again" });
     await pending.commit();
     return { file, size: pending.size, sha256, job };
   } catch (error) {

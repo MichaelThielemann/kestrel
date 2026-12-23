@@ -2,7 +2,7 @@ import { open } from "node:fs/promises";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { TransferError, type TransferClient } from "./client.ts";
 import { digestOf, readPart } from "./files.ts";
-import { idOf, waitFor, type Reporter } from "./jobs.ts";
+import { idOf, JobEnded, waitFor, type Reporter } from "./jobs.ts";
 
 /** How an import runs: ids kept (migration) or new (import), what happens to changed entries, and the part size. */
 export interface ImportChoice {
@@ -75,6 +75,13 @@ export function brokenLines(report: readonly unknown[]): string[] {
   });
 }
 
+function adding(effect: (error: TransferError) => string): (error: unknown) => never {
+  return (error) => {
+    if (!(error instanceof TransferError)) throw error;
+    throw new TransferError(`${error.message}; ${effect(error)}`, { cause: error, ...(error.code === undefined ? {} : { code: error.code }), ...(error.hint === undefined ? {} : { hint: error.hint }) });
+  };
+}
+
 async function readReport(client: TransferClient, id: string): Promise<unknown[]> {
   const lines: unknown[] = [];
   for (let offset = 0; ; offset += REPORT_PAGE) {
@@ -116,10 +123,10 @@ export async function runImport(client: TransferClient, file: string, choice: Im
     if (hidden > 0 && choice.removeHiddenBlocks) risk.push(`${hidden} of them lose the hidden blocks of their stored documents, which ${choice.omitHiddenBlocks ? "the import leaves out" : "the file does not carry"}.`);
     if (!(await confirmLoss(risk))) throw new TransferError(`nothing was imported; the checked job ${id} stays until the server removes it`);
   }
-  await client.call("transfer.confirm", { params: { id }, json: { conflictMode: choice.conflictMode, ...(choice.includeBroken ? { includeBroken: true } : {}), ...(choice.removeHiddenBlocks ? { removeHiddenBlocks: true } : {}) } });
-  const job = await waitFor(client, id, ["finished"], reporter);
+  await client.call("transfer.confirm", { params: { id }, json: { conflictMode: choice.conflictMode, ...(choice.includeBroken ? { includeBroken: true } : {}), ...(choice.removeHiddenBlocks ? { removeHiddenBlocks: true } : {}) } }).catch(adding((error) => (error.uncertain ? `it is not known whether the import ${id} began` : `the import ${id} did not begin, and nothing was imported`)));
+  const job = await waitFor(client, id, ["finished"], reporter).catch(adding((error) => (error instanceof JobEnded ? "what it imported until then stays" : `the server goes on with the import ${id}, and what it imports stays`)));
   out.write(["import:", ...overview(job.summary), ""].join("\n"));
-  return { job, report: await readReport(client, id) };
+  return { job, report: await readReport(client, id).catch(adding(() => `the import ${id} is finished, only its report is missing`)) };
 }
 
 /** The notes of `report` as text: how many, then one line each with document, locale and the value not written. */

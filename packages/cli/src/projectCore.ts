@@ -21,8 +21,10 @@ function hasMembers(value: unknown, names: readonly string[]): value is Record<s
   return names.every((name) => name in value && typeof Reflect.get(value, name) !== "undefined");
 }
 
+const CORE_EXPORTS = ["boot", "checkBoot", "loadConfig", "loadModules", "loadPipelines", "consoleLogger", "silentLogger", "KestrelBootError"] as const;
+
 function isProjectCore(value: unknown): value is ProjectCore {
-  return hasMembers(value, ["boot", "checkBoot", "loadConfig", "loadModules", "loadPipelines", "consoleLogger", "silentLogger", "KestrelBootError"]);
+  return hasMembers(value, CORE_EXPORTS);
 }
 
 /** Whether an imported module is the core's `./load` export. */
@@ -70,6 +72,9 @@ export async function importProjectCore(root: string): Promise<ResolvedCore> {
   if (!checked.ok) return checked;
   // eslint-disable-next-line no-restricted-syntax
   const mod: unknown = await import(projectCoreUrl(root, ""));
-  if (!isProjectCore(mod)) return { ok: false, message: `${CORE} ${checked.version} in ${root} does not export what kestrel-cli needs` };
+  if (!isProjectCore(mod)) {
+    const missing = CORE_EXPORTS.filter((name) => !hasMembers(mod, [name]));
+    return { ok: false, message: `${CORE} ${checked.version} in ${root} lacks the export ${missing.join(", ")}, which kestrel-cli ${cliVersion()} needs; the installed package is damaged or older than the CLI: install ${CORE} and kestrel-cli in the same version` };
+  }
   return { ok: true, version: checked.version, core: mod };
 }

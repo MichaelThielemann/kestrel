@@ -9,6 +9,9 @@ export interface Reporter {
   pollMs: number;
 }
 
+/** The job ended without reaching the phase the command waited for: it failed, or it was cancelled. */
+export class JobEnded extends TransferError {}
+
 const SETTLED = ["finished", "failed", "cancelled"];
 
 function progressLine(job: Record<string, unknown>): string {
@@ -28,7 +31,7 @@ export async function waitFor(client: TransferClient, id: string, phases: readon
       shown = line;
     }
     if (phases.includes(String(job.phase))) return job;
-    if (SETTLED.includes(String(job.phase))) throw new TransferError(`the job ended ${String(job.phase)}${failureText(job)}`);
+    if (SETTLED.includes(String(job.phase))) throw new JobEnded(`the job ${id} ${job.phase === "cancelled" ? "was cancelled at the server" : `ended ${String(job.phase)}`}${failureText(job)}`);
     await sleep(reporter.pollMs);
   }
 }
@@ -43,6 +46,6 @@ export function failureText(job: Record<string, unknown>): string {
 
 /** The id of a job view. */
 export function idOf(job: Record<string, unknown>): string {
-  if (typeof job.id !== "string") throw new TransferError("the server answered a job without an id");
+  if (typeof job.id !== "string") throw new TransferError("the server answered a job without an id, so its progress cannot be read");
   return job.id;
 }

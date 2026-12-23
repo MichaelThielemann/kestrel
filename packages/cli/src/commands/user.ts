@@ -8,7 +8,10 @@ import { LATE, WAIT_SECONDS, within } from "../bounded.ts";
 import { moduleClosure, type ListedModule } from "../moduleClosure.ts";
 import { readPassword } from "../password.ts";
 import { importProjectCore, type ProjectCore } from "../projectCore.ts";
+import { describedLines, describeThrown, type Described } from "../thrown.ts";
 import { COMMAND_USAGE } from "../usage.ts";
+
+type ProjectModules = Awaited<ReturnType<ProjectCore["loadModules"]>>;
 
 const AUTHN_CONTRACT = "authn@1";
 const MFA_MODULE = "mfa/totp";
@@ -40,7 +43,7 @@ function authnContract(modules: Readonly<Record<string, ModuleDefinition>>, uses
 }
 
 type Account = { id: string };
-type Refusal = { refused: string; exit: 1 | 2 };
+type Refusal = { refused: string; hint?: string | undefined; exit: 1 | 2 };
 type Done = { done: string; rest?: string };
 type Outcome = Done | Refusal;
 
@@ -127,15 +130,35 @@ async function announce(outcome: Done, booted: AuditedBoot, audit: Action["audit
   return { code: 0, stuck: false };
 }
 
-async function shutDown(kestrel: Kestrel): Promise<boolean> {
+async function shutDown(kestrel: Kestrel, tearing: ReadonlySet<string>): Promise<boolean> {
   if ((await within(kestrel.stop({ timeoutMs: 1000 }))) !== LATE) return true;
-  process.stderr.write(`kestrel user: the modules did not shut down within ${WAIT_SECONDS} s\n`);
+  const hanging = tearing.size === 0 ? "a pipeline run" : [...tearing].join(", ");
+  process.stderr.write(`kestrel user: ${hanging} did not shut down within ${WAIT_SECONDS} s; the command ends without waiting for it\n`);
   return false;
+}
+
+function watchTeardown(modules: ProjectModules, tearing: Set<string>): ProjectModules {
+  const watched = (module: ModuleDefinition): ModuleDefinition => {
+    if (module.teardown === undefined) return module;
+    return {
+      ...module,
+      async teardown(...args: Parameters<NonNullable<ModuleDefinition["teardown"]>>) {
+        tearing.add(module.name);
+        try {
+          await module.teardown?.(...args);
+        } finally {
+          tearing.delete(module.name);
+        }
+      },
+    };
+  };
+  return Object.fromEntries(Object.entries(modules).map(([use, module]) => [use, watched(module)]));
 }
 
 async function onAccount(core: ProjectCore, root: string, name: string, plan: Plan): Promise<Exit> {
   const config = await core.loadConfig(resolve(root, "kestrel.config.ts"));
-  const modules = await core.loadModules(root, config);
+  const tearing = new Set<string>();
+  const modules = watchTeardown(await core.loadModules(root, config), tearing);
   const listed = config.modules.flatMap((entry) => {
     const module = modules[entry.use];
     return module === undefined ? [] : [{ use: entry.use, module }];
@@ -150,7 +173,7 @@ async function onAccount(core: ProjectCore, root: string, name: string, plan: Pl
     (exit) => ({ exit }),
     (error: unknown) => ({ error }),
   );
-  const stopped = await shutDown(booted.kestrel);
+  const stopped = await shutDown(booted.kestrel, tearing);
   if ("error" in changed) throw changed.error;
   return { code: changed.exit.code, stuck: changed.exit.stuck || !stopped || booted.stuck === true };
 }
@@ -178,12 +201,22 @@ async function askPassword(): Promise<string | { refused: string; exit: 1 }> {
     const password = await readPassword(process.stdin, process.stderr);
     return password ?? { refused: "the two entries differ; nothing changed", exit: 1 };
   } catch {
-    return { refused: "cancelled", exit: 1 };
+    return { refused: "the password prompt was cancelled; nothing changed", exit: 1 };
   }
 }
 
+function failureOf(core: ProjectCore, subcommand: string, err: unknown): Pick<Refusal, "refused" | "hint"> {
+  if (err instanceof core.KestrelBootError) {
+    if (err.code !== "instance-locked") return { refused: `boot failed in ${err.module}: ${err.reason}; the account is unchanged` };
+    return { refused: `${err.reason}; a running server holds this database, and the lock is never bypassed, so nothing changed`, hint: "stop the server, then run the command again" };
+  }
+  const { message, hint } = describeThrown(subcommand, err);
+  return { refused: message, hint };
+}
+
 function report(refusal: Refusal): number {
-  process.stderr.write(`kestrel user: ${refusal.refused}\n`);
+  const described: Described = { message: refusal.refused, hint: refusal.hint };
+  process.stderr.write(`kestrel user: ${describedLines(described)}`);
   return refusal.exit;
 }
 
@@ -217,12 +250,7 @@ export async function run(argv: readonly string[]): Promise<number> {
     if (stuck) endProcess(code);
     return code;
   } catch (err) {
-    const message = err instanceof resolved.core.KestrelBootError
-      ? err.code === "instance-locked"
-        ? `${err.reason}; a running server holds this database, so stop the server and run the command again (the lock is never bypassed)`
-        : `boot failed in ${err.module}: ${err.reason}`
-      : err instanceof Error ? err.message : String(err);
-    const code = report({ refused: message, exit: 1 });
+    const code = report({ ...failureOf(resolved.core, subcommand, err), exit: 1 });
     endProcess(code);
     return code;
   } finally {

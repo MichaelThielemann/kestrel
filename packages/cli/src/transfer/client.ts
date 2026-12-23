@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { networkCause, shownUrl } from "./network.ts";
 
 /** An HTTP operation of the server: its method and its path template with `{name}` parameters. */
 export interface Operation {
@@ -26,15 +27,31 @@ export type TransferKind = "import" | "export";
 
 const SCOPED: Partial<Record<TransferStep, string>> = { "transfer.job": "transfer.readJob", "transfer.report": "transfer.readReport" };
 
-/** A failed request or a missing operation, with the message the command prints and the server's error code. */
+/** What a {@link TransferError} carries besides its message: the server's error code, the fix, the error it stands for, and whether the server may have acted on the request all the same. */
+export interface TransferErrorOptions {
+  code?: string;
+  uncertain?: boolean;
+  hint?: string;
+  cause?: unknown;
+}
+
+/** A failed request or a missing operation, with the message the command prints, the server's error code and the fix where one is known. */
 export class TransferError extends Error {
   readonly code: string | undefined;
+  readonly hint: string | undefined;
+  /** The request got no answer or a server error, so it is not known whether the server acted on it. */
+  readonly uncertain: boolean;
 
-  constructor(message: string, code?: string) {
-    super(message);
-    this.code = code;
+  constructor(message: string, options: TransferErrorOptions = {}) {
+    super(message, options.cause === undefined ? {} : { cause: options.cause });
+    this.code = options.code;
+    this.hint = options.hint;
+    this.uncertain = options.uncertain === true;
   }
 }
+
+const URL_HINT = "check that --url names the API of the site, with its path prefix, e.g. https://example.org/api";
+const DESCRIPTION_HINT = "give the description with --openapi <url or file>, or each operation with --path <step>=<METHOD> <path>";
 
 const METHODS = ["get", "post", "put", "patch", "delete"];
 
@@ -78,10 +95,20 @@ export function parsePathOption(value: string): { step: string; operation: Opera
 
 async function readDescription(base: string, source: string | undefined): Promise<unknown> {
   const location = source ?? `${base}/openapi.json`;
-  if (!/^https?:\/\//.test(location)) return JSON.parse(readFileSync(location, "utf8"));
-  const response = await fetch(location, { headers: { accept: "application/json" } });
-  if (!response.ok) throw new TransferError(`the server answered ${response.status} for its API description at ${location}`);
-  return response.json();
+  if (!/^https?:\/\//.test(location)) return parseDescription(readFileSync(location, "utf8"));
+  const response = await fetch(location, { headers: { accept: "application/json" } }).catch((cause: unknown) => {
+    throw new TransferError(networkCause(cause), { cause, hint: URL_HINT });
+  });
+  if (!response.ok) throw new TransferError(`the server answered ${response.status}`);
+  return parseDescription(await response.text());
+}
+
+function parseDescription(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch (cause) {
+    throw new TransferError("it is no JSON document", { cause });
+  }
 }
 
 /**
@@ -104,12 +131,13 @@ export async function resolveOperations(base: string, needed: readonly TransferS
     description = await readDescription(base, source);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    throw new TransferError(`cannot read the API description (${reason}); give the operations of ${open.join(", ")} with --path <step>=<METHOD> <path>`);
+    const hint = (error instanceof TransferError ? error.hint : undefined) ?? DESCRIPTION_HINT;
+    throw new TransferError(`cannot read the API description at ${shownUrl(source ?? `${base}/openapi.json`)}, so the operations of ${open.join(", ")} are unknown: ${reason}`, { cause: error, hint });
   }
   for (const step of open) {
     const { found, names } = operationsFor(description, step, options.kind);
-    if (found.length === 0) throw new TransferError(`no operation of the API description runs ${names}; give it with --path ${step}=<METHOD> <path>`);
-    if (found.length > 1) throw new TransferError(`several operations run ${names} (${found.map((op) => `${op.method} ${op.path}`).join(", ")}); choose one with --path ${step}=<METHOD> <path>`);
+    if (found.length === 0) throw new TransferError(`no operation of the API description runs ${names}, so the server offers no such operation or its description leaves it out`, { hint: `give it with --path ${step}=<METHOD> <path>` });
+    if (found.length > 1) throw new TransferError(`several operations run ${names} (${found.map((op) => `${op.method} ${op.path}`).join(", ")})`, { hint: `choose one with --path ${step}=<METHOD> <path>` });
     resolved.set(step, found[0]!);
   }
   for (const step of optional) {
@@ -140,7 +168,7 @@ export class TransferClient {
 
   private url(step: TransferStep, input: CallInput): string {
     const operation = this.operations.get(step);
-    if (operation === undefined) throw new TransferError(`no operation for ${step}`);
+    if (operation === undefined) throw new TransferError(`the server names no operation for ${step}`, { hint: `give it with --path ${step}=<METHOD> <path>` });
     const path = operation.path.replace(/\{([^}]+)\}/g, (_whole, name: string) => encodeURIComponent(input.params?.[name] ?? ""));
     const query = new URLSearchParams(input.query ?? {}).toString();
     return `${this.base}${path}${query === "" ? "" : `?${query}`}`;
@@ -157,25 +185,29 @@ export class TransferClient {
       headers["content-type"] = "application/json";
       body = JSON.stringify(input.json);
     }
-    const response = await fetch(this.url(step, input), { method, headers, ...(body === undefined ? {} : { body }) });
+    const url = this.url(step, input);
+    const response = await fetch(url, { method, headers, ...(body === undefined ? {} : { body }) }).catch((cause: unknown) => {
+      throw new TransferError(`${step}: no answer from ${shownUrl(url)}: ${networkCause(cause)}`, { cause, uncertain: true });
+    });
     if (response.status >= 400) {
       const failed = await failureOf(response);
-      throw new TransferError(`${step}: ${failed.text}`, failed.code);
+      throw new TransferError(`${step}: ${failed.text}`, { ...failed, uncertain: response.status >= 500 });
     }
     return response;
   }
 
   /** Sends the request of `step` and answers its JSON body as a record. */
   async call(step: TransferStep, input: CallInput = {}): Promise<Record<string, unknown>> {
-    const answer: unknown = await (await this.send(step, input)).json();
-    if (!isRecord(answer)) throw new TransferError(`${step}: the server answered no JSON object`);
+    const response = await this.send(step, input);
+    const answer: unknown = await response.json().catch(() => null);
+    if (!isRecord(answer)) throw new TransferError(`${step}: ${shownUrl(this.url(step, input))} answered ${response.status} without a JSON object`, { hint: URL_HINT });
     return answer;
   }
 
   /** Signs in and keeps the session token for the requests that follow. */
   async login(credentials: Record<string, string>): Promise<void> {
     const answer = await this.call("authn.login", { json: credentials });
-    if (typeof answer.token !== "string") throw new TransferError("authn.login: the server answered no token");
+    if (typeof answer.token !== "string") throw new TransferError("authn.login: the server answered no token, so the command is not signed in", { hint: URL_HINT });
     this.token = answer.token;
   }
 
@@ -192,16 +224,13 @@ export class TransferClient {
   }
 }
 
-async function failureOf(response: Response): Promise<{ text: string; code?: string }> {
-  const text = await response.text();
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return { text: `${response.status} ${text.slice(0, 200)}` };
+async function failureOf(response: Response): Promise<{ text: string; code?: string; hint?: string }> {
+  const parsed: unknown = await response.json().catch(() => null);
+  if (!isRecord(parsed) || typeof parsed.error !== "string") {
+    const type = response.headers.get("content-type")?.split(";")[0] ?? "no content type";
+    return { text: `${response.status} from ${shownUrl(response.url)}, and the answer (${type}) is none of a Kestrel server`, hint: URL_HINT };
   }
-  if (!isRecord(parsed)) return { text: `${response.status} ${text.slice(0, 200)}` };
-  const message = typeof parsed.error === "string" ? parsed.error : text.slice(0, 200);
   const reason = isRecord(parsed.details) && typeof parsed.details.reason === "string" ? ` (${parsed.details.reason})` : "";
-  return { text: `${response.status} ${message}${reason}`, ...(typeof parsed.code === "string" ? { code: parsed.code } : {}) };
+  const run = response.status >= 500 && typeof parsed.runId === "string" && !parsed.error.includes(parsed.runId) ? `; the log of the server has more under ${parsed.runId}` : "";
+  return { text: `${response.status} ${parsed.error}${reason}${run}`, ...(typeof parsed.code === "string" ? { code: parsed.code } : {}) };
 }

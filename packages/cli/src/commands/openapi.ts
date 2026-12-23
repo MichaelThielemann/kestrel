@@ -37,14 +37,14 @@ export async function run(argv: readonly string[]): Promise<number> {
       return 2;
     }
     if (box.outside.length > 0) {
-      process.stderr.write(`kestrel openapi: these modules are outside the sandbox and would run setup() against their real config:\n${box.outside.map((use) => `  ${use}`).join("\n")}\nname each with --run-setup <use> to allow it\n`);
+      process.stderr.write(`kestrel openapi: these modules are outside the sandbox and would run setup() against their real config:\n${box.outside.map((use) => `  ${use}`).join("\n")}\nhint: name each with --run-setup <use> to allow it\n`);
       return 2;
     }
     let kestrel: Awaited<ReturnType<typeof core.boot>>;
     try {
       kestrel = await core.boot({ ...box.input, config: { ...box.input.config, http: null }, root: prepared.scratchDir, logger: core.silentLogger });
     } catch (err) {
-      const detail = err instanceof core.KestrelBootError ? { module: err.module, reason: err.reason } : { error: err instanceof Error ? err.message : String(err) };
+      const detail = err instanceof core.KestrelBootError ? { module: err.module, code: err.code, reason: err.reason } : { error: err instanceof Error ? err.message : String(err) };
       process.stderr.write(`${JSON.stringify({ level: "error", msg: "boot failed", ...detail })}\n`);
       return 1;
     }

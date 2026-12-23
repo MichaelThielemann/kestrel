@@ -2,6 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } fr
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { BootInput } from "@michaelthielemann/kestrel";
+import { describeThrown } from "./thrown.ts";
 
 const PERSISTENCE_SQLITE = "@michaelthielemann/kestrel-persistence-sqlite";
 
@@ -34,8 +35,16 @@ export function isFile(path: string): boolean {
  * committed content including what the log has not checkpointed yet.
  */
 export function copyDatabase(source: string, target: string): void {
+  try {
+    copyCompacted(resolve(source), target);
+  } catch (cause) {
+    const { message, hint } = describeThrown(`copying the database ${resolve(source)} to ${dirname(target)}`, cause);
+    throw new Error(`${message}; nothing was checked, and the database is unchanged${hint === undefined ? "" : `\nhint: ${hint}`}`, { cause });
+  }
+}
+
+function copyCompacted(from: string, target: string): void {
   mkdirSync(dirname(target), { recursive: true });
-  const from = resolve(source);
   const aside = mkdtempSync(join(dirname(target), ".source-"));
   try {
     const copy = join(aside, "source.db");

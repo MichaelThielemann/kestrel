@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { hostFacts, type HostFacts } from "./hostFacts.ts";
+import { cliVersion } from "./usage.ts";
 
 /** The package behind `kestrel status`, `backup`, `restore` and `update`; the CLI loads it only when one of them runs. */
 export const OPS_PACKAGE = "@michaelthielemann/kestrel-ops";
@@ -62,11 +63,14 @@ function versionNear(file: string): string {
 async function loadOps(root: string): Promise<LoadedOps | null> {
   const file = resolveFrom(join(root, "package.json")) ?? resolveFrom(import.meta.url);
   if (file === null) return null;
-  const mod: unknown = await import(pathToFileURL(file).href);
+  const version = versionNear(file);
+  const mod: unknown = await import(pathToFileURL(file).href).catch((cause: unknown) => {
+    throw new Error(`${OPS_PACKAGE} ${version} at ${file} cannot be loaded: ${cause instanceof Error ? cause.message : String(cause)}\nhint: install the dependencies of the project again`, { cause });
+  });
   const runOps: unknown = Reflect.get(Object(mod), "runOps");
   const runUpdate: unknown = Reflect.get(Object(mod), "runUpdate");
-  if (!isOpsRunner(runOps)) throw new Error(`${OPS_PACKAGE} at ${file} exports no runOps`);
-  return { version: versionNear(file), runOps, runUpdate: isRunner(runUpdate) ? runUpdate : null };
+  if (!isOpsRunner(runOps)) throw new Error(`${OPS_PACKAGE} ${version} at ${file} exports no runOps, so it runs none of these commands\nhint: install ${OPS_PACKAGE} in the version of kestrel-cli, ${cliVersion()}`);
+  return { version, runOps, runUpdate: isRunner(runUpdate) ? runUpdate : null };
 }
 
 /** Runs `kestrel <command> ...argv` through the kestrel-ops installed for the project in the current directory, or next to the CLI; without one it explains how to install it and answers 2. */
@@ -93,7 +97,7 @@ export async function runOpsCommand(command: "status" | "backup" | "restore" | "
     return ops.runOps([command, ...argv], { host: facts.facts });
   }
   if (ops.runUpdate === null) {
-    process.stderr.write(`kestrel update: the installed ${OPS_PACKAGE} ${ops.version} has no update assistant; status, backup and restore work with it.\n`);
+    process.stderr.write(`kestrel update: the installed ${OPS_PACKAGE} ${ops.version} has no update assistant; status, backup and restore work with it.\nhint: install ${OPS_PACKAGE} in the version of kestrel-cli, ${cliVersion()}\n`);
     return 2;
   }
   return ops.runUpdate(argv);
