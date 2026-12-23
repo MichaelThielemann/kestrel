@@ -489,7 +489,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     } else if (retryable && row.attempts < config.maxAttempts) {
       patch = { state: "retrying", failure: fail };
     } else if (row.pass === "check") {
-      const stored = await storedIdOf(deps, row);
+      const stored = await storedIdOf(deps, row, event.status);
       if (isErr(stored)) return stored.error;
       patch = { state: "settled", check: { status: "invalid", reason: "check-failed", failure: fail, ...(stored.value === undefined ? {} : { existingId: stored.value }) }, failure: fail };
     } else {

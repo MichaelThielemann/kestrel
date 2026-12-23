@@ -165,9 +165,11 @@ other entry, and `new` only when the stored document holds nothing in it and the
 languages share. `conflictMode: "skip"` thus never replaces a stored text.
 
 **What a refused entry leaves.** An entry whose check run is refused leaves a stored document or medium as it is, and the
-document's other languages and the entries that refer to it are still imported. A stored document is found under the
-entry's id or by the value of a unique field, a medium under its id. Where nothing is stored, they are skipped as
-`parent-not-imported` and `missing-target`.
+document's other languages and the entries that refer to it are still imported. A medium is found under its id, a stored
+document under the entry's id or by the text or number in a unique field. Where nothing is stored, or two unique fields lead
+to different documents, the others are skipped as `parent-not-imported` and `missing-target`. The same holds when the creator
+of the job may not write the collection (401 or 403): a document is then looked up under the entry's id only, so that the
+report does not tell which unique values are taken.
 
 **Entries with empty required fields.** Where the save pipelines run `content.complete` (see the content-default README,
 § Required fields of live content), an import puts no empty required field into live content, and an incomplete entry does

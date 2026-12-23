@@ -100,7 +100,7 @@ async function boot(): Promise<Kestrel> {
         { use: "./blobstore.ts", config: {} },
         { use: "@michaelthielemann/kestrel-content-default", config: { locales: ["de", "en"], defaultLocale: "de", types: TYPES } },
         { use: "@michaelthielemann/kestrel-references-default", config: { targets: { posts: { content: "posts" }, links: { content: "links" } } } },
-        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { writer: ["posts.*"] } } },
+        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { writer: ["posts.*"], linker: ["links.*"] } } },
         { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
         { use: "./signIn.ts", config: {} },
         { use: "@michaelthielemann/kestrel-events-inmemory", config: {} },
@@ -142,8 +142,8 @@ interface Checked {
   confirm(conflictMode: string): Promise<ReportEntry[]>;
 }
 
-async function check(kestrel: Kestrel, post: Texts, mode: string): Promise<Checked> {
-  const seeded = await kestrel.run("seedUser", { trigger: http, body: { username: "pat", password: "a long enough password", roles: ["writer"] } });
+async function check(kestrel: Kestrel, post: Texts, mode: string, role = "writer"): Promise<Checked> {
+  const seeded = await kestrel.run("seedUser", { trigger: http, body: { username: "pat", password: "a long enough password", roles: [role] } });
   const headers = { "x-user-id": String(record(seeded.result).id) };
   const data = transferFile(post);
   const created = await kestrel.run("createUpload", { trigger: http, headers, body: { size: data.length, sha256: createHash("sha256").update(data).digest("hex") } });
@@ -270,5 +270,41 @@ describe("transfer/default importing a language of a document that is stored und
     expect(checked[1]?.check).toBe("changed");
     expect(outcomes(written).slice(0, 2)).toEqual(["unchanged", "skipped: changed"]);
     expect((await read(kestrel, id, "en"))?.title).toBeNull();
+  });
+});
+
+describe("transfer/default finding the stored document of a refused entry", () => {
+  const imported = async (kestrel: Kestrel, post: Record<string, unknown>, role?: string) => {
+    const [, link] = await (await check(kestrel, { de: post }, "import", role)).confirm("overwrite");
+    if (link === undefined) throw new Error("the report names no link");
+    const stored = link.targetId === null ? null : expectOk(await content(kestrel).get("links", link.targetId));
+    return { outcome: outcomes([link])[0], post: stored?.post ?? null };
+  };
+
+  it("finds it by a unique number too", async () => {
+    const kestrel = await boot();
+    const id = await store(kestrel, { de: OTHER });
+    expect(await imported(kestrel, { title: "Neu", code: 7, status: "archived" })).toEqual({ outcome: "created", post: id });
+  });
+
+  it("names none when two unique fields lead to different documents", async () => {
+    const kestrel = await boot();
+    await store(kestrel, { de: OTHER });
+    await store(kestrel, { de: GERMAN });
+    expect(await imported(kestrel, { ...FIRST.conflict, status: "archived" })).toEqual({ outcome: "skipped: missing-target", post: null });
+  });
+
+  it.each(MODES)("tells somebody who may not write the collection nothing about a value they guess, mode %s", async (mode) => {
+    const reports = [];
+    for (const stored of [GERMAN, OTHER]) {
+      const kestrel = await boot();
+      await store(kestrel, { de: stored });
+      const job = await check(kestrel, { de: { ...FIRST.changed, code: 1 }, en: NEW_ENGLISH }, mode, "linker");
+      expect((await job.report())[0]?.failure?.code).toBe("FORBIDDEN");
+      const entries = await job.confirm("overwrite");
+      expect(outcomes(entries)).toEqual(["skipped: check-failed", "skipped: parent-not-imported", "skipped: missing-target"]);
+      reports.push(entries.map((entry) => ({ ...entry, targetId: null })));
+    }
+    expect(reports[0]).toEqual(reports[1]);
   });
 });

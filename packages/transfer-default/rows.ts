@@ -157,10 +157,12 @@ export async function storedKeys(deps: { content?: Content; media?: MediaFiles }
 
 /**
  * The id of the stored document or medium that an entry refused by the check stands for: the one under its target id, for
- * a document else the one that holds the same value in a unique field, as `content.planImport` matches it. `undefined`
- * when nothing is stored.
+ * a document else the one that holds the same text or number in a unique field, as `content.planImport` matches it.
+ * `undefined` when nothing is stored, when its unique fields lead to different documents, and, for a run that ended with
+ * `status` 401 or 403, when nothing is stored under the id: whoever may not write the collection learns nothing about its
+ * values.
  */
-export async function storedIdOf(deps: { content?: Content; media?: MediaFiles }, row: Pick<EntryRow, "area" | "collection" | "locale" | "targetId" | "data">): Promise<Result<string | undefined, KestrelError>> {
+export async function storedIdOf(deps: { content?: Content; media?: MediaFiles }, row: Pick<EntryRow, "area" | "collection" | "locale" | "targetId" | "data">, status: number): Promise<Result<string | undefined, KestrelError>> {
   const { area, collection, targetId } = row;
   if (area === "media" && targetId !== null) {
     const stored = await storedKeys(deps, [`media:${targetId}`]);
@@ -170,14 +172,17 @@ export async function storedIdOf(deps: { content?: Content; media?: MediaFiles }
   const own = await deps.content.get(collection, targetId ?? undefined);
   if (isErr(own) && causedOutsideEntry(own.error)) return own;
   if (!isErr(own) && own.value !== null) return ok(own.value.id);
+  if (status === 401 || status === 403) return ok(undefined);
   const { locales, types } = deps.content.model();
   const at = row.locale !== null && locales?.includes(row.locale) === true ? { locale: row.locale } : {};
+  const matches = new Set<string>();
   for (const [field, raw] of Object.entries(types[collection]?.fields ?? {})) {
     const value = row.data[field];
-    if (contentFieldDefinition(raw).unique !== true || typeof value !== "string") continue;
+    if (contentFieldDefinition(raw).unique !== true || (typeof value !== "string" && typeof value !== "number")) continue;
     const found = await deps.content.list(collection, { [field]: value }, { limit: 1, ...at });
     if (isErr(found) && causedOutsideEntry(found.error)) return found;
-    if (!isErr(found) && found.value.items[0] !== undefined) return ok(found.value.items[0].id);
+    if (!isErr(found) && found.value.items[0] !== undefined) matches.add(found.value.items[0].id);
   }
-  return ok(undefined);
+  const [only] = matches;
+  return ok(matches.size === 1 ? only : undefined);
 }

@@ -33,17 +33,25 @@ describe("storedIdOf", () => {
 
   it("names the medium that is stored under the id of a refused one", async () => {
     const media = boundaryCast<MediaFiles>({ file: async (id: string) => ok(id === "a" ? { id } : null) }, "host");
-    expect(expectOk(await storedIdOf({ media }, medium))).toBe("a");
-    expect(expectOk(await storedIdOf({ media }, { ...medium, targetId: "b" }))).toBeUndefined();
+    expect(expectOk(await storedIdOf({ media }, medium, 400))).toBe("a");
+    expect(expectOk(await storedIdOf({ media }, { ...medium, targetId: "b" }, 400))).toBeUndefined();
   });
 
   it("answers the failure of a store that cannot be read, and finds nothing when only this document cannot", async () => {
     const outage = failure("TRANSIENT", "store: could not read");
-    expect(expectErr(await storedIdOf({ content: reading(outage) }, page), "TRANSIENT")).toBe(outage);
-    expect(expectOk(await storedIdOf({ content: reading(failure("VALIDATION", "no such id")) }, page))).toBeUndefined();
+    expect(expectErr(await storedIdOf({ content: reading(outage) }, page, 400), "TRANSIENT")).toBe(outage);
+    expect(expectOk(await storedIdOf({ content: reading(failure("VALIDATION", "no such id")) }, page, 400))).toBeUndefined();
+  });
+
+  it.each([[400, "other"], [401, undefined], [403, undefined]])("after a refusal with %s, looks for a unique value only where the caller may write", async (status, byValue) => {
+    const types = { pages: { kind: "multi", fields: { slug: { type: "slug", unique: true } } } };
+    const holding = (id: string) => boundaryCast<Content>({ model: () => ({ ...model, types }), get: async (_: string, asked: string) => ok(asked === id ? { id } : null), list: async () => ok({ items: [{ id: "other" }], total: 1 }) }, "host");
+    const guessed = { ...page, data: { slug: "alt" } };
+    expect(expectOk(await storedIdOf({ content: holding("other") }, guessed, status))).toBe(byValue);
+    expect(expectOk(await storedIdOf({ content: holding("a") }, guessed, status))).toBe("a");
   });
 
   it("finds nothing for a user or a framing", async () => {
-    for (const area of ["users", "framing"] as const) expect(expectOk(await storedIdOf({ media: answering(failure("NOT_FOUND", "gone")) }, { ...medium, area }))).toBeUndefined();
+    for (const area of ["users", "framing"] as const) expect(expectOk(await storedIdOf({ media: answering(failure("NOT_FOUND", "gone")) }, { ...medium, area }, 400))).toBeUndefined();
   });
 });
