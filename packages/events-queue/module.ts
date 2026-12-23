@@ -58,7 +58,7 @@ export const DEAD_SCHEMA: JsonSchema = {
   properties: {
     items: {
       type: "array",
-      items: { type: "object", properties: { id: { type: "string" }, name: { type: "string" }, pipeline: { type: "string" }, attempts: { type: "number" }, error: { type: "string" }, reason: { type: "string", enum: ["abandoned", "crashed", "failed"] }, createdAt: { type: "number" }, availableAt: { type: "number" }, runId: { type: "string" } }, required: ["id", "name", "pipeline", "attempts", "error", "reason", "createdAt", "availableAt", "runId"] },
+      items: { type: "object", properties: { id: { type: "string" }, name: { type: "string" }, pipeline: { type: "string" }, attempts: { type: "number" }, error: { type: "string" }, reason: { type: "string", enum: ["abandoned", "crashed", "failed"] }, failure: { type: "object", properties: { runId: { type: "string" }, step: { type: "string" }, code: { type: "string" }, reason: { type: "string" } }, required: ["runId"] }, createdAt: { type: "number" }, availableAt: { type: "number" }, runId: { type: "string" }, requestId: { type: "string" } }, required: ["id", "name", "pipeline", "attempts", "error", "reason", "createdAt", "availableAt", "runId"] },
     },
   },
   required: ["items"],
@@ -229,7 +229,7 @@ export default defineModule({
       return ok({ ...ctx, result: removed.value });
     },
     relay: async (ctx: Context) => {
-      const report = await queue.relay(ctx.runId);
+      const report = await queue.relay(ctx.runId, ctx.requestId);
       return ok({ ...ctx, result: mergeRelayReport(ctx.result, report, "events/queue") });
     },
   }),

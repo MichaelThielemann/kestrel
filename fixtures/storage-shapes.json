@@ -10,6 +10,13 @@
       "note": "Nullable columns that only let the event of an applied recovery be sent: a row without them counts as announced, so no stored row needs converting."
     },
     {
+      "collection": "events_queue",
+      "fields": [
+        "failure"
+      ],
+      "note": "A nullable column that keeps which run a dead letter failed in: a row without it is listed without that run, so no stored row needs converting."
+    },
+    {
       "collection": "mfa_recoveries",
       "fields": [
         "announced",

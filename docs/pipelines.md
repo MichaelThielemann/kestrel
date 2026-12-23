@@ -876,7 +876,9 @@ one place to read any flow in full, and no naming collisions between submodules.
 `events.emit:<name>` sends `{ eventId, event, at, runId, identity, params, id, ip }` for the
 running pipeline; `ip` is the client address of the run, `null` for a cron or event run. `eventId` is a fresh UUID per emit (a dedup key for consumers like
 `audit.record`), `runId` is the id of the triggering run; the pipeline started by the event
-receives it as `parentRunId` and logs it in every step line. Cron runs have no parent. The
+receives it as `parentRunId` and logs it in every step line. Cron runs have no parent. A run that goes
+back to a request also sends `requestId`; the started pipeline takes it over, however much later the
+event is delivered, so one id finds the request and everything it set off in the log. The
 raw `payload` (request body) is never passed on, and `result` is absent by default — the
 event payload therefore doesn't depend on `ctx.result`, nor on which steps (e.g.
 `delivery.publish`) ran before it. `id` is derived from `ctx.result.id` →

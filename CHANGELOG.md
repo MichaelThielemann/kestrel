@@ -72,6 +72,11 @@ section and later are checked against the rule reference.
   has the error`, and `error` in `_events` is `<pipeline>: unexpected <ErrorName>`, where both could repeat the text of
   the thrown error.
   Upgrade rule: none, by hand
+- `events-queue`: a line about a stored event has `event`, `pipeline`, `parentRunId` and `requestId` beside `id`, and one
+  about a failed event run its `runId`, `step`, `code` and `reason`. A database call that fails has its text under
+  `error` and the cause under `cause`; `worker tick failed` and `lane tick failed` say under `error` what the tick was
+  doing, where it was the text of the database.
+  Upgrade rule: none, by hand
 - `replication-sqlite`, `backup-blobstore`: with both on one database file, the module set up first also applies
   what the other one staged for that file, even when that module has been removed from the config since; 6.1.0 left
   such a file alone. It logs a warning and shows a health note naming the `<file>.previous-<time>` that keeps the
@@ -588,6 +593,9 @@ section and later are checked against the rule reference.
 - `events-direct`, `events-queue`: the event envelope carries the `requestId` the emitting run goes back to, and the event
   run takes it over, so its log lines are found with the id of the request that raised the event. A stored event without
   it runs as before, and an earlier release runs one that has it.
+- `events-queue`: an entry of `events.listDead` has `requestId` and `failure`, with `runId`, `step`, `code` and `reason` of
+  the event run that failed last. The new nullable column `failure` of `events_queue` keeps it; a dead letter of an
+  earlier release has none.
 - `core`: `errorData(error)` gives the log keys of a failure, with the texts of its causes, for a module's own lines.
   `logHttpCrash()` writes the line `http handler failed`, which `kestrel-h3` now writes too.
 - `core`: `runEnd` of a run observer says in `retryable` whether a failed run can succeed without a change.

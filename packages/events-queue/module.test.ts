@@ -10,7 +10,7 @@ import { eventDeliveryStepTests, type EventDeliveryFixture } from "@michaelthiel
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
-import { createContext, type Context } from "@michaelthielemann/kestrel/context";
+import { createContext, type Context, type ContextInput } from "@michaelthielemann/kestrel/context";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
@@ -145,6 +145,22 @@ describe("events/queue module steps via runPipeline", () => {
     expect(calls).toBe(0);
     expect(await instance.tick()).toBe(1);
     expect(calls).toBe(1);
+  });
+
+  it("hands the request of the emitting run on to the event run and to the dead letter", async () => {
+    const { db, instance } = await setup();
+    const inputs: ContextInput[] = [];
+    instance.setDelivery([{ event: "page.created", pipeline: "onCreated" }], async (_pipeline, input) => {
+      inputs.push(input);
+      return { runId: "r2", status: 404, error: "pages/p1 not found", code: "NOT_FOUND", retryable: false, step: "content.get", details: { reason: "deleted" } };
+    });
+    const emitted = await run(["events.emit:page.created"], { params: { id: "p1" }, headers: { "x-request-id": "req-7" } }, instance);
+    expect(expectOk(await db.findMany<QueueRow>(QUEUE, {})).items[0]?.payload.requestId).toBe("req-7");
+    await instance.tick();
+    expect(inputs).toMatchObject([{ parentRunId: emitted.runId, requestId: "req-7" }]);
+    const listed = await run(["events.listDead"], {}, instance);
+    expect(listed.status).toBe(200);
+    expect(listed.result).toMatchObject({ items: [{ error: "pages/p1 not found", runId: emitted.runId, requestId: "req-7", failure: { runId: "r2", step: "content.get", code: "NOT_FOUND", reason: "deleted" } }] });
   });
 
   it("emit fails with 503 TRANSIENT when the row cannot be persisted", async () => {

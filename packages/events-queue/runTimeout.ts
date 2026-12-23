@@ -1,6 +1,8 @@
 import type { PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
-import type { Logger } from "@michaelthielemann/kestrel/logger";
+import type { EventData } from "@michaelthielemann/kestrel-contracts/events";
+import { errorData, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, type Result } from "@michaelthielemann/kestrel/result";
+import { rowData } from "./deadLetter.ts";
 
 /** A run of this process that has gone on for `runTimeoutSeconds` and holds up its lane until it ends. */
 export interface BlockedRun {
@@ -15,6 +17,7 @@ export interface WatchedRow {
   id: string;
   name: string;
   pipeline: string | null;
+  payload: EventData;
   attempts: number;
   startedAt: number | null;
   lockedAt: number | null;
@@ -38,13 +41,13 @@ export function createRunWatch<R extends WatchedRow>(limit: number | undefined, 
   async function timedOut(row: R, lane: string | null, seconds: number): Promise<void> {
     if (lane !== null) blocked.set(lane, { id: row.id, event: row.name, pipeline: row.pipeline ?? "", startedAt: row.startedAt ?? row.lockedAt ?? now() });
     const attempts = row.attempts + 1;
-    const fields = { id: row.id, event: row.name, pipeline: row.pipeline, lane, runTimeoutSeconds: seconds };
+    const fields = { ...rowData(row), lane, runTimeoutSeconds: seconds };
     try {
       const counted = await countAttempt(row, attempts);
-      if (isErr(counted)) logger.error("events/queue: a run did not end within runTimeoutSeconds and its attempt could not be counted", { ...fields, error: counted.error.message });
+      if (isErr(counted)) logger.error("events/queue: a run did not end within runTimeoutSeconds and its attempt could not be counted", { ...fields, ...errorData(counted.error) });
       else if (counted.value === 1) logger.error("events/queue: a run did not end within runTimeoutSeconds and counts as a failed attempt; it goes on and holds up its lane until it ends", { ...fields, attempts });
     } catch (error) {
-      logger.error("events/queue: a run did not end within runTimeoutSeconds and its attempt could not be counted", { ...fields, error: error instanceof Error ? error.message : String(error) });
+      logger.error("events/queue: a run did not end within runTimeoutSeconds and its attempt could not be counted", { ...fields, ...errorData(error) });
     }
   }
 
@@ -61,7 +64,7 @@ export function createRunWatch<R extends WatchedRow>(limit: number | undefined, 
         clearTimeout(timer);
         if (!fired) return;
         if (lane !== null && blocked.get(lane)?.id === row.id) blocked.delete(lane);
-        logger.info("events/queue: a run that did not end within runTimeoutSeconds has ended", { id: row.id, event: row.name, pipeline: row.pipeline, lane });
+        logger.info("events/queue: a run that did not end within runTimeoutSeconds has ended", { ...rowData(row), lane });
       };
     },
     blocked: (lane) => blocked.get(lane) ?? null,

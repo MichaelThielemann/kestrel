@@ -76,7 +76,9 @@ Config (all optional): `pollMs` 500, `batch` 20, `maxAttempts` 5, `backoffSecond
 `[5, 30, 120, 600]`, `lockTtlSeconds` 300, `retentionDays` 7, `relayMs` 5000, `relayPipelines`
 `"all"`, `lanes` `{}`, `delayMs` `{}`, `exclusiveStore` `false`, `runTimeoutSeconds` unset.
 Steps: `events.emit:<name>`, `events.readQueueStatus`, `events.listDead` (`?limit`, max 500;
-each item names its `pipeline` and `runId`), `events.retryDead:all` / `events.retryDead:one`
+each item names its `pipeline`, the `runId` and `requestId` the event came from, and in `failure` the
+`runId`, `step`, `code` and `reason` of the run that failed last; the server log has its causes under
+that `runId`), `events.retryDead:all` / `events.retryDead:one`
 (`params.id`, retries one pipeline's copy), `events.listRunning` (`?limit`, max 500), `events.abandon`
 (`params.id`), `events.purgeDone` (cron), `events.relay`.
 Not included: delivery across processes or a shared worker pool (the lock only prevents double
@@ -84,7 +86,9 @@ work), ordering between pipelines of one event, exactly-once, the `events@1` con
 module does not provide `events@1`).
 
 Every row carries the `runId` of the run whose `events.emit` wrote it (`null` for a row raised
-through `events@1` outside a pipeline). A row belonging to a run is written with `availableAt =
+through `events@1` outside a pipeline), and in its `payload` the `requestId` that run goes back to. The
+event run and every log line about the row name both, `runId` as `parentRunId`. A release before 7.0
+stores rows without `requestId` and runs those that have it, so both can share a store during a deploy. A row belonging to a run is written with `availableAt =
 createdAt + relayMs` instead of being immediately due (except for a pipeline with a delay in
 `delayMs`, which the relay never claims; see below), so `events.relay` — placed after a
 pipeline's last `events.emit:` — gets a head start: it claims its own run's rows by id regardless
