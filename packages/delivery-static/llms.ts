@@ -106,7 +106,7 @@ interface Attributed {
   getAttribute(name: string): string | null;
 }
 
-const REMOVED = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "IFRAME", "CANVAS", "SVG", "BUTTON", "FORM", "INPUT", "SELECT", "TEXTAREA"]);
+export const REMOVED = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "IFRAME", "CANVAS", "SVG", "BUTTON", "FORM", "INPUT", "SELECT", "TEXTAREA"]);
 
 export function absolutize(url: string | null, siteUrl: string | undefined): string | null {
   if (!url) return null;
