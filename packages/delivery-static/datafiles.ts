@@ -1,14 +1,14 @@
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { noteRead, unobserved, type ObservedRead } from "@michaelthielemann/kestrel/reads";
 import { DATA_DIRECTORY, dataFileName, dataFilePath } from "./data-format.ts";
 import { createDataItems, dataFilePieces, partsOf, type DataItems } from "./dataitems.ts";
 import type { DataSource } from "./dataplan.ts";
-import { encodePieces, joined } from "./encoding.ts";
-import { createOwnedFiles, stoppedFailure } from "./ownedfiles.ts";
-import type { ChangeRow, DataExportFile, DeliveryError, ExportOutcome, StateRow, StatusRow } from "./types.ts";
-import { CHANGES, DATA_FILE, DATA_OUTCOME, MARKABLE, PATH_CHANGE, STATE, STATUS } from "./constants.ts";
+import { copyKeyOf } from "./compress.ts";
+import { encodePieces, joined, nextTurn, sha256 } from "./encoding.ts";
+import { createOwnedFiles, filesDigest, recordedDigest, stoppedFailure } from "./ownedfiles.ts";
+import type { ChangeRow, DataExportFile, DeliveryError, ExportOutcome, StatusRow } from "./types.ts";
+import { CHANGES, DATA_FILE, DATA_OUTCOME, MARKABLE, PATH_CHANGE, STATUS } from "./constants.ts";
 import { reservedMatch, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
@@ -49,10 +49,10 @@ export interface Datafiles {
   /** The collections whose files show a path: of their own pages, of a referenced page or in rich text. */
   showingPaths: () => string[];
   exportDataNow: (type?: string) => Promise<Result<{ entries: number }, DeliveryError>>;
-  /** Whether files of a collection or a locale outside the configuration are recorded; `removeLeftovers` does nothing after it answered `false`. */
+  /** Whether files of a collection or a locale outside the configuration are recorded. */
   leftovers: () => Promise<Result<boolean, DeliveryError>>;
   removeLeftovers: () => Promise<Result<void, DeliveryError>>;
-  /** The collections whose stored entries differ from those of their last export, or whose last export failed. */
+  /** The collections whose last export failed, was made with another configuration or from other stored entries, or whose files may hold anything but what it wrote. */
   behind: () => Promise<Result<string[], DeliveryError>>;
   readOutcome: () => Promise<Result<ExportOutcome | null, DeliveryError>>;
   /** Gives a kept answer again until something it shows changes, and builds a new one from reads that begin after the call. A build already under way can miss a change its caller wants to show, so a caller that finds one waits for it and looks again. An answer is kept only when the newest change is older than its reads, because a second change within the same millisecond leaves no trace. */
@@ -73,7 +73,7 @@ export function createDatafiles(rt: Runtime): Datafiles {
   const answers = new Map<string, Answer>();
   const building = new Map<string, Promise<Result<Answer, DeliveryError>>>();
   const told = new Set<string>();
-  let noneLeft = false;
+  const shaping = sha256(JSON.stringify({ collections: config.data.collections, types: config.types, unlisted: config.unlistedPaths, prefixPrimary: config.prefixPrimary, fallback: config.fallback, precompress: config.precompress, model }));
 
   const readItems = createDataItems({
     content,
@@ -107,7 +107,7 @@ export function createDatafiles(rt: Runtime): Datafiles {
   const fingerprint = async (source: DataSource): Promise<Result<Fingerprint, DeliveryError>> => {
     const at = now();
     const types = [...new Set([...source.types, ...(source.linked ? deliveredTypes : [])])];
-    const parts: unknown[] = [];
+    const parts: unknown[] = [shaping];
     let newest = 0;
     for (const type of types) {
       const page = await unobserved(() => content.list(type, {}, { sort: { updatedAt: "desc" }, limit: 1 }));
@@ -156,47 +156,69 @@ export function createDatafiles(rt: Runtime): Datafiles {
     return undefined;
   };
 
-  const write = async (source: DataSource, locale: string, items: DataItems): Promise<Result<void, DeliveryError>> => {
+  const partIn = (type: string, name: string): { locale: string; part: number } | undefined => (name.startsWith(`${type}/`) ? partOf(name.slice(type.length + 1)) : undefined);
+
+  const presentNames = async (type: string): Promise<Result<string[], DeliveryError>> => {
+    const recorded = await records.all();
+    if (isErr(recorded)) return err(transientOnly(recorded.error, "data export"));
+    const listed = await blobs.list(files.keyOf(`${type}/`));
+    if (isErr(listed)) return err(transientOnly(listed.error, "blobstore@1"));
+    const start = files.keyOf("").length;
+    const copy = copyKeyOf("");
+    const stored = listed.value.map(({ key }) => (key.endsWith(copy) ? key.slice(start, -copy.length) : key.slice(start)));
+    return ok([...new Set([...recorded.value.keys(), ...stored])]);
+  };
+
+  type Written = { hashes: Array<[name: string, hash: string]>; again: boolean };
+
+  const write = async (source: DataSource, locale: string, items: DataItems, present: readonly string[]): Promise<Result<Written, DeliveryError>> => {
     const { type } = source.plan;
     const parts = filesOf(source, locale, items);
+    const out: Written = { hashes: [], again: false };
     for (const { name, pieces } of [...parts].reverse()) {
       const written = await files.put(`${type}/${name}`, pieces, "");
       if (isErr(written)) return err(transientOnly(written.error, "data export"));
-      const { stored, bytes } = written.value;
+      const { stored, bytes, hash, again } = written.value;
+      out.hashes.push([`${type}/${name}`, hash]);
+      out.again ||= again;
       if (stored && bytes > config.data.warnBytes) {
         logWarn(logger, `delivery/static: the data file ${DATA_DIRECTORY}${type}/${name} has ${bytes} bytes, more than data.warnBytes (${config.data.warnBytes}); data.collections.${type}.itemsPerFile splits it`, { file: `${DATA_DIRECTORY}${type}/${name}`, bytes, entries: items.lines.length });
       }
     }
-    const recorded = await records.all();
-    if (isErr(recorded)) return err(transientOnly(recorded.error, "data export"));
-    for (const name of recorded.value.keys()) {
-      const part = name.startsWith(`${type}/`) ? partOf(name.slice(type.length + 1)) : undefined;
+    for (const name of present) {
+      const part = partIn(type, name);
       if (part?.locale !== locale || part.part <= parts.length) continue;
-      const removed = await files.removeOwned(name);
+      const removed = await files.discard(name);
       if (isErr(removed)) return err(transientOnly(removed.error, "data export"));
     }
-    return ok();
+    return ok(out);
   };
 
-  const exportCollection = (source: DataSource): Promise<Result<{ entries: number; key: string }, DeliveryError>> =>
+  const exportCollection = (source: DataSource): Promise<Result<{ entries: number; key: string; files: string }, DeliveryError>> =>
     files.locked(async () => {
       for (let round = 1; ; round++) {
         let entries = 0;
         let key: string | undefined;
+        let again = false;
+        const hashes: Written["hashes"] = [];
+        const present = await presentNames(source.plan.type);
+        if (isErr(present)) return present;
         for (const locale of deliveredLocales) {
           if (state.stopping) return err(stoppedFailure());
           const read = await readSettled(source, locale);
           if (isErr(read)) return read;
           key ??= read.value.key;
           entries += read.value.items.lines.length;
-          const written = await write(source, locale, read.value.items);
+          const written = await write(source, locale, read.value.items, present.value);
           if (isErr(written)) return written;
+          hashes.push(...written.value.hashes);
+          again ||= written.value.again;
           const answer = `${source.plan.type}/${locale}`;
           if (answers.get(answer)?.revision !== read.value.items.revision) answers.delete(answer);
         }
         const after = await fingerprint(source);
         if (isErr(after)) return after;
-        if (after.value.key === key || round >= EXPORT_ROUNDS) return ok({ entries, key: key ?? "" });
+        if ((after.value.key === key && !again) || round >= EXPORT_ROUNDS) return ok({ entries, key: key ?? "", files: filesDigest(hashes) });
       }
     }, source.plan.type);
 
@@ -207,30 +229,18 @@ export function createDatafiles(rt: Runtime): Datafiles {
 
   const leftovers = async (): Promise<Result<boolean, DeliveryError>> => {
     const recorded = await records.all();
-    if (isErr(recorded)) return err(transientOnly(recorded.error, "data export"));
-    noneLeft = [...recorded.value.keys()].every(configured);
-    return ok(!noneLeft);
+    return isErr(recorded) ? err(transientOnly(recorded.error, "data export")) : ok(![...recorded.value.keys()].every(configured));
   };
 
   const removeLeftovers = async (): Promise<Result<void, DeliveryError>> => {
-    if (noneLeft) return ok();
     const removed = await files.removeOthers(configured);
     return isErr(removed) ? err(transientOnly(removed.error, "data export")) : ok();
-  };
-
-  const readRecorded = async (type: string): Promise<Result<(ExportOutcome & { key: string | null }) | null, DeliveryError>> => {
-    const outcome = await rt.exportfiles.readOutcome(`${DATA_OUTCOME}${type}`);
-    if (isErr(outcome) || outcome.value === null) return isErr(outcome) ? outcome : ok(null);
-    const row = await db.findOne<StateRow>(STATE, { id: `${DATA_OUTCOME}${type}` });
-    if (isErr(row)) return err(dbFailure(row.error));
-    const parsed: unknown = JSON.parse(row.value?.value ?? "null");
-    return ok({ ...outcome.value, key: isRecord(parsed) && typeof parsed.key === "string" ? parsed.key : null });
   };
 
   const exportOne = async (type: string, source: DataSource): Promise<Result<{ entries: number }, DeliveryError>> => {
     const exported = await exportCollection(source);
     if (isErr(exported) && state.stopping) return exported;
-    const outcome: ExportOutcome & { key?: string } = isErr(exported) ? { at: now(), entries: 0, error: exported.error.message, skipped: false } : { at: now(), entries: exported.value.entries, error: null, skipped: false, key: exported.value.key };
+    const outcome: ExportOutcome & { key?: string; files?: string } = isErr(exported) ? { at: now(), entries: 0, error: exported.error.message, skipped: false } : { at: now(), entries: exported.value.entries, error: null, skipped: false, key: exported.value.key, files: exported.value.files };
     logged("could not record the outcome of a data export", { collection: type })(await writeState(`${DATA_OUTCOME}${type}`, JSON.stringify(outcome)));
     return isErr(exported) ? exported : ok({ entries: exported.value.entries });
   };
@@ -250,13 +260,17 @@ export function createDatafiles(rt: Runtime): Datafiles {
   };
 
   const behind = async (): Promise<Result<string[], DeliveryError>> => {
+    const recorded = await records.all();
+    if (isErr(recorded)) return err(transientOnly(recorded.error, "data export"));
     const out: string[] = [];
-    for (const [name, source] of sources) {
-      const last = await readRecorded(name);
+    for (const [type, source] of sources) {
+      const last = await rt.exportfiles.readRecorded(`${DATA_OUTCOME}${type}`);
       if (isErr(last)) return last;
       const current = await fingerprint(source);
       if (isErr(current)) return current;
-      if (last.value === null || last.value.error !== null || last.value.key !== current.value.key) out.push(name);
+      const stored = recordedDigest([...recorded.value].filter(([name]) => partIn(type, name) !== undefined));
+      if (last.value === null || last.value.error !== null || last.value.key !== current.value.key || stored === null || last.value.files !== stored) out.push(type);
+      await nextTurn();
     }
     return ok(out);
   };

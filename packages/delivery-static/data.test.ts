@@ -17,8 +17,9 @@ import { observeReads } from "@michaelthielemann/kestrel/reads";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { provesObjectBinding } from "../../scripts/objectBinding.globalSetup.ts";
 import { dataFileName, dataFilePath, type DataFile, type DataItem } from "./data-format.ts";
-import { createDeliveryStatic, DATA_STALE, INDEXES_STALE, STATUS, type Delivery } from "./impl.ts";
+import { createDeliveryStatic, DATA_STALE, INDEXES_STALE, STATE, STATUS, type Delivery } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
+import { processOn, type Interruption, type Process } from "./process.fixture.ts";
 
 const STATUS_FIELD: FieldDefinition = { type: "enum", options: ["draft", "published"], localized: true, required: true };
 
@@ -100,6 +101,7 @@ interface Options {
   model?: ContentModel;
   render?: "events" | "background";
   beforeList?: { run?: (type: string) => Promise<void> };
+  through?: Pick<Process, "db" | "blobs"> | undefined;
 }
 
 async function harness(options: Options = {}) {
@@ -144,7 +146,7 @@ async function harness(options: Options = {}) {
   };
   let offset = 0;
   const config = configSchema.parse({ types: { pages: { home: "home" }, blog: {} }, prefix: "site/", siteUrl: "https://example.org", robots: { policy: "allow" }, precompress: true, dependencies: { render: options.render ?? "events", indexesDelayMs: 0 }, data: { collections: options.collections ?? { team } }, ...options.config });
-  const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer, blobs, db, logger, events }, () => Date.now() + offset);
+  const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer, blobs, db, logger, events, ...options.through }, () => Date.now() + offset);
   instances.push(delivery);
   const text = (key: string): string | undefined => {
     const data = blobs.files.get(key);
@@ -210,6 +212,7 @@ function gate(): { waiting: Promise<void>; opened: Promise<void>; arrive(): void
 }
 
 const SECRET = "Zugvogelbeobachtung";
+const HOUR = 3_600_000;
 
 describe("what a data file holds", () => {
   it("lists the public entries with the named fields only, in one file per locale with a gzip copy, and the route answers the same bytes", async () => {
@@ -279,6 +282,23 @@ describe("what a data file holds", () => {
         expect(all).not.toContain(id);
         expect(all).toContain(visible);
       }
+    });
+
+    it("shows nothing of an entry that went into the trash, and shows it again once it is taken out", async () => {
+      const db = createFakePersistence();
+      const trashing = await createContentDefault(model, db, Date.now, { trashRetentionDays: 30 });
+      const h = await open({ db });
+      const id = await h.member({ name: SECRET });
+      expect((await exported(h)).split(SECRET).length - 1).toBe(3);
+      expectOk(await trashing.trash!.trash("team", id, { id: null, name: null }));
+      expectOk(await h.content.remove("team", id));
+      const all = await exported(h);
+      expect(all).not.toContain(SECRET);
+      expect(all).not.toContain(id);
+      expect(all).toContain(visible);
+      expect(h.names().filter((key) => key.includes("/de."))).toHaveLength(itemsPerFile === null ? 2 : 4);
+      expectOk(await trashing.imports.createWithId("team", id, { name: SECRET, role: "Rolle", status: "published" }, { locale: "de" }));
+      expect(await exported(h)).toContain(SECRET);
     });
 
     it("shows nothing of a referenced entry that went into the trash", async () => {
@@ -942,5 +962,153 @@ describe("the route that answers a data file", () => {
     expect(expectOk(await h.delivery.status("pages", list)).find((row) => row.locale === "de")?.stale).toBe(true);
     expect(h.emitted.some(({ name }) => name === INDEXES_STALE)).toBe(false);
     expect(expectOk(await h.db.count(STATUS, { staleToken: { ne: null } }))).toBe(1);
+  });
+});
+
+describe("data files another process writes late", () => {
+  type Site = Awaited<ReturnType<typeof harness>>;
+
+  async function recover(h: Site): Promise<string[]> {
+    h.emitted.length = 0;
+    expectOk(await h.delivery.resumeStale());
+    const asked = h.emitted.filter((event) => event.name === DATA_STALE).map((event) => String(event.data.type));
+    for (const collection of asked) expectOk(await h.delivery.exportData(collection));
+    return asked;
+  }
+
+  async function wrong(h: Site, collections: readonly string[]): Promise<string[]> {
+    const out: string[] = [];
+    const left = new Set(h.names());
+    for (const collection of collections) {
+      for (const locale of ["de", "en"]) {
+        for (let part = 1; ; part++) {
+          const name = dataFileName(locale, part);
+          const answer = await h.answered(collection, name);
+          if (answer === null) break;
+          for (const key of [`site/_data/${collection}/${name}`, `site/_data/${collection}/${name}.gz`]) {
+            left.delete(key);
+            if (h.text(key) !== answer) out.push(`${key} differs`);
+          }
+        }
+      }
+    }
+    return [...out, ...[...left].map((key) => `${key} is left`)];
+  }
+
+  interface Late {
+    before: Options;
+    after: Options;
+    collections: readonly string[];
+    meanwhile?: (h: Site, id: string) => Promise<void>;
+  }
+
+  async function overlap({ before, after, collections, meanwhile }: Late, at: Interruption): Promise<{ newer: Site; writes: number }> {
+    const db = createFakePersistence();
+    const blobs = memoryBlobs();
+    const process = processOn(db, blobs);
+    const older = await harness({ ...before, db, blobs, through: process });
+    await older.member({ name: "Anna", note: SECRET });
+    await older.member({ name: "Zoe" });
+    expectOk(await older.delivery.exportData());
+    const id = await older.member({ name: "Neu", note: SECRET });
+    const newer = await older.restart({ through: undefined, ...after });
+    for (const h of [older, newer]) h.advance(HOUR);
+    if (meanwhile === undefined) expectOk(await newer.delivery.exportData());
+    expectOk(await newer.delivery.resumeStale());
+    process.interrupt(at);
+    const writing = older.delivery.exportData();
+    if (at.holdBefore !== undefined) {
+      await Promise.race([process.held, writing]);
+      await meanwhile?.(newer, id);
+      expectOk(await newer.delivery.exportData());
+      expect(await wrong(newer, collections)).toEqual([]);
+    }
+    process.resume();
+    await Promise.race([process.died, writing]);
+    return { newer, writes: process.writes() };
+  }
+
+  const shown = { ...team, fields: ["name", "note"] };
+  const cases: Array<[string, Late]> = [
+    ["a field that was taken out of the configuration", { before: { collections: { team: shown } }, after: { collections: { team } }, collections: ["team"] }],
+    ["the parts of a collection that is no longer split", { before: { collections: { team: { ...shown, itemsPerFile: 1 } } }, after: { collections: { team: shown } }, collections: ["team"] }],
+    ["a collection that is no longer listed", { before: { collections: { team: shown, departments } }, after: { collections: { departments } }, collections: ["departments"] }],
+    ["an entry that was withdrawn meanwhile", { before: { collections: { team: shown } }, after: {}, collections: ["team"], meanwhile: async (h, id) => void expectOk(await h.content.update("team", id, { status: "draft" }, { locale: "de" })) }],
+    ["the part of an entry that was deleted meanwhile", { before: { collections: { team: { ...shown, itemsPerFile: 1 } } }, after: {}, collections: ["team"], meanwhile: async (h, id) => void expectOk(await h.content.remove("team", id)) }],
+  ];
+
+  describe.each(cases)("%s", (_name, late) => {
+    it("are put right by the next recovery pass, whichever write came last and wherever the other process was closed", async () => {
+      const { writes } = await overlap(late, late.meanwhile === undefined ? {} : { holdBefore: 1 });
+      expect(writes).toBeGreaterThan(3);
+      const left: string[] = [];
+      const check = async (h: Site, at: Interruption, when: string): Promise<void> => {
+        for (const problem of await wrong(h, late.collections)) left.push(`${JSON.stringify(at)} ${when}: ${problem}`);
+      };
+      for (let hold = late.meanwhile === undefined ? 0 : 1; hold <= writes; hold++) {
+        const first = Math.max(1, hold);
+        for (const last of new Set([first, first + 1, first + 2, first + 4, writes + 1])) {
+          const at: Interruption = { ...(hold === 0 ? {} : { holdBefore: hold }), ...(last > writes ? {} : { dieAfter: last }) };
+          const { newer } = await overlap(late, at);
+          await recover(newer);
+          await check(newer, at, "after one pass");
+          for (let pass = 0; pass < 2; pass++) {
+            newer.advance(HOUR);
+            await recover(newer);
+          }
+          await check(newer, at, "later");
+          for (const collection of await recover(newer)) left.push(`${JSON.stringify(at)}: still asks for ${collection}`);
+        }
+      }
+      expect(left).toEqual([]);
+    }, 60_000);
+  });
+});
+
+describe("data files that are newer than the database, as after a restore", () => {
+  const parts = { team: { ...team, itemsPerFile: 1 } };
+
+  async function restored(change: (h: Awaited<ReturnType<typeof harness>>) => Promise<void>, next: Options) {
+    const h = await harness({ collections: parts });
+    const kept = await h.member({ name: "Bleibt" });
+    expectOk(await h.delivery.exportData());
+    const before = new Map(expectOk(await h.db.findMany<{ id: string; value: string }>(STATE, {})).items.map((row) => [row.id, row.value]));
+    const ids = [await h.member({ name: SECRET }), await h.member({ name: `${SECRET} zwei` })];
+    expectOk(await h.delivery.exportData());
+    for (const id of ids) expectOk(await h.content.remove("team", id));
+    for (const row of expectOk(await h.db.findMany(STATE, {})).items) {
+      const value = before.get(row.id);
+      if (value === undefined) expectOk(await h.db.deleteOne(STATE, row.id));
+      else expectOk(await h.db.updateOne(STATE, row.id, { value }));
+    }
+    await change(h);
+    return { kept, later: await h.restart(next) };
+  }
+
+  it("removes the parts above the current number that no record names", async () => {
+    const { later } = await restored(async () => {}, {});
+    expect(later.names()).toContain("site/_data/team/de.3.json.gz");
+    later.blobs.files.set("site/_data/team/notes.json", new TextEncoder().encode("{}"));
+    expectOk(await later.delivery.exportData());
+    expect(later.names()).toEqual(["site/_data/team/de.json", "site/_data/team/de.json.gz", "site/_data/team/en.json", "site/_data/team/en.json.gz", "site/_data/team/notes.json"]);
+    expect(await later.everywhere()).not.toContain(SECRET);
+  });
+
+  it("removes a part whose record has an older content", async () => {
+    const older = JSON.stringify([{ hash: "0".repeat(64), owners: "" }]);
+    const { later } = await restored(async (h) => void expectOk(await h.db.createOne(STATE, { id: "data-file:team/de.2.json", value: older, seq: null, updatedAt: 0 })), {});
+    expectOk(await later.delivery.exportData());
+    expect(later.names()).toEqual(["site/_data/team/de.json", "site/_data/team/de.json.gz", "site/_data/team/en.json", "site/_data/team/en.json.gz"]);
+  });
+
+  it("leaves the files of a collection that is not listed, warns about them and keeps their records", async () => {
+    const { later } = await restored(async () => {}, { collections: { departments } });
+    expectOk(await later.delivery.resumeStale());
+    expectOk(await later.delivery.resumeStale());
+    expect(later.names()).toContain("site/_data/team/de.2.json");
+    expect(later.names()).toContain("site/_data/team/de.json");
+    const warned = later.lines.filter((line) => line.level === "warn" && line.message.includes("no longer written")).map((line) => line.message);
+    expect(warned).toEqual([expect.stringContaining("site/_data/team/de.json is no longer written, but it holds something no export recorded")]);
+    expect(expectOk(await later.db.findOne<{ id: string; value: string }>(STATE, { id: "data-file:team/de.json" }))?.value).toContain("hash");
   });
 });

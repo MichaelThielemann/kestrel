@@ -76,6 +76,8 @@ export interface OwnedFiles {
   removeOwnCopy(name: string, record: OwnedFileRecord): Promise<Result<boolean, KestrelError>>;
   /** Removes the file and its copy, each while its content is one that was recorded, and forgets the file once neither is there and no write can bring one back. What holds another content stays, with a warning. */
   removeOwned(name: string): Promise<Result<void, KestrelError>>;
+  /** Removes the file and its copy whatever they hold, and forgets the file unless a write may still bring it back. For a name only this export writes. */
+  discard(name: string): Promise<Result<void, KestrelError>>;
   /** `removeOwned` for every recorded file that is not `kept`. */
   removeOthers(kept: (name: string) => boolean): Promise<Result<void, KestrelError>>;
 }
@@ -229,6 +231,26 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
 
   const removeOwnCopy: OwnedFiles["removeOwnCopy"] = (name, record) => removeIfOwn(copyKeyOf(keyOf(name)), true, record);
 
+  const forget = async (name: string, seen: OwnedFileRecord): Promise<Result<void, KestrelError>> => {
+    if (seen.length === 0) return ok();
+    const forgotten = await records.update(name, (record) => {
+      const left = record.filter((version) => underWay(version) || !seen.some((other) => isSame(other, version)));
+      return left.length === 0 ? [] : [...left, { hash: "", owners: "", write: randomUUID() }];
+    });
+    return isErr(forgotten) ? forgotten : ok();
+  };
+
+  const discard: OwnedFiles["discard"] = async (name) => {
+    const recorded = await records.read(name);
+    if (isErr(recorded)) return recorded;
+    known.delete(name);
+    for (const key of [copyKeyOf(keyOf(name)), keyOf(name)]) {
+      const removed = await blobs.remove(key);
+      if (isErr(removed)) return removed;
+    }
+    return forget(name, recorded.value);
+  };
+
   const removeOwned: OwnedFiles["removeOwned"] = async (name) => {
     const recorded = await records.read(name);
     if (isErr(recorded)) return recorded;
@@ -245,11 +267,7 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
       told.add(key);
       return ok();
     }
-    const forgotten = await records.update(name, (record) => {
-      const left = record.filter((version) => underWay(version) || !seen.some((other) => isSame(other, version)));
-      return left.length === 0 ? [] : [...left, { hash: "", owners: "", write: randomUUID() }];
-    });
-    return isErr(forgotten) ? forgotten : ok();
+    return forget(name, seen);
   };
 
   const removeOthers: OwnedFiles["removeOthers"] = async (kept) => {
@@ -273,6 +291,7 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
     put,
     hasCopy,
     removeOwnCopy,
+    discard,
     removeOwned,
     removeOthers,
   };

@@ -565,7 +565,9 @@ section and later are checked against the rule reference.
   or lies below `unlistedPaths` is left out; one with `seo.noindex` stays in, as in a public list. `itemsPerFile` splits
   the entries. The new step `delivery.exportData` writes the files; with `dependencies.render: "events"` it needs a trigger
   on the new event `delivery.dataStale`, checked at boot. An entry that is withdrawn, trashed or deleted leaves the files
-  and their gzip copies about a second after the save, before a backlog of renders. The new step `delivery.readData`
+  and their gzip copies about a second after the save, before a backlog of renders. `delivery.resumeStale` puts right what
+  another process on the same database wrote late, with an older configuration or from older entries, also when it was
+  closed in the middle of the write. The new step `delivery.readData`
   answers `GET /_data/:collection/:file` from the stored documents, and `delivery.readStaleStatus` gains `exports.data`.
   `@michaelthielemann/kestrel-delivery-static/data-format` exports the types of the files.
   With a collection listed, **`/_data` is a reserved path**: no page or asset is written at it or below it, and boot warns

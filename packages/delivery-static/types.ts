@@ -184,7 +184,7 @@ export interface Delivery {
   requestIndexes(): Promise<Result<void, DeliveryError>>;
   /** With `dependencies.render: "background"`, asks for every data file about a second later, and for an index export when `unlistedPaths` or the search options differ from those of the last export or a collection has left `data.collections`. */
   exportChangedOptions(): void;
-  /** The recovery pass; it also asks for an index export every time, for llms-full.txt while its last export failed, for the search index while its last export failed or its files may hold anything but what that export wrote, and for the data files that miss a change, the first time in a process for all of them. `undelivered` lists the outputs this pass unpublished because their type or locale is no longer delivered. */
+  /** The recovery pass; it also asks for an index export every time, for llms-full.txt while its last export failed, for the search index while its last export failed or its files may hold anything but what that export wrote, and for the data files of a collection whose last export failed or used another configuration or other stored entries, or whose files may hold anything but what it wrote, the first time in a process for all of them. `undelivered` lists the outputs this pass unpublished because their type or locale is no longer delivered. */
   resumeStale(): Promise<Result<{ released: number; swept: number; dispatched: number; aged: number; orphans: number; undelivered: UndeliveredCount[] }, DeliveryError>>;
   retryStale(): Promise<Result<{ retried: number }, DeliveryError>>;
   readStaleStatus(): Promise<Result<StaleStatus, DeliveryError>>;

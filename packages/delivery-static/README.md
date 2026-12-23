@@ -503,10 +503,18 @@ entries of all collections and the first error with its collection.
 
 Every file is written again after a start, so a changed option takes effect without a save: about a second later with
 `"background"`, and with `"events"` with the first `delivery.requestIndexes` or `delivery.resumeStale` of the process.
-`delivery.resumeStale` also asks for a collection whose stored entries differ from those of its last export, which repairs
-a lost event. The files of a collection or a locale that is no longer listed are removed after the next start, and surplus
-parts with the run that needs fewer; each only while it still holds what the module wrote, so a file of the site's own
-stays. The files of a listed collection belong to the module, which overwrites them.
+
+**What the recovery pass repairs.** `delivery.resumeStale` asks for a collection whose last export failed, ran with another
+configuration or from other stored entries, or whose files may hold anything but what that export wrote. That repairs a
+lost event, and what an older process writes late during a rolling deploy, also when it is closed in the middle of the
+write (see "Two processes at once" above). Without a cron for the step both stay until the next export.
+
+**What is removed.** The files of a collection or a locale that is no longer listed go after the next start, and in every
+recovery pass while one turns up again; each only while it still holds what the module wrote. A file of the site's own
+stays, and so does one written after the backup a database was restored from, with a warning when the module has a record
+of a file at that address: after a restore, delete the folder of a collection that is no longer listed by hand. The files
+of a listed collection belong to the module: it overwrites them, and an export removes every part above the number it
+needs, whatever is in it.
 
 **Size.** 10,000 entries with a reference make 1.6 MB, uncompressed, and 12 MB with 1,000 characters of text each. One file
 works well up to about 2,000 entries with text; a written file above `data.warnBytes` (4 MiB, uncompressed) logs a warning
@@ -976,7 +984,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `delivery.checkBuild` | Mark every delivered output for a re-render when payload.build differs from the stored build or result._databaseRestoredAt, set by an earlier step, names a database restore not handled yet, then store both | `payload`, `result._databaseRestoredAt?` | `result` | { build: string, … } | { changed: boolean, restored: boolean, marked: integer, … } | 400 payload.build is missing; 503 the marks could not be written; the build is not stored | – | no |
 | `delivery.republishOutput` | Render one marked output (payload type, docId, locale) under a claim; a failed render is recorded on the output and answered as an error so the event delivery retries it | `payload` | `result` | { type: string, docId: string, locale: string, … } | { rendered: boolean, state: "live" \| "error" \| "draft" \| "withheld" \| null, … } | 400 payload needs type, docId and locale; 503 the render failed or another render holds the output | – | no |
 | `delivery.requestIndexes` | Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here, and for the data files that show the path of a page | – | – | – | – | 503 with dependencies.render "events": the export request could not be queued | – | no |
-| `delivery.resumeStale` | Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export when the index files may be behind and for the data files that miss a change | – | `result` | – | { released: integer, swept: integer, dispatched: integer, aged: integer, orphans: integer, undelivered: object[], … } | – | – | no |
+| `delivery.resumeStale` | Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export when the index files may be behind and for the data files that miss a change or may hold anything but what their last export wrote | – | `result` | – | { released: integer, swept: integer, dispatched: integer, aged: integer, orphans: integer, undelivered: object[], … } | – | – | no |
 | `delivery.retryStale` | Reset the attempts of every output whose re-render failed maxAttempts times and start it again (adds `retried` to the result) | – | `result` | – | { retried: integer, … } | – | – | no |
 | `delivery.readStaleStatus` | How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, and the outputs unpublished because their type or locale is no longer delivered | – | `result` | – | { stale: integer, failed: integer, rendering: integer, unknown: integer, oldestStaleAt: number \| null, abandoned: integer, exports: object, undelivered: object \| null, orphans: object \| null, withheld: object, … } | – | – | yes |
 | `delivery.readIndexFile:<arg>` | Answer <arg> as the last export stored it under the prefix, with the content type the export writes it with, its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export | – | `result` | – | – | 404 no <arg> has been exported; 503 the blob store could not be read | – | no |

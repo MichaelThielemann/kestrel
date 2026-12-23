@@ -78,16 +78,16 @@ export function createExportfiles(rt: Runtime) {
     },
   );
 
-  const isOutcome = (value: unknown): value is Omit<ExportOutcome, "skipped"> & { skipped?: unknown; files?: unknown } => isRecord(value) && typeof value.at === "number" && typeof value.entries === "number" && (value.error === null || typeof value.error === "string");
+  const isOutcome = (value: unknown): value is Omit<ExportOutcome, "skipped"> & { skipped?: unknown; files?: unknown; key?: unknown } => isRecord(value) && typeof value.at === "number" && typeof value.entries === "number" && (value.error === null || typeof value.error === "string");
 
-  const readRecorded = async (id: string): Promise<Result<(ExportOutcome & { files: string | null }) | null, DeliveryError>> => {
+  const readRecorded = async (id: string): Promise<Result<(ExportOutcome & { files: string | null; key: string | null }) | null, DeliveryError>> => {
     const row = await db.findOne<StateRow>(STATE, { id });
     if (isErr(row)) return err(dbFailure(row.error));
     const raw = row.value?.value;
     if (raw === null || raw === undefined) return ok(null);
     try {
       const parsed: unknown = JSON.parse(raw);
-      return ok(isOutcome(parsed) ? { at: parsed.at, entries: parsed.entries, error: parsed.error, skipped: parsed.skipped === true, files: typeof parsed.files === "string" ? parsed.files : null } : null);
+      return ok(isOutcome(parsed) ? { at: parsed.at, entries: parsed.entries, error: parsed.error, skipped: parsed.skipped === true, files: typeof parsed.files === "string" ? parsed.files : null, key: typeof parsed.key === "string" ? parsed.key : null } : null);
     } catch {
       return ok(null);
     }
@@ -220,5 +220,5 @@ export function createExportfiles(rt: Runtime) {
     return ok(requested.value !== null);
   };
 
-  return { filterFor, htmlKeyOf, candidateOf, indexFiles, isOutcome, readOutcome, recorded, exportIndexesNow, exportLlmsFullNow, exportSearchIndexNow, recordIndexesRequest, optionsChanged, indexesBehind, llmsFullBehind, searchBehind };
+  return { filterFor, htmlKeyOf, candidateOf, indexFiles, isOutcome, readRecorded, readOutcome, recorded, exportIndexesNow, exportLlmsFullNow, exportSearchIndexNow, recordIndexesRequest, optionsChanged, indexesBehind, llmsFullBehind, searchBehind };
 }
