@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import { createHarness, PREFIXES, SECRETS, type Harness } from "./harness.fixture.ts";
@@ -119,6 +120,24 @@ describe("backup create --freeze over a running app", { timeout: 30_000 }, () =>
       } finally {
         db.close();
       }
+    });
+  });
+
+  it("leaves the app running when a signal arrives while its state is read last", async () => {
+    await running("freeze-cancelled", async (s) => {
+      const signals = new EventEmitter();
+      const status = s.h.app.status.bind(s.h.app);
+      s.h.app.status = async () => {
+        const found = await status();
+        if (s.bucket.writes.some((write) => write.key.includes("/objects/"))) signals.emit("SIGTERM");
+        return found;
+      };
+      const cancelled = await s.h.run(FREEZE, { ...QUICK, signals });
+      s.h.app.status = status;
+      expect(s.stop.mock.calls).toHaveLength(0);
+      expect(cancelled.code).toBe(1);
+      expect(cancelled.stderr).toContain("interrupted by SIGTERM; the app was not stopped\n");
+      expect(s.h.app.starts).toBe(1);
     });
   });
 });

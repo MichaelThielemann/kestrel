@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { acceptUnreadableReplica, beforeStop, checkTransport, confirmUnreadable, noTransport } from "./beforeStop.ts";
 import { acceptSeal, createBackup, entryCountMismatch, verifyBackup, type BackupMode } from "./backup.ts";
 import { OTHER_BACKUP_HINT, readManifest } from "./manifest.ts";
-import { recordQuietly, reportUnchecked, runtimeVersion, startAfterFailure, startTarget, stopTarget, type OpsContext } from "./context.ts";
+import { recordQuietly, reportUnchecked, runsBeforeStop, runtimeVersion, startAfterFailure, startTarget, stopTarget, type OpsContext } from "./context.ts";
 import { describeFailure, messageOf, notesOf, OpsError } from "./errors.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
 import { rebuildOnce } from "./rebuilt.ts";
@@ -146,9 +146,26 @@ export async function restoreDelivery(ctx: OpsContext, site: readonly SiteEntry[
  * A failure after the `pre-restore` backup was written is an {@link OpsError} whose `backupId` names that backup.
  */
 export async function restoreBackup(ctx: OpsContext, options: RestoreOptions): Promise<RestoreResult> {
-  const manifest = await readManifest(ctx, options.backupId);
-  if (manifest === null) throw missingBackup(options.backupId);
-  if (manifest.env !== ctx.envName) throw new OpsError(`backup ${options.backupId} belongs to environment ${manifest.env}, not ${ctx.envName}`, 1, options.backupId, { hint: OTHER_BACKUP_HINT });
+  const prepared = await beforeStop("the restore", () => prepareBackup(ctx, options.backupId));
+  const restartHint = prepared.unreadableAccepted ? SAME_RESTORE_HINT : undefined;
+  const stop = await stopTarget(ctx, { running: prepared.running, restartHint });
+  return { ...(await whileStopped(ctx, { ...stop, restartHint }, (state) => restoreStopped(ctx, prepared, stop, state, options))), secrets: prepared.secrets };
+}
+
+interface PreparedBackup {
+  manifest: Manifest;
+  secrets: RestoreResult["secrets"];
+  restoredDb: string;
+  blobs: BlobEntry[];
+  site: SiteEntry[];
+  unreadableAccepted: boolean;
+  running: boolean;
+}
+
+async function prepareBackup(ctx: OpsContext, backupId: string): Promise<PreparedBackup> {
+  const manifest = await readManifest(ctx, backupId);
+  if (manifest === null) throw missingBackup(backupId);
+  if (manifest.env !== ctx.envName) throw new OpsError(`backup ${backupId} belongs to environment ${manifest.env}, not ${ctx.envName}`, 1, backupId, { hint: OTHER_BACKUP_HINT });
   await checkBackupSite(ctx, manifest);
   if (manifest.db === null) throw noDatabase(manifest);
   if (manifest.site.prefix !== ctx.env.app.deliveryPrefix) throw new OpsError(`backup ${manifest.id} holds the delivery prefix ${manifest.site.prefix}, the environment names ${ctx.env.app.deliveryPrefix}; restoring it would write under the old prefix and empty the current one`, 1, "deliveryPrefix", { hint: fixedText`choose a backup taken since the prefix changed, or set the prefix back in the app and in app.deliveryPrefix` });
@@ -156,19 +173,20 @@ export async function restoreBackup(ctx: OpsContext, options: RestoreOptions): P
   await checkMajor(ctx, manifest);
   const secrets = await checkSecrets(ctx, manifest);
   const check = await verifyBackup(ctx, manifest.id);
-  if (!check.ok) throw new OpsError(`backup ${manifest.id} failed verification: ${check.problems.map((p) => `${p.element}: ${p.message}`).join("; ")}; nothing was changed`, 1, check.problems[0]?.element, { hint: OTHER_BACKUP_HINT });
-  const prepared = await beforeStop("the restore", async (): Promise<PreparedBackup> => {
-    await checkTransport(ctx);
-    const restoredDb = ctx.workspace.path("backup.db");
-    await downloadDb(ctx, manifest, restoredDb);
-    return { restoredDb, blobs: await entries<BlobEntry>(ctx, ctx.location + keys.blobs(manifest.id)), site: await entries<SiteEntry>(ctx, ctx.location + keys.site(manifest.id)), unreadableAccepted: await acceptUnreadableReplica(ctx) };
-  });
+  if (!check.ok) throw new OpsError(`backup ${manifest.id} failed verification: ${check.problems.map((p) => `${p.element}: ${p.message}`).join("; ")}`, 1, check.problems[0]?.element, { hint: OTHER_BACKUP_HINT });
+  await checkTransport(ctx);
+  const restoredDb = ctx.workspace.path("backup.db");
+  await downloadDb(ctx, manifest, restoredDb);
+  const blobs = await entries<BlobEntry>(ctx, ctx.location + keys.blobs(manifest.id));
+  const site = await entries<SiteEntry>(ctx, ctx.location + keys.site(manifest.id));
+  const unreadableAccepted = await acceptUnreadableReplica(ctx);
   await ctx.journal.record("restore", "started", { backupId: manifest.id });
-
   await confirm(ctx.answers, "confirm", fixedText`restore ${literal(manifest.id)} (${literal(new Date(manifest.createdAt).toISOString())}) over ${literal(ctx.envName)}: the app stops now`);
-  const stop = await stopTarget(ctx);
-  return { ...(await whileStopped(ctx, stop, (state) => restoreStopped(ctx, manifest, prepared, stop, state, options))), secrets };
+  return { manifest, secrets, restoredDb, blobs, site, unreadableAccepted, running: await runsBeforeStop(ctx) };
 }
+
+/** The way out of a restore that failed after it was accepted over a replica nobody can read, so the app may not start from it. */
+export const SAME_RESTORE_HINT = fixedText`run the same restore again: it brings back the chosen state without the replica that cannot be read`;
 
 /** How far a restore got: whether it changed the app's store, started the app, and which `pre-restore` backup it wrote. */
 export interface RestoreState {
@@ -179,10 +197,10 @@ export interface RestoreState {
 
 /**
  * Runs `work` on the app `stop` stopped. When it fails, the output says whether the store changed and whether the
- * app started again; an app that was running is started again when nothing changed, and the error names the
- * `pre-restore` backup once one was written.
+ * app started again; an app that was running is started again when nothing changed, with `restartHint` as the way out
+ * when that fails, and the error names the `pre-restore` backup once one was written.
  */
-export async function whileStopped<T>(ctx: OpsContext, stop: { wasRunning: boolean }, work: (state: RestoreState) => Promise<T>): Promise<T> {
+export async function whileStopped<T>(ctx: OpsContext, stop: { wasRunning: boolean; restartHint: string | undefined }, work: (state: RestoreState) => Promise<T>): Promise<T> {
   const state: RestoreState = { changed: false, started: false, safetyBackup: null };
   try {
     return await work(state);
@@ -192,7 +210,7 @@ export async function whileStopped<T>(ctx: OpsContext, stop: { wasRunning: boole
     else if (state.changed) ctx.out.error("the restore stopped after it changed the store: a part of the restored state is in place, and the app stays stopped", { hint: fixedText`run the restore again${undo}` });
     else {
       ctx.out.error(`the restore stopped before it changed the store${stop.wasRunning ? "; starting the app again" : ""}`);
-      if (stop.wasRunning) await startAfterFailure(ctx);
+      if (stop.wasRunning) await startAfterFailure(ctx, stop.restartHint);
     }
     if (state.safetyBackup !== null) throw new OpsError(describeFailure(error, "the restore"), error instanceof OpsError ? error.exitCode : 1, error instanceof OpsError ? error.element : undefined, { backupId: state.safetyBackup, cause: error });
     throw error;
@@ -229,14 +247,7 @@ export async function readCurrent(ctx: OpsContext, stoppedAt: number, accepted: 
   return { kind: "readable", seal, file, unfinished };
 }
 
-interface PreparedBackup {
-  restoredDb: string;
-  blobs: BlobEntry[];
-  site: SiteEntry[];
-  unreadableAccepted: boolean;
-}
-
-async function restoreStopped(ctx: OpsContext, manifest: Manifest, { restoredDb, blobs, site, unreadableAccepted }: PreparedBackup, stop: { stoppedAt: number }, state: RestoreState, options: RestoreOptions): Promise<Omit<RestoreResult, "secrets">> {
+async function restoreStopped(ctx: OpsContext, { manifest, restoredDb, blobs, site, unreadableAccepted }: PreparedBackup, stop: { stoppedAt: number }, state: RestoreState, options: RestoreOptions): Promise<Omit<RestoreResult, "secrets">> {
   const current = await readCurrent(ctx, stop.stoppedAt, unreadableAccepted);
   const originals = await restoreOriginals(ctx, blobs, true);
   const delivery = await restoreDelivery(ctx, site, true);

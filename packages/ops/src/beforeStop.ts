@@ -9,14 +9,17 @@ import { completeGeneration, leavesReplicaOpen, noGeneration, stableGenerations,
 import { checkClockForPromotion } from "./serverTime.ts";
 import { integrityProblem } from "./sqlite.ts";
 
-/** Runs what a command needs before it stops the app; when that fails, the error adds that nothing was stopped or changed. */
-export async function beforeStop<T>(what: string, work: () => Promise<T>): Promise<T> {
+/** What a command that ends before it stops the app left behind. */
+export const UNTOUCHED = fixedText`nothing was stopped or changed`;
+
+/** Runs what the command `what` names needs before it stops the app; when that fails or a signal ends it, the error adds `state`. */
+export async function beforeStop<T>(what: string, work: () => Promise<T>, state: string = UNTOUCHED): Promise<T> {
   try {
     return await work();
   } catch (cause) {
-    if (cause instanceof Interrupted) throw cause;
+    if (cause instanceof Interrupted) throw new Interrupted(cause.signal, state);
     const known = cause instanceof OpsError ? cause : undefined;
-    throw new OpsError(fixedText`${describeFailure(cause, what)}; nothing was stopped or changed`, known?.exitCode ?? 1, known?.element, { backupId: known?.backupId, cause });
+    throw new OpsError(fixedText`${describeFailure(cause, what)}; ${state}`, known?.exitCode ?? 1, known?.element, { backupId: known?.backupId, cause });
   }
 }
 
@@ -105,7 +108,7 @@ export async function readReplica(ctx: OpsContext, command: "restore" | "rollbac
     const open = leavesReplicaOpen(cause);
     const lines = [
       running ? fixedText`the replica of the running app cannot be read: ${messageOf(cause)}` : fixedText`the current database cannot be read: ${messageOf(cause)}`,
-      ...(running && !open ? [fixedText`once the app stops, a start on an empty disk cannot bring back the current database`] : []),
+      ...(running && !open && ctx.target.transport === "promote" ? [fixedText`once the app stops, a start on an empty disk cannot bring back the current database`] : []),
       fixedText`what was saved after the restored state is discarded: it cannot be listed, and the pre-restore backup holds the originals and delivery keys but no database`,
     ];
     const hint = fixedText`take a new snapshot of the running app with replication.snapshot, then run the ${literal(command)} again, whose pre-restore backup then holds the current database`;

@@ -1582,7 +1582,13 @@ section and later are checked against the rule reference.
   too, and every restore refuses a wrong clock or an unsuitable target there. When the replica of the running app cannot be
   rebuilt, the questions `unreadable-current` and `access-changes` come before the stop instead of after it. What the app
   saves until it stops still belongs to a restore of the generation it writes to; when that part cannot be rebuilt, a
-  warning names the time where the restored state ends.
+  warning names the time where the restored state ends, also in the `warnings` of `--json`. For a script with `--answers`:
+  `unreadable-current` can now be asked for a segment missing in the listing that would have appeared by the stop, and
+  `unsealed-stop` is no longer asked over a replica that cannot be read.
+- `ops`: a command cancelled with SIGINT or SIGTERM right before it stops the app stops nothing. `restore`,
+  `backup create --freeze` and `update deploy` noticed a signal that arrived during the last checks only after the stop.
+  The message now says that the app was not stopped, also after a refused question of a restore, and a deploy cancelled
+  there leaves no open run.
 - `ops`: `backup create --freeze` rebuilds and checks the newest generation of the replica before it stops the app. It
   stopped the app first, so with a damaged replica the backup failed, and on a disk that is empty at every start the app
   could not start again. Now the command ends with exit 1 and `nothing was stopped or changed`, and the hint names

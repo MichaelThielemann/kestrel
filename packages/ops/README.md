@@ -314,14 +314,18 @@ backup exists. A running scheduled backup or update, whose lock beats, is no pro
 
 ## Restore
 1. The backup is verified again and its database downloaded, then the app is stopped and must report stopped with no
-   instance. What fails before the stop leaves the app running, and the message ends in `nothing was stopped or changed`:
-   a clock or a target that could not take the restored database, a store that does not answer, and a missing answer
-   about the replica. When an instance runs, the newest generation of the replica is rebuilt too, since an app on an empty
-   disk starts from it again when the restore ends early. When it cannot be rebuilt, the running app may hold the only
-   sound copy of the database: the restore says so and asks `unreadable-current`, and `access-changes` in a `production`
-   environment, before the stop and not again after it. A new snapshot with `replication.snapshot` makes the replica
-   readable first. A backup
-   taken under another delivery prefix than the environment names is refused before the stop, and so is a backup
+   instance. What ends the restore before the stop leaves the app running, and the message ends in `nothing was
+   stopped or changed`: a clock or a target that could not take the restored database, a store that does not answer, a
+   missing answer, and a cancel with SIGINT or SIGTERM up to the moment the stop begins. When an instance runs, the
+   newest generation of the replica is rebuilt too, since an app on an empty disk starts from it again when the
+   restore ends early. When it cannot be rebuilt, the running app may hold the only sound copy of the database: the
+   restore says so and asks `unreadable-current`, and `access-changes` in a `production` environment, before the stop.
+   After it, `unreadable-current` is not asked again, and `access-changes` only when the replica can be read then,
+   with the changes it lists. A new snapshot with `replication.snapshot` makes the replica readable first. When such a
+   restore fails after the stop and the app cannot start from the replica, run the same restore again: it brings back
+   the chosen state without that replica. A target that reports no instance for a running app gets these questions
+   after the stop. A backup taken under another delivery prefix than the environment names is refused before the stop,
+   and so is a backup
    of another Kestrel major than the environment runs, unless the answer `other-major` accepts it. The backup's
    major is the one the versions in its manifest name, else its recorded `major`; the running one is the one the
    newest deploy run of the update journal left running (its target versions once verified, its starting versions
@@ -413,8 +417,9 @@ The state is rebuilt and checked with SQLite's `quick_check` while the app still
 the replica, or a signature that does not match, ends the restore with exit 1 and the app goes on as before. Until the app
 stops it still saves. What it saves after `--at` is discarded, as asked for. With `--generation <name>` of the generation
 it writes to, or a time that is not over yet, the restore reads the replica again after the stop and takes that too. When
-this second rebuild fails, the restore goes on with the state rebuilt before the stop, and a warning names the time where
-that ends; what was saved after it is lost. When the point lies in another generation after the stop, or other segments
+this second rebuild fails, the restore goes on with the state rebuilt before the stop, and a warning, also in the
+`warnings` of `--json`, names the time where that ends; what was saved after it is lost. A state the app could not add to
+any more, such as an earlier generation, is complete, and nothing is lost when it cannot be read a second time. When the point lies in another generation after the stop, or other segments
 are missing there, the restore ends with exit 1 and starts the app again; when the replica could not start the app again,
 it goes on with the state rebuilt before the stop and the same warning.
 
@@ -576,8 +581,9 @@ mode 0700, removed after the run unless `--keep`.
 SIGINT or SIGTERM (Ctrl-C, or a CI job that is cancelled or times out) ends a writing command at its next
 store operation, or at once while it waits at a question, with exit 1 and `interrupted by <signal>`. What a
 failure at that point does then happens: a frozen backup, or a restore that has not changed the store yet,
-starts the app again, and the run releases its lock and ends its journal. A second signal ends the process
-at once.
+starts the app again, and the run releases its lock and ends its journal. A command that stops the app looks for a
+signal once more right before the stop, so one that arrived until then stops nothing, and the message says so. A second
+signal ends the process at once.
 
 ## Testing
 `@michaelthielemann/kestrel-ops/testing` exports `MemoryBucket` and `memoryStore`, an in-memory object store

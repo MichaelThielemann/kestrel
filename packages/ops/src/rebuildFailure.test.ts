@@ -13,7 +13,7 @@ vi.mock("node:fs", async (importOriginal) => {
     ...actual,
     writeFileSync(...args: Parameters<typeof actual.writeFileSync>) {
       const [path, data] = args;
-      if (diskFull.on && typeof path === "string" && path.endsWith("current.db.part") && data instanceof Uint8Array) {
+      if (diskFull.on && typeof path === "string" && path.endsWith(".source.db.part") && data instanceof Uint8Array) {
         throw Object.assign(new Error(`ENOSPC: no space left on device, write '${path}'`), { code: "ENOSPC" });
       }
       actual.writeFileSync(...args);
@@ -54,6 +54,7 @@ async function editedAfterBackup(h: Harness): Promise<string> {
 function armAfterStop(h: Harness, arm: () => void): void {
   const stop = h.app.stop.bind(h.app);
   h.app.stop = async () => {
+    h.app.run(`INSERT INTO pages VALUES ('last', 'Last', 'saved right before the stop')`);
     const stopped = await stop();
     h.app.stop = stop;
     arm();

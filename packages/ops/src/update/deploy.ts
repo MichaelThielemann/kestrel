@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, writeFileSync } from "node:fs";
 import { acceptSeal, createBackup, precopy, readManifest } from "../backup.ts";
-import { stopTarget } from "../context.ts";
+import { runsBeforeStop, stopTarget } from "../context.ts";
 import { describeFailure, messageOf, notesOf, OpsError } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
 import { hex, keys, unstamp } from "../layout.ts";
@@ -159,13 +159,15 @@ export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
     await checkReadableSite(ctx);
     await confirm(ctx.answers, "update-stop", stopQuestion(ctx, plan));
     await record(ctx, "stop", "started");
+    const running = await runsBeforeStop(ctx);
     stopBegun = true;
-    const { stoppedAt } = await stopTarget(ctx);
+    const { stoppedAt } = await stopTarget(ctx, { running });
     flow = { plan, from: plan.versions.from, pin: pinsCutover(plan), staged: staged.droplet, stoppedAt, cutoverBackup: null, promoted: null, startedAt: null, startedBefore: false };
   } catch (error) {
-    if (error instanceof Interrupted) throw stopBegun ? new Interrupted(error.signal, fixedText`the stop began, so the app may be stopped; ${abortEndsRun(ctx)}`) : error;
+    if (error instanceof Interrupted && stopBegun) throw new Interrupted(error.signal, fixedText`the stop began, so the app may be stopped; ${abortEndsRun(ctx)}`);
     if (stopBegun) return failedStop(ctx, error);
     await record(ctx, step, "failed", { error: messageOf(error) }).catch(() => undefined);
+    if (error instanceof Interrupted) throw new Interrupted(error.signal, fixedText`the app was not stopped, and production is unchanged`);
     const exitCode = error instanceof OpsError && error.exitCode === 2 ? UPDATE_EXIT.usage : UPDATE_EXIT.refused;
     return outcomeOf(ctx, exitCode, fixedText`the deploy stopped at ${literal(step)} before the app was stopped; production is unchanged: ${describeFailure(error)}`, error);
   }

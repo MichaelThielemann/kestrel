@@ -1,5 +1,6 @@
 import type { Environment, UpdateSettings } from "./environments.ts";
 import { messageOf, notesOf, OpsError } from "./errors.ts";
+import type { Interrupt } from "./interrupt.ts";
 import type { Journal } from "./journal.ts";
 import type { Output } from "./output.ts";
 import type { AnswerSource } from "./questions.ts";
@@ -39,6 +40,8 @@ export interface OpsContext {
   /** Versions of the project's packages and the lockfile hash, recorded in each manifest. */
   project: { versions: Record<string, string>; lockfileSha256: string | null };
   poll: PollOptions;
+  /** The signals this run listens to; {@link runsBeforeStop} raises one that arrived since the last store operation. */
+  interrupt?: Interrupt;
   /** How long a start waits for the app's readiness check: `update.readyTimeoutSeconds` of the environment. */
   readyTimeoutMs: number;
   /** The `signingKey` of the app's replication module, from `app.replicaSigningKey`: the snapshots this run places are signed with it and the generations it rebuilds must be. */
@@ -71,32 +74,49 @@ export function runtimeVersion(facts: TargetFacts): string | null {
   return facts.packages[REPLICATION_PACKAGE] ?? null;
 }
 
-/** Starts the app a failed step stopped; a start that fails is printed, since the error of the step ends the command. */
-export async function startAfterFailure(ctx: OpsContext): Promise<void> {
-  await startTarget(ctx).catch((cause: unknown) => ctx.out.error(fixedText`starting the app again failed: ${messageOf(cause)}; the app may be down`, notesOf(cause)));
+/** Starts the app a failed step stopped; a start that fails is printed, with `hint` in place of its own when one is given, since the error of the step ends the command. */
+export async function startAfterFailure(ctx: OpsContext, hint?: string): Promise<void> {
+  await startTarget(ctx).catch((cause: unknown) => ctx.out.error(fixedText`starting the app again failed: ${messageOf(cause)}; the app may be down`, { ...notesOf(cause), ...(hint === undefined ? {} : { hint }) }));
 }
 
 /** The fix for an app that started but did not pass its readiness check in time. */
 export const READY_HINT = fixedText`look for the reason in the log of the app; when its start only takes longer, raise update.readyTimeoutSeconds of the environment`;
 
-async function startAgain(ctx: OpsContext): Promise<void> {
+async function startAgain(ctx: OpsContext, hint: string | undefined): Promise<void> {
   const now = await ctx.target.status().catch(() => null);
   if (now?.state === "started") {
     ctx.out.error("the stop failed and the app still runs");
     return;
   }
   ctx.out.error(now === null ? "the state of the app cannot be read after the stop; starting it again" : "the app was stopped; starting it again");
-  await startAfterFailure(ctx);
+  await startAfterFailure(ctx, hint);
+}
+
+/**
+ * Whether the target runs, so that a stop has to end it. It is read last before {@link stopTarget}: a signal that
+ * arrived until then is raised as `Interrupted`, so a cancelled command stops nothing.
+ */
+export async function runsBeforeStop(ctx: OpsContext): Promise<boolean> {
+  const before = await ctx.target.status();
+  ctx.interrupt?.check();
+  return before.state !== "stopped" || before.instances > 0;
+}
+
+/** Options of {@link stopTarget}. */
+export interface StopOptions {
+  /** What {@link runsBeforeStop} just returned, for a caller that names what a signal before the stop left as it was. */
+  running?: boolean;
+  /** The way out to show when the stop fails and the app does not start again. */
+  restartHint?: string | undefined;
 }
 
 /**
  * Stops the target unless it is stopped and checks that it reports stopped with no running instance. When the stop
  * itself, that check or its journal entry fails, it starts a target it was asked to stop again unless the target
- * reports it still runs.
+ * reports it still runs. A signal that arrived before the stop ends it before anything is stopped.
  */
-export async function stopTarget(ctx: OpsContext): Promise<{ stoppedAt: number; wasRunning: boolean }> {
-  const before = await ctx.target.status();
-  const wasRunning = before.state !== "stopped" || before.instances > 0;
+export async function stopTarget(ctx: OpsContext, options: StopOptions = {}): Promise<{ stoppedAt: number; wasRunning: boolean }> {
+  const wasRunning = options.running ?? (await runsBeforeStop(ctx));
   try {
     const stoppedAt = wasRunning ? (await ctx.target.stop()).stoppedAt : ctx.clock();
     const after = await ctx.target.status();
@@ -104,7 +124,7 @@ export async function stopTarget(ctx: OpsContext): Promise<{ stoppedAt: number; 
     await ctx.journal.record("stop", "done", { stoppedAt, wasRunning });
     return { stoppedAt, wasRunning };
   } catch (error) {
-    if (wasRunning) await startAgain(ctx);
+    if (wasRunning) await startAgain(ctx, options.restartHint);
     throw error;
   }
 }

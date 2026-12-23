@@ -1,5 +1,5 @@
 import { readFileSync, statSync, writeFileSync } from "node:fs";
-import { REPLICATION_PACKAGE, runtimeVersion, startAfterFailure, startTarget, stopTarget, type OpsContext } from "./context.ts";
+import { REPLICATION_PACKAGE, runsBeforeStop, runtimeVersion, startAfterFailure, startTarget, stopTarget, type OpsContext } from "./context.ts";
 import { beforeStop, checkFreeze, liveSeal, refuseDamaged, refuseLiveReplica } from "./beforeStop.ts";
 import { messageOf, OpsError } from "./errors.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
@@ -145,11 +145,16 @@ async function putNew(store: ObjectStore, key: string, data: Uint8Array, content
 /** Writes a backup of the environment's current state and verifies it. A frozen backup refuses a replication runtime before 6 the target reports and, while an instance runs, a replica it cannot rebuild ({@link checkFreeze}); then it stops the app and starts it again afterwards, also when the backup fails. */
 export async function createBackup(ctx: OpsContext, options: BackupOptions): Promise<BackupResult> {
   if (options.mode.kind !== "freeze") return writeBackup(ctx, options, options.mode);
-  refuseRuntimeBefore6(runtimeVersion(await ctx.target.describe()));
-  await beforeStop("the backup", () => checkFreeze(ctx));
-  const pre = await precopy(ctx, [ctx.env.app.mediaPrefix, ctx.env.app.deliveryPrefix]);
-  ctx.out.info(`precopied ${pre} object(s) while the app runs`);
-  const stop = await stopTarget(ctx);
+  await beforeStop("the backup", async () => {
+    refuseRuntimeBefore6(runtimeVersion(await ctx.target.describe()));
+    await checkFreeze(ctx);
+  });
+  const running = await beforeStop("the backup", async () => {
+    const pre = await precopy(ctx, [ctx.env.app.mediaPrefix, ctx.env.app.deliveryPrefix]);
+    ctx.out.info(`precopied ${pre} object(s) while the app runs`);
+    return runsBeforeStop(ctx);
+  }, fixedText`the app was not stopped`);
+  const stop = await stopTarget(ctx, { running });
   let result: BackupResult;
   try {
     const seal = await readSeal(ctx);

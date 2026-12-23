@@ -1,6 +1,6 @@
 import { copyFileSync } from "node:fs";
 import { acceptUnreadableReplica, beforeStop, checkTransport } from "./beforeStop.ts";
-import { recordQuietly, reportUnchecked, runtimeVersion, stopTarget, type OpsContext } from "./context.ts";
+import { recordQuietly, reportUnchecked, runsBeforeStop, runtimeVersion, stopTarget, type OpsContext } from "./context.ts";
 import { messageOf, OpsError } from "./errors.ts";
 import { parseJsonOrNull } from "./layout.ts";
 import { buildable, cutWarnings, replicaPoint, type PointTarget, type ReplicaPoint } from "./point.ts";
@@ -8,7 +8,7 @@ import { confirm } from "./questions.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
 import { rebuildOnce } from "./rebuilt.ts";
 import { buildPoint, markerKey, refuseRuntimeBefore6, segmentsUntil, type Acknowledgement, type Generation, type Promoted } from "./replica.ts";
-import { placeAndStart, readCurrent, reportLoss, transportClock, whileStopped, writeSafetyBackup, type RestoreState } from "./restore.ts";
+import { SAME_RESTORE_HINT, placeAndStart, readCurrent, reportLoss, transportClock, whileStopped, writeSafetyBackup, type RestoreState } from "./restore.ts";
 import { integrityProblem, type LossReport } from "./sqlite.ts";
 import { listUpdateRuns, readUpdateRun } from "./update/journal.ts";
 import type { VersionSet } from "./update/types.ts";
@@ -37,7 +37,10 @@ export interface RestoredPoint {
 /** What {@link restoreAt} did. */
 export interface RestoreAtResult {
   point: RestoredPoint;
-  /** What the restore leaves as it is: outputs in the delivery prefix and originals, as shown before the `confirm` answer. */
+  /**
+   * What the restore leaves as it is: outputs in the delivery prefix and originals, as shown before the `confirm`
+   * answer. After them, when the state could not be rebuilt again after the stop, the time it ends at and why.
+   */
   warnings: string[];
   /** Null when the current replica could not be read, after the `unreadable-current` answer. */
   loss: LossReport | null;
@@ -136,21 +139,32 @@ function leftAsIs(until: number): string[] {
  */
 export async function restoreAt(ctx: OpsContext, options: RestoreAtOptions): Promise<RestoreAtResult> {
   const target = pointTarget(options);
+  const prepared = await beforeStop("the restore", () => preparePoint(ctx, target));
+  const restartHint = prepared.unreadableAccepted ? SAME_RESTORE_HINT : undefined;
+  const stop = await stopTarget(ctx, { running: prepared.running, restartHint });
+  return whileStopped(ctx, { ...stop, restartHint }, (state) => restoreStopped(ctx, target, prepared, stop.stoppedAt, state, options.noSafetyBackup === true));
+}
+
+interface PreparedPoint {
+  rebuilt: RebuiltPoint;
+  warnings: string[];
+  unreadableAccepted: boolean;
+  running: boolean;
+}
+
+async function preparePoint(ctx: OpsContext, target: PointTarget): Promise<PreparedPoint> {
   refuseRuntimeBefore6(runtimeVersion(await ctx.target.describe()));
-  const { rebuilt, unreadableAccepted } = await beforeStop("the restore", async () => {
-    const chosen = await replicaPoint(ctx, target);
-    await refuseOtherRelease(ctx, chosen);
-    await checkTransport(ctx);
-    return { rebuilt: await rebuildPoint(ctx, chosen, "point.db"), unreadableAccepted: await acceptUnreadableReplica(ctx) };
-  });
-  const { chosen } = rebuilt;
+  const chosen = await replicaPoint(ctx, target);
+  await refuseOtherRelease(ctx, chosen);
+  await checkTransport(ctx);
+  const rebuilt = await rebuildPoint(ctx, chosen, "point.db");
+  const unreadableAccepted = await acceptUnreadableReplica(ctx);
   const warnings = [...cutWarnings(chosen), ...leftAsIs(chosen.at ?? chosen.generation.lastFrameAt)];
   for (const line of warnings) ctx.out.warn(line);
   await ctx.journal.record("restore", "started", { generation: chosen.generation.name, at: chosen.at });
   const upTo = chosen.at === null ? literal("with every segment it holds") : fixedText`up to ${literal(new Date(chosen.at).toISOString())}`;
   await confirm(ctx.answers, "confirm", fixedLines([...warnings, fixedText`restore generation ${literal(chosen.generation.name)} ${upTo} over ${literal(ctx.envName)}: the app stops now`]));
-  const stop = await stopTarget(ctx);
-  return whileStopped(ctx, stop, (state) => restoreStopped(ctx, target, rebuilt, warnings, { stoppedAt: stop.stoppedAt, unreadableAccepted }, state, options.noSafetyBackup === true));
+  return { rebuilt, warnings, unreadableAccepted, running: await runsBeforeStop(ctx) };
 }
 
 const AGAIN_HINT = fixedText`run the restore again, which shows the new point before it asks`;
@@ -188,11 +202,27 @@ function changeAtStop(target: PointTarget, confirmed: ReplicaPoint, chosen: Repl
   return null;
 }
 
-async function pointAfterStop(ctx: OpsContext, target: PointTarget, before: RebuiltPoint, restartable: boolean): Promise<RebuiltPoint> {
-  const keep = (cause: unknown): RebuiltPoint => {
+function whyComplete({ chosen }: RebuiltPoint): string | null {
+  if (chosen.later.length > 0) return fixedText`the app had begun a later generation`;
+  return segmentsUntil(chosen.generation, chosen.at).length < chosen.generation.segments.length ? fixedText`the replica held a later segment` : null;
+}
+
+interface PointAfterStop {
+  rebuilt: RebuiltPoint;
+  lost: string[];
+}
+
+async function pointAfterStop(ctx: OpsContext, target: PointTarget, before: RebuiltPoint, restartable: boolean): Promise<PointAfterStop> {
+  const keep = (cause: unknown): PointAfterStop => {
     if (!(cause instanceof OpsError)) throw cause;
-    ctx.out.warn(fixedText`the chosen state could not be rebuilt again after the stop, so the restore takes the one rebuilt before it, which ends at ${literal(new Date(before.built.at).toISOString())} and lacks what the app saved after that: ${messageOf(cause)}`);
-    return before;
+    const complete = whyComplete(before);
+    if (complete !== null) {
+      ctx.out.info(fixedText`generation ${literal(before.built.generation)} could not be read again after the stop: ${messageOf(cause)}; the restore takes the state rebuilt from it before, which is complete: ${complete}`);
+      return { rebuilt: before, lost: [] };
+    }
+    const line = fixedText`the chosen state could not be rebuilt again after the stop, so the restore takes the one rebuilt before it, which ends at ${literal(new Date(before.built.at).toISOString())} and lacks what the app saved after that: ${messageOf(cause)}`;
+    ctx.out.warn(line);
+    return { rebuilt: before, lost: [line] };
   };
   let chosen: ReplicaPoint;
   try {
@@ -203,21 +233,26 @@ async function pointAfterStop(ctx: OpsContext, target: PointTarget, before: Rebu
   const change = changeAtStop(target, before.chosen, chosen);
   if (change !== null && restartable) throw change;
   if (change !== null) return keep(change);
-  if (appliedKeys(chosen) === appliedKeys(before.chosen)) return before;
-  return await rebuildPoint(ctx, chosen, "point-after-stop.db").catch(keep);
+  if (appliedKeys(chosen) === appliedKeys(before.chosen)) return { rebuilt: before, lost: [] };
+  try {
+    return { rebuilt: await rebuildPoint(ctx, chosen, "point-after-stop.db"), lost: [] };
+  } catch (cause) {
+    return keep(cause);
+  }
 }
 
-async function restoreStopped(ctx: OpsContext, target: PointTarget, rebuilt: RebuiltPoint, warnings: string[], stop: { stoppedAt: number; unreadableAccepted: boolean }, state: RestoreState, noSafetyBackup: boolean): Promise<RestoreAtResult> {
-  const current = await readCurrent(ctx, stop.stoppedAt, stop.unreadableAccepted);
-  const { chosen, file: restoredDb, built } = await pointAfterStop(ctx, target, rebuilt, current.kind === "readable");
+async function restoreStopped(ctx: OpsContext, target: PointTarget, prepared: PreparedPoint, stoppedAt: number, state: RestoreState, noSafetyBackup: boolean): Promise<RestoreAtResult> {
+  const current = await readCurrent(ctx, stoppedAt, prepared.unreadableAccepted);
+  const { rebuilt, lost } = await pointAfterStop(ctx, target, prepared.rebuilt, current.kind === "readable");
+  const { chosen, file: restoredDb, built } = rebuilt;
   const point: RestoredPoint = { generation: built.generation, requestedAt: chosen.at, lastFrameAt: built.at, segments: built.segments };
   const time = new Date(built.at).toISOString();
   ctx.out.info(fixedText`generation ${literal(built.generation)} rebuilt up to ${literal(time)} (${built.segments} segment(s))`);
   await ctx.journal.record("point", "done", { ...point });
   const loss = await reportLoss(ctx, current, restoredDb, built.at, time, () => true);
   const clock = await transportClock(ctx);
-  const safetyBackup = await writeSafetyBackup(ctx, current, stop.stoppedAt, state, noSafetyBackup);
+  const safetyBackup = await writeSafetyBackup(ctx, current, stoppedAt, state, noSafetyBackup);
   const placed = await placeAndStart(ctx, restoredDb, clock, `${built.generation}@${time}`, state);
   await recordQuietly(ctx, "restore", "done", { generation: built.generation, at: built.at, safetyBackup, acknowledgement: placed.acknowledgement });
-  return { point, warnings, loss, safetyBackup, ...placed };
+  return { point, warnings: [...prepared.warnings, ...lost], loss, safetyBackup, ...placed };
 }

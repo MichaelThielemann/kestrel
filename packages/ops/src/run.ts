@@ -371,6 +371,7 @@ export async function openContext(options: RunOptions, request: ContextRequest):
       tool: { name: "@michaelthielemann/kestrel-ops", version: toolVersion() },
       project: request.project,
       poll: options.poll ?? {},
+      interrupt,
       readyTimeoutMs: options.readyTimeoutMs ?? updateSettings(environment).readyTimeoutSeconds * 1000,
       uncheckedRebuilds: request.uncheckedRebuilds ?? [],
       replicaSigningKey: environment.app.replicaSigningKey === undefined ? undefined : await resolveCredential(environment.app.replicaSigningKey, `${envName}.app.replicaSigningKey`, redactor, env, options.runCommand),
