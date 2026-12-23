@@ -633,6 +633,12 @@ The update changes no stored row. A job or an entry stored before it keeps its v
 `exportTtlSeconds` and an import for `jobRetentionDays`, so for that time `attempts`, `no-outcome` and `relink-not-run` can
 still stand for the causes 6.x gave them.
 
+### Imports checked before the update
+
+An import now writes only over the version of a document that its check has seen. A job that was checked before the update and
+is confirmed or still running after it has no such version, so with `conflictMode` `overwrite` its entries that would replace
+stored content are skipped as `version-not-noted`. Check the file again after the update and confirm that check.
+
 ### Page tree rules
 
 `site.indexPath` additionally refuses a save that gives a page with subpages or a mounted collection the home slug,

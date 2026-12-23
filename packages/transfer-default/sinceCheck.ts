@@ -3,18 +3,39 @@ import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import { causedOutsideEntry } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { RouteKind } from "./derive.ts";
 import { comparedWith } from "./rejudge.ts";
-import { ENTRIES, JOBS, type EntryRow, type JobRow } from "./store.ts";
+import { ENTRIES, JOBS, NOTHING_STORED, type EntryRow, type JobRow } from "./store.ts";
 
-/** The reason of an entry whose stored document is another version than the check compared with. */
-export const CHANGED_SINCE = "changed-since-check";
+const CHANGED_SINCE = "changed-since-check";
+const NOT_NOTED = "version-not-noted";
 
-const NEVER_STORED = 0;
+/**
+ * The reasons of an entry that leaves its stored document alone right before the write: the document is another version than
+ * the check compared with, or no version was noted, as in a job that an older release checked.
+ */
+export const LEFT_ALONE: readonly string[] = [CHANGED_SINCE, NOT_NOTED];
 
-function leftAlone(row: Pick<EntryRow, "pass">): Partial<EntryRow> {
-  return { state: "settled", reason: CHANGED_SINCE, failure: null, ...(row.pass === "relink" ? {} : { outcome: "skipped" as const }) };
+function leftAlone(row: Pick<EntryRow, "pass">, reason = CHANGED_SINCE): Partial<EntryRow> {
+  return { state: "settled", reason, failure: null, ...(row.pass === "relink" ? {} : { outcome: "skipped" as const }) };
+}
+
+function renamed(value: unknown, ids: ReadonlyMap<string, string>): unknown {
+  if (typeof value === "string") return [...ids].reduce((text, [from, to]) => text.replaceAll(from, to), value);
+  if (Array.isArray(value)) return value.map((item) => renamed(item, ids));
+  return isRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, renamed(item, ids)])) : value;
+}
+
+function writtenBefore(row: EntryRow, data: Record<string, unknown>, ids: Readonly<Record<string, string>>): Record<string, unknown> {
+  const kept = new Map((row.notes ?? []).flatMap(({ field, locale, written }) => (field !== undefined && written !== undefined && (locale ?? row.locale) === row.locale ? [[field, written] as const] : [])));
+  const written = Object.entries(data).flatMap(([field, value]) => {
+    if (row.defer?.includes(field) === true) return [];
+    const refs = (row.check?.refs ?? []).filter((ref) => ref.field === field);
+    return [[field, kept.get(field) ?? renamed(value, new Map(refs.map((ref) => [ref.id, ids[`${ref.target}:${ref.id}`] ?? ref.id])))] as const];
+  });
+  return Object.fromEntries(written);
 }
 
 /** What a run gets before it writes a stored document: `query`, which holds the write to the version that was judged, and `held`, that version when it is another one than before; or `ends`, how the entry ends without a write. */
@@ -26,13 +47,14 @@ export interface Since {
 
 /**
  * Looks, right before the entry `row` is written to the stored document `target`, whether anybody but the job itself
- * changed that document since the check. When nobody did, the run may write. Otherwise the entry is judged again: a
- * language that is still empty is written, one that holds the same values by now is `unchanged`, and every other one
- * keeps what is stored (`changed-since-check`). A single, whose save replaces all fields, and an entry that only waits
- * for its references are not written after a change at all. A check run, an entry that creates its document and one
- * outside the content get nothing.
+ * changed that document since the check. When nobody did, the run may write. Otherwise, or when no version was noted, the
+ * entry is judged again: a language that is still empty is written, one that holds the same values by now is `unchanged`,
+ * and every other one keeps what is stored, for one of the reasons in {@link LEFT_ALONE}. A single, whose save replaces all
+ * fields, is not written then. An entry that only waits for its references is written when no version was noted and the
+ * document otherwise holds what the import wrote, with the new `ids` of its references. A check run, an entry that creates
+ * its document and one outside the content get nothing.
  */
-export async function sinceCheck({ db, content }: { db: Persistence; content?: Content }, row: EntryRow, kind: RouteKind, target: string | null, data: Record<string, unknown>): Promise<Result<Since, KestrelError>> {
+export async function sinceCheck({ db, content }: { db: Persistence; content?: Content }, row: EntryRow, kind: RouteKind, target: string | null, data: Record<string, unknown>, ids: Readonly<Record<string, string>>): Promise<Result<Since, KestrelError>> {
   if (content === undefined || row.pass === "check" || row.area !== "content" || row.collection === null || kind === "create") return ok({});
   const single = kind === "set";
   const found = await content.get(row.collection, single ? undefined : (target ?? undefined), row.locale === null ? {} : { locale: row.locale });
@@ -41,13 +63,14 @@ export async function sinceCheck({ db, content }: { db: Persistence; content?: C
   if (isErr(fresh)) return fresh;
   const storedAt = fresh.value?.storedAt ?? null;
   const document = found.value;
-  if (document === null) return ok(single ? { query: { expectedUpdatedAt: NEVER_STORED } } : {});
+  if (document === null) return ok(single ? { query: { expectedUpdatedAt: NOTHING_STORED } } : {});
   if (storedAt !== null && document.updatedAt <= storedAt) return ok({ query: { expectedUpdatedAt: storedAt } });
-  if (row.pass === "relink") return ok({ ends: leftAlone(row) });
+  const accepted: Since = { query: { expectedUpdatedAt: document.updatedAt }, held: { storedAt: document.updatedAt } };
+  const ends = leftAlone(row, storedAt === null ? NOT_NOTED : CHANGED_SINCE);
+  if (row.pass === "relink") return ok(storedAt === null && comparedWith(content, row.collection, row.locale, writtenBefore(row, data, ids), document) === "unchanged" ? accepted : { ends });
   const status = comparedWith(content, row.collection, row.locale, data, document);
   if (status === "unchanged") return ok({ ends: { state: "settled", outcome: "unchanged", reason: null, failure: null } });
-  if (status === "changed" || single) return ok({ ends: leftAlone(row) });
-  return ok({ query: { expectedUpdatedAt: document.updatedAt }, held: { storedAt: document.updatedAt } });
+  return ok(status === "changed" || single ? { ends } : accepted);
 }
 
 /**
@@ -59,7 +82,7 @@ export async function sinceCheck({ db, content }: { db: Persistence; content?: C
 export async function staleEnd(db: Persistence, row: EntryRow, event: Pick<RunEndEvent, "status" | "details">, maxAttempts: number): Promise<Result<Partial<EntryRow> | null, KestrelError>> {
   if (row.area !== "content" || row.pass === "check" || event.status !== 409 || event.details?.reason !== "stale") return ok(null);
   const { updatedAt } = event.details;
-  const own = typeof updatedAt === "number" && updatedAt <= (row.storedAt ?? NEVER_STORED);
+  const own = typeof updatedAt === "number" && updatedAt <= (row.storedAt ?? NOTHING_STORED);
   if (!own && row.attempts >= maxAttempts) return ok(leftAlone(row));
   const job = await db.findOne<JobRow>(JOBS, { id: row.jobId });
   if (isErr(job)) return job;

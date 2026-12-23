@@ -12,6 +12,7 @@ import authzModule from "@michaelthielemann/kestrel-authz-roles";
 import contentModule from "@michaelthielemann/kestrel-content-default";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT, type ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { EVENTS, type EventHandler, type Events } from "@michaelthielemann/kestrel-contracts/events";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
@@ -412,6 +413,34 @@ describe("transfer/default finding the stored document of a refused entry", () =
       reports.push(entries.map((entry) => ({ ...entry, targetId: null })));
     }
     expect(reports[0]).toEqual(reports[1]);
+  });
+});
+
+describe("transfer/default going on with a job that notes no version of the stored documents", () => {
+  const forget = async (kestrel: Kestrel) => expectOk(await kestrel.contracts.get(PERSISTENCE).updateMany("transfer_entries", {}, { storedAt: null }));
+  const NOT_NOTED = "version-not-noted";
+
+  it("overwrites nothing, and names that as the cause", async () => {
+    const kestrel = await boot();
+    const id = await store(kestrel, { de: GERMAN, en: ENGLISH });
+    const job = await check(kestrel, { de: FIRST.unchanged, en: NEW_ENGLISH }, "migration");
+    await forget(kestrel);
+    expect(outcomes(await job.confirm("overwrite"))).toEqual(["unchanged", `skipped: ${NOT_NOTED}`, "created"]);
+    expect(await read(kestrel, id, "en")).toMatchObject(ENGLISH);
+  });
+
+  it.each(MODES.flatMap((mode) => [[mode, "is as it was written"], [mode, "was changed"]]))("mode %s, fills in the references that waited only where the rest of the document is unchanged: it %s", async (mode, rest) => {
+    const kestrel = await boot();
+    const job = await checkFile(kestrel, { nodes: [{ id: POST, locales: { de: { title: "Eins", next: LINK } } }, { id: LINK, locales: { de: { title: "Zwei", next: POST } } }] }, mode);
+    afterWrite = async (ctx) => {
+      if (ctx.payload.title !== "Zwei") return;
+      const first = expectOk(await content(kestrel).list("nodes", { title: "Eins" })).items[0]?.id ?? "";
+      if (rest === "was changed") await edit(kestrel, first, "de", { title: "Von Hand" }, "nodes");
+      await forget(kestrel);
+    };
+    const [first, second] = await job.confirm("skip");
+    const stored = expectOk(await content(kestrel).get("nodes", first?.targetId ?? "", { locale: "de" }));
+    expect([first?.outcome, first?.reason, stored?.title, stored?.next]).toEqual(rest === "was changed" ? ["deferred", NOT_NOTED, "Von Hand", null] : ["created", null, "Eins", second?.targetId]);
   });
 });
 

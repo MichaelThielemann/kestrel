@@ -295,7 +295,7 @@ export interface EntryRow extends Document {
   targetId: string | null;
   /** After the check pass of an import: what an import with `conflictMode` `overwrite` does with the entry; `null` before it. */
   overwrite?: OverwritePlan | null;
-  /** The `updatedAt` of the stored document the entry was judged against, `null` when there was none; every write of the job itself to that document moves it on, so another value in the store is somebody else's change. */
+  /** The `updatedAt` of the stored document the entry was judged against, {@link NOTHING_STORED} when there was none; every write of the job itself to that document moves it on, so another value in the store is somebody else's change. `null` when no version was noted. */
   storedAt?: number | null;
   updatedAt: number;
 }
@@ -322,6 +322,9 @@ export const UNSCHEDULED = {
   targetId: null,
   overwrite: null,
 } as const satisfies Partial<EntryRow>;
+
+/** The version of a document that is not stored, as `content.set` takes it for `expectedUpdatedAt`; older than any stored one. */
+export const NOTHING_STORED = 0;
 
 /** The members of a new job that only the check pass and the import set. */
 export const UNCHECKED = { mode: null, conflictMode: null, includeBroken: false, removeHiddenBlocks: false, omitHiddenBlockFields: null, hiddenBlocks: null, overwrite: null, broken: null, incomplete: null, nonce: null, generation: 0, wave: null, waves: null, planned: false, busyAt: 0, summary: null, finishedAt: null, kind: "import", plan: null, runId: null, claimedAt: null, attempts: 0, exportLock: null } as const satisfies Partial<JobRow>;

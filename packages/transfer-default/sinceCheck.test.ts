@@ -5,7 +5,7 @@ import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testin
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { createRecorder } from "./record.ts";
-import { staleEnd } from "./sinceCheck.ts";
+import { sinceCheck, staleEnd } from "./sinceCheck.ts";
 import { ENTRIES, ENTRIES_SCHEMA, JOBS, JOBS_SCHEMA, UNSCHEDULED, type EntryRow, type JobRow } from "./store.ts";
 
 const ROW: Omit<EntryRow, "id"> = { jobId: "job", n: 1, area: "content", collection: "pages", locale: "de", sourceId: "a", file: null, data: {}, ...UNSCHEDULED, state: "running", passes: [], updatedAt: 0 };
@@ -21,7 +21,7 @@ async function stored(row: Partial<EntryRow>, phase: JobRow["phase"] = "importin
 const readRow = async (db: ReturnType<typeof createFakePersistence>, id: string) => expectOk(await db.findOne<EntryRow>(ENTRIES, { id }));
 
 describe("the version of the stored document an entry is held to", () => {
-  it.each([["before", 5, 5], ["while", 6, null]])("is the one the check read, when the document changed last %s the check run went on", async (_when, updatedAt, storedAt) => {
+  it.each([["before", 5, 5], ["while", 6, 0]])("is the one the check read, when the document changed last %s the check run went on", async (_when, updatedAt, storedAt) => {
     const { db, row } = await stored({ runId: "run", pass: "check", claimedAt: 5 });
     const content = boundaryCast<Content>({ get: async () => ok({ id: "a", createdAt: 1, updatedAt }) }, "host");
     expectOk(await createRecorder({ db, content, now: () => 9 }).recordCheck("run", { check: { status: "changed", existingId: "a" } }));
@@ -37,11 +37,35 @@ describe("the version of the stored document an entry is held to", () => {
     expect(await Promise.all(ids.map(async (id) => (await readRow(db, id))?.storedAt))).toEqual([7, 7, 4, 5, 5]);
   });
 
+  it("is noted as 0 when nothing was stored, so that an entry without a note comes from a job checked before", async () => {
+    const { db, row } = await stored({ runId: "run", pass: "check", claimedAt: 5 });
+    expectOk(await createRecorder({ db, content: boundaryCast<Content>({}, "host"), now: () => 9 }).recordCheck("run", {}));
+    expect((await readRow(db, row.id))?.storedAt).toBe(0);
+  });
+
   it("refuses the write of a run another run took over, and a place behind a step that wrote no document", async () => {
     const { db } = await stored({ runId: "later", pass: "import" });
     const recorder = createRecorder({ db, now: () => 9 });
     expectErr(await recorder.recordWrite("run", { updatedAt: 7 }), "CONFLICT");
     expectErr(await recorder.recordWrite("later", { ok: true }), "INTERNAL");
+  });
+});
+
+describe("filling in the references of an entry without a noted version", () => {
+  const fields = { title: "text", status: "text", next: { type: "ref", to: "pages" }, parent: { type: "ref", to: "pages" }, body: "json" };
+  const refs = [{ target: "pages", id: "old-parent", field: "parent", via: "field" as const, required: false }, { target: "pages", id: "old-link", field: "body", via: "body" as const, required: false }];
+  const ids = { "pages:old-parent": "new-parent", "pages:old-link": "new-link", "pages:b": "new-b" };
+  const data = { title: "Eins", status: "published", next: "b", parent: "old-parent", body: [{ link: "old-link", text: "x" }] };
+  const written = { id: "a", createdAt: 1, updatedAt: 8, title: "Eins", status: "draft", next: null, parent: "new-parent", body: [{ link: "new-link", text: "x" }] };
+  const notes = [{ reason: "state-not-kept", document: "a", locale: "de", field: "status", value: "published", written: "draft" }];
+
+  it.each([
+    ["writes them when the rest is what the import wrote, with new ids and the state it kept", {}, { query: { expectedUpdatedAt: 8 }, held: { storedAt: 8 } }],
+    ["leaves the document alone when another field differs", { body: [] }, { ends: { state: "settled", reason: "version-not-noted", failure: null } }],
+  ])("%s", async (_name, changed, since) => {
+    const { db, row } = await stored({ pass: "relink", outcome: "deferred", defer: ["next"], notes, check: { status: "new", refs } });
+    const content = boundaryCast<Content>({ get: async () => ok({ ...written, ...changed }), model: () => ({ types: { pages: { kind: "multi", fields } } }), validate: (_type: string, given: Record<string, unknown>) => ({ ok: true, data: given }) }, "host");
+    expect(expectOk(await sinceCheck({ db, content }, row, "update", "a", data, ids))).toEqual(since);
   });
 });
 

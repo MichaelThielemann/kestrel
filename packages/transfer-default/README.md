@@ -181,7 +181,9 @@ to replace what the check showed. The version is that of the whole document, so 
 only another one was changed. A change between that look and the write is refused by the write (`expectedUpdatedAt`), and
 the entry is judged once more. A single is not written after any change, since its save replaces all fields. In the relink
 pass the entry stays `deferred` with that reason: its document is stored, and the references that waited are not filled in.
-Check the file again to import what was left out.
+An entry without a noted version, as in a job that an older release checked, is judged the same way and left out as
+`version-not-noted` where it would replace something; its relink pass fills the references in when the document otherwise
+holds what the import wrote. Check the file again to import what was left out.
 
 **What a refused entry leaves.** An entry whose check run is refused leaves a stored document or medium as it is, and the
 document's other languages and the entries that refer to it are still imported. A medium is found under its id, a stored
@@ -213,7 +215,7 @@ The job's `incomplete: { total, areas }` counts them before anything is written,
 `{ skipped, offline, offlineOverwrite }`: left out, written offline by an import with `conflictMode` `skip` or `stop`, and
 written offline by one with `overwrite`. The entries are counted as if `includeBroken` and `removeHiddenBlocks` were on.
 No option imports them live. Each run judges the entry again over what is stored by then: an entry whose document went live
-after the check is skipped as `incomplete` too, unless it is left out as `changed-since-check` before that.
+after the check is skipped as `incomplete` too, unless it is left out as `changed-since-check` or `version-not-noted` before that.
 
 **Migration and workflows.** With `workflow-default`, a document written by a migration keeps the file's workflow
 state only where that is the initial state or the job's creator may make a transition into it; otherwise it starts

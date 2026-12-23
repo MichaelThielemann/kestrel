@@ -1599,7 +1599,9 @@ section and later are checked against the rule reference.
 - `transfer-default`: an import no longer writes over what somebody stored between the check and the import. The entry is
   left out with the new reason `changed-since-check`, with `conflictMode` `overwrite` too, unless the document still holds
   nothing in its language or holds the same values by now. An entry that waits for its references stays `deferred` with that
-  reason. Writes of the same import, a retry and a run whose end was lost do not count as a change.
+  reason. Writes of the same import, a retry and a run whose end was lost do not count as a change. A job checked before the
+  update has no version to compare with: its entries that would replace something are left out as `version-not-noted`. See
+  `docs/upgrading.md` § Imports checked before the update.
 - `transfer-default`: a language that a stored document holds nothing in is `new` in the check, whether the document is found
   by the entry's id or by a unique value, and an import fills it with `conflictMode` `skip` too. Under the entry's own id it
   was `changed`, so `skip` left the translation out. A language that somebody emptied on purpose is filled as well; the check

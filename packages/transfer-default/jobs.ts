@@ -564,7 +564,9 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       if (isErr(entries)) return entries;
       const target = targetOf(job.value, row, entries.value[0] ?? null, event.pass);
       const incoming = incomingData(job.value, row);
-      const since = await sinceCheck(deps, row, route.kind, target, incoming);
+      const ids = event.pass !== "check" && CONTENT_KINDS.includes(route.kind) ? await remapOf(job.value, row.check?.refs ?? []) : ok({});
+      if (isErr(ids)) return ids;
+      const since = await sinceCheck(deps, row, route.kind, target, incoming, ids.value);
       if (isErr(since)) return since;
       const claimed = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, state: { in: ["scheduled", "retrying"] }, generation: event.generation, attempts: row.attempts }, { state: "running", runId, claimedAt: now(), attempts: row.attempts + 1, claims: row.claims + (event.pass === "import" ? 1 : 0), targetId: target, ...since.value.held, updatedAt: now() });
       if (isErr(claimed)) return claimed;
@@ -578,17 +580,11 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       const request = await requestOf(blobs, route, { ...row, data: incoming }, target);
       if (isErr(request)) return request;
       request.value.query = { ...request.value.query, ...since.value.query };
-      let ids: Record<string, string> = {};
-      if (event.pass !== "check" && CONTENT_KINDS.includes(route.kind)) {
-        const mapped = await remapOf(job.value, row.check?.refs ?? []);
-        if (isErr(mapped)) return mapped;
-        ids = mapped.value;
-      }
       const defer = event.pass === "import" && row.defer !== null && row.defer.length > 0 ? { defer: row.defer } : {};
       const report = (line: TransferReportLine) => {
         reported.set(runId, [...(reported.get(runId) ?? []), line]);
       };
-      return ok({ actor: { userId: job.value.userId }, transferJob: { mode: job.value.mode ?? "import", report }, ...request.value, remap: { ids, ...defer }, ...(row.area === "content" ? { importedDocument: documentOf(row, entries.value) } : {}) });
+      return ok({ actor: { userId: job.value.userId }, transferJob: { mode: job.value.mode ?? "import", report }, ...request.value, remap: { ids: ids.value, ...defer }, ...(row.area === "content" ? { importedDocument: documentOf(row, entries.value) } : {}) });
     },
   };
 }
