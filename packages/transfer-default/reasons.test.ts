@@ -22,7 +22,7 @@ const literals = (source: string, pattern: RegExp): string[] => [...source.match
 describe("transfer/default: the reasons", () => {
   it("lists every reason the source writes", () => {
     const written = [...sources.matchAll(/\breason:(?! *\{)([^,}\n]*)/g)].flatMap((match) => literals((match[1] ?? "").replace(/[=!]== "[^"]*"/g, ""), /"([^"]*)"/g));
-    written.push(...literals(sources, /\b(?:skip|refuse|refusal)\("([^"]*)"/g), ...literals(sources, /\binvalid\(check, "([^"]*)"/g), ...literals(sources, /\breason \?\? "([^"]*)"/g));
+    written.push(...literals(sources, /\b(?:skip|refuse|refusal)\("([^"]*)"/g), ...literals(sources, /\binvalid\(check, "([^"]*)"/g), ...literals(sources, /(?<!\bskipped: [\w.]*)\breason \?\? "([^"]*)"/g));
     const constants = new Map([...sources.matchAll(/\bconst ([A-Z][A-Z_]*) = "([^"]*)";/g)].map((match) => [match[1], match[2] ?? ""]));
     for (const [, name] of sources.matchAll(/\breason: ([A-Z][A-Z_]*)\b/g)) written.push(constants.get(name) ?? `${name} is not a text constant`);
     expect(written.filter((reason) => !Object.values(SETS).some((set) => Object.hasOwn(set, reason)) && !NOT_REASONS.includes(reason))).toEqual([]);
@@ -33,7 +33,7 @@ describe("transfer/default: the reasons", () => {
   });
 
   it("lists every reason a check step gives an entry", () => {
-    const given = literals(CHECK_STEPS, /status: "(?:changed|unchanged|conflict)"[^}\n]*\breason: "([^"]*)"/g);
+    const given = literals(CHECK_STEPS, /status: "(?:changed|unchanged|conflict)"(?:[^{}\n]|\{(?:[^{}\n]|\{[^{}\n]*\})*\})*\breason: "([^"]*)"/g);
     expect(new Set(given)).toEqual(new Set(["differs", "unique", "exists", "location", "same-file", "username", "path"]));
     expect(given.filter((reason) => !Object.hasOwn(TRANSFER_ENTRY_REASONS, reason))).toEqual([]);
   });
