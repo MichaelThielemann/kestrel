@@ -1250,6 +1250,11 @@ section and later are checked against the rule reference.
   and one line once it works again. An alert on `lastSyncAt` alone does not notice a full disk any more: read `notes`.
 - `replication-sqlite`: `replication.snapshot`, and a sync that has no generation yet, answer `TRANSIENT` with the cause
   in `details.reason` when the database files cannot be read or written, where the step threw and the request got 500.
+- `backup-blobstore`: `backup.run` answers 503 `TRANSIENT` with `retryable: false` and the cause in `details.reason` when
+  the disk refuses to read the file to back up, where it was 500 `INTERNAL`, and `backup.restore` when the disk refuses to
+  take the backup, where the step threw. A file that is not there stays 500, with `details.reason: "source-missing"`. The
+  answers name no path and `details` has no `file` and `code` any more: the file, the error of the system and the fix are
+  in the log line. A start that cannot restore names the fix in its boot error.
 - `replication-sqlite`: the note `sync-behind` names the reason the last sync failed for, where it could hold the text of
   an exception; that text is in the log line under `cause`. A start that the store keeps from reading the replica names
   the fix behind the reason in its boot error.

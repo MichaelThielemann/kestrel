@@ -10,7 +10,7 @@ import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, ok } from "@michaelthielemann/kestrel/result";
-import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import { errorData, silentLogger } from "@michaelthielemann/kestrel/logger";
 import { checksumDocument, checksumKey, createBackupBlobstore, exists, pendingRestoreFile, restoreMarker, versionKey } from "./impl.ts";
 import module from "./module.ts";
 import { applyModuleRestore } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
@@ -246,16 +246,16 @@ describe("backup/blobstore without a snapshot source", () => {
     return { dir, file, blobs: fakeBlobstore() };
   }
 
-  it("refuses with INTERNAL, naming the file and the snapshot step, and uploads nothing while the -wal file holds data", async () => {
+  it("refuses with INTERNAL, naming the snapshot step as the fix, and uploads nothing while the -wal file holds data", async () => {
     const { file, blobs } = await workspace();
     await writeFile(`${file}-wal`, "frames");
     const backup = createBackupBlobstore({ file, key: "backups/db", restoreOnStart: false, versions: 2 }, blobs);
     const error = expectErr(await backup.backup(), "INTERNAL");
     expect(error.status).toBe(500);
     expect(error.retryable).toBe(false);
-    expect(error.message).toContain(`${file}-wal`);
-    expect(error.message).toContain("persistence.snapshot:<path>");
-    expect(error.message).toContain("`source`");
+    expect(errorData(error).cause).toContain(`${file}-wal`);
+    expect(error.hint).toContain("persistence.snapshot:<path>");
+    expect(error.hint).toContain("`source`");
     expect(blobs.blobs.size).toBe(0);
   });
 
@@ -284,25 +284,29 @@ describe("backup/blobstore without a snapshot source", () => {
     expect(new TextDecoder().decode(blobs.blobs.get("backups/db")?.data)).toBe("snapshot");
   });
 
-  it("answers INTERNAL with the file and the error code, and uploads nothing, when the -wal file cannot be checked", async () => {
+  it("answers TRANSIENT with the reason, and uploads nothing, when the -wal file cannot be checked", async () => {
     const { dir, blobs } = await workspace();
     await writeFile(join(dir, "plain"), "not a directory");
     const file = join(dir, "plain", "kestrel.db");
     const backup = createBackupBlobstore({ file, key: "backups/db", restoreOnStart: false, versions: 2 }, blobs);
-    const error = expectErr(await backup.backup(), "INTERNAL");
-    expect(error.details).toEqual({ file: `${file}-wal`, code: "ENOTDIR" });
-    expect(error.message).toContain(`${file}-wal`);
+    const error = expectErr(await backup.backup(), "TRANSIENT");
+    expect(error).toMatchObject({ retryable: false, details: { reason: "storage-missing" } });
+    expect(errorData(error).cause).toMatch(/ENOTDIR/);
+    expect(errorData(error).cause).toContain(`${file}-wal`);
     expect(blobs.blobs.size).toBe(0);
   });
 
-  it("answers INTERNAL with the file and the error code, and uploads nothing, when the source cannot be read", async () => {
+  it("answers INTERNAL, with the file and the error code for the log, and uploads nothing, when the source is no file", async () => {
     const { dir, file, blobs } = await workspace();
     const backup = createBackupBlobstore({ file, source: dir, key: "backups/db", restoreOnStart: false, versions: 2 }, blobs);
     const error = expectErr(await backup.backup(), "INTERNAL");
-    expect(error.details).toEqual({ file: dir, code: "EISDIR" });
+    expect(errorData(error).cause).toContain(`read ${dir}`);
+    expect(errorData(error).cause).toContain("EISDIR");
     expect(blobs.blobs.size).toBe(0);
     const missing = createBackupBlobstore({ file, source: join(dir, "missing.db"), key: "backups/db", restoreOnStart: false, versions: 2 }, blobs);
-    expect(expectErr(await missing.backup(), "INTERNAL").details).toEqual({ file: join(dir, "missing.db"), code: "ENOENT" });
+    const absent = expectErr(await missing.backup(), "INTERNAL");
+    expect(absent.details).toEqual({ reason: "source-missing" });
+    expect(errorData(absent).cause).toContain(join(dir, "missing.db"));
   });
 });
 

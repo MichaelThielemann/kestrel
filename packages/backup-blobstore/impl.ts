@@ -1,5 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { openDatabaseFile } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { DATABASE_MARKER_LINE, preparedRestoreFiles } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
@@ -7,6 +7,7 @@ import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contr
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { bootError, inconsistentCopy, unreadable, unwritable } from "./failures.ts";
 
 export interface Config {
   file: string;
@@ -22,7 +23,7 @@ export interface Config {
 }
 
 export interface Backup {
-  /** `INTERNAL` when `source` is missing or names `file` and `<file>-wal` holds data, since the file alone is then not a consistent copy of the database; nothing is uploaded. */
+  /** `INTERNAL` when `source` is missing or names `file` and `<file>-wal` holds data, since the file alone is then not a consistent copy of the database, and when there is no file to upload (`details.reason: "source-missing"`); `TRANSIENT` with the storage reason when the disk refuses to read it. Nothing is uploaded then. */
   backup(): Promise<Result<{ key: string; size: number; versions: string[] }, BlobstoreError | KestrelError<"INTERNAL">>>;
   /** A backup without a checksum, such as one a release before 6.1 wrote, or one that does not match its checksum on a second read either is refused with `CONFLICT`; one that changed while it was read with `TRANSIENT`. `key` itself also passes with the checksum of the newest version. */
   prepareRestore(key?: string): Promise<Result<{ prepared: true; key: string; size: number; file: string }, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>>;
@@ -184,11 +185,18 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
     if (blob.value === null) return ok(null);
     const verified = await verify(key, blob.value, remedy);
     if (isErr(verified)) return verified;
-    await mkdir(dirname(destination), { recursive: true });
     const part = `${destination}.part`;
-    await writeFile(part, blob.value);
-    beforeCommit();
-    await rename(part, destination);
+    try {
+      await mkdir(dirname(destination), { recursive: true });
+      await writeFile(part, blob.value);
+      beforeCommit();
+      await rename(part, destination);
+    } catch (cause) {
+      const refused = unwritable(destination, cause);
+      await rm(part, { force: true }).catch(() => {});
+      if (refused === null) throw cause;
+      return err(refused);
+    }
     return ok({ size: blob.value.byteLength, database: isDatabaseContent(blob.value) });
   };
 
@@ -211,12 +219,12 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
     async backup() {
       if (config.source === undefined || resolve(config.source) === resolve(config.file)) {
         const wal = `${config.file}-wal`;
-        const pending = await readable(wal, () => sizeOf(wal));
+        const pending = await readable(wal, false, () => sizeOf(wal));
         if (isErr(pending)) return pending;
-        if (pending.value > 0) return err(failure("INTERNAL", `backup/blobstore: ${config.file}-wal holds ${pending.value} bytes, so ${config.file} alone is not a consistent copy of the database and nothing was uploaded. Set \`source\` to a snapshot written by \`persistence.snapshot:<path>\` before \`backup.run\``, { details: { file: config.file, walBytes: pending.value } }));
+        if (pending.value > 0) return err(inconsistentCopy(wal, pending.value));
       }
       const source = config.source ?? config.file;
-      const read = await readable(source, async () => ((await sameFile(source, config.file)) ? readDatabase(source) : new Uint8Array(await readFile(source))));
+      const read = await readable(source, config.source !== undefined, async () => ((await sameFile(source, config.file)) ? readDatabase(source) : new Uint8Array(await readFile(source))));
       if (isErr(read)) return read;
       const data = read.value;
       if (config.versions > 0) {
@@ -251,7 +259,7 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
     async restoreWhenMissing(beforeCommit) {
       if (await exists(config.file)) return { restored: false, key: config.key, size: 0 };
       const downloaded = await download(config.key, config.file, startRemedy(config.key, config.versions), beforeCommit);
-      if (isErr(downloaded)) throw new Error(downloaded.error.message, { cause: downloaded.error });
+      if (isErr(downloaded)) throw bootError(downloaded.error, config.file);
       if (downloaded.value === null) return { restored: false, key: config.key, size: 0 };
       return { restored: true, key: config.key, size: downloaded.value.size };
     },
@@ -286,12 +294,11 @@ function isErrno(cause: unknown): cause is NodeJS.ErrnoException {
   return cause instanceof Error;
 }
 
-async function readable<T>(file: string, read: () => Promise<T>): Promise<Result<T, KestrelError<"INTERNAL">>> {
+async function readable<T>(file: string, fromSource: boolean, read: () => Promise<T>): Promise<Result<T, KestrelError<"INTERNAL" | "TRANSIENT">>> {
   try {
     return ok(await read());
   } catch (cause) {
-    const code = isErrno(cause) ? (cause.code ?? cause.message) : String(cause);
-    return err(failure("INTERNAL", `backup/blobstore: cannot read ${file} (${code}), so nothing was uploaded`, { details: { file, code } }));
+    return err(unreadable(file, cause, fromSource));
   }
 }
 

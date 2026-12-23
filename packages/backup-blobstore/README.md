@@ -136,7 +136,9 @@ process that holds one, and it may have applied a pending restore or restored a 
 
 Every step returns a `Result`. A blobstore `Err` (`Err(TRANSIENT)`, 503, `retryable`) passes
 through unchanged; `backup.run` answers `Err(INTERNAL)` (500, not retryable, nothing uploaded) when no snapshot is
-the source and the `-wal` file next to the database holds data; a backup without a checksum or one that does not match it is `Err(CONFLICT)`, `backup.restore` with an unknown or missing backup key is `Err(NOT_FOUND)`
+the source and the `-wal` file next to the database holds data, and when there is no file to back up
+(`details.reason: "source-missing"`). A disk that refuses to read that file, or to take a restore, is `Err(TRANSIENT)`
+with the cause in `details.reason`; no answer names the file, the log line does. A backup without a checksum or one that does not match it is `Err(CONFLICT)`, `backup.restore` with an unknown or missing backup key is `Err(NOT_FOUND)`
 (`no backup at <key>`), an unrecognised `key` in the payload is `Err(VALIDATION)`.
 `restoreWhenMissing` and the prepared restore (both in `setup`) still throw on a real blobstore or
 filesystem failure – a boot error, not a request.
@@ -170,7 +172,7 @@ Not included: continuous replication (see `replication-sqlite`), restore without
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
 | `backup.checkRestored` | When the latest restore of the file was a prepared restore or a restore of a missing file from a periodic backup, by this module or another one (adds `_databaseRestoredAt`, the start of the boot that wrote it or null, to the result) | – | `result._databaseRestoredAt` | – | { _databaseRestoredAt: number \| null, … } | – | – | no |
-| `backup.run` | Back up the file | – | `result` | – | { key: string, size: number, versions: string[], … } | 500 source names file itself and its -wal file holds data, so nothing was uploaded | – | no |
+| `backup.run` | Back up the file | – | `result` | – | { key: string, size: number, versions: string[], … } | 500 source names file itself and its -wal file holds data, or there is no file to back up; nothing was uploaded | – | no |
 | `backup.restore` | Stage the latest or a chosen version next to the file; applied on the next start on the same disk (unless appliedOnRestart is false), lost on an ephemeral disk | – | `result` | { key?: string } | { key: string, size: number, file: string, pending: true, appliedOnRestart: boolean, … } | 400 unknown version; 404 no backup; 409 the backup has no checksum, does not match it or, with signingKey, carries no valid signature | – | no |
 | `backup.listVersions` | List backup versions | – | `result` | – | { versions: string[], … } | – | – | no |
 
