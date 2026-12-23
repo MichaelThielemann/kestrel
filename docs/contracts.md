@@ -332,10 +332,12 @@ Not every file under `packages/contracts/src/` is a contract plus its test. The 
   the package's top level: they declare frozen surface, not a helper. `helpers/steps.ts` collects
   all step sets into `STEP_SETS`.
 - **Shared event runtime logic** (`helpers/events.envelope.ts`): `eventEnvelope` builds the payload
-  an `events.emit` step hands to the bus; `withEventIdentity` guarantees `eventId`/`event`/`at` on
+  an `events.emit` step hands to the bus; `eventOrigin` reads the run and the request back out of it, for
+  the input and the log lines of the event run, and `failedRunData` names the log keys of an event run that
+  failed; `withEventIdentity` guarantees `eventId`/`event`/`at` on
   data raised through `events@1`, run once per emit by each delivery module before any subscribed
   pipeline sees it; `relaySummary` folds per-pipeline delivery outcomes into one status, and
-  `mergeRelayReport` adds that summary as `_events` on a result. All four build on the frozen shapes
+  `mergeRelayReport` adds that summary as `_events` on a result. All build on the frozen shapes
   declared in `events.steps.ts` and may change independently of them.
 - **A shared suite for a capability that is not itself a contract** (`atomic.contract.test.ts`):
   `atomicScopeTests(make)` is the suite every `persistence@2` provider that also exposes an

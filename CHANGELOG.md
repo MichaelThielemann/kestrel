@@ -65,6 +65,13 @@ section and later are checked against the rule reference.
   text under `reason`. The line of a missed shutdown deadline starts with
   `shutdown deadline hit with runs or connections still open` and names the setting in `hint`.
   Upgrade rule: none, by hand
+- `events-direct`: `event "…" pipeline "…" ended with <status>` is written for a refused event run, status 400 to 499;
+  one that failed with 500 or above has the line of its failed step. The data has `pipeline`, `step` and `reason` and no
+  longer `retryable`, and `parentRunId` only when there is one. A pipeline that throws is
+  `event "…" pipeline "…" threw <ErrorName>`. `events.emit` then answers `a handler of "<event>" failed; the server log
+  has the error`, and `error` in `_events` is `<pipeline>: unexpected <ErrorName>`, where both could repeat the text of
+  the thrown error.
+  Upgrade rule: none, by hand
 - `replication-sqlite`, `backup-blobstore`: with both on one database file, the module set up first also applies
   what the other one staged for that file, even when that module has been removed from the config since; 6.1.0 left
   such a file alone. It logs a warning and shows a health note naming the `<file>.previous-<time>` that keeps the
@@ -578,6 +585,9 @@ section and later are checked against the rule reference.
   `customFailure()`. It is written to the log line only; no answer, run result or observer event carries it.
 - `core`: every line of a run carries `requestId` beside `runId` when it goes back to a request. A run an event starts
   takes it from the run `parentRunId` names while that is active, or from the new `requestId` of `ContextInput`.
+- `events-direct`, `events-queue`: the event envelope carries the `requestId` the emitting run goes back to, and the event
+  run takes it over, so its log lines are found with the id of the request that raised the event. A stored event without
+  it runs as before, and an earlier release runs one that has it.
 - `core`: `errorData(error)` gives the log keys of a failure, with the texts of its causes, for a module's own lines.
   `logHttpCrash()` writes the line `http handler failed`, which `kestrel-h3` now writes too.
 - `core`: `runEnd` of a run observer says in `retryable` whether a failed run can succeed without a change.

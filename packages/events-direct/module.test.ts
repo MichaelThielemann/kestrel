@@ -4,7 +4,7 @@ import { boot, defineModule, definePipeline } from "@michaelthielemann/kestrel";
 import { eventDeliveryStepTests, type EventDeliveryFixture } from "@michaelthielemann/kestrel-contracts/events.steps.contract.test";
 import { EVENTS, type EventData, type Events } from "@michaelthielemann/kestrel-contracts/events";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import type { Context, StepResult } from "@michaelthielemann/kestrel/context";
+import type { Context, ContextInput, StepResult } from "@michaelthielemann/kestrel/context";
 import { failure, type CoreCode, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import type { RunResult, Runner } from "@michaelthielemann/kestrel/runner";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
@@ -96,6 +96,7 @@ describe("events/direct emit step", () => {
       expect(result.error.status).toBe(500);
       expect(result.error.retryable).toBe(false);
       expect(result.error.cause).toBeInstanceOf(AggregateError);
+      expect(result.error.message).toBe('events.emit: a handler of "boom" failed; the server log has the error');
     }
   });
 });
@@ -124,6 +125,23 @@ describe("events/direct event trigger hook", () => {
     expect(runs).toHaveLength(1);
   });
 
+  it("passes the request of the emitting run on, and runs an event that names none", async () => {
+    const events = createEventsInmemory();
+    const inputs: ContextInput[] = [];
+    const run: Runner = async (_pipeline, input) => {
+      inputs.push(input);
+      return ok;
+    };
+
+    const stop = startEventTriggers(events, [{ event: "page.created", pipeline: "invalidateCache" }], run, noLogger);
+    await events.emit("page.created", { id: "p1", runId: "run-a", requestId: "req-7" });
+    await events.emit("page.created", { id: "p2", runId: "run-b" });
+    stop();
+
+    expect(inputs.map((input) => [input.parentRunId, input.requestId])).toEqual([["run-a", "req-7"], ["run-b", undefined]]);
+    expect("requestId" in inputs[1]!).toBe(false);
+  });
+
   it("passes the emitting runId to the handler pipeline as parentRunId", async () => {
     const events = createEventsInmemory();
     const inputs: unknown[] = [];
@@ -140,18 +158,22 @@ describe("events/direct event trigger hook", () => {
     expect(inputs).toMatchObject([{ trigger: { kind: "event", name: "page.created" }, parentRunId: "run-a" }, { trigger: { kind: "event", name: "page.created" } }]);
   });
 
-  it("logs a failing pipeline run without rejecting the emit", async () => {
+  it("logs a refused pipeline run without rejecting the emit, and leaves a run that failed to the line of the run itself", async () => {
     const errors: unknown[] = [];
     const logger: Logger = { step() {}, info() {}, error(message, meta) { errors.push({ message, meta }); } };
     const events = createEventsInmemory();
-    const run: Runner = async () => ({ runId: "r2", status: 503, error: "boom", code: "TRANSIENT", retryable: true });
+    const run: Runner = async (pipeline) => (pipeline === "refused" ? { runId: "r1", status: 404, error: "pages/p1 not found", code: "NOT_FOUND", retryable: false, step: "content.get", details: { reason: "deleted" } } : { runId: "r2", status: 503, error: "boom", code: "TRANSIENT", retryable: true });
 
-    const stop = startEventTriggers(events, [{ event: "page.created", pipeline: "invalidateCache" }], run, logger);
+    const stop = startEventTriggers(events, [{ event: "page.created", pipeline: "refused" }, { event: "page.created", pipeline: "failed" }], run, logger);
+    await events.emit("page.created", { runId: "run-a", requestId: "req-7" });
     await events.emit("page.created", {});
     stop();
 
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatchObject({ message: 'event "page.created" pipeline "invalidateCache" ended with 503', meta: { runId: "r2", error: "boom", code: "TRANSIENT", retryable: true } });
+    const refused = { runId: "r1", pipeline: "refused", step: "content.get", error: "pages/p1 not found", code: "NOT_FOUND", reason: "deleted" };
+    expect(errors).toEqual([
+      { message: 'event "page.created" pipeline "refused" ended with 404', meta: { parentRunId: "run-a", requestId: "req-7", ...refused } },
+      { message: 'event "page.created" pipeline "refused" ended with 404', meta: refused },
+    ]);
   });
 
   it("isolates a throwing pipeline from the other pipeline subscribed to the same event", async () => {
@@ -161,17 +183,21 @@ describe("events/direct event trigger hook", () => {
     const ran: string[] = [];
     const run: Runner = async (pipeline) => {
       ran.push(pipeline);
-      if (pipeline === "first") throw new Error("boom");
+      if (pipeline === "first") throw new TypeError("no such column", { cause: new Error("disk") });
       return ok;
     };
 
     const stop = startEventTriggers(events, [{ event: "page.created", pipeline: "first" }, { event: "page.created", pipeline: "second" }], run, logger);
-    await expect(events.emit("page.created", {})).rejects.toThrow();
+    const reports = createRelayReports();
+    const stopReported = startEventTriggers(events, [{ event: "page.moved", pipeline: "first" }], run, noLogger, reports);
+    await expect(events.emit("page.created", { runId: "run-a", requestId: "req-7" })).rejects.toThrow();
+    await expect(events.emit("page.moved", { runId: "run-b" })).rejects.toThrow();
     stop();
+    stopReported();
 
-    expect(ran).toEqual(["first", "second"]);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatchObject({ message: 'event "page.created" pipeline "first" threw' });
+    expect(ran).toEqual(["first", "second", "first"]);
+    expect(errors).toEqual([{ message: 'event "page.created" pipeline "first" threw TypeError', meta: { parentRunId: "run-a", requestId: "req-7", pipeline: "first", error: "no such column", cause: "disk", stack: expect.stringContaining("TypeError: no such column") as unknown } }]);
+    expect(reports.take("run-b")).toEqual([{ event: "page.moved", pipeline: "first", status: "error", attempts: 1, dead: true, error: "first: unexpected TypeError" }]);
   });
 
   it("runs the pipelines subscribed to one event one at a time, in registration order", async () => {

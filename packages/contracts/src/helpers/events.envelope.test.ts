@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import type { CoreCode, KestrelError } from "@michaelthielemann/kestrel/errors";
-import { eventEnvelope, parseEmitSpec, withEventIdentity } from "./events.envelope.ts";
+import { eventEnvelope, eventOrigin, parseEmitSpec, withEventIdentity } from "./events.envelope.ts";
 
 function fakeCtx(overrides: Partial<Context> = {}): Context {
   return {
@@ -89,6 +89,26 @@ describe("eventEnvelope", () => {
     expect(envelope.identity).toBe(identity);
     expect(envelope.params).toEqual({ slug: "x" });
     expect(envelope.eventId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+describe("the origin of an event", () => {
+  it("is the run and the request of the emitting context", () => {
+    const { envelope } = eventEnvelope("page.created", fakeCtx({ runId: "run-a", requestId: "req-7" }));
+    expect(envelope.requestId).toBe("req-7");
+    expect(eventOrigin({ ...envelope })).toEqual({ parentRunId: "run-a", requestId: "req-7" });
+  });
+
+  it("has no request for a run that goes back to none, nor for an event stored without the member", () => {
+    const { envelope } = eventEnvelope("page.created", fakeCtx({ runId: "run-a" }));
+    expect("requestId" in envelope).toBe(false);
+    expect(eventOrigin({ ...envelope })).toEqual({ parentRunId: "run-a" });
+  });
+
+  it("is empty for an event raised outside a run, and takes no value that is no id", () => {
+    expect(eventOrigin({ id: "p1" })).toEqual({});
+    expect(eventOrigin({ runId: 7, requestId: "line\nbreak" })).toEqual({});
+    expect(eventOrigin({ requestId: { id: "x" } })).toEqual({});
   });
 });
 

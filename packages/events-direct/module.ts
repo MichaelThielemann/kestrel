@@ -54,11 +54,11 @@ export default defineModule({
   steps: (instance) => ({
     emit: stepFactory((spec: string) => async (ctx: Context) => {
       const { name, envelope } = eventEnvelope(spec, ctx);
-      instance.reports.sweep(SWEEP_AFTER_MS, (count) => logWarn(instance.logger, `events/direct: dropped ${count} unreported run(s)`));
+      instance.reports.sweep(SWEEP_AFTER_MS, (count) => logWarn(instance.logger, `events/direct: dropped the delivery reports of ${count} run(s) that no events.relay step collected within ${SWEEP_AFTER_MS / 1000} s`));
       try {
         await instance.bus.emit(name, { ...envelope });
       } catch (error) {
-        return ctx.fail(failure("INTERNAL", `events.emit: a handler failed for "${name}"`, { cause: error, details: { event: name } }));
+        return ctx.fail(failure("INTERNAL", `events.emit: a handler of "${name}" failed; the server log has the error`, { cause: error, details: { event: name } }));
       }
       return ok(ctx);
     }),

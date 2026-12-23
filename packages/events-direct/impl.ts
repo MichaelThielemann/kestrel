@@ -1,9 +1,9 @@
-import { withEventIdentity } from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
+import { eventOrigin, failedRunData, withEventIdentity } from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
 import type { EventData, Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { DeliveryStatus, RelayEntry } from "@michaelthielemann/kestrel-contracts/events.steps";
 import type { ContextInput } from "@michaelthielemann/kestrel/context";
 import type { EventEntry } from "@michaelthielemann/kestrel/defineModule";
-import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
+import { errorData, logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { Runner } from "@michaelthielemann/kestrel/runner";
 
 /** The failed deliveries of one process; nothing here retries, so each one is final. */
@@ -121,7 +121,8 @@ export function holdEvents(events: Events, names: readonly string[], logger: Log
  * Subscribes the configured `{ event, pipeline }` entries to the bus and returns the unsubscribe.
  * One bus subscription per distinct event name: `withEventIdentity` runs once per emit, before any
  * subscribed pipeline of that event sees the data, so all of them get the same `eventId`/`event`/`at`
- * rather than each minting its own when the emitter did not supply one. The `backlog` is then delivered to
+ * rather than each minting its own when the emitter did not supply one. A run refused with a status of 400 to 499 and
+ * one that threw are logged here; one that failed with 500 or above has the line of the runner. The `backlog` is then delivered to
  * those pipelines one event at a time; what is left of it when the returned stop function runs is dropped
  * with one `warn` naming the events.
  */
@@ -134,23 +135,22 @@ export function startEventTriggers(events: Events, entries: readonly EventEntry[
   }
   const deliver = async (name: string, data: EventData, pipelines: readonly string[], report: RelayReports | undefined): Promise<void> => {
     const payload = withEventIdentity(name, data);
-    const input: ContextInput = { trigger: { kind: "event", name }, payload };
-    const runId = typeof payload.runId === "string" ? payload.runId : undefined;
-    if (runId !== undefined) input.parentRunId = runId;
+    const origin = eventOrigin(payload);
+    const input: ContextInput = { trigger: { kind: "event", name }, payload, ...origin };
+    const runId = origin.parentRunId;
     const thrown: unknown[] = [];
     for (const pipeline of pipelines) {
       try {
         const res = await run(pipeline, input);
         const failed = res.status >= 400;
-        if (failed) {
-          logger.error(`event "${name}" pipeline "${pipeline}" ended with ${res.status}`, { runId: res.runId, parentRunId: input.parentRunId ?? null, error: res.error, code: res.code, retryable: res.retryable });
-          dead?.record();
-        }
+        if (failed && res.status < 500) logger.error(`event "${name}" pipeline "${pipeline}" ended with ${res.status}`, { ...origin, pipeline, ...failedRunData(res) });
+        if (failed) dead?.record();
         if (runId !== undefined) report?.record(runId, { event: name, pipeline, status: failed ? "error" : "done", attempts: 1, dead: failed, error: failed ? (res.error ?? res.code ?? `status ${res.status}`) : null });
       } catch (error) {
-        logger.error(`event "${name}" pipeline "${pipeline}" threw`, { error });
+        const type = error instanceof Error ? error.name : typeof error;
+        logger.error(`event "${name}" pipeline "${pipeline}" threw ${type}`, { ...origin, pipeline, ...errorData(error) });
         dead?.record();
-        if (runId !== undefined) report?.record(runId, { event: name, pipeline, status: "error", attempts: 1, dead: true, error: error instanceof Error ? error.message : String(error) });
+        if (runId !== undefined) report?.record(runId, { event: name, pipeline, status: "error", attempts: 1, dead: true, error: `${pipeline}: unexpected ${type}` });
         thrown.push(error);
       }
     }

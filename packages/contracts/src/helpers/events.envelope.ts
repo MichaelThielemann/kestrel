@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import type { Context } from "@michaelthielemann/kestrel/context";
+import { requestIdOf, type Context } from "@michaelthielemann/kestrel/context";
+import type { RunResult } from "@michaelthielemann/kestrel/runner";
 import type { EventEnvelope, EventIdentity, RelayEntry, RelayReport } from "../events.steps.ts";
 import type { EventData } from "../events.ts";
 import { isRecord } from "./guards.ts";
@@ -19,15 +20,54 @@ interface ResultShape {
   ids?: unknown;
 }
 
+/** The envelope of an emitted event together with the request its run goes back to. */
+export interface TracedEnvelope extends EventEnvelope {
+  /** Absent for a run that goes back to no request, and in an event a release before 7.0 stored. */
+  requestId?: string;
+}
+
 /** Builds the envelope both delivery modules' `events.emit` step produces for a given pipeline context. */
-export function eventEnvelope(spec: string, ctx: Context): { name: string; envelope: EventEnvelope } {
+export function eventEnvelope(spec: string, ctx: Context): { name: string; envelope: TracedEnvelope } {
   const { name, withResult } = parseEmitSpec(spec);
   const result = boundaryCast<ResultShape | undefined>(ctx.result, "json");
   const id = typeof result?.id === "string" ? result.id : typeof result?.document?.id === "string" ? result.document.id : typeof ctx.params.id === "string" ? ctx.params.id : null;
-  const envelope: EventEnvelope = { eventId: randomUUID(), event: name, at: Date.now(), runId: ctx.runId, identity: ctx.identity ?? null, params: ctx.params, id, ip: ctx.ip ?? null };
+  const envelope: TracedEnvelope = { eventId: randomUUID(), event: name, at: Date.now(), runId: ctx.runId, identity: ctx.identity ?? null, params: ctx.params, id, ip: ctx.ip ?? null };
   if (Array.isArray(result?.ids) && result.ids.every((v): v is string => typeof v === "string")) envelope.ids = result.ids;
   if (withResult) envelope.result = ctx.result ?? null;
+  if (ctx.requestId !== undefined) envelope.requestId = ctx.requestId;
   return { name, envelope };
+}
+
+/** What an event goes back to, under the names a run's input and the log lines take. */
+export interface EventOrigin {
+  parentRunId?: string;
+  requestId?: string;
+}
+
+/**
+ * The run and the request the data of an event names. Both are absent for an event raised outside a pipeline,
+ * `requestId` also for one a release before 7.0 stored.
+ */
+export function eventOrigin(data: EventData): EventOrigin {
+  const requestId = typeof data.requestId === "string" ? requestIdOf(data.requestId) : undefined;
+  return { ...(typeof data.runId === "string" ? { parentRunId: data.runId } : {}), ...(requestId === undefined ? {} : { requestId }) };
+}
+
+/** An event run that did not succeed, under the keys its log lines take. */
+export interface FailedRun {
+  runId: string;
+  step?: string;
+  error: string;
+  code?: string;
+  /** The `details.reason` of the answer. */
+  reason?: string;
+}
+
+/** The {@link FailedRun} of a result with a status of 400 or above. */
+export function failedRunData(result: RunResult): FailedRun {
+  const { runId, step, code, error } = result;
+  const reason = result.details?.reason;
+  return { runId, ...(step === undefined ? {} : { step }), error: error ?? code ?? `status ${result.status}`, ...(code === undefined ? {} : { code }), ...(typeof reason === "string" ? { reason } : {}) };
 }
 
 /**
