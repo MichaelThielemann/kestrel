@@ -43,18 +43,16 @@ export function createStore(rt: Runtime) {
     });
   }
 
-  async function orphanedVariants(accounted: number): Promise<Result<{ sizes: string[]; variants: number }, KestrelError>> {
-    const total = await db.count(VARIANTS, {});
-    if (isErr(total)) return total;
-    if (total.value === accounted) return ok({ sizes: [], variants: 0 });
-    const declared = new Set(state.effective.map((size) => size.name));
-    const counts = new Map<string, number>();
-    const walked = await eachRow<Variant>(VARIANTS, {}, async (row) => {
-      if (!declared.has(row.size)) counts.set(row.size, (counts.get(row.size) ?? 0) + 1);
-      return ok(undefined);
-    });
-    if (isErr(walked)) return walked;
-    return ok({ sizes: [...counts.keys()].sort(), variants: [...counts.values()].reduce((sum, n) => sum + n, 0) });
+  async function storedSizeNames(): Promise<Result<string[], KestrelError>> {
+    const names: string[] = [];
+    for (let after = ""; ; ) {
+      const next = await db.findMany<Variant>(VARIANTS, { size: { gt: after } }, { sort: { size: "asc" }, limit: 1 });
+      if (isErr(next)) return next;
+      const [row] = next.value.items;
+      if (row === undefined) return ok(names);
+      after = row.size;
+      names.push(after);
+    }
   }
 
   async function readMedia(mediaId: string): Promise<Result<MediaFile | null, KestrelError>> {
@@ -239,5 +237,5 @@ export function createStore(rt: Runtime) {
     return ok(counts);
   }
 
-  return { currentVariants, raiseVariantsChanged, eachRow, orphanedVariants, readMedia, isHidden, hiddenAmong, readFraming, writeFraming, framingsOf, markHidden, eachMediaFile, rowsOfItem, ownerOf, variantsOf, variantCounts };
+  return { currentVariants, raiseVariantsChanged, eachRow, storedSizeNames, readMedia, isHidden, hiddenAmong, readFraming, writeFraming, framingsOf, markHidden, eachMediaFile, rowsOfItem, ownerOf, variantsOf, variantCounts };
 }

@@ -139,7 +139,7 @@ export function createAdmin(rt: Runtime) {
 
   const status: Images["status"] = async () => {
     const sizesOut: ImagesStatus["sizes"] = [];
-    let declaredVariants = 0;
+    const failedBySize = new Map<string, number>();
     for (const row of state.effective) {
       const [done, pending, planned, error, failed] = await Promise.all([
         db.count(VARIANTS, { size: row.name, state: "done" }),
@@ -153,23 +153,38 @@ export function createAdmin(rt: Runtime) {
       if (isErr(planned)) return planned;
       if (isErr(error)) return error;
       if (isErr(failed)) return failed;
-      declaredVariants += done.value + pending.value + planned.value + error.value + failed.value;
+      failedBySize.set(row.name, failed.value);
       sizesOut.push({ ...row, used: row.source === "registered", variants: { done: done.value, pending: pending.value + planned.value, error: error.value, failed: failed.value } });
     }
     const job = await rt.sync.currentJob();
     if (isErr(job)) return job;
-    const failedTotal = await db.count(VARIANTS, { state: "failed" });
-    if (isErr(failedTotal)) return failedTotal;
-    const recent = await db.findMany<Variant>(VARIANTS, { state: "failed" }, { sort: { updatedAt: "desc" }, limit: FAILURE_SAMPLE });
-    if (isErr(recent)) return recent;
+    const stored = await rt.store.storedSizeNames();
+    if (isErr(stored)) return stored;
+    const orphanedSizes = stored.value.filter((name) => !failedBySize.has(name)).sort();
+    let orphanedVariants = 0;
+    for (const name of orphanedSizes) {
+      const all = await db.count(VARIANTS, { size: name });
+      if (isErr(all)) return all;
+      const failed = await db.count(VARIANTS, { size: name, state: "failed" });
+      if (isErr(failed)) return failed;
+      orphanedVariants += all.value;
+      failedBySize.set(name, failed.value);
+    }
+    const recent: Variant[] = [];
+    let failedTotal = 0;
+    for (const [name, count] of failedBySize) {
+      if (count === 0) continue;
+      failedTotal += count;
+      const latest = await db.findMany<Variant>(VARIANTS, { size: name, state: "failed" }, { sort: { updatedAt: "desc" }, limit: FAILURE_SAMPLE });
+      if (isErr(latest)) return latest;
+      recent.push(...latest.value.items);
+    }
     const failed = {
-      variants: failedTotal.value,
-      recent: recent.value.items.map((row) => ({ mediaId: row.mediaId, size: row.size, attempts: row.attempts, error: row.error, code: failureCodeOf(row.errorCode), updatedAt: row.updatedAt })),
+      variants: failedTotal,
+      recent: recent.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, FAILURE_SAMPLE).map((row) => ({ mediaId: row.mediaId, size: row.size, attempts: row.attempts, error: row.error, code: failureCodeOf(row.errorCode), updatedAt: row.updatedAt })),
     };
-    if (!state.registrySeen) return ok({ sizes: sizesOut, job: job.value, orphaned: { sizes: [], variants: 0 }, registrySeen: state.registrySeen, failed });
-    const orphaned = await rt.store.orphanedVariants(declaredVariants);
-    if (isErr(orphaned)) return orphaned;
-    return ok({ sizes: sizesOut, job: job.value, orphaned: orphaned.value, registrySeen: state.registrySeen, failed });
+    const orphaned = state.registrySeen ? { sizes: orphanedSizes, variants: orphanedVariants } : { sizes: [], variants: 0 };
+    return ok({ sizes: sizesOut, job: job.value, orphaned, registrySeen: state.registrySeen, failed });
   };
 
   const remove: Images["remove"] = (mediaId) => {

@@ -13,7 +13,7 @@ export const ITEMS = "images_items";
 export const VARIANTS_SCHEMA: Schema = { mediaId: "string", size: "string", slot: { type: "string", unique: true }, spec: "string", width: "number", height: "number", format: "string", key: "string", bytes: "number", state: "string", error: "json", errorCode: "string", attempts: "number", updatedAt: "number", crop: "string", renderedCrop: "string", renders: "number", originalWidth: "number", originalHeight: "number" };
 
 /** The secondary indexes of {@link VARIANTS}. */
-export const VARIANT_INDEXES: readonly (readonly string[])[] = [["mediaId"]];
+export const VARIANT_INDEXES: readonly (readonly string[])[] = [["mediaId"], ["size", "state"]];
 
 /** The schema of {@link RETIRED} this release reads and writes. */
 export const RETIRED_SCHEMA: Schema = { mediaId: "string", file: "string", slot: { type: "string", unique: true }, retiredAt: "number" };
