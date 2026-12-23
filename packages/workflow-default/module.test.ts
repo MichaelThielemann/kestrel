@@ -516,3 +516,12 @@ describe("workflow/default schedules in a booted instance", () => {
     await expect(boot(overHttp, { pages: "default" }, { events: true, triggers: [...DUE, { http: "POST /due", pipeline: "dueOverHttp" }] })).rejects.toThrow(/has an HTTP trigger/);
   });
 });
+
+describe("workflow/default status of an unknown locale", () => {
+  it("answers 404 with the reason a transition gives", async () => {
+    const kestrel = await boot();
+    const page = await createDraft(kestrel);
+    const answer = await kestrel.run("pageWorkflow", { trigger, headers: as("editor"), params: { id: page.id }, query: { locale: "xx" } });
+    expect(answer).toMatchObject({ status: 404, error: 'workflow/default: locale "xx" is not configured', details: { reason: "unknown-locale" } });
+  });
+});

@@ -201,7 +201,9 @@ export default defineModule({
       const { collection } = plainArgument("status", arg, workflow.workflows);
       return async (ctx: Context) => {
         if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
-        const status = await workflow.status({ collection, documentId: ctx.params.id, locale: localeOf(ctx, workflow, false) }, actorOf(ctx));
+        const target = { collection, documentId: ctx.params.id, locale: localeOf(ctx, workflow, false) };
+        if (workflow.locate(target) === null) return ctx.fail("NOT_FOUND", `workflow/default: locale "${target.locale}" is not configured`, { reason: "unknown-locale" satisfies WorkflowReason });
+        const status = await workflow.status(target, actorOf(ctx));
         if (isErr(status)) return ctx.fail(status.error);
         if (status.value === null) return ctx.fail("NOT_FOUND", `workflow/default: no ${collection} "${ctx.params.id}" in that locale`);
         return ok({ ...ctx, result: status.value });
