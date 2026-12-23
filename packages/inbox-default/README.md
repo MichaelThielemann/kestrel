@@ -68,8 +68,10 @@ words separated by dots. `retentionDays` (default 30) is how long a message last
 // cron                       inbox.prune
 ```
 
-The messages concern a person's own account and jobs. A project that stores them keeps a per-user record, so settle who
-may know about it, such as a staff representation or a data-protection officer, before turning it on.
+The messages concern a person's own account and jobs, and with `workflow.missed` of `workflow-default` an entry the person
+planned a transition of: `params` then holds the entry, the planned time and the reason. A project that stores them keeps
+a per-user record, so settle who may know about it, such as a staff representation or a data-protection officer, before
+turning it on.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest

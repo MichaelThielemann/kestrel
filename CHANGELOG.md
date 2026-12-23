@@ -642,6 +642,10 @@ section and later are checked against the rule reference.
   missed, fails the start. Set `comment` to `"optional"` or `"none"` on such a transition, or set `schedulable` to
   `false`.
   Upgrade rule: none, by hand
+- `authn-single`: the module takes `authz@1` as an optional dependency, as `authn-multi` does, so an `authz@1` module of
+  your own that requires or optionally uses `authn@1` fails the boot as a dependency cycle. Take `authn@1` out of that
+  module: `can(identity, permission)` gets the signed-in identity with its claims.
+  Upgrade rule: `boot/<code>`
 
 - `contracts`, `renderer-plain`, `delivery-static`: **`renderer@2` replaces `renderer@1`**. The contract is
   `@michaelthielemann/kestrel-contracts/renderer2`; `render()` answers `{ kind: "rendered", ... }` or
@@ -1142,10 +1146,12 @@ section and later are checked against the rule reference.
   most `locale`, `total` and `latenessSeconds`), and names no person. An event that failed or was cut off by a crash is
   raised again with the same `eventId`. `workflow.loadMissed:<collection>` reads the schedule again in the event run and
   puts the account that planned it, or its successor, into the payload as `userId`; it ends the run when the schedule was
-  removed or planned anew. Without the new steps in a pipeline nothing changes. The new nullable column `announced` of
-  `workflow_schedules` keeps what was reported: a schedule missed before the update is never reported, one that is still
-  planned is reported when it is missed. A schedule refused as `invalid` leaves one warning in the log with the text of
-  the refusal. `examples/minimal` stores a message in the inbox for it.
+  removed or planned anew. Without `workflow.emitMissed` in a pipeline nothing is reported, and adding it reports only
+  what is missed from then on; a schedule planned before and missed afterwards counts. The new nullable column
+  `announced` of `workflow_schedules` keeps what was reported. A schedule refused as `invalid` leaves one warning in the
+  log with the text of the refusal. Boot warns when a pipeline raises `workflow.due` or `workflow.missed` and no trigger
+  listens to it, and when one runs `workflow.loadMissed` while none runs `workflow.emitMissed`. `examples/minimal` stores
+  a message in the inbox for a missed schedule.
 - `authn-single`, `authn-multi`: `authn.checkRecipient:<path>?permission=<permission>` guards an event run that notifies
   one account. It ends the run without an error when the account is gone, deactivated or without the permission in
   `authz@1`, naming the reason and no account, and fails it when either cannot be read, so a queue repeats it. It writes

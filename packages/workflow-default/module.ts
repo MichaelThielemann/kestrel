@@ -13,7 +13,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { first, stepFactory, type Context, type Step, type StepResult } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
-import { bootProblems } from "./checks.ts";
+import { bootProblems, runsStep, wiredByHalves } from "./checks.ts";
 import { configSchema, expandWorkflows } from "./definitions.ts";
 import { APPLY_INPUT, APPLY_QUERY, DUE_OUTPUT, ENTRY, EVENT_INPUT, SKIPPED, HISTORY_PAGE, LOCALE_QUERY, REASSIGN, SCHEDULE, SCHEDULE_INPUT, STATUS, guardArgument, historyQuery, plainArgument, transitionArgument, translationRefusalsArgument, type GuardArgument, type TransitionArgument } from "./describe.ts";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
@@ -194,7 +194,9 @@ export default defineModule({
     const problems = bootProblems(kestrel.describe(), workflow.workflows, workflow.events !== undefined);
     if (problems.length > 0) throw new Error(problems.join("\n"));
     const manifest = kestrel.describe();
+    workflow.reportsMissed = runsStep(manifest, "workflow.emitMissed");
     workflow.deletePipelineRuns = deletePipelineSteps(manifest, "workflow/default", ["workflow.translationRefusals"]);
+    for (const warning of wiredByHalves(manifest)) kestrel.warn?.(warning);
     const localized = Object.keys(workflow.workflows).filter((collection) => workflow.workflows[collection]?.localized === true);
     const refusing = (deletedBy: string, removed: readonly string[]) => removed.filter((type) => localized.includes(type) && workflow.deletePipelineRuns?.(deletedBy, removalGuardSpec(type)) === true);
     for (const warning of missingTranslationAnswers(manifest, "workflow.translationRefusals", refusing, "translation-refusals-without-workflow", "it does not say that a live translation keeps that pipeline from removing it")) kestrel.warn?.(warning);

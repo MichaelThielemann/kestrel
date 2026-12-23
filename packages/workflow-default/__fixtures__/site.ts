@@ -63,6 +63,8 @@ export interface SiteOptions {
   delivery?: "direct" | "queue";
   /** `false` leaves `workflow.missed` without a trigger, so a test runs `notifyMissedPages` itself. */
   notify?: boolean;
+  /** `false` leaves `workflow.emitMissed` out of the cron pipeline. */
+  report?: boolean;
   workflow?: Record<string, unknown>;
   tampering?: Tampering;
   logger?: Logger;
@@ -143,7 +145,7 @@ export const PAGE_FIELDS = {
 
 /** Boots the site with the workflow module of the package under test. */
 export async function bootSite(workflowModule: ModuleDefinition, options: SiteOptions = {}): Promise<Site> {
-  const { file = ":memory:", shared = false, delivery = "direct", notify = true, workflow = {}, tampering = {}, logger = silentLogger } = options;
+  const { file = ":memory:", shared = false, delivery = "direct", notify = true, report = true, workflow = {}, tampering = {}, logger = silentLogger } = options;
   const missed: EventData[] = [];
   const wrapped = tampered(tampering, missed);
   const kestrel = await boot({
@@ -167,7 +169,7 @@ export async function bootSite(workflowModule: ModuleDefinition, options: SiteOp
       http: null,
     },
     modules: { persistence: wrapped.persistence, content: contentModule, authz: wrapped.authz, authn: authnModule, events: wrapped.events, delivery: delivery === "queue" ? eventsQueue : eventsDirect, inbox: inboxModule, workflow: workflowModule },
-    pipelines: PIPELINES,
+    pipelines: report ? PIPELINES : [...PIPELINES.filter(({ name }) => name !== "emitDueTransitions"), definePipeline({ name: "emitDueTransitions", steps: ["workflow.emitDue"] })],
     logger,
     validateOutput: true,
   });

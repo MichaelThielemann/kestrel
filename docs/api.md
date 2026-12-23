@@ -532,7 +532,8 @@ for it, and the pipeline `inboxNewsMissed` puts one message into the inbox of th
 account that took over their entries: type `workflow.missed`, `params` with `collection`, `id`, `locale`, `transition`,
 `plannedAt`, `blocked.code` and, where the reason has them, `blocked.details.locale`, `blocked.details.total` and
 `blocked.details.latenessSeconds`, each under that flat name. Nobody gets one when the plan was removed or made anew
-before, or when that account is deactivated or lacks `news.manage`.
+before, or when that account is deactivated or lacks `news.manage`. When the event arrives after the account was deleted
+and before `reassignWorkflowActor` ran, nobody gets one either, not even the account that takes over the entries.
 
 ### Settings (single)
 
@@ -1322,6 +1323,7 @@ the *reference*: who wrote something and who was logged in when.
 | `audit_entries` | `identityId` (who acted), the client address `ip` and route params (which may carry a user id) per login and logout; the ids of the objects an event is about, the roles of an event emitted `?with=result`; the attempted username of a failed sign-in | the same event anonymises them — `identityId` becomes `null`, params naming that user are dropped, their id leaves the list of ids, and so is the username of a sign-in attempt that names the deleted user's login name; event, time and `ip` remain until `audit.prune` deletes everything older than `retentionDays` (default 90, 365 in this instance) via the nightly cron |
 | `mfa_factors` (`mfa-totp`) | `userId`, the sealed TOTP secret, the digests of the recovery codes | a pipeline on `user.deleted` that runs `mfa.forget` removes the row |
 | `authn_recoveries` (`authn-multi`), `mfa_recoveries` (`mfa-totp`) | per applied `recovery` a digest of name and hash and the time; the account's `userId` only while its event is not sent yet | the id is cleared when the event is sent. Deleting the user clears a pending one in `authn_recoveries` at once; one in `mfa_recoveries`, or of an account removed otherwise, is cleared at the next start, and nothing is sent for it. While the accounts cannot be read, the event stays pending. `restore --to local --scrub-accounts` clears the id in both |
+| `inbox_messages` (`inbox-default`) | per message the recipient's `userId`, the type, the time and whether it was read; for `workflow.missed` also the entry the person planned: its collection, id and locale, the transition, the planned time and the reason | the person removes it, `retentionDays` (30 by default) hides it and `inbox.prune` deletes it, it is the oldest beyond `maxPerUser`, or the `user.deleted` event deletes every message of the account |
 | `events_queue` (`events-queue`) | the whole event envelope as `payload` once an event has a subscriber; every envelope carries `identity` (`{ id, claims: { username, roles } }`) and `ip` | `events.purgeDone`, once a cron pipeline runs it, deletes delivered rows after `retentionDays` (7 by default); a dead letter stays until it is delivered again |
 | Replica generations (`replication-sqlite`) | copies of the whole database, password hashes and second factors included | a generation goes after `retentionSeconds` (48 hours by default); the newest is always kept |
 | Backups (`kestrel-ops`) | the whole database, password hashes and second factors included | `backup prune` keeps the newest backups per kind (`retention`, optionally `maxAgeDays`), see `packages/ops/README.md`, "Retention and prune"; a deleted account lives on in every backup taken before |
@@ -1339,17 +1341,17 @@ itself; `GET /admin/audit?identityId=cli` lists these. One with `recovery` comes
 
 **Access requests.** A copy of the data is `kestrel restore --to local <dir> --backup <id>` (with
 `kestrel-ops`; without it, read the SQLite file directly). The rows of one person are in `authn_users`
-(`id`, `username`), `audit_entries.identityId`, `revisions_entries.authorId` and `mfa_factors.userId`;
-an `events_queue` row names the person inside its `payload`.
+(`id`, `username`), `audit_entries.identityId`, `revisions_entries.authorId`, `mfa_factors.userId` and
+`inbox_messages.userId`; an `events_queue` row names the person inside its `payload`.
 
 **How a deletion runs.** `DELETE /users/:id` deletes the user and their sessions and emits
 `user.deleted` with `{ eventId, event, at, runId, identity, params, id, result: { ok: true, username,
 reassignTo: { id, name } | null } }` — ids, the deleted user's login name and the target's username
 snapshot, no secrets. With `events-queue` that payload stays in its table until `events.purgeDone` removes
-the delivered event after `retentionDays`. Three
-pipelines listen to it: `reassignRevisionAuthor` runs `authn.verifyUser:result.reassignTo` then
-`revisions.reassignAuthor`, `reassignWorkflowActor` runs the same check then `workflow.reassignActor`
-for the workflow history and schedules, and `anonymizeAuditUser` runs `audit.anonymize`, which also drops
+the delivered event after `retentionDays`. Four pipelines listen to it: `removeUserInbox` runs
+`inbox.removeUser`, which deletes the messages of the account, `reassignRevisionAuthor` runs
+`authn.verifyUser:result.reassignTo` then `revisions.reassignAuthor`, `reassignWorkflowActor` runs
+the same check then `workflow.reassignActor` for the workflow history and schedules, and `anonymizeAuditUser` runs `audit.anonymize`, which also drops
 `result.username` from the sign-in entries that name it. When the target is gone by the time the event
 is delivered, `reassignRevisionAuthor` and `reassignWorkflowActor` both fail and leave their rows as
 they were; `POST /admin/users/:id/revisions/reassign` and `POST /admin/users/:id/workflow/reassign` run

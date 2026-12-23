@@ -45,7 +45,7 @@ export interface ScheduleRow extends Document {
   state: "pending" | "running" | "missed";
   blocked: TransitionBlock | null;
   claimedUntil: number;
-  /** Whether a missed schedule was reported; `null` while it is not missed, and on one that was missed before this was stored. */
+  /** Whether a missed schedule was reported; `null` while it is not missed, and on one that was missed while nothing reported them, see {@link WorkflowDefault.reportsMissed}. */
   announced: boolean | null;
 }
 
@@ -90,6 +90,8 @@ export interface WorkflowDefault extends Workflow {
   workflows: Readonly<Record<string, ExpandedWorkflow>>;
   defaultLocale: string;
   locales: readonly string[] | null;
+  /** Whether a pipeline runs `workflow.emitMissed`. Only then does a schedule marked missed wait for its report, so a site that wires the step later does not report what it missed before. */
+  reportsMissed: boolean;
   locate(target: WorkflowTarget): Located | null;
   storedState(located: Located): Promise<Result<StoredState, WorkflowError>>;
   /** Checks staleness, state and conditions, writes the field through `content@1` and records history. */
@@ -132,9 +134,9 @@ export function storageFailure(error: KestrelError): Err<WorkflowError> {
   return err(storageError(error));
 }
 
-function contentError(error: KestrelError): WorkflowError {
+function contentError(error: KestrelError, hint?: string): WorkflowError {
   const code = error.code === "NOT_FOUND" || error.code === "CONFLICT" || error.code === "VALIDATION" ? error.code : "TRANSIENT";
-  return failure(code, error.message, { ...(error.details === undefined ? {} : { details: error.details }), cause: error });
+  return failure(code, error.message, { ...(error.details === undefined ? {} : { details: error.details }), ...(hint === undefined || code === "TRANSIENT" ? {} : { hint }), cause: error });
 }
 
 interface Refusal {
@@ -311,7 +313,7 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     if (located === null) return err(noTarget(request.target));
     const { target, workflow } = located;
     const transition = workflow.definition.transitions[request.transition];
-    if (transition === undefined) return err(failure("VALIDATION", `workflow/default: "${target.collection}" has no transition "${request.transition}"`));
+    if (transition === undefined) return err(failure("VALIDATION", `workflow/default: "${target.collection}" has no transition "${request.transition}"`, { hint: `name the transition "${request.transition}" in the workflow of "${target.collection}" again, or plan one it has` }));
     const comment = transition.comment === "none" ? null : (request.comment?.trim() || null);
     if (transition.comment === "required" && comment === null) return err(failure("VALIDATION", `workflow/default: "${request.transition}" needs a comment`, { details: { reason: "comment" satisfies WorkflowReason } }));
     const readIn = readerOf(located);
@@ -328,7 +330,7 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     if (isErr(refusal)) return refusal;
     if (refusal.value !== null) return err(blocked(refusal.value));
     const written = await content.update(target.collection, target.documentId, { [workflow.definition.field]: transition.to }, locales === null ? {} : { locale: target.locale });
-    if (isErr(written)) return err(contentError(written.error));
+    if (isErr(written)) return err(contentError(written.error, request.scheduledBy === undefined ? undefined : "correct the document and plan the transition again"));
     const scheduledBy = request.scheduledBy ?? null;
     const row = await db.createOne<HistoryRow>(HISTORY, {
       id: randomUUID(),
@@ -354,7 +356,7 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
   };
 
   const markMissed = async (row: ScheduleRow, held: Record<string, unknown>, block: TransitionBlock): Promise<Result<boolean, WorkflowError>> => {
-    const marked = await db.updateMany<ScheduleRow>(SCHEDULES, { id: row.id, ...held }, { state: "missed", blocked: block, claimedUntil: 0, announced: false });
+    const marked = await db.updateMany<ScheduleRow>(SCHEDULES, { id: row.id, ...held }, { state: "missed", blocked: block, claimedUntil: 0, announced: instance.reportsMissed ? false : null });
     if (isErr(marked)) return storageFailure(marked.error);
     return ok(marked.value === 1);
   };
@@ -385,6 +387,7 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     workflows,
     defaultLocale,
     locales,
+    reportsMissed: false,
     locate,
     run,
 
@@ -511,7 +514,8 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
         if (!marked.value) return ok({ skipped: "gone" });
         if (block.code === "invalid") {
           const { id, collection, documentId, locale, transition } = row;
-          logWarn(logger, "workflow/default: a planned transition did not run because the document was refused as invalid; the schedule is marked missed", { scheduleId: id, collection, documentId, locale, transition, error: done.error.message, hint: "correct the document and plan the transition again" });
+          const { message: error, hint } = done.error;
+          logWarn(logger, "workflow/default: a planned transition was refused and did not run; the schedule is marked missed", { scheduleId: id, collection, documentId, locale, transition, error, ...(hint === undefined ? {} : { hint }) });
         }
         return ok({ missed: block });
       }

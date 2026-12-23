@@ -320,6 +320,38 @@ describe("a missed schedule while something is down", () => {
   });
 });
 
+describe("a site that reports missed schedules later", () => {
+  it("raises nothing for what it missed until then, and reports what it misses from then on", async () => {
+    const file = databaseFile();
+    const before = await bootSite(module, { file, report: false, notify: false });
+    await before.addUser("edda", ["editor"]);
+    const { page, plan } = await emptyPlanned(before);
+    pass(2 * MINUTE);
+    expect(await before.cron()).toEqual({ emitted: 1, late: 0, failed: [] });
+    expect((await before.run("pageWorkflow", "edda", { params: { id: page } })).result).toMatchObject({ schedules: [{ id: plan, state: "missed", blocked: { code: "incomplete" } }] });
+    await before.kestrel.stop();
+
+    const s = await site({ file });
+    pass(CLAIM + 1);
+    expect(await s.cron()).toMatchObject({ missed: { emitted: 0, failed: [] } });
+    const { plan: later } = await emptyPlanned(s);
+    pass(2 * MINUTE);
+    await s.cron();
+    expect(s.missed.map(({ eventId }) => eventId)).toEqual([later]);
+    expect(await s.inbox("edda")).toHaveLength(1);
+  });
+});
+
+describe("a site that wires only one half of the report", () => {
+  const warned = async (options: SiteOptions) => (await site(options)).kestrel.warnings.flatMap((warning) => (warning.code === "module-warning" ? [[warning.module, warning.check, warning.pipeline]] : []));
+
+  it("is warned at boot, a complete one is not", async () => {
+    expect(await warned({})).toEqual([]);
+    expect(await warned({ notify: false })).toEqual([["workflow/default", "schedule-event-without-trigger", "emitDueTransitions"]]);
+    expect(await warned({ report: false })).toEqual([["workflow/default", "missed-schedules-not-reported", "notifyMissedPages"]]);
+  });
+});
+
 describe("schedules from before the update", () => {
   const BEFORE = { collection: "string", documentId: "string", locale: "string", transition: "string", at: "number", byId: "string", byName: "string", createdAt: "number", state: "string", blocked: "json", claimedUntil: "number" } as const;
 

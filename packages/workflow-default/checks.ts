@@ -1,11 +1,14 @@
 import { isContentWrite } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
-import type { Manifest, PipelineStepManifest } from "@michaelthielemann/kestrel";
+import type { Manifest, ModuleWarningInput, PipelineStepManifest } from "@michaelthielemann/kestrel";
 import type { ExpandedWorkflow } from "./definitions.ts";
 
 const GATED = new Set(["workflow.apply", "workflow.schedule", "workflow.unschedule"]);
 const UNTRIGGERED = new Set(["workflow.applyScheduled", "workflow.emitDue", "workflow.emitMissed", "workflow.loadMissed"]);
-const RAISES: Readonly<Record<string, string>> = { "workflow.emitDue": "workflow.due", "workflow.emitMissed": "workflow.missed" };
+const RAISES: Readonly<Record<string, { event: string; unheard: string }>> = {
+  "workflow.emitDue": { event: "workflow.due", unheard: "no planned transition runs; add a trigger on workflow.due to a pipeline that runs workflow.applyScheduled:<collection>" },
+  "workflow.emitMissed": { event: "workflow.missed", unheard: "nobody is told of a missed schedule and it is not reported later; add a trigger on workflow.missed to a pipeline that runs workflow.loadMissed:<collection>, or remove workflow.emitMissed" },
+};
 const ATOMIC = new Set(["workflow.apply", "workflow.applyScheduled"]);
 
 function argumentOf(step: PipelineStepManifest): string {
@@ -37,7 +40,7 @@ export function bootProblems(manifest: Manifest, workflows: Readonly<Record<stri
         if (!before.some((earlier) => earlier.spec === `authz.require:${permission}`)) problems.push(`${where} runs ${step.spec} without authz.require:${permission} before it`);
       }
       const raised = RAISES[step.name];
-      if (raised !== undefined && !hasEvents) problems.push(`${where} runs ${step.spec}, which raises ${raised} through events@1, and no module provides it`);
+      if (raised !== undefined && !hasEvents) problems.push(`${where} runs ${step.spec}, which raises ${raised.event} through events@1, and no module provides it`);
       if (ATOMIC.has(step.name) && step.atomic === undefined) problems.push(`${where} runs ${step.spec} outside an atomic group; the stale check and the state write need one transaction`);
       if (UNTRIGGERED.has(step.name) && httpPipelines.has(pipeline.name)) problems.push(`${where} runs ${step.spec} and has an HTTP trigger; it may run only from a cron or an event`);
       if (!contentModules.has(step.module) || !isContentWrite(step.description)) return;
@@ -56,4 +59,30 @@ export function bootProblems(manifest: Manifest, workflows: Readonly<Record<stri
     });
   }
   return problems;
+}
+
+/** The part of a booted manifest {@link wiredByHalves} reads. */
+export type SchedulePipelines = Pick<Manifest, "triggers"> & { pipelines: ReadonlyArray<{ name: string; steps: ReadonlyArray<{ spec: string; name: string }> }> };
+
+/** Whether a pipeline of the instance runs the step `name`. */
+export function runsStep(manifest: Pick<SchedulePipelines, "pipelines">, name: string): boolean {
+  return manifest.pipelines.some((pipeline) => pipeline.steps.some((step) => step.name === name));
+}
+
+/**
+ * Every schedule step whose other half is missing, shaped for `kestrel.warn`: one that raises an event no trigger
+ * listens to, and `workflow.loadMissed` without a pipeline that raises what it waits for.
+ */
+export function wiredByHalves(manifest: SchedulePipelines): ModuleWarningInput[] {
+  const heard = new Set(manifest.triggers.events.map(({ event }) => event));
+  const reported = runsStep(manifest, "workflow.emitMissed");
+  return manifest.pipelines.flatMap(({ name: pipeline, steps }) =>
+    steps.flatMap(({ name, spec }) => {
+      const runs = `pipeline "${pipeline}" runs ${spec}, but`;
+      const raised = RAISES[name];
+      if (raised !== undefined && !heard.has(raised.event)) return [{ check: "schedule-event-without-trigger", pipeline, message: `${runs} no trigger listens to ${raised.event}, so ${raised.unheard}` }];
+      if (name !== "workflow.loadMissed" || reported) return [];
+      return [{ check: "missed-schedules-not-reported", pipeline, message: `${runs} no pipeline runs workflow.emitMissed, so no missed schedule reaches it; add workflow.emitMissed behind workflow.emitDue in the cron pipeline` }];
+    }),
+  );
 }

@@ -23,7 +23,7 @@ async function harness() {
   const lines: unknown[] = [];
   const keep = (message: string, data?: Record<string, unknown>) => void lines.push([message, data]);
   const logger: Logger = { step: () => {}, info: keep, warn: keep, error: keep };
-  const process = async (inWrite: { store?: (patch: Record<string, unknown>) => Promise<void>; content?: Content["update"] } = {}) => {
+  const process = async (inWrite: { store?: (patch: Record<string, unknown>) => Promise<void>; content?: Content["update"]; read?: Content["get"]; config?: typeof CONFIG } = {}) => {
     const store: Persistence = {
       ...db,
       updateMany: async (collection, filter, patch) => {
@@ -31,8 +31,11 @@ async function harness() {
         return db.updateMany(collection, filter, patch);
       },
     };
-    const own: Content = { ...content, ...(inWrite.content === undefined ? {} : { update: inWrite.content }) };
-    return { workflow: await createWorkflowDefault(CONFIG, expandWorkflows(CONFIG, WORKFLOW_TEST_MODEL), { db: store, content: own, now, logger }), missed: createMissedSchedules(CONFIG, { db: store, now }) };
+    const own: Content = { ...content, ...(inWrite.content === undefined ? {} : { update: inWrite.content }), ...(inWrite.read === undefined ? {} : { get: inWrite.read }) };
+    const config = inWrite.config ?? CONFIG;
+    const workflow = await createWorkflowDefault(config, expandWorkflows(config, WORKFLOW_TEST_MODEL), { db: store, content: own, now, logger });
+    workflow.reportsMissed = true;
+    return { workflow, missed: createMissedSchedules(config, { db: store, now }) };
   };
   const first = await process();
   const article = expectOk(await content.create("articles", { title: "Spring", status: "draft" }, { locale: "de" }));
@@ -125,15 +128,49 @@ describe("a schedule two processes work on", () => {
     at(LATE + 60_001);
     expect(expectOk(await second.missed.claim())).toHaveLength(1);
   });
+
+  it("is recorded as reported only while it is missed and waits for its report", async () => {
+    const { process, stored, at } = await harness();
+    const { workflow, missed } = await process();
+    const planned = await stored();
+    if (planned === null) throw new Error("no schedule is stored");
+    expectOk(await missed.recordAnnounced(planned));
+    expect(await stored()).toEqual(planned);
+    workflow.reportsMissed = false;
+    at(LATE);
+    expect(expectOk(await workflow.claimDue())).toEqual({ won: [], late: 1 });
+    expectOk(await missed.recordAnnounced(planned));
+    expect(await stored()).toMatchObject({ state: "missed", announced: null });
+  });
 });
 
 describe("a schedule that is refused as invalid", () => {
+  const REFUSED = "workflow/default: a planned transition was refused and did not run; the schedule is marked missed";
+
   it("leaves one warning with the stored text and no person", async () => {
     const { process, plan, target, lines, at } = await harness();
     const { workflow } = await process({ content: async () => err(failure("VALIDATION", "the title is too long")) });
     at(2001);
     expect(expectOk(await workflow.applyScheduled(plan.id))).toEqual({ missed: { code: "invalid", details: { message: "the title is too long" } } });
-    expect(lines).toEqual([[expect.stringContaining("workflow/default"), { scheduleId: plan.id, ...target, transition: "publish", error: "the title is too long", hint: "correct the document and plan the transition again" }]]);
+    expect(lines).toEqual([[REFUSED, { scheduleId: plan.id, ...target, transition: "publish", error: "the title is too long", hint: "correct the document and plan the transition again" }]]);
+  });
+
+  it("names the workflow and not the document when the transition is no longer in it", async () => {
+    const { process, plan, target, lines, at } = await harness();
+    const renamed = configSchema.parse({ collections: { articles: { transitions: { release: { from: "draft", to: "published", schedulable: true } } } }, claimSeconds: 60, latenessSeconds: 600 });
+    const { workflow } = await process({ config: renamed });
+    at(2001);
+    const error = 'workflow/default: "articles" has no transition "publish"';
+    expect(expectOk(await workflow.applyScheduled(plan.id))).toEqual({ missed: { code: "invalid", details: { message: error } } });
+    expect(lines).toEqual([[REFUSED, { scheduleId: plan.id, ...target, transition: "publish", error, hint: 'name the transition "publish" in the workflow of "articles" again, or plan one it has' }]]);
+  });
+
+  it("leaves a warning without a fix when the document could not be judged", async () => {
+    const { process, plan, target, lines, at } = await harness();
+    const { workflow } = await process({ read: async () => err(failure("VALIDATION", "the id is not one of this store")) });
+    at(2001);
+    expect(expectOk(await workflow.applyScheduled(plan.id))).toMatchObject({ missed: { code: "invalid" } });
+    expect(lines).toEqual([[REFUSED, { scheduleId: plan.id, ...target, transition: "publish", error: "the id is not one of this store" }]]);
   });
 
   it("is the only reason that leaves one", async () => {

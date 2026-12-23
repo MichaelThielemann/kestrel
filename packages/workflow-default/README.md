@@ -212,13 +212,18 @@ transition that it did not run. They and the event `workflow.missed` belong to t
 | `params` | `{ id, locale }` |
 
 The full reason, such as the gaps of `incomplete`, is in `schedules` of `workflow.status`. For `invalid`, the module
-logs one warning with the schedule and the text of the refusal.
+logs one warning with the schedule and the text of the refusal, whether a pipeline runs `workflow.emitMissed` or not.
 
 The write that marks a schedule `missed` also marks it as not reported. `workflow.emitMissed` claims such schedules for
 `claimSeconds`, oldest first and at most `dueBatch`, raises the event and records it as raised. When the emit fails or
 the process ends in between, the event is raised again after the claim expired, with the same `eventId`; a receiver that
 must act once compares it, as `inbox.deliver` does. The step adds `missed: { emitted, failed }` to the result.
-Schedules marked `missed` by a release without the step are never reported.
+Only a schedule marked `missed` while a pipeline runs `workflow.emitMissed` is reported. One that was missed before, by an
+earlier release or without the step in a pipeline, never is, so adding the step raises no events for the past.
+
+Boot warns (`schedule-event-without-trigger`) for a pipeline that runs `workflow.emitDue` or `workflow.emitMissed`
+without a trigger on the event it raises, and (`missed-schedules-not-reported`) for one that runs `workflow.loadMissed`
+while no pipeline runs `workflow.emitMissed`.
 
 A pipeline per collection turns the event into a message:
 
@@ -236,8 +241,10 @@ definePipeline({
 `workflow.loadMissed` reads the schedule again and puts the account that planned it into the payload as `userId`; after
 `workflow.reassignActor` that is the successor. It ends the run with `{ skipped }` for an event of another collection
 (`collection`), a schedule that was removed, planned anew or deleted with its document (`gone`), and a schedule whose
-account was removed without a successor (`no-planner`). A failure to read it fails the run. `events-queue` repeats a
-failed run; `events-direct` does not, so there the message is lost.
+account was removed without a successor (`no-planner`). When the event arrives after the account was deleted and before
+`workflow.reassignActor` ran, `authn.checkRecipient` finds no account and nobody gets a message, the successor neither.
+A failure to read it fails the run. `events-queue` repeats a failed run; `events-direct` does not, so there the message
+is lost.
 
 **Without locales.** When the content model declares no locales, targets and history use the locale `*`.
 When the status field is not localized, every locale of a document shares one state; the module answers
