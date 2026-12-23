@@ -5,6 +5,7 @@ import { silentLogger } from "../logger.ts";
 import type { RunResult, Runner } from "../runner.ts";
 import { BodyTooLarge, DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_JSON_BODY_BYTES, bodyRefusal, buildResponse, clientIpResolver, forwardingWarner, createHttpServer, disposition, errorResponse, handleHttp, hasDotSegment, jsonBodyLimit, matchRoute, parseQuery, parseRequestBody, parseRoute, readRequestBody, responseForRun, routePattern, UnsupportedMediaType, type HttpRequestInput } from "./http.ts";
 import { listen } from "./listen.ts";
+import { boundaryCast } from "../cast.ts";
 
 describe("http routes", () => {
   const routes = [parseRoute("GET /pages/:id", "readPage"), parseRoute("POST /pages", "createPage"), parseRoute("GET /", "home")];
@@ -949,5 +950,26 @@ describe("bodyRefusal", () => {
     expect(bodyRefusal(new Error("aborted"), request("ECONNRESET")).reason).toBe("body not received: connection closed");
     expect(bodyRefusal(new Error("aborted"), request("EPIPE")).reason).toBe("body not received: connection closed");
     expect(bodyRefusal(new Error("aborted"), request("HPE_INVALID_EOF_STATE")).reason).toBe("body not received: connection closed");
+  });
+
+  it("keeps the text of an error it does not know out of the answer and names it in the log reason", () => {
+    const unknown = Object.assign(new Error("EIO: i/o error, read '/srv/spool/upload-7'"), { code: "EIO" });
+    const refusal = bodyRefusal(unknown, request());
+    expect(refusal.response.status).toBe(400);
+    expect(JSON.parse(String(refusal.response.body))).toMatchObject({ error: "the request body could not be read", code: "VALIDATION" });
+    expect(refusal.reason).toBe("body not read: EIO: i/o error, read '/srv/spool/upload-7'");
+    expect(bodyRefusal("gone", request()).reason).toBe("body not read: gone");
+  });
+
+  it("tells the caller what is wrong with a body that arrived", async () => {
+    const refusalOf = async (contentType: string, body: string) => {
+      const refusal = bodyRefusal(await parseRequestBody(contentType, Buffer.from(body)).catch((error: unknown) => error), request());
+      return [boundaryCast<{ error: string }>(JSON.parse(String(refusal.response.body)), "json").error, refusal.reason];
+    };
+    expect(await refusalOf("application/json", "[1]")).toEqual(["invalid body: body must be a JSON object", "invalid body: body must be a JSON object"]);
+    expect(await refusalOf("multipart/form-data", "x")).toEqual(["invalid body: invalid multipart body: missing or malformed boundary", "invalid multipart body: missing or malformed boundary"]);
+    const [error, reason] = await refusalOf("application/json", "{");
+    expect(error).toMatch(/^invalid body: .*JSON/);
+    expect(reason).toBe("invalid body: malformed JSON");
   });
 });

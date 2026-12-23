@@ -5,6 +5,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { generateOpenApi } from "./index.ts";
 
 interface OpenApiResponse {
+  description?: string;
   headers?: unknown;
   content: { "application/json": { schema: Record<string, unknown> } };
 }
@@ -148,6 +149,7 @@ describe("kestrel-openapi", () => {
     const create = doc.paths["/pages"]?.post;
     expect(create?.responses["500"]?.headers).toBeUndefined();
     expect(create?.responses["503"]?.headers).toEqual({ "Retry-After": { description: "seconds until the client may retry", schema: { type: "integer" } } });
+    expect(create?.responses["503"]?.description).toBe("could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After");
     const upload = doc.paths["/media"]?.post;
     expect(upload?.responses["401"]?.headers).toBeUndefined();
   });

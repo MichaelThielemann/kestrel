@@ -47,6 +47,9 @@ section and later are checked against the rule reference.
   `internal error`, a body that did not arrive 408 with `request body not received within the server timeout` instead of
   `request timeout`. The codes are the same.
   Upgrade rule: none, by hand
+- `core`: a body that could not be read for a reason the server does not know answers 400 with
+  `the request body could not be read` instead of the text of that error, which the `reason` of the `http` line has.
+  Upgrade rule: none, by hand
 - `core`: `start()` rejects with a `KestrelBootError` of the code `listen-failed` when it cannot listen, where it was
   Node's error; that one is its `cause`, with `EADDRINUSE` and the like in `cause.code`.
   Upgrade rule: none, by hand
@@ -1088,6 +1091,8 @@ section and later are checked against the rule reference.
   so the status no longer holds up the server on a large library: at 90,000 variants a few milliseconds while few of
   them failed, about 40 ms when all did, where it took about a second. The index is built once at the first start and
   takes well under a second at that size; 6.x runs on the same database with it.
+- `openapi`: the default description of a 503 answer says that `retryable` decides whether to repeat the request, where it
+  promised that a repetition after `Retry-After` helps.
 - `images-default`: one process renders one picture at a time. Wirings that rendered several at once now render one
   after another: `events-direct`, `events-queue` with `relayPipelines: "all"` (its default) and `events.relay` in the
   upload pipeline, and `generateImageVariants` and `refreshImageVariants` in separate lanes. Uploads that arrive

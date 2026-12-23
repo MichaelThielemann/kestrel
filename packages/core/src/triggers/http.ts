@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import { createServer, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { isBinaryResult, requestIdOf, type ContextInput, type UploadedFile } from "../context.ts";
 import type { InstanceHealth } from "../defineModule.ts";
+import { errorData } from "../errorData.ts";
 import { failure, type CoreCode } from "../errors.ts";
 import { logWarn, type Logger } from "../logger.ts";
 import type { RunResult, Runner } from "../runner.ts";
 import { createAllowlist } from "./allowlist.ts";
-import { BodyReadTimeout, BodyTooLarge, DEFAULT_MAX_BODY_BYTES, jsonBodyLimit, readRequestBody } from "./bodyRead.ts";
+import { BodyReadTimeout, BodyTooLarge, DEFAULT_MAX_BODY_BYTES, InvalidBody, jsonBodyLimit, readRequestBody } from "./bodyRead.ts";
 import { httpLogLine, logHttpCrash, logHttpLine } from "./httpLog.ts";
 import { isRecord } from "../guards.ts";
 
@@ -162,7 +163,7 @@ export function isMultipart(contentType: string): boolean {
   return (contentType.split(";", 1)[0] ?? "").trim().toLowerCase() === "multipart/form-data";
 }
 
-class InvalidMultipart extends Error {
+class InvalidMultipart extends InvalidBody {
   constructor(reason: string) {
     super(`invalid multipart body: ${reason}`);
   }
@@ -300,7 +301,7 @@ export async function parseRequestBody(contentType: string, body: Uint8Array, li
   const mediaType = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
   if (!JSON_TYPE.test(mediaType)) throw new UnsupportedMediaType(`content type "${mediaType}" is not supported; send application/json or multipart/form-data`);
   const parsed: unknown = JSON.parse(text);
-  if (!isRecord(parsed)) throw new Error("body must be a JSON object");
+  if (!isRecord(parsed)) throw new InvalidBody("body must be a JSON object");
   return { payload: parsed, files: [] };
 }
 
@@ -616,18 +617,16 @@ function errorCode(value: unknown): string | undefined {
   return isRecord(value) && typeof value.code === "string" ? value.code : undefined;
 }
 
-function bodyReason(err: unknown): string {
-  if (err instanceof SyntaxError) return "invalid body: malformed JSON";
-  const message = err instanceof Error ? err.message : "unreadable";
-  return message.startsWith("invalid ") ? message : `invalid body: ${message}`;
+function bodyReason(err: SyntaxError | InvalidBody): string {
+  return err instanceof SyntaxError ? "invalid body: malformed JSON" : `${err.message.startsWith("invalid ") ? "" : "invalid body: "}${err.message}`;
 }
 
 /**
  * Maps an error thrown by `readRequestBody` or `parseRequestBody` to the refusal for it: 413 for
  * `BodyTooLarge`, 415 for `UnsupportedMediaType`, 408 when the server's request timeout or the `timeoutMs` of
  * `readRequestBody` ended the read, 400 `invalid body: malformed HTTP framing` when the HTTP parser rejected the framing (not a connection that ended early), 400
- * `body not received: connection closed` when the client closed the connection first, and
- * 400 `invalid body: …` for a body that arrived but does not parse.
+ * `body not received: connection closed` when the client closed the connection first, 400 `invalid body: …`
+ * for a body that arrived but does not parse, and 400 for any other error, whose text only the `reason` names.
  */
 export function bodyRefusal(err: unknown, req: BodyRequest, requestId?: string): BodyRefusal {
   const contentLength = req.headers["content-length"];
@@ -640,7 +639,8 @@ export function bodyRefusal(err: unknown, req: BodyRequest, requestId?: string):
   const socketCode = errorCode(socketError);
   if (socketCode?.startsWith("HPE_") === true && socketCode !== "HPE_INVALID_EOF_STATE") return { response: errorResponse(400, "invalid body: malformed HTTP framing", requestId), reason: "invalid body: malformed HTTP framing" };
   if (socketError !== null || errorCode(err) === "ECONNRESET") return withDeclared({ response: errorResponse(400, "connection closed before the request body was received", requestId), reason: "body not received: connection closed" });
-  return { response: errorResponse(400, `invalid body: ${err instanceof Error ? err.message : String(err)}`, requestId), reason: bodyReason(err) };
+  if (err instanceof SyntaxError || err instanceof InvalidBody) return { response: errorResponse(400, `invalid body: ${err.message}`, requestId), reason: bodyReason(err) };
+  return { response: errorResponse(400, "the request body could not be read", requestId), reason: `body not read: ${errorData(err).error}` };
 }
 
 function bodyLimit(contentType: string, maxBodyBytes: number, maxJsonBodyBytes: number | undefined): number {

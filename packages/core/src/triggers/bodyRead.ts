@@ -1,5 +1,8 @@
 export class BodyTooLarge extends Error {}
 
+/** A body that arrived but does not parse; the message says why and answers the caller. */
+export class InvalidBody extends Error {}
+
 /** The limit for a body that is not `multipart/form-data` when none is configured: 1 MiB. */
 export const DEFAULT_MAX_JSON_BODY_BYTES = 1024 * 1024;
 

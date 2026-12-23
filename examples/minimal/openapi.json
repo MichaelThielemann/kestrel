@@ -381,7 +381,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -550,7 +550,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -663,7 +663,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -767,7 +767,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -980,7 +980,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -1132,7 +1132,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -1286,7 +1286,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -1672,7 +1672,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -1830,7 +1830,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -1981,7 +1981,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -2084,7 +2084,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -2214,7 +2214,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -2330,7 +2330,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -2948,7 +2948,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -3269,7 +3269,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -3425,7 +3425,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -3529,7 +3529,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -3658,7 +3658,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -3799,7 +3799,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -4083,7 +4083,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -4238,7 +4238,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -4405,7 +4405,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -4633,7 +4633,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -5099,7 +5099,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -5284,7 +5284,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -6042,7 +6042,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -6249,7 +6249,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -6706,7 +6706,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -6913,7 +6913,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -7211,7 +7211,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -7477,7 +7477,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -7710,7 +7710,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -7974,7 +7974,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -8213,7 +8213,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -8450,7 +8450,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -8688,7 +8688,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -8892,7 +8892,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -10324,7 +10324,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -10437,7 +10437,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -10628,7 +10628,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -10779,7 +10779,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -10883,7 +10883,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -11086,7 +11086,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -11283,7 +11283,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -11866,7 +11866,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -12002,7 +12002,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -12129,7 +12129,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -12309,7 +12309,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -12494,7 +12494,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -12723,7 +12723,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -12895,7 +12895,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -13127,7 +13127,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -13315,7 +13315,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -13423,7 +13423,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -13541,7 +13541,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -13678,7 +13678,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -13896,7 +13896,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -15152,7 +15152,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -15363,7 +15363,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -15493,7 +15493,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -15906,7 +15906,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -16207,7 +16207,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -16318,7 +16318,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -16453,7 +16453,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -16670,7 +16670,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -16767,7 +16767,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -16869,7 +16869,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -17104,7 +17104,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -17236,7 +17236,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -17638,7 +17638,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -17880,7 +17880,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -18095,7 +18095,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -18362,7 +18362,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -18553,7 +18553,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -18845,7 +18845,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -19016,7 +19016,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -19712,7 +19712,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -20229,7 +20229,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -20339,7 +20339,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -20800,7 +20800,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -21038,7 +21038,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -21141,7 +21141,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -21229,7 +21229,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -21346,7 +21346,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -21592,7 +21592,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -21761,7 +21761,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -21873,7 +21873,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -22066,7 +22066,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -22312,7 +22312,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -22457,7 +22457,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -22669,7 +22669,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -22811,7 +22811,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -23005,7 +23005,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -23125,7 +23125,7 @@
             }
           },
           "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
+            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
