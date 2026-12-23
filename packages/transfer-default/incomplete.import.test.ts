@@ -67,6 +67,7 @@ const TYPES = {
   settings: { kind: "single" as const, fields: { title } },
   posts: { kind: "multi" as const, fields: { title, status: { ...status, localized: true } }, completeWhen: { field: "status", equals: "published" } },
   events: { kind: "multi" as const, fields: { title, status: { ...status, localized: true } }, completeWhen: { field: "status", equals: "published" } },
+  links: { kind: "multi" as const, fields: { title: { type: "text" as const, required: true }, post: { type: "ref" as const, to: "posts", required: true } } },
   notes: { kind: "multi" as const, fields: { title, owner: { type: "text" as const, required: true } } },
 };
 
@@ -83,6 +84,7 @@ const SAVE: PipelineDefinition[] = [
   definePipeline({ name: "updatePost", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.update:posts"] }] }),
   definePipeline({ name: "createEvent", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["references.check:events", "workflow.guard:events", "content.create:events", "references.index:events"] }] }),
   definePipeline({ name: "updateEvent", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["references.check:events", "workflow.guard:events", "content.update:events", "references.index:events"] }] }),
+  definePipeline({ name: "createLink", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["references.check:links", "content.create:links", "references.index:links"] }] }),
   definePipeline({ name: "createNote", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.create:notes"] }] }),
   definePipeline({ name: "updateNote", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.update:notes"] }] }),
   definePipeline({ name: "setSettings", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.complete:settings", "content.set:settings"] }] }),
@@ -99,6 +101,7 @@ const ROUTES: TransferRoute[] = [
   { pipeline: "importUpdatePost", save: "updatePost", kind: "update", collection: "posts" },
   { pipeline: "importCreateEvent", save: "createEvent", kind: "create", collection: "events" },
   { pipeline: "importUpdateEvent", save: "updateEvent", kind: "update", collection: "events" },
+  { pipeline: "importCreateLink", save: "createLink", kind: "create", collection: "links" },
   { pipeline: "importCreateNote", save: "createNote", kind: "create", collection: "notes" },
   { pipeline: "importUpdateNote", save: "updateNote", kind: "update", collection: "notes" },
   { pipeline: "importSetSettings", save: "setSettings", kind: "set", collection: "settings" },
@@ -135,7 +138,7 @@ async function boot(content: Record<string, unknown> = {}): Promise<Kestrel> {
         { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
         { use: "./blobstore.ts", config: {} },
         { use: "@michaelthielemann/kestrel-content-default", config: { locales: ["de", "en"], defaultLocale: "de", types: TYPES, ...content } },
-        { use: "@michaelthielemann/kestrel-references-default", config: { targets: { pages: { content: "pages" }, events: { content: "events" } } } },
+        { use: "@michaelthielemann/kestrel-references-default", config: { targets: { pages: { content: "pages" }, events: { content: "events" }, posts: { content: "posts" }, links: { content: "links" } } } },
         { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { publisher: ["pages.*", "events.*"] } } },
         { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
         { use: "./signIn.ts", config: {} },
@@ -172,13 +175,16 @@ interface File {
   news?: Record<string, Locales>;
   posts?: Record<string, Locales>;
   events?: Record<string, Locales>;
+  links?: Record<string, Locales>;
   notes?: Record<string, Locales>;
   settings?: Locales;
 }
 
+const FILE_FIELDS: Record<string, Record<string, string>> = { notes: { title: "text", owner: "text" }, links: { title: "text", post: "ref" } };
+
 function transferFile({ settings, order = ["de", "en"], ...collections }: File): Uint8Array {
   const multi = Object.entries(collections).map(([name, documents]) => [name, Object.entries(documents).map(([id, locales]) => ({ id, locales }))] as const);
-  const areas = Object.fromEntries(multi.map(([name, documents]) => [name, { kind: "multi", locales: order, fields: name === "notes" ? { title: "text", owner: "text" } : { title: "text", status: "enum" }, count: documents.length }]));
+  const areas = Object.fromEntries(multi.map(([name, documents]) => [name, { kind: "multi", locales: order, fields: FILE_FIELDS[name] ?? { title: "text", status: "enum" }, count: documents.length }]));
   const content: Record<string, unknown> = { ...Object.fromEntries(multi), ...(settings === undefined ? {} : { settings: [{ locales: settings }] }) };
   const single = settings === undefined ? {} : { settings: { kind: "single", locales: ["de", "en"], fields: { title: "text" }, count: 1 } };
   const manifest = { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: "2026-12-01T10:00:00.000Z", areas: { content: { ...areas, ...single }, users: { count: 0 } } };
@@ -457,8 +463,20 @@ describe("transfer/default importing a type whose completeWhen refuses what its 
     const checked = await job.report();
     expect(checked.map((entry) => entry.check)).toEqual(["invalid", "changed", "new", "invalid"]);
     for (const entry of checked.filter(({ check }) => check === "invalid")) expect(entry.failure?.message).toContain('cannot be "published"');
-    expect(outcomes(await job.confirm("overwrite"))).toEqual(["skipped: check-failed", "skipped: parent-not-imported", "created", "skipped: check-failed"]);
+    expect(outcomes(await job.confirm("overwrite"))).toEqual(["skipped: check-failed", "updated", "created", "skipped: check-failed"]);
     expect(await job.stored("posts", ONE)).toMatchObject({ title: "Alt", status: "draft" });
+    expect(await job.stored("posts", ONE, "en")).toMatchObject(LIVE);
+  });
+
+  it("imports a document whose required reference names a stored one that is refused, and none that names a refused new one", async () => {
+    const kestrel = await boot();
+    await (await Job.checked(kestrel, { posts: { [ONE]: { de: { title: "Alt", status: "draft" } } } })).confirm();
+    const link = { de: { title: "Verweis", post: ONE } };
+    const job = await Job.checked(kestrel, { posts: { [ONE]: { de: CLEARED_LIVE } }, links: { [TWO]: link } });
+    expect(await job.report()).toMatchObject([{ check: "invalid" }, { check: "new" }]);
+    expect(outcomes(await job.confirm("overwrite"))).toEqual(["skipped: check-failed", "created"]);
+    const missing = await Job.checked(await boot(), { posts: { [ONE]: { de: CLEARED_LIVE } }, links: { [TWO]: link } });
+    expect(await missing.report()).toMatchObject([{ check: "invalid" }, { check: "invalid", reason: "missing-target" }]);
   });
 
   it("leaves it to the import where workflow.guard still decides the state", async () => {

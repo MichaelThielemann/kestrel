@@ -70,7 +70,7 @@ describe("StepRegistry", () => {
   it("a factory step without an argument is a boot error", () => {
     const r = new StepRegistry();
     r.register("authz/roles", "authz", { require: stepFactory((perm: string) => async (ctx: Context) => ok({ ...ctx, result: perm })) }, { require: () => flat("require") });
-    expect(() => r.resolve("authz.require", "pipelines/p")).toThrow(/\[pipelines\/p\] step "authz.require" requires an argument/);
+    expect(() => r.resolve("authz.require", "pipelines/p")).toThrow('[pipelines/p] step "authz.require" requires an argument; write "authz.require:<arg>" (require)');
   });
 
   it("empty argument is a boot error", () => {

@@ -608,11 +608,18 @@ it was `*`. A schedule missed before the update keeps the row it has, with the l
 
 A save is judged only where you ask for it: a pipeline that writes live content without a transition, such as an update
 of a published page, a single type or a type without a status field, needs the new step
-`content.complete:<type>?<field>=<live>&initial=<state>` last before the write, in the same atomic group. Without it such a save stores an empty
-required field as before. With it, live content that already has a gap can be saved again only once the gap is filled, or
-the row that has it is removed or the block hidden, so look for such documents before you add the step. The step, and its
-forms for a new document, for the trash and for a restored revision, are described in the content-default README,
-§ Required fields of live content.
+`content.complete:<type>?<field>=<live>&initial=<state>` last before the write, in the same atomic group. Without it such
+a save stores an empty required field as before. With it, live content that already has a gap can be saved again only once
+the gap is filled, or the row that has it is removed or the block hidden, so look for such documents before you add the
+step. The step, and its forms for a new document, for the trash and for a restored revision, are described in the
+content-default README, § Required fields of live content.
+
+### Import pipelines written by hand
+
+Only for a project that lists the pipelines of `transfer-default` itself: their steps changed, and the boot stops until the
+lists match. Best call `deriveTransferPipelines` with the save pipelines and the routes and boot what it returns. To keep a
+list, write `transfer.recordCheck:importCheck` where `transfer.recordCheck` stood and start once: the boot error names each
+pipeline that differs and its derived steps, which you copy.
 
 ### Page tree rules
 

@@ -26,7 +26,7 @@ const COUNT = /^(0|[1-9][0-9]{0,6})$/;
 
 const RECORDED: readonly string[] = ["importCheck", "foundRefs", "importGaps"];
 const NO_CHECKED_ENTRY = { 409: "the run holds no entry of a check pass" };
-const recordSummary = (found: string): string => `Record on the entry this check run holds what the check steps found: ${found}, of the verdict (importCheck), the references found (foundRefs) and the empty required fields (importGaps)`;
+const recordSummary = (found: string): string => `Record on the entry this check run holds what the check steps before it wrote, ${found}: importCheck (the verdict), foundRefs after references.remap, importGaps after content.planComplete, separated by commas; deriveTransferPipelines fills them in`;
 const PART = /^(0|[1-9][0-9]{0,8})$/;
 
 function kindOf(step: string, kind: string): JobKind {

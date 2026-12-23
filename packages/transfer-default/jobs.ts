@@ -475,6 +475,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     const route = row.route === null ? undefined : routes.get(row.route);
     const fields = event.details?.fields;
     const reason = event.details?.reason;
+    const existingId = event.details?.existingId;
     const fail: EntryFailure = { code: event.code ?? String(event.status), ...(typeof reason === "string" ? { reason } : {}), ...(event.step === undefined ? {} : { step: event.step }), ...(event.message === undefined ? {} : { message: event.message }), ...(fields === undefined ? {} : { fields }) };
     const retryable = event.retryable === true || (route?.kind === "framing" && event.status === 404);
     const written: Outcome = route !== undefined && (CREATES.includes(route.kind) || (route.kind === "set" && row.check?.status === "new")) ? "created" : "updated";
@@ -492,7 +493,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     } else if (retryable && row.attempts < config.maxAttempts) {
       patch = { state: "retrying", failure: fail };
     } else if (row.pass === "check") {
-      patch = { state: "settled", check: { status: "invalid", reason: "check-failed", failure: fail }, failure: fail };
+      patch = { state: "settled", check: { status: "invalid", reason: "check-failed", failure: fail, ...(typeof existingId === "string" ? { existingId } : {}) }, failure: fail };
     } else {
       patch = { state: "settled", outcome: "failed", failure: fail, passes };
     }

@@ -179,7 +179,10 @@ export class StepRegistry {
     const entry = this.entries.get(name);
     if (!entry) return new KestrelBootError(owner, `unknown step "${name}"`, "unknown-step");
     if (arg === undefined) {
-      if (entry.factory) return new KestrelBootError(owner, `step "${name}" requires an argument`, "step-argument");
+      if (entry.factory) {
+        const { summary } = typeof entry.describe === "function" ? entry.describe(PLACEHOLDER_ARG) : entry.describe;
+        return new KestrelBootError(owner, `step "${name}" requires an argument; write "${name}:${PLACEHOLDER_ARG}" (${summary})`, "step-argument");
+      }
       return { name: spec, fn: entry.fn, description: entry.describe };
     }
     if (arg === "") return new KestrelBootError(owner, `step "${name}" has an empty argument`, "step-argument");

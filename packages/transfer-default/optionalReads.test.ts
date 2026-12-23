@@ -113,6 +113,11 @@ describe("optional reads of the steps that save, restore and import an entry", (
     expect(await unwrittenReads({ content: true, references: false, transfer: true }, [wrong])).toMatchObject([{ pipeline: "checkByHand", step: "transfer.recordCheck:importCheck,foundRefs", key: "foundRefs" }]);
   });
 
+  it("fail the boot where transfer.recordCheck has no argument, and say where it comes from", async () => {
+    const wrong = definePipeline({ name: "checkByHand", steps: [...SIGNED, "transfer.recordCheck"] });
+    await expect(unwrittenReads({ content: true, references: false, transfer: true }, [wrong])).rejects.toThrow(/step "transfer.recordCheck" requires an argument; write "transfer.recordCheck:<arg>".*importCheck.*foundRefs after references.remap.*importGaps after content.planComplete.*deriveTransferPipelines/);
+  });
+
   it.each(["foundRefs", "importCheck,references", "importCheck,"])("fail the boot where transfer.recordCheck names %s, which is not what check steps write", async (names) => {
     const wrong = definePipeline({ name: "checkByHand", steps: [...SIGNED, `transfer.recordCheck:${names}`] });
     await expect(unwrittenReads({ content: true, references: false, transfer: true }, [wrong])).rejects.toThrow("the argument lists what the check steps before it write");

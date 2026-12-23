@@ -68,7 +68,8 @@ export interface ImportWrites {
    * the given locale; a field `data` leaves out is not compared and not required, so a translation of a stored
    * document can be checked too; only a single type, which `set` replaces as a whole, needs every required one. With
    * `creates`, an entry that nothing is stored for is refused as `createWithId` with `draft` refuses it; with
-   * `completes`, one that would change the stored document is refused as `completeWhen` refuses the write. Writes nothing.
+   * `completes`, one that would change the stored document is refused as `completeWhen` refuses the write, with
+   * the id of the stored one in `details.existingId`. Writes nothing.
    */
   planImport(type: string, id: string | undefined, data: Record<string, unknown>, options?: LocaleOptions & { creates?: boolean; completes?: boolean }): Promise<Result<ImportCheck, ContentError>>;
 }
@@ -389,7 +390,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     const same = Object.keys(fields).every((field) => deepEqual(fields[field] ?? null, current[field] ?? null));
     if (same) return ok({ status: "unchanged", existingId: stored.id });
     const complete = completes(stored);
-    return isErr(complete) ? complete : ok({ status: "changed", existingId: stored.id, reason: "differs" });
+    return isErr(complete) ? err({ ...complete.error, details: { ...complete.error.details, existingId: stored.id } }) : ok({ status: "changed", existingId: stored.id, reason: "differs" });
   };
 
   const updateDocument = async (typeName: string, id: string, patch: Record<string, unknown>, options: LocaleOptions | undefined, expected: number | undefined, presence: Presence = "update"): Promise<Result<ContentDocument, ContentError>> => {

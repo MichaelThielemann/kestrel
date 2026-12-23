@@ -18,6 +18,14 @@ section and later are checked against the rule reference.
   total }`, where they were `{ locale }`; without locales in the content model `locale` is missing, where it was `*`. See
   `docs/upgrading.md` § Required fields when a document goes live.
   Upgrade rule: none, by hand
+- `transfer-default`: the derived import and check pipelines have other steps, so a project that writes them out by hand
+  does not boot until its lists match. Every check pipeline ends in `transfer.recordCheck` with the names of what its steps
+  write (`transfer.recordCheck:importCheck,foundRefs`), `content.planImport` takes `origin=new` for a create and
+  `completeWhen=true` where the save pipeline runs neither `workflow.guard` nor `content.complete`, and an import creates
+  with `content.createWithId:<type>?origin=import`. A project that calls `deriveTransferPipelines` changes nothing; one that
+  does not calls it, or copies the derived list out of the boot message. See `docs/upgrading.md` § Import pipelines written
+  by hand.
+  Upgrade rule: none, by hand
 - `blobstore-filesystem`, `blobstore-s3`: a permanent error of the storage, such as a full disk, a folder without write
   permission, a refused key or a missing bucket, is answered as `TRANSIENT` with `retryable: false`, so a request gets 503
   with the cause in `details.reason` and without `Retry-After`, where the store threw and the request got 500 `INTERNAL`.
@@ -1464,8 +1472,8 @@ section and later are checked against the rule reference.
   single whose required field is missing or `null`, which only `content.set` refused before.
 - `transfer-default`: a server with imports but without `references-default`, or without content, no longer warns at boot
   that `transfer.recordCheck` reads something no step writes. The step takes the names of what the check steps before it
-  write, such as `transfer.recordCheck:importCheck,foundRefs`; `deriveTransferPipelines` fills them in, and a list of
-  pipelines that spells the derived ones out needs them too.
+  write.
+- `core`: the boot error for a step without its argument names the form to write and what the argument is for.
 - `transfer-default`: an import with `conflictMode` `overwrite` writes the translations of a stored document whose own entry
   it leaves out, for broken references or hidden blocks, as the report of the check announced. They were skipped as
   `parent-not-imported`.

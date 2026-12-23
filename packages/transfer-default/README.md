@@ -155,7 +155,8 @@ above 0, without paging through the report. Like `overwrite`, it is `null` befor
 required field arrives, `null` in a field without languages only where `content-default` runs with
 `rejectNullRequired: false`. A required field the file leaves out, and one that is `null` in a single, is refused. The check
 pass names what is refused as `invalid`, with the fields in the entry's failure, also what `completeWhen` of a type refuses.
-That refusal shows only in the report of the import where the save pipelines run `workflow.guard` without
+That refusal leaves a stored document as it is, and its other languages and the entries that refer to it are still
+imported. It shows only in the report of the import where the save pipelines run `workflow.guard` without
 `content.complete`: the guard may write the entry in another state than the file names, so the check cannot know it.
 
 **Entries with empty required fields.** Where the save pipelines run `content.complete` (see the content-default README,
@@ -171,7 +172,8 @@ does:
   are stored, so such a document goes live with the entry that fills its last gap. Until then, and when that entry fails
   or the job is cancelled, it stays in the initial state, and the entries written before carry the note although the
   check named nothing. The note is taken back once the document has the state of the file. The default language is
-  written first, whatever order the file lists.
+  written first, whatever order the file lists. The other languages of a new document wait for it: when it fails, they are
+  skipped as `parent-not-imported`.
 - `action: "skip"`: the entry is not written and its outcome is `skipped` with reason `incomplete`, because a live stored
   document would get the gaps, or because the type has no state that is not live, such as a single. What is stored stays.
   The other languages of a stored document are still imported.
@@ -292,6 +294,6 @@ hash, secret, session or token, and an import never writes one.
 | `transfer.loadExportChunk:<arg>` | Load the chunk of an export the event of export pipeline <arg> names (data jobId, nonce, generation), claim it for this run, and write the export's creator to actor and the chunk's limit, offset and locale to query and payload, as a list request would carry them. Refuses any trigger but the pipeline's own events; ends the run at once with an empty answer, which any field grant covers, for a cancelled or finished export, an event another one replaced and a claim another run holds | `payload` | `actor`, `query`, `payload`, `result?` | { jobId?: string, nonce?: string, generation?: integer, … } | – (ends: {  }) | 403 not an event of this pipeline, an unknown export, a wrong nonce, or a chunk of another pipeline | – | no |
 | `transfer.appendExport` | Add the items the read steps answered (a page, a list or one document), as cut for the caller, to the export whose chunk this run holds, with the file of every media item loaded through media@1, and move the export on to its next chunk; writes nothing on the context, so it may follow authz.fields | `result` | – | – | – | 409 the run holds no chunk of an export | – | no |
 | `transfer.loadEntry:<arg>` | Load the entry the event of import route <arg> names (data jobId, entry, pass, nonce, generation) into body, payload, query, params and files as a request would carry it, claim it for this run, and write the job's creator to actor, the job's mode and its report to transferJob and the ids to rewrite to remap. Refuses any trigger but the route's own events; ends the run at once with an empty answer, which any field grant covers, for a cancelled job, a settled entry, a claim another run holds and a change to the importing account itself; the job's entries and report tell why | `payload` | `actor`, `transferJob`, `params`, `body`, `payload`, `query`, `files`, `remap`, `importedDocument?`, `result?` | { jobId?: string, entry?: integer, pass?: string, nonce?: string, generation?: integer, … } | – (ends: {  }) | 403 not an event of this route, an unknown job or entry, a wrong nonce, or an entry not scheduled for this pass | – | no |
-| `transfer.recordCheck:<arg>` | Record on the entry this check run holds what the check steps found: <arg>, of the verdict (importCheck), the references found (foundRefs) and the empty required fields (importGaps) | `importCheck?` | – | – | – | 409 the run holds no entry of a check pass | – | no |
+| `transfer.recordCheck:<arg>` | Record on the entry this check run holds what the check steps before it wrote, <arg>: importCheck (the verdict), foundRefs after references.remap, importGaps after content.planComplete, separated by commas; deriveTransferPipelines fills them in | `importCheck?` | – | – | – | 409 the run holds no entry of a check pass | – | no |
 
 <!-- kestrel-docs:end -->
