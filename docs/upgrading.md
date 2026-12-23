@@ -608,7 +608,7 @@ it was `*`. A schedule missed before the update keeps the row it has, with the l
 
 A save is judged only where you ask for it: a pipeline that writes live content without a transition, such as an update
 of a published page, a single type or a type without a status field, needs the new step
-`content.complete:<type>?<field>=<live>&initial=<state>` last before the write. Without it such a save stores an empty
+`content.complete:<type>?<field>=<live>&initial=<state>` last before the write, in the same atomic group. Without it such a save stores an empty
 required field as before. With it, live content that already has a gap can be saved again only once the gap is filled, or
 the row that has it is removed or the block hidden, so look for such documents before you add the step. The step, and its
 forms for a new document, for the trash and for a restored revision, are described in the content-default README,

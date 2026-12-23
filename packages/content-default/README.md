@@ -223,6 +223,9 @@ Boot refuses a type, field or state the model does not have, a status field that
 the step would not judge what is stored:
 
 - it stands behind the write, or the write behind it is one of another type;
+- a step between the two writes `payload` or `params`, such as `workflow.guard` or `revisions.restore`, so the document
+  that is stored is not the one that was judged; put that step before `content.complete`;
+- one of the two stands in an atomic group without the other, so the stored document may change in between;
 - the origin does not fit the write: `new` for `content.create`, `trash` or `import` for `content.createWithId`, none,
   `revision` or `import` for `content.update` and `content.set`. `trash` also goes before the `content.update` of a
   translation;

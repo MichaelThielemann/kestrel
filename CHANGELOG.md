@@ -751,7 +751,8 @@ section and later are checked against the rule reference.
   comes back in the state `initial`, or as it was where the type has none, and `content.dropTrash` names the empty places
   in the answer as `_incomplete`; `content.requireRestorable` takes the same `initial` and names both in its question.
   With `&origin=revision` the message says that the revision stays in the history. Boot refuses a pipeline in which the
-  step does not judge what is stored. A pipeline without the step saves as before.
+  step does not judge what is stored, such as one with `workflow.guard` between the step and the write. A pipeline without
+  the step saves as before.
 - `transfer-default`, `content-default`: where the save pipelines run `content.complete`, an import puts no empty required
   field into live content. An entry that would go live with a gap is written in the initial state, with the note
   `incomplete` in its report; one that would replace live content, or whose type has no state that is not live, is

@@ -4,7 +4,7 @@ import { checkBoot } from "@michaelthielemann/kestrel";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
-import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
+import { definePipeline, type PipelineEntry } from "@michaelthielemann/kestrel/definePipeline";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import { ok } from "@michaelthielemann/kestrel/result";
 import "@michaelthielemann/kestrel-contracts/transferContext";
@@ -25,12 +25,22 @@ const entries = defineModule({
   requires: [],
   configSchema: z.object({}).strict(),
   setup: async () => ({}),
-  steps: () => ({ load: async (ctx: Context) => ok({ ...ctx, params: { id: "1" }, transferJob: { mode: "import" as const, report: () => undefined } }) }),
-  describe: () => ({ load: { summary: "an entry of a transfer job", reads: [], writes: ["params.id", "transferJob"] } }),
+  steps: () => ({
+    load: async (ctx: Context) => ok({ ...ctx, params: { id: "1" }, transferJob: { mode: "import" as const, report: () => undefined } }),
+    state: async (ctx: Context) => ok({ ...ctx, payload: { ...ctx.payload, status: "published" } }),
+    point: async (ctx: Context) => ok({ ...ctx, params: { id: "2" } }),
+    look: async (ctx: Context) => ok(ctx),
+  }),
+  describe: () => ({
+    load: { summary: "an entry of a transfer job", reads: [], writes: ["params.id", "transferJob"], atomicSafe: true },
+    state: { summary: "sets the state", reads: ["payload"], writes: ["payload?"], atomicSafe: true },
+    point: { summary: "names another document", reads: [], writes: ["params.id"], atomicSafe: true },
+    look: { summary: "writes nothing", reads: [], writes: [], atomicSafe: true },
+  }),
 });
-const persistence = defineModule({ name: "persistence/fake", provides: [PERSISTENCE], requires: [], configSchema: z.object({}).strict(), setup: async () => createFakePersistence() });
+const persistence = defineModule({ name: "persistence/fake", provides: [PERSISTENCE], requires: [], configSchema: z.object({}).strict(), setup: async () => createFakePersistence(), atomicScope: (db, info, body) => db.scope(info, body) });
 
-async function problemsOf(pipelines: Record<string, string[]>, config: Record<string, unknown> = {}): Promise<string> {
+async function problemsOf(pipelines: Record<string, PipelineEntry[]>, config: Record<string, unknown> = {}): Promise<string> {
   const result = await checkBoot(
     {
       config: { modules: [{ use: "./persistence" }, { use: "./content", config: { locales: ["de", "en"], defaultLocale: "de", types: TYPES, trashRetentionDays: 30, ...config } }, { use: "./entries" }], triggers: [], http: null },
@@ -107,6 +117,25 @@ describe("content.complete: where boot lets it stand", () => {
       expect(await problemsOf({ savePage: ["content.loadTrash:notes", write, "content.loadTrash:pages"] })).toContain(says);
       expect(await problemsOf({ savePage: ["content.loadTrash:pages", write] })).toBe("");
     }
+  });
+
+  it("refuses a step between it and the write that changes what is written", async () => {
+    for (const between of ["test.state", "test.point"]) {
+      for (const judge of [PAGES, `${PAGES}&origin=revision`]) {
+        expect(await problemsOf({ savePage: [{ atomic: [judge, "test.look", between, "content.update:pages"] }] })).toContain(
+          `pipeline "savePage" runs ${judge}, but ${between} behind it changes what content.update:pages writes, which nothing judges; put ${between} before ${judge}`,
+        );
+      }
+    }
+    expect(await problemsOf({ savePage: [{ atomic: ["test.state", "test.point", PAGES, "test.look", "content.update:pages", "test.state"] }] })).toBe("");
+  });
+
+  it("refuses a step that does not share the atomic group of the write, whose document may change in between", async () => {
+    const says = `pipeline "savePage" runs ${PAGES} outside the atomic group of content.update:pages, so the stored document may change after it was judged; put both into one group`;
+    expect(await problemsOf({ savePage: [PAGES, { atomic: ["content.update:pages"] }] })).toContain(says);
+    expect(await problemsOf({ savePage: [{ atomic: [PAGES] }, { atomic: ["content.update:pages"] }] })).toContain(says);
+    expect(await problemsOf({ savePage: [{ atomic: [PAGES] }, "content.update:pages"] })).toContain(says);
+    expect(await problemsOf({ savePage: [{ atomic: [PAGES, "content.update:pages"] }] })).toBe("");
   });
 
   it("refuses the step behind the write", async () => {

@@ -62,7 +62,12 @@ function guardedByWorkflow(pipeline: PipelineDefinition): PipelineDefinition {
     name: pipeline.name,
     steps: pipeline.steps.map((entry) => {
       if (typeof entry === "string" || !("atomic" in entry)) return entry;
-      return { atomic: entry.atomic.flatMap((spec) => (typeof spec === "string" && WRITE.test(spec) ? [spec.startsWith("content.removeTranslation") ? "workflow.guard:pages?write=removeTranslation" : "workflow.guard:pages", spec] : [spec])) };
+      const write = entry.atomic.find((spec) => WRITE.test(spec));
+      if (write === undefined) return entry;
+      const judge = entry.atomic.findIndex((spec) => spec.startsWith("content.complete:pages"));
+      const guard = write.startsWith("content.removeTranslation") ? "workflow.guard:pages?write=removeTranslation" : "workflow.guard:pages";
+      const at = judge < 0 ? entry.atomic.indexOf(write) : judge;
+      return { atomic: [...entry.atomic.slice(0, at), guard, ...entry.atomic.slice(at)] };
     }),
   });
 }

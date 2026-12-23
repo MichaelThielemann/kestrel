@@ -151,7 +151,8 @@ A draft passes. A type without a status field is always live and takes no argume
 in every pipeline that creates, updates or sets a document of a type visitors see, with `&origin=new` before
 `content.create`, `&origin=trash` where an entry comes back from the trash, which the write behind it carries as well
 (`content.createWithId:<type>?origin=trash`), and `&origin=revision` where a revision is restored; boot refuses a place or
-an origin that does not fit the write. Transitions of `workflow-default` judge the fields themselves. What is judged, and for which language, is in the content-default README.
+an origin that does not fit the write, and a step between the two that changes the payload, such as `workflow.guard`.
+Transitions of `workflow-default` judge the fields themselves. What is judged, and for which language, is in the content-default README.
 
 ### Companions of a Content Write
 
