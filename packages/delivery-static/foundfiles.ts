@@ -17,8 +17,8 @@ export interface FoundFiles {
   /**
    * Looks for such pages while there are more published pages than rendered ones, until an index export has listed
    * rendered pages only. After that it looks once per process, when there are more published pages than rows of them,
-   * and asks for another index export, unless the last search ended with the same numbers. A failure is logged, and the
-   * next call looks again.
+   * and asks for another index export, unless the last search found no file and ended with the same numbers. A failure
+   * is logged, and the next call looks again.
    */
   record(): Promise<void>;
   /** Looks for them in a database that was restored, also when no row seems to be missing, and asks for another index export. */
@@ -44,12 +44,17 @@ export function createFoundFiles(rt: Runtime): FoundFiles {
     return ok(JSON.stringify(missing));
   };
 
+  const dropNote = async (): Promise<Result<void, DeliveryError>> => {
+    const dropped = await db.deleteMany(STATE, { id: FOUND_FILES });
+    return isErr(dropped) ? err(dbFailure(dropped.error)) : ok();
+  };
+
   const wasSearched = async (missing: string): Promise<Result<boolean, DeliveryError>> => {
     const last = await db.findOne<StateRow>(STATE, { id: FOUND_FILES });
     if (isErr(last)) return err(dbFailure(last.error));
     if (missing !== NONE || last.value === null) return ok(last.value?.value === missing);
-    const cleared = await db.deleteMany(STATE, { id: FOUND_FILES });
-    return isErr(cleared) ? err(dbFailure(cleared.error)) : ok(false);
+    const dropped = await dropNote();
+    return isErr(dropped) ? dropped : ok(false);
   };
 
   const isNeeded = async (recovered: boolean): Promise<Result<boolean, DeliveryError>> => {
@@ -58,21 +63,21 @@ export function createFoundFiles(rt: Runtime): FoundFiles {
     if (isErr(missing)) return missing;
     const searched = recovered ? await wasSearched(missing.value) : ok(false);
     if (isErr(searched)) return searched;
-    isCompared ||= recovered;
     return ok(missing.value !== NONE && !searched.value);
   };
 
-  const recordPages = async (pages: readonly IndexCandidate[], found: WaitingPages, taken: Set<string>): Promise<Result<number, DeliveryError>> => {
-    if (pages.length === 0) return ok(0);
+  const recordPages = async (pages: readonly IndexCandidate[], found: WaitingPages, search: { taken: Set<string>; count: number }): Promise<Result<void, DeliveryError>> => {
+    if (pages.length === 0) return ok();
     const known = await db.findMany<StatusRow>(STATUS, { id: { in: pages.map(({ rowId }) => rowId) } }, { limit: pages.length });
     if (isErr(known)) return err(dbFailure(known.error));
     const rows = new Map(known.value.items.map((row) => [row.id, row]));
-    let count = 0;
     for (const { rowId, type, docId, locale, path } of pages) {
       const row = rows.get(rowId);
-      const isTaken = taken.has(path);
-      taken.add(path);
+      const isTaken = search.taken.has(path);
+      search.taken.add(path);
       if (row !== undefined && (isTaken || filesKept(row) || (pendingOf(row) ?? []).some((entry) => entry.path === path))) continue;
+      const dropped = search.count === 0 ? await dropNote() : ok();
+      if (isErr(dropped)) return dropped;
       const writtenKeys = isTaken ? {} : found.filesAt(path);
       const at = now();
       const recorded: Result<unknown, PersistenceError> =
@@ -103,10 +108,10 @@ export function createFoundFiles(rt: Runtime): FoundFiles {
               pendingRemoval: null,
             })
           : await db.updateMany<StatusRow>(STATUS, { id: rowId, version: row.version, path: null, state: { in: ["draft", "error"] } }, { writtenKeys });
-      if (!isErr(recorded)) count += 1;
+      if (!isErr(recorded)) search.count += 1;
       else if (recorded.error.code !== "CONFLICT") return err(dbFailure(recorded.error));
     }
-    return ok(count);
+    return ok();
   };
 
   const recordAll = async (restored: boolean): Promise<Result<number, DeliveryError>> => {
@@ -114,27 +119,22 @@ export function createFoundFiles(rt: Runtime): FoundFiles {
     if (isErr(recovered)) return recovered;
     const needed = restored ? ok(true) : await isNeeded(recovered.value);
     if (isErr(needed)) return needed;
-    if (!needed.value) return ok(0);
-    const forgotten = recovered.value ? await rt.exportfiles.forgetRecovered() : ok();
+    const forgotten = needed.value && recovered.value ? await rt.exportfiles.forgetRecovered() : ok();
     if (isErr(forgotten)) return forgotten;
+    isCompared ||= recovered.value;
+    if (!needed.value) return ok(0);
     const found = createWaitingPages(rt);
     const visitWaiting = found.walk();
-    const taken = new Set<string>();
-    let count = 0;
+    const search = { taken: new Set<string>(), count: 0 };
     for (const type of deliveredTypes) {
-      const visited = await visitWaiting(type, async (pages) => {
-        const recorded = await recordPages(pages, found, taken);
-        if (isErr(recorded)) return recorded;
-        count += recorded.value;
-        return ok();
-      });
+      const visited = await visitWaiting(type, (pages) => recordPages(pages, found, search));
       if (isErr(visited)) return visited;
     }
-    if (recovered.value && found.listsPages()) {
+    if (search.count === 0 && recovered.value && found.listsPages()) {
       const left = await missingRows(true);
       logged("could not note that the files of pages without a status row were searched, the next start searches them again", {})(isErr(left) ? left : await writeState(FOUND_FILES, left.value));
     }
-    return ok(count);
+    return ok(search.count);
   };
 
   const recordAndTell = async (restored: boolean): Promise<Result<void, DeliveryError>> => {

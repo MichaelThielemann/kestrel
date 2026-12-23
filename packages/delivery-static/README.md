@@ -265,12 +265,15 @@ is removed until the first page is rendered, and each page comes back with its r
 
 A database that was restored without the rows of some pages is treated the same. The start compares the number of
 published pages with the number of their rows, which costs two counts per type and language, and it reads the pages and
-lists the store only when rows are missing. It remembers the numbers a search ended with, so a page that was saved as
-published but never published by the delivery is searched for once and not at every start. A loss that leaves the same
-numbers, as when as many rows are left over from deleted pages as are missing, does not show in them, so tell
-`delivery.checkBuild` of a restore: then it always looks. Files can be copied into the store after the start: each
-recovery pass looks again until an index export has run while no page waited for its first render. The search index has
-the text of such a page again after its render, unless its own files are copied in as well.
+lists the store only when rows are missing. It remembers the numbers when a search found no file, so a page that was
+saved as published but never published by the delivery is searched for once and not at every start. A loss that leaves
+the same numbers, as when as many rows are left over from deleted pages as are missing, does not show in them, so tell
+`delivery.checkBuild` of a restore: then it always looks.
+
+Files can be copied into the store after the start: each recovery pass looks again until an index export has run while
+no page waited for its first render. The exception is a page without a row whose search is remembered: a file copied in
+after that export is found only when a restore is reported, or replaced when the page is published. The search index has
+the text of a page whose files were copied in again after its render, unless its own files are copied in as well.
 
 A file at the address of a published page counts as its file, also one that was placed there by hand, since the next
 render would replace it. The paths at and below a directory that holds a `robots.txt`, `sitemap.xml` or `llms.txt` belong

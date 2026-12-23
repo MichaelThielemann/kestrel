@@ -136,7 +136,7 @@ async function site(more: Record<string, unknown> = {}, db: Persistence = create
       lose(async () => {
         for (const collection of [STATUS, STATE, DEPENDENCIES, DEPENDENCY_SETS, CHANGES]) expectOk(await db.deleteMany(collection, {}));
       }, changed),
-    loseRows: (docId: string): Promise<void> => lose(async () => void expectOk(await db.deleteMany(STATUS, { docId }))),
+    loseRows: (docId?: string): Promise<void> => lose(async () => void expectOk(await db.deleteMany(STATUS, docId === undefined ? {} : { docId }))),
   };
 }
 
@@ -458,6 +458,67 @@ describe("the start", () => {
     await starts();
     await s.loseRows(saved);
     await s.remove(saved);
+    expect(s.pages()).toEqual(at("/a"));
+  });
+
+  const renderAll = async (s: Site, ...ids: string[]): Promise<void> => {
+    s.state.down = false;
+    for (const id of ids) await s.publish(id);
+    expectOk(await s.now().exportIndexes());
+  };
+
+  it("finds the file of another page when as many rows are lost a second time", async () => {
+    const { s, a, b } = await twoPages();
+    const c = await s.page("c");
+    await s.loseRows(a);
+    await renderAll(s, a);
+    await s.loseRows(c);
+    expect(s.told()).toHaveLength(2);
+    await s.remove(c);
+    await s.remove(b);
+    expect(s.pages()).toEqual(at("/a"));
+  });
+
+  it("finds the files again when every status row is lost a second time and the rest of the delivery state is kept", async () => {
+    const { s, a, b } = await twoPages();
+    await s.loseRows();
+    await renderAll(s, a, b);
+    await s.loseRows();
+    expect(s.told()).toHaveLength(2);
+    await s.remove(b);
+    expect(s.pages()).toEqual(at("/a"));
+  });
+
+  it("finds the file of another page after a search that found nothing and a later pass that found a copied file", async () => {
+    const { s, a, b } = await twoPages();
+    const c = await s.page("c");
+    const copied = new Map([...s.files].filter(([key]) => key.startsWith("site/a/")));
+    for (const key of copied.keys()) s.files.delete(key);
+    await s.loseRows(a);
+    expect(s.told()).toHaveLength(0);
+    for (const [key, data] of copied) s.files.set(key, data);
+    await s.pass();
+    expect(s.told()).toHaveLength(1);
+    await renderAll(s, a);
+    await s.loseRows(c);
+    expect(s.told()).toHaveLength(2);
+    await s.remove(c);
+    await s.remove(b);
+    expect(s.pages()).toEqual(at("/a"));
+  });
+
+  it.each(["deleteMany", "updateMany"] as const)("looks again with the next pass when the database refuses %s on the delivery state at the start", async (call) => {
+    const real = createFakePersistence();
+    let refuses = false;
+    const db: Persistence = { ...real, [call]: async (collection: string, ...rest: [never, never]) => (refuses && collection === STATE ? err(failure("TRANSIENT", "the database is locked")) : real[call](collection, ...rest)) };
+    const { s, b } = await twoPages({}, db);
+    refuses = true;
+    await s.loseRows(b);
+    expect(await s.row(b)).toBeNull();
+    refuses = false;
+    await s.pass();
+    expect(await s.row(b)).not.toBeNull();
+    await s.remove(b);
     expect(s.pages()).toEqual(at("/a"));
   });
 
