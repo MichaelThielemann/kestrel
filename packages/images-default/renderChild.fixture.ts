@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { render } from "./generate.ts";
-import { serveRenders } from "./renderServer.ts";
+import { OVER_LIMIT_SIGNAL, serveRenders } from "./renderServer.ts";
 import { decodePixels, type Decoder } from "./session.ts";
 
 function once(what: string): boolean {
@@ -19,7 +19,13 @@ const CEILING = 50;
 const held: Uint8Array[] = [];
 let answerWith: unknown;
 
-function misbehave(how: string): void {
+function grow(): void {
+  setInterval(() => {
+    if (held.length < CEILING) held.push(new Uint8Array(8 * 1024 * 1024).fill(1));
+  }, 5);
+}
+
+function misbehave(how: string, id: number): void {
   if (how === "abort") process.abort();
   if (how === "killed") process.kill(process.pid, "SIGKILL");
   if (how === "exit") process.exit(0);
@@ -30,15 +36,21 @@ function misbehave(how: string): void {
     process.disconnect();
     setInterval(() => {}, 1000);
   }
-  if (how !== "hang" && how !== "greedy" && how !== "greedy-mute") return;
-  const send = process.send?.bind(process);
-  process.send = (message: { kind: string }, ...rest: never[]) => how === "greedy" && message.kind === "over-limit" ? (send?.(message, ...rest) ?? false) : true;
-  if (how === "hang") setInterval(() => {}, 1000);
-  else {
-    setInterval(() => {
-      if (held.length < CEILING) held.push(new Uint8Array(8 * 1024 * 1024).fill(1));
-    }, 5);
+  if (how === "greedy-answers") {
+    process.send?.({ kind: "answer", id, value: { data: new Uint8Array(8 * 1024 * 1024), width: 1, height: 1, format: "webp", ext: "webp", contentType: "image/webp" } });
+    grow();
   }
+  if (how === "greedy-unknown-signal") {
+    const kill = process.kill.bind(process);
+    process.kill = (pid, signal) => {
+      if (signal === OVER_LIMIT_SIGNAL) throw new TypeError(`Unknown signal: ${signal}`);
+      return kill(pid, signal);
+    };
+  }
+  if (how !== "hang" && how !== "greedy" && how !== "greedy-unknown-signal") return;
+  process.send = () => true;
+  if (how === "hang") setInterval(() => {}, 1000);
+  else grow();
 }
 
 const decode: Decoder = async (original, options) => {
@@ -68,9 +80,9 @@ process.on("message", (message: { kind: string; id: number; size?: { name: strin
     send?.(answerWith);
   }
   if (message.kind === "header" && (once("header") || once("header-again"))) process.abort();
-  if (message.kind === "header" && once("header-hangs")) misbehave("hang");
+  if (message.kind === "header" && once("header-hangs")) misbehave("hang", message.id);
   if (message.kind !== "render") return;
-  misbehave(message.size?.name ?? "");
+  misbehave(message.size?.name ?? "", message.id);
   if (once("render")) process.abort();
 });
 serveRenders(render, decode);

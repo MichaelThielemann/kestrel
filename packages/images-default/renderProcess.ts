@@ -5,7 +5,7 @@ import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { RenderCrashed } from "./failureCodes.ts";
 import type { Rendered } from "./generate.ts";
 import { errorMessage } from "./helpers.ts";
-import type { NumberedRequest, RenderRequest, RenderSettings } from "./renderServer.ts";
+import { OVER_LIMIT_SIGNAL, type NumberedRequest, type RenderRequest, type RenderSettings } from "./renderServer.ts";
 import type { SessionOpener } from "./session.ts";
 
 /** How long a render process may take from its start until it is ready. */
@@ -112,8 +112,6 @@ function startChild(file: string, settings: RenderSettings): Child {
   let lastId = 0;
   let ended: RenderCrashed | null = null;
   let disconnected = false;
-  let left: string | null = null;
-  let overLimit = false;
   let becomeReady: () => void = () => {};
   let failStart: (cause: Error) => void = () => {};
   let leave: () => void = () => {};
@@ -138,11 +136,6 @@ function startChild(file: string, settings: RenderSettings): Child {
     end(MISFIT);
     kill();
   };
-  const conclude = (): void => {
-    if (left === null || !disconnected) return;
-    end(overLimit ? `the render process went over memoryLimitMb (${settings.memoryLimitMb ?? 0} MB)` : left);
-    leave();
-  };
   child.on("message", (message: unknown) => {
     if (!isRecord(message)) {
       misfit();
@@ -150,11 +143,6 @@ function startChild(file: string, settings: RenderSettings): Child {
     }
     if (message.kind === "ready") {
       becomeReady();
-      return;
-    }
-    if (message.kind === "over-limit") {
-      overLimit = true;
-      kill();
       return;
     }
     const asked = typeof message.id === "number" ? waiting.get(message.id) : undefined;
@@ -167,13 +155,13 @@ function startChild(file: string, settings: RenderSettings): Child {
     if (child.pid === undefined) leave();
   });
   child.on("exit", (code, signal) => {
-    left = signal === null ? `the render process ended with exit code ${code}` : `the render process was ended by ${signal}`;
-    conclude();
+    if (signal === OVER_LIMIT_SIGNAL && settings.memoryLimitMb !== undefined) end(`the render process went over memoryLimitMb (${settings.memoryLimitMb} MB)`);
+    else end(signal === null ? `the render process ended with exit code ${code}` : `the render process was ended by ${signal}`);
+    leave();
   });
   child.on("disconnect", () => {
     disconnected = true;
     kill();
-    conclude();
   });
   const post = (request: RenderRequest, id: number): void => {
     const numbered: NumberedRequest = { ...request, id };

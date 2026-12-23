@@ -6,8 +6,10 @@ import { createSessions, type Decoder, type RenderSession, type Watch } from "./
 import type { Size } from "./sizes.ts";
 
 const MEMORY_CHECK_MS = 20;
-const LAST_WORD_MS = 10;
 const MB = 1024 * 1024;
+
+/** The signal by which a render process over its memory limit ends itself, so that its exit carries the reason. Where the platform does not know it, the process ends as by `SIGKILL`. */
+export const OVER_LIMIT_SIGNAL = "SIGVTALRM";
 
 /** What the server passes to a render process at its start, as JSON in its first argument. */
 export interface RenderSettings {
@@ -26,11 +28,20 @@ export type RenderRequest =
 /** A request with the number its answer carries. */
 export type NumberedRequest = RenderRequest & { id: number };
 
-/** What a render process sends: once that it is ready, then one answer per request, and `over-limit` before it ends itself over its memory limit. */
-export type RenderMessage = { kind: "ready" } | { kind: "over-limit" } | { kind: "answer"; id: number; value: unknown } | { kind: "failure"; id: number; message: string };
+/** What a render process sends: once that it is ready, then one answer per request. */
+export type RenderMessage = { kind: "ready" } | { kind: "answer"; id: number; value: unknown } | { kind: "failure"; id: number; message: string };
 
 function endNow(): void {
   process.kill(process.pid, "SIGKILL");
+}
+
+function endOverLimit(): void {
+  try {
+    process.kill(process.pid, OVER_LIMIT_SIGNAL);
+  } catch {
+    void 0;
+  }
+  endNow();
 }
 
 /** Runs the render side of a process that the server started with an IPC channel: answers its requests until the channel closes, and then ends, whatever it is doing. */
@@ -65,12 +76,8 @@ export function serveRenders(renderImage: Renderer, decode: Decoder): void {
   process.on("disconnect", endNow);
   const { memoryLimitMb } = settings;
   if (memoryLimitMb !== undefined) {
-    const check = setInterval(() => {
-      if (process.memoryUsage.rss() <= memoryLimitMb * MB) return;
-      clearInterval(check);
-      setTimeout(endNow, LAST_WORD_MS);
-      const last: RenderMessage = { kind: "over-limit" };
-      process.send?.(last, undefined, undefined, endNow);
+    setInterval(() => {
+      if (process.memoryUsage.rss() > memoryLimitMb * MB) endOverLimit();
     }, MEMORY_CHECK_MS);
   }
   process.on("message", (message) => {

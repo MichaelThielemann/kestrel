@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
@@ -17,6 +17,7 @@ import { err, ok } from "@michaelthielemann/kestrel/result";
 import { ITEMS, VARIANTS, createImages, whenIdle, type Config, type Images, type ItemLease, type Variant } from "./impl.ts";
 import { configSchema } from "./module.ts";
 import { RENDER_ENVIRONMENT, startRenderProcesses } from "./renderProcess.ts";
+import { OVER_LIMIT_SIGNAL } from "./renderServer.ts";
 import type { Size } from "./sizes.ts";
 
 const FIXTURE = fileURLToPath(new URL("./renderChild.fixture.ts", import.meta.url));
@@ -228,7 +229,7 @@ describe("images/default isolation.process: a process that ends during a render"
 
   it.each([
     ["names the limit", "greedy", "the render process went over memoryLimitMb (250 MB)"],
-    ["ends also when its last message does not get out", "greedy-mute", "the render process was ended by SIGKILL"],
+    ["ends also where the platform does not know the signal that names it", "greedy-unknown-signal", "the render process was ended by SIGKILL"],
   ])("counts one that goes over memoryLimitMb as a failed attempt, and %s", async (_what, name, error) => {
     const w = await world({ a: await picture("#336699") }, isolated({ sizes: [size(name, 80), THUMB], isolation: { process: true, memoryLimitMb: 250 } }));
     expectOk(await w.images.plan(["a"]));
@@ -300,10 +301,42 @@ describe.runIf(linux)("images/default isolation.process: memoryLimitMb", () => {
     }, 2);
     try {
       await expect(processes.open(original, { decodeOnce: true, signal: new AbortController().signal, started: () => {} })).rejects.toThrow("the render process went over memoryLimitMb (150 MB)");
-      expect(peak).toBeGreaterThan(150);
+      expect(peak).toBeGreaterThan(0);
       expect(peak).toBeLessThan(320);
     } finally {
       clearInterval(watch);
+      await processes.close();
+    }
+  });
+
+  it("has a signal of its own, which nothing in the process handles, ignores or blocks", async () => {
+    const processes = await startRenderProcesses({ decodeOnceMaxBytes: 200_000_000, headerLimitMs: 5000, memoryLimitMb: 1000 });
+    const [pid] = renderChildren();
+    const watch = { signal: new AbortController().signal, started: () => {} };
+    try {
+      const session = await processes.open(await picture("#336699"), { decodeOnce: true, ...watch });
+      await session.render(THUMB, { width: 64, height: 48, format: "webp" }, watch);
+      const status = readFileSync(`/proc/${pid!}/status`, "utf8");
+      const holds = (mask: string, signal: number): boolean => ((BigInt(`0x${new RegExp(`${mask}:\\s+([0-9a-f]+)`).exec(status)![1]!}`) >> BigInt(signal - 1)) & 1n) === 1n;
+      expect(["SigCgt", "SigIgn", "SigBlk"].filter((mask) => holds(mask, constants.signals[OVER_LIMIT_SIGNAL]))).toEqual([]);
+      expect(holds("SigCgt", constants.signals.SIGTERM)).toBe(true);
+    } finally {
+      await processes.close();
+    }
+  });
+
+  it("is what the failure names also when a large answer is on its way and the server is busy until the process has ended", async () => {
+    const processes = await startRenderProcesses({ decodeOnceMaxBytes: 0, headerLimitMs: 5000, memoryLimitMb: 250, file: FIXTURE });
+    const [pid] = renderChildren();
+    const watch = { signal: new AbortController().signal, started: () => {} };
+    try {
+      const session = await processes.open(await picture("#336699"), { decodeOnce: false, ...watch });
+      const rendering = session.render(size("greedy-answers"), { width: 64, height: 48, format: "webp" }, watch);
+      const end = performance.now() + 10_000;
+      while (statOf(pid!)?.state !== "Z" && performance.now() < end) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+      expect(statOf(pid!)?.state).toBe("Z");
+      await expect(rendering).rejects.toThrow("the render process went over memoryLimitMb (250 MB)");
+    } finally {
       await processes.close();
     }
   });

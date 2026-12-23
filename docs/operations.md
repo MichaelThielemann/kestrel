@@ -391,7 +391,7 @@ times and the server once, when two pictures rendered at a time in 300 MB.
 
 Do not plan with it: set `memoryLimitMb` so that the server and `renderConcurrency` + 1 processes of that size fit into
 the limit of the service together. A process then ends itself before the kernel has to, which does not depend on
-`OOMPolicy`. It looks at its memory every 20 milliseconds, so leave about 50 MB per process for what it takes in
+`OOMPolicy`. It looks at its memory every 20 milliseconds, so leave about 60 MB per process for what it takes in
 between. With `memoryLimitMb: 150`, the kernel ended nothing in 40 runs of the same pictures, one at a time in 400 MB
 and two at a time in 600 MB, while every one of the 36 renders per run went over the limit. In 300 MB with two at a
 time, which is less than the rule asks for, it ended render processes in 1 of 20 runs. The server lived in all 60.

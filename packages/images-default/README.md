@@ -670,10 +670,15 @@ between the server and the process, so the server still holds both.
 
 `memoryLimitMb` (at least 128) is the most resident memory one process may use. The process checks itself every
 20 milliseconds and ends itself at once when it is over the limit, also in the middle of a decode, so the memory can
-pass the limit for a moment: with a limit of 150 MB a 51-megapixel progressive JPEG peaked at 171–197 MB, where a
+pass the limit for a moment: with a limit of 150 MB a 51-megapixel progressive JPEG peaked at 150–205 MB, where a
 decode that runs to its end takes about 265 MB read per size and 420 MB decoded once for all sizes. Without it a
 process has no limit of its own. `decodeOnceMaxBytes` counts per process with the option. After a crash the run reads
 the original once per size, which needs less memory than decoding it for all sizes.
+
+A process over the limit ends itself with the signal `SIGVTALRM`, which nothing else in it uses. By that signal the
+server knows the reason, and the variant's error reads `the render process went over memoryLimitMb (150 MB)`. An error
+that names `SIGKILL` instead means that something else ended the process, on Linux often the kernel for lack of memory.
+Windows does not know `SIGVTALRM`: the process ends there as by `SIGKILL`, and the error does not name the limit.
 
 On Linux the server offers each process to the kernel as the first to end when memory runs out (`oom_score_adj`
 1000). That protects the server in most cases, not in all, and it needs a setting under systemd, see the
