@@ -3,6 +3,7 @@ import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
+import { omitHiddenBlocksIn } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { causedOutsideEntry } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
 import type { ImportedDocument } from "@michaelthielemann/kestrel-contracts/importGaps";
@@ -55,6 +56,13 @@ async function stagedFile(blobs: Blobstore, row: EntryRow): Promise<Result<Uint8
     at += part.length;
   }
   return ok(out);
+}
+
+/** The fields of an entry as the import takes them: without the hidden blocks its creator chose to leave out. */
+export function incomingData(job: Pick<JobRow, "omitHiddenBlockFields">, row: Pick<EntryRow, "area" | "collection" | "data">): Record<string, unknown> {
+  const chosen = job.omitHiddenBlockFields ?? {};
+  const fields = row.area === "content" && row.collection !== null && Object.hasOwn(chosen, row.collection) ? chosen[row.collection] : undefined;
+  return fields === undefined ? row.data : omitHiddenBlocksIn(row.data, fields);
 }
 
 /** The request an entry stands for in a run of `route`: its fields, locale, target id and, for a medium, its staged file. */

@@ -1586,6 +1586,11 @@ section and later are checked against the rule reference.
 - `transfer-default`: an entry that the check of an import refuses, for example for a value the save does not take, no longer
   makes the stored document or medium count as missing. The document's other languages and the entries that refer to it are
   imported; they were skipped as `parent-not-imported` and `missing-target`, which named a wrong cause.
+- `transfer-default`: an import with `conflictMode` `skip` no longer replaces a stored translation. Where the file names a
+  document by another id and only its first language carries the unique value it is stored under, the check compared the
+  other languages with nothing, called them `new`, and the import wrote them over the stored texts, which could also take a
+  page offline. With `overwrite` their hidden blocks were removed without `removeHiddenBlocks`. Every language is now judged
+  against the document it is written to.
 - `core`: the boot error for a step without its argument names the form to write and what the argument is for.
 - `transfer-default`: an import with `conflictMode` `overwrite` writes the translations of a stored document whose own entry
   it leaves out, for broken references or hidden blocks, as the report of the check announced. They were skipped as

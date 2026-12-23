@@ -9,7 +9,6 @@ import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
-import { omitHiddenBlocksIn } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 import type { ImportGaps } from "@michaelthielemann/kestrel-contracts/importGaps";
 import type { FoundRef, ImportCheck, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { TransferConfig } from "./config.ts";
@@ -19,7 +18,8 @@ import { failureLine } from "./failureLine.ts";
 import { omittedFields, storedHiddenBlocks } from "./hidden-blocks.ts";
 import { holdSharedOffline, INCOMPLETE, refusedGaps } from "./incomplete.ts";
 import { completeChecks, outsideRefs, planImport, planOverwrite, summarize, targetKey, type Decision, type OverwritePlan } from "./plan.ts";
-import { compactRows, requestOf, storedIdOf, storedKeys, type LoadedEntry } from "./rows.ts";
+import { judgedRows } from "./rejudge.ts";
+import { compactRows, incomingData, requestOf, storedIdOf, storedKeys, type LoadedEntry } from "./rows.ts";
 import { ENTRIES, JOBS, UNSCHEDULED, type EntryCheck, type EntryFailure, type EntryRow, type EntryState, type JobRow, type Outcome, type Pass, type Phase } from "./store.ts";
 import { failedEntries } from "./failed-event.ts";
 
@@ -171,7 +171,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     const claimed = await busy(job, "checking");
     if (isErr(claimed)) return claimed.error;
     if (!claimed.value) return null;
-    const rows = await compactRows(db, job, false);
+    const rows = await judgedRows(db, deps.content, job, now);
     if (isErr(rows)) return rows.error;
     const stored = await storedKeys(deps, outsideRefs(rows.value));
     if (isErr(stored)) return stored.error;
@@ -571,9 +571,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
         const own = await settle(row, { state: "settled", outcome: "skipped", reason: "own-account" });
         return own === null ? ok({ skipped: "own-account" }) : err(own);
       }
-      const snapshot = job.value.omitHiddenBlockFields ?? null;
-      const dropped = row.area === "content" && row.collection !== null && snapshot !== null && Object.hasOwn(snapshot, row.collection) ? snapshot[row.collection] : undefined;
-      const request = await requestOf(blobs, route, dropped === undefined ? row : { ...row, data: omitHiddenBlocksIn(row.data, dropped) }, target);
+      const request = await requestOf(blobs, route, { ...row, data: incomingData(job.value, row) }, target);
       if (isErr(request)) return request;
       let ids: Record<string, string> = {};
       if (event.pass !== "check" && CONTENT_KINDS.includes(route.kind)) {

@@ -158,6 +158,12 @@ pass names what is refused as `invalid`, with the fields in the entry's failure,
 The refusal by `completeWhen` shows only in the report of the import where the save pipelines run `workflow.guard` without
 `content.complete`: the guard may write the entry in another state than the file names, so the check cannot know it.
 
+**The languages of a stored document.** The first language the file lists of a document, the site's default language where
+the file has it, decides which stored document it is; the other languages are written to the same one and are judged against
+it, also where only the first one names the unique value it was found by. Such a language is `unchanged` or `changed` like any
+other entry, and `new` only when the stored document holds nothing in it and the entry would change no field that all
+languages share. `conflictMode: "skip"` thus never replaces a stored text.
+
 **What a refused entry leaves.** An entry whose check run is refused leaves a stored document or medium as it is, and the
 document's other languages and the entries that refer to it are still imported. A stored document is found under the
 entry's id or by the value of a unique field, a medium under its id. Where nothing is stored, they are skipped as
