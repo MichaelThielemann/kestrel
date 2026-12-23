@@ -12,6 +12,7 @@ export { STATUS, DEPENDENCIES, DEPENDENCY_SETS, STATE, CHANGES, OUTPUT_STALE, IN
 export { normalizeSiteUrl, pageUrl } from "./site-url.ts";
 export { INDEX_FILE_NAMES, INDEX_FILE_TYPES, isIndexFileName, type IndexFile, type IndexFileName, type SearchIndexFile } from "./indexes.ts";
 export type { SearchIndexEntry } from "./search.ts";
+export { publishedDataFields } from "./data-fields.ts";
 export { keyFor, reservedMatch } from "./helpers.ts";
 export type { Config, DataExportFile, DependenciesConfig, Delivery, DeliveryDeps, DeliveryError, ExportOutcome, MovedPath, OutputTarget, PublishStatus, RowState, StaleStatus, State, StatusRow, TypeConfig, UndeliveredCount, Withheld, WithheldOutput, WithheldReason, WithheldStatus } from "./types.ts";
 

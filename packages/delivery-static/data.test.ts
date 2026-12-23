@@ -17,7 +17,7 @@ import { observeReads } from "@michaelthielemann/kestrel/reads";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { provesObjectBinding } from "../../scripts/objectBinding.globalSetup.ts";
 import { dataFileName, dataFilePath, type DataFile, type DataItem } from "./data-format.ts";
-import { createDeliveryStatic, DATA_STALE, INDEXES_STALE, STATE, STATUS, type Delivery } from "./impl.ts";
+import { createDeliveryStatic, DATA_STALE, INDEXES_STALE, publishedDataFields, STATE, STATUS, type Delivery } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
 import { processOn, type Interruption, type Process } from "./process.fixture.ts";
 
@@ -1110,5 +1110,84 @@ describe("data files that are newer than the database, as after a restore", () =
     const warned = later.lines.filter((line) => line.level === "warn" && line.message.includes("no longer written")).map((line) => line.message);
     expect(warned).toEqual([expect.stringContaining("site/_data/team/de.json is no longer written, but it holds something no export recorded")]);
     expect(expectOk(await later.db.findOne<{ id: string; value: string }>(STATE, { id: "data-file:team/de.json" }))?.value).toContain("hash");
+  });
+});
+
+describe("the published paths as field grants", () => {
+  const types = { pages: { home: "home" }, blog: {} };
+
+  function writtenPaths(type: string, item: Record<string, unknown>, found: Map<string, Set<string>>): void {
+    const own = found.get(type) ?? new Set<string>();
+    found.set(type, own);
+    const walk = (path: string, value: unknown): void => {
+      if (Array.isArray(value)) for (const entry of value) walk(`${path}[]`, entry);
+      else if (typeof value === "object" && value !== null) for (const [name, member] of Object.entries(value)) walk(`${path}.${name}`, member);
+      else own.add(path);
+    };
+    for (const [name, value] of Object.entries(item)) {
+      const field = model.types[type]?.fields[name];
+      const target = typeof field === "object" && field.type === "ref" ? field.to : undefined;
+      if (target !== undefined) own.add(name);
+      if (name === "_lang") own.add(name);
+      else if (target !== undefined && value !== null) writtenPaths(target, boundaryCast<Record<string, unknown>>(value, "json"), found);
+      else if (target === undefined) walk(name, value);
+    }
+  }
+
+  const collections = {
+    team: {
+      liveWhen: { status: "published" },
+      fields: ["name", "role", "bio", "since", "openingHours[].day", "openingHours[].slots[].from", "tags[]", "department.name", "department.phone", "department.hours.monday", "profile"],
+      sort: ["note"],
+      fallback: true,
+    },
+    departments: { liveWhen: { active: true }, fields: ["name", "phone", { whole: "hours" }] },
+  };
+
+  async function files(listed: Record<string, unknown>) {
+    const h = await harness({ collections: listed });
+    const department = expectOk(await h.content.create("departments", { name: "Vertrieb", phone: "1", budget: "2", hours: { monday: "9", days: [{ day: "mo", from: 9 }] }, active: true }, { locale: "de" })).id;
+    const profile = await h.page("pages", { slug: "anna", seo: { title: "x" } });
+    const values = { name: "Anna", bio: "<p>Text</p>", note: SECRET, since: 5, openingHours: [{ day: "mo", internal: SECRET, slots: [{ from: 9, to: 17 }] }], tags: ["a", "b"], department, profile };
+    const id = await h.member(values);
+    expectOk(await h.content.update("team", id, { role: "Role", status: "published" }, { locale: "en" }));
+    expectOk(await h.delivery.exportData());
+    const found = new Map<string, Set<string>>();
+    for (const collection of Object.keys(listed)) for (const locale of ["de", "en"]) for (const item of h.items(collection, locale)) writtenPaths(collection, item, found);
+    return found;
+  }
+
+  const covered = (path: string, named: readonly string[], whole: readonly string[]): boolean => named.includes(path) || whole.some((above) => named.includes(above) && (path.startsWith(`${above}.`) || path.startsWith(`${above}[]`)));
+
+  it("name every path a written file holds, and none it does not hold", async () => {
+    const named = publishedDataFields({ types, data: { collections } }, model);
+    const written = await files(collections);
+    expect(Object.keys(named).sort()).toEqual([...written.keys()].sort());
+    for (const [resource, paths] of written) {
+      const whole = resource === "departments" ? ["hours"] : [];
+      const list = named[resource] ?? [];
+      expect([...paths].filter((path) => !covered(path, list, whole)), `${resource}, written and not named`).toEqual([]);
+      expect(list.filter((path) => ![...paths].some((other) => covered(other, [path], whole))), `${resource}, named and not written`).toEqual([]);
+    }
+  });
+
+  it("are the paths of the configuration, those of a referenced entry under its own collection", () => {
+    expect(publishedDataFields({ types, data: { collections } }, model)).toEqual({
+      team: ["id", "name", "role", "bio", "since", "openingHours[].day", "openingHours[].slots[].from", "tags[]", "department", "profile", "_lang"],
+      departments: ["id", "name", "phone", "hours.monday", "hours"],
+      pages: ["id", "_path"],
+    });
+  });
+
+  it("name the path of an entry with a page, and the languages only where one can be filled from another", () => {
+    const blog = { liveWhen: { status: "published" }, fields: ["title"], fallback: true };
+    expect(publishedDataFields({ types, data: { collections: { blog } } }, model)).toEqual({ blog: ["id", "_path", "title", "_lang"] });
+    expect(publishedDataFields({ types, data: { collections: { blog } } }, { ...model, locales: ["de"] })).toEqual({ blog: ["id", "_path", "title"] });
+    expect(publishedDataFields({ types, data: { collections: { departments: { liveWhen: {}, fields: ["phone"], fallback: true } } } }, model)).toEqual({ departments: ["id", "phone"] });
+  });
+
+  it("are none without a collection, and refuse what boot refuses", () => {
+    expect(publishedDataFields({ types }, model)).toEqual({});
+    expect(() => publishedDataFields({ types, data: { collections: { team: { liveWhen: {}, fields: ["nickname"] } } } }, model)).toThrow('"nickname" does not exist');
   });
 });

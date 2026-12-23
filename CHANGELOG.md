@@ -569,7 +569,9 @@ section and later are checked against the rule reference.
   another process on the same database wrote late, with an older configuration or from older entries, also when it was
   closed in the middle of the write. The new step `delivery.readData`
   answers `GET /_data/:collection/:file` from the stored documents, and `delivery.readStaleStatus` gains `exports.data`.
-  `@michaelthielemann/kestrel-delivery-static/data-format` exports the types of the files.
+  `@michaelthielemann/kestrel-delivery-static/data-format` exports the types of the files, and `publishedDataFields` of
+  its `./impl` names the published paths per collection in the notation of `anonymousFields`, for a composition that
+  grants field rights: the module compares nothing with them.
   With a collection listed, **`/_data` is a reserved path**: no page or asset is written at it or below it, and boot warns
   about a page that was delivered there before, which needs another address.
   `examples/minimal` exports its published news and serves the files.

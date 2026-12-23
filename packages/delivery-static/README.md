@@ -444,6 +444,25 @@ data: {
 **Naming a field publishes it.** The files are readable by anyone, whatever the grants of the API say, and nobody has to
 log in for them. Do not list a collection that only a protected area shows.
 
+This module knows no rights and compares nothing with them. A composition that grants field rights, as with
+`anonymousFields` of `authz-roles`, has to do the comparison itself, before it starts. `publishedDataFields(config, model)`
+of `@michaelthielemann/kestrel-delivery-static/impl` names what the files publish, per collection and in the notation of
+the field grants; the fields of a referenced entry stand under the collection it belongs to:
+
+```ts
+publishedDataFields({ types: { pages: {} }, data }, model);
+// {
+//   team: ["id", "name", "role", "bio", "openingHours[].day", "department", "profile"],
+//   departments: ["id", "name"],
+//   pages: ["id", "_path"],
+// }
+```
+
+A field that is published as a whole is named by its path alone, so only a grant of that path covers it. `_path` (the
+address of an entry's page) and `_lang` (see `fallback`) are named as well; the module adds both, so no grant of a content
+field stands for them. A collection whose reading takes a permission anonymous callers lack is public with the first field
+listed here, whatever its field grants say, so compare that too.
+
 | Option | |
 |---|---|
 | `liveWhen` | Required. The values an entry has while it is public, compared for equality; `{}` says that every stored entry is public. A page is read only while it is published, whatever `liveWhen` adds. A date cannot be compared, since nothing is saved when it passes: let a scheduled transition change the status |
