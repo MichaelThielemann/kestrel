@@ -135,7 +135,20 @@ describe("http server request log", () => {
     const base = await serve(logger, echo, { allow: ["203.0.113.0/24"] });
     const res = await fetch(`${base}/notes/1?token=query-secret`);
     expect(res.status).toBe(403);
-    expect(lines).toEqual([{ message: "http", runId: res.headers.get("x-kestrel-run-id"), method: "GET", path: "/notes/1", status: 403, ms: duration, ip: "127.0.0.1", reason: "client not allowed" }]);
+    expect(lines).toEqual([{ message: "http", runId: res.headers.get("x-kestrel-run-id"), method: "GET", path: "/notes/1", status: 403, ms: duration, ip: "127.0.0.1", reason: "127.0.0.1 is not in http.allow" }]);
+    expect(await res.text()).not.toContain("127.0.0.1");
+  });
+
+  it("names the trusted header a proxy left out, and a client without an address", async () => {
+    const { logger, lines } = collectingLogger();
+    const base = await serve(logger, echo, { trustedHeader: "X-Client-Ip", allow: ["203.0.113.0/24"] });
+    const bare = await fetch(`${base}/notes/1`);
+    expect(bare.status).toBe(403);
+    expect(await bare.json()).toMatchObject({ error: "forbidden", code: "FORBIDDEN" });
+    await close?.();
+    const behindProxy = await serve(logger, echo, { trustProxy: true, proxyHops: 2, allow: ["203.0.113.0/24"] });
+    expect((await fetch(`${behindProxy}/notes/1`, { headers: { "x-forwarded-for": "203.0.113.9" } })).status).toBe(403);
+    expect(lines.map((line) => line.reason)).toEqual(["header X-Client-Ip missing", "client address unknown, so not in http.allow"]);
   });
 
   it("writes no line for the health path", async () => {
@@ -153,6 +166,28 @@ describe("http server request log", () => {
     expect(res.headers.get("x-request-id")).toBe("req-500");
     const http = lines.filter((l) => l.message === "http");
     expect(http).toEqual([expect.objectContaining({ runId: res.headers.get("x-kestrel-run-id"), requestId: "req-500", method: "GET", path: "/notes/1", pipeline: "readNote", status: 500, reason: "handler failed" })]);
+  });
+
+  it("names the error of a crashed handler under the ids of the answer, which points to the log", async () => {
+    const { logger, lines } = collectingLogger();
+    const gone = new Error("store gone", { cause: Object.assign(new Error("no such file"), { code: "ENOENT" }) });
+    const base = await serve(logger, () => Promise.reject(gone));
+    const res = await fetch(`${base}/notes/1?token=query-secret`, { headers: { "x-request-id": "req-500" } });
+    const runId = res.headers.get("x-kestrel-run-id");
+    expect(await res.json()).toEqual({ error: `cause unknown; search the server log for ${runId}`, code: "INTERNAL", retryable: false, runId });
+    const crash = lines.filter((line) => line.message === "http handler failed");
+    expect(crash).toEqual([{ message: "http handler failed", runId, requestId: "req-500", method: "GET", path: "/notes/1", pipeline: "readNote", error: "store gone", cause: "no such file (ENOENT)", code: "INTERNAL", stack: expect.stringContaining("Error: store gone") as unknown }]);
+  });
+
+  it("names the error of an answer that cannot be written, with the ids the client gets", async () => {
+    const { logger, lines } = collectingLogger();
+    const broken: Runner = async () => ({ runId: "run-1", status: 200, result: {}, headers: { "x-note": "line\nbreak" } });
+    const base = await serve(logger, broken);
+    const res = await fetch(`${base}/notes/1`, { headers: { "x-request-id": "req-write" } });
+    expect(res.status).toBe(500);
+    const crash = lines.filter((line) => line.message === "http handler failed");
+    expect(crash).toEqual([expect.objectContaining({ runId: res.headers.get("x-kestrel-run-id"), requestId: "req-write", method: "GET", path: "/notes/1", code: "INTERNAL" })]);
+    expect(String(crash[0]?.error)).toContain("x-note");
   });
 
   it("writes the line on error from status 500 and on info below", async () => {

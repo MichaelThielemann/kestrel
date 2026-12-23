@@ -4,7 +4,8 @@ import type { AddressInfo } from "node:net";
 import { boundaryCast } from "../cast.ts";
 import { isBinaryResult, requestIdOf, type ContextInput, type UploadedFile } from "../context.ts";
 import type { InstanceHealth } from "../defineModule.ts";
-import { failure, type CoreCode } from "../errors.ts";
+import { errorData } from "../errorData.ts";
+import { failure, KestrelBootError, type CoreCode } from "../errors.ts";
 import { logWarn, type Logger } from "../logger.ts";
 import type { RunResult, Runner } from "../runner.ts";
 import { createAllowlist } from "./allowlist.ts";
@@ -26,7 +27,7 @@ export interface Route {
 
 export function parseRoute(http: string, pipeline: string): Route {
   const [method, path] = http.split(" ");
-  if (method === undefined || path === undefined || !path.startsWith("/")) throw new Error(`invalid http trigger "${http}"`);
+  if (method === undefined || path === undefined || !path.startsWith("/")) throw new Error(`invalid http trigger "${http}": expected "<METHOD> /<path>"`);
   const segments = path === "/" ? [] : path.slice(1).split("/");
   if (segments.some((s) => s === "")) throw new Error(`invalid http trigger "${http}": empty path segment`);
   const wildcard = segments.findIndex((s) => s.startsWith("*"));
@@ -427,7 +428,15 @@ export function multipartRefusal(route: Route, contentType: string, requestId?: 
 
 /** The one shape for errors raised before a pipeline runs (unknown route, unreadable body). */
 export function errorResponse(status: number, error: string, requestId?: string): HttpResponse {
+  return edgeResponse(status, error, randomUUID(), requestId);
+}
+
+function crashResponse(requestId: string | undefined): HttpResponse {
   const runId = randomUUID();
+  return edgeResponse(500, `cause unknown; search the server log for ${runId}`, runId, requestId);
+}
+
+function edgeResponse(status: number, error: string, runId: string, requestId: string | undefined): HttpResponse {
   const code = EDGE_CODE_BY_STATUS[status] ?? "INTERNAL";
   const body = { error, code, retryable: failure(code, error).retryable, runId };
   return buildResponse(status, body, requestId === undefined ? { runId } : { runId, requestId });
@@ -630,6 +639,26 @@ export function logHttpLine(logger: Logger, entry: HttpLogEntry): void {
   logger[entry.status >= 500 ? "error" : "info"]("http", httpLogLine(entry));
 }
 
+/**
+ * Writes the `http handler failed` line of a request whose handler threw, beside its `http` line: the error with its
+ * causes and stack, under the ids of the answer.
+ */
+export function logHttpCrash(logger: Logger, entry: Pick<HttpLogEntry, "runId" | "requestId" | "method" | "path" | "pipeline">, thrown: unknown): void {
+  const { runId, requestId, method, path, pipeline } = entry;
+  const { error, stack, ...known } = errorData(thrown);
+  logger.error("http handler failed", {
+    ...(runId === undefined ? {} : { runId }),
+    ...(requestId === undefined ? {} : { requestId }),
+    method,
+    path,
+    ...(pipeline === undefined ? {} : { pipeline }),
+    error,
+    ...known,
+    code: "INTERNAL",
+    ...(stack === undefined ? {} : { stack }),
+  });
+}
+
 /** A request whose body could not be read or parsed, as both HTTP paths answer and log it. */
 export interface BodyRefusal {
   response: HttpResponse;
@@ -672,10 +701,10 @@ export function bodyRefusal(err: unknown, req: BodyRequest, requestId?: string):
   if (err instanceof BodyTooLarge) return withDeclared({ response: errorResponse(413, err.message, requestId), reason: err.message });
   if (err instanceof UnsupportedMediaType) return { response: errorResponse(415, err.message, requestId), reason: "unsupported content type" };
   const socketError = req.socket?.errored ?? null;
-  if (err instanceof BodyReadTimeout || errorCode(socketError) === "ERR_HTTP_REQUEST_TIMEOUT") return withDeclared({ response: errorResponse(408, "request timeout", requestId), reason: "body not received: request timeout" });
+  if (err instanceof BodyReadTimeout || errorCode(socketError) === "ERR_HTTP_REQUEST_TIMEOUT") return withDeclared({ response: errorResponse(408, "request body not received within the server timeout", requestId), reason: "body not received: request timeout" });
   const socketCode = errorCode(socketError);
   if (socketCode?.startsWith("HPE_") === true && socketCode !== "HPE_INVALID_EOF_STATE") return { response: errorResponse(400, "invalid body: malformed HTTP framing", requestId), reason: "invalid body: malformed HTTP framing" };
-  if (socketError !== null || errorCode(err) === "ECONNRESET") return withDeclared({ response: errorResponse(400, "connection closed", requestId), reason: "body not received: connection closed" });
+  if (socketError !== null || errorCode(err) === "ECONNRESET") return withDeclared({ response: errorResponse(400, "connection closed before the request body was received", requestId), reason: "body not received: connection closed" });
   return { response: errorResponse(400, `invalid body: ${err instanceof Error ? err.message : String(err)}`, requestId), reason: bodyReason(err) };
 }
 
@@ -755,8 +784,9 @@ function rawPath(req: IncomingMessage): string {
   return (req.url ?? "/").replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").split(/[?#]/, 1)[0] || "/";
 }
 
-function refused(status: number, error: string, requestId: string | undefined, reason: string, extra: Omit<Answer, "response" | "reason"> = {}): Answer {
-  return { response: errorResponse(status, error, requestId), reason, ...extra };
+function refusalReason(client: ClientAddress, ip: string | undefined, trustedHeader: string | undefined): string {
+  if (client.missingHeader) return `header ${trustedHeader ?? ""} missing`;
+  return ip === undefined ? "client address unknown, so not in http.allow" : `${ip} is not in http.allow`;
 }
 
 export function createHttpServer(routes: readonly Route[], run: Runner, logger: Logger, options: HttpOptions = {}): Server {
@@ -774,7 +804,7 @@ export function createHttpServer(routes: readonly Route[], run: Runner, logger: 
     const unforwarded = client.missingHeader || (forwardedOnly && client.ip === undefined && req.headers["x-forwarded-for"] === undefined);
     const ip = unforwarded && probe ? req.socket.remoteAddress : client.ip;
     if ((client.missingHeader && !probe) || (allowlist !== null && !allowlist.check(ip))) {
-      const answer = refused(403, "forbidden", requestId, client.missingHeader ? "missing trusted client header" : "client not allowed", { path: rawPath(req) });
+      const answer: Answer = { response: errorResponse(403, "forbidden", requestId), reason: refusalReason(client, ip, options.trustedHeader), path: rawPath(req) };
       logRequest(req, begin, requestId, ip, answer);
       write(res, answer.response);
       return;
@@ -794,8 +824,9 @@ export function createHttpServer(routes: readonly Route[], run: Runner, logger: 
       }
     }
     void answer(req, res, begin, requestId, ip).catch((err: unknown) => {
-      logger.error("http handler failed", { error: err instanceof Error ? err.stack : String(err) });
-      if (!res.headersSent) write(res, errorResponse(500, "internal error", requestId));
+      const response = res.headersSent ? undefined : crashResponse(requestId);
+      logHttpCrash(logger, { runId: response?.headers["x-kestrel-run-id"], requestId, method: req.method, path: rawPath(req) }, err);
+      if (response !== undefined) write(res, response);
     });
   });
   server.requestTimeout = options.timeouts?.requestMs ?? 30_000;
@@ -809,8 +840,8 @@ export function createHttpServer(routes: readonly Route[], run: Runner, logger: 
     try {
       answered = await handle(req, res, requestId, ip, (name) => { pipeline = name; });
     } catch (err) {
-      logger.error("http handler failed", { error: err instanceof Error ? err.stack : String(err) });
-      answered = refused(500, "internal error", requestId, "handler failed", { path: rawPath(req), ...(pipeline === undefined ? {} : { pipeline }) });
+      answered = { response: crashResponse(requestId), reason: "handler failed", path: rawPath(req), ...(pipeline === undefined ? {} : { pipeline }) };
+      logHttpCrash(logger, { runId: answered.response.headers["x-kestrel-run-id"], requestId, method: req.method, path: rawPath(req), pipeline }, err);
     }
     if (answered === undefined) return;
     logRequest(req, begin, requestId, ip, answered);
@@ -840,11 +871,24 @@ export function createHttpServer(routes: readonly Route[], run: Runner, logger: 
   }
 }
 
+const LISTEN_CAUSES: Readonly<Record<string, string>> = {
+  EADDRINUSE: "port in use; stop the other process or change http.port",
+  EACCES: "the account may not open this port; set http.port to 1024 or higher, or grant the right",
+  EADDRNOTAVAIL: "no network interface of this machine has the address; change http.host",
+  ENOTFOUND: "host name not found; change http.host",
+};
+
+function listenError(cause: Error, port: number, host: string): KestrelBootError {
+  const known = LISTEN_CAUSES[errorCode(cause) ?? ""];
+  return new KestrelBootError("kestrel", `http: cannot listen on ${host.includes(":") ? `[${host}]` : host}:${port}: ${known ?? `cause unknown: ${errorData(cause).error}`}`, "listen-failed", { cause });
+}
+
 export function listen(server: Server, port: number, host: string): Promise<AddressInfo> {
   return new Promise((resolve, reject) => {
-    server.once("error", reject);
+    const refused = (cause: Error) => reject(listenError(cause, port, host));
+    server.once("error", refused);
     server.listen(port, host, () => {
-      server.off("error", reject);
+      server.off("error", refused);
       resolve(boundaryCast<AddressInfo>(server.address(), "host"));
     });
   });

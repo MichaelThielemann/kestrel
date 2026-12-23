@@ -116,7 +116,7 @@ describe("http routes", () => {
   });
 
   it("rejects malformed triggers", () => {
-    expect(() => parseRoute("GET pages", "x")).toThrow(/invalid http trigger/);
+    expect(() => parseRoute("GET pages", "x")).toThrow('invalid http trigger "GET pages": expected "<METHOD> /<path>"');
     expect(() => parseRoute("GET //pages", "x")).toThrow(/empty path segment/);
   });
 
@@ -409,7 +409,7 @@ describe("request body reading", () => {
     expect(performance.now() - started).toBeLessThan(900);
     const refusal = bodyRefusal(err, { headers: { "content-length": "8" } });
     expect([refusal.response.status, refusal.reason, refusal.declaredBytes]).toEqual([408, "body not received: request timeout", 8]);
-    expect(JSON.parse(String(refusal.response.body))).toMatchObject({ error: "request timeout", code: "TRANSIENT" });
+    expect(JSON.parse(String(refusal.response.body))).toMatchObject({ error: "request body not received within the server timeout", code: "TRANSIENT" });
   });
 
   it("reads a body that arrives within the timeout, and waits without one", async () => {

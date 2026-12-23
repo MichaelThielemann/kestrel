@@ -207,7 +207,7 @@ describe("kestrel-h3 request log", () => {
     expect(lines).toEqual([expect.objectContaining({ status: 400, pipeline: "echo", reason: "invalid body: body must be a JSON object" })]);
   });
 
-  it("writes a line with status 500 when the handler throws, and rethrows", async () => {
+  it("writes the error and a line with status 500 when the handler throws, and rethrows", async () => {
     const { logger, lines } = collectingLogger();
     kestrel = await boot({ config, modules: { "./notes": notes }, pipelines, logger: silentLogger });
     const failing: KestrelRunner = { triggers: kestrel.triggers, run: () => Promise.reject(new Error("store gone")) };
@@ -215,8 +215,11 @@ describe("kestrel-h3 request log", () => {
     const res = await fetch(`${base}/notes/1?token=query-secret`, { headers: { "x-request-id": "req-500" } });
     expect(res.status).toBe(500);
     expect(hostErrors).toEqual([expect.objectContaining({ message: "store gone" })]);
-    expect(lines).toEqual([expect.objectContaining({ message: "http", requestId: "req-500", method: "GET", path: "/notes/1", pipeline: "echo", status: 500, reason: "handler failed" })]);
-    expect(lines[0]?.runId).toEqual(res.headers.get("x-kestrel-run-id"));
+    const runId = res.headers.get("x-kestrel-run-id");
+    expect(lines).toEqual([
+      { message: "http handler failed", runId, requestId: "req-500", method: "GET", path: "/notes/1", pipeline: "echo", error: "store gone", code: "INTERNAL", stack: expect.stringContaining("Error: store gone") as unknown },
+      expect.objectContaining({ message: "http", runId, requestId: "req-500", method: "GET", path: "/notes/1", pipeline: "echo", status: 500, reason: "handler failed" }),
+    ]);
     expect(res.headers.get("x-request-id")).toBe("req-500");
   });
 
@@ -238,7 +241,7 @@ describe("kestrel-h3 request log", () => {
     const failing: KestrelRunner = { triggers: kestrel.triggers, run: () => Promise.reject(new Error("store gone")) };
     const base = await listen(failing, { logger });
     await fetch(`${base}/notes/1`);
-    expect(levels).toEqual(["error http"]);
+    expect(levels).toEqual(["error http handler failed", "error http"]);
   });
 
   it("logs only the path of an absolute-form request target, without userinfo or host", async () => {
@@ -250,7 +253,7 @@ describe("kestrel-h3 request log", () => {
     expect(await rawGet(base, target("/notes/1"))).toBe(500);
     expect(await rawGet(base, target("/notes/../locked"))).toBe(400);
     expect(await rawGet(base, target("/nowhere"))).toBe(404);
-    expect(lines.map((l) => [l.status, l.path])).toEqual([[500, "/notes/1"], [400, "/notes/../locked"], [404, "/nowhere"]]);
+    expect(lines.map((l) => [l.status, l.path])).toEqual([[undefined, "/notes/1"], [500, "/notes/1"], [400, "/notes/../locked"], [404, "/nowhere"]]);
     const written = JSON.stringify(lines);
     for (const secret of ["alice", "hunter2", "notes.test", "query-secret"]) expect(written).not.toContain(secret);
   });

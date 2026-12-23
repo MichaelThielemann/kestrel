@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { appendResponseHeader, eventHandler, getRequestHeaders, getRequestURL, readRawBody, setResponseHeaders, setResponseStatus, type EventHandler, type H3Event } from "h3";
-import { clientIpResolver, handleHttp, logHttpLine, readRequestBody, requestIdOf, type ClientIpOptions, type HttpHandled, type MultipartLimits, type HttpResponse, type Kestrel, type Logger } from "@michaelthielemann/kestrel";
+import { clientIpResolver, handleHttp, logHttpCrash, logHttpLine, readRequestBody, requestIdOf, type ClientIpOptions, type HttpHandled, type MultipartLimits, type HttpResponse, type Kestrel, type Logger } from "@michaelthielemann/kestrel";
 
 /** How long a body that is not `multipart/form-data` may take to arrive when `jsonBodyReadTimeoutMs` is unset: 30 s. */
 export const DEFAULT_JSON_BODY_READ_TIMEOUT_MS = 30_000;
@@ -16,7 +16,7 @@ export interface KestrelHandlerOptions extends ClientIpOptions {
   bodyReadTimeoutMs?: number;
   multipart?: MultipartLimits;
   inlineTypes?: readonly string[];
-  /** Writes one `"http"` line per request, `logger.error` from status 500 and `logger.info` below, with the same fields as the core server's line; a refusal before the pipeline adds `reason`. Without it the handler logs nothing. */
+  /** Writes one `"http"` line per request, `logger.error` from status 500 and `logger.info` below, with the same fields as the core server's line; a refusal before the pipeline adds `reason`. A handler that throws adds the line `"http handler failed"` with the error. Without it the handler logs nothing. */
   logger?: Logger;
 }
 
@@ -117,7 +117,11 @@ export function createKestrelHandler(kestrel: KestrelRunner, options: KestrelHan
       const pipeline = routed.get(event);
       const runId = randomUUID();
       if (!event.node.res.headersSent) setResponseHeaders(event, requestId === undefined ? { "x-kestrel-run-id": runId } : { "x-kestrel-run-id": runId, "x-request-id": requestId });
-      if (logger !== undefined) logHttpLine(logger, { runId, requestId, method: event.method, path: rawPathname(event), pipeline, status: 500, begin, ip, reason: "handler failed" });
+      if (logger !== undefined) {
+        const line = { runId, requestId, method: event.method, path: rawPathname(event), pipeline };
+        logHttpCrash(logger, line, err);
+        logHttpLine(logger, { ...line, status: 500, begin, ip, reason: "handler failed" });
+      }
       throw err;
     }
     report(event, begin, requestId, ip, handled);

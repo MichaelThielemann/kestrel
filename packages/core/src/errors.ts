@@ -1,8 +1,9 @@
 /**
  * One member per throw-site family in the boot engine (`boot.ts`, `sort.ts`, `dataflow.ts`,
  * `registry.ts`, `load.ts`), plus `instance-locked`, which a module's `setup()` throws when
- * another process holds its database file, and `pending-migrations`, which the migrations module throws when it is set
- * to check and a migration is still pending. Covered by semver from 6.0.0: a minor release may add a
+ * another process holds its database file, `pending-migrations`, which the migrations module throws when it is set
+ * to check and a migration is still pending, and `listen-failed`, which `start()` throws when the HTTP server cannot
+ * open its address. Covered by semver from 6.0.0: a minor release may add a
  * code, so code reading it must handle one it does not recognize instead of assuming today's set is complete.
  * `KestrelBootError.reason` and every message text stay uncovered and may change in any release.
  */
@@ -55,6 +56,7 @@ export type BootErrorCode =
   | "terminal-output-misplaced"
   | "unsupported-schema-keyword"
   | "attach-failed"
+  | "listen-failed"
   | "load-failed"
   | "no-default-export"
   | "not-a-module"
@@ -70,8 +72,8 @@ export class KestrelBootError extends Error {
   readonly reason: string;
   readonly code: BootErrorCode;
 
-  constructor(module: string, reason: string, code: BootErrorCode) {
-    super(`[${module}] ${reason}`);
+  constructor(module: string, reason: string, code: BootErrorCode, options?: ErrorOptions) {
+    super(`[${module}] ${reason}`, options);
     this.name = "KestrelBootError";
     this.module = module;
     this.reason = reason;
