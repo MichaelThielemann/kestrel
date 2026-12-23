@@ -77,13 +77,13 @@ async function setUp(config: Record<string, unknown> = {}) {
     move: () => Promise.reject(new Error("n/a")),
     list: async (prefix) => ok([...files].filter(([key]) => key.startsWith(prefix)).map(([key, text]) => ({ key, size: text.length }))),
   };
-  const answers = { redirected: false, broken: false };
+  const answers = { redirected: false, broken: false, error: "a block failed" };
   const renders: string[] = [];
   const renderer: Renderer = {
     formats: () => ["html"],
     async render({ path, document }) {
       renders.push(path);
-      if (answers.broken) return err(customFailure("RENDER_FAILED", 500, "a block failed"));
+      if (answers.broken) return err(customFailure("RENDER_FAILED", 500, answers.error));
       if (answers.redirected) return ok({ kind: "withheld", reason: "redirected", target: "/ziel" });
       return ok({ kind: "rendered", data: `<main><h1>${String(document.title)}</h1></main>`, contentType: "text/html", extension: "html" });
     },
@@ -591,5 +591,102 @@ describe("a refused deletion beside another state of the page", () => {
     expect((await s.status(id))?.error).toMatch(/reach its database/);
     expectOk(await s.now().unpublish("pages", id));
     expect(s.files.has(FILE)).toBe(false);
+  });
+});
+
+describe("the failures the delivery overview lists", () => {
+  const failures = async (s: Site) => expectOk(await s.now().readStaleStatus()).failures;
+  const EVENTS = { dependencies: { render: "events", maxAttempts: 3, backoffSeconds: [60] } };
+
+  it("are failed renders and refused deletions, newest first, each with its address, cause, start and the attempts left", async () => {
+    const s = await setUp(EVENTS);
+    const gone = await s.create("a");
+    const broken = await s.create("broken");
+    for (const id of [gone, broken]) await s.publish(id);
+    expect(await failures(s)).toEqual({ total: 0, retrying: 0, outputs: [] });
+
+    s.refused.set(FILE, denied);
+    await WITHDRAWALS["is deleted"]!(s, gone);
+    const refusedAt = s.clock.at;
+    s.clock.at += MINUTE;
+    s.answers.broken = true;
+    await s.publish(broken);
+    const seen = await failures(s);
+    expect(seen).toMatchObject({
+      total: 2,
+      retrying: 2,
+      outputs: [
+        { type: "pages", docId: broken, locale: "de", path: "/broken", what: "render", error: "a block failed", since: s.clock.at, attemptsLeft: 2 },
+        { type: "pages", docId: gone, locale: "de", path: "/a", what: "removal", since: refusedAt, attemptsLeft: 2 },
+      ],
+    });
+    expect(seen.outputs[1]?.error).toContain("AccessDenied");
+    expectReadable(seen.outputs[1]?.error);
+
+    for (let pass = 0; pass < 3; pass++) await s.recover(10 * MINUTE);
+    expect(await failures(s)).toMatchObject({ total: 2, retrying: 0, outputs: [{ docId: broken, attemptsLeft: 0 }, { docId: gone, since: refusedAt, attemptsLeft: 0 }] });
+    expect(expectOk(await s.now().readStaleStatus())).toMatchObject({ stale: 0, failed: 2 });
+
+    s.refused.clear();
+    s.answers.broken = false;
+    expectOk(await s.now().retryStale());
+    for (let pass = 0; pass < 2; pass++) await s.recover(10 * MINUTE);
+    expect(await failures(s)).toEqual({ total: 0, retrying: 0, outputs: [] });
+  });
+
+  it("are two for an output whose render failed while the file at its earlier address stays", async () => {
+    const s = await setUp();
+    const id = await s.create("a");
+    await s.publish(id);
+    s.refused.set(FILE, denied);
+    expectOk(await s.content.update("pages", id, { slug: "b" }));
+    await s.publish(id);
+    s.answers.broken = true;
+    await s.publish(id);
+    const { total, outputs } = await failures(s);
+    expect(total).toBe(2);
+    expect(outputs.map(({ what, path }) => [what, path]).sort()).toEqual([["removal", "/a"], ["render", "/b"]]);
+  });
+
+  it("do not hold an output that only waits because contents changed, or whose deletion has not been answered", async () => {
+    const s = await setUp();
+    const [waiting, leaving] = [await s.create("waiting"), await s.create("a")];
+    for (const id of [waiting, leaving]) await s.publish(id);
+    expectOk(await s.now().markAll("pages"));
+    const asked = gate();
+    s.hooks.remove = async (key) => {
+      if (key !== FILE) return;
+      asked.open();
+      await new Promise(() => {});
+    };
+    expectOk(await s.content.update("pages", leaving, { status: "draft" }));
+    void s.now().publish("pages", leaving);
+    await asked.opened;
+    expect(expectOk(await s.now().readStaleStatus())).toMatchObject({ failed: 0, failures: { total: 0, retrying: 0, outputs: [] } });
+    expect(expectOk(await s.now().readStaleStatus()).stale).toBeGreaterThan(0);
+  });
+
+  it("hold a published page without a public path, which no attempt repeats", async () => {
+    const s = await setUp();
+    const id = await s.create("a");
+    expectOk(await s.content.update("pages", id, { title: "English", status: "published" }, { locale: "en" }));
+    await s.publish(id);
+    expect(await failures(s)).toMatchObject({ total: 1, retrying: 0, outputs: [{ docId: id, locale: "en", path: null, what: "render", error: "no public path", attemptsLeft: 0 }] });
+  });
+
+  it("are the 20 newest with the number of all, and a long error is cut", async () => {
+    const s = await setUp();
+    s.answers.broken = true;
+    s.answers.error = `first line ${"x".repeat(1000)}\n    at secondLine`;
+    const ids: string[] = [];
+    for (let n = 0; n < 23; n++) {
+      s.clock.at += 1000;
+      ids.push(await s.create(`page-${n}`));
+      await s.publish(ids[n]!);
+    }
+    const { total, retrying, outputs } = await failures(s);
+    expect([total, retrying]).toEqual([23, 23]);
+    expect(outputs.map(({ docId }) => docId)).toEqual(ids.slice(3).reverse());
+    for (const { error } of outputs) expect(error).toMatch(/^first line x{1,300}…$/);
   });
 });

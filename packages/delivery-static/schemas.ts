@@ -1,0 +1,93 @@
+const NULLABLE_NUMBER = { type: ["number", "null"] };
+const NULLABLE_STRING = { type: ["string", "null"] };
+const STATE = { type: "string", enum: ["live", "error", "draft", "withheld"] };
+
+const FILES_KEPT = { type: "boolean" };
+
+function withheldVariants(properties: Record<string, unknown>, required: string[]) {
+  return [
+    { type: "object", properties: { ...properties, reason: { type: "string", enum: ["redirected"] }, target: { type: "string" }, filesKept: FILES_KEPT }, required: [...required, "reason", "target", "filesKept"] },
+    { type: "object", properties: { ...properties, reason: { type: "string", enum: ["gone"] }, filesKept: FILES_KEPT }, required: [...required, "reason", "filesKept"] },
+  ];
+}
+
+export const STATUS_SCHEMA = {
+  type: "object",
+  properties: {
+    type: { type: "string" },
+    docId: { type: "string" },
+    locale: { type: "string" },
+    state: STATE,
+    path: NULLABLE_STRING,
+    error: NULLABLE_STRING,
+    withheld: { anyOf: [...withheldVariants({}, []), { type: "null" }] },
+    publishedAt: NULLABLE_NUMBER,
+    updatedAt: { type: "number" },
+    sourceUpdatedAt: NULLABLE_NUMBER,
+    stale: { type: "boolean" },
+    staleSince: NULLABLE_NUMBER,
+    staleFailed: { type: "boolean" },
+    staleError: NULLABLE_STRING,
+    dependencies: NULLABLE_NUMBER,
+  },
+  required: ["type", "docId", "locale", "state", "withheld", "updatedAt", "sourceUpdatedAt", "stale", "staleSince", "staleFailed", "staleError", "dependencies"],
+};
+
+export const MARKED = { type: "object", properties: { marked: { type: "integer" } }, required: ["marked"] };
+
+const EXPORT_OUTCOME = { type: ["object", "null"], properties: { at: { type: "number" }, entries: { type: "integer" }, error: NULLABLE_STRING, reason: { type: "string" }, skipped: { type: "boolean" } }, required: ["at", "entries", "error", "skipped"] };
+
+export const UNDELIVERED_COUNTS = { type: "array", items: { type: "object", properties: { type: { type: "string" }, locale: { type: "string" }, count: { type: "integer" } }, required: ["type", "locale", "count"] } };
+
+export const STALE_STATUS_SCHEMA = {
+  type: "object",
+  properties: {
+    stale: { type: "integer" },
+    failed: { type: "integer" },
+    rendering: { type: "integer" },
+    unknown: { type: "integer" },
+    oldestStaleAt: NULLABLE_NUMBER,
+    abandoned: { type: "integer" },
+    exports: { type: "object", properties: { indexes: EXPORT_OUTCOME, llmsFull: EXPORT_OUTCOME, search: EXPORT_OUTCOME, data: EXPORT_OUTCOME }, required: ["indexes", "llmsFull", "search", "data"] },
+    undelivered: { type: ["object", "null"], properties: { at: { type: "number" }, outputs: UNDELIVERED_COUNTS }, required: ["at", "outputs"] },
+    orphans: { type: ["object", "null"], properties: { at: { type: "number" }, count: { type: "integer" }, paths: { type: "array", items: { type: "string" } } }, required: ["at", "count", "paths"] },
+    withheld: {
+      type: "object",
+      properties: {
+        redirected: { type: "integer" },
+        gone: { type: "integer" },
+        redirectedFiles: { type: "string", enum: ["keep", "remove"] },
+        outputs: { type: "array", items: { anyOf: withheldVariants({ type: { type: "string" }, docId: { type: "string" }, locale: { type: "string" }, path: { type: "string" } }, ["type", "docId", "locale", "path"]) } },
+      },
+      required: ["redirected", "gone", "redirectedFiles", "outputs"],
+    },
+    failures: {
+      type: "object",
+      properties: {
+        total: { type: "integer" },
+        retrying: { type: "integer" },
+        outputs: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              type: { type: "string" },
+              docId: { type: "string" },
+              locale: { type: "string" },
+              path: { type: ["string", "null"] },
+              what: { type: "string", enum: ["render", "removal"] },
+              error: { type: "string" },
+              since: { type: "number" },
+              attemptsLeft: { type: "integer" },
+            },
+            required: ["type", "docId", "locale", "path", "what", "error", "since", "attemptsLeft"],
+          },
+        },
+      },
+      required: ["total", "retrying", "outputs"],
+    },
+  },
+  required: ["stale", "failed", "rendering", "unknown", "oldestStaleAt", "abandoned", "exports", "undelivered", "orphans", "withheld", "failures"],
+};
+
+export const ENTRIES = { type: "object", properties: { entries: { type: "integer" } }, required: ["entries"] };

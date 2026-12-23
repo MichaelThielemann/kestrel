@@ -19453,7 +19453,7 @@
       "factory": false,
       "description": {
         "effect": "read",
-        "summary": "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, and the outputs unpublished because their type or locale is no longer delivered",
+        "summary": "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, the outputs unpublished because their type or locale is no longer delivered, and the newest failed renders and refused file deletions with their address, error and attempts left",
         "reads": [],
         "writes": [
           "result"
@@ -19785,6 +19785,71 @@
                 "redirectedFiles",
                 "outputs"
               ]
+            },
+            "failures": {
+              "type": "object",
+              "properties": {
+                "total": {
+                  "type": "integer"
+                },
+                "retrying": {
+                  "type": "integer"
+                },
+                "outputs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string"
+                      },
+                      "docId": {
+                        "type": "string"
+                      },
+                      "locale": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "what": {
+                        "type": "string",
+                        "enum": [
+                          "render",
+                          "removal"
+                        ]
+                      },
+                      "error": {
+                        "type": "string"
+                      },
+                      "since": {
+                        "type": "number"
+                      },
+                      "attemptsLeft": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "docId",
+                      "locale",
+                      "path",
+                      "what",
+                      "error",
+                      "since",
+                      "attemptsLeft"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "total",
+                "retrying",
+                "outputs"
+              ]
             }
           },
           "required": [
@@ -19797,7 +19862,8 @@
             "exports",
             "undelivered",
             "orphans",
-            "withheld"
+            "withheld",
+            "failures"
           ]
         },
         "atomicSafe": true

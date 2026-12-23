@@ -143,6 +143,24 @@ export interface StaleStatus {
   orphans: { at: number; count: number; paths: string[] } | null;
   /** The withheld outputs by reason, the first 20 of each reason in id order, and what `redirectedFiles` does with the files of a redirected address. */
   withheld: { redirected: number; gone: number; redirectedFiles: Config["redirectedFiles"]; outputs: WithheldOutput[] };
+  /** What failed and has not succeeded since: the number of all, the 20 newest, and in `retrying` how many outputs of `stale` failed before and are tried again, as opposed to those that wait because something they show changed. */
+  failures: { total: number; retrying: number; outputs: FailedOutput[] };
+}
+
+/** A render that failed, or a file that has to go and that the blob store did not delete. */
+export interface FailedOutput {
+  type: string;
+  /** The entry, which may no longer exist when `what` is `"removal"`. */
+  docId: string;
+  locale: string;
+  /** For `"render"` the address of the output, `null` without a public path; for `"removal"` the address that is still online. */
+  path: string | null;
+  what: "render" | "removal";
+  /** The first line of the error, cut after 300 characters. */
+  error: string;
+  since: number;
+  /** `0` when the attempts are used up or the failure is not repeated; every recovery pass still tries a `"removal"`. */
+  attemptsLeft: number;
 }
 
 export type WithheldOutput = { type: string; docId: string; locale: string; path: string } & WithheldStatus;

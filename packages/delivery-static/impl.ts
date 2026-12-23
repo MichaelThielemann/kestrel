@@ -15,7 +15,7 @@ export { INDEX_FILE_NAMES, INDEX_FILE_TYPES, isIndexFileName, type IndexFile, ty
 export type { SearchIndexEntry } from "./search.ts";
 export { publishedDataFields } from "./data-fields.ts";
 export { keyFor, reservedMatch } from "./helpers.ts";
-export type { Config, DataExportFile, DependenciesConfig, Delivery, DeliveryDeps, DeliveryError, ExportOutcome, MovedPath, OutputTarget, PublishStatus, RowState, StaleStatus, State, StatusRow, TypeConfig, UndeliveredCount, Withheld, WithheldOutput, WithheldReason, WithheldStatus } from "./types.ts";
+export type { Config, DataExportFile, DependenciesConfig, Delivery, DeliveryDeps, DeliveryError, ExportOutcome, FailedOutput, MovedPath, OutputTarget, PublishStatus, RowState, StaleStatus, State, StatusRow, TypeConfig, UndeliveredCount, Withheld, WithheldOutput, WithheldReason, WithheldStatus } from "./types.ts";
 
 const INDEX_OUTCOMES = [INDEXES_OUTCOME, LLMS_FULL_OUTCOME, SEARCH_OUTCOME];
 
@@ -304,7 +304,9 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
         return ok();
       });
       if (isErr(listed)) return listed;
-      return ok({ withheld, stale, failed: failedCount, rendering, unknown, oldestStaleAt: oldest.value.items[0]?.staleAt ?? null, abandoned: state.abandoned, exports: { indexes: indexes.value, llmsFull: llmsFull.value, search: search.value, data: data.value }, undelivered, orphans: orphans.value });
+      const failures = await rt.failures.readFailures(stale);
+      if (isErr(failures)) return failures;
+      return ok({ failures: failures.value, withheld, stale, failed: failedCount, rendering, unknown, oldestStaleAt: oldest.value.items[0]?.staleAt ?? null, abandoned: state.abandoned, exports: { indexes: indexes.value, llmsFull: llmsFull.value, search: search.value, data: data.value }, undelivered, orphans: orphans.value });
     },
     async close() {
       await rt.mediachanges.flush();

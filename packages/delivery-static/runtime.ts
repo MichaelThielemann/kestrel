@@ -21,6 +21,7 @@ import { createExportfiles } from "./exportfiles.ts";
 import { createMarking } from "./marking.ts";
 import { createMediaChanges } from "./mediachanges.ts";
 import { createOrphans } from "./orphans.ts";
+import { createFailures } from "./failures.ts";
 import { createRemoval } from "./removal.ts";
 import { createRender } from "./render.ts";
 import { createRetries } from "./retries.ts";
@@ -125,6 +126,7 @@ export class Runtime {
   readonly base: ReturnType<typeof createBase>;
   readonly removal: ReturnType<typeof createRemoval>;
   readonly retries: ReturnType<typeof createRetries>;
+  readonly failures: ReturnType<typeof createFailures>;
   readonly depsets: ReturnType<typeof createDepsets>;
   readonly changes: ReturnType<typeof createChanges>;
   readonly marking: ReturnType<typeof createMarking>;
@@ -146,6 +148,7 @@ export class Runtime {
     this.base = createBase(this);
     this.removal = createRemoval(this);
     this.retries = createRetries(this);
+    this.failures = createFailures(this);
     this.depsets = createDepsets(this);
     this.changes = createChanges(this);
     this.marking = createMarking(this);

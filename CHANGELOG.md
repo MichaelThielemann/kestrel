@@ -1070,6 +1070,10 @@ section and later are checked against the rule reference.
 - `upgrade`: `zod/describe-order` also reports, as a warning without an edit, a `.describe("secret")` that a later
   `.describe(…)` on the same node overwrites with no wrapper such as `.optional()` between them; zod keeps only the
   last description, so the mark is lost. Set `.describe("secret")` at the end of the chain.
+- `delivery-static`: `delivery.readStaleStatus` answers `failures: { total, retrying, outputs }` with the 20 newest failed
+  renders and refused file deletions: type, entry, language, address, `what` failed, the error, since when, and the
+  attempts left. Outputs between two attempts were counted in `stale` alone, together with those that wait because
+  contents changed; `retrying` tells them apart.
 - `delivery-static`: the option `orphanScanSeconds` (default `86400`, `null` turns it off) makes `delivery.resumeStale`
   list the page outputs under `prefix` that no status row owns, at most once per interval and only after the one-time
   removal is recorded and no output is marked, claimed or rendering. It reports and never deletes: one warning per
