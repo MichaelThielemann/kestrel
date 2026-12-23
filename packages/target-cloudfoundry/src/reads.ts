@@ -13,7 +13,7 @@ export const get = <T>(session: Pick<CfSession, "api">, read: CfRead<T>): Promis
 const read = <T>(path: string, schema: z.ZodType<T>): CfRead<T> => ({ path, schema });
 
 /** A droplet as the platform describes it. */
-export const dropletSchema = z.object({ guid: z.string(), state: z.string(), created_at: z.string(), process_types: z.record(z.string(), z.string()).nullish(), image: z.string().nullish() });
+export const dropletSchema = z.object({ guid: z.string(), state: z.string(), created_at: z.string(), process_types: z.record(z.string(), z.string()).nullish(), image: z.string().nullish(), error: z.string().nullish() });
 
 /** One page of a list of the v3 API with the link to the next one. */
 export const pageSchema = <T extends z.ZodType>(item: T) => z.object({ pagination: z.object({ next: z.object({ href: z.string() }).nullish() }).nullish(), resources: z.array(item) });

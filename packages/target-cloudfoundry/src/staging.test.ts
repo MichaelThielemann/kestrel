@@ -68,6 +68,8 @@ describe("staging a release on Cloud Foundry", () => {
     expect(error.exitCode).toBe(1);
     expect(error.message).toContain("staging failed");
     expect(error.message).not.toContain("NoAppDetectedError");
+    expect(error.output).toBeUndefined();
+    expect(error.hint).toBe(`run cf logs ${API.name} --recent, which shows the staging output`);
     expect(cf.actions.filter((a) => a.action === "stop" || a.action === "start")).toEqual([]);
     expect(cf.app(API.name).state).toBe("STARTED");
     expect(cf.app(API.name).droplet).toBe(before);

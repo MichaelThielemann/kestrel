@@ -50,6 +50,8 @@ function target(config: Record<string, unknown> = {}, env: NodeJS.ProcessEnv = {
   return cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev", ...config }, { root, clock: Date.now }, { env: cf.env({ ...process.env, ...env }), pollMs: 5, retryDelaysMs: [1, 1], ...options });
 }
 
+const withHint = (error: OpsError): string => `${error.message}\nhint: ${error.hint ?? ""}`;
+
 async function failure(promise: Promise<unknown>): Promise<OpsError> {
   try {
     await promise;
@@ -117,7 +119,7 @@ describe("Cloud Foundry target", { timeout: 60_000 }, () => {
     const error = await failure(t.status());
     expect(error.exitCode).toBe(1);
     expect(error.message).toContain("2 instances");
-    expect(error.message).toContain(`cf scale ${API.name} -i 1`);
+    expect(withHint(error)).toContain(`cf scale ${API.name} -i 1`);
     await failure(t.stop());
     expect(cf.actions).toEqual([]);
   });
@@ -134,8 +136,8 @@ describe("Cloud Foundry target", { timeout: 60_000 }, () => {
     const error = await failure(t.status());
     expect(error.exitCode).toBe(1);
     expect(error.message).toContain("0 instances");
-    expect(error.message).toContain(`cf scale ${API.name} -i 1`);
-    expect(error.message).toContain(`cf stop ${API.name}`);
+    expect(withHint(error)).toContain(`cf scale ${API.name} -i 1`);
+    expect(withHint(error)).toContain(`cf stop ${API.name}`);
     await failure(t.stop());
     expect((await failure(t.describe())).exitCode).toBe(1);
     expect(cf.actions).toEqual([]);
@@ -148,7 +150,7 @@ describe("Cloud Foundry target", { timeout: 60_000 }, () => {
       const error = await failure(call());
       expect(error.exitCode).toBe(1);
       expect(error.message).toContain("0 instances");
-      expect(error.message).toContain(`cf scale ${API.name} -i 1`);
+      expect(withHint(error)).toContain(`cf scale ${API.name} -i 1`);
     }
     expect(cf.actions).toEqual([]);
   });
@@ -380,7 +382,9 @@ describe("Cloud Foundry target", { timeout: 60_000 }, () => {
       const t = await target();
       const from = cf.calls.length;
       const error = await failure(t.describe());
-      expect(error.message).toBe(`cf curl ${path} answered an unexpected document (HTTP 200)`);
+      expect(error.message).toMatch(/ answered an unexpected document \(HTTP 200\): var: \S/);
+      expect(error.message).toContain(`cf curl ${path} `);
+      expect(`${withHint(error)} ${error.output ?? ""}`).not.toContain(SECRET);
       expect(callsOf(path, from)).toHaveLength(3);
     });
 
@@ -517,7 +521,7 @@ describe("Cloud Foundry target", { timeout: 60_000 }, () => {
     const error = await failure(t.start());
     expect(error.exitCode).toBe(1);
     expect(error.message).toContain(`starting ${API.name} failed`);
-    expect(error.message).toContain(`cf logs ${API.name} --recent`);
+    expect(withHint(error)).toContain(`cf logs ${API.name} --recent`);
   });
 
   it("acts only on the app of the configured space after cf was switched to another space with an app of the same name", async () => {
@@ -529,7 +533,7 @@ describe("Cloud Foundry target", { timeout: 60_000 }, () => {
     await t.stop();
     const switched = await failure(t.applyManifest());
     expect(switched.exitCode).toBe(2);
-    expect(switched.message).toContain("cf target -o example-org -s dev");
+    expect(withHint(switched)).toContain("cf target -o example-org -s dev");
     expect(cf.applied).toEqual([]);
     await t.setDroplet("0b1e9d4c-2f3a-4e5b-8c6d-7a8b9c0d1e2f");
     const evidence = (await t.stopEvidence?.()) ?? [];
@@ -544,12 +548,12 @@ describe("Cloud Foundry target", { timeout: 60_000 }, () => {
     cf.space = "prod";
     const wrong = await failure((await target()).stop());
     expect(wrong.exitCode).toBe(2);
-    expect(wrong.message).toContain("cf target -o example-org -s dev");
+    expect(withHint(wrong)).toContain("cf target -o example-org -s dev");
     cf.space = "dev";
     cf.loggedIn = false;
     const loggedOut = await failure((await target()).status());
     expect(loggedOut.exitCode).toBe(2);
-    expect(loggedOut.message).toContain("cf login");
+    expect(withHint(loggedOut)).toContain("cf login");
     expect(cf.actions).toEqual([]);
   });
 
@@ -564,7 +568,38 @@ describe("Cloud Foundry target", { timeout: 60_000 }, () => {
     const error = await failure((await target()).status());
     expect(error.exitCode).toBe(2);
     expect(error.message).toContain(`cf app ${API.name} --guid exited with 1`);
-    expect(error.message).toContain("cf login");
+    expect(withHint(error)).toContain("cf login");
+    expect(error.output).toBe("The token expired, was revoked, or the token ID is incorrect. Please log back in to re-authenticate.");
+  });
+
+  it("carries what cf wrote about a failed read as output, masked, and never in the message", async () => {
+    cf.routes.push(({ url }) => (url.pathname === `/v3/apps/${API.guid}` ? { code: 1, stdout: "FAILED\n", stderr: `Error reaching the server\nAuthorization: bearer ${SECRET}\nSTORAGE_SECRET=${SECRET}\n` } : undefined));
+    const error = await failure((await target()).status());
+    expect(error.message).toMatch(/exited with 1$/);
+    expect(error.output).toBe("Error reaching the server Authorization: [redacted] [redacted] STORAGE_SECRET=[redacted]");
+  });
+
+  it("carries the detail the platform gives for an error as output", async () => {
+    cf.routes.push(({ url }) => (url.pathname === `/v3/apps/${API.guid}` ? fakeJson({ errors: [{ code: 10003, title: "CF-NotAuthorized", detail: "You are not authorized to perform the requested action" }] }) : undefined));
+    const error = await failure((await target()).status());
+    expect(error.message).toContain("answered CF-NotAuthorized");
+    expect(error.message).not.toContain("requested action");
+    expect(error.output).toBe("You are not authorized to perform the requested action");
+  });
+
+  it("carries nothing of what cf says about the variables of the app or a manifest", async () => {
+    const path = `/v3/apps/${API.guid}/environment_variables`;
+    cf.routes.push(({ url }) => (url.pathname === path ? { code: 1, stdout: "FAILED\n", stderr: `value ${SECRET} refused\n` } : undefined));
+    const read = await failure((await target()).describe());
+    expect(read.message).toContain(`cf curl ${path} exited with 1`);
+    expect(read.output).toBeUndefined();
+    cf.commands.set("apply-manifest", () => ({ code: 1, stdout: "FAILED\n", stderr: `value ${SECRET} refused\n` }));
+    Object.assign(cf.app(API.name), { state: "STOPPED", running: 0, ready: 0 });
+    writeFileSync(join(root, "plain.yml"), "applications:\n- name: site-api\n");
+    const applied = await failure((await target({ manifest: "plain.yml" })).applyManifest());
+    expect(applied.message).toContain("what cf said is not shown, since it can hold values of the manifest");
+    expect(applied.output).toBeUndefined();
+    expect(applied.hint).toContain("compare the entry of site-api in plain.yml");
   });
 
   it("refuses with exit 2 an app the space does not hold", async () => {
@@ -831,7 +866,7 @@ await withManifestFiles("applications: []", { storage_secret: ${JSON.stringify(S
       writeFileSync(join(root, "other.yml"), "applications:\n- name: site-web\n");
       const absent = await failure((await target({ manifest: "other.yml", vars }, { APP_STORAGE_SECRET: SECRET })).applyManifest());
       expect(absent.exitCode).toBe(2);
-      expect(absent.message).toContain(API.name);
+      expect(absent.message).toContain(`has no application named ${API.name}; it names site-web`);
       expect(cf.calls.some((argv) => argv[0] === "apply-manifest")).toBe(false);
     });
 

@@ -35,8 +35,9 @@ export function appManifest(file: string, app: string): { text: string; vars: st
     throw new OpsError(`${file}: cannot read the manifest: ${cause instanceof Error ? cause.message : String(cause)}`, 2, "target");
   }
   const applications: unknown = Reflect.get(Object(doc), "applications");
+  const named = (Array.isArray(applications) ? applications : []).map((a: unknown): unknown => Reflect.get(Object(a), "name")).filter((name): name is string => typeof name === "string");
   const entry: unknown = Array.isArray(applications) ? applications.find((a: unknown) => Reflect.get(Object(a), "name") === app) : undefined;
-  if (entry === undefined) throw new OpsError(`${file} has no application named ${app}`, 2, "target");
+  if (entry === undefined) throw new OpsError(`${file} has no application named ${app}; it names ${named.length === 0 ? "none" : named.join(", ")}`, 2, "target", { hint: "correct the app of the environment, or the name in the manifest" });
   const processes: unknown = Reflect.get(Object(entry), "processes");
   const web: unknown = Array.isArray(processes) ? processes.find((p: unknown) => Reflect.get(Object(p), "type") === "web") : undefined;
   for (const instances of [Reflect.get(Object(entry), "instances"), Reflect.get(Object(web), "instances")]) {

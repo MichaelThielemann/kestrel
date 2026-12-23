@@ -39,7 +39,8 @@ const field = (value: unknown, ...path: string[]): unknown => path.reduce<unknow
 /**
  * Droplets, revisions, the web process and environment updates of the fake platform, as extra routes and a
  * `download-droplet` subcommand of a {@link FakeCloudFoundry}. `bodies` records every request body the routes read,
- * `downloads` whether a download succeeds at all, `failDownloads` how many downloads fail with a network error first.
+ * `downloads` whether a download succeeds at all, `failDownloads` how many downloads fail with a network error first,
+ * `failUploads` the error with which an uploaded droplet ends as `FAILED`.
  */
 export class FakeDroplets {
   readonly droplets = new Map<string, FakeDroplet>();
@@ -48,6 +49,7 @@ export class FakeDroplets {
   readonly bodies: Array<{ method: string; path: string; data: string }> = [];
   downloads: boolean = true;
   failDownloads: number = 0;
+  failUploads: string | null = null;
   private clock = Date.parse("2026-11-01T08:00:00Z");
 
   readonly cf: FakeCloudFoundry;
@@ -93,7 +95,7 @@ export class FakeDroplets {
   }
 
   private dropletJson(d: FakeDroplet): unknown {
-    return { guid: d.guid, state: d.state, created_at: d.createdAt, process_types: d.processTypes, image: d.image, links: { app: { href: `https://api.example.test/v3/apps/${d.app}` } } };
+    return { guid: d.guid, state: d.state, created_at: d.createdAt, process_types: d.processTypes, image: d.image, error: d.state === "FAILED" ? this.failUploads : null, links: { app: { href: `https://api.example.test/v3/apps/${d.app}` } } };
   }
 
   private route(request: FakeCfRequest): FakeCfAnswer | undefined {
@@ -176,7 +178,7 @@ export class FakeDroplets {
       const end = data.lastIndexOf("\r\n--");
       if (start < 0 || end < start) return unprocessable("no multipart body");
       droplet.bits = data.slice(start + marker.length, end);
-      droplet.state = "STAGED";
+      droplet.state = this.failUploads === null ? "STAGED" : "FAILED";
       return fakeJson(this.dropletJson(droplet));
     }
     return notFound();

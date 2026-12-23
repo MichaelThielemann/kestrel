@@ -59,7 +59,7 @@ async function answersLaterReads(session: CfSession, guid: string): Promise<void
       await ask();
     } catch (error) {
       if (!(error instanceof CfApiError)) throw error;
-      throw new OpsError(`the platform does not answer a request the update makes later: ${error.message}`, 1, "target");
+      throw new OpsError(`the platform does not answer a request the update makes later: ${error.message}`, 1, "target", { cause: error });
     }
   }
 }
@@ -74,7 +74,7 @@ async function runStep(session: CfSession, args: readonly string[], timeoutMs: n
   try {
     return await session.run(args, { timeoutMs });
   } catch (error) {
-    if (error instanceof CfUnfinished) throw new OpsError(`${what} for ${session.app} did not finish: ${error.message}; the running app was not changed`, 1, "target");
+    if (error instanceof CfUnfinished) throw new OpsError(`${what} for ${session.app} did not finish: ${error.message}; the running app was not changed`, 1, "target", { cause: error });
     throw error;
   }
 }
@@ -86,13 +86,13 @@ async function runStep(session: CfSession, args: readonly string[], timeoutMs: n
  */
 export async function stagePackage(session: CfSession, release: ReleaseSource): Promise<StagedDroplet> {
   const created = await runStep(session, ["create-package", session.app, "-p", release.dir], PACKAGE_TIMEOUT_MS, "cf create-package");
-  if (created.code !== 0) throw new OpsError(`cf create-package for ${session.app} exited with ${created.code}; the running app was not changed`, 1, "target");
+  if (created.code !== 0) throw new OpsError(`cf create-package for ${session.app} exited with ${created.code}; the running app was not changed`, 1, "target", { output: created.complaint });
   const pkg = /package with guid\W+([0-9a-f-]{36})/i.exec(created.stdout)?.[1] ?? GUID.exec(created.stdout)?.[0];
-  if (pkg === undefined) throw new OpsError(`cf create-package for ${session.app} named no package guid`, 1, "target");
+  if (pkg === undefined) throw new OpsError(`cf create-package for ${session.app} ended without an error but named no package guid, so there is nothing to stage; the running app was not changed`, 1, "target");
   const staged = await runStep(session, ["stage-package", session.app, "--package-guid", pkg], STAGING_TIMEOUT_MS, "cf stage-package");
-  if (staged.code !== 0) throw new OpsError(`staging failed: cf stage-package for ${session.app} exited with ${staged.code}; the running app was not changed, and cf logs ${session.app} --recent shows the staging output`, 1, "target");
+  if (staged.code !== 0) throw new OpsError(`staging failed: cf stage-package for ${session.app} exited with ${staged.code}; the running app was not changed`, 1, "target", { hint: `run cf logs ${session.app} --recent, which shows the staging output` });
   const droplet = /droplet guid:\s*([0-9a-f-]{36})/i.exec(staged.stdout)?.[1];
-  if (droplet === undefined) throw new OpsError(`cf stage-package for ${session.app} named no droplet guid`, 1, "target");
+  if (droplet === undefined) throw new OpsError(`cf stage-package for ${session.app} ended without an error but named no droplet guid, so there is nothing to deploy; the running app was not changed`, 1, "target");
   return { droplet, package: pkg, stagedAt: session.deps.clock() };
 }
 

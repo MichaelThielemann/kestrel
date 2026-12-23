@@ -4,6 +4,7 @@ import { z } from "zod";
 import { commandRunner, OpsError, Redactor, resolveCredential, type TargetDeps, type TargetFacts, type TargetFactory, type TargetStatus, type UpdateTarget } from "@michaelthielemann/kestrel-ops";
 import { cfRunner, CfUnfinished, type CfResult, type CfRunner } from "./cf.ts";
 import { parseConfig, type CloudFoundryConfig } from "./config.ts";
+import { mayShowComplaint, schemaFindings, shownComplaint } from "./complaint.ts";
 import { compareSecrets, readConfiguration, restoreConfiguration } from "./configuration.ts";
 import { deleteDroplet, listDroplets, listRevisions, restoreDroplet, saveDroplet } from "./droplets.ts";
 import { appManifest, withManifestFiles } from "./manifest.ts";
@@ -57,6 +58,8 @@ const eventsSchema = z.object({ resources: z.array(z.object({ type: z.string(), 
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 const messageOf = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
+const hintOf = (cause: unknown): string | undefined => (cause instanceof OpsError ? cause.hint : undefined);
+const messageWithHint = (cause: unknown): string => messageOf(cause) + (hintOf(cause) === undefined ? "" : ` (${hintOf(cause)})`);
 
 const RETRIED_TITLES: ReadonlySet<string> = new Set(["CF-ServiceUnavailable", "CF-RateLimitExceeded"]);
 
@@ -100,16 +103,18 @@ export async function targetOnRunner(raw: Record<string, unknown>, deps: TargetD
     }
   };
 
+  const retarget = `cf target -o ${config.org} -s ${config.space}`;
+
   const resolveGuid = async (): Promise<string> => {
     const current = await runRepeated(["target"]);
-    if (current.code !== 0) throw new OpsError(`cf is not logged in or has no target (cf target exited with ${current.code}); log in with cf login and run cf target -o ${config.org} -s ${config.space}`, 2, "target");
+    if (current.code !== 0) throw new OpsError(`cf is not logged in or has no target (cf target exited with ${current.code})`, 2, "target", { hint: `log in with cf login, then run ${retarget}`, output: current.complaint });
     const org = /^org:\s*(.*?)\s*$/im.exec(current.stdout)?.[1] ?? "";
     const space = /^space:\s*(.*?)\s*$/im.exec(current.stdout)?.[1] ?? "";
-    if (org !== config.org || space !== config.space) throw new OpsError(`cf targets org ${org || "(none)"} and space ${space || "(none)"}, the environment names org ${config.org} and space ${config.space}; run cf target -o ${config.org} -s ${config.space}`, 2, "target");
+    if (org !== config.org || space !== config.space) throw new OpsError(`cf targets org ${org || "(none)"} and space ${space || "(none)"}, the environment names org ${config.org} and space ${config.space}`, 2, "target", { hint: `run ${retarget}` });
     const found = await runRepeated(["app", app, "--guid"]);
     const guid = found.stdout.trim();
-    if (found.code !== 0) throw new OpsError(`cf app ${app} --guid exited with ${found.code}: ${config.org}/${config.space} holds no app ${app}, or the cf session has expired (log in again with cf login)`, 2, "target");
-    if (!GUID.test(guid)) throw new OpsError(`cf app ${app} --guid answered no app guid`, 2, "target");
+    if (found.code !== 0) throw new OpsError(`cf app ${app} --guid exited with ${found.code}: ${config.org}/${config.space} holds no app ${app}, or the cf session has expired`, 2, "target", { hint: "log in again with cf login, or correct the app of the environment", output: found.complaint });
+    if (!GUID.test(guid)) throw new OpsError(`cf app ${app} --guid answered no app guid, so the app cannot be told from another one of the same name`, 2, "target", { hint: `run cf app ${app} --guid to see what it answers` });
     return guid;
   };
 
@@ -126,26 +131,28 @@ export async function targetOnRunner(raw: Record<string, unknown>, deps: TargetD
   const confirmTarget = async (): Promise<void> => {
     const guid = await appGuid();
     const now = await resolveGuid();
-    if (now !== guid) throw new OpsError(`the app ${app} in ${config.org}/${config.space} has the guid ${now}, not ${guid} as when this run began; check it with cf target -o ${config.org} -s ${config.space} and cf app ${app}`, 2, "target");
+    if (now !== guid) throw new OpsError(`the app ${app} in ${config.org}/${config.space} has the guid ${now}, not ${guid} as when this run began: it was deleted and created again, or cf reaches another platform`, 2, "target", { hint: `check it with ${retarget} and cf app ${app}` });
   };
 
   const callOnce = async <T>(path: string, schema: z.ZodType<T>, method: string, data: string | undefined, withHeaders: boolean): Promise<Attempt<T>> => {
     const args = method === "GET" ? ["curl", path, ...(withHeaders ? ["-i"] : [])] : ["curl", path, "-X", method, ...(data === undefined ? [] : ["-d", data])];
     const result = await run(args, { timeoutMs: options.callTimeoutMs ?? 120_000 }).catch((error: unknown) => {
-      throw error instanceof CfUnfinished ? new CfApiError(error.message) : error;
+      throw error instanceof CfUnfinished ? new CfApiError(error.message, [], { cause: error }) : error;
     });
     const { status, body: text } = withHeaders ? splitHeaders(result.stdout) : { status: null, body: result.stdout };
     const http = status === null ? "" : ` (HTTP ${status})`;
-    if (result.code !== 0) return { ok: false, again: true, error: new CfApiError(`cf ${(method === "GET" ? ["curl", path] : ["curl", "-X", method, path]).join(" ")} exited with ${result.code}${http}`) };
+    if (result.code !== 0) return { ok: false, again: true, error: new CfApiError(`cf ${(method === "GET" ? ["curl", path] : ["curl", "-X", method, path]).join(" ")} exited with ${result.code}${http}`, [], { output: result.complaint }) };
     const body = parsedJson(text) ?? (withHeaders ? parsedJson(result.stdout) : undefined);
     if (body === undefined) return { ok: false, again: true, error: new CfApiError(noJsonMessage(path, text, status)) };
     const errors: unknown = Reflect.get(Object(body), "errors");
     if (Array.isArray(errors) && errors.length > 0) {
-      const titles = errors.map((e: unknown): unknown => Reflect.get(Object(e), "title")).filter((t): t is string => typeof t === "string");
-      return { ok: false, again: titles.some((title) => RETRIED_TITLES.has(title)), error: new CfApiError(`cf curl ${path} answered ${titles.join(", ") || "an error"}${http}`, titles) };
+      const texts = (member: string): string[] => errors.map((e: unknown): unknown => Reflect.get(Object(e), member)).filter((t): t is string => typeof t === "string");
+      const titles = texts("title");
+      const output = mayShowComplaint(args) ? shownComplaint(texts("detail").filter((detail) => !titles.includes(detail)).join("; ")) : undefined;
+      return { ok: false, again: titles.some((title) => RETRIED_TITLES.has(title)), error: new CfApiError(`cf curl ${path} answered ${titles.join(", ") || "an error"}${http}`, titles, { output }) };
     }
     const parsed = schema.safeParse(body);
-    if (!parsed.success) return { ok: false, again: true, error: new CfApiError(`cf curl ${path} answered an unexpected document${http}`) };
+    if (!parsed.success) return { ok: false, again: true, error: new CfApiError(`cf curl ${path} answered an unexpected document${http}: ${schemaFindings(parsed.error)}`) };
     return { ok: true, value: parsed.data };
   };
 
@@ -163,13 +170,13 @@ export async function targetOnRunner(raw: Record<string, unknown>, deps: TargetD
 
   const requireOneInstance = async (guid: string): Promise<number> => {
     const deployments = await get(reads.activeDeployments(guid));
-    if (deployments.resources.length > 0) throw new OpsError(`a deployment of ${app} is in progress, such as a rolling push; wait until it ends or run cf cancel-deployment ${app}`, 1, "target");
+    if (deployments.resources.length > 0) throw new OpsError(`a deployment of ${app} is in progress, such as a rolling push`, 1, "target", { hint: `wait until it has ended; cf cancel-deployment ${app} ends it and goes back to the release before it` });
     const process = await get(reads.webProcess(guid));
     const stats = await get(reads.webStats(guid));
     const running = stats.resources.filter((r) => r.state !== "DOWN").length;
     const instances = Math.max(process.instances, running);
-    if (instances > 1) throw new OpsError(`${app} is scaled to ${instances} instances; backup and restore need exactly one (cf scale ${app} -i 1)`, 1, "target");
-    if (process.instances === 0) throw new OpsError(`${app} is scaled to 0 instances; backup and restore need exactly one: cf scale ${app} -i 1, after cf stop ${app} to keep it offline, since scaling a stopped app does not start it`, 1, "target");
+    if (instances > 1) throw new OpsError(`${app} is scaled to ${instances} instances; backup and restore need exactly one, since a second one goes on writing`, 1, "target", { hint: `run cf scale ${app} -i 1` });
+    if (process.instances === 0) throw new OpsError(`${app} is scaled to 0 instances; backup and restore need exactly one`, 1, "target", { hint: `run cf scale ${app} -i 1, after cf stop ${app} to keep it offline: scaling a stopped app does not start it` });
     return running;
   };
 
@@ -194,7 +201,7 @@ export async function targetOnRunner(raw: Record<string, unknown>, deps: TargetD
 
   const requireStopped = async (step: string): Promise<void> => {
     const now = await status();
-    if (now.state !== "stopped" || now.instances > 0) throw new OpsError(`refusing to ${step} while ${app} is ${now.state} with ${now.instances} instance(s); stop it first`, 1, "target");
+    if (now.state !== "stopped" || now.instances > 0) throw new OpsError(`refusing to ${step} while ${app} is ${now.state} with ${now.instances} instance(s)`, 1, "target", { hint: "stop it first" });
   };
 
   const instanceRuns = async (): Promise<boolean> => {
@@ -212,10 +219,10 @@ export async function targetOnRunner(raw: Record<string, unknown>, deps: TargetD
   };
 
   const releaseManifest = (): { text: string; vars: string[] } => {
-    if (config.manifest === undefined) throw new OpsError("target cloudfoundry: manifest is not set", 2, "target");
+    if (config.manifest === undefined) throw new OpsError("target cloudfoundry: manifest is not set, so there is no entry of the app to apply", 2, "target", { hint: "set target.manifest of the environment" });
     const manifest = appManifest(resolve(deps.root, config.manifest), app);
     const missing = manifest.vars.filter((name) => config.vars[name] === undefined);
-    if (missing.length > 0) throw new OpsError(`${config.manifest}: target.vars names no source for ${missing.map((name) => `((${name}))`).join(", ")}`, 2, "target");
+    if (missing.length > 0) throw new OpsError(`${config.manifest}: target.vars names no source for ${missing.map((name) => `((${name}))`).join(", ")}, so the manifest cannot be filled in`, 2, "target", { hint: "name the environment variable or the command each value comes from under target.vars" });
     return manifest;
   };
 
@@ -258,7 +265,7 @@ export async function targetOnRunner(raw: Record<string, unknown>, deps: TargetD
         await api(`/v3/apps/${await appGuid()}/actions/stop`, actionSchema, "POST");
       } catch (error) {
         const after = await readRepeated().catch(() => null);
-        if (after?.state !== "stopped") throw new OpsError(`stopping ${app} failed: ${messageOf(error)}; cf app ${app} shows whether it stopped, and cf start ${app} in ${config.org}/${config.space} starts it again`, 1, "target");
+        if (after?.state !== "stopped") throw new OpsError(`stopping ${app} failed: ${messageOf(error)}; it may still run or be stopped, and cf start ${app} in ${config.org}/${config.space} starts it again`, 1, "target", { hint: hintOf(error) ?? `run cf app ${app} to see whether it stopped`, cause: error });
       }
       const graceMs = before.instances > 0 ? config.stopGraceSeconds * 1000 : 0;
       let sawShutdown = false;
@@ -289,15 +296,15 @@ export async function targetOnRunner(raw: Record<string, unknown>, deps: TargetD
         now = await readRepeated();
       } catch (error) {
         if (!(error instanceof CfApiError)) throw error;
-        throw new OpsError(`the state of ${app} could not be read before the start: ${messageOf(error)}; it stays as it is until it is started with cf start ${app} in ${config.org}/${config.space}`, 1, "target");
+        throw new OpsError(`the state of ${app} could not be read before the start: ${messageOf(error)}; it stays as it is until it is started with cf start ${app} in ${config.org}/${config.space}`, 1, "target", { cause: error });
       }
-      if (now.state === "started" && now.instances > 0) throw new OpsError(`${app} is already running`, 1, "target");
+      if (now.state === "started" && now.instances > 0) throw new OpsError(`${app} is already running, so it was not started`, 1, "target");
       try {
         await api(`/v3/apps/${await appGuid()}/actions/start`, actionSchema, "POST");
       } catch (error) {
         const after = await status().catch(() => null);
         if (after?.state === "started") return;
-        throw new OpsError(`starting ${app} failed: ${messageOf(error)}; cf logs ${app} --recent shows why`, 1, "target");
+        throw new OpsError(`starting ${app} failed: ${messageOf(error)}`, 1, "target", { hint: hintOf(error) ?? `run cf logs ${app} --recent, which shows why`, cause: error });
       }
     },
 
@@ -323,14 +330,14 @@ export async function targetOnRunner(raw: Record<string, unknown>, deps: TargetD
         const events = await api(`/v3/audit_events?target_guids=${guid}&order_by=-created_at&per_page=20`, eventsSchema);
         for (const event of events.resources.filter((e) => EVIDENCE_EVENT.test(e.type)).slice(0, 5)) lines.push(`${event.created_at} ${event.type}`);
       } catch (error) {
-        lines.push(`the platform events of ${app} could not be read: ${messageOf(error)}`);
+        lines.push(`the platform events of ${app} could not be read: ${messageWithHint(error)}`);
       }
       let logs: CfResult | null = null;
       try {
         await confirmTarget();
         logs = await run(["logs", app, "--recent"], { timeoutMs: 60_000 });
       } catch (error) {
-        lines.push(`the logs of ${app} were not read: ${messageOf(error)}`);
+        lines.push(`the logs of ${app} were not read: ${messageWithHint(error)}`);
       }
       if (logs === null) return lines;
       if (logs.code !== 0) lines.push(`cf logs ${app} --recent exited with ${logs.code}`);
@@ -346,7 +353,7 @@ export async function targetOnRunner(raw: Record<string, unknown>, deps: TargetD
         await confirmTarget();
         const args = ["apply-manifest", "-f", manifestFile, "--vars-file", varsFile];
         const result = await run(args, { timeoutMs: 600_000 });
-        if (result.code !== 0) throw new OpsError(`cf apply-manifest for ${app} exited with ${result.code}`, 1, "target");
+        if (result.code !== 0) throw new OpsError(`cf apply-manifest for ${app} exited with ${result.code}; the app stays stopped, with the configuration it had or a part of the new one, and what cf said is not shown, since it can hold values of the manifest`, 1, "target", { hint: `compare the entry of ${app} in ${config.manifest ?? "the manifest"} with the quota, the routes and the services of ${config.org}/${config.space}` });
       });
     },
 

@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { OpsError, type TargetDeps, type TargetStatus } from "@michaelthielemann/kestrel-ops";
+import { OpsError, type OpsErrorOptions, type TargetDeps, type TargetStatus } from "@michaelthielemann/kestrel-ops";
 import type { CfRunner } from "./cf.ts";
 import type { CloudFoundryConfig } from "./config.ts";
 
@@ -10,8 +10,9 @@ export class CfApiError extends OpsError {
   constructor(
     message: string,
     titles: readonly string[] = [],
+    options: OpsErrorOptions = {},
   ) {
-    super(message, 1, "target");
+    super(message, 1, "target", options);
     this.titles = titles;
   }
 }

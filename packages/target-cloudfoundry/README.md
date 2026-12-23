@@ -88,8 +88,19 @@ The `target` block of an environment in `kestrel.environments.json` names this p
 
 Messages name the cf command and its exit code, never what cf printed; the one exception is an answer of
 `cf curl` that is no JSON, whose first 200 characters the message quotes, never a response header, and never a body
-that begins like JSON (`{` or `[`) but does not parse, which is only counted. Colored and
-trace output are switched off, also when `CF_TRACE` is set in the caller's environment. A failing `cf app <app> --guid` is reported as a
+that begins like JSON (`{` or `[`) but does not parse, which is only counted. An answer of another shape than expected
+is named by its fields, without the values.
+
+What cf wrote to standard error about a failed call stands on a line `output: …` of its own, on standard error of the
+command only: it is in no message, no `--json` document and no journal. It is one line of at most 300 characters in
+which tokens, private keys, the value of every `key=value` and of every key named like a credential, the user part of
+a URL and any other word of 32 characters or more that is no guid are masked. It is shown for `cf target`, `cf app`,
+`cf create-package`, `cf download-droplet` and for `cf curl` without a request body, never for a read of the app's
+variables, `cf apply-manifest`, `cf stage-package` or `cf logs`, since what those print can hold values of the app; the
+message says so. The details the platform gives for an error of the API, and for a droplet that ended as `FAILED` or
+`EXPIRED`, are shown the same way.
+
+Colored and trace output are switched off, also when `CF_TRACE` is set in the caller's environment. A failing `cf app <app> --guid` is reported as a
 missing app or an expired cf session, which `cf target` does not reveal.
 
 ## Manifest and variables

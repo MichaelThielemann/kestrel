@@ -90,6 +90,18 @@ describe("droplets and revisions of the Cloud Foundry target", { timeout: 60_000
     for (const call of cf.calls) expect(call.join(" ")).not.toContain("the old release");
   });
 
+  it("names an uploaded droplet the platform refuses, with what the platform says as output", async () => {
+    const app = cf.app(API.name);
+    const old = fake.addDroplet(app, { current: true, bits: "the old release" });
+    const t = await target();
+    const file = join(root, "droplet.bin");
+    expect(await t.saveDroplet?.(old.guid, file)).toBe(true);
+    fake.failUploads = "invalid droplet archive\ntoken: Pl4nted";
+    const refused = t.restoreDroplet?.(file);
+    await expect(refused).rejects.toMatchObject({ exitCode: 1, output: "invalid droplet archive token: [redacted]" });
+    await expect(refused).rejects.toThrow(/^the uploaded droplet \S+ of site-api ended in state FAILED, so the platform cannot start it$/);
+  });
+
   it("answers false for a droplet of a container image, whose bits the platform does not hand out", async () => {
     const app = cf.app(API.name);
     const old = fake.addDroplet(app, { current: true, image: "registry.example.test/site:5" });
@@ -117,5 +129,6 @@ describe("droplets and revisions of the Cloud Foundry target", { timeout: 60_000
     const t = await target();
     await expect(t.saveDroplet?.(old.guid, join(root, "droplet.bin"))).rejects.toMatchObject({ exitCode: 1 });
     await expect(t.saveDroplet?.(old.guid, join(root, "droplet.bin"))).rejects.toThrow(`downloading the bits of droplet ${old.guid}`);
+    await expect(t.saveDroplet?.(old.guid, join(root, "droplet.bin"))).rejects.toMatchObject({ output: "Downloading droplets is not supported by this platform" });
   });
 });

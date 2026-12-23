@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { DropletInfo, RevisionInfo } from "@michaelthielemann/kestrel-ops";
 import { OpsError } from "@michaelthielemann/kestrel-ops";
 import { CfUnfinished } from "./cf.ts";
+import { schemaFindings, shownComplaint } from "./complaint.ts";
 import { dropletSchema, get, reads, type CfRead } from "./reads.ts";
 import { CfApiError, noJsonMessage, type CfSession } from "./session.ts";
 
@@ -51,9 +52,9 @@ export async function curlWithBody(session: CfSession, path: string, method: str
     await session.confirmTarget();
     const args = ["curl", path, "-X", method, ...headers.flatMap((header) => ["-H", header]), "-d", `@${file}`];
     const result = await session.run(args, { timeoutMs: 600_000 }).catch((error: unknown) => {
-      throw error instanceof CfUnfinished ? new CfApiError(error.message) : error;
+      throw error instanceof CfUnfinished ? new CfApiError(error.message, [], { cause: error }) : error;
     });
-    if (result.code !== 0) throw new CfApiError(`cf curl -X ${method} ${path} exited with ${result.code}`);
+    if (result.code !== 0) throw new CfApiError(`cf curl -X ${method} ${path} exited with ${result.code}; what cf said is not shown, since the request can hold values of the app`);
     return parseAnswer(path, result.stdout);
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -107,9 +108,9 @@ export async function deleteDroplet(session: CfSession, guid: string): Promise<v
   await session.confirmTarget();
   const path = `/v3/droplets/${guid}`;
   const result = await session.run(["curl", path, "-X", "DELETE"], { timeoutMs: 120_000 }).catch((error: unknown) => {
-    throw error instanceof CfUnfinished ? new CfApiError(error.message) : error;
+    throw error instanceof CfUnfinished ? new CfApiError(error.message, [], { cause: error }) : error;
   });
-  if (result.code !== 0) throw new CfApiError(`cf curl -X DELETE ${path} exited with ${result.code}`);
+  if (result.code !== 0) throw new CfApiError(`cf curl -X DELETE ${path} exited with ${result.code}`, [], { output: result.complaint });
   parseAnswer(path, result.stdout);
   const deadline = session.deps.clock() + 120_000;
   for (;;) {
@@ -152,7 +153,7 @@ export async function saveDroplet(session: CfSession, guid: string, file: string
         await writeFile(file, Buffer.concat([Buffer.from(header), await readFile(bits)]), { mode: 0o600 });
         return true;
       }
-      if (attempt >= DOWNLOAD_ATTEMPTS) throw new OpsError(`downloading the bits of droplet ${guid} of ${session.app} failed ${attempt} times (cf download-droplet ${result.code === 0 ? "wrote an empty file" : `exited with ${result.code}`})`, 1, "target");
+      if (attempt >= DOWNLOAD_ATTEMPTS) throw new OpsError(`downloading the bits of droplet ${guid} of ${session.app} failed ${attempt} times (cf download-droplet ${result.code === 0 ? "wrote an empty file" : `exited with ${result.code}`})`, 1, "target", { output: result.complaint });
       await sleep(session.pollMs * attempt);
     }
   } finally {
@@ -174,7 +175,7 @@ export async function restoreDroplet(session: CfSession, file: string): Promise<
   if (!parsed.success) throw new OpsError(`${file} holds no droplet saved by this target`, 1, "target");
   const bits = content.subarray(newline + 1);
   const created = dropletSchema.safeParse(await curlWithBody(session, "/v3/droplets", "POST", JSON.stringify({ relationships: { app: { data: { guid: await session.appGuid() } } }, process_types: parsed.data.processTypes }), ["Content-Type: application/json"]));
-  if (!created.success) throw new CfApiError("cf curl -X POST /v3/droplets answered an unexpected document");
+  if (!created.success) throw new CfApiError(`cf curl -X POST /v3/droplets answered an unexpected document: ${schemaFindings(created.error)}`);
   const boundary = `kestrel-${randomBytes(12).toString("hex")}`;
   const body = Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="bits"; filename="droplet.tgz"\r\nContent-Type: application/gzip\r\n\r\n`), bits, Buffer.from(`\r\n--${boundary}--\r\n`)]);
   const guid = created.data.guid;
@@ -183,8 +184,8 @@ export async function restoreDroplet(session: CfSession, file: string): Promise<
   for (;;) {
     const now = await session.api(`/v3/droplets/${guid}`, dropletSchema);
     if (now.state === "STAGED") return guid;
-    if (now.state === "FAILED" || now.state === "EXPIRED") throw new OpsError(`the uploaded droplet ${guid} of ${session.app} ended in state ${now.state}`, 1, "target");
-    if (session.deps.clock() >= deadline) throw new OpsError(`the uploaded droplet ${guid} of ${session.app} was not staged within 600 s`, 1, "target");
+    if (now.state === "FAILED" || now.state === "EXPIRED") throw new OpsError(`the uploaded droplet ${guid} of ${session.app} ended in state ${now.state}, so the platform cannot start it`, 1, "target", { output: typeof now.error === "string" ? shownComplaint(now.error) : undefined });
+    if (session.deps.clock() >= deadline) throw new OpsError(`the uploaded droplet ${guid} of ${session.app} was not staged within 600 s; the platform may still stage it, and the app was not changed`, 1, "target");
     await sleep(session.pollMs);
   }
 }
