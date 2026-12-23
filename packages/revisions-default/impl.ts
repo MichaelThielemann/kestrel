@@ -6,6 +6,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { COPIES, createCopies, type Copies } from "./copies.ts";
+export { REVISIONS_REASONS, type RevisionsReason } from "./reasons.ts";
 
 export const ENTRIES = "revisions_entries";
 export const HEADS = "revisions_heads";

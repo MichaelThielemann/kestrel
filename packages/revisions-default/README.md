@@ -228,3 +228,16 @@ consumer wires those;
 Used by 18 of 145 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->
+
+## Reasons
+
+`REVISIONS_REASONS` lists the values that stand in `details.reason`. A value is never renamed, a minor release may add some,
+and a client treats one it does not know as `unknown`.
+
+| Reason | Situation |
+|---|---|
+| `stale` | the working copy or the document was changed since it was read |
+| `tooLarge` | the working copy is larger than maxSnapshotBytes |
+| `sameActor` | the person who saved into the working copy tries to apply it |
+| `workingCopy` | the version is live, so its content changes only by applying a working copy |
+| `unknown` | the failure names no reason of this list |

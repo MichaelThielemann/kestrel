@@ -3,6 +3,8 @@ import contentModule from "@michaelthielemann/kestrel-content-default";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import type { Content, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import type { Manifest } from "@michaelthielemann/kestrel";
+import { expectErr } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { createCopies } from "./copies.ts";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Context, Step, StepFactory } from "@michaelthielemann/kestrel/context";
@@ -726,5 +728,15 @@ describe("revisions/default working copies: step schemas", () => {
       expect(undeclared(described.output, `${name}.output`)).toEqual([]);
       expect(undeclared(described.extendsOutput, `${name}.extendsOutput`)).toEqual([]);
     }
+  });
+});
+
+describe("revisions/default working copies: over the size limit", () => {
+  it("names both sizes in the answer and the setting only in the hint", async () => {
+    const copies = await createCopies(createFakePersistence(), 40, () => 1);
+    const error = expectErr(await copies.save({ collection: "pages", documentId: "a", locale: "de", fields: { title: "x".repeat(60) }, expectedUpdatedAt: 1, documentUpdatedAt: 1, headRevisionId: null, actorId: null, trackEditors: false }), "VALIDATION");
+    expect(error.message).toBe("revisions/default: the working copy has 72 bytes, more than the 40 allowed, and is not stored");
+    expect(error.hint).toBe("raise maxSnapshotBytes of revisions/default");
+    expect(error.details).toEqual({ reason: "tooLarge", bytes: 72, maxSnapshotBytes: 40 });
   });
 });

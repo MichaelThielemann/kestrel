@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Document, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { RevisionAuthor, RevisionsError } from "@michaelthielemann/kestrel-contracts/revisions";
+import type { RevisionsReason } from "./reasons.ts";
 
 export const COPIES = "revisions_working_copies";
 
@@ -94,7 +95,7 @@ function viewOf(row: CopyRow, callerId: string | null): WorkingCopy {
 }
 
 function stale(updatedAt: number | null, copy: WorkingCopy | null): KestrelError {
-  return failure("CONFLICT", "revisions/default: the working copy or the document changed since it was read", { details: { reason: "stale", updatedAt, ...(copy === null ? {} : { copy }) } });
+  return failure("CONFLICT", "revisions/default: the working copy or the document changed since it was read", { details: { reason: "stale" satisfies RevisionsReason, updatedAt, ...(copy === null ? {} : { copy }) } });
 }
 
 export async function createCopies(db: Persistence, maxSnapshotBytes: number, nextTime: () => number): Promise<Copies> {
@@ -114,7 +115,7 @@ export async function createCopies(db: Persistence, maxSnapshotBytes: number, ne
   return {
     async save(request) {
       const bytes = Buffer.byteLength(JSON.stringify(request.fields));
-      if (bytes > maxSnapshotBytes) return err(failure("VALIDATION", "revisions/default: the working copy exceeds maxSnapshotBytes and is not stored", { details: { reason: "tooLarge", bytes, maxSnapshotBytes } }));
+      if (bytes > maxSnapshotBytes) return err(failure("VALIDATION", `revisions/default: the working copy has ${bytes} bytes, more than the ${maxSnapshotBytes} allowed, and is not stored`, { details: { reason: "tooLarge" satisfies RevisionsReason, bytes, maxSnapshotBytes }, hint: "raise maxSnapshotBytes of revisions/default" }));
       const existing = await find(request.collection, request.documentId, request.locale);
       if (isErr(existing)) return existing;
       const id = copyKey(request.collection, request.documentId, request.locale);

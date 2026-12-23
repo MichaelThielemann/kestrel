@@ -9,6 +9,7 @@ import type { Copies } from "./copies.ts";
 import { snapshotFields } from "./impl.ts";
 import type { Instance } from "./module.ts";
 import { NO_LOCALE } from "./module.ts";
+import type { RevisionsReason } from "./reasons.ts";
 
 declare global {
   namespace Kestrel {
@@ -179,18 +180,18 @@ export function applyCopyStep(revisions: Instance) {
       const copy = await copies.read(collection, id, where, caller);
       if (isErr(copy)) return ctx.fail(copy.error);
       if (copy.value === null) return ctx.fail("NOT_FOUND", `revisions: no working copy of ${collection}/${id} (${where})`);
-      if (copy.value.updatedAt !== expected.value) return ctx.fail("CONFLICT", "revisions/default: the working copy changed since it was read", { reason: "stale", updatedAt: copy.value.updatedAt, copy: copy.value });
+      if (copy.value.updatedAt !== expected.value) return ctx.fail("CONFLICT", "revisions/default: the working copy changed since it was read", { reason: "stale" satisfies RevisionsReason, updatedAt: copy.value.updatedAt, copy: copy.value });
       if (flags.distinctEditor === "true") {
         const saved = caller === null ? null : await copies.savedBy(collection, id, where, caller);
         if (saved !== null && isErr(saved)) return ctx.fail(saved.error);
-        if (saved !== null && saved.value) return ctx.fail("CONFLICT", "revisions/default: the person who saved into the working copy cannot apply it", { reason: "sameActor" });
+        if (saved !== null && saved.value) return ctx.fail("CONFLICT", "revisions/default: the person who saved into the working copy cannot apply it", { reason: "sameActor" satisfies RevisionsReason });
       }
       const page = await stored(revisions, collection, id, where);
       if (isErr(page)) return ctx.fail(page.error);
       if (page.value !== null && page.value.updatedAt !== copy.value.baseUpdatedAt) {
         const base = await baseOf(revisions, collection, id, copy.value.baseRevisionId);
         if (isErr(base)) return ctx.fail(base.error);
-        return ctx.fail("CONFLICT", "revisions/default: the page changed since the working copy was started", { reason: "stale", pageChanged: true, updatedAt: page.value.updatedAt, base: base.value });
+        return ctx.fail("CONFLICT", "revisions/default: the page changed since the working copy was started", { reason: "stale" satisfies RevisionsReason, pageChanged: true, updatedAt: page.value.updatedAt, base: base.value });
       }
       const fields: Record<string, unknown> = { ...copy.value.snapshot, ...(where === NO_LOCALE ? {} : { locale: where }) };
       return ok({ ...ctx, body: fields, payload: fields, query: { ...ctx.query, expectedUpdatedAt: copy.value.baseUpdatedAt }, appliedCopy: { updatedAt: copy.value.updatedAt } });
@@ -227,7 +228,7 @@ export function dropCopyStep(revisions: Instance) {
       if (dropped.value === 0) {
         const now = await copies.read(collection, id, where, ctx.identity?.id ?? null);
         if (isErr(now)) return ctx.fail(now.error);
-        if (now.value !== null) return ctx.fail("CONFLICT", "revisions/default: the working copy changed since it was read", { reason: "stale", updatedAt: now.value.updatedAt, copy: now.value });
+        if (now.value !== null) return ctx.fail("CONFLICT", "revisions/default: the working copy changed since it was read", { reason: "stale" satisfies RevisionsReason, updatedAt: now.value.updatedAt, copy: now.value });
       }
       return ok(ctx);
     },
@@ -249,7 +250,7 @@ export function keepLiveStep(revisions: Instance) {
       const status = current.value?.[revisions.config.statusField];
       if (typeof status !== "string" || !revisions.config.liveStatuses.includes(status)) return ok(ctx);
       if (statusOnly(revisions, payloadFields(ctx.payload, ctx.query, ctx.body))) return ok(ctx);
-      return ctx.fail("CONFLICT", `revisions/default: the ${where} version of ${collection}/${id} is live; its content changes by applying a working copy`, { reason: "workingCopy", status });
+      return ctx.fail("CONFLICT", `revisions/default: the ${where} version of ${collection}/${id} is live; its content changes by applying a working copy`, { reason: "workingCopy" satisfies RevisionsReason, status });
     },
     ["origin"],
   );
