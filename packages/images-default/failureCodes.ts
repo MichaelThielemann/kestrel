@@ -5,6 +5,7 @@ export const IMAGE_FAILURE_CODES = {
   undecodable: "the original cannot be decoded: its header is unreadable or it exceeds limitInputPixels; retrying does not help",
   "render-timeout": "a render did not finish within renderTimeoutMs",
   "content-mismatch": "the bytes of the original do not match its media type",
+  "render-crashed": "the render process ended during the render: it crashed, was killed or went over isolation.memoryLimitMb",
   "render-failed": "the renderer raised an error while decoding, resizing or encoding the original",
   "empty-render": "the renderer finished without producing any bytes",
   "storage-write-failed": "the render could not be written to the blobstore or to its public copy",
@@ -23,7 +24,10 @@ export function failureCodeOf(stored: string | null | undefined): ImageFailureCo
   return typeof stored === "string" && isFailureCode(stored) ? stored : "unknown";
 }
 
-type RenderCode = "render-timeout" | "content-mismatch" | "render-failed" | "empty-render";
+/** The process of a render ended before it answered. */
+export class RenderCrashed extends Error {}
+
+type RenderCode = "render-timeout" | "render-crashed" | "content-mismatch" | "render-failed" | "empty-render";
 
 export function renderFailure(code: RenderCode, kind: "VALIDATION" | "TRANSIENT", message: string, cause?: unknown): KestrelError {
   return failure(kind, message, { details: { imageFailureCode: code }, ...(cause === undefined ? {} : { cause }) });

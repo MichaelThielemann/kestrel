@@ -1498,6 +1498,7 @@
                                   "undecodable",
                                   "render-timeout",
                                   "content-mismatch",
+                                  "render-crashed",
                                   "render-failed",
                                   "empty-render",
                                   "storage-write-failed",

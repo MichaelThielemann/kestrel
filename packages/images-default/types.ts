@@ -243,5 +243,7 @@ export interface ImagesDeps {
   render?: Renderer;
   /** Decodes an original once for a run; unused when `render` is given. */
   decode?: Decoder;
+  /** The file a render process runs, with `isolation.process`; the module's own by default. */
+  renderFile?: string;
   events?: Events;
 }

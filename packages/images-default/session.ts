@@ -28,6 +28,8 @@ export interface Watch {
 export interface RenderSession {
   /** Whether opening the session decoded the original. */
   readonly decoded: boolean;
+  /** Whether the session can render no more, because the process that held it ended. */
+  readonly lost?: boolean;
   render(size: Size, planned: Planned, watch: Watch): Promise<Rendered>;
   /** Frees what the session holds and gives back its share of the budget, at once or when the last running render has settled. */
   close(): void;

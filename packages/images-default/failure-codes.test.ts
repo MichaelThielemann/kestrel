@@ -143,7 +143,7 @@ describe("images/default failure codes", () => {
     const output = module.describe?.(images).readStatus?.output;
     expect(output).toMatchObject({ properties: { failed: { properties: { recent: { items: { properties: { code: { enum: Object.keys(IMAGE_FAILURE_CODES) } }, required: expect.arrayContaining(["code"]) as unknown } } } } } });
     expect(Object.values(IMAGE_FAILURE_CODES).every((situation) => situation.length > 0)).toBe(true);
-    expect(Object.keys(IMAGE_FAILURE_CODES).sort()).toEqual(["attempts-exhausted", "content-mismatch", "empty-render", "render-failed", "render-timeout", "storage-write-failed", "undecodable", "unknown"]);
+    expect(Object.keys(IMAGE_FAILURE_CODES).sort()).toEqual(["attempts-exhausted", "content-mismatch", "empty-render", "render-crashed", "render-failed", "render-timeout", "storage-write-failed", "undecodable", "unknown"]);
   });
 
   it("maps a missing or unrecognised stored code to unknown", () => {

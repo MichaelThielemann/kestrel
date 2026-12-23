@@ -1,21 +1,50 @@
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import type { Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
-import { isErr } from "@michaelthielemann/kestrel/result";
+import { failure } from "@michaelthielemann/kestrel/errors";
+import { err, isErr, ok } from "@michaelthielemann/kestrel/result";
 import type { Config, ImagesDeps, Job } from "./types.ts";
 import type { Env, State } from "./env.ts";
-import { DEFAULT_MAX_ATTEMPTS, publicTreeOf } from "./helpers.ts";
+import { DEFAULT_MAX_ATTEMPTS, errorMessage, publicTreeOf } from "./helpers.ts";
 import { FRAMING, HIDDEN, ITEMS, JOBS, PRUNED, PRUNED_SCHEMA, RETIRED, RETIRED_SCHEMA, SIZES, VARIANT_INDEXES, VARIANTS, VARIANTS_SCHEMA } from "./collections.ts";
 import { render } from "./generate.ts";
+import { orientedOriginalDimensions } from "./plan.ts";
 import { createSessions, decodePixels, DEFAULT_DECODE_ONCE_MAX_BYTES } from "./session.ts";
 import { DEFAULT_SIZES, mergeSizes, type Size } from "./sizes.ts";
 import { createSlots, DEFAULT_RENDER_CONCURRENCY } from "./slots.ts";
+
+type Renders = Pick<Env, "openSession" | "readHeader" | "endRenders">;
+
+async function prepareRenders(config: Config, deps: ImagesDeps): Promise<Renders> {
+  const decodeOnceMaxBytes = config.decodeOnceMaxBytes ?? DEFAULT_DECODE_ONCE_MAX_BYTES;
+  if (config.isolation?.process !== true) {
+    return {
+      openSession: createSessions(deps.render ?? render, deps.render === undefined ? (deps.decode ?? decodePixels) : null, decodeOnceMaxBytes),
+      readHeader: async (_mediaId, original) => ok(await orientedOriginalDimensions(original, config.limitInputPixels)),
+      endRenders: async () => {},
+    };
+  }
+  if (deps.render !== undefined || deps.decode !== undefined) throw new Error("images/default: isolation.process renders with the module's own renderer; a renderer or decoder passed in cannot run in another process");
+  const { startRenderProcesses } = await import("./renderProcess.ts");
+  const { memoryLimitMb } = config.isolation;
+  const processes = await startRenderProcesses({ decodeOnceMaxBytes, headerLimitMs: config.renderTimeoutMs, ...(memoryLimitMb === undefined ? {} : { memoryLimitMb }), ...(deps.renderFile === undefined ? {} : { file: deps.renderFile }) });
+  return {
+    openSession: processes.open,
+    readHeader: async (mediaId, original) => {
+      try {
+        return ok(await processes.header(original, config.limitInputPixels));
+      } catch (cause) {
+        return err(failure("INTERNAL", `images: the header of media/${mediaId} could not be read: ${errorMessage(cause)}`, { cause }));
+      }
+    },
+    endRenders: processes.close,
+  };
+}
 
 export async function prepareEnv(config: Config, deps: ImagesDeps, now: () => number): Promise<{ env: Env; state: State }> {
   sharp.cache(false);
   const { blobs, db, logger } = deps;
   const library = deps.media;
-  const openSession = createSessions(deps.render ?? render, deps.render === undefined ? (deps.decode ?? decodePixels) : null, config.decodeOnceMaxBytes ?? DEFAULT_DECODE_ONCE_MAX_BYTES);
   const bus = deps.events;
   const slots = createSlots(config.renderConcurrency ?? DEFAULT_RENDER_CONCURRENCY, config.renderTimeoutMs, (mediaId) => {
     logger.error(`images: a render of media/${mediaId} still runs ${config.renderTimeoutMs}ms after it was given up; its slot is free again, so one more picture than renderConcurrency allows can be in memory`, { mediaId });
@@ -65,8 +94,10 @@ export async function prepareEnv(config: Config, deps: ImagesDeps, now: () => nu
   const latestJob = await db.findMany<Job>(JOBS, {}, { sort: { startedAt: "desc" }, limit: 1 });
   if (isErr(latestJob)) throw new Error(`images/default: cannot read the sync job: ${latestJob.error.message}`);
 
+  const renders = await prepareRenders(config, deps);
+
   return {
-    env: { config, blobs, db, logger, library, openSession, bus, now, baseSizes, baseSource, maxAttempts, writerId: randomUUID() },
+    env: { config, blobs, db, logger, library, ...renders, bus, now, baseSizes, baseSource, maxAttempts, writerId: randomUUID() },
     state: {
       effective: initialSizes.value,
       registrySeen: false,

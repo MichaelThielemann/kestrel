@@ -8,12 +8,12 @@ import { cropOf, fileOf, PLACEMENT_CONCURRENCY, pool, slotOf, UNDECODABLE } from
 import { PRUNED, RETIRED, VARIANTS } from "./collections.ts";
 import { effectiveCrop, formatCrop, type Framing, type PixelCrop } from "./framing.ts";
 import { eligible } from "./generate.ts";
-import { orientedOriginalDimensions, plannedDimensions, plannedExt, plannedFormat } from "./plan.ts";
+import { plannedDimensions, plannedExt, plannedFormat } from "./plan.ts";
 import { type Size, spec } from "./sizes.ts";
 import type { Slot } from "./slots.ts";
 
 export function createPlanning(rt: Runtime) {
-  const { config, blobs, db, now } = rt.env;
+  const { config, blobs, db, now, readHeader } = rt.env;
   const { state } = rt;
 
   function planOne(mediaId: string): Promise<Result<{ changed: boolean }, KestrelError>> {
@@ -24,7 +24,9 @@ export function createPlanning(rt: Runtime) {
     const original = await rt.copies.loadOriginal(item.id);
     if (isErr(original)) return original;
     if (original.value === null) return ok(null);
-    const oriented = contentMatchesMediaType(original.value.data, item.contentType) ? await orientedOriginalDimensions(original.value.data, config.limitInputPixels) : null;
+    const header = contentMatchesMediaType(original.value.data, item.contentType) ? await readHeader(item.id, original.value.data) : ok(null);
+    if (isErr(header)) return header;
+    const oriented = header.value;
     return ok(oriented ? { decodable: true, ow: oriented.width, oh: oriented.height, original: original.value } : { decodable: false, ow: 0, oh: 0, original: original.value });
   }
 

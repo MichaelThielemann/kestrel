@@ -3,7 +3,7 @@ import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { contentMatchesMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
-import { renderFailure, renderFailureCodeOf, type ImageFailureCode } from "./failureCodes.ts";
+import { renderFailure, renderFailureCodeOf, RenderCrashed, type ImageFailureCode } from "./failureCodes.ts";
 import { cropOf, errorMessage, fileOf, NO_ATTEMPTS_LEFT, publicTypeOf, RENDERABLE, renderedCropOf, slotOf, TIMED_OUT } from "./helpers.ts";
 import type { Lease, Original, RenderSignals, Variant } from "./types.ts";
 import { PRUNED, VARIANTS } from "./collections.ts";
@@ -50,6 +50,7 @@ export function createRendering(rt: Runtime) {
         return timedOut();
       }
       if ("cause" in outcome && outcome.cause instanceof Error && outcome.cause.message.startsWith("timeout")) return timedOut();
+      if ("cause" in outcome && outcome.cause instanceof RenderCrashed) return err(renderFailure("render-crashed", "TRANSIENT", outcome.cause.message, outcome.cause));
       if ("cause" in outcome) return err(renderFailure("render-failed", "VALIDATION", errorMessage(outcome.cause), outcome.cause));
       return ok(outcome.value);
     } finally {
@@ -307,15 +308,18 @@ export function createRendering(rt: Runtime) {
     }
     const attempts = row.state === "planned" ? row.attempts + 1 : row.attempts;
     const { original } = run;
+    if (run.session?.lost === true) run.session = null;
     if (run.session === null && contentMatchesMediaType(original.data, item.contentType)) {
       let opened = await open(run);
-      const decodeFailed = isErr(opened) && renderFailureCodeOf(opened.error) !== "render-timeout";
+      const code = isErr(opened) ? renderFailureCodeOf(opened.error) : null;
+      const decodeFailed = code !== null && code !== "render-timeout" && code !== "render-crashed";
+      if (code === "render-crashed") run.decodeOnce = false;
       if (decodeFailed) {
         run.decodeOnce = false;
         opened = await open(run);
       }
       if (isErr(opened)) {
-        run.openFailed = true;
+        run.openFailed = code !== "render-crashed";
         return recordFailure(row, size, attempts, opened.error.message, renderFailureCodeOf(opened.error));
       }
       run.session = opened.value;
@@ -325,6 +329,7 @@ export function createRendering(rt: Runtime) {
       }
     }
     const attempt = await renderShared(shared, row, item, size, run);
+    if (isErr(attempt) && renderFailureCodeOf(attempt.error) === "render-crashed") run.decodeOnce = false;
     if (isErr(attempt)) return recordFailure(row, size, attempts, attempt.error.message, renderFailureCodeOf(attempt.error));
 
     const may = await rt.leases.mayWrite(lease, true);

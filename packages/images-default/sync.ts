@@ -8,7 +8,7 @@ import { ELIGIBLE } from "./generate.ts";
 import { spec } from "./sizes.ts";
 
 export function createSync(rt: Runtime) {
-  const { config, db, logger, library, now } = rt.env;
+  const { config, db, logger, library, now, endRenders } = rt.env;
   const { state } = rt;
   const { calls, detections } = state;
 
@@ -303,6 +303,7 @@ export function createSync(rt: Runtime) {
     await rt.leases.idle();
     await rt.leases.idlePlacing();
     await rt.leases.idleItems();
+    await endRenders();
     const found = await currentJob();
     if (isErr(found)) {
       logger.error("images: could not read the sync job while shutting down", { job: state.currentJobId, error: found.error.message });

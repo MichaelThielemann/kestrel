@@ -744,6 +744,9 @@ A build that bundles these libraries is subject to those licences when it is pas
 | `limitInputPixels` | integer | no | `52000000` |
 | `decodeOnceMaxBytes` | integer | no | `160000000` |
 | `renderConcurrency` | integer | no | `1` |
+| `isolation` | object | no | – |
+| `isolation.process` | boolean | no | `false` |
+| `isolation.memoryLimitMb` | integer | no | – |
 | `storageMigrations` | enum | no | `"check"` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |

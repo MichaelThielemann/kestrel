@@ -1027,6 +1027,22 @@
               "default": 1,
               "description": "The most pictures one process renders at the same time, over uploads, saved crops, the sync job and images.resume; each one needs memory for its original and its decoded pixels"
             },
+            "isolation": {
+              "type": "object",
+              "properties": {
+                "process": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Whether pictures are read and rendered in a process of their own, so that a crash of the image library ends that process and not the server"
+                },
+                "memoryLimitMb": {
+                  "type": "integer",
+                  "minimum": 128,
+                  "description": "The most resident memory a render process may use, in MB; one that goes over it ends, and its render counts as a failed attempt"
+                }
+              },
+              "additionalProperties": false
+            },
             "storageMigrations": {
               "type": "string",
               "enum": [
@@ -1170,6 +1186,37 @@
             "value": 1,
             "redacted": false,
             "default": 1
+          },
+          {
+            "path": "isolation",
+            "type": "object",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "missing",
+            "value": null,
+            "redacted": false
+          },
+          {
+            "path": "isolation.process",
+            "type": "boolean",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": false,
+            "redacted": false,
+            "default": false
+          },
+          {
+            "path": "isolation.memoryLimitMb",
+            "type": "integer",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "missing",
+            "value": null,
+            "redacted": false
           },
           {
             "path": "storageMigrations",
@@ -10874,6 +10921,7 @@
                           "undecodable",
                           "render-timeout",
                           "content-mismatch",
+                          "render-crashed",
                           "render-failed",
                           "empty-render",
                           "storage-write-failed",
@@ -11015,6 +11063,7 @@
                                 "undecodable",
                                 "render-timeout",
                                 "content-mismatch",
+                                "render-crashed",
                                 "render-failed",
                                 "empty-render",
                                 "storage-write-failed",
@@ -11197,6 +11246,7 @@
                           "undecodable",
                           "render-timeout",
                           "content-mismatch",
+                          "render-crashed",
                           "render-failed",
                           "empty-render",
                           "storage-write-failed",
@@ -11338,6 +11388,7 @@
                                 "undecodable",
                                 "render-timeout",
                                 "content-mismatch",
+                                "render-crashed",
                                 "render-failed",
                                 "empty-render",
                                 "storage-write-failed",
@@ -11951,6 +12002,7 @@
                           "undecodable",
                           "render-timeout",
                           "content-mismatch",
+                          "render-crashed",
                           "render-failed",
                           "empty-render",
                           "storage-write-failed",
@@ -27806,6 +27858,7 @@
                               "undecodable",
                               "render-timeout",
                               "content-mismatch",
+                              "render-crashed",
                               "render-failed",
                               "empty-render",
                               "storage-write-failed",
@@ -27947,6 +28000,7 @@
                                     "undecodable",
                                     "render-timeout",
                                     "content-mismatch",
+                                    "render-crashed",
                                     "render-failed",
                                     "empty-render",
                                     "storage-write-failed",
@@ -29350,6 +29404,7 @@
                               "undecodable",
                               "render-timeout",
                               "content-mismatch",
+                              "render-crashed",
                               "render-failed",
                               "empty-render",
                               "storage-write-failed",
@@ -44304,6 +44359,7 @@
                               "undecodable",
                               "render-timeout",
                               "content-mismatch",
+                              "render-crashed",
                               "render-failed",
                               "empty-render",
                               "storage-write-failed",
@@ -44445,6 +44501,7 @@
                                     "undecodable",
                                     "render-timeout",
                                     "content-mismatch",
+                                    "render-crashed",
                                     "render-failed",
                                     "empty-render",
                                     "storage-write-failed",
