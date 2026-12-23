@@ -494,10 +494,10 @@ decides whether to repeat a call reads `retryable`, never the code or the status
 sent only with `retryable: true`.
 
 `failure(code, message, options?)` builds a `KestrelError<CoreCode>` (the status comes from
-`STATUS_OF`). A `TRANSIENT` failure whose `cause` is itself a `TRANSIENT` failure keeps that
-failure's `retryable` and `details.reason`, so a wrapper cannot turn a permanent cause into a
-retryable one; no other detail of the cause is taken over. `customFailure(code, status, message, options?)` is for codes a contract
-defines itself (the status lives in the contract file, never at the call site) — see
+`STATUS_OF`). A `TRANSIENT` failure whose `cause` is itself a `TRANSIENT` failure, or an `Error`
+with one behind it, keeps that failure's `retryable` and `details.reason`, so a wrapper cannot turn a
+permanent cause into a retryable one; no other detail of the cause is taken over.
+`customFailure(code, status, message, options?)` is for codes a contract defines itself (the status lives in the contract file, never at the call site) — see
 `contracts.md`. A contract may extend the code union with its own string literals (e.g.
 `MigrationsCode = "CONFLICT" | "TRANSIENT" | "MIGRATION_FAILED"`).
 

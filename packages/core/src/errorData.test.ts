@@ -103,6 +103,12 @@ describe("errorData", () => {
     });
   });
 
+  it("cuts the code, the reason, the hint and the name as well", () => {
+    const long = "x".repeat(200_000);
+    const data = errorData(failure("TRANSIENT", "a", { cause: Object.assign(new Error("b"), { name: long, code: long, $metadata: { requestId: long } }), details: { reason: long }, hint: long }));
+    expect(JSON.stringify(data).length).toBeLessThan(60_000);
+  });
+
   it("cuts a text and a stack of any length, and keeps the frames of the stack", () => {
     const huge = new Error("y".repeat(200_000), { cause: new Error("z".repeat(200_000)) });
     const data = errorData(huge);

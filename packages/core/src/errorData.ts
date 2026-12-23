@@ -18,6 +18,7 @@ export interface ErrorData extends Record<string, unknown> {
 }
 
 const TEXT_LIMIT = 4000;
+const NAME_LIMIT = 200;
 const STACK_LIMIT = 12_000;
 const MEMBER_LIMIT = 10;
 const MEMBER_DEPTH = 2;
@@ -43,7 +44,7 @@ export function membersOf(error: Error): unknown[] {
 
 /** The name of a thrown `Error`, or the type of any other thrown value. */
 export function thrownName(thrown: unknown): string {
-  return isError(thrown) ? stringMember(thrown, "name") || "Error" : typeof thrown;
+  return isError(thrown) ? limited(stringMember(thrown, "name") || "Error", NAME_LIMIT) : typeof thrown;
 }
 
 /** The stack of an `Error` with its message and itself cut to a bounded length. */
@@ -54,7 +55,7 @@ export function stackOf(error: Error): string | undefined {
 }
 
 function withKnown(text: string, known: readonly (string | undefined)[]): string {
-  const missing = known.filter((part) => part !== undefined && !text.includes(part));
+  const missing = known.flatMap((part) => (part === undefined || text.includes(part) ? [] : [limited(part, NAME_LIMIT)]));
   return missing.length === 0 ? text : `${text} (${missing.join(", ")})`;
 }
 
@@ -66,7 +67,7 @@ function errorText(error: Error, depth: number): string {
 }
 
 function objectText(value: object): string {
-  const type = stringMember(memberOf(Object.getPrototypeOf(value), "constructor"), "name") || "object";
+  const type = limited(stringMember(memberOf(Object.getPrototypeOf(value), "constructor"), "name") || "object", NAME_LIMIT);
   const message = stringMember(value, "message");
   return withKnown(limited(message === undefined ? type : `${type}: ${message}`), [stringMember(value, "code")]);
 }
@@ -96,7 +97,7 @@ function namedText(link: unknown): string {
 function firstString(links: readonly unknown[], pick: (link: unknown) => string | undefined): string | undefined {
   for (const link of links) {
     const value = isError(link) || isKestrelError(link) ? pick(link) : undefined;
-    if (value !== undefined) return value;
+    if (value !== undefined) return limited(value);
   }
   return undefined;
 }

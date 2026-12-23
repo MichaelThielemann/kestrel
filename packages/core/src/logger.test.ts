@@ -112,6 +112,59 @@ describe("consoleLogger", () => {
     expect(logLine(errorSpy.mock.calls, 0)).toMatchObject({ error: { cause: { name: "Error" } } });
   });
 
+  describe("prints an Error by its fixed members alone", () => {
+    const thrower = () => {
+      throw new Error("from the value");
+    };
+    const refused = () => Object.assign(new Error("request refused"), { code: "E_REFUSED", config: { headers: { Authorization: "s3cret" } } });
+    const fields = { name: "Error", message: "request refused", code: "E_REFUSED", stack: expect.any(String) as unknown };
+    const circle: Record<string, unknown> = { id: "a1" };
+    circle.back = [circle];
+    const withGetter = Object.defineProperty({ id: "a1" }, "body", { get: thrower, enumerable: true });
+    const cases: Record<string, [Record<string, unknown>, Record<string, unknown>]> = {
+      "in a value that holds a BigInt as well": [{ batch: { bytes: 1n, failures: [refused()] } }, { batch: { bytes: "1", failures: [fields] } }],
+      "beside a BigInt": [{ bytes: 1n, failures: [refused()] }, { bytes: "1", failures: [fields] }],
+      "beside a value with a getter that throws": [{ request: withGetter, failures: [refused()] }, { request: { id: "a1", body: "unreadable value" }, failures: [fields] }],
+      "beside a getter of the data itself that throws": [Object.defineProperty({ failures: [refused()] }, "body", { get: thrower, enumerable: true }), { body: "unreadable value", failures: [fields] }],
+      "inside a circle": [{ circle: Object.assign(circle, { error: refused() }) }, { circle: { id: "a1", back: ["[circular]"], error: fields } }],
+      "with a toJSON of its own": [{ error: Object.assign(refused(), { toJSON: () => ({ token: "s3cret" }) }), text: Object.assign(refused(), { toJSON: () => "s3cret" }) }, { error: fields, text: fields }],
+      "that a toJSON answers with": [{ wrapped: { toJSON: () => refused() }, deeper: { toJSON: () => ({ error: refused() }) } }, { wrapped: fields, deeper: { error: fields } }],
+    };
+    it.each(Object.entries(cases))("%s", (_name, [data, expected]) => {
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      consoleLogger.error("item could not be sent", data);
+      expect(logLine(errorSpy.mock.calls, 0)).toEqual({ time: expect.any(String) as unknown, level: "error", message: "item could not be sent", ...expected });
+      expect(String(errorSpy.mock.calls[0]?.[0])).not.toContain("s3cret");
+    });
+  });
+
+  it("prints an Error given as the data itself by its fixed members alone", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const data = Object.assign(new Error("request refused"), { code: "E_REFUSED", config: { token: "s3cret" } });
+    consoleLogger.error("item could not be sent", boundaryCast<Record<string, unknown>>(data, "host"));
+    expect(logLine(errorSpy.mock.calls, 0)).toEqual({ time: expect.any(String) as unknown, level: "error", message: "item could not be sent", "data.message": "request refused", name: "Error", code: "E_REFUSED", stack: data.stack });
+  });
+
+  it("prints data as JSON.stringify does where nothing stands in the way", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const shared = { n: 1 };
+    const data = { at: new Date(0), url: new URL("https://example.com/a"), list: [1, undefined, () => 1, null, shared], nested: { shared, gone: undefined, run: () => 1, "": false }, bytes: Buffer.from("ab"), map: new Map([["a", 1]]) };
+    consoleLogger.error("x", data);
+    const { time, level, message, ...rest } = logLine(errorSpy.mock.calls, 0);
+    expect([typeof time, level, message]).toEqual(["string", "error", "x"]);
+    expect(JSON.stringify(rest)).toBe(JSON.stringify(data));
+  });
+
+  it("cuts every text of an Error and ends at data that is nested without end", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const long = "x".repeat(200_000);
+    const error = Object.assign(new Error("a"), { name: long, code: long, syscall: long, path: long, $metadata: { requestId: long } });
+    const endless = (): object => Object.defineProperty({}, "next", { get: endless, enumerable: true });
+    consoleLogger.error("item could not be read", { error, endless: endless() });
+    expect(String(errorSpy.mock.calls[0]?.[0]).length).toBeLessThan(50_000);
+    expect(String(errorSpy.mock.calls[0]?.[0])).toContain("[object]");
+  });
+
   it("writes the line also when a value in the data throws while it is read", () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const thrower = () => {
@@ -122,7 +175,7 @@ describe("consoleLogger", () => {
     consoleLogger.error("item could not be saved", { error, runId: "r1" });
     consoleLogger.error("item could not be saved", { error: Object.assign(new Error("denied"), { token: "s3cret" }), printed: { toJSON: thrower, [inspect.custom]: thrower }, refusing, runId: "r2" });
     expect(logLine(errorSpy.mock.calls, 0)).toMatchObject({ runId: "r1", error: { message: "disk full" } });
-    expect(logLine(errorSpy.mock.calls, 1)).toMatchObject({ runId: "r2", error: { message: "denied" }, printed: "unreadable value", refusing: expect.any(String) as unknown });
+    expect(logLine(errorSpy.mock.calls, 1)).toMatchObject({ runId: "r2", error: { message: "denied" }, printed: "unreadable value", refusing: "unreadable value" });
     expect(String(errorSpy.mock.calls[1]?.[0])).not.toContain("s3cret");
   });
 
@@ -146,9 +199,8 @@ describe("consoleLogger", () => {
     consoleLogger.error("item could not be saved", { error: loop, runId: "r2" });
     consoleLogger.error("item could not be saved", { size: 11n });
     expect(errorSpy).toHaveBeenCalledTimes(3);
-    expect(logLine(errorSpy.mock.calls, 2)).toMatchObject({ size: "11n" });
-    expect(logLine(errorSpy.mock.calls, 0)).toMatchObject({ level: "error", message: "item could not be saved", runId: "r1", size: "10n" });
-    expect(String(logLine(errorSpy.mock.calls, 0).circular)).toContain("a1");
+    expect(logLine(errorSpy.mock.calls, 2)).toMatchObject({ size: "11" });
+    expect(logLine(errorSpy.mock.calls, 0)).toMatchObject({ level: "error", message: "item could not be saved", runId: "r1", size: "10", circular: { id: "a1", self: "[circular]" } });
     expect(logLine(errorSpy.mock.calls, 1)).toMatchObject({ message: "item could not be saved", runId: "r2" });
     expect(String(errorSpy.mock.calls[1]?.[0])).toContain("loops");
   });

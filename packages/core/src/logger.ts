@@ -1,6 +1,5 @@
-import { inspect } from "node:util";
 import { isError, memberOf, stringMember } from "./causes.ts";
-import { errorData, limited, membersOf, stackOf, textOf, UNREADABLE } from "./errorData.ts";
+import { errorData, limited, membersOf, stackOf, textOf, thrownName, UNREADABLE } from "./errorData.ts";
 import { isKestrelError } from "./errors.ts";
 
 export { errorData, type ErrorData } from "./errorData.ts";
@@ -40,19 +39,21 @@ export function localIso(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}${offset}`;
 }
 
-const RESERVED = ["time", "level", "message"] as const;
-
+const RESERVED: ReadonlySet<string> = new Set(["time", "level", "message"]);
 const ERRORS_PER_LINE = 20;
+const DEPTH_LIMIT = 50;
 
-function isFlat(value: unknown): boolean {
-  return value === null || (typeof value !== "object" && typeof value !== "bigint");
+interface LineState {
+  open: Set<object>;
+  errorsLeft: number;
 }
 
 function knownMembers(value: unknown, keys: readonly string[]): Record<string, unknown> {
   const known: Record<string, unknown> = {};
   for (const key of keys) {
     const member = memberOf(value, key);
-    if (typeof member === "string" || typeof member === "number") known[key] = member;
+    if (typeof member === "string") known[key] = limited(member);
+    else if (typeof member === "number") known[key] = member;
   }
   return known;
 }
@@ -67,7 +68,7 @@ function errorFields(error: Error): Record<string, unknown> {
   const cause = memberOf(error, "cause");
   const members = membersOf(error);
   return {
-    name: stringMember(error, "name"),
+    name: thrownName(error),
     message: limited(stringMember(error, "message") ?? ""),
     ...knownMembers(error, ["code", "errno", "syscall", "path"]),
     ...(Object.keys(metadata).length === 0 ? {} : { $metadata: metadata }),
@@ -77,48 +78,60 @@ function errorFields(error: Error): Record<string, unknown> {
   };
 }
 
-function withErrors(): (key: string, value: unknown) => unknown {
-  let left = ERRORS_PER_LINE;
-  return (_key, value) => {
-    if (!isError(value)) return value;
-    left -= 1;
-    return left < 0 ? textOf(value) : errorFields(value);
-  };
-}
-
-function printed(value: unknown): unknown {
-  if (isFlat(value) || isError(value)) return value;
+function readMember(holder: object, key: string | number): unknown {
   try {
-    return limited(inspect(value, { depth: 3 }));
+    return Reflect.get(holder, key);
   } catch {
     return UNREADABLE;
   }
 }
 
-function allFlat(data: Record<string, unknown>): boolean {
-  for (const key in data) if (!isFlat(data[key])) return false;
-  return true;
+function plainCopy(value: object, line: LineState): unknown {
+  if (Array.isArray(value)) return Array.from({ length: value.length }, (_, index) => plain(readMember(value, index), line));
+  return Object.fromEntries(Object.keys(value).map((key) => [key, plain(readMember(value, key), line)]));
+}
+
+function plainObject(value: object, line: LineState): unknown {
+  if (isError(value)) {
+    line.errorsLeft -= 1;
+    return line.errorsLeft < 0 ? textOf(value) : plainCopy(errorFields(value), line);
+  }
+  const toJson: unknown = Reflect.get(value, "toJSON");
+  if (typeof toJson !== "function") return plainCopy(value, line);
+  const json: unknown = Reflect.apply(toJson, value, [""]);
+  return typeof json === "object" && json !== null && !isError(json) ? plainCopy(json, line) : plain(json, line);
+}
+
+function plain(value: unknown, line: LineState): unknown {
+  if (typeof value === "bigint") return String(value);
+  if (typeof value === "function") return undefined;
+  if (typeof value !== "object" || value === null) return value;
+  if (line.open.has(value)) return "[circular]";
+  if (line.open.size >= DEPTH_LIMIT) return "[object]";
+  line.open.add(value);
+  try {
+    return plainObject(value, line);
+  } catch {
+    return UNREADABLE;
+  } finally {
+    line.open.delete(value);
+  }
 }
 
 function lineOf(level: string, message: string, data: Record<string, unknown>): string {
-  const own = { time: localIso(new Date()), level, message };
-  const line: Record<string, unknown> = { ...own, ...data };
-  if ("time" in data || "level" in data || "message" in data) {
-    Object.assign(line, own);
-    for (const key of RESERVED) if (key in data) line[`data.${key}`] = data[key];
-  }
-  if (allFlat(data)) return JSON.stringify(line);
-  try {
-    return JSON.stringify(line, withErrors());
-  } catch {
-    return JSON.stringify(Object.fromEntries(Object.entries(line).map(([key, value]) => [key, printed(value)])), withErrors());
-  }
+  const line: Record<string, unknown> = { time: localIso(new Date()), level, message };
+  const state: LineState = { open: new Set([data]), errorsLeft: ERRORS_PER_LINE };
+  const fields = isError(data) ? errorFields(data) : data;
+  for (const key of Object.keys(fields)) line[RESERVED.has(key) ? `data.${key}` : key] = plain(readMember(fields, key), state);
+  return JSON.stringify(line);
 }
 
 /**
  * Writes one JSON line per call, `warn` and `error` to stderr and the rest to stdout. An `Error` in the data prints
- * with its name, message, stack and causes, and of its other members `code`, `errno`, `syscall`, `path` and the
- * request id in `$metadata` alone. Data under `time`, `level` or `message` stands under `data.time`,
+ * with its name, message, stack and causes, and of its other members only `code`, `errno`, `syscall`, `path`,
+ * `$metadata.httpStatusCode` and `$metadata.requestId`, wherever it stands and whatever its own `toJSON` answers. A
+ * `BigInt` prints as its digits, a circle as `[circular]`, data nested deeper than 50 levels as `[object]` and a
+ * member that cannot be read as `unreadable value`. Data under `time`, `level` or `message` stands under `data.time`,
  * `data.level` or `data.message`, so it never replaces what the line itself says.
  */
 export const consoleLogger: Logger = {
