@@ -67,9 +67,10 @@ export interface ImportWrites {
    * holding the same value in a unique field, and answers the verdict. Only the fields `data` names are compared, in
    * the given locale; a field `data` leaves out is not compared and not required, so a translation of a stored
    * document can be checked too; only a single type, which `set` replaces as a whole, needs every required one. With
-   * `creates`, an entry that nothing is stored for is refused as `createWithId` with `draft` refuses it. Writes nothing.
+   * `creates`, an entry that nothing is stored for is refused as `createWithId` with `draft` refuses it; with
+   * `completes`, one that would change the stored document is refused as `completeWhen` refuses the write. Writes nothing.
    */
-  planImport(type: string, id: string | undefined, data: Record<string, unknown>, options?: LocaleOptions & { creates?: boolean }): Promise<Result<ImportCheck, ContentError>>;
+  planImport(type: string, id: string | undefined, data: Record<string, unknown>, options?: LocaleOptions & { creates?: boolean; completes?: boolean }): Promise<Result<ImportCheck, ContentError>>;
 }
 
 /** The write that brings an entry of the trash back; not part of `content@1`. */
@@ -377,14 +378,18 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     const match = await matchingDocument(typeName, id, fields, locale.value);
     if (isErr(match)) return match;
     const { stored, clash } = match.value;
+    const completes = (before: Document | null) => (options?.completes === true ? assertComplete(typeName, { ...(typeOf(typeName).kind === "single" ? {} : before), ...toRow(typeName, fields, locale.value) }, locale.value) : ok());
     if (stored === null) {
       const first = options?.creates === true ? validate(typeName, data, "draft", options) : validation;
-      return first.ok ? ok({ status: "new" }) : fieldFailure(typeName, first.errors);
+      const complete = completes(null);
+      return !first.ok ? fieldFailure(typeName, first.errors) : isErr(complete) ? complete : ok({ status: "new" });
     }
     if (clash) return ok({ status: "conflict", existingId: stored.id, reason: "unique" });
     const current: Record<string, unknown> = fromRow(typeName, stored, locale.value);
     const same = Object.keys(fields).every((field) => deepEqual(fields[field] ?? null, current[field] ?? null));
-    return ok(same ? { status: "unchanged", existingId: stored.id } : { status: "changed", existingId: stored.id, reason: "differs" });
+    if (same) return ok({ status: "unchanged", existingId: stored.id });
+    const complete = completes(stored);
+    return isErr(complete) ? complete : ok({ status: "changed", existingId: stored.id, reason: "differs" });
   };
 
   const updateDocument = async (typeName: string, id: string, patch: Record<string, unknown>, options: LocaleOptions | undefined, expected: number | undefined, presence: Presence = "update"): Promise<Result<ContentDocument, ContentError>> => {

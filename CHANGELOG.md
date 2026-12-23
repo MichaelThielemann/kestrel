@@ -1457,9 +1457,11 @@ section and later are checked against the rule reference.
 - `transfer-default`, `content-default`: a draft whose localized required field was cleared survives an export and an
   import. The export left out a document without a complete language, and the import refused `null` in such a field only
   when it wrote the entry, so the id was missing and references to it broke. An import now takes what saving a draft takes,
-  and its check pass names what it will refuse for a required field, also a missing one and one of a single. The derived
-  pipelines run `content.createWithId` with `origin=import` and `content.planImport` with `origin=new`; without the
-  argument both steps are unchanged.
+  and its check pass names what it will refuse for a required field, also a missing one and one of a single, and what
+  `completeWhen` will refuse where the save pipelines run neither `workflow.guard` nor `content.complete`. The derived
+  pipelines run `content.createWithId` with `origin=import` and `content.planImport` with `origin=new` and
+  `completeWhen=true`. Without an argument `content.createWithId` is unchanged, and `content.planImport` also refuses a
+  single whose required field is missing or `null`, which only `content.set` refused before.
 - `transfer-default`: an import with `conflictMode` `overwrite` writes the translations of a stored document whose own entry
   it leaves out, for broken references or hidden blocks, as the report of the check announced. They were skipped as
   `parent-not-imported`.

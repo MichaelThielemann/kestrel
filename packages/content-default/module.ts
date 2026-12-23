@@ -22,7 +22,7 @@ import { planCompleteStep } from "./complete.plan.ts";
 import { completeStep, completeTexts, INCOMPLETE_OUTPUT } from "./complete.step.ts";
 import { checkCompleteWiring } from "./complete.wiring.ts";
 import { refusesEmpty, type Presence } from "./modelRules.ts";
-import { EXPECTED, originArgument, writeArgument } from "./writeArguments.ts";
+import { createArgument, EXPECTED, planArgument, writeArgument } from "./writeArguments.ts";
 import { checkRestoreWiring, restoreStep } from "./trash.restore.ts";
 import { expectedOf, idsOf, listOptions, localeOf, payloadOf } from "./request.ts";
 import { assertNoFallbackWithFilter, emptyDocument } from "./stepDefaults.ts";
@@ -186,7 +186,7 @@ function describeContent(content: ContentInstance) {
   return {
     validate: (arg: string) => ({ effect: "none" as const, summary: `Validate a ${typeOf(arg)} payload`, reads: [], writes: [], input: writeSchema(typeOf(arg), "create"), query: localeQuery(), errors: { 400: "validation failed" }, atomicSafe: true }),
     create: (arg: string) => ({ effect: "write" as const, summary: `Create a ${typeOf(arg)}`, reads: [], writes: ["result"], input: writeSchema(typeOf(arg), "create"), query: localeQuery(), output: docSchema(typeOf(arg)), errors: { 400: "validation failed", 409: "a document with that id already exists" }, atomicSafe: true }),
-    createWithId: (arg: string) => originArgument("createWithId", arg).origin === "trash" ? ({
+    createWithId: (arg: string) => createArgument(arg).origin === "trash" ? ({
       effect: "write" as const,
       summary: `Store the deleted ${typeOf(arg)} of the trash entry params.entry again under its id; a required field may be empty, everything else is checked as in content.create`,
       reads: ["params.entry"],
@@ -198,10 +198,10 @@ function describeContent(content: ContentInstance) {
       atomicSafe: true,
     }) : ({
       effect: "write" as const,
-      summary: `Create a ${typeOf(arg)} under params.id, which must be a lower-case UUID; ${originArgument("createWithId", arg).origin === "import" ? "a required field may be null where an update may set it to null" : "otherwise exactly content.create"}`,
+      summary: `Create a ${typeOf(arg)} under params.id, which must be a lower-case UUID; ${createArgument(arg).origin === "import" ? "a required field may be null where an update may set it to null" : "otherwise exactly content.create"}`,
       reads: ["params.id"],
       writes: ["result"],
-      input: writeSchema(typeOf(arg), originArgument("createWithId", arg).origin === "import" ? "draft" : "create"),
+      input: writeSchema(typeOf(arg), createArgument(arg).origin === "import" ? "draft" : "create"),
       query: localeQuery(),
       output: docSchema(typeOf(arg)),
       errors: { 400: "validation failed, or params.id is not a lower-case UUID", 409: "the id is taken (`details.reason` `exists`)" },
@@ -209,7 +209,7 @@ function describeContent(content: ContentInstance) {
     }),
     planImport: (arg: string) => ({
       effect: "read" as const,
-      summary: `Compare a ${typeOf(arg)} to import with the stored document of params.id, else with the one holding the same value in a unique field, and write the verdict to importCheck${originArgument("planImport", arg).origin === "new" ? "; when none is stored, refuse what content.createWithId with origin=import refuses" : ""}; writes nothing else`,
+      summary: `Compare a ${typeOf(arg)} to import with the stored document of params.id, else with the one holding the same value in a unique field, and write the verdict to importCheck${planArgument(arg).creates ? "; when none is stored, refuse what content.createWithId with origin=import refuses" : ""}${planArgument(arg).completes ? "; refuse what completeWhen keeps from being written" : ""}; writes nothing else`,
       reads: model.types[typeOf(arg)]?.kind === "single" ? [] : ["params.id"],
       writes: ["importCheck"],
       input: writeSchema(typeOf(arg), "update"),
@@ -418,7 +418,7 @@ export default defineModule({
       return ok({ ...ctx, result: created.value });
     })),
     createWithId: stepFactory(checked(content, "createWithId", (arg: string) => {
-      const { type, origin } = originArgument("createWithId", arg);
+      const { type, origin } = createArgument(arg);
       if (origin === "trash") return restoreStep(content, `content.createWithId:${arg}`, type, "document");
       return async (ctx: Context) => {
         if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
@@ -428,11 +428,11 @@ export default defineModule({
       };
     })),
     planImport: stepFactory(checked(content, "planImport", (arg: string) => {
-      const { type, origin } = originArgument("planImport", arg);
+      const { type, creates, completes } = planArgument(arg);
       const single = content.model().types[type]?.kind === "single";
       return async (ctx: Context) => {
         if (!single && !ctx.params.id) return ctx.fail("VALIDATION", "missing id");
-        const planned = await content.imports.planImport(type, single ? undefined : ctx.params.id, payloadOf(ctx), { ...localeOf(ctx), creates: origin === "new" });
+        const planned = await content.imports.planImport(type, single ? undefined : ctx.params.id, payloadOf(ctx), { ...localeOf(ctx), creates, completes });
         if (isErr(planned)) return ctx.fail(planned.error);
         return ok({ ...ctx, importCheck: planned.value });
       };

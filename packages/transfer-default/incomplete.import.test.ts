@@ -65,6 +65,8 @@ const TYPES = {
   articles: { kind: "multi" as const, fields: { title, status } },
   news: { kind: "multi" as const, fields: { title, status: { ...status, localized: true } } },
   settings: { kind: "single" as const, fields: { title } },
+  posts: { kind: "multi" as const, fields: { title, status: { ...status, localized: true } }, completeWhen: { field: "status", equals: "published" } },
+  events: { kind: "multi" as const, fields: { title, status: { ...status, localized: true } }, completeWhen: { field: "status", equals: "published" } },
   notes: { kind: "multi" as const, fields: { title, owner: { type: "text" as const, required: true } } },
 };
 
@@ -77,6 +79,10 @@ const SAVE: PipelineDefinition[] = [
     definePipeline({ name: `create${upper(type)}`, steps: ["authn.requireUser", "authz.requireRole", "test.accept", { atomic: [`content.complete:${type}?${STATE}&origin=new`, `content.create:${type}`] }] }),
     definePipeline({ name: `update${upper(type)}`, steps: ["authn.requireUser", "authz.requireRole", "test.accept", { atomic: [`content.complete:${type}?${STATE}`, `content.update:${type}`] }] }),
   ]),
+  definePipeline({ name: "createPost", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.create:posts"] }] }),
+  definePipeline({ name: "updatePost", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.update:posts"] }] }),
+  definePipeline({ name: "createEvent", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["references.check:events", "workflow.guard:events", "content.create:events", "references.index:events"] }] }),
+  definePipeline({ name: "updateEvent", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["references.check:events", "workflow.guard:events", "content.update:events", "references.index:events"] }] }),
   definePipeline({ name: "createNote", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.create:notes"] }] }),
   definePipeline({ name: "updateNote", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.update:notes"] }] }),
   definePipeline({ name: "setSettings", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.complete:settings", "content.set:settings"] }] }),
@@ -89,6 +95,10 @@ const ROUTES: TransferRoute[] = [
     { pipeline: `importCreate${upper(collection)}`, save: `create${upper(collection)}`, kind: "create", collection },
     { pipeline: `importUpdate${upper(collection)}`, save: `update${upper(collection)}`, kind: "update", collection },
   ]),
+  { pipeline: "importCreatePost", save: "createPost", kind: "create", collection: "posts" },
+  { pipeline: "importUpdatePost", save: "updatePost", kind: "update", collection: "posts" },
+  { pipeline: "importCreateEvent", save: "createEvent", kind: "create", collection: "events" },
+  { pipeline: "importUpdateEvent", save: "updateEvent", kind: "update", collection: "events" },
   { pipeline: "importCreateNote", save: "createNote", kind: "create", collection: "notes" },
   { pipeline: "importUpdateNote", save: "updateNote", kind: "update", collection: "notes" },
   { pipeline: "importSetSettings", save: "setSettings", kind: "set", collection: "settings" },
@@ -125,13 +135,13 @@ async function boot(content: Record<string, unknown> = {}): Promise<Kestrel> {
         { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
         { use: "./blobstore.ts", config: {} },
         { use: "@michaelthielemann/kestrel-content-default", config: { locales: ["de", "en"], defaultLocale: "de", types: TYPES, ...content } },
-        { use: "@michaelthielemann/kestrel-references-default", config: { targets: { pages: { content: "pages" } } } },
-        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { publisher: ["pages.*"] } } },
+        { use: "@michaelthielemann/kestrel-references-default", config: { targets: { pages: { content: "pages" }, events: { content: "events" } } } },
+        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { publisher: ["pages.*", "events.*"] } } },
         { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
         { use: "./signIn.ts", config: {} },
         { use: "@michaelthielemann/kestrel-events-inmemory", config: {} },
         { use: "@michaelthielemann/kestrel-events-direct", config: {} },
-        { use: "@michaelthielemann/kestrel-workflow-default", config: { collections: { pages: "default" } } },
+        { use: "@michaelthielemann/kestrel-workflow-default", config: { collections: { pages: "default", events: "default" } } },
         { use: "@michaelthielemann/kestrel-transfer-default", config: { routes: ROUTES, stuckAfterSeconds: 60 } },
       ],
       triggers: derived.triggers,
@@ -160,6 +170,8 @@ interface File {
   pages?: Record<string, Locales>;
   articles?: Record<string, Locales>;
   news?: Record<string, Locales>;
+  posts?: Record<string, Locales>;
+  events?: Record<string, Locales>;
   notes?: Record<string, Locales>;
   settings?: Locales;
 }
@@ -432,6 +444,31 @@ describe("transfer/default completing a stored draft whose languages share the s
     expect(outcomes(entries)).toEqual(outcome);
     expect(entries.flatMap((entry) => entry.notes)).toEqual([]);
     expect((await job.stored("articles", ONE))?.status).toBe(state);
+  });
+});
+
+describe("transfer/default importing a type whose completeWhen refuses what its save pipelines do not judge", () => {
+  const CLEARED_LIVE = { title: null, status: "published" };
+
+  it("names the entry in the check that the import would refuse, new or over a stored draft, and writes the others", async () => {
+    const kestrel = await boot();
+    await (await Job.checked(kestrel, { posts: { [ONE]: { de: { title: "Alt", status: "draft" } } } })).confirm();
+    const job = await Job.checked(kestrel, { posts: { [ONE]: { de: CLEARED_LIVE, en: LIVE }, [TWO]: { de: LIVE, en: CLEARED_LIVE } } });
+    const checked = await job.report();
+    expect(checked.map((entry) => entry.check)).toEqual(["invalid", "changed", "new", "invalid"]);
+    for (const entry of checked.filter(({ check }) => check === "invalid")) expect(entry.failure?.message).toContain('cannot be "published"');
+    expect(outcomes(await job.confirm("overwrite"))).toEqual(["skipped: check-failed", "skipped: parent-not-imported", "created", "skipped: check-failed"]);
+    expect(await job.stored("posts", ONE)).toMatchObject({ title: "Alt", status: "draft" });
+  });
+
+  it("leaves it to the import where workflow.guard still decides the state", async () => {
+    const kestrel = await boot();
+    const kept = await Job.checked(kestrel, { events: { [ONE]: { de: CLEARED_LIVE } } }, "import");
+    expect((await kept.report()).map((entry) => entry.check)).toEqual(["new"]);
+    expect(outcomes(await kept.confirm())).toEqual(["created"]);
+    const job = await Job.checked(kestrel, { events: { [ONE]: { de: CLEARED_LIVE } } });
+    const [entry] = await job.confirm();
+    expect(entry).toMatchObject({ check: "new", outcome: "failed", failure: { code: "VALIDATION" } });
   });
 });
 

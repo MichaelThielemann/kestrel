@@ -34,7 +34,7 @@ const MODEL = {
 
 const WRITES = new Set(["createOne", "updateOne", "updateMany", "deleteOne", "deleteMany", "ensureCollection"]);
 
-async function boot() {
+async function boot(types: Record<string, unknown> = {}) {
   const fake = createFakePersistence();
   const counted = { writes: 0 };
   const db = new Proxy<Persistence>(fake, {
@@ -59,7 +59,7 @@ async function boot() {
     root: process.cwd(),
     eventTriggers: [],
   };
-  const instance = boundaryCast<ContentDefault>(await module.setup(configSchema.parse(MODEL), deps), "host");
+  const instance = boundaryCast<ContentDefault>(await module.setup(configSchema.parse({ ...MODEL, types: { ...MODEL.types, ...types } }), deps), "host");
   counted.writes = 0;
   return { instance, counted };
 }
@@ -210,8 +210,29 @@ describe("content.createWithId with origin=import and content.planImport with or
     expect((await run(["content.planImport:notes?origin=new"], { params: { id }, body: { title: "Zweite" } }, instance)).status).toBe(200);
   });
 
-  it.each(["content.createWithId:notes?origin=new", "content.createWithId:notes?origin=import&x=1", "content.planImport:notes?origin=import", "content.planImport:notes?draft=true"])("fail the boot for the argument of %s", async (step) => {
+  it.each(["content.createWithId:notes?origin=new", "content.createWithId:notes?origin=import&x=1", "content.planImport:notes?origin=import", "content.planImport:notes?draft=true", "content.planImport:notes?completeWhen=false"])("fail the boot for the argument of %s", async (step) => {
     const { instance } = await boot();
-    await expect(async () => run([step], { params: { id: randomUUID() }, body: NOTE }, instance)).rejects.toThrow(/the one argument after the type is origin=/);
+    await expect(async () => run([step], { params: { id: randomUUID() }, body: NOTE }, instance)).rejects.toThrow(/after the type it takes origin=/);
+  });
+
+  it("refuse with completeWhen=true exactly what completeWhen keeps from being written", async () => {
+    const title = { type: "text", required: true, localized: true };
+    const status = { type: "enum", options: ["draft", "published"], localized: true };
+    const completeWhen = { field: "status", equals: "published" };
+    const { instance, counted } = await boot({ posts: { kind: "multi", fields: { title, status }, completeWhen }, about: { kind: "single", fields: { title: { ...title, required: false }, lead: title, status }, completeWhen } });
+    const id = randomUUID();
+    const cleared = { title: null, status: "published" };
+    const alike = async (type: string, write: string, body: Record<string, unknown>, expected: number) => {
+      const steps = [`content.planImport:${type}?completeWhen=true`, `content.${write}`];
+      for (const step of steps) expect((await run([step], { params: { id }, body }, instance)).status, step).toBe(expected);
+    };
+    await alike("posts", "createWithId:posts?origin=import", cleared, 400);
+    expect((await run(["content.planImport:posts"], { params: { id }, body: cleared }, instance)).status).toBe(200);
+    expect(counted.writes).toBe(0);
+    await alike("posts", "createWithId:posts?origin=import", { title: null, status: "draft" }, 200);
+    await alike("posts", "update:posts", { status: "published" }, 400);
+    await alike("posts", "update:posts", { title: "Voll", status: "published" }, 200);
+    await alike("posts", "update:posts", { title: null }, 400);
+    await alike("about", "set:about", { lead: "Da", status: "published" }, 200);
   });
 });

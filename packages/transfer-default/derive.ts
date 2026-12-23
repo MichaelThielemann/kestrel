@@ -155,12 +155,15 @@ function planSteps(save: readonly PipelineEntry[]): string[] {
   const steps = flat(save);
   const plans: string[] = [];
   const judged: string[] = [];
+  const runs = (name: string, arg: string | undefined) => steps.some((other) => nameOf(other) === name && argOf(other) === arg);
   for (const spec of steps) {
     const name = nameOf(spec);
     const arg = argOf(spec);
-    if ((name === "content.update" || name === "content.set") && arg !== undefined) plans.push(`content.planImport:${arg}`);
-    if (name === "content.create" && arg !== undefined) plans.push(`content.planImport:${arg}?origin=new`);
-    if (name === "content.complete" && arg !== undefined) judged.push(planComplete(spec, steps.some((other) => nameOf(other) === "workflow.guard" && argOf(other) === arg)));
+    if ((name === "content.create" || name === "content.update" || name === "content.set") && arg !== undefined) {
+      const query = [...(name === "content.create" ? ["origin=new"] : []), ...(runs("workflow.guard", arg) || runs("content.complete", arg) ? [] : ["completeWhen=true"])];
+      plans.push(`content.planImport:${arg}${query.length === 0 ? "" : `?${query.join("&")}`}`);
+    }
+    if (name === "content.complete" && arg !== undefined) judged.push(planComplete(spec, runs("workflow.guard", arg)));
     if (name === "media.upload") plans.push("media.planImport");
     if (name === "authn.createUser") plans.push("authn.planImport");
   }
@@ -203,8 +206,9 @@ function refuseRequestBound(derived: DerivedTransfer, source: string, steps: rea
  * pipeline checks references, rewrites ids with `references.remap`. A check pipeline runs the same prefix, the steps
  * before the first atomic group whose module `moduleOf` names as one that writes nothing (`authz/roles`,
  * `validate/jsonschema`, `sanitize/svg`), the owning module's `planImport` steps, `content.planComplete` for a save pipeline
- * with `content.complete`, and `transfer.recordCheck`; without
- * `moduleOf` no such step is checked. With `describe`, a save pipeline whose mirrored steps read the request (`token`,
+ * with `content.complete`, and `transfer.recordCheck`. `content.planImport` runs with `completeWhen=true` where neither
+ * `content.complete` nor `workflow.guard` stands in the save pipeline: the first keeps such an entry offline, the second
+ * may still change its state. Without `moduleOf` no step of the prefix is checked. With `describe`, a save pipeline whose mirrored steps read the request (`token`,
  * `headers`, `ip`) is refused. An export pipeline is its read pipeline by the same rule: it starts with
  * `transfer.loadExportChunk:<pipeline>`, identifies the job's user with `authn.identifyActor`, drops
  * `authn.requireRecentAuth`, runs every other step of the read pipeline unchanged and ends with `transfer.appendExport`.

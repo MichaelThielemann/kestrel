@@ -4,16 +4,33 @@ import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 /** The query parameter, and the argument that makes it required, with the version of the document as the client read it. */
 export const EXPECTED = "expectedUpdatedAt";
 
-const ORIGINS = { createWithId: ["import", "trash"], planImport: ["new"] } as const;
-
-/** Reads `<type>[?origin=<origin>]`; fails the boot for another argument or an origin the step does not know. */
-export function originArgument<V extends keyof typeof ORIGINS>(verb: V, arg: string): { type: string; origin?: (typeof ORIGINS)[V][number] } {
+function readArgument(step: string, arg: string, allowed: Readonly<Record<string, readonly string[]>>, takes: string): { type: string; raw: Readonly<Record<string, string>> } {
   const { target: type, raw } = parseStepArgument(arg);
-  if (!arg.includes("?")) return { type };
-  const known: readonly (typeof ORIGINS)[V][number][] = ORIGINS[verb];
-  const origin = known.find((candidate) => candidate === raw.origin);
-  if (origin === undefined || Object.keys(raw).length !== 1) throw new KestrelBootError("content/default", `content.${verb}:${arg}: the one argument after the type is origin=${known.join(" or origin=")}`, "step-argument");
-  return { type, origin };
+  if (!arg.includes("?")) return { type, raw: {} };
+  const given = Object.entries(raw);
+  if (given.length === 0 || given.some(([key, value]) => !Object.hasOwn(allowed, key) || allowed[key]?.includes(value) !== true)) throw new KestrelBootError("content/default", `content.${step}:${arg}: after the type it takes ${takes}`, "step-argument");
+  return { type, raw };
+}
+
+/** Reads `<type>[?origin=import|trash]` of `content.createWithId`; fails the boot for another argument. */
+export function createArgument(arg: string): { type: string; origin?: "import" | "trash" } {
+  const { type, raw } = readArgument("createWithId", arg, { origin: ["import", "trash"] }, "origin=import or origin=trash");
+  return raw.origin === "import" || raw.origin === "trash" ? { type, origin: raw.origin } : { type };
+}
+
+/** What the argument of `content.planImport` says. */
+export interface PlanArgument {
+  type: string;
+  /** Whether an entry nothing is stored for is refused as `content.createWithId` with `origin=import` refuses it. */
+  creates: boolean;
+  /** Whether an entry is refused that `completeWhen` keeps from being written. */
+  completes: boolean;
+}
+
+/** Reads `<type>[?origin=new][&completeWhen=true]`; fails the boot for another argument. */
+export function planArgument(arg: string): PlanArgument {
+  const { type, raw } = readArgument("planImport", arg, { origin: ["new"], completeWhen: ["true"] }, "origin=new, for an entry that a create writes, and completeWhen=true, for a write that nothing judges before");
+  return { type, creates: raw.origin !== undefined, completes: raw.completeWhen !== undefined };
 }
 
 /** What the argument of a write to a stored document says. */
@@ -27,13 +44,7 @@ export interface WriteArgument {
 
 /** Reads `<type>[?expectedUpdatedAt=required]`, for `update` also with `origin=trash`; fails the boot for another argument. */
 export function writeArgument(verb: string, arg: string): WriteArgument {
-  const { target, raw } = parseStepArgument(arg);
-  if (!arg.includes("?")) return { type: arg, required: false, restores: false };
-  const allowed = new Map([[EXPECTED, "required"], ...(verb === "update" ? [["origin", "trash"] as const] : [])]);
-  const given = Object.entries(raw);
-  if (given.length === 0 || given.some(([key, value]) => allowed.get(key) !== value)) {
-    const restoring = verb === "update" ? " and origin=trash, which brings a translation back from the trash" : "";
-    throw new KestrelBootError("content/default", `content.${verb}:${arg}: after the type it takes ${EXPECTED}=required, which makes the precondition required${restoring}`, "step-argument");
-  }
-  return { type: target, required: raw[EXPECTED] !== undefined, restores: raw.origin !== undefined };
+  const updates = verb === "update";
+  const { type, raw } = readArgument(verb, arg, { [EXPECTED]: ["required"], ...(updates ? { origin: ["trash"] } : {}) }, `${EXPECTED}=required, which makes the precondition required${updates ? " and origin=trash, which brings a translation back from the trash" : ""}`);
+  return { type, required: raw[EXPECTED] !== undefined, restores: raw.origin !== undefined };
 }

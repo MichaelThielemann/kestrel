@@ -30,7 +30,8 @@ not list `null` for them. A localized required field stays clearable in a draft;
 when the locale takes the published state. With `rejectNullRequired: false` an explicit `null` clears any field, whatever
 `required` says. A draft with such a `null` can be moved to another site: `content.createWithId:<type>?origin=import`, which
 `transfer-default` derives for a create pipeline, takes `null` where an update takes it. `content.planImport:<type>?origin=new`
-refuses in the check of an import what that write would refuse for an entry that is not stored yet.
+refuses in the check of an import what that write would refuse for an entry that is not stored yet, and `completeWhen=true`
+beside it, or alone, what the type's `completeWhen` keeps from being written.
 The config key `indexes` declares secondary indexes per type: `{ pages: [["slug"], ["title", "updatedAt"]] }`, lists of
 field names of the model or `createdAt` and `updatedAt`. An index naming a localized field is built once per locale,
 each time with that locale's column for every localized field in it. A type or field the model does not have fails

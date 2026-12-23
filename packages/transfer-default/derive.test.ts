@@ -105,7 +105,7 @@ describe("deriveTransferPipelines", () => {
     expect(of("importUpdatePage")).toEqual(["transfer.loadEntry:importUpdatePage", "authn.identifyActor", { atomic: ["workflow.guard:pages?origin=import", "content.update:pages", "site.indexPath:pages"] }]);
     expect(of("importSetSettings")).toEqual(["transfer.loadEntry:importSetSettings", "authn.identifyActor", "content.set:settings"]);
     expect(of("checkUpdatePage")).toContain("content.planImport:pages");
-    expect(of("checkSetSettings")).toContain("content.planImport:settings");
+    expect(of("checkSetSettings")).toContain("content.planImport:settings?completeWhen=true");
   });
 
   const UPDATE_WITH_COPIES = [definePipeline({ name: "updatePage", steps: ["authn.requireUser", { atomic: ["workflow.guard:pages", "revisions.keepLive:pages", "content.update:pages?expectedUpdatedAt=required", "revisions.dropCopy:pages?absorb=true"] }] })];

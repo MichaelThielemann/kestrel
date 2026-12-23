@@ -154,9 +154,9 @@ above 0, without paging through the report. Like `overwrite`, it is `null` befor
 **Drafts with cleared required fields.** An import takes what saving a draft on this site takes: `null` in a localized
 required field arrives, `null` in a field without languages only where `content-default` runs with
 `rejectNullRequired: false`. A required field the file leaves out, and one that is `null` in a single, is refused. The check
-pass names what is refused as `invalid`, with the fields in the entry's failure. One refusal shows only in the report of the
-import: `completeWhen` of a type whose save pipelines run no `content.complete`, since the state an entry is written in may
-change on the way.
+pass names what is refused as `invalid`, with the fields in the entry's failure, also what `completeWhen` of a type refuses.
+That refusal shows only in the report of the import where the save pipelines run `workflow.guard` without
+`content.complete`: the guard may write the entry in another state than the file names, so the check cannot know it.
 
 **Entries with empty required fields.** Where the save pipelines run `content.complete` (see the content-default README,
 § Required fields of live content), an import puts no empty required field into live content, and an incomplete entry does
