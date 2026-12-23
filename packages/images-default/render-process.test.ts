@@ -248,6 +248,28 @@ describe("images/default isolation.process: a render that runs past its time lim
     expectOk(await waiting);
     expect(w.errors.filter((message) => message.includes("still runs"))).toEqual([]);
   });
+
+  it("is ended with its process also while it decodes for all sizes", async () => {
+    const w = await world({ a: await picture("#336699"), b: await picture("#996633") }, isolated({ config: { renderTimeoutMs: LIMIT } }));
+    expectOk(await w.images.plan(["a", "b"]));
+    mark("decode-hangs");
+    const running = w.images.generate("a");
+    const waiting = w.images.generate("b");
+    expectOk(await running);
+    expect((await w.rows("a")).get("thumb")).toMatchObject({ state: "error", attempts: 1, errorCode: "render-timeout" });
+    expect((await w.rows("a")).get("small")).toMatchObject({ state: "pending", attempts: 0 });
+    expect(expectOk(await waiting).map((row) => row.state)).toEqual(["done", "done"]);
+    expect(w.errors.filter((message) => message.includes("still runs"))).toEqual([]);
+    if (linux) expect(renderChildren()).toHaveLength(1);
+  });
+
+  it("does not count the start of its process into the limit", async () => {
+    const w = await world({ a: await picture("#336699") }, isolated({ sizes: [THUMB], config: { renderTimeoutMs: LIMIT } }));
+    expectOk(await w.images.plan(["a"]));
+    for (const pid of linux ? renderChildren() : []) process.kill(pid, "SIGKILL");
+    mark("starts-late");
+    expect(expectOk(await w.images.generate("a")).map((row) => [row.state, row.attempts])).toEqual([["done", 1]]);
+  });
 });
 
 describe("images/default isolation.process: reading a header", () => {
@@ -266,6 +288,13 @@ describe("images/default isolation.process: reading a header", () => {
     expect((await w.rows("a")).size).toBe(0);
     expectOk(await w.images.plan(["a"]));
     expect((await w.rows("a")).size).toBe(2);
+  });
+
+  it("has the time limit of a render, and is tried again after it", async () => {
+    const w = await world({ a: await picture("#336699") }, isolated({ config: { renderTimeoutMs: 700 } }));
+    mark("header-hangs");
+    expectOk(await w.images.plan(["a"]));
+    expect([...(await w.rows("a")).values()].map((row) => row.state)).toEqual(["pending", "pending"]);
   });
 
   it("still finds a picture that cannot be decoded", async () => {
@@ -353,10 +382,10 @@ describe.runIf(linux)("images/default isolation.process: the end of a process", 
     expectOk(await w.images.plan(["a"]));
     const [pid] = renderChildren();
     process.kill(pid!, "SIGKILL");
-    await until("the process ended", () => statOf(pid!) === null);
     expectOk(await w.images.generate("a"));
     expect([...(await w.rows("a")).values()].map((row) => [row.state, row.attempts])).toEqual([["done", 1], ["done", 1]]);
     expect(w.errors).toEqual([]);
+    expect(statOf(pid!)).toBeNull();
   });
 
   it("comes after a while without work, and the next render starts another one", async () => {
@@ -368,6 +397,14 @@ describe.runIf(linux)("images/default isolation.process: the end of a process", 
     await processes.close();
     expect(renderChildren()).toEqual([]);
     await expect(processes.header(await picture("#336699"), 1_000_000)).rejects.toThrow(/shutting down/);
+  });
+
+  it("is waited for by close() also when nothing else keeps the server running, so what follows still happens", async () => {
+    const server = spawn(process.execPath, [PARENT, "", "thumb", "close"], { stdio: ["ignore", "pipe", "ignore"] });
+    let output = "";
+    server.stdout.on("data", (data: Buffer) => { output += data.toString(); });
+    const code = await new Promise((resolve) => server.on("close", resolve));
+    expect([output, code]).toEqual(["closed\n", 0]);
   });
 
   it.each([

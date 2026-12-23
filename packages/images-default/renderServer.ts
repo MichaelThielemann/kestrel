@@ -23,6 +23,7 @@ export type RenderRequest =
   | { kind: "open"; original: Uint8Array; decodeOnce: boolean; options: RenderOptions }
   | { kind: "render"; size: Size; planned: Planned }
   | { kind: "header"; original: Uint8Array; limitInputPixels: number }
+  | { kind: "ping" }
   | { kind: "close" };
 
 /** A request with the number its answer carries. */
@@ -44,6 +45,7 @@ export function serveRenders(renderImage: Renderer, decode: Decoder): void {
 
   async function answer(request: RenderRequest): Promise<unknown> {
     const watch: Watch = { signal: new AbortController().signal, started: () => {} };
+    if (request.kind === "ping") return undefined;
     if (request.kind === "header") return orientedOriginalDimensions(request.original, request.limitInputPixels);
     if (request.kind === "render") {
       if (session === null) throw new Error("no picture is open");

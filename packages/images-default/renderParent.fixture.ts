@@ -3,6 +3,11 @@ import { startRenderProcesses } from "./renderProcess.ts";
 
 const [file, size, ending] = process.argv.slice(2);
 const processes = await startRenderProcesses({ decodeOnceMaxBytes: 0, headerLimitMs: 10_000, ...(file === undefined || file === "" ? {} : { file }) });
+if (ending === "close") {
+  await processes.close();
+  process.stdout.write("closed\n");
+  process.exit(0);
+}
 const original = await sharp({ create: { width: 6000, height: 4000, channels: 3, background: "#336699" } }).jpeg({ progressive: true }).toBuffer();
 const watch = { signal: new AbortController().signal, started: () => {} };
 const session = await processes.open(original, { decodeOnce: false, ...watch });

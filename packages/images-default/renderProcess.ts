@@ -201,9 +201,13 @@ export async function startRenderProcesses({ headerLimitMs, file = renderFile(),
     if (closing) throw new Error("images are shutting down");
     for (let kept = idle.pop(); kept !== undefined; kept = idle.pop()) {
       clearTimeout(kept.timer);
-      if (kept.child.ended) continue;
       kept.child.hold(true);
-      return kept.child;
+      try {
+        await kept.child.ask({ kind: "ping" }, AbortSignal.timeout(START_LIMIT_MS));
+        return kept.child;
+      } catch {
+        kept.child.kill();
+      }
     }
     return start();
   }
@@ -276,7 +280,10 @@ export async function startRenderProcesses({ headerLimitMs, file = renderFile(),
     closing = true;
     for (const { timer } of idle.splice(0)) clearTimeout(timer);
     const left = [...children];
-    for (const child of left) child.kill();
+    for (const child of left) {
+      child.hold(true);
+      child.kill();
+    }
     await Promise.all(left.map((child) => child.exited));
   };
 

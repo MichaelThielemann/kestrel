@@ -29,12 +29,15 @@ function misbehave(how: string): void {
 
 const decode: Decoder = async (original, options) => {
   if (once("decode")) process.abort();
+  if (once("decode-hangs")) await new Promise(() => {});
   return decodePixels(original, options);
 };
 
 if (once("start")) process.exit(7);
+if (once("starts-late")) await new Promise((resolve) => setTimeout(resolve, 2500));
 process.on("message", (message: { kind: string; size?: { name: string } }) => {
   if (message.kind === "header" && (once("header") || once("header-again"))) process.abort();
+  if (message.kind === "header" && once("header-hangs")) misbehave("hang");
   if (message.kind !== "render") return;
   misbehave(message.size?.name ?? "");
   if (once("render")) process.abort();
