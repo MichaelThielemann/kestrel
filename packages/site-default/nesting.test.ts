@@ -91,7 +91,7 @@ describe("site/default nested pages: parent rules", () => {
     const c = await s.page({ slug: "c", parent: b });
     const error = expectErr(await s.content.create("pages", { slug: "d", title: "D", status: "published", parent: c }), "VALIDATION");
     expect(error.details).toEqual({ fields: [{ field: "parent", message: "the parent chain would be deeper than 3", reason: "tooDeep", maxDepth: 3, count: 0 }] });
-    expect(error.hint).toBe("raise maxDepth of site/default (preset option paths.maxDepth)");
+    expect(error.hint).toBe("raise maxDepth of site/default");
     expect(await s.resolve("a/b/c/d")).toBeNull();
     expect(expectOk(await s.content.list("pages", {})).total).toBe(3);
   });
@@ -172,7 +172,7 @@ describe("site/default nested pages: moving a section", () => {
     await s.page({ slug: "k3", parent: root });
     const error = expectErr(await s.content.update("pages", root, { slug: "wurzel-3" }), "VALIDATION");
     expect(error.details?.fields).toEqual([{ field: "slug", message: expect.stringContaining("more than the limit of 4; a larger change") as unknown, reason: "cascadeTooLarge", cost: 5, maxCascade: 4 }]);
-    expect(error.hint).toBe("raise maxCascade of site/default (preset option paths.maxCascade)");
+    expect(error.hint).toBe("raise maxCascade of site/default");
     expect(await s.resolve("wurzel-2")).toBe(root);
   });
 

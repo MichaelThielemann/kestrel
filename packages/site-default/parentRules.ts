@@ -97,5 +97,5 @@ export function treeRefusal({ type, id, parent, ownDefault, route, rows, mounts,
 /** The `hint` of a refusal whose limit is a setting; nothing for any other reason. */
 export function limitHint(reason: PathRefusal["reason"]): { hint?: string } {
   const key = reason === "tooDeep" ? "maxDepth" : reason === "cascadeTooLarge" ? "maxCascade" : undefined;
-  return key === undefined ? {} : { hint: `raise ${key} of site/default (preset option paths.${key})` };
+  return key === undefined ? {} : { hint: `raise ${key} of site/default` };
 }
