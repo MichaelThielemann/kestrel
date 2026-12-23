@@ -104,7 +104,7 @@ removed from the config, and is sent at the first start that has a trigger for i
 marked as sent once `emit` resolved; a failed `emit` is logged and tried again at the next start. A process that
 ends in between, or two processes that start together, can send it twice with one `eventId`, which `audit.record`
 and `inbox.deliver` store once. A recovery applied by an earlier release raises nothing. The row holds the account id
-only until the event is sent; and nothing is sent for a deleted account: `deleteUser` drops
+only until the event is sent; nothing is sent for a deleted account: `deleteUser` drops
 this module's pending event at once, and every start, with or without a trigger, checks the accounts of the pending
 events and drops those that are gone. While the accounts cannot be read, they stay pending.
 An `events@1` provider of your own that requires `authn@1` cannot be used with this module or `mfa-totp`: the boot
