@@ -14,6 +14,7 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/(\b[a-z][a-z\d+.-]*:\/\/)\S*@/gi, `$1${MASK}@`],
   [/(["']?[\w.-]*(?:token|secret|password|passphrase|passwd|passcode|pwd|key|credential|cookie|auth)[\w.-]*["']?\s*:\s*)("[^"]*"?|'[^']*'?|\S+)/gi, `$1${MASK}`],
   [/([\w.-]+["']?\s*=\s*)("[^"]*"?|'[^']*'?|\S+)/g, `$1${MASK}`],
+  [/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, MASK],
 ];
 const LONG_WORD = /[\w+=-]{32,}/g;
 
@@ -29,8 +30,8 @@ export function mayShowComplaint(args: readonly string[]): boolean {
 }
 
 /**
- * `text` as one line of at most 300 characters without credentials: tokens, private keys, the value of every
- * `key=value` and of every key named like a credential, the user part of a URL, and any other word of 32 characters
+ * `text` as one line of at most 300 characters without credentials and e-mail addresses: tokens, private keys, the value of every
+ * `key=value` and of every key named like a credential, the user part of a URL, every e-mail address, and any other word of 32 characters
  * or more that is no guid are masked before the line is cut. Undefined when nothing is left.
  */
 export function shownComplaint(text: string): string | undefined {

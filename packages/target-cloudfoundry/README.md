@@ -94,7 +94,7 @@ is named by its fields, without the values.
 What cf wrote to standard error about a failed call stands on a line `output: …` of its own, on standard error of the
 command only: it is in no message, no `--json` document and no journal. It is one line of at most 300 characters in
 which tokens, private keys, the value of every `key=value` and of every key named like a credential, the user part of
-a URL and any other word of 32 characters or more that is no guid are masked. It is shown for `cf target`, `cf app`,
+a URL, every e-mail address and any other word of 32 characters or more that is no guid are masked. It is shown for `cf target`, `cf app`,
 `cf create-package`, `cf download-droplet` and for `cf curl` without a request body, never for a read of the app's
 variables, `cf apply-manifest`, `cf stage-package` or `cf logs`, since what those print can hold values of the app; the
 message says so. The details the platform gives for an error of the API, and for a droplet that ended as `FAILED` or

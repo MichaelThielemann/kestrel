@@ -37,6 +37,10 @@ describe("shownComplaint", () => {
     }
   });
 
+  it("masks an e-mail address, which names a person", () => {
+    expect(shownComplaint("User jane.doe+ops@example.test is not authorized in space dev")).toBe("User [redacted] is not authorized in space dev");
+  });
+
   it("masks before it cuts, so no start of a credential stands at the end of the line", () => {
     for (let at = 270; at <= 300; at++) {
       const line = shownComplaint(`${"word ".repeat(100).slice(0, at)} TOKEN=${PLANTED}`) ?? "";
