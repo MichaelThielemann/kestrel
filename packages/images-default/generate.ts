@@ -46,6 +46,8 @@ export interface RenderOptions {
   timeoutSeconds?: number;
   /** The most pixels (width times height) an original may have; a larger one is rejected from its header, before any pixel is decoded. Defaults to `DEFAULT_LIMIT_INPUT_PIXELS`. */
   limitInputPixels?: number;
+  /** Aborted when nobody waits for the render any more, so a renderer can stop its work. Its slot stays taken until the promise settles, at most another `renderTimeoutMs`. */
+  signal?: AbortSignal;
 }
 
 /** Renders one size of an original. Sizes of one run that give the same picture (same spec, planned dimensions, format and crop) share one call, made with the first size of the group, so a renderer must not depend on `size.name`. */

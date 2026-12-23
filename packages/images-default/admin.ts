@@ -50,12 +50,12 @@ export function createAdmin(rt: Runtime) {
   };
 
   const resume: Images["resume"] = () => {
-    if (state.closed) return Promise.resolve(rt.leases.shuttingDown());
+    if (rt.leases.stopping()) return Promise.resolve(rt.leases.shuttingDown());
     return rt.leases.tracked(rt.sync.repair());
   };
 
-  const retryFailed: Images["retryFailed"] = async (mediaId) => {
-    if (state.closed) return rt.leases.shuttingDown();
+  const retryFailed: Images["retryFailed"] = async (mediaId, options) => {
+    if (rt.leases.stopping()) return rt.leases.shuttingDown();
     const filter: Filter = mediaId === undefined ? { state: "failed" } : { mediaId, state: "failed" };
     const affected = new Set<string>();
     const retryable: string[] = [];
@@ -77,7 +77,7 @@ export function createAdmin(rt: Runtime) {
       resetCount += reset.value;
     }
     if (mediaId !== undefined) {
-      const regenerated = await rt.planning.generate(mediaId);
+      const regenerated = await rt.runs.generate(mediaId, options);
       if (isErr(regenerated)) return regenerated;
       return ok({ variants: resetCount, media: affected.size, job: null });
     }
@@ -235,7 +235,6 @@ export function createAdmin(rt: Runtime) {
         if (focusChanged.value) rt.store.raiseVariantsChanged([mediaId]);
         return ok(answer);
       },
-      { serveLater: true },
     );
     if (isErr(saved) && stored) rt.leases.schedulePlacement(mediaId);
     return saved;

@@ -9,7 +9,8 @@ import type { Lease, Original, RenderSignals, Variant } from "./types.ts";
 import { PRUNED, VARIANTS } from "./collections.ts";
 import { parseCrop } from "./framing.ts";
 import { contentTypeOf, type Planned, type Rendered } from "./generate.ts";
-import type { RenderSession } from "./session.ts";
+import type { RenderSession, Watch } from "./session.ts";
+import type { Slot } from "./slots.ts";
 import { type Size, spec } from "./sizes.ts";
 
 export function createRendering(rt: Runtime) {
@@ -26,21 +27,26 @@ export function createRendering(rt: Runtime) {
     return ok(whenGone);
   }
 
-  async function within<T>(work: (signal: AbortSignal) => Promise<T>): Promise<Result<T, KestrelError>> {
+  async function within<T>(slot: Slot, work: (watch: Watch) => Promise<T>): Promise<Result<T, KestrelError>> {
     const timedOut = (): Result<T, KestrelError> => err(renderFailure("render-timeout", "TRANSIENT", `${TIMED_OUT} after ${config.renderTimeoutMs}ms`));
     const abandoned = new AbortController();
-    const settled = work(abandoned.signal).then(
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let expire: () => void = () => {};
+    const expiry = new Promise<"timeout">((resolve) => {
+      expire = () => resolve("timeout");
+    });
+    const started = (): void => {
+      timer ??= setTimeout(expire, config.renderTimeoutMs);
+    };
+    const settled = work({ signal: abandoned.signal, started }).then(
       (value) => ({ value }),
       (cause: unknown) => ({ cause }),
     );
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const expiry = new Promise<"timeout">((resolve) => {
-      timer = setTimeout(() => resolve("timeout"), config.renderTimeoutMs);
-    });
     try {
       const outcome = await Promise.race([settled, expiry]);
       if (outcome === "timeout") {
         abandoned.abort();
+        slot.abandon(settled);
         return timedOut();
       }
       if ("cause" in outcome && outcome.cause instanceof Error && outcome.cause.message.startsWith("timeout")) return timedOut();
@@ -52,6 +58,7 @@ export function createRendering(rt: Runtime) {
   }
 
   interface Run {
+    slot: Slot;
     original: Original;
     decodeOnce: boolean;
     session: RenderSession | null;
@@ -61,13 +68,13 @@ export function createRendering(rt: Runtime) {
 
   function open(run: Run): Promise<Result<RenderSession, KestrelError>> {
     const options = { timeoutSeconds: Math.max(1, Math.ceil(config.renderTimeoutMs / 1000)), limitInputPixels: config.limitInputPixels, decodeOnce: run.decodeOnce };
-    return within((signal) => openSession(run.original.data, { ...options, signal }));
+    return within(run.slot, (watch) => openSession(run.original.data, { ...options, ...watch }));
   }
 
   async function renderWith(run: Run, contentType: string, size: Size, planned: Planned): Promise<Result<Rendered, KestrelError>> {
     const session = run.session;
     if (session === null) return err(renderFailure("content-mismatch", "VALIDATION", `the original's content does not match its media type ${contentType}`));
-    const rendered = await within(() => session.render(size, planned));
+    const rendered = await within(run.slot, (watch) => session.render(size, planned, watch));
     if (isErr(rendered)) return rendered;
     if (rendered.value.data.byteLength === 0) return err(renderFailure("empty-render", "VALIDATION", "the render produced no bytes"));
     return rendered;
@@ -107,7 +114,7 @@ export function createRendering(rt: Runtime) {
     return render;
   }
 
-  async function renderItem(lease: Lease, item: MediaFile, signals: RenderSignals): Promise<Result<Variant[], KestrelError>> {
+  async function renderItem(lease: Lease, item: MediaFile, signals: RenderSignals, slot: Slot): Promise<Result<Variant[], KestrelError>> {
     const mediaId = item.id;
     const { touch } = signals;
     const stored = await rt.store.rowsOfItem(mediaId);
@@ -155,7 +162,7 @@ export function createRendering(rt: Runtime) {
 
     const results: Variant[] = [];
     const shared = sharedRenders(byName);
-    const run: Run | null = original === null ? null : { original, decodeOnce: shared.size >= 2, session: null, openFailed: false };
+    const run: Run | null = original === null ? null : { slot, original, decodeOnce: shared.size >= 2, session: null, openFailed: false };
     try {
       const rendered = await renderSizes(lease, item, byName, signals, shared, run, results);
       if (isErr(rendered)) return rendered;
@@ -280,7 +287,17 @@ export function createRendering(rt: Runtime) {
     return isErr(refunded) ? refunded : ok(null);
   }
 
+  async function outlast(lease: Lease, slot: Slot): Promise<Result<boolean, KestrelError>> {
+    if (!slot.busy()) return ok(true);
+    const held = await rt.leases.mayWrite(lease, false);
+    if (isErr(held) || !held.value) return held;
+    await slot.settled();
+    return rt.leases.mayWrite(lease, false);
+  }
+
   async function renderVariant(lease: Lease, item: MediaFile, size: Size, read: Variant, run: Run, signals: RenderSignals, shared: Shared): Promise<Result<Variant | null | "gone", KestrelError>> {
+    const free = await outlast(lease, run.slot);
+    if (isErr(free) || !free.value) return isErr(free) ? free : ok(null);
     let row = read;
     if (read.state !== "planned") {
       const counted = await countAttempt(read, size);
@@ -329,5 +346,5 @@ export function createRendering(rt: Runtime) {
     return committed;
   }
 
-  return { settleWrites, renderItem };
+  return { settleWrites, renderable, renderItem };
 }

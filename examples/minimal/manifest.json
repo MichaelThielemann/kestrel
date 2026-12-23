@@ -1020,6 +1020,13 @@
               "default": 160000000,
               "description": "The most bytes images-default reserves over all running renders for decoding an original once instead of once per size: width x height x channels, twice that for a progressive or EXIF-turned picture; a picture that does not fit is read per size, and 0 reads every picture per size"
             },
+            "renderConcurrency": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16,
+              "default": 1,
+              "description": "The most pictures one process renders at the same time, over uploads, saved crops, the sync job and images.resume; each one needs memory for its original and its decoded pixels"
+            },
             "storageMigrations": {
               "type": "string",
               "enum": [
@@ -1152,6 +1159,17 @@
             "value": 160000000,
             "redacted": false,
             "default": 160000000
+          },
+          {
+            "path": "renderConcurrency",
+            "type": "integer",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": 1,
+            "redacted": false,
+            "default": 1
           },
           {
             "path": "storageMigrations",

@@ -84,7 +84,8 @@ Config: `sizes` (defaults `thumb 320, small 640, medium 1024, large 1600, xl 240
 `inside`/`webp`/82), `prefix`, `publicPath` (default `/media`), `publicCopy` (optional `{ prefix }`),
 `chunk`, `staleAfterMs`, `maxAttempts` (default 5), `renderTimeoutMs` (default 30000, and below
 `staleAfterMs`, or the config fails its schema), `limitInputPixels` (default 52000000, see below),
-`decodeOnceMaxBytes` (default 160000000, see "Decoding the original once").
+`decodeOnceMaxBytes` (default 160000000, see "Decoding the original once"), `renderConcurrency` (default 1, 1 to 16,
+see "How many pictures render at the same time").
 Steps: `images.register` (`VALIDATION` on an empty or malformed list, `CONFLICT` on a config
 collision), `images.listSizes`, `images.plan` (id from params/payload/event; places without
 rendering), `images.generate` (id from params/payload/event; `VALIDATION` without an id, `NOT_FOUND`
@@ -278,10 +279,11 @@ another process does what needs no lease (`images.setFraming` stores the framing
 event, `images.generate` answers the rows as they are, `images.hideMany` removes the public copies),
 leaves a request on the lease and returns. The holder sees the request before it lets go and places
 and renders the item again with what is stored then, writing its public copies as well (or removing
-them while the item is hidden); a holder that only places (`images.plan`, `images.setFraming`) leaves
-this to its background loop. A request left after the holder let go waits for `images.resume`, which
+them while the item is hidden); a holder that does not render (`images.plan`, `images.setFraming`,
+`images.hideMany`, `images.showMany`, `images.syncPublic`) leaves this to a run in the background, which
+waits for its slot. A request that several callers rely on is only cleared by serving it in full. A request left after the holder let go waits for `images.resume`, which
 serves it once `staleAfterMs` has passed; `images.showMany` takes the item itself in that case and
-places, renders and writes its public copies before it returns. An `images.setFraming` that stored
+writes its public copies before it returns, and leaves what still has to render to the background. An `images.setFraming` that stored
 its framing but could not leave its request places and renders the item in its background loop. A
 render that sees a request before it writes drops its bytes and renders again, so two framings saved
 at once in two processes leave the rows on the framing that is stored. A render marks its row `done`
@@ -413,7 +415,8 @@ subscribed.
 
 A request to generate the variants of a media item while a render of it runs waits for that render
 and then renders once more, since the running render may have read the rows before the request;
-every request that arrives meanwhile shares that one further render. Two callers that start a sync
+every request that arrives meanwhile shares that one further render. When no size waits for a render and no request
+is open, `images.generate` answers the stored rows at once. Two callers that start a sync
 job in the same instant share the same start, so only one job row is ever created. Placing never runs more than four public-copy writes at a time.
 
 Within one render of a media item, sizes that would give the same picture (the same width, height, fit, format and
@@ -484,7 +487,8 @@ full-size original when the path has none yet (header `x-kestrel-variant: origin
 `updatedAt` is older than `staleAfterMs` counts as abandoned, so `images.sync` and the
 `images.resume` cron take it over instead of answering `CONFLICT`. The job's counters are written
 after each image rather than only at the end of a chunk, so a long-running chunk is never mistaken
-for a stalled job by `images.readStatus` or the `staleAfterMs` takeover. `images.resume` also places
+for a stalled job by `images.readStatus` or the `staleAfterMs` takeover; the job also refreshes its `updatedAt` while a picture
+of it renders or waits for its slot. `images.resume` also places
 and renders any item whose lease ran out (a holder that stopped, see "Focus and crop"), any item with
 a request left open for longer than `staleAfterMs` (one whose last placement or render failed, or
 whose holder stopped before it served the request), any row that already had a render at its path and
@@ -513,8 +517,8 @@ background regardless, and its result is dropped: the variant already carries th
 writing the late result would resurrect a variant the admin was told had failed. The timeout counts as
 a normal failed attempt with the error text `render timed out after <n>ms`, and the remaining sizes of
 the same item are not rendered in that run, unless that attempt was the size's last; they stay as
-they are for the next one, which `images.resume` starts once `staleAfterMs` has passed. Without it the render
-would hold its slot for good and the sync job would never reach the next image. A `planned` row
+they are for the next one, which `images.resume` starts once `staleAfterMs` has passed. Without the limit the render
+would hold its slot for good and no other picture would render. A `planned` row
 whose render fails this way is left `planned`, not counted as an attempt, and handed to the
 background loop to place and render right after the request.
 
@@ -577,10 +581,46 @@ server, resident memory over that at the start of the renders, two runs each, th
 | progressive JPEG | 144 MB | 157–161 MB | 149–150 MB | 460–466 MB | 477–516 MB |
 | PNG | 72 MB | 65 MB | 134 MB | 182–185 MB | 327–328 MB |
 
-The figures for one render, in both tables, hold while one picture renders at a time. Renders of different pictures
-can overlap today: a queue that handles several events at once, the render after a saved focus or crop, and the
-repair pass of `images.resume` run beside each other, uploads and the sync job, and no limit spans them. Only the
-decoded pictures are bounded by `decodeOnceMaxBytes`; what each render needs besides adds up.
+The figures for one render, in both tables, hold for the default `renderConcurrency: 1`, those for five overlapping
+renders for `renderConcurrency: 5`. With one picture at a time `decodeOnceMaxBytes` is in effect a ceiling per
+picture; with more they share it, and what each render needs besides adds up. Uploading and placing need no slot and
+hold the original in memory as well.
+
+### How many pictures render at the same time
+
+One process renders at most `renderConcurrency` pictures at once (default `1`), whatever starts the render: an
+upload, `images.generate`, `images.refresh` and `images.retryFailed`, a saved crop, the sync job, `images.resume`, or
+a run in the background. A slot covers a whole picture, from loading its original to its last size. Placing, saving a
+framing, hiding, showing, `images.syncPublic` and deleting need none, so they go through while renders wait. The limit
+holds per process: two processes on one store render up to twice as many.
+
+A run that waits holds neither the lease on its item nor its original. It leaves a request on the item, so
+`images.resume` renders the item when the process ends before its turn. Further calls for the same picture join the
+waiting run. Slots are given out in the order of arrival within two groups, the runs an HTTP trigger started and all
+others; while both wait, they take turns, so a saved crop waits for the running picture and at most one more per crop
+ahead of it, and a long queue still moves.
+
+- **From an HTTP trigger** `images.generate`, `images.refresh` and `images.retryFailed` for one item do not wait: with
+  a free slot they render in the request, otherwise they answer the stored rows, those still to render as `pending`,
+  and the run goes on in the background. The old variants are served until then. `images.attach` shows the progress,
+  and `images.variantsChanged` follows as for any render.
+- **From an event or cron trigger** they wait for their slot and answer the finished rows. With inline event delivery
+  (`events-direct`, or `events-queue` where the upload's own pipeline runs `images.generate`), uploads that arrive
+  together therefore answer one after another; a queuing event delivery avoids that, since the upload answers before
+  the render.
+
+**`images.resume` must run from a trigger**, a cron every few minutes as in `examples/minimal`: it is what renders a
+picture whose run still waited when the process stopped, a saved crop included. The start reports a boot warning
+(check `resume-without-trigger`) when no trigger runs it.
+
+At a shutdown no further slot is given out. A render under way finishes; a waiting run ends without an attempt and
+its request stays for `images.resume`.
+
+A render that exceeds `renderTimeoutMs` keeps its slot until the image library has really stopped, at most another
+`renderTimeoutMs`; the next size of the same picture waits for it too. After that the slot is given back and an error
+that names the picture is logged. Only in that case can one more picture than `renderConcurrency` allows be in
+memory. A renderer passed as `deps.render` gets a `signal` in its options, which is aborted at the time limit, so it
+can stop early.
 
 **The image library's operation cache** is turned off (`sharp.cache(false)`) when the module starts, also when
 a renderer of its own is passed in. The cache keeps the decoders of recent renders open, and a progressive JPEG sits
@@ -640,9 +680,10 @@ spec is new work. There is deliberately **no cancel**: a sync job holds no exter
 step it takes is a single idempotent variant write, and it stops by itself at the end of the
 library — a cancel would only add a state in which rows are half-written and the next `images.sync`
 has to guess whether to trust them. Stopping it is `close()` (teardown), which pauses the job at its
-cursor. `close()` also waits for an `images.resume` or a sync start under way: `images.resume` stops
-before its next item and answers `CONFLICT`, and neither starts the job again once `close()` has
-begun.
+cursor. The job stops at the picture it is working on: a render under way finishes, and the pictures of the chunk
+that were done already are counted again, not rendered again, when it goes on. `close()` also waits for an
+`images.resume` or a sync start under way: `images.resume` stops before its next item and answers `CONFLICT`, and
+neither starts the job again once the shutdown has begun.
 
 ## Licensing
 
@@ -671,6 +712,7 @@ A build that bundles these libraries is subject to those licences when it is pas
 | `renderTimeoutMs` | integer | no | `30000` |
 | `limitInputPixels` | integer | no | `52000000` |
 | `decodeOnceMaxBytes` | integer | no | `160000000` |
+| `renderConcurrency` | integer | no | `1` |
 | `storageMigrations` | enum | no | `"check"` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |

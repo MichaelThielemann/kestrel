@@ -10,36 +10,14 @@ import { effectiveCrop, formatCrop, type Framing, type PixelCrop } from "./frami
 import { eligible } from "./generate.ts";
 import { orientedOriginalDimensions, plannedDimensions, plannedExt, plannedFormat } from "./plan.ts";
 import { type Size, spec } from "./sizes.ts";
+import type { Slot } from "./slots.ts";
 
 export function createPlanning(rt: Runtime) {
   const { config, blobs, db, now } = rt.env;
   const { state } = rt;
-  const { waitingRenders } = state;
-
-  function generate(mediaId: string): Promise<Result<Variant[], KestrelError>> {
-    const waiting = waitingRenders.get(mediaId);
-    if (waiting) return waiting;
-    const promise = rt.leases.withItem(
-      mediaId,
-      (lease) => {
-        waitingRenders.delete(mediaId);
-        return generateOnce(mediaId, lease);
-      },
-      () => {
-        waitingRenders.delete(mediaId);
-        return rt.store.currentVariants(mediaId);
-      },
-    );
-    waitingRenders.set(mediaId, promise);
-    const forget = (): void => {
-      if (waitingRenders.get(mediaId) === promise) waitingRenders.delete(mediaId);
-    };
-    promise.then(forget, forget);
-    return promise;
-  }
 
   function planOne(mediaId: string): Promise<Result<{ changed: boolean }, KestrelError>> {
-    return rt.leases.withItem(mediaId, (lease) => planItem(mediaId, lease), async () => ok({ changed: false }), { serveLater: true });
+    return rt.leases.withItem(mediaId, (lease) => planItem(mediaId, lease), async () => ok({ changed: false }));
   }
 
   async function originalDimensions(item: MediaFile): Promise<Result<{ decodable: boolean; ow: number; oh: number; original: Original } | null, KestrelError>> {
@@ -287,24 +265,6 @@ export function createPlanning(rt: Runtime) {
     return ok(touched);
   }
 
-  function refresh(mediaId: string): Promise<Result<Variant[], KestrelError>> {
-    return rt.leases.withItem(
-      mediaId,
-      async (lease) => {
-        const media = await rt.store.readMedia(mediaId);
-        if (isErr(media)) return media;
-        if (media.value === null || !eligible(media.value.contentType)) return ok([]);
-        const replanned = await replanItem(media.value, lease);
-        if (isErr(replanned)) return replanned;
-        return generateOnce(mediaId, lease);
-      },
-      async () => {
-        const handed = await rt.leases.handBack(mediaId, true);
-        return isErr(handed) ? handed : rt.store.currentVariants(mediaId);
-      },
-    );
-  }
-
   async function planIds(mediaIds: string[]): Promise<Result<void, KestrelError>> {
     const changedIds: string[] = [];
     for (const mediaId of mediaIds) {
@@ -319,7 +279,7 @@ export function createPlanning(rt: Runtime) {
     return ok(undefined);
   }
 
-  async function generateOnce(mediaId: string, lease: Lease): Promise<Result<Variant[], KestrelError>> {
+  async function generateOnce(mediaId: string, lease: Lease, slot: Slot): Promise<Result<Variant[], KestrelError>> {
     const media = await rt.store.readMedia(mediaId);
     if (isErr(media)) return media;
     if (media.value === null || !eligible(media.value.contentType)) return ok([]);
@@ -333,11 +293,11 @@ export function createPlanning(rt: Runtime) {
       recrop: () => {
         recropped = true;
       },
-    });
+    }, slot);
     const settled = touched ? await rt.rendering.settleWrites(mediaId, outcome, []) : outcome;
     if (recropped) rt.store.raiseVariantsChanged([mediaId]);
     return settled;
   }
 
-  return { generate, refresh, replanItem, planOne, originalDimensions, missingOriginal, plannedCrop, newRows, planItem, planIds, generateOnce };
+  return { replanItem, planOne, originalDimensions, missingOriginal, plannedCrop, newRows, planItem, planIds, generateOnce };
 }

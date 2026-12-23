@@ -1,4 +1,4 @@
-import type { Introspection } from "@michaelthielemann/kestrel";
+import type { AttachContext } from "@michaelthielemann/kestrel";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
@@ -92,7 +92,7 @@ export interface ItemLease extends Document {
   writer: string;
   /** Until when the holder's lease runs; a lease past this time can be taken over. */
   writerUntil: number;
-  /** `""`, or the mark of a request the holder has to serve by placing and rendering the item again before it lets go. */
+  /** `""`, or the mark of a request the holder has to serve by placing and rendering the item again before it lets go. A caller that finds it `""` leaves its own mark and may clear that mark with its own work; one that relies on a request already open gives it a new mark, so it is only cleared by serving it in full. */
   request: string;
   /** Whether a holder lost the lease while it wrote, so every rendered size of the item renders again. */
   redo: boolean;
@@ -157,17 +157,23 @@ export interface PublicSync {
   missing: number;
 }
 
+export interface RunOptions {
+  /** Whether an HTTP request waits for the answer. Its run waits ahead of the others, and while no slot is free the call leaves the run to the background and answers the stored rows, those still to render as `pending`. */
+  fromRequest?: boolean;
+}
+
 export interface Images {
   register(sizes: unknown): Promise<Result<SizeRow[], KestrelError>>;
   sizes(): Promise<SizeRow[]>;
   exists(mediaId: string): Promise<Result<boolean, KestrelError>>;
   plan(mediaIds: string[]): Promise<Result<void, KestrelError>>;
-  generate(mediaId: string): Promise<Result<Variant[], KestrelError>>;
+  /** Renders the sizes of an item that wait for it, once a slot is free (see `renderConcurrency`). */
+  generate(mediaId: string, options?: RunOptions): Promise<Result<Variant[], KestrelError>>;
   /** Plans the stored rows of an item again from its original's current bytes (dimensions, crops, public placeholders) and renders every variant again at its path; for an original whose bytes were replaced. An item without rows is rendered as `generate` does. */
-  refresh(mediaId: string): Promise<Result<Variant[], KestrelError>>;
+  refresh(mediaId: string, options?: RunOptions): Promise<Result<Variant[], KestrelError>>;
   sync(): Promise<Result<Job, KestrelError>>;
   resume(): Promise<Result<Job | null, KestrelError>>;
-  retryFailed(mediaId?: string): Promise<Result<RetiredFailures, KestrelError>>;
+  retryFailed(mediaId?: string, options?: RunOptions): Promise<Result<RetiredFailures, KestrelError>>;
   /** Deletes the variants of undeclared sizes with their paths: the row, the private blob, the public copy and every retired path of the size. The paths then answer 404. */
   prune(names: string[]): Promise<Result<{ sizes: number; variants: number }, KestrelError>>;
   status(): Promise<Result<ImagesStatus, KestrelError>>;
@@ -190,7 +196,9 @@ export interface Images {
   setFraming(mediaId: string, input: unknown): Promise<Result<{ id: string; framing: Framing }, KestrelError>>;
   /** The framing of each id with one entry per ratio of the effective `cover` sizes; an id without a stored framing gets the empty one. */
   framingsOf(mediaIds: string[]): Promise<Result<Map<string, FramingView>, KestrelError>>;
-  attach(kestrel: Introspection): void;
+  attach(kestrel: AttachContext): void;
+  /** Starts no further render, sync job or repair. A render under way finishes; one that waits ends without an attempt, and its request stays on the item for {@link Images.resume}. */
+  quiesce(): void;
   close(): Promise<void>;
 }
 

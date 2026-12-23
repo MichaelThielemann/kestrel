@@ -946,13 +946,32 @@ section and later are checked against the rule reference.
   `publicWrites`, `rolelessPipelines`, `permissionlessPipelines` and `unlimitedPublicWrites` that names no booted
   pipeline, and for every entry of `unlimitedPublicWrites` that `publicWrites` does not name; the default entries
   `me` and `logout` are left out. `unknownPipelineWarnings` in `./impl` exposes the rule.
+- `images-default`: the option `renderConcurrency` (1 to 16, default `1`), the most pictures one process renders at
+  the same time over uploads, saved crops, the sync job, `images.resume` and background work.
+- `images-default`: a boot warning (`module-warning`, check `resume-without-trigger`) when no trigger runs
+  `images.resume`, which renders what still waited when the process stopped.
+- `images-default`: a renderer passed as `deps.render` gets a `signal` in its options, aborted when the render exceeds
+  `renderTimeoutMs`.
 
 ### Changed
 
+- `images-default`: one process renders one picture at a time. Wirings that rendered several at once now render one
+  after another: `events-direct`, `events-queue` with `relayPipelines: "all"` (its default) and `events.relay` in the
+  upload pipeline, and `generateImageVariants` and `refreshImageVariants` in separate lanes. Uploads that arrive
+  together with inline delivery therefore answer one after another. Set `renderConcurrency` to the number of pictures
+  that rendered at once to restore that; the memory grows with it.
+- `images-default`: `images.generate`, `images.refresh` and `images.retryFailed` for one item, run from an HTTP trigger
+  while the limit is reached, answer the stored rows at once, those still to render as `pending`, and render in the
+  background; so `PUT /media/:id/framing` can answer `pending` variants. The crop is stored, and `images.resume`
+  renders it when the process stops before. From an event or cron trigger they wait.
+- `images-default`: `images.hideMany`, `images.showMany` and `images.syncPublic` no longer render an item whose
+  request they find open; a run in the background does. They still write the public copies themselves.
+- `images-default`: a shutdown stops the sync job at the picture it renders instead of at the end of its chunk, and
+  gives out no further render.
 - `images-default`: a run with two or more different renders open decodes the original once instead of once per size,
   within `decodeOnceMaxBytes` (default 160 MB over all running renders, counted as width × height × channels and twice
   that for a progressive or EXIF-turned picture; `0` turns it off). A progressive JPEG renders about twice as fast, a
-  plain picture needs about 50 to 70 MB more while it renders. New variants of JPEG, WebP and EXIF-turned PNG
+  plain picture needs about 45 to 70 MB more while it renders. New variants of JPEG, WebP and EXIF-turned PNG
   originals can differ slightly from earlier ones; existing variants are not rendered again. If the shared decode
   fails, the run reads the original for every size; if it times out, one size records the attempt and the run ends.
 - `cli`: with an audit module in the project, `kestrel user set-password` records `user.passwordSet` and

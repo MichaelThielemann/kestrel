@@ -7,6 +7,7 @@ import type { ItemLease, Lease, Variant } from "./types.ts";
 import { errorMessage, UNDECODABLE } from "./helpers.ts";
 import { ITEMS, VARIANTS } from "./collections.ts";
 import { eligible } from "./generate.ts";
+import type { Slot } from "./slots.ts";
 
 export function createLeases(rt: Runtime) {
   const { config, db, logger, now, writerId } = rt.env;
@@ -52,6 +53,10 @@ export function createLeases(rt: Runtime) {
     return work;
   }
 
+  function stopping(): boolean {
+    return state.closed || state.quiesced;
+  }
+
   function shuttingDown(): Result<never, KestrelError> {
     return err(failure("CONFLICT", "images: images are shutting down"));
   }
@@ -84,18 +89,26 @@ export function createLeases(rt: Runtime) {
     const mark = { request: randomUUID(), updatedAt: now() };
     const asked = await db.updateMany<ItemLease>(ITEMS, { mediaId, request: "" }, mark);
     if (isErr(asked)) return asked;
-    return ok(asked.value === 1 ? mark.request : undefined);
+    if (asked.value === 1) return ok(mark.request);
+    const renewed = await db.updateMany<ItemLease>(ITEMS, { mediaId, request: { ne: "" } }, mark);
+    return isErr(renewed) ? renewed : ok(undefined);
   }
 
-  async function leaveRequest(mediaId: string): Promise<Result<void, KestrelError>> {
-    const asked = await askUnlessAsked(mediaId);
-    if (isErr(asked)) return asked;
-    if (asked.value !== undefined) return ok(undefined);
-    const found = await db.findOne<ItemLease>(ITEMS, { mediaId });
-    if (isErr(found)) return found;
-    if (found.value !== null) return ok(undefined);
-    const created = await db.createOne<ItemLease>(ITEMS, { mediaId, writer: "", writerUntil: 0, request: randomUUID(), redo: false, updatedAt: now() });
-    return isErr(created) && created.error.code !== "CONFLICT" ? created : ok(undefined);
+  async function leaveRequest(mediaId: string, { redo = false, own = "" }: { redo?: boolean; own?: string | undefined } = {}): Promise<Result<string | undefined, KestrelError>> {
+    const request = randomUUID();
+    const mark = { request, updatedAt: now(), ...(redo ? { redo } : {}) };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const asked = await db.updateMany<ItemLease>(ITEMS, { mediaId, request: own }, mark);
+      if (isErr(asked)) return asked;
+      if (asked.value === 1) return ok(request);
+      const renewed = await db.updateMany<ItemLease>(ITEMS, { mediaId }, mark);
+      if (isErr(renewed)) return renewed;
+      if (renewed.value === 1) return ok(undefined);
+      const created = await db.createOne<ItemLease>(ITEMS, { mediaId, writer: "", writerUntil: 0, request, redo, updatedAt: now() });
+      if (!isErr(created)) return ok(request);
+      if (created.error.code !== "CONFLICT") return created;
+    }
+    return ok(undefined);
   }
 
   async function renew(lease: Lease): Promise<Result<"held" | "requested" | "lost", KestrelError>> {
@@ -153,7 +166,7 @@ export function createLeases(rt: Runtime) {
     return ok(updated.value === 1 ? { ...row, ...patch } : null);
   }
 
-  function withItem<T>(mediaId: string, work: (lease: Lease) => Promise<Result<T, KestrelError>>, handOver: () => Promise<Result<T, KestrelError>>, options: { serveLater?: boolean; asked?: string | undefined; takeIfLetGo?: boolean } = {}): Promise<Result<T, KestrelError>> {
+  function withItem<T>(mediaId: string, work: (lease: Lease) => Promise<Result<T, KestrelError>>, handOver: () => Promise<Result<T, KestrelError>>, options: { slot?: Slot; asked?: string | undefined; takeIfLetGo?: boolean } = {}): Promise<Result<T, KestrelError>> {
     return exclusive(mediaId, async (): Promise<Result<T, KestrelError>> => {
       const lease = await acquire(mediaId);
       if (isErr(lease)) return lease;
@@ -164,11 +177,11 @@ export function createLeases(rt: Runtime) {
         if (isErr(asked) || options.takeIfLetGo !== true) return isErr(asked) ? asked : handed;
         const again = await acquire(mediaId);
         if (isErr(again) || again.value === null) return isErr(again) ? again : handed;
-        return settleLease(again.value, handed, options.serveLater === true, true);
+        return settleLease(again.value, await work(again.value), options.slot, true);
       }
       const held = lease.value;
       const owed = held.request !== "" && held.request !== options.asked;
-      return settleLease(held, await work(held), options.serveLater === true, owed);
+      return settleLease(held, await work(held), options.slot, owed);
     });
   }
 
@@ -179,7 +192,7 @@ export function createLeases(rt: Runtime) {
     return outcome;
   }
 
-  async function settleLease<T>(lease: Lease, done: Result<T, KestrelError>, serveLater: boolean, owedAtStart: boolean): Promise<Result<T, KestrelError>> {
+  async function settleLease<T>(lease: Lease, done: Result<T, KestrelError>, slot: Slot | undefined, owedAtStart: boolean): Promise<Result<T, KestrelError>> {
     if (isErr(done)) {
       const found = await db.findOne<ItemLease>(ITEMS, { mediaId: lease.mediaId });
       const asked = !isErr(found) && found.value !== null && found.value.writer === lease.token && found.value.request !== lease.request;
@@ -200,12 +213,12 @@ export function createLeases(rt: Runtime) {
       lease.request = found.value.request;
       lease.redo = found.value.redo;
       owed = false;
-      if (state.closed || serveLater) {
+      if (stopping() || slot === undefined) {
         const left = await letGo(lease, done, true);
         scheduleConverge(lease.mediaId);
         return left;
       }
-      const converged = await converge(lease);
+      const converged = await converge(lease, slot);
       if (isErr(converged)) {
         logger.error(`images: media/${lease.mediaId} could not be placed and rendered again`, { mediaId: lease.mediaId, error: converged.error.message });
         return letGo(lease, done, true);
@@ -213,7 +226,7 @@ export function createLeases(rt: Runtime) {
     }
   }
 
-  async function converge(lease: Lease): Promise<Result<void, KestrelError>> {
+  async function converge(lease: Lease, slot: Slot): Promise<Result<void, KestrelError>> {
     const mediaId = lease.mediaId;
     const media = await rt.store.readMedia(mediaId);
     if (isErr(media)) return media;
@@ -234,7 +247,7 @@ export function createLeases(rt: Runtime) {
     const placed = await rt.planning.planItem(mediaId, lease);
     if (isErr(placed)) return placed;
     if (placed.value.changed) rt.store.raiseVariantsChanged([mediaId]);
-    const rendered = await rt.planning.generateOnce(mediaId, lease);
+    const rendered = await rt.planning.generateOnce(mediaId, lease, slot);
     if (isErr(rendered)) return rendered;
     if (config.publicCopy === undefined) return ok(undefined);
     const hidden = await rt.store.isHidden(mediaId);
@@ -246,18 +259,20 @@ export function createLeases(rt: Runtime) {
 
   function inBackground(mediaId: string, what: string, work: () => Promise<Result<unknown, KestrelError>>): void {
     if (state.closed) return;
-    const promise = new Promise<void>((resolve) => {
-      setImmediate(() => {
-        void work()
-          .then((done) => {
-            if (isErr(done)) logger.error(`images: background ${what} for ${mediaId} failed`, { mediaId, error: done.error.message });
-          })
-          .catch((cause: unknown) => {
-            logger.error(`images: background ${what} for ${mediaId} failed`, { mediaId, error: errorMessage(cause) });
-          })
-          .then(() => resolve());
-      });
-    });
+    follow(mediaId, what, new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    }).then(work));
+  }
+
+  function follow(mediaId: string, what: string, work: Promise<Result<unknown, KestrelError>>): void {
+    const promise = work.then(
+      (done) => {
+        if (isErr(done)) logger.error(`images: background ${what} for ${mediaId} failed`, { mediaId, error: done.error.message });
+      },
+      (cause: unknown) => {
+        logger.error(`images: background ${what} for ${mediaId} failed`, { mediaId, error: errorMessage(cause) });
+      },
+    );
     placingQueue.add(promise);
     void promise.finally(() => placingQueue.delete(promise));
   }
@@ -265,12 +280,12 @@ export function createLeases(rt: Runtime) {
   function schedulePlacement(mediaId: string): void {
     inBackground(mediaId, "placement", async () => {
       const placed = await rt.planning.planIds([mediaId]);
-      return isErr(placed) ? placed : rt.planning.generate(mediaId);
+      return isErr(placed) ? placed : rt.runs.generate(mediaId);
     });
   }
 
   function scheduleConverge(mediaId: string): void {
-    inBackground(mediaId, "placement", () => withItem(mediaId, async () => ok(undefined), async () => ok(undefined)));
+    inBackground(mediaId, "placement", () => rt.runs.serve(mediaId));
   }
 
   async function settleBackground(): Promise<void> {
@@ -279,9 +294,10 @@ export function createLeases(rt: Runtime) {
       await idle();
       await idlePlacing();
       await idleItems();
-      if (detections.size === 0 && !state.loopActive && placingQueue.size === 0 && itemTails.size === 0) return;
+      await Promise.allSettled([...calls]);
+      if (calls.size === 0 && detections.size === 0 && !state.loopActive && placingQueue.size === 0 && itemTails.size === 0) return;
     }
   }
 
-  return { notifyIdle, idle, idlePlacing, idleItems, exclusive, tracked, shuttingDown, askUnlessAsked, leaveRequest, handBack, mayWrite, wroteHeld, putCopyHeld, updateAsRead, withItem, converge, schedulePlacement, settleBackground };
+  return { notifyIdle, idle, idlePlacing, idleItems, exclusive, tracked, follow, stopping, shuttingDown, askUnlessAsked, leaveRequest, handBack, mayWrite, wroteHeld, putCopyHeld, updateAsRead, withItem, converge, schedulePlacement, settleBackground };
 }

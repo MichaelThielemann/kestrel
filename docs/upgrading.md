@@ -706,6 +706,16 @@ locale back to keep it, or run `delivery.publishAll` for it after the update to 
   `cannot decode`, and an existing item gets them the next time it is planned again (a new size, a changed spec,
   format or framing). Look for originals above 52 megapixels before the update, or set
   `limitInputPixels: 268402689` to keep the earlier limit.
+- **One picture renders at a time** (`images-default`, `renderConcurrency`, default `1`). A wiring that rendered
+  several pictures at once in 6.x renders them one after another: `events-direct`; `events-queue` with
+  `relayPipelines: "all"`, the default, and `events.relay` in the upload pipeline; and `generateImageVariants` and
+  `refreshImageVariants` in separate lanes. With inline delivery, uploads that arrive together answer one after
+  another; a queue that renders outside the upload avoids that. To restore the earlier behaviour set
+  `renderConcurrency` to the number of pictures that may render at once, up to 16. Each one needs memory of its own;
+  the README of `images-default`, section "How many pictures render at the same time", has the details. A crop saved
+  while another picture renders is stored and answered at once with `pending` variants, and renders in its turn. Keep a
+  cron trigger on `images.resume`: it renders what still waited when the process stopped, and the start warns
+  (`resume-without-trigger`) when no trigger runs it.
 - **Stored originals are checked for metadata.** No migration runs: an original stored by 6.x has no recorded state,
   and a JPEG, PNG, WebP or GIF without one counts as not yet looked at. While there are such originals, the boot of
   the instance reports a `metadata-pending` warning with their number; `kestrel check` boots a scratch copy and does

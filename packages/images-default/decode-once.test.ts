@@ -10,7 +10,7 @@ import { err, ok } from "@michaelthielemann/kestrel/result";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { DEFAULT_DECODE_ONCE_MAX_BYTES, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_MAX_ATTEMPTS, DEFAULT_RENDER_TIMEOUT_MS, ITEMS, VARIANTS, createImages } from "./impl.ts";
 import type { Config, Variant } from "./impl.ts";
-import { createSessions, decodePixels, type Decoder, type Pixels, type SessionRequest } from "./session.ts";
+import { createSessions, decodePixels, type Decoder, type Pixels, type SessionRequest, type Watch } from "./session.ts";
 import { render as renderOriginal, type Renderer } from "./generate.ts";
 import type { Size } from "./sizes.ts";
 
@@ -35,7 +35,7 @@ function memoryBlobstore(): MemoryBlobstore {
 }
 
 const noLogger: Logger = { step() {}, info() {}, error() {} };
-const baseConfig: Config = { prefix: "media-variants/", publicPath: "/media", chunk: 20, staleAfterMs: 60000, maxAttempts: DEFAULT_MAX_ATTEMPTS, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, decodeOnceMaxBytes: DEFAULT_DECODE_ONCE_MAX_BYTES };
+const baseConfig: Config = { prefix: "media-variants/", publicPath: "/media", chunk: 20, staleAfterMs: 60000, maxAttempts: DEFAULT_MAX_ATTEMPTS, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, decodeOnceMaxBytes: DEFAULT_DECODE_ONCE_MAX_BYTES, renderConcurrency: 5 };
 
 const THUMB: Size = { name: "thumb", width: 320, fit: "inside", format: "webp", quality: 82 };
 const SMALL: Size = { name: "small", width: 640, fit: "inside", format: "webp", quality: 82 };
@@ -456,7 +456,8 @@ describe("images/default: the decoded pixels are freed", () => {
     };
   }
 
-  const request = (signal: AbortSignal = new AbortController().signal): SessionRequest => ({ decodeOnce: true, signal });
+  const watch = (signal: AbortSignal = new AbortController().signal): Watch => ({ signal, started: () => {} });
+  const request = (signal: AbortSignal = new AbortController().signal): SessionRequest => ({ decodeOnce: true, ...watch(signal) });
 
   it("frees them when the run ends", async () => {
     const { decode, kept } = keeping();
@@ -471,7 +472,7 @@ describe("images/default: the decoded pixels are freed", () => {
     const open = createSessions(renderOriginal, decode, PICTURE);
     const data = await jpeg();
     const session = await open(data, request());
-    const running = session.render(THUMB, PLANNED);
+    const running = session.render(THUMB, PLANNED, watch());
     session.close();
     expect(kept[0]!.data.byteLength).toBe(PICTURE);
     const meanwhile = await open(data, request());
@@ -484,7 +485,7 @@ describe("images/default: the decoded pixels are freed", () => {
     const after = await open(data, request());
     expect(after.decoded).toBe(true);
     after.close();
-    await expect(session.render(THUMB, PLANNED)).rejects.toThrow(/closed/);
+    await expect(session.render(THUMB, PLANNED, watch())).rejects.toThrow(/closed/);
   });
 
   it("frees the pixels of a decode nobody waits for any more", async () => {

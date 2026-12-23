@@ -13,9 +13,10 @@ import type { FramingView } from "./framed.ts";
 import { parseCrop, type PixelCrop } from "./framing.ts";
 import { DEFAULT_LIMIT_INPUT_PIXELS, eligible } from "./generate.ts";
 import { DEFAULT_DECODE_ONCE_MAX_BYTES } from "./session.ts";
+import { DEFAULT_RENDER_CONCURRENCY } from "./slots.ts";
 import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { storage } from "./storage.ts";
-import { COLLECTIONS, DEFAULT_MAX_ATTEMPTS, DEFAULT_RENDER_TIMEOUT_MS, createImages, type Images, type Variant, type VariantCounts } from "./impl.ts";
+import { COLLECTIONS, DEFAULT_MAX_ATTEMPTS, DEFAULT_RENDER_TIMEOUT_MS, createImages, type Images, type RunOptions, type Variant, type VariantCounts } from "./impl.ts";
 import { IMAGE_FAILURE_CODES, type ImageFailureCode } from "./failureCodes.ts";
 import { sizeSchema } from "./sizes.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -37,6 +38,7 @@ export const configSchema = z
     renderTimeoutMs: z.number().int().positive().default(DEFAULT_RENDER_TIMEOUT_MS),
     limitInputPixels: z.number().int().positive().default(DEFAULT_LIMIT_INPUT_PIXELS).describe("The most pixels (width times height) an original may have for images-default to decode it; a larger original cannot be decoded and its variants fail"),
     decodeOnceMaxBytes: z.number().int().min(0).default(DEFAULT_DECODE_ONCE_MAX_BYTES).describe("The most bytes images-default reserves over all running renders for decoding an original once instead of once per size: width x height x channels, twice that for a progressive or EXIF-turned picture; a picture that does not fit is read per size, and 0 reads every picture per size"),
+    renderConcurrency: z.number().int().min(1).max(16).default(DEFAULT_RENDER_CONCURRENCY).describe("The most pictures one process renders at the same time, over uploads, saved crops, the sync job and images.resume; each one needs memory for its original and its decoded pixels"),
     storageMigrations: z.enum(["check", "apply"]).default("check").describe('What setup does with stored data in an older storage shape: "check" refuses to start and names the migration, "apply" runs images-default:variant-slots at start-up'),
   })
   .strict()
@@ -72,6 +74,10 @@ function resultVersions(ctx: Context): Record<string, number> | undefined {
 function attachedVariant(images: Images, variant: Variant): { size: string; width: number; height: number; format: string; bytes: number; state: "pending" | "done" | "error" | "failed"; path: string; crop: PixelCrop | null } {
   const rendered = typeof variant.renderedCrop === "string" ? parseCrop(variant.renderedCrop) : null;
   return { size: variant.size, width: variant.width, height: variant.height, format: variant.format, bytes: variant.bytes, state: variant.state === "planned" ? "pending" : variant.state, path: images.publicPath(variant.mediaId, variant), crop: rendered };
+}
+
+function runOptions(ctx: Context): RunOptions {
+  return { fromRequest: ctx.trigger.kind === "http" };
 }
 
 const ZERO_VARIANT_COUNTS: VariantCounts = { done: 0, pending: 0, error: 0, failed: 0 };
@@ -157,7 +163,7 @@ export default defineModule({
           const known = await images.exists(id);
           if (isErr(known)) return ctx.fail(known.error);
           if (!known.value) continue;
-          const variants = await images.generate(id);
+          const variants = await images.generate(id, runOptions(ctx));
           if (isErr(variants)) return ctx.fail(variants.error);
           items.push({ id, variants: variants.value });
         }
@@ -168,7 +174,7 @@ export default defineModule({
       const known = await images.exists(id);
       if (isErr(known)) return ctx.fail(known.error);
       if (!known.value) return ctx.fail("NOT_FOUND", `images: media/${id} not found`);
-      const variants = await images.generate(id);
+      const variants = await images.generate(id, runOptions(ctx));
       if (isErr(variants)) return ctx.fail(variants.error);
       return ok({ ...ctx, result: { id, variants: variants.value } });
     },
@@ -181,7 +187,7 @@ export default defineModule({
           const known = await images.exists(id);
           if (isErr(known)) return ctx.fail(known.error);
           if (!known.value) continue;
-          const variants = await images.refresh(id);
+          const variants = await images.refresh(id, runOptions(ctx));
           if (isErr(variants)) return ctx.fail(variants.error);
           items.push({ id, variants: variants.value });
         }
@@ -192,7 +198,7 @@ export default defineModule({
       const known = await images.exists(id);
       if (isErr(known)) return ctx.fail(known.error);
       if (!known.value) return ctx.fail("NOT_FOUND", `images: media/${id} not found`);
-      const variants = await images.refresh(id);
+      const variants = await images.refresh(id, runOptions(ctx));
       if (isErr(variants)) return ctx.fail(variants.error);
       return ok({ ...ctx, result: { id, variants: variants.value } });
     },
@@ -216,7 +222,7 @@ export default defineModule({
         if (isErr(known)) return ctx.fail(known.error);
         if (!known.value) return ctx.fail("NOT_FOUND", `images: media/${id} not found`);
       }
-      const retried = await images.retryFailed(id);
+      const retried = await images.retryFailed(id, runOptions(ctx));
       if (isErr(retried)) return ctx.fail(retried.error);
       return ok({ ...ctx, result: retried.value });
     },
@@ -339,6 +345,8 @@ export default defineModule({
       return ok({ ...ctx, result: { ...previous, variants: variants.value } });
     }),
   }),
+
+  quiesce: (images) => images.quiesce(),
 
   teardown: (images) => images.close(),
 

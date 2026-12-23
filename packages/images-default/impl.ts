@@ -6,10 +6,11 @@ import { DEFAULT_LIMIT_INPUT_PIXELS } from "./generate.ts";
 export { COLLECTIONS, FRAMING, HIDDEN, ITEMS, JOBS, PRUNED, PRUNED_SCHEMA, RETIRED, RETIRED_SCHEMA, SIZES, VARIANTS, VARIANTS_SCHEMA } from "./collections.ts";
 export { IMAGE_FAILURE_CODES, type ImageFailureCode } from "./failureCodes.ts";
 export { DEFAULT_MAX_ATTEMPTS, DEFAULT_RENDER_TIMEOUT_MS } from "./helpers.ts";
-export type { Config, VariantState, Variant, Retired, Pruned, Hidden, FramingRow, ItemLease, Job, FailedVariant, VariantCounts, ImagesStatus, VariantBlob, RetiredFailures, PublicSync, Images } from "./types.ts";
+export type { Config, VariantState, Variant, Retired, Pruned, Hidden, FramingRow, ItemLease, Job, FailedVariant, VariantCounts, ImagesStatus, VariantBlob, RetiredFailures, PublicSync, RunOptions, Images } from "./types.ts";
 
 export { DEFAULT_LIMIT_INPUT_PIXELS };
 export { DEFAULT_DECODE_ONCE_MAX_BYTES } from "./session.ts";
+export { DEFAULT_RENDER_CONCURRENCY } from "./slots.ts";
 
 export async function createImages(config: Config, deps: ImagesDeps, now: () => number = Date.now): Promise<Images> {
   const rt = new Runtime(await prepareEnv(config, deps, now));
@@ -19,8 +20,8 @@ export async function createImages(config: Config, deps: ImagesDeps, now: () => 
     sizes: rt.admin.sizes,
     exists: rt.admin.exists,
     plan: rt.planning.planIds,
-    generate: rt.planning.generate,
-    refresh: rt.planning.refresh,
+    generate: rt.runs.generate,
+    refresh: rt.runs.refresh,
     sync: rt.admin.sync,
     resume: rt.admin.resume,
     retryFailed: rt.admin.retryFailed,
@@ -40,6 +41,7 @@ export async function createImages(config: Config, deps: ImagesDeps, now: () => 
     setFraming: rt.admin.setFraming,
     framingsOf: rt.store.framingsOf,
     attach: rt.sync.attach,
+    quiesce: rt.sync.quiesce,
     close: rt.sync.close,
   };
 

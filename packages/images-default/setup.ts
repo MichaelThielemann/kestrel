@@ -1,15 +1,15 @@
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import type { Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
-import type { KestrelError } from "@michaelthielemann/kestrel/errors";
-import { isErr, type Result } from "@michaelthielemann/kestrel/result";
-import type { Config, ImagesDeps, Job, Variant } from "./types.ts";
+import { isErr } from "@michaelthielemann/kestrel/result";
+import type { Config, ImagesDeps, Job } from "./types.ts";
 import type { Env, State } from "./env.ts";
 import { DEFAULT_MAX_ATTEMPTS, publicTreeOf } from "./helpers.ts";
 import { FRAMING, HIDDEN, ITEMS, JOBS, PRUNED, PRUNED_SCHEMA, RETIRED, RETIRED_SCHEMA, SIZES, VARIANT_INDEXES, VARIANTS, VARIANTS_SCHEMA } from "./collections.ts";
 import { render } from "./generate.ts";
 import { createSessions, decodePixels, DEFAULT_DECODE_ONCE_MAX_BYTES } from "./session.ts";
 import { DEFAULT_SIZES, mergeSizes, type Size } from "./sizes.ts";
+import { createSlots, DEFAULT_RENDER_CONCURRENCY } from "./slots.ts";
 
 export async function prepareEnv(config: Config, deps: ImagesDeps, now: () => number): Promise<{ env: Env; state: State }> {
   sharp.cache(false);
@@ -17,6 +17,9 @@ export async function prepareEnv(config: Config, deps: ImagesDeps, now: () => nu
   const library = deps.media;
   const openSession = createSessions(deps.render ?? render, deps.render === undefined ? (deps.decode ?? decodePixels) : null, config.decodeOnceMaxBytes ?? DEFAULT_DECODE_ONCE_MAX_BYTES);
   const bus = deps.events;
+  const slots = createSlots(config.renderConcurrency ?? DEFAULT_RENDER_CONCURRENCY, config.renderTimeoutMs, (mediaId) => {
+    logger.error(`images: a render of media/${mediaId} still runs ${config.renderTimeoutMs}ms after it was given up; its slot is free again, so one more picture than renderConcurrency allows can be in memory`, { mediaId });
+  });
 
   const collections: Array<[string, Schema]> = [
     [SIZES, { name: "string", width: "number", height: "number", fit: "string", format: "string", quality: "number", source: "string", updatedAt: "number" }],
@@ -67,6 +70,7 @@ export async function prepareEnv(config: Config, deps: ImagesDeps, now: () => nu
     state: {
       effective: initialSizes.value,
       registrySeen: false,
+      quiesced: false,
       closed: false,
       currentJobId: latestJob.value.items[0]?.id ?? null,
       loopActive: false,
@@ -78,7 +82,8 @@ export async function prepareEnv(config: Config, deps: ImagesDeps, now: () => nu
       calls: new Set<Promise<unknown>>(),
       itemTails: new Map<string, Promise<void>>(),
       detections: new Set<Promise<void>>(),
-      waitingRenders: new Map<string, Promise<Result<Variant[], KestrelError>>>(),
+      slots,
+      waitingRuns: new Map(),
       removing: new Map<string, number>(),
     },
   };

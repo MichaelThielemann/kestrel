@@ -16,20 +16,27 @@ export interface Pixels {
 /** Decodes an original into pixels, turned as its EXIF orientation says and converted to sRGB. The caller owns them and frees a buffer they fill completely. */
 export type Decoder = (original: Uint8Array, options: RenderOptions) => Promise<Pixels>;
 
+/** How the caller follows one piece of work. */
+export interface Watch {
+  /** Aborted when the caller stops waiting for the work. */
+  signal: AbortSignal;
+  /** Called when the work begins; its time limit counts from then on, and work that never calls it has none. */
+  started: () => void;
+}
+
 /** Renders the sizes of one original during one run. */
 export interface RenderSession {
   /** Whether opening the session decoded the original. */
   readonly decoded: boolean;
-  render(size: Size, planned: Planned): Promise<Rendered>;
+  render(size: Size, planned: Planned, watch: Watch): Promise<Rendered>;
   /** Frees what the session holds and gives back its share of the budget, at once or when the last running render has settled. */
   close(): void;
 }
 
-export interface SessionRequest extends RenderOptions {
+/** A request for a session. When its `signal` is aborted, the session gives back what it reserved once its decode has settled. */
+export interface SessionRequest extends Omit<RenderOptions, "signal">, Watch {
   /** Whether the run has at least two different renders open, so that decoding the original once saves work. */
   decodeOnce: boolean;
-  /** Aborted when the caller stops waiting for the session, which gives back what it reserved once its decode has settled. */
-  signal: AbortSignal;
 }
 
 export type SessionOpener = (original: Uint8Array, request: SessionRequest) => Promise<RenderSession>;
@@ -81,11 +88,12 @@ function decodedSession(decoded: Pixels, options: RenderOptions, release: () => 
   };
   return {
     decoded: true,
-    render: async (size, planned) => {
+    render: async (size, planned, { signal, started }) => {
       if (closed || pixels === null) throw new Error("the render session is closed");
       running += 1;
+      started();
       try {
-        return await renderPixels(pixels, size, planned, options);
+        return await renderPixels(pixels, size, planned, { ...options, signal });
       } finally {
         running -= 1;
         freeWhenUnread();
@@ -101,8 +109,16 @@ function decodedSession(decoded: Pixels, options: RenderOptions, release: () => 
 /** Opens render sessions that share one budget of `maxBytes` decoded pixels. A picture counts its decoded bytes, twice that when it is progressive or turned by its EXIF orientation, as it is then held a second time while it is decoded. A session outside the budget, or without a `decode`, renders every size from the original. */
 export function createSessions(renderImage: Renderer, decode: Decoder | null, maxBytes: number): SessionOpener {
   const take = createBudget(maxBytes);
-  return async (original, { decodeOnce, signal, ...options }) => {
-    const fromOriginal: RenderSession = { decoded: false, render: (size, planned) => renderImage(original, size, planned, options), close: () => {} };
+  return async (original, { decodeOnce, signal, started, ...options }) => {
+    started();
+    const fromOriginal: RenderSession = {
+      decoded: false,
+      render: (size, planned, watch) => {
+        watch.started();
+        return renderImage(original, size, planned, { ...options, signal: watch.signal });
+      },
+      close: () => {},
+    };
     if (!decodeOnce || decode === null || maxBytes === 0) return fromOriginal;
     const cost = await decodeCost(original, options.limitInputPixels);
     if (cost === null || signal.aborted) return fromOriginal;

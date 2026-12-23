@@ -12,6 +12,24 @@ export function createSync(rt: Runtime) {
   const { state } = rt;
   const { calls, detections } = state;
 
+  async function keepingAlive<T>(jobId: string, work: () => Promise<T>): Promise<T> {
+    const beat = setInterval(() => {
+      db.updateOne<Job>(JOBS, jobId, { updatedAt: now() }).then(
+        (kept) => {
+          if (isErr(kept)) logger.error("images: could not mark the sync job as running", { job: jobId, error: kept.error.message });
+        },
+        (cause: unknown) => {
+          logger.error("images: could not mark the sync job as running", { job: jobId, error: errorMessage(cause) });
+        },
+      );
+    }, config.staleAfterMs / 3);
+    try {
+      return await work();
+    } finally {
+      clearInterval(beat);
+    }
+  }
+
   async function loopOnce(): Promise<Result<"more" | "done", KestrelError>> {
     const found = await db.findOne<Job>(JOBS, { id: state.currentJobId! });
     if (isErr(found)) return found;
@@ -29,7 +47,7 @@ export function createSync(rt: Runtime) {
     const changedIds: string[] = [];
     for (const media of page.value.items) {
       let itemFailed = false;
-      const placed = await rt.planning.planOne(media.id);
+      const placed = await keepingAlive(job.id, () => rt.planning.planOne(media.id));
       if (isErr(placed)) {
         if (placed.error.retryable) {
           rt.store.raiseVariantsChanged(changedIds);
@@ -39,7 +57,12 @@ export function createSync(rt: Runtime) {
         itemFailed = true;
       } else {
         if (placed.value.changed) changedIds.push(media.id);
-        const variants = await rt.planning.generate(media.id);
+        const variants = await keepingAlive(job.id, () => rt.runs.generate(media.id));
+        if (state.quiesced) {
+          rt.store.raiseVariantsChanged(changedIds);
+          const rewound = await db.updateOne<Job>(JOBS, job.id, { done: job.done, failed: job.failed, updatedAt: now() });
+          return isErr(rewound) ? rewound : ok("more");
+        }
         if (isErr(variants)) {
           if (variants.error.retryable) {
             rt.store.raiseVariantsChanged(changedIds);
@@ -79,7 +102,7 @@ export function createSync(rt: Runtime) {
   function runLoop(): void {
     setImmediate(() => {
       void (async () => {
-        if (state.stopRequested || state.closed) {
+        if (state.stopRequested || rt.leases.stopping()) {
           state.loopActive = false;
           rt.leases.notifyIdle();
           return;
@@ -87,7 +110,7 @@ export function createSync(rt: Runtime) {
         try {
           const outcome = await loopOnce();
           if (isErr(outcome)) await recordJobFailure(outcome.error.message);
-          else if (outcome.value === "more" && !state.stopRequested && !state.closed) {
+          else if (outcome.value === "more" && !state.stopRequested && !rt.leases.stopping()) {
             runLoop();
             return;
           }
@@ -101,7 +124,7 @@ export function createSync(rt: Runtime) {
   }
 
   function startLoop(): void {
-    if (state.loopActive || state.closed) return;
+    if (state.loopActive || rt.leases.stopping()) return;
     state.loopActive = true;
     state.stopRequested = false;
     runLoop();
@@ -137,7 +160,7 @@ export function createSync(rt: Runtime) {
   }
 
   function beginSync(fromStart: boolean): Promise<Result<Job, KestrelError>> {
-    if (state.closed) return Promise.resolve(rt.leases.shuttingDown());
+    if (rt.leases.stopping()) return Promise.resolve(rt.leases.shuttingDown());
     if (state.starting) return state.starting;
     const promise = rt.leases.tracked(
       startSync(fromStart).finally(() => {
@@ -149,7 +172,7 @@ export function createSync(rt: Runtime) {
   }
 
   async function detectAndStartSync(): Promise<void> {
-    if (state.closed) return;
+    if (rt.leases.stopping()) return;
     const total = await library.count(ELIGIBLE);
     if (isErr(total)) {
       logger.error("images: could not check for a size-set shortfall", { error: total.error.message });
@@ -206,11 +229,11 @@ export function createSync(rt: Runtime) {
     const mediaIdsOf = (rows: Array<{ mediaId: string }>): string[] => rows.map((row) => row.mediaId);
     const list = takeTurns([mediaIdsOf(cutOff.value.items), mediaIdsOf(requested.value.items), mediaIdsOf(stalePending.value.items), mediaIdsOf(stalePlanned.value.items), mediaIdsOf(failedOnce.value.items), mediaIdsOf(respecced), unstarted], REPAIR_SAMPLE);
     for (const id of list) {
-      if (state.closed) return rt.leases.shuttingDown();
-      const repaired = await rt.leases.withItem(id, (lease) => (lease.request === "" ? rt.leases.converge(lease) : Promise.resolve(ok(undefined))), async () => ok(undefined));
+      if (rt.leases.stopping()) return rt.leases.shuttingDown();
+      const repaired = await rt.runs.repair(id);
       if (isErr(repaired)) logger.error(`images: repair pass could not place and render media/${id}`, { mediaId: id, error: repaired.error.message });
     }
-    if (state.closed) return rt.leases.shuttingDown();
+    if (rt.leases.stopping()) return rt.leases.shuttingDown();
     const tried = new Set(list);
     for (const row of [...stalePending.value.items, ...stalePlanned.value.items, ...failedOnce.value.items, ...respecced]) {
       if (!tried.has(row.mediaId)) continue;
@@ -223,7 +246,7 @@ export function createSync(rt: Runtime) {
     const job = found.value;
     if (!job || job.state === "done") return ok(null);
     if (job.state === "running" && now() - job.updatedAt < config.staleAfterMs) return ok(null);
-    if (state.closed) return rt.leases.shuttingDown();
+    if (rt.leases.stopping()) return rt.leases.shuttingDown();
     const target = await db.updateOne<Job>(JOBS, job.id, { state: "running", updatedAt: now() });
     if (isErr(target)) return target;
     startLoop();
@@ -246,19 +269,33 @@ export function createSync(rt: Runtime) {
       });
     detections.add(detecting);
     void detecting.then(() => detections.delete(detecting));
-    const pipelines = kestrel.describe().pipelines;
-    const runs = (name: string): boolean => pipelines.some((p) => p.steps.some((s) => s.module === "images/default" && s.name === name));
+    const { pipelines, triggers } = kestrel.describe();
+    const running = (name: string): string[] => pipelines.filter((p) => p.steps.some((s) => s.module === "images/default" && s.name === name)).map((p) => p.name);
+    const { http, events, crons } = triggers;
+    const triggered = new Set([...http, ...events, ...crons].map((trigger) => trigger.pipeline));
+    if (!running("images.resume").some((name) => triggered.has(name))) {
+      kestrel.warn?.({
+        check: "resume-without-trigger",
+        message: "no trigger runs images.resume; a render left waiting when the process stops, such as that of a saved crop, is not made up for until images.generate runs for its item again. Run images.resume from a cron trigger every few minutes",
+      });
+    }
     if (config.publicCopy === undefined) {
       const offender = pipelines.find((p) => p.steps.some((s) => s.module === "images/default" && s.name === "images.syncPublic"));
       if (offender) throw new Error(`images/default: pipeline "${offender.name}" runs images.syncPublic, but publicCopy is not set`);
       return;
     }
-    if (!runs("images.serve")) {
+    if (running("images.serve").length === 0) {
       throw new Error(`images/default: publicCopy is set, but no pipeline runs images.serve – the public URL ${config.publicPath}/<id>/variants/<size>.<ext> must also resolve on this origin`);
     }
   };
 
+  const quiesce: Images["quiesce"] = () => {
+    state.quiesced = true;
+    state.slots.stop();
+  };
+
   const close: Images["close"] = async () => {
+    quiesce();
     state.closed = true;
     state.stopRequested = true;
     await Promise.allSettled([...calls]);
@@ -277,5 +314,5 @@ export function createSync(rt: Runtime) {
     }
   };
 
-  return { currentJob, beginSync, detectAndStartSync, repair, attach, close };
+  return { currentJob, beginSync, detectAndStartSync, repair, attach, quiesce, close };
 }
