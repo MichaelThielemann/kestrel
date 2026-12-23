@@ -15,6 +15,7 @@ import { createContext } from "@michaelthielemann/kestrel/context";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { createDeliveryStatic, keyFor, STATUS } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
+import type { StatusRow } from "./types.ts";
 
 const model: ContentModel = {
   locales: ["de", "en"],
@@ -260,6 +261,28 @@ describe("delivery/static: the source version of a status", () => {
     expectOk(await delivery.publish("pages", "p1"));
     put("p1", { status__de: "draft", updatedAt: 200 });
     expect(expectOk(await delivery.publish("pages", "p1"))[0]).toMatchObject({ state: "draft", sourceUpdatedAt: null });
+  });
+
+  it("answers null once a release without the field rendered the output, also after a failed render on top", async () => {
+    const { delivery, put, db, withRenderer } = await setup();
+    put("p1", { ...published, updatedAt: 100 });
+    const [first] = expectOk(await delivery.publish("pages", "p1"));
+    const row = expectOk(await db.findOne<StatusRow>(STATUS, { id: first?.id ?? "" }));
+    expectOk(await db.updateMany<StatusRow>(STATUS, { id: row?.id ?? "" }, { version: (row?.version ?? 0) + 1 }));
+    expect(expectOk(await delivery.status("pages", "p1"))[0]).toMatchObject({ state: "live", sourceUpdatedAt: null });
+    const failing = await withRenderer(fakeRenderer(new Set(["/team"])));
+    expect(expectOk(await failing.publish("pages", "p1"))[0]).toMatchObject({ state: "error", sourceUpdatedAt: null });
+  });
+
+  it("names none for a failed render after a withheld answer that kept its files", async () => {
+    const { delivery, put, withRenderer } = await setup();
+    put("p1", { ...published, updatedAt: 100 });
+    expectOk(await delivery.publish("pages", "p1"));
+    const withholding = await withRenderer({ formats: () => ["html", "pdf"], render: async () => ok({ kind: "withheld", reason: "redirected", target: "/elsewhere" }) });
+    put("p1", { updatedAt: 200 });
+    expect(expectOk(await withholding.publish("pages", "p1"))[0]).toMatchObject({ state: "withheld", withheld: { filesKept: true }, sourceUpdatedAt: 200 });
+    const failing = await withRenderer(fakeRenderer(new Set(["/team"])));
+    expect(expectOk(await failing.publish("pages", "p1"))[0]).toMatchObject({ state: "error", path: "/team", sourceUpdatedAt: null });
   });
 
   it("answers null for a status stored without a source version", async () => {

@@ -89,14 +89,19 @@ Status rows (`readStatus`, `_delivery`) also carry `stale` (marked for a re-rend
 last render recorded, `null` when they are unknown).
 
 `sourceUpdatedAt` names the version of the document behind a status: the `updatedAt` `content@1` answered when the
-render of the stored files, or of the `withheld` answer, read the document, before it called the renderer. A client
-that saved a document waits until the value equals the `updatedAt` of its save and `stale` is `false`; a larger value
-belongs to a later save. It is not read again after the render, so a save that lands during a render does not show in
-it, and a renderer that reads the content itself may already have rendered that later save. It says nothing about the
-versions of other documents a page shows: a re-render because one of those changed reports the same value. A failed
-render keeps the value of the files still served. `null` means unknown: a `draft`, a failed render with no earlier
-files, or a status stored by a release without this field. An instance of such a release that renders the output later
-leaves the stored value as it was, so during a rolling update the value can be older than the files.
+render of the stored files, or of the `withheld` answer, read the document, before it called the renderer. It is not
+read again after the render, so a save that lands during a render does not show in it, and a renderer that reads the
+content itself may already have rendered that later save. It says nothing about the versions of other documents a
+page shows: a re-render because one of those changed reports the same value. A failed render after a `live` or
+`error` status keeps the value of the files still served; after a `withheld` one it is `null`, also when that kept its
+files. `null` means unknown: a `draft`, such a failed render, one with no earlier files, or a status that a release
+without this field stored or rendered since.
+
+A client that saved a document waits until the value is at least the `updatedAt` of its save and `stale` is `false`.
+It does not wait for equality, because a later save replaces the value. It stops waiting on `draft` (nothing is
+published) and on `staleFailed` (the re-render is given up), and treats `null` as unknown, not as older. With several
+instances, a slow render of an older version can overwrite the file for a moment after a newer one was stored, before
+the output is marked `stale` again.
 
 ## Withheld addresses
 

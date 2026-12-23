@@ -78,3 +78,8 @@ export function filesKept(row: Pick<StatusRow, "writtenKeys">): boolean {
 export function withheldWithoutFiles(row: Pick<StatusRow, "writtenKeys" | "withheld">): boolean {
   return row.withheld !== undefined && row.withheld !== null && row.writtenKeys !== null && !filesKept(row);
 }
+
+/** The stored `sourceUpdatedAt`, or `null` when the row was written again without it. */
+export function sourceOf(row: StatusRow): number | null {
+  return row.sourceRowVersion === row.version ? (row.sourceUpdatedAt ?? null) : null;
+}

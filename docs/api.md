@@ -866,8 +866,12 @@ language), `site/en/<slug>/index.html`, home page (`slug = home`) → `site/inde
 
 | Method | Path | Response |
 |---|---|---|
-| GET | `/admin/publish-status/pages/:id` | `[{ locale, state: live \| error \| draft \| withheld, path, error, withheld, publishedAt, updatedAt, stale, staleSince, staleFailed, staleError, dependencies }]` (`pages.manage`) |
+| GET | `/admin/publish-status/pages/:id` | `[{ locale, state: live \| error \| draft \| withheld, path, error, withheld, publishedAt, updatedAt, sourceUpdatedAt, stale, staleSince, staleFailed, staleError, dependencies }]` (`pages.manage`) |
 | POST | `/admin/publish-all/pages` | `{ documents, live, errors, withheld, redirects: { rules, skipped, skippedRules } }` – re-render everything, and afterwards also rewrite `redirects.json` and ask for an export of `sitemap.xml`, `robots.txt` and `llms.txt` (the pipeline chains `redirects.export` and `delivery.requestIndexes` onto `delivery.publishAll:pages`) (`pages.manage`) |
+
+`sourceUpdatedAt` is the `updatedAt` of the document version behind the entry, or `null` when unknown; how a client
+waits for the render of its own save is described in the
+[`delivery-static` README](../packages/delivery-static/README.md).
 
 `state`: `live` = delivered, `draft` = not published in that language, `error` = rendering or saving
 failed (`error` names the cause; the last `live` output stays in place). A failed render also marks

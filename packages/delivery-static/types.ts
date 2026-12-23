@@ -45,8 +45,10 @@ export interface StatusRow extends Document {
   withheld?: Withheld | null;
   publishedAt: number | null;
   updatedAt: number;
-  /** See `PublishStatus.sourceUpdatedAt`; absent on a row stored without it. */
+  /** See `PublishStatus.sourceUpdatedAt`; holds only while `sourceRowVersion` equals `version`. Absent on a row stored without it. */
   sourceUpdatedAt?: number | null;
+  /** The `version` the row had when `sourceUpdatedAt` was written. */
+  sourceRowVersion?: number | null;
   version: number | null;
   depSet: string | null;
   depCount: number | null;
@@ -78,7 +80,8 @@ export interface PublishStatus {
   updatedAt: number;
   /**
    * The `updatedAt` of the document that the render of the stored files, or of the `withheld` answer, read before it
-   * called the renderer. A failed render keeps the value of the files still served. `null` for a `draft` and when unknown.
+   * called the renderer. A failed render after a `live` or `error` status keeps the value of the files still served; after
+   * a `withheld` one it is `null`, also when that kept its files. `null` for a `draft` and when unknown.
    */
   sourceUpdatedAt: number | null;
   /** Marked for a re-render because something its last render read changed. */

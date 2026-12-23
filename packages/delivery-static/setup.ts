@@ -44,6 +44,7 @@ export async function prepareEnv(config: Config, deps: DeliveryDeps, now: () => 
       publishedAt: "number",
       updatedAt: "number",
       sourceUpdatedAt: "number",
+      sourceRowVersion: "number",
       version: "number",
       depSet: "string",
       depCount: "number",

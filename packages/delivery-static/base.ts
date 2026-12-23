@@ -3,7 +3,7 @@ import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielema
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import type { DeliveryError, PublishStatus, StateRow, StatusRow, TypeConfig } from "./types.ts";
 import { ROW_PAGE, STATE, STATUS } from "./constants.ts";
-import { filesKept, transient, transientOnly } from "./helpers.ts";
+import { filesKept, sourceOf, transient, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createBase(rt: Runtime) {
@@ -31,7 +31,7 @@ export function createBase(rt: Runtime) {
       withheld: row.state !== "withheld" || row.withheld === undefined || row.withheld === null ? null : { ...row.withheld, filesKept: filesKept(row) },
       publishedAt: row.publishedAt,
       updatedAt: row.updatedAt,
-      sourceUpdatedAt: row.state === "draft" || row.state === "deleted" ? null : (row.sourceUpdatedAt ?? null),
+      sourceUpdatedAt: row.state === "draft" || row.state === "deleted" ? null : sourceOf(row),
       stale: marked,
       staleSince: marked ? row.staleAt : null,
       staleFailed: marked && attemptsOf(row) >= dependencies.maxAttempts,

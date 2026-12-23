@@ -3,7 +3,7 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contract
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import type { DeliveryError, Flight, RenderOutcome, StatusRow, Target, Work } from "./types.ts";
 import { DEPENDENCY_SETS, REMARKABLE, STATUS } from "./constants.ts";
-import { readsOf } from "./helpers.ts";
+import { readsOf, sourceOf } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createCommit(rt: Runtime) {
@@ -37,7 +37,7 @@ export function createCommit(rt: Runtime) {
     const carried = before === null ? null : rt.removal.pendingOf(before);
     const pendingList = [...(carried ?? []), ...leftPath, ...leftFormats, ...leftWithheld, ...leftPartway];
     const pending = pendingList.length === 0 ? null : pendingList;
-    const keptSource = target.state === "error" && target.path !== null && (before?.state === "live" || before?.state === "error") ? (before.sourceUpdatedAt ?? null) : null;
+    const keptSource = target.state === "error" && target.path !== null && (before?.state === "live" || before?.state === "error") ? sourceOf(before) : null;
     const sourceUpdatedAt = target.state === "live" || target.state === "withheld" ? target.sourceUpdatedAt : keptSource;
     const fields: Partial<Omit<StatusRow, "id">> = {
       state: target.state,
@@ -46,6 +46,7 @@ export function createCommit(rt: Runtime) {
       withheld,
       updatedAt: at,
       sourceUpdatedAt,
+      sourceRowVersion: version,
       version,
       depSet: set?.setId ?? null,
       depCount: set?.count ?? null,
@@ -75,6 +76,7 @@ export function createCommit(rt: Runtime) {
         publishedAt: target.state === "live" ? at : null,
         updatedAt: at,
         sourceUpdatedAt,
+        sourceRowVersion: 1,
         version: 1,
         depSet: set?.setId ?? null,
         depCount: set?.count ?? null,
