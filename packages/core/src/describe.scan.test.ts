@@ -293,7 +293,6 @@ const UNDECLARED_READ_EXCEPTIONS = new Map<string, string>([
     "authz-roles/describePipelineAccess",
     "authz-roles/listRoles",
     "backup-blobstore/checkRestored",
-    "content-default/dropTrash",
     "delivery-static/exportIndexes",
     "delivery-static/exportLlmsFull",
     "delivery-static/exportSearchIndex",

@@ -15687,7 +15687,8 @@
         "summary": "Remove the <arg> entry of params.entry once it is written back, and put back the translation state the locale had when it was trashed; the entries of a restored document's other locales stay as translations to restore",
         "reads": [
           "params.entry",
-          "incompleteRestore?"
+          "incompleteRestore?",
+          "result?"
         ],
         "writes": [
           "result._incomplete?"
