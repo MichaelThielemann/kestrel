@@ -12,7 +12,7 @@ import { checkMajor } from "./major.ts";
 import { checkSecrets, type SecretMismatch } from "./secrets.ts";
 import { placedUnstarted, recordPlacement, unfinishedPlacements } from "./placements.ts";
 import { buildable, cutWarnings, replicaPoint, type PointTarget } from "./point.ts";
-import { buildDatabase, checkBackupSite, checkPromotable, completeGeneration, markerKey, noGeneration, promote, promotionName, readAcknowledgement, refuseRuntimeBefore6, sealOf, stableGenerations, type Acknowledgement, type Generation, type Promoted, type SealReport } from "./replica.ts";
+import { buildDatabase, buildPoint, checkBackupSite, checkPromotable, completeGeneration, markerKey, noGeneration, promote, promotionName, readAcknowledgement, refuseRuntimeBefore6, sealOf, stableGenerations, type Acknowledgement, type Generation, type Promoted, type SealReport } from "./replica.ts";
 import { updateSettings } from "./environments.ts";
 import { appClock, type ServerClock } from "./serverTime.ts";
 import { describeLoss } from "./lossText.ts";
@@ -464,7 +464,7 @@ export async function restoreToLocal(ctx: OpsContext, options: LocalRestoreOptio
   if (options.backupId === null && options.point !== undefined) {
     const chosen = await replicaPoint(ctx, options.point);
     for (const line of cutWarnings(chosen)) ctx.out.warn(line);
-    const built = await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, buildable(chosen), source, chosen.at ?? undefined, ctx.replicaSigningKey);
+    const built = await buildPoint(ctx.app, ctx.env.app.replicaPrefix, buildable(chosen), source, chosen.at, ctx.replicaSigningKey);
     reportUnchecked(ctx, built);
     ctx.out.info(fixedText`generation ${literal(built.generation)} rebuilt up to ${literal(new Date(built.at).toISOString())} (${built.segments} segment(s))`);
   } else if (options.backupId === null) {

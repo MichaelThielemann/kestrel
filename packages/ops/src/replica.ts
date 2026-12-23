@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { BlobHead } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
-import { checksumDocument, checksumKey, markerKey, readSiteId, restoreFromBlobs, siteMarkerKey, type Applied, type Origin, type Seal } from "@michaelthielemann/kestrel-replication-sqlite/impl";
+import { checksumDocument, checksumKey, markerKey, readSiteId, restoreFromBlobs, siteMarkerKey, snapshotTime, type Applied, type Origin, type Seal } from "@michaelthielemann/kestrel-replication-sqlite/impl";
 import { failure, isKestrelError, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { REPLICATION_PACKAGE, type OpsContext } from "./context.ts";
@@ -129,14 +129,26 @@ const reasonOf = (error: KestrelError): string => error.message.replace(/^replic
 const isUnsigned = (error: KestrelError): boolean => error.details?.signature !== undefined;
 const changedWhileRead = (error: KestrelError): boolean => error.code === "TRANSIENT" && error.details?.checksumKey !== undefined;
 
-function refusedRebuild(prefix: string, generation: Generation, error: KestrelError): OpsError {
+/** What a rebuild is for: the newest state, which the running app can still save anew, or a point someone chose. */
+export type Aim = "newest" | "point";
+
+function pointHint(generation: Generation, error: KestrelError): string {
+  const key = error.details?.key;
+  const segment = generation.segments.find((info) => info.key === key);
+  if (segment !== undefined) return fixedText`choose --at ${literal(new Date(segmentsBelow(generation, segmentSeq(segment)).lastFrameAt).toISOString())}, the last state before that segment, which lacks what was saved after it`;
+  if (generation.snapshot?.key === key) return fixedText`choose a time before ${literal(new Date(snapshotTime(generation.name)).toISOString())}, which an older generation holds, or a backup from before it; either lacks what was saved after it`;
+  return fixedText`choose an earlier time, or a backup from before it; either lacks what was saved after it`;
+}
+
+function refusedRebuild(prefix: string, generation: Generation, error: KestrelError, aim: Aim): OpsError {
   const refused = (reason: string, hint: string): OpsError => new OpsError(`cannot rebuild generation ${generation.name}: ${reason}`, 1, `${prefix}gen/${generation.name}`, { cause: error, hint });
   if (isUnsigned(error)) {
     const checksum = `the checksum ${String(error.details?.checksumKey)}`;
-    if (error.details?.signature === "mismatch") return refused(`${checksum} carries a signature that does not match app.replicaSigningKey, so this kestrel-ops and the app hold different keys, or someone without the key changed the replica`, fixedText`set app.replicaSigningKey to the signingKey of the app's replication, then run the command again`);
-    return refused(`${checksum} carries no signature, so the app wrote it without a signing key, or someone without the key changed the replica`, fixedText`when the app has a signingKey by now, take a new snapshot there with replication.snapshot, which starts a signed generation; remove app.replicaSigningKey only if the app has none`);
+    if (error.details?.signature === "mismatch") return refused(`${checksum} carries a signature that does not match app.replicaSigningKey, so this kestrel-ops and the app hold different keys, or someone without the key changed the replica`, aim === "point" ? fixedText`set app.replicaSigningKey to the signingKey of the app's replication; when it is that one, the app had another at that time: choose a later time, or a backup from that time` : fixedText`set app.replicaSigningKey to the signingKey of the app's replication, then run the command again`);
+    return refused(`${checksum} carries no signature, so the app wrote it without a signing key, or someone without the key changed the replica`, aim === "point" ? fixedText`choose a time since the app signs its replica, or a backup from before it; remove app.replicaSigningKey only if the app has no signingKey` : fixedText`when the app has a signingKey by now, take a new snapshot there with replication.snapshot, which starts a signed generation; remove app.replicaSigningKey only if the app has none`);
   }
   if (changedWhileRead(error)) return refused(reasonOf(error), fixedText`run the command again`);
+  if (aim === "point") return refused(reasonOf(error), pointHint(generation, error));
   return refused(reasonOf(error), fixedText`when the app runs, take a new snapshot there with replication.snapshot, which loses nothing; without a running app, a restore to an earlier time or of a backup loses what was saved after it`);
 }
 
@@ -156,13 +168,22 @@ export function leavesReplicaOpen(refusal: OpsError): boolean {
  * that first later segment's number is refused; `at` is then the time of the last segment applied, or of the
  * snapshot when none was. With `signingKey`, every object must carry a checksum signed with it, in any generation.
  */
-export async function buildDatabase(store: ObjectStore, prefix: string, generation: Generation, outFile: string, at?: number, signingKey?: string): Promise<{ generation: string; at: number; segments: number; unverified: number }> {
+export function buildDatabase(store: ObjectStore, prefix: string, generation: Generation, outFile: string, at?: number, signingKey?: string): Promise<{ generation: string; at: number; segments: number; unverified: number }> {
+  return rebuild(store, prefix, generation, outFile, at, signingKey, at === undefined ? "newest" : "point");
+}
+
+/** {@link buildDatabase} for a state someone chose, up to `at` or the whole generation with null: a refusal names another state to choose, since nothing the running app writes makes this one readable. */
+export function buildPoint(store: ObjectStore, prefix: string, generation: Generation, outFile: string, at: number | null, signingKey?: string): ReturnType<typeof buildDatabase> {
+  return rebuild(store, prefix, generation, outFile, at ?? undefined, signingKey, "point");
+}
+
+async function rebuild(store: ObjectStore, prefix: string, generation: Generation, outFile: string, at: number | undefined, signingKey: string | undefined, aim: Aim): Promise<Awaited<ReturnType<typeof buildDatabase>>> {
   const sealed = await store.get(markerKey(prefix, generation.name, "sealed"));
   const seal = sealed === null ? null : sealFrom(parseJsonOrNull(sealed));
   if (sealed !== null && seal === null) throw new OpsError(`${markerKey(prefix, generation.name, "sealed")} cannot be read as a seal, so it is not known whether generation ${generation.name} must be rebuilt only from objects with a checksum`, 1, `${prefix}gen/${generation.name}`, { hint: fixedText`repair it, or remove it to rebuild the generation as one that no Kestrel version sealed, where a segment missing at the end goes unnoticed` });
   const strict = seal?.kestrelVersion !== undefined;
   const gap = missingSegments(generation, at === undefined ? numbered(generation) : numberedBefore(generation, at));
-  if (gap.length > 0) throw new OpsError(at === undefined ? gapMessage(generation, gap) : gapUntilMessage(generation, gap, at), 1, `${prefix}gen/${generation.name}`, { hint: beforeGapHint(generation, gap, at) });
+  if (gap.length > 0) throw new OpsError(at === undefined ? gapMessage(generation, gap) : gapUntilMessage(generation, gap, at), 1, `${prefix}gen/${generation.name}`, { hint: beforeGapHint(generation, gap, aim) });
   const listed = [generation.snapshot, ...generation.segments].filter((info): info is ObjectInfo => info !== null).map((info) => ({ key: info.key, size: info.size }));
   const thrown: { key: string; cause: unknown }[] = [];
   const reads: ObjectStore = {
@@ -183,7 +204,7 @@ export async function buildDatabase(store: ObjectStore, prefix: string, generati
   const first = thrown.reduce<{ key: string; cause: unknown } | undefined>((lowest, next) => (lowest === undefined || (order.get(next.key) ?? 0) < (order.get(lowest.key) ?? 0) ? next : lowest), undefined);
   if (first !== undefined) throw first.cause;
   if (isErr(result) && result.error.details?.diskFull === true) throw new LocalDiskFull(`cannot rebuild generation ${generation.name}: ${reasonOf(result.error)} in ${dirname(outFile)}`, { cause: result.error });
-  if (isErr(result)) throw refusedRebuild(prefix, generation, result.error);
+  if (isErr(result)) throw refusedRebuild(prefix, generation, result.error, aim);
   return { generation: result.value.generation, at: result.value.at, segments: result.value.segments, unverified: result.value.unverified.length };
 }
 
@@ -269,19 +290,19 @@ const gapMessage = (generation: Generation, missing: readonly number[]): string 
 
 const gapUntilMessage = (generation: Generation, missing: readonly number[], at: number): string => `generation ${generation.name} lacks segment${missing.length > 1 ? "s" : ""} ${missing.join(", ")} up to ${new Date(at).toISOString()}`;
 
-const beforeGapHint = (generation: Generation, missing: readonly number[], at?: number): string => {
+const beforeGapHint = (generation: Generation, missing: readonly number[], aim: Aim): string => {
   const before = literal(new Date(segmentsBelow(generation, missing[0] ?? 0).lastFrameAt).toISOString());
-  if (at !== undefined) return fixedText`run the command again, since a store may list new keys late; when it stays so, choose --at ${before}, the last state before the gap, which lacks what was saved after it`;
+  if (aim === "point") return fixedText`run the command again, since a store may list new keys late; when it stays so, choose --at ${before}, the last state before the gap, which lacks what was saved after it`;
   return fixedText`run the command again, since a store may list new keys late; when it stays so and the app runs, take a new snapshot there with replication.snapshot, which loses nothing; without a running app, restore --at ${before} goes back to the state before the gap and loses what was saved after it`;
 };
 
-async function listUntilComplete(store: ObjectStore, prefix: string, generation: Generation, segments: (listed: Generation) => number, refuse: (missing: number[], listings: number, listed: Generation) => string, poll: PollOptions): Promise<Generation> {
+async function listUntilComplete(store: ObjectStore, prefix: string, generation: Generation, segments: (listed: Generation) => number, refuse: (missing: number[], listings: number, listed: Generation) => string, poll: PollOptions, aim: Aim): Promise<Generation> {
   const sleep = poll.sleep ?? defaultSleep;
   let listed = generation;
   for (let i = 0; ; i++) {
     const missing = missingSegments(listed, segments(listed));
     if (missing.length === 0) return listed;
-    if (i >= (poll.attempts ?? 30)) throw new OpsError(refuse(missing, i, listed), 1, `${prefix}gen/${generation.name}`, { hint: beforeGapHint(listed, missing) });
+    if (i >= (poll.attempts ?? 30)) throw new OpsError(refuse(missing, i, listed), 1, `${prefix}gen/${generation.name}`, { hint: beforeGapHint(listed, missing, aim) });
     await sleep(poll.delayMs ?? 1000);
     listed = (await listGenerations(store, prefix)).find((g) => g.name === generation.name) ?? listed;
   }
@@ -290,10 +311,11 @@ async function listUntilComplete(store: ObjectStore, prefix: string, generation:
 /**
  * Lists `generation` again until its segment numbers run without a gap from 0 to the highest it shows, since a
  * runtime numbers them consecutively and a listing may show a later segment before an earlier one; refuses, naming
- * the missing numbers, when they do not within `poll.attempts` listings.
+ * the missing numbers, when they do not within `poll.attempts` listings. With `aim` `point` the refusal names another
+ * state to choose, for `newest` first what the running app can still save.
  */
-export function completeGeneration(store: ObjectStore, prefix: string, generation: Generation, poll: PollOptions = {}): Promise<Generation> {
-  return listUntilComplete(store, prefix, generation, numbered, (missing, listings, listed) => `${gapMessage(listed, missing)} after ${listings} listings`, poll);
+export function completeGeneration(store: ObjectStore, prefix: string, generation: Generation, poll: PollOptions = {}, aim: Aim = "newest"): Promise<Generation> {
+  return listUntilComplete(store, prefix, generation, numbered, (missing, listings, listed) => `${gapMessage(listed, missing)} after ${listings} listings`, poll, aim);
 }
 
 /** `generation` as listed without its segments numbered `seq` or higher. */
@@ -316,7 +338,7 @@ export async function completeUntil(store: ObjectStore, prefix: string, generati
     if (missing.length === 0) return { generation: listed, cut: [] };
     if (i >= (poll.attempts ?? 30)) {
       const inside = missing.filter((seq) => seq < numberedUntil(listed, at));
-      if (inside.length > 0) throw new OpsError(`${gapUntilMessage(listed, inside, at)} after ${i} listings`, 1, `${prefix}gen/${generation.name}`, { hint: beforeGapHint(listed, inside, at) });
+      if (inside.length > 0) throw new OpsError(`${gapUntilMessage(listed, inside, at)} after ${i} listings`, 1, `${prefix}gen/${generation.name}`, { hint: beforeGapHint(listed, inside, "point") });
       return { generation: listed, cut: missing };
     }
     await sleep(poll.delayMs ?? 1000);
@@ -349,7 +371,7 @@ export async function sealOf(store: ObjectStore, prefix: string, generation: Gen
     const listed = await completeGeneration(store, prefix, generation, poll);
     return { generation: generation.name, lastFrameAt: listed.lastFrameAt, runtime, state: (await isPlacedOnly(store, prefix, listed, placedUnstarted)) ? "placed" : "unsealed", seal: null, listed };
   }
-  const listed = await listUntilComplete(store, prefix, generation, () => seal.segments, (missing, listings) => `generation ${generation.name} is sealed with ${seal.segments} segment(s), the listing shows ${seal.segments - missing.length} after ${listings} listings`, poll);
+  const listed = await listUntilComplete(store, prefix, generation, () => seal.segments, (missing, listings) => `generation ${generation.name} is sealed with ${seal.segments} segment(s), the listing shows ${seal.segments - missing.length} after ${listings} listings`, poll, "newest");
   return { generation: generation.name, lastFrameAt: listed.lastFrameAt, runtime, state: "sealed", seal, listed };
 }
 

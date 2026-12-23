@@ -597,6 +597,12 @@ describe("Cloud Foundry target", { timeout: 60_000 }, () => {
     expect(error.output).toBe("You are not authorized to perform the requested action");
   });
 
+  it("masks a secret of the run in the detail the platform gives", async () => {
+    cf.routes.push(({ url }) => (url.pathname === `/v3/apps/${API.guid}` ? fakeJson({ errors: [{ code: 10003, title: "CF-NotAuthorized", detail: "the value plainlysecret is refused" }] }) : undefined));
+    const t = await cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev" }, { root, clock: Date.now, redact: (text) => text.replaceAll("plainlysecret", "[redacted]") }, { env: cf.env(), pollMs: 5, retryDelaysMs: [1, 1] });
+    expect((await failure(t.status())).output).toBe("the value [redacted] is refused");
+  });
+
   it("carries nothing of what cf says about the variables of the app or a manifest", async () => {
     const path = `/v3/apps/${API.guid}/environment_variables`;
     cf.routes.push(({ url }) => (url.pathname === path ? { code: 1, stdout: "FAILED\n", stderr: `value ${SECRET} refused\n` } : undefined));

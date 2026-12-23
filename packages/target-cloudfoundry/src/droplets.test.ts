@@ -27,8 +27,8 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-function target(): Promise<CloudFoundryTarget> {
-  return cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev" }, { root, clock: Date.now }, { env: cf.env({ ...process.env }), pollMs: 5, retryDelaysMs: [1, 1] });
+function target(redact?: (text: string) => string): Promise<CloudFoundryTarget> {
+  return cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev" }, { root, clock: Date.now, ...(redact === undefined ? {} : { redact }) }, { env: cf.env({ ...process.env }), pollMs: 5, retryDelaysMs: [1, 1] });
 }
 
 describe("droplets and revisions of the Cloud Foundry target", { timeout: 60_000 }, () => {
@@ -100,6 +100,15 @@ describe("droplets and revisions of the Cloud Foundry target", { timeout: 60_000
     const refused = t.restoreDroplet?.(file);
     await expect(refused).rejects.toMatchObject({ exitCode: 1, output: "invalid droplet archive token: [redacted]" });
     await expect(refused).rejects.toThrow(/^the uploaded droplet \S+ of site-api ended in state FAILED, so the platform cannot start it$/);
+  });
+
+  it("masks a secret of the run in what the platform says about a refused droplet", async () => {
+    const old = fake.addDroplet(cf.app(API.name), { current: true, bits: "the old release" });
+    const t = await target((text) => text.replaceAll("plainlysecret", "[redacted]"));
+    const file = join(root, "droplet.bin");
+    expect(await t.saveDroplet?.(old.guid, file)).toBe(true);
+    fake.failUploads = "the value plainlysecret is refused";
+    await expect(t.restoreDroplet?.(file)).rejects.toMatchObject({ output: "the value [redacted] is refused" });
   });
 
   it("answers false for a droplet of a container image, whose bits the platform does not hand out", async () => {

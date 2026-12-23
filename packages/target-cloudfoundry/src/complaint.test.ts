@@ -80,6 +80,7 @@ describe("shownComplaint", () => {
       "You have exceeded your organization's memory limit: app requested more memory than available (CF-AppMemoryQuotaExceeded)",
       "The app package is invalid: 10010",
       "read tcp 192.0.2.7:51812->192.0.2.9:443: connection reset by peer",
+      'Get "https://uaa.example.test/oauth/token": dial tcp: lookup uaa.example.test on 192.0.2.53:53: no such host',
     ])
       expect(shownComplaint(sentence)).toBe(sentence);
     expect(shownComplaint('Get "https://api.example.test/v3/apps?names=site": dial tcp: lookup api.example.test on 192.0.2.53:53: no such host')).toBe('Get "https://api.example.test/v3/apps?[redacted]": dial tcp: lookup api.example.test on 192.0.2.53:53: no such host');
@@ -104,6 +105,24 @@ describe("shownComplaint", () => {
 
   it("masks an e-mail address, which names a person", () => {
     expect(shownComplaint("User jane.doe+ops@example.test is not authorized in space dev")).toBe("User [redacted] is not authorized in space dev");
+  });
+
+  it("masks the name that follows the words as and user, and the home directory it names", () => {
+    for (const [said, shown] of [
+      ["Logged in as jane to space dev", "Logged in as [redacted] to space dev"],
+      ["user 'jane' is not authorized", "user [redacted] is not authorized"],
+      ["user: jane", "user: [redacted]"],
+      ["user name jane rejected", "user name [redacted] rejected"],
+      ["username: jane rejected", "username: [redacted] rejected"],
+      ['User "Jane Doe" not found', "User [redacted] not found"],
+      ["User 0b1c2d3e-0000-4000-8000-000000000009 not found", "User [redacted] not found"],
+      ["user jane=sword fish", "user [redacted]"],
+      ["The app did not respond as expected", "The app did not respond as expected"],
+      ["open /home/jane/.cf/config.json permission denied", "open [redacted] permission denied"],
+      ["open /Users/jane/.cf/config.json permission denied", "open [redacted] permission denied"],
+      ["The user is not authorized, as the space is suspended", "The user is not authorized, as the space is suspended"],
+    ] as const)
+      expect(shownComplaint(said), said).toBe(shown);
   });
 
   it("masks before it cuts, so no start of a credential stands at the end of the line", () => {

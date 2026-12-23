@@ -19,7 +19,7 @@ export type { PointTarget } from "./point.ts";
 export { runOps, terminalPrompt, USAGE, type RunOptions, type StoreFactory } from "./run.ts";
 export { s3Store, type S3Store, type S3StoreConfig } from "./s3Store.ts";
 export { appClock, serverClock, type ServerClock } from "./serverTime.ts";
-export { deleteSessions, hasAccessChanges, integrityCheck, integrityProblem, lossReport, SESSIONS_TABLE, type AccessChanges, type IntegrityProblem, type LossReport, type TableDiff } from "./sqlite.ts";
+export { deleteSessions, hasAccessChanges, integrityCheck, lossReport, SESSIONS_TABLE, type AccessChanges, type LossReport, type TableDiff } from "./sqlite.ts";
 export { recordPlacement, refuseUnfinishedPlacement, unfinishedMessage, unfinishedPlacements } from "./placements.ts";
 export { probeProtection, status, type Protection, type StatusReport } from "./status.ts";
 export { ObjectMissing, PreconditionFailed, StoreError, transfer, type CopyOptions, type ObjectInfo, type ObjectStore } from "./store.ts";

@@ -48,7 +48,7 @@ export async function replicaPoint(ctx: OpsContext, target: PointTarget): Promis
   }
   const chosen = eligible[index];
   if (chosen === undefined) throw noGeneration(prefix);
-  const listed = "at" in target ? await completeUntil(ctx.app, prefix, chosen, target.at, ctx.poll) : { generation: await completeGeneration(ctx.app, prefix, chosen, ctx.poll), cut: [] };
+  const listed = "at" in target ? await completeUntil(ctx.app, prefix, chosen, target.at, ctx.poll) : { generation: await completeGeneration(ctx.app, prefix, chosen, ctx.poll, "point"), cut: [] };
   return { generation: listed.generation, at: "at" in target ? target.at : null, earlier: eligible.slice(0, index), later: eligible.slice(index + 1), cut: listed.cut };
 }
 

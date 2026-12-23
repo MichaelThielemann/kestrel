@@ -194,9 +194,9 @@ A running app writes a snapshot into a new generation at least every 24 hours by
 than that needs a look at the server's own status. With the note `sync-behind`, with a `lastSyncAt` that is old or
 null, or when the server does not answer, the sync stands still. With the note `write-back-failed` the disk of the
 database takes no write, mostly because it is full, and snapshots pause: the replica is complete up to the time the
-note names, and a start on an empty disk loses the rest. With the note `lock-lost`, and on a server before 7.0, neither
-of these notes shows, so only `lastSyncAt` and the log tell. Only with a `lastSyncAt` of the last minutes and none of
-these notes is `snapshotSeconds` longer, or does the environments file name another replica prefix.
+note names, and a start on an empty disk loses the rest. The note `lock-lost` hides these two, and a server before 7.0
+shows them without these codes, if at all, so there `lastSyncAt` and the log tell. Only with a `lastSyncAt` of the last
+minutes and none of these notes is `snapshotSeconds` longer, or does the environments file name another replica prefix.
 
 Set `app.replicaMaxAgeHours` in `kestrel.environments.json` to 26 (more when the app's `snapshotSeconds` is longer
 than 24 hours): `kestrel status` then ends with exit 1 and names the generation and its age, and `kestrel backup

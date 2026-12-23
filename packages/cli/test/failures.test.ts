@@ -67,6 +67,12 @@ describe("networkCause", () => {
     expect(shownUrl("./openapi.json")).toBe("./openapi.json");
     expect(shownUrl("https://ada:pass/phrase@example.org:port/openapi.json?token=abc")).toBe("https://example.org:port/openapi.json");
     expect(shownUrl("ftp://ada:pass-phrase@example.org/openapi.json")).toBe("ftp://example.org/openapi.json");
+    expect(shownUrl("https:/ada:pass-phrase@example.org/openapi.json?token=abc")).toBe("https:/example.org/openapi.json");
+    expect(shownUrl("https:ada:pass phrase@example.org/openapi.json")).toBe("https:example.org/openapi.json");
+    expect(shownUrl("//ada:pass-phrase@example.org/openapi.json?next=http://example.org/")).toBe("//example.org/openapi.json");
+    expect(shownUrl("//ada@example.org/openapi.json")).toBe("//example.org/openapi.json");
+    expect(shownUrl("ada:pass-phrase@example.org/openapi.json")).toBe("example.org/openapi.json");
+    expect(shownUrl("./descriptions/site@2.json")).toBe("./descriptions/site@2.json");
   });
 
   it("leaves the credentials out of an address the inner text quotes", () => {
@@ -104,7 +110,7 @@ describe("kestrel transfer: a server that does not answer as expected", () => {
     const refused = await exportFrom(url, "--openapi", "https://ada:pass-phrase@example.org/openapi.json");
     expect(refused.code).toBe(1);
     expect(refused.stderr).toContain("cannot read the API description at https://example.org/openapi.json, so the operations of authn.login, transfer.startExport, transfer.job, transfer.exportPart are unknown: the address holds a user name or a password, which is not sent\nhint: download the description and give the file with --openapi <file>\n");
-    for (const address of ["https://ada:pass-phrase@example.org:port/", "HTTPS://ada:pass-phrase@example.org/", "ftp://ada:pass-phrase@example.org/openapi.json"]) {
+    for (const address of ["https://ada:pass-phrase@example.org:port/", "HTTPS://ada:pass-phrase@example.org/", "ftp://ada:pass-phrase@example.org/openapi.json", "https:/ada:pass-phrase@example.org/openapi.json", "https:ada:pass-phrase@example.org/openapi.json", "//ada:pass-phrase@example.org/openapi.json", "ada:pass-phrase @example.org/openapi.json"]) {
       const other = await exportFrom(url, "--openapi", address);
       expect(other.code, address).toBe(1);
       expect(other.stderr, address).toContain("cannot read the API description at");

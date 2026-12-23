@@ -102,7 +102,7 @@ describe("backup create of a running app whose replica is stale", () => {
     expect(standing).toMatch(/note sync-behind, lastSyncAt old or null also without a note, or no answer from the server: the sync stands still, and a start on an empty disk loses what was written since/);
     expect(paused).toMatch(/note write-back-failed, also beside sync-behind: snapshots pause.*complete only up to the time the note names, .*a start on an empty disk loses the rest.*free space/);
     expect(setting).toMatch(/lastSyncAt a few minutes old and none of these notes: the app's snapshotSeconds is above 12 h, or app\.replicaPrefix \(database\/\) is not the prefix the app writes to; only then raise app\.replicaMaxAgeHours or correct app\.replicaPrefix/);
-    expect(unshown).toMatch(/note lock-lost, or a server before 7\.0: neither of these two notes shows there, so only lastSyncAt and the log of the app tell/);
+    expect(unshown).toMatch(/note lock-lost, which hides these two, or a server before 7\.0, which shows them without these codes, if at all: lastSyncAt and the log of the app tell/);
     expect(created.stderr).not.toContain("nothing is lost");
     expect(created.stderr).not.toContain("has stopped");
   });

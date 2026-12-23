@@ -98,8 +98,11 @@ known forms are shown: plain words, numbers of up to five digits, guids, times, 
 without user, query and fragment. Every other word reads `[redacted]`: a key, a base64 or URL-encoded value, an e-mail
 address, also a long number or a name such as `site2` that mixes letters and digits. After `key=`, a flag, JSON, or the
 name of a variable or a credential with a colon the rest of the line is left out, since a value can go on over several
-words. A password that is a plain word of its own, with no such sign before it and unknown to the run, would still
-stand there.
+words. The name after `as`, `user` or `username` and a path in a home directory are masked too, since they name a person.
+
+A secret that the run does not know and that has no such sign before it is not recognized when it has one of the shown
+forms: a plain word, words joined by `-`, `_`, `.` or `/`, camel case such as `CorrectHorse`, up to 14 capital letters,
+a number of up to five digits, or a guid.
 
 It is shown only for calls that carry no value of the app: `cf target`, `cf app`, `cf create-package`,
 `cf download-droplet`, and `cf curl` without a request body of the app itself, its web process and instances, droplets,

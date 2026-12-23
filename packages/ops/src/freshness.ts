@@ -26,7 +26,7 @@ function staleMessage({ generation, lastFrameAt, hours, limit, configured, repli
     fixedText`${measured}${literal(configured ? `, over app.replicaMaxAgeHours (${limit})` : "")} while the app runs; the server's own status tells the cause (replication.readStatus, the health route, the system page of an admin):`,
     fixedText`  note sync-behind, lastSyncAt old or null also without a note, or no answer from the server: the sync stands still, and a start on an empty disk loses what was written since; fix the last error that the note or the log of the app names`,
     fixedText`  note write-back-failed, also beside sync-behind: snapshots pause, and the replica is complete only up to the time the note names, so a start on an empty disk loses the rest; free space on the disk of the database, or fix the reason the note names`,
-    fixedText`  note lock-lost, or a server before 7.0: neither of these two notes shows there, so only lastSyncAt and the log of the app tell whether the replica lacks something`,
+    fixedText`  note lock-lost, which hides these two, or a server before 7.0, which shows them without these codes, if at all: lastSyncAt and the log of the app tell whether the replica lacks something`,
     fixedText`  lastSyncAt a few minutes old and none of these notes: the app's snapshotSeconds is above ${limit} h, or app.replicaPrefix (${literal(replicaPrefix)}) is not the prefix the app writes to; only then raise app.replicaMaxAgeHours or correct app.replicaPrefix`,
     ...(configured ? [] : [fixedText`  only a warning until app.replicaMaxAgeHours (${DEFAULT_REPLICA_MAX_AGE_HOURS} for the default snapshot interval of 24 h) is set, then a problem with exit 1`]),
   ]);

@@ -1,9 +1,10 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { snapshotTime } from "@michaelthielemann/kestrel-replication-sqlite/impl";
 import { createHarness, LOCATION, PREFIXES } from "./harness.fixture.ts";
 import { keys, parseJson } from "./layout.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
-import { listGenerations } from "./replica.ts";
+import { listGenerations, type Generation } from "./replica.ts";
 
 type Damage = (bucket: MemoryBucket) => Promise<void>;
 
@@ -98,7 +99,7 @@ describe("a copy of the newest generation of a running app that cannot be rebuil
     });
   }
 
-  it("names only the time before the gap when a point in time was asked for", async () => {
+  it.each([["a point in time", () => ["--at", new Date(Date.now() + 60_000).toISOString()]], ["a whole generation", (name: string) => ["--generation", name]]] as const)("names only the time before the gap when %s was asked for", async (_asked, args) => {
     const bucket = new MemoryBucket("local-gap-at");
     const h = createHarness({ store: memoryStore(bucket) });
     try {
@@ -106,13 +107,50 @@ describe("a copy of the newest generation of a running app that cannot be rebuil
       await h.app.seed();
       h.app.run(`INSERT INTO pages VALUES ('late', 'Late', 'saved later')`);
       await h.app.sync();
-      bucket.objects.delete((await listGenerations(h.store, PREFIXES.replica)).at(-1)?.segments[0]?.key ?? "");
-      const refused = await h.run(["restore", "--to", "local", join(h.root, "copy"), "--at", new Date(Date.now() + 60_000).toISOString()]);
+      const newest = (await listGenerations(h.store, PREFIXES.replica)).at(-1);
+      bucket.objects.delete(newest?.segments[0]?.key ?? "");
+      const refused = await h.run(["restore", "--to", "local", join(h.root, "copy"), ...args(newest?.name ?? "")]);
       expect(refused.code).toBe(1);
       expect(refused.stderr).toMatch(/hint: run the command again, since a store may list new keys late; when it stays so, choose --at \S+Z, the last state before the gap, which lacks what was saved after it\n/);
     } finally {
       await h.dispose();
     }
+  });
+});
+
+describe("a point of the replica that cannot be rebuilt", { timeout: 30_000 }, () => {
+  const point = async (bucket: MemoryBucket, choose: (generation: Generation) => { damaged: string; args: string[] }): Promise<{ stderr: string; generation: Generation }> => {
+    const h = createHarness({ store: memoryStore(bucket) });
+    try {
+      await h.app.start();
+      await h.app.seed();
+      h.app.run(`INSERT INTO pages VALUES ('late', 'Late', 'saved later')`);
+      await h.app.sync();
+      const generation = (await listGenerations(h.store, PREFIXES.replica)).at(-1);
+      if (generation === undefined) throw new Error("a generation expected");
+      const { damaged, args } = choose(generation);
+      bucket.tamper(damaged, new TextEncoder().encode("neither a database nor frames"));
+      const refused = await h.run(["restore", "--to", "local", join(h.root, "copy"), ...args]);
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain(`cannot rebuild generation ${generation.name}: `);
+      expect(refused.stderr).not.toContain("replication.snapshot, which loses nothing");
+      return { stderr: refused.stderr, generation };
+    } finally {
+      await h.dispose();
+    }
+  };
+  const later = new Date(Date.now() + 600_000).toISOString();
+
+  it("names the last state before a damaged segment, for a time and for a whole generation", async () => {
+    for (const args of [() => ["--at", later], (name: string) => ["--generation", name]]) {
+      const { stderr, generation } = await point(new MemoryBucket("point-segment"), (found) => ({ damaged: found.segments[0]?.key ?? "", args: args(found.name) }));
+      expect(stderr).toContain(`hint: choose --at ${new Date(generation.at).toISOString()}, the last state before that segment, which lacks what was saved after it\n`);
+    }
+  });
+
+  it("names a time before the snapshot when that is damaged", async () => {
+    const { stderr, generation } = await point(new MemoryBucket("point-snapshot"), (found) => ({ damaged: found.snapshot?.key ?? "", args: ["--at", later] }));
+    expect(stderr).toContain(`hint: choose a time before ${new Date(snapshotTime(generation.name)).toISOString()}, which an older generation holds, or a backup from before it; either lacks what was saved after it\n`);
   });
 });
 

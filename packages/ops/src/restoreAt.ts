@@ -4,7 +4,7 @@ import { parseJsonOrNull } from "./layout.ts";
 import { buildable, cutWarnings, replicaPoint, type PointTarget, type ReplicaPoint } from "./point.ts";
 import { confirm } from "./questions.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
-import { buildDatabase, markerKey, refuseRuntimeBefore6, type Acknowledgement, type Generation, type Promoted } from "./replica.ts";
+import { buildPoint, markerKey, refuseRuntimeBefore6, type Acknowledgement, type Generation, type Promoted } from "./replica.ts";
 import { placeAndStart, readCurrent, reportLoss, transportClock, whileStopped, writeSafetyBackup, type RestoreState } from "./restore.ts";
 import type { LossReport } from "./sqlite.ts";
 import { listUpdateRuns, readUpdateRun } from "./update/journal.ts";
@@ -150,7 +150,7 @@ async function restoreStopped(ctx: OpsContext, target: PointTarget, confirmed: R
   if (chosen.generation.name !== confirmed.generation.name) throw new OpsError(`the replica changed while the app stopped: the point is now in generation ${chosen.generation.name}, not ${confirmed.generation.name}, which was confirmed`, 1, flagOf(target), { hint: AGAIN_HINT });
   if (chosen.cut.join(",") !== confirmed.cut.join(",")) throw new OpsError(`the replica changed while the app stopped: generation ${chosen.generation.name} now lacks segment number(s) ${chosen.cut.join(", ") || "none"} right after the point, not ${confirmed.cut.join(", ") || "none"}`, 1, flagOf(target), { hint: AGAIN_HINT });
   const restoredDb = ctx.workspace.path("point.db");
-  const built = await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, buildable(chosen), restoredDb, chosen.at ?? undefined, ctx.replicaSigningKey);
+  const built = await buildPoint(ctx.app, ctx.env.app.replicaPrefix, buildable(chosen), restoredDb, chosen.at, ctx.replicaSigningKey);
   reportUnchecked(ctx, built);
   const point: RestoredPoint = { generation: built.generation, requestedAt: chosen.at, lastFrameAt: built.at, segments: built.segments };
   const time = new Date(built.at).toISOString();

@@ -146,13 +146,16 @@ describe("replica signing key", () => {
       expect(unset.code).toBe(2);
       expect(unset.stderr).toContain("prod.app.replicaSigningKey: environment variable REPLICA_SIGNING_KEY is not set");
       const key = "a-signing-key-of-at-least-thirty-two-characters";
-      const refused = await h.run(["backup", "create", "--json"], { env: { OPS_ACCESS_KEY: SECRETS.accessKeyId, OPS_SECRET_KEY: SECRETS.secretAccessKey, REPLICA_SIGNING_KEY: key } });
+      const env = { OPS_ACCESS_KEY: SECRETS.accessKeyId, OPS_SECRET_KEY: SECRETS.secretAccessKey, REPLICA_SIGNING_KEY: key };
+      const refused = await h.run(["backup", "create", "--json"], { env });
       expect(refused.code).toBe(1);
       expect(refused.stderr).toContain("carries no signature");
       expect(refused.stderr).toContain("; no backup was written\nhint: ");
       expect(refused.stderr).toContain("remove app.replicaSigningKey only if");
       expect(refused.stderr).not.toMatch(/start on an empty disk|may still hold a sound database|requireSignatures/);
       expect(refused.stdout + refused.stderr).not.toContain(key);
+      const point = await h.run(["restore", "--to", "local", join(h.root, "copy"), "--at", new Date(Date.now() + 60_000).toISOString()], { env });
+      expect(point.stderr).toContain("hint: choose a time since the app signs its replica, or a backup from before it; remove app.replicaSigningKey only if the app has no signingKey\n");
     } finally {
       await h.dispose();
     }
@@ -176,6 +179,8 @@ describe("replica signing key", () => {
         expect(refused.stderr).toContain("hint: set app.replicaSigningKey to the signingKey of the app's replication, then run the command again");
         expect(refused.stderr).not.toMatch(/start on an empty disk|replication\.snapshot|requireSignatures|damaged/);
       }
+      const point = await h.run(["restore", "--to", "local", join(h.root, "copy"), "--at", new Date(Date.now() + 60_000).toISOString()], { env });
+      expect(point.stderr).toContain("hint: set app.replicaSigningKey to the signingKey of the app's replication; when it is that one, the app had another at that time: choose a later time, or a backup from that time\n");
     } finally {
       await h.dispose();
     }

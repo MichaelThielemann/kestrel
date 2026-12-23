@@ -1313,12 +1313,11 @@ section and later are checked against the rule reference.
   take the same two as notes. A target adapter hands on the fix of its own refusals this way.
 - `ops`: a target adapter gets `redact` in its `TargetDeps`, which masks the secrets the run has read in a text of
   another program, to call before that text is shortened. The package also exports `StoreError`, the failure of a store
-  call that names the call and the cause, and `integrityProblem`, which tells a damaged database from a check that could
-  not run.
+  call that names the call and the cause.
 - `target-cloudfoundry`: what `cf` wrote to standard error about a failed call is shown on a line `output: …` of the
   terminal, for the calls whose output holds no value of the app; it was dropped. The line has at most 300 characters,
   and only plain words, short numbers, guids, times, host names and addresses without user and query stand in it;
-  everything else is masked. The README lists the calls and the forms. `cfRunner` takes `redact` as a second argument.
+  everything else is masked, and so is the name of a user. The README lists the calls and the forms. `cfRunner` takes `redact` as a second argument.
 
 ### Changed
 
@@ -1476,7 +1475,8 @@ section and later are checked against the rule reference.
   cannot take this generation either, and that a new snapshot of the running app may still save the state. A replica
   that is not signed with `app.replicaSigningKey` is a refusal of its own that names the key and calls nothing lost. For
   a gap in the replica of a running app, `replication.snapshot`, which loses nothing, comes before the way back to an
-  earlier time. A backup, a restore and the plan of an update over an empty replica name the prefix to check.
+  earlier time. A `restore --at` or `--generation` of a state that cannot be rebuilt names the last time before the
+  damage. A backup, a restore and the plan of an update over an empty replica name the prefix to check.
 - `ops`: a database is called damaged only when SQLite finds damage; a check that could not run says so with its cause.
 - `target-cloudfoundry`: an answer of the platform in another shape than expected is named by its fields, without the
   values, and a manifest without the app by the applications it does hold.

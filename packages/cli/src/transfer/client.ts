@@ -133,9 +133,10 @@ export async function resolveOperations(base: string, needed: readonly TransferS
   try {
     description = await readDescription(base, source);
   } catch (error) {
-    const reason = withoutCredentials(error instanceof Error ? error.message : String(error));
+    const address = source ?? `${base}/openapi.json`;
+    const reason = withoutCredentials((error instanceof Error ? error.message : String(error)).replaceAll(address, () => shownUrl(address)));
     const hint = (error instanceof TransferError ? error.hint : undefined) ?? DESCRIPTION_HINT;
-    throw new TransferError(`cannot read the API description at ${shownUrl(source ?? `${base}/openapi.json`)}, so the operations of ${open.join(", ")} are unknown: ${reason}`, { cause: error, hint });
+    throw new TransferError(`cannot read the API description at ${shownUrl(address)}, so the operations of ${open.join(", ")} are unknown: ${reason}`, { cause: error, hint });
   }
   for (const step of open) {
     const { found, names } = operationsFor(description, step, options.kind);

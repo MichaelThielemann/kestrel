@@ -30,10 +30,17 @@ export function withoutCredentials(text: string): string {
   return text.replace(/:\/\/.*@/s, "://");
 }
 
-/** The address of `url` for a message, without credentials and query; anything but an address stays as it is. */
+const ADDRESS_START = /^(?:https?:\/*|[a-z][a-z\d+.-]*:\/\/|\/\/)/i;
+
+/** The address of `url` for a message, without credentials and query, also when it is mistyped or lacks its scheme; a file name stays as it is. */
 export function shownUrl(url: string): string {
-  if (!url.includes("://")) return url;
-  if (!URL.canParse(url)) return withoutCredentials(url).replace(/[?#].*$/s, "");
-  const { protocol, host, pathname } = new URL(url);
-  return `${protocol}//${host}${pathname}`;
+  if (url.includes("://") && URL.canParse(url)) {
+    const { protocol, host, pathname } = new URL(url);
+    return `${protocol}//${host}${pathname}`;
+  }
+  const start = ADDRESS_START.exec(url)?.[0] ?? "";
+  const rest = url.slice(start.length);
+  const at = rest.lastIndexOf("@");
+  if (start === "" && !rest.slice(0, Math.max(at, 0)).includes(":")) return url;
+  return start + rest.slice(at + 1).replace(/[?#].*$/s, "");
 }

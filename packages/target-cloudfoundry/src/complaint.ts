@@ -26,6 +26,11 @@ const AFTER_CREDENTIAL: ReadonlySet<string> = new Set(
   "a access again and are auth authenticate back be been credentials expired failed for has have id in incorrect invalid is log logged malformed missing no not or please re-authenticate refresh rejected required revoked session the to token tokens try unknown was were".split(" "),
 );
 
+const HOME_DIRECTORY = /^["'`(<[]*\/(home|Users)\//;
+const BEFORE_NAME: ReadonlySet<string> = new Set(["as", "user", "username"]);
+const WITHIN_NAME: ReadonlySet<string> = new Set(["email", "guid", "id", "name", "with"]);
+const INSTEAD_OF_NAME: ReadonlySet<string> = new Set("a an and are does expected has have in is it no not of or the there this to was were".split(" "));
+
 /**
  * Whether what cf says about a failed call with `args` may reach the terminal: only for the calls listed here, whose
  * output names neither the environment of the app nor a credential. A `cf curl` counts by its path and never with a
@@ -76,6 +81,7 @@ function shownUrl(opening: string, scheme: string, rest: string): Shown {
 
 function shownWord(word: string): Shown {
   if (/^["'`]*-{3}/.test(word)) return hidden(true);
+  if (HOME_DIRECTORY.test(word)) return hidden(false);
   const url = URL_WORD.exec(word);
   if (url !== null) return shownUrl(url[1] ?? "", url[2] ?? "", url[3] ?? "");
   const equals = word.indexOf("=");
@@ -87,14 +93,29 @@ function shownWord(word: string): Shown {
   return isShown(word) ? { text: word, last: false } : hidden(false);
 }
 
+type NameState = "none" | "expected" | { quote: string };
+
+function isPersonName(state: NameState, core: string): boolean {
+  if (state !== "expected") return state !== "none";
+  return !BEFORE_NAME.has(core) && !WITHIN_NAME.has(core) && !INSTEAD_OF_NAME.has(core);
+}
+
+function nameStateAfter(state: NameState, word: string, core: string): NameState {
+  if (!isPersonName(state, core)) return BEFORE_NAME.has(core) || (state === "expected" && WITHIN_NAME.has(core)) ? "expected" : "none";
+  if (typeof state === "object") return word.includes(state.quote) ? "none" : state;
+  const opened = /^[(<[]*(["'`])/.exec(word);
+  return opened === null || word.includes(opened[1] ?? "", opened[0].length) ? "none" : { quote: opened[1] ?? "" };
+}
+
 /**
  * `text` as one line of at most 300 characters in which only known forms stand: plain words, short numbers, guids,
  * times, host names with a port, and URLs without user, query and fragment; every other word reads `[redacted]`.
  * Nothing more is shown after an assignment, a flag, JSON, the name of a variable or a credential with a colon, or an
  * unfinished URL, since a value can go on over several words; after any other word that names a credential, the line
- * goes on only with words that say what became of it, such as `expired`. A secret that is a plain word without such a
- * sign is masked only by `redact`, which gets the whole text first, so neither the bound of 4096 characters that are
- * read nor the end of the line leaves the start of one. Undefined when nothing is left.
+ * goes on only with words that say what became of it, such as `expired`. The name after `as`, `user` or `username`, up
+ * to its closing quote, and a path in a home directory are masked, since they name a person. A secret that has one of the
+ * shown forms and no such sign before it is masked only by `redact`, which gets the whole text first, so neither the
+ * bound of 4096 characters that are read nor the end of the line leaves the start of one. Undefined when nothing is left.
  */
 export function shownComplaint(text: string, redact: (text: string) => string = (whole) => whole): string | undefined {
   const known = redact(text);
@@ -103,9 +124,13 @@ export function shownComplaint(text: string, redact: (text: string) => string = 
   const shown: string[] = [];
   const mask = (): void => void (shown.at(-1)?.endsWith(MASK) === true || shown.push(MASK));
   let guarded = false;
+  let name: NameState = "none";
   for (const [index, word] of words.entries()) {
     if (word === "") continue;
-    const { text: line, last } = guarded && !AFTER_CREDENTIAL.has(coreOf(word).toLowerCase()) ? hidden(true) : shownWord(word);
+    const core = coreOf(word).toLowerCase();
+    const { text: form, last } = guarded && !AFTER_CREDENTIAL.has(core) ? hidden(true) : shownWord(word);
+    const line = isPersonName(name, core) ? MASK : form;
+    name = nameStateAfter(name, word, core);
     if (line === MASK) mask();
     else shown.push(line);
     if (last) {
@@ -113,7 +138,7 @@ export function shownComplaint(text: string, redact: (text: string) => string = 
       else if (words.slice(index + 1).some((next) => next !== "")) mask();
       break;
     }
-    guarded ||= CREDENTIAL.test(word);
+    guarded ||= !URL_WORD.test(word) && CREDENTIAL.test(word);
   }
   const line = shown.join(" ");
   if (line === "") return undefined;
