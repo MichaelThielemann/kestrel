@@ -22387,7 +22387,16 @@
                     "description": "The check that produced it; a minor release may add codes"
                   },
                   "message": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "What is wrong, why and what follows from it"
+                  },
+                  "hint": {
+                    "type": "string",
+                    "description": "What to do about it; absent when no fix is certain"
+                  },
+                  "stopsDeploy": {
+                    "type": "boolean",
+                    "description": "Present and true when the instance may start with the condition but must not be deployed over production data"
                   }
                 },
                 "required": [
@@ -29058,15 +29067,6 @@
                       "reason"
                     ]
                   }
-                }
-              },
-              "required": [
-                "ids",
-                "skipped"
-              ]
-            },
-            "errors": {
-              "400": "no ids selected and no body.ids, or more than 200 body.ids"
                 },
                 "failed": {
                   "type": "array",
@@ -29086,6 +29086,15 @@
                     ]
                   },
                   "description": "ids whose delete was not finished, with the store's message, or that were not tried because the store refused another one; none is in ids, and a repeated purge finishes them. When nothing was deleted and one failed, the step answers with the error instead. Absent when none"
+                }
+              },
+              "required": [
+                "ids",
+                "skipped"
+              ]
+            },
+            "errors": {
+              "400": "no ids selected and no body.ids, or more than 200 body.ids"
             }
           }
         },
@@ -32096,7 +32105,16 @@
                         "description": "The check that produced it; a minor release may add codes"
                       },
                       "message": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "What is wrong, why and what follows from it"
+                      },
+                      "hint": {
+                        "type": "string",
+                        "description": "What to do about it; absent when no fix is certain"
+                      },
+                      "stopsDeploy": {
+                        "type": "boolean",
+                        "description": "Present and true when the instance may start with the condition but must not be deployed over production data"
                       }
                     },
                     "required": [
@@ -39646,24 +39664,6 @@
                       "reason"
                     ]
                   }
-                }
-              },
-              "required": [
-                "ids",
-                "skipped"
-              ]
-            },
-            "errors": {
-              "400": "no ids selected and no body.ids, or more than 200 body.ids"
-            }
-          }
-        },
-        {
-          "spec": "images.removeMany",
-          "name": "images.removeMany",
-          "module": "images/default",
-          "description": {
-            "effect": "write",
                 },
                 "failed": {
                   "type": "array",
@@ -39683,6 +39683,24 @@
                     ]
                   },
                   "description": "ids whose delete was not finished, with the store's message, or that were not tried because the store refused another one; none is in ids, and a repeated purge finishes them. When nothing was deleted and one failed, the step answers with the error instead. Absent when none"
+                }
+              },
+              "required": [
+                "ids",
+                "skipped"
+              ]
+            },
+            "errors": {
+              "400": "no ids selected and no body.ids, or more than 200 body.ids"
+            }
+          }
+        },
+        {
+          "spec": "images.removeMany",
+          "name": "images.removeMany",
+          "module": "images/default",
+          "description": {
+            "effect": "write",
             "summary": "Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge)",
             "reads": [
               "result.ids"
@@ -39940,24 +39958,6 @@
                       "reason"
                     ]
                   }
-                }
-              },
-              "required": [
-                "ids",
-                "skipped"
-              ]
-            },
-            "errors": {
-              "400": "no ids selected and no body.ids, or more than 200 body.ids"
-            }
-          }
-        },
-        {
-          "spec": "images.removeMany",
-          "name": "images.removeMany",
-          "module": "images/default",
-          "description": {
-            "effect": "write",
                 },
                 "failed": {
                   "type": "array",
@@ -39977,6 +39977,24 @@
                     ]
                   },
                   "description": "ids whose delete was not finished, with the store's message, or that were not tried because the store refused another one; none is in ids, and a repeated purge finishes them. When nothing was deleted and one failed, the step answers with the error instead. Absent when none"
+                }
+              },
+              "required": [
+                "ids",
+                "skipped"
+              ]
+            },
+            "errors": {
+              "400": "no ids selected and no body.ids, or more than 200 body.ids"
+            }
+          }
+        },
+        {
+          "spec": "images.removeMany",
+          "name": "images.removeMany",
+          "module": "images/default",
+          "description": {
+            "effect": "write",
             "summary": "Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge)",
             "reads": [
               "result.ids"

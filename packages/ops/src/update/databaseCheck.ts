@@ -15,6 +15,8 @@ export interface DatabaseVerdict {
 export const describeProblem = (problem: DatabaseProblem): string => `${problem.module} ${problem.check}: ${problem.message}`;
 
 const same = (a: DatabaseProblem, b: DatabaseProblem): boolean => a.module === b.module && a.check === b.check && a.message === b.message;
+const recorded = ({ module, check, message }: DatabaseProblem): DatabaseProblem => ({ module, check, message });
+const fixes = (problems: readonly DatabaseProblem[]): string | undefined => [...new Set(problems.flatMap(({ check, hint }) => (hint === undefined ? [] : [`${check}: ${hint}`])))].join("\n") || undefined;
 const contains = (list: readonly DatabaseProblem[], problem: DatabaseProblem): boolean => list.some((item) => same(item, problem));
 
 async function checkCopy(ctx: UpdateContext, database: string): Promise<DatabaseCheckResult> {
@@ -48,13 +50,13 @@ export async function checkAtGate(ctx: UpdateContext, database: string, plan: Up
     accepted.push(...fromReceipt);
   }
   if (plan.storage.length > 0) return { problems: [], accepted };
-  const problems = (await checkCopy(ctx, database)).problems.map((problem) => ({ ...problem }));
+  const problems = (await checkCopy(ctx, database)).problems;
   const unanswered = problems.filter((problem) => !contains(accepted, problem));
   if (unanswered.length > 0) {
-    await confirm(ctx.answers, "database-check", question(unanswered));
-    accepted.push(...unanswered);
+    await confirm(ctx.answers, "database-check", question(unanswered), fixes(unanswered));
+    accepted.push(...unanswered.map(recorded));
   }
-  return { problems, accepted };
+  return { problems: problems.map(recorded), accepted };
 }
 
 /**
@@ -62,10 +64,10 @@ export async function checkAtGate(ctx: UpdateContext, database: string, plan: Up
  * refuses to start: a hard failure that rolls back. `accepted` is what the gate recorded.
  */
 export async function checkAtCutover(ctx: UpdateContext, accepted: readonly DatabaseProblem[], database: string): Promise<DatabaseVerdict> {
-  const problems = (await checkCopy(ctx, database)).problems.map((problem) => ({ ...problem }));
+  const problems = (await checkCopy(ctx, database)).problems;
   const unaccepted = problems.filter((problem) => !contains(accepted, problem));
   if (unaccepted.length > 0) throw new OpsError(fixedText`the stored data of the cutover copy differs from what the release declares in a way the gate did not accept: ${literal(unaccepted.map(describeProblem).join("; "))}`, 1, "database-check", { hint: fixedText`change what the release declares, or deploy again and accept the differences with the answer "database-check"` });
-  return { problems, accepted: [...accepted] };
+  return { problems: problems.map(recorded), accepted: [...accepted] };
 }
 
 /** The findings the gate recorded as accepted, from its journal record. */
@@ -90,8 +92,8 @@ export function gateAccepted(data: Record<string, unknown> | undefined): Databas
 export async function rehearseDatabase(ctx: UpdateContext, database: string): Promise<RehearsalCheck> {
   const result = await ctx.checkDatabase(database);
   if (result.refusal !== null) return { name: "database-check", ok: false, detail: `the release refuses to start on the migrated copy: ${result.refusal}` };
-  const problems = result.problems.map((problem) => ({ ...problem }));
+  const problems = result.problems;
   if (problems.length === 0) return { name: "database-check", ok: true, detail: "no problem found", accepted: [] };
-  await confirm(ctx.answers, "database-check", question(problems));
-  return { name: "database-check", ok: true, detail: `accepted: ${problems.map(describeProblem).join("; ")}`, counts: { accepted: problems.length }, accepted: problems };
+  await confirm(ctx.answers, "database-check", question(problems), fixes(problems));
+  return { name: "database-check", ok: true, detail: `accepted: ${problems.map(describeProblem).join("; ")}`, counts: { accepted: problems.length }, accepted: problems.map(recorded) };
 }

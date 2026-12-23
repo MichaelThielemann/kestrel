@@ -306,7 +306,8 @@ checked.
   instance does not matter. A warning a module marks `stopsDeploy` (see `ModuleWarning`: safe to start with, not safe to
   deploy over production data) is an error then: it is counted in the exit code, printed as `error`, and listed in
   `--json` under `db.problems` (`{ file, problems }`, each problem a module warning with `severity: "error"`) instead of
-  under `warnings`. Without `--db` such warnings stay warnings, and the comparison with stored data does not happen:
+  under `warnings`. The text output prints what to do about a warning or problem as a line `hint: …` below its text; `--json` has it in the field `hint`.
+  Without `--db` such warnings stay warnings, and the comparison with stored data does not happen:
   the check starts on an empty database, where the first start of every module is silent. Check a copy of the real
   data, such as the newest replica generation, before a release.
 - `explain <pipeline>` prints the pipeline's triggers and steps (owning module, atomic group,

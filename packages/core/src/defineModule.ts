@@ -196,13 +196,20 @@ export interface Introspection {
 export interface ModuleWarningInput {
   /** A stable name of the check that found the condition, so a reader can tell the checks apart without parsing `message`. */
   check: string;
+  /** What is wrong, why and what follows from it; the fix goes into `hint`. */
   message: string;
+  /**
+   * What to do about it, as one short imperative that may name a setting. A fix that can lose content names that first.
+   * Left out when no fix is certain. It is in the log line, the manifest and what `insights.readManifest` answers, so it
+   * names no credential, no account, no key of a store and no path of the server.
+   */
+  hint?: string;
   /** The pipeline the condition concerns, when it concerns one. */
   pipeline?: string;
   /**
    * Set when the instance is safe to start with the condition but not safe to deploy over production data: tooling that
    * checks a copy of a database, such as `kestrel check --db` and the update assistant, treats the warning as an error.
-   * An operator accepts such a warning by its module, its `check` and its `message`, so the text must be the same on
+   * An operator accepts such a warning by its module, its `check` and its `message`, not its `hint`, so the text must be the same on
    * every start for the same condition: it must not carry a value that changes with the data, such as a count or a time.
    */
   stopsDeploy?: true;

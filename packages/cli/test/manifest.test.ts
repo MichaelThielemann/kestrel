@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -7,7 +7,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { KestrelConfigInput } from "@michaelthielemann/kestrel/defineConfig";
 import { loadConfig, loadModules, loadPipelines } from "@michaelthielemann/kestrel/load";
 import type { CheckReport } from "../src/commands/check.ts";
-import { MINIMAL, runCli } from "./harness.ts";
+import { copyProject, MINIMAL, removeDir, runCli } from "./harness.ts";
 
 const STORAGE: Record<string, (dir: string) => Record<string, unknown>> = {
   "@michaelthielemann/kestrel-persistence-sqlite": () => ({ file: ":memory:" }),
@@ -55,5 +55,19 @@ describe("kestrel manifest", { timeout: 60_000 }, () => {
     expect(result.code).toBe(0);
     for (const heading of ["modules", "contracts", "pipelines", "http routes", "event triggers", "crons", "warnings"]) expect(result.stdout).toContain(`${heading}\n`);
     expect(result.stdout).toContain("createPage");
+  });
+
+  it("prints the fix of a boot warning below its text", async () => {
+    const dir = copyProject(MINIMAL, "manifest-warning");
+    try {
+      const file = join(dir, "kestrel.config.ts");
+      const config = readFileSync(file, "utf8");
+      writeFileSync(file, config.replace("triggers: [", 'triggers: [\n    { event: "content.bogus", pipeline: "createPage" },'));
+      const result = await runCli(["manifest", "--root", dir]);
+      expect(result.code).toBe(0);
+      expect(result.stdout).toMatch(/^unemitted-event: event trigger listens to an event no pipeline emits .*\n {2}hint: correct the event name in the trigger/m);
+    } finally {
+      removeDir(dir);
+    }
   });
 });

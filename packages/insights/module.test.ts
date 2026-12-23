@@ -212,7 +212,7 @@ describe("insights/default module steps via runPipeline", () => {
     });
     const manifest = await kestrel.run("insightsManifest", { trigger: { kind: "http", name: "GET /x" } });
     expect(manifest.status).toBe(200);
-    expect(manifest.result).toMatchObject({ warnings: [{ code: "unwritten-optional-read", pipeline: "pass2", step: "probe2.pass", key: "typo" }] });
+    expect(manifest.result).toMatchObject({ warnings: [{ code: "unwritten-optional-read", pipeline: "pass2", step: "probe2.pass", key: "typo", hint: "correct the key in the reads of the step, or add the module whose step writes it" }] });
     expect(validateSchema(MANIFEST_SCHEMA, manifest.result)).toEqual([]);
     await kestrel.stop();
   });
@@ -232,6 +232,12 @@ describe("insights manifest schema: warnings", () => {
   it("the manifest schema accepts a warning of an unknown code with its own string fields", () => {
     const manifest = { ...BASE_MANIFEST, warnings: [{ code: "future-check", message: "something to look at", widget: "gizmo" }] };
     expect(validateSchema(MANIFEST_SCHEMA, manifest)).toEqual([]);
+  });
+
+  it("the manifest schema describes the fix of a warning, and accepts one that stops a deploy", () => {
+    const manifest = { ...BASE_MANIFEST, warnings: [{ code: "module-warning", message: "a field is gone", hint: "declare it again", module: "content/default", check: "model-field-removed", stopsDeploy: true }] };
+    expect(validateSchema(MANIFEST_SCHEMA, manifest)).toEqual([]);
+    expect(MANIFEST_SCHEMA).toMatchObject({ properties: { warnings: { items: { properties: { hint: { type: "string" }, stopsDeploy: { type: "boolean" } }, required: ["code", "message"] } } } });
   });
 
   it("the manifest schema requires warnings", () => {

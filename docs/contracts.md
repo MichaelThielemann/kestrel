@@ -407,7 +407,7 @@ Not every file under `packages/contracts/src/` is a contract plus its test. The 
   from a read by a `content@1` step's `describe()` (`storesDocument: false` marks a step that writes `result` and may answer
   `409` without storing one), `contentChangeOf` sorts a step into a save, a removal or a
   translation removal, and `missingWriteCompanions` lists the pipelines that change a type without a module's
-  companion step for it, shaped for `kestrel.warn`. `revisions-default`, `references-default` and `links-default`
+  companion step for it, shaped for `kestrel.warn`, with the step to add in `hint`. `revisions-default`, `references-default` and `links-default`
   warn from `attach` with it; a pure helper, not a contract.
 
 ## Reads a render can see

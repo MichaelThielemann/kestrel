@@ -74,6 +74,7 @@ export function renderHuman(report: CheckReport): string {
   for (const problem of report.db?.problems ?? []) {
     lines.push(`error    ${problem.check.padEnd(17)} ${where({ module: problem.module, pipeline: problem.pipeline })}`);
     lines.push(`         ${problem.message}`);
+    if (problem.hint !== undefined) lines.push(`         hint: ${problem.hint}`);
   }
   for (const problem of report.host) {
     lines.push(`${problem.severity.padEnd(8)} ${problem.code.padEnd(17)} ${where({ pipeline: problem.pipeline, module: problem.module ?? problem.owner, file: problem.file })}`);
@@ -84,6 +85,7 @@ export function renderHuman(report: CheckReport): string {
     const detail = where({ pipeline: typeof record.pipeline === "string" ? record.pipeline : undefined, step: typeof record.step === "string" ? record.step : undefined, event: typeof record.event === "string" ? record.event : undefined, module: typeof record.module === "string" ? record.module : undefined, check: typeof record.check === "string" ? record.check : undefined });
     lines.push(`warning  ${warning.code.padEnd(17)} ${detail}`.trimEnd());
     if (typeof record.message === "string") lines.push(`         ${record.message}`);
+    if (typeof record.hint === "string") lines.push(`         hint: ${record.hint}`);
   }
   for (const item of report.notChecked) {
     const hint = report.sandbox.outside.includes(item.name) ? `; run with --run-setup ${item.name}` : "";

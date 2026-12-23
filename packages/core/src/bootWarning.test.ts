@@ -53,6 +53,19 @@ describe("module-warning", () => {
     await kestrel.stop();
   });
 
+  it("carries the fix as hint to kestrel.warnings, the manifest and the log line, and omits it when the module names none", async () => {
+    const logged: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
+    const logger: Logger = { ...silentLogger, warn: (message, data) => logged.push({ message, data }) };
+    const kestrel = await boot(input([attaching("probe/warner", (k) => {
+      k.warn?.({ ...WARNING, hint: "run probe.reset once" });
+      k.warn?.({ check: "plain", message: "plain" });
+    })], logger));
+    expect(kestrel.warnings).toEqual([{ ...EXPECTED, hint: "run probe.reset once" }, { code: "module-warning", message: "plain", module: "probe/warner", check: "plain" }]);
+    expect(kestrel.describe().warnings).toEqual(kestrel.warnings);
+    expect(logged.map((line) => line.data)).toEqual([{ module: "probe/warner", check: "probe-check", pipeline: "probe", hint: "run probe.reset once" }, { module: "probe/warner", check: "plain" }]);
+    await kestrel.stop();
+  });
+
   it("reaches a manifest another module built and kept earlier in the attach phase", async () => {
     let kept: Manifest | undefined;
     const keeper = attaching("probe/keeper", (k) => {

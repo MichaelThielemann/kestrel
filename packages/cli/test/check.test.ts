@@ -201,7 +201,7 @@ export default () => ({
 });
 
 describe("kestrel check text output", () => {
-  it("names the module, the check and the pipeline of a module warning", () => {
+  it("names the module, the check and the pipeline of a module warning, and its fix below the text", () => {
     const checked: CheckReport = {
       schema: 1,
       tool: { name: "kestrel", version: "0.0.0" },
@@ -209,13 +209,18 @@ describe("kestrel check text output", () => {
       plugins: [],
       issues: [],
       errors: [],
-      warnings: [{ code: "module-warning", message: "the probe found something odd", module: "probe/warner", check: "probe-check", pipeline: "probe" }],
+      warnings: [{ code: "module-warning", message: "the probe found something odd", module: "probe/warner", check: "probe-check", pipeline: "probe" }, { code: "module-warning", message: "the probe is not cleaned up", hint: "run probe.clean on a cron", module: "probe/warner", check: "probe-clean" }],
       notChecked: [],
       host: [],
       sandbox: { rewritten: [], consented: [], outside: [] },
     };
     const lines = renderHuman(checked).split("\n");
     expect(lines[1]).toBe("warning  module-warning    pipeline probe · module probe/warner · check probe-check");
-    expect(lines[2]).toBe("         the probe found something odd");
+    expect(lines.slice(2, 6)).toEqual([
+      "         the probe found something odd",
+      "warning  module-warning    module probe/warner · check probe-clean",
+      "         the probe is not cleaned up",
+      "         hint: run probe.clean on a cron",
+    ]);
   });
 });

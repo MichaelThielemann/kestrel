@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ok } from "@michaelthielemann/kestrel-contracts/errors";
 import type { ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
-import { OpsError } from "../errors.ts";
+import { notesOf, OpsError } from "../errors.ts";
 import { LOCATION } from "../harness.fixture.ts";
 import { jsonBytes, keys } from "../layout.ts";
 import { sha256File } from "../sqlite.ts";
@@ -25,7 +25,8 @@ afterEach(async () => {
 });
 
 const PROBLEM: DatabaseProblem = { module: "probe/module", check: "probe-check", message: "a stored thing is not declared any more" };
-const FOUND: DatabaseCheckResult = { problems: [PROBLEM], refusal: null };
+const FIX = "declare the thing again";
+const FOUND: DatabaseCheckResult = { problems: [{ ...PROBLEM, hint: FIX }], refusal: null };
 const CLEAN_CHECK: RehearsalCheck = { name: "database-check", ok: true, detail: "no problem found", accepted: [] };
 const CLEAN: DatabaseCheckResult = { problems: [], refusal: null };
 
@@ -90,8 +91,9 @@ describe("the check of the stored data at the gate and after the stop", { timeou
     expect(outcome.exitCode).toBe(0);
     expect(check).toHaveBeenCalledTimes(2);
     const run = await readUpdateRun(s.ctx, s.ctx.run.id);
-    expect(run.records.find((r) => r.step === "gate" && r.state === "done")?.data.databaseCheck).toMatchObject({ problems: [PROBLEM], accepted: [PROBLEM] });
+    expect(run.records.find((r) => r.step === "gate" && r.state === "done")?.data.databaseCheck).toEqual({ problems: [PROBLEM], accepted: [PROBLEM] });
     expect(run.records.find((r) => r.step === "database-check" && r.state === "done")?.data).toMatchObject({ problems: [PROBLEM], accepted: [PROBLEM] });
+    expect(JSON.stringify(run.records)).not.toContain(FIX);
   });
 
   it("rolls back automatically when the cutover copy shows a problem the gate did not accept", async () => {
@@ -181,13 +183,24 @@ describe("the check of the stored data in prepare", { timeout: 30_000 }, () => {
     const error = await prepare(ctx, { fullMedia: false }).then(() => null, (cause: unknown) => cause);
     expect(error).toBeInstanceOf(OpsError);
     expect(error instanceof Error ? error.message : "").toContain("database-check");
+    expect(error instanceof Error ? error.message : "").not.toContain(FIX);
+    expect(notesOf(error).hint).toBe(`probe-check: ${FIX}`);
     expect(await receipts(h)).toEqual([]);
+  });
+
+  it("shows the fix below the question at the terminal", async () => {
+    const { ctx } = await prepared(async () => FOUND);
+    const asked: string[] = [];
+    ctx.answers.prompt = async (question) => (asked.push(question), "accept");
+    await prepare(ctx, { fullMedia: false });
+    expect(asked.find((question) => question.includes(PROBLEM.message))).toContain(`${PROBLEM.message}\nhint: probe-check: ${FIX}\n`);
   });
 
   it("writes the receipt with the accepted problem once the question is answered", async () => {
     const { h, ctx } = await prepared(async () => FOUND, { "database-check": "accept" });
     const { receipt } = await prepare(ctx, { fullMedia: false });
-    expect(receipt.rehearsal.checks.find((c) => c.name === "database-check")).toMatchObject({ ok: true });
+    expect(receipt.rehearsal.checks.find((c) => c.name === "database-check")).toMatchObject({ ok: true, accepted: [PROBLEM] });
+    expect(JSON.stringify(receipt)).not.toContain(FIX);
     expect((await receipts(h)).length).toBe(1);
   });
 

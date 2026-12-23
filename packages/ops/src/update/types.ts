@@ -217,6 +217,8 @@ export interface DatabaseProblem {
   module: string;
   check: string;
   message: string;
+  /** What to do about it. It is shown to the operator and is in no journal record and no receipt. */
+  hint?: string;
 }
 
 /** What starting the release on a copy of the database found: the problems that stop a deploy and, when the start refused, why. */

@@ -82,7 +82,9 @@ const BOOT_WARNING: JsonSchema = {
   type: "object",
   properties: {
     code: { type: "string", description: "The check that produced it; a minor release may add codes" },
-    message: { type: "string" },
+    message: { type: "string", description: "What is wrong, why and what follows from it" },
+    hint: { type: "string", description: "What to do about it; absent when no fix is certain" },
+    stopsDeploy: { type: "boolean", description: "Present and true when the instance may start with the condition but must not be deployed over production data" },
   },
   required: ["code", "message"],
   additionalProperties: { type: "string", description: "The context of the condition, e.g. pipeline, step, event, key" },

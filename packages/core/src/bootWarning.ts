@@ -10,8 +10,8 @@ import { logWarn, type Logger } from "./logger.ts";
  * codes, so code reading `kestrel.warnings` must handle a `code` it does not recognize instead of
  * assuming the shape of this union's current members.
  *
- * Every field besides `code` and `message` names the context of the condition and is a string; a
- * context field a condition has no value for is absent.
+ * `hint` is what to do about it, absent when no fix is certain. Every other field besides `code` and `message` names the
+ * context of the condition; a context field a condition has no value for is absent.
  */
 export type BootWarning = UnemittedEventWarning | UnwrittenOptionalReadWarning | ModuleWarning;
 
@@ -19,6 +19,7 @@ export type BootWarning = UnemittedEventWarning | UnwrittenOptionalReadWarning |
 export interface UnemittedEventWarning {
   code: "unemitted-event";
   message: string;
+  hint?: string;
   pipeline: string;
   event: string;
 }
@@ -30,6 +31,7 @@ export interface UnemittedEventWarning {
 export interface UnwrittenOptionalReadWarning {
   code: "unwritten-optional-read";
   message: string;
+  hint?: string;
   pipeline: string;
   step: string;
   key: string;
@@ -39,6 +41,8 @@ export interface UnwrittenOptionalReadWarning {
 export interface ModuleWarning {
   code: "module-warning";
   message: string;
+  /** What to do about it; see {@link ModuleWarningInput.hint}. */
+  hint?: string;
   /** The name of the module that reported it. */
   module: string;
   /** The module's stable name of the check that found it. */
@@ -62,8 +66,8 @@ export function moduleWarningChannel(warnings: BootWarning[], built: () => Manif
         ...introspection,
         warn(input: ModuleWarningInput) {
           if (!open) throw new Error(`${module}: warn() was called after the attach phase ended; report boot warnings from attach()`);
-          const warning: ModuleWarning = { code: "module-warning", message: input.message, module, check: input.check, ...(input.pipeline === undefined ? {} : { pipeline: input.pipeline }), ...(input.stopsDeploy === true ? { stopsDeploy: true } : {}) };
-          logWarn(logger, warning.message, { module, check: warning.check, ...(warning.pipeline === undefined ? {} : { pipeline: warning.pipeline }) });
+          const warning: ModuleWarning = { code: "module-warning", message: input.message, ...(input.hint === undefined ? {} : { hint: input.hint }), module, check: input.check, ...(input.pipeline === undefined ? {} : { pipeline: input.pipeline }), ...(input.stopsDeploy === true ? { stopsDeploy: true } : {}) };
+          logWarn(logger, warning.message, { module, check: warning.check, ...(warning.pipeline === undefined ? {} : { pipeline: warning.pipeline }), ...(warning.hint === undefined ? {} : { hint: warning.hint }) });
           warnings.push(warning);
           built()?.warnings.push(warning);
         },

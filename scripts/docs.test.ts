@@ -276,7 +276,7 @@ describe("example config with an event trigger no pipeline emits", { timeout: 30
     const kestrel = await boot({ config: withBadTrigger, modules: modules, pipelines, logger: silentLogger, root: example });
     const unexpected = unexpectedBootWarnings(kestrel.warnings, []);
     await kestrel.stop();
-    expect(unexpected).toEqual([{ code: "unemitted-event", message: "event trigger listens to an event no pipeline emits via events.emit and no module declares in emits or emitsFromConfig", pipeline: "createPage", event: "content.bogus" }]);
+    expect(unexpected).toEqual([{ code: "unemitted-event", message: "event trigger listens to an event no pipeline emits via events.emit and no module declares in emits or emitsFromConfig", hint: expect.stringMatching(/^correct the event name in the trigger/) as unknown, pipeline: "createPage", event: "content.bogus" }]);
     expect(unexpected.map(formatBootWarning)).toEqual(['pipeline "createPage", event "content.bogus": event trigger listens to an event no pipeline emits via events.emit and no module declares in emits or emitsFromConfig']);
   });
 });

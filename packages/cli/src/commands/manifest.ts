@@ -32,7 +32,7 @@ function renderHuman(manifest: Manifest): string {
   sections.push("http routes\n" + renderTable(["method", "path", "pipeline"], manifest.triggers.http.map((t) => [t.method, t.path, t.pipeline])));
   sections.push("event triggers\n" + renderTable(["event", "pipeline"], manifest.triggers.events.map((t) => [t.event, t.pipeline])));
   sections.push("crons\n" + renderTable(["expression", "pipeline"], manifest.triggers.crons.map((t) => [t.expression, t.pipeline])));
-  sections.push("warnings\n" + (manifest.warnings.length === 0 ? "none" : manifest.warnings.map((w) => `${w.code}: ${w.message}`).join("\n")));
+  sections.push("warnings\n" + (manifest.warnings.length === 0 ? "none" : manifest.warnings.map((w) => `${w.code}: ${w.message}${w.hint === undefined ? "" : `\n  hint: ${w.hint}`}`).join("\n")));
   return sections.join("\n\n");
 }
 

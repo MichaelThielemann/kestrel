@@ -16,7 +16,7 @@ const scratch = (): string => {
 };
 
 const WARNINGS: BootWarning[] = [
-  { code: "module-warning", module: "content/default", check: "model-field-removed", message: "a field is gone", stopsDeploy: true },
+  { code: "module-warning", module: "content/default", check: "model-field-removed", message: "a field is gone", hint: "declare it again", stopsDeploy: true },
   { code: "module-warning", module: "probe/module", check: "note", message: "just a note" },
   { code: "unwritten-optional-read", message: "x", pipeline: "p", step: "s", key: "k" },
 ];
@@ -29,13 +29,13 @@ describe("the boot report", () => {
     expect(BOOT_REPORT_ENV).toBe("KESTREL_BOOT_REPORT");
   });
 
-  it("writes the module warnings with module, check, text and stopsDeploy into the file the variable names", () => {
+  it("writes the module warnings with module, check, text, fix and stopsDeploy into the file the variable names", () => {
     const file = join(scratch(), "report.json");
     writeBootReport(WARNINGS, { [BOOT_REPORT_ENV]: file });
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
       schema: 1,
       warnings: [
-        { module: "content/default", check: "model-field-removed", message: "a field is gone", stopsDeploy: true },
+        { module: "content/default", check: "model-field-removed", message: "a field is gone", hint: "declare it again", stopsDeploy: true },
         { module: "probe/module", check: "note", message: "just a note", stopsDeploy: false },
       ],
     });

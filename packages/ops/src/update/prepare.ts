@@ -153,11 +153,16 @@ async function rehearseOriginals(ctx: UpdateContext, database: string, store: Ob
   return { name: "originals", ok: problems.length === 0, detail, counts: { referenced: referenced.length, withoutBlob: missing.length, withoutBlobBefore: before, read: sample.length, unreadable: unreadable.length } };
 }
 
-async function rehearse(ctx: UpdateContext, plan: UpdatePlan, copy: string, options: PrepareOptions): Promise<Rehearsal> {
+async function rehearse(ctx: UpdateContext, plan: UpdatePlan, copy: string, options: PrepareOptions): Promise<{ rehearsal: Rehearsal; cause: unknown }> {
   const database = ctx.workspace.path("rehearsal.db");
   copyFileSync(copy, database);
   const timings: Record<string, number> = {};
   const checks: RehearsalCheck[] = [];
+  const causes: unknown[] = [];
+  const thrown = (name: string) => (cause: unknown): RehearsalCheck => {
+    causes.push(cause);
+    return { name, ok: false, detail: messageOf(cause) };
+  };
   const store = overlayStore(ctx.app);
   const before = (await missingOriginals(ctx, database, ctx.app)).missing.length;
   const timed = async <T>(name: string, run: () => Promise<T>): Promise<T> => {
@@ -168,8 +173,8 @@ async function rehearse(ctx: UpdateContext, plan: UpdatePlan, copy: string, opti
       timings[name] = ctx.clock() - started;
     }
   };
-  checks.push(await timed("migrate", () => rehearseStorage(ctx, plan, database, store)).catch((cause: unknown): RehearsalCheck => ({ name: "storage-migrations", ok: false, detail: messageOf(cause) })));
-  checks.push(await timed("database-check", () => rehearseDatabase(ctx, database)).catch((cause: unknown): RehearsalCheck => ({ name: "database-check", ok: false, detail: messageOf(cause) })));
+  checks.push(await timed("migrate", () => rehearseStorage(ctx, plan, database, store)).catch(thrown("storage-migrations")));
+  checks.push(await timed("database-check", () => rehearseDatabase(ctx, database)).catch(thrown("database-check")));
   if (plan.content.length > 0) {
     const blobsDir = ctx.workspace.path("rehearsal-blobs");
     mkdirSync(blobsDir, { recursive: true });
@@ -179,13 +184,13 @@ async function rehearse(ctx: UpdateContext, plan: UpdatePlan, copy: string, opti
         if (result.bootMs !== null) timings.boot = result.bootMs;
         const missing = plan.content.filter((id) => !result.applied.includes(id));
         return { name: "content-migrations", ok: missing.length === 0, detail: missing.length === 0 ? `${result.applied.length} applied` : `not applied: ${missing.join(", ")}` };
-      }).catch((cause: unknown): RehearsalCheck => ({ name: "content-migrations", ok: false, detail: messageOf(cause) })),
+      }).catch(thrown("content-migrations")),
     );
   }
   const integrity = integrityCheck(database);
   checks.push({ name: "integrity", ok: integrity === "ok", detail: integrity });
   checks.push(await timed("originals", () => rehearseOriginals(ctx, database, store, before, options.fullMedia)));
-  return { ok: checks.every((c) => c.ok), checks, timings, peakRssBytes: null, fullMedia: options.fullMedia };
+  return { rehearsal: { ok: checks.every((c) => c.ok), checks, timings, peakRssBytes: null, fullMedia: options.fullMedia }, cause: causes[0] };
 }
 
 async function preflightProblems(ctx: UpdateContext): Promise<{ problems: string[]; data: Record<string, unknown> }> {
@@ -249,11 +254,11 @@ export async function prepare(ctx: UpdateContext, options: PrepareOptions): Prom
 
     step = "rehearsal";
     await record(ctx, "rehearsal", "started", { fullMedia: options.fullMedia });
-    const rehearsal = await rehearse(ctx, plan, copy, options);
+    const { rehearsal, cause } = await rehearse(ctx, plan, copy, options);
     if (!rehearsal.ok) {
       await record(ctx, "rehearsal", "failed", { checks: rehearsal.checks, timings: rehearsal.timings });
       const message = `the rehearsal failed, no receipt was written: ${rehearsal.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.detail}`).join("; ")}`;
-      throw new OpsError(message, 1, "rehearsal");
+      throw new OpsError(message, 1, "rehearsal", { cause });
     }
     await record(ctx, "rehearsal", "done", { checks: rehearsal.checks, timings: rehearsal.timings });
 

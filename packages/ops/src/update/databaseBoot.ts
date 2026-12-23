@@ -29,7 +29,8 @@ function problemsOf(report: string): DatabaseProblem[] | null {
     const check: unknown = Reflect.get(Object(warning), "check");
     const message: unknown = Reflect.get(Object(warning), "message");
     if (typeof module !== "string" || typeof check !== "string" || typeof message !== "string") return null;
-    out.push({ module, check, message });
+    const hint: unknown = Reflect.get(Object(warning), "hint");
+    out.push({ module, check, message, ...(typeof hint === "string" ? { hint } : {}) });
   }
   return out;
 }

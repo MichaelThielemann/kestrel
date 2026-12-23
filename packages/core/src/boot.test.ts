@@ -636,8 +636,9 @@ describe("boot", () => {
     kestrel = await boot({ config: { ...baseConfig, triggers: [{ event: "page.creted", pipeline: "onCreated" }] }, modules, pipelines, logger });
     expect(warnings).toHaveLength(1);
     expect(warnings[0]?.message).toMatch(/no pipeline emits via events\.emit and no module declares in emits/);
-    expect(warnings[0]?.data).toEqual({ event: "page.creted", pipeline: "onCreated" });
-    expect(kestrel.warnings).toEqual([{ code: "unemitted-event", message: warnings[0]?.message, pipeline: "onCreated", event: "page.creted" }]);
+    const hint = "correct the event name in the trigger, or let what raises the event name it: a pipeline with events.emit, a module in emits";
+    expect(warnings[0]?.data).toEqual({ event: "page.creted", pipeline: "onCreated", hint });
+    expect(kestrel.warnings).toEqual([{ code: "unemitted-event", message: warnings[0]?.message, hint, pipeline: "onCreated", event: "page.creted" }]);
   });
 
   it("describe() carries the same boot warnings as kestrel.warnings", async () => {
@@ -1037,8 +1038,9 @@ describe("boot", () => {
     kestrel = await boot({ config, modules: { ...modules, "./guesser": guesser }, pipelines: [...pipelines, guesserCreate], logger });
     expect(warnings).toHaveLength(1);
     expect(warnings[0]?.message).toMatch(/step optionally reads "verifiedUsr" but no registered step writes it and no trigger provides it/);
-    expect(warnings[0]?.data).toEqual({ pipeline: "guesserCreate", step: "guesser.create", key: "verifiedUsr" });
-    expect(kestrel.warnings).toEqual([{ code: "unwritten-optional-read", message: warnings[0]?.message, pipeline: "guesserCreate", step: "guesser.create", key: "verifiedUsr" }]);
+    const hint = "correct the key in the reads of the step, or add the module whose step writes it";
+    expect(warnings[0]?.data).toEqual({ pipeline: "guesserCreate", step: "guesser.create", key: "verifiedUsr", hint });
+    expect(kestrel.warnings).toEqual([{ code: "unwritten-optional-read", message: warnings[0]?.message, hint, pipeline: "guesserCreate", step: "guesser.create", key: "verifiedUsr" }]);
   });
 
   it("stays quiet for an optional read whose key a registered step writes, even when that step is not used by any booted pipeline", async () => {

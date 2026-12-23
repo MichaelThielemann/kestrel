@@ -40,9 +40,9 @@ describe("the check of a database copy by the local start of the release", { tim
   });
 
   it("reads the warnings that stop a deploy from the report once the start is ready, and starts a copy", async () => {
-    const report = SERVER(`const report = process.env.${BOOT_REPORT_ENV}; writeFileSync(process.env.DB + ".seen", "yes"); writeFileSync(report, JSON.stringify({ schema: 1, warnings: [{ module: "a/b", check: "c", message: "m", stopsDeploy: true }, { module: "a/b", check: "d", message: "n", stopsDeploy: false }] }));`);
+    const report = SERVER(`const report = process.env.${BOOT_REPORT_ENV}; writeFileSync(process.env.DB + ".seen", "yes"); writeFileSync(report, JSON.stringify({ schema: 1, warnings: [{ module: "a/b", check: "c", message: "m", hint: "h", stopsDeploy: true }, { module: "a/b", check: "e", message: "o", stopsDeploy: true }, { module: "a/b", check: "d", message: "n", stopsDeploy: false }] }));`);
     const { run, database } = await check(report);
-    expect(await run(database)).toEqual({ problems: [{ module: "a/b", check: "c", message: "m" }], refusal: null });
+    expect(await run(database)).toEqual({ problems: [{ module: "a/b", check: "c", message: "m", hint: "h" }, { module: "a/b", check: "e", message: "o" }], refusal: null });
   });
 
   it("refuses when the start ends before it is ready", async () => {

@@ -158,7 +158,7 @@ Transitions of `workflow-default` judge the fields themselves. What is judged, a
 
 `revisions/default`, `references/default` and `links/default` keep an index or a history beside the
 documents, so each pipeline that changes a document of a type they keep needs their step for the same
-type. At boot each of them warns (a `module-warning` in `kestrel.warnings`, the boot goes on) for a
+type. At boot each of them warns (a `module-warning` in `kestrel.warnings`, whose `hint` names the step to add; the boot goes on) for a
 pipeline that leaves its step out:
 
 | Change of type `<t>` | `revisions/default` | `references/default` | `links/default` |
@@ -551,7 +551,13 @@ in the log.
 The text of a caught error goes into `cause`, not into `message`:
 `failure("TRANSIENT", "media: could not store the file", { cause: error })`. The log line walks the
 `cause` chain, joins its texts and takes the first `reason` and the first `hint` it meets, so the
-outer one wins. A hint is not copied into `message`, `details` or a stored record. Credentials
+outer one wins. A hint is not copied into `message`, `details` or a stored record.
+
+A boot warning (`kestrel.warn({ check, message, hint? })`) is split the same way: `message` says what is wrong, why and
+what follows from it, `hint` what to do. That hint is the one that leaves the log: it is in `kestrel.warnings`, in the
+manifest and in the answer of `insights.readManifest`, so it names settings and steps, and no account, no key of a
+store and no path of the server. A fix that can lose content names that first, and a warning without a certain fix has
+no hint. Credentials
 (passwords, tokens, API keys) belong nowhere: not in a message, not in a cause a module builds, not in
 a line it logs. A module that logs a failure itself passes
 `errorData(error)` of `@michaelthielemann/kestrel` beside its ids, which gives its line the same keys.

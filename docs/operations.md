@@ -871,9 +871,10 @@ command runs in `dir`, relative to `update.release.dir`; `node` is the Node that
 `localBoot` is required for `update prepare` and `update deploy`: besides the content migrations, the release is started
 through it on a throw-away copy of the data to check what is stored against what the release declares. The start gets
 the variable `KESTREL_BOOT_REPORT`, the path of a file. A kestrel 7 host (`kestrel start`, and the server of a host package)
-writes the warnings of its boot into that file, with module, check, text and whether the warning stops a deploy, before
+writes the warnings of its boot into that file, with module, check, text, what to do about it and whether the warning stops a deploy, before
 it answers its ready path; the tool reads the file once the start is ready and asks the question `database-check` about
-each warning that stops a deploy. A start that ends before it is ready refuses the check, as it does for the content
+each warning that stops a deploy, and shows what to do instead of accepting it below the question. An accepted warning is
+recorded and compared by module, check and text. A start that ends before it is ready refuses the check, as it does for the content
 migrations; a release that becomes ready without writing the report does too. `kestrel check --db <copy>` stays the
 check for developers and CI.
 

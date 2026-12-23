@@ -51,8 +51,9 @@ export function warnUnemittedEvents(modules: readonly ModuleDefinition[], comput
   for (const entry of events) {
     if (emitted.has(entry.event)) continue;
     const message = "event trigger listens to an event no pipeline emits via events.emit and no module declares in emits or emitsFromConfig";
-    logWarn(logger, message, { event: entry.event, pipeline: entry.pipeline });
-    warnings.push({ code: "unemitted-event", message, pipeline: entry.pipeline, event: entry.event });
+    const hint = "correct the event name in the trigger, or let what raises the event name it: a pipeline with events.emit, a module in emits";
+    logWarn(logger, message, { event: entry.event, pipeline: entry.pipeline, hint });
+    warnings.push({ code: "unemitted-event", message, hint, pipeline: entry.pipeline, event: entry.event });
   }
   return warnings;
 }

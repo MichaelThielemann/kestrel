@@ -211,9 +211,9 @@ function warnUnwrittenOptionalReads(pipelines: ReadonlyMap<string, ResolvedPipel
         if (!read.endsWith("?")) continue;
         const key = stripOptional(read);
         if (satisfied(key, triggerProvided) || satisfied(key, written)) continue;
-        const message = `step optionally reads "${key}" but no registered step writes it and no trigger provides it`;
-        logWarn(logger, message, { pipeline: pipeline.name, step: step.name, key });
-        warnings.push({ code: "unwritten-optional-read", message, pipeline: pipeline.name, step: step.name, key });
+        const text = { message: `step optionally reads "${key}" but no registered step writes it and no trigger provides it`, hint: "correct the key in the reads of the step, or add the module whose step writes it" };
+        logWarn(logger, text.message, { pipeline: pipeline.name, step: step.name, key, hint: text.hint });
+        warnings.push({ code: "unwritten-optional-read", ...text, pipeline: pipeline.name, step: step.name, key });
       }
     }
   }

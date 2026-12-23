@@ -1183,8 +1183,10 @@ the cause stands in the server log only.
 `message` is the same text the failing run returned to its caller, truncated at 500 characters;
 an unexpected throw shows only `"<pipeline>/<step>: unexpected <ErrorName>"`, and a stack never
 leaves the log. `warnings` carries the non-fatal conditions boot found (`BootWarning`, e.g. an
-event trigger whose event no pipeline emits): `{ code, message, ...context }`, every context field
-a string; a client must render a `code` it does not recognize generically. A boot warning never
+event trigger whose event no pipeline emits): `{ code, message, hint?, ...context }`. `message` says what is wrong
+and why, `hint` what to do about it; a warning without a certain fix has none, so a client shows it only when it is
+there. Every context field is a string, except `stopsDeploy: true` of a warning that is safe to start with but not to
+deploy over production data; a client must render a `code` it does not recognize generically. A boot warning never
 influences readiness or `health()`. A `module-warning` additionally names the `module` and its `check`;
 `revisions/default`, `references/default` and `links/default` report `write-without-revision`,
 `write-without-reference-index` and `write-without-link-index` with the `pipeline` that changes documents of a type
