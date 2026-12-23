@@ -496,3 +496,10 @@ describe("format timezone", () => {
     expect(v.check("docs.o", { zone: "Nowhere" }).problems.map((p) => p.path)).toEqual(["/zone"]);
   });
 });
+
+describe("a refusal without a failed keyword of its own", () => {
+  it("names oneOf when more than one alternative matches", async () => {
+    const validator = await createValidator({ ...config, schemas: { "docs.rows": { oneOf: [{ type: "object" }, { type: "object" }] } } }, dir, stubLogger());
+    expect(validator.check("docs.rows", {}).problems).toEqual([{ path: "/", message: "does not match the schema: more than one alternative of oneOf matches" }]);
+  });
+});

@@ -68,7 +68,9 @@ function format(errors: ErrorObject[] | null | undefined): Problem[] {
   }
   const kept = out.filter((p) => !p.nullBranch || !out.some((other) => other !== p && other.path.startsWith(`${p.path}/`)));
   const problems = kept.map(({ path, message }) => ({ path, message }));
-  return problems.length > 0 ? problems : [{ path: "/", message: "does not match the schema" }];
+  if (problems.length > 0) return problems;
+  const ambiguous = (errors ?? []).some((e) => e.keyword === "oneOf");
+  return [{ path: "/", message: ambiguous ? "does not match the schema: more than one alternative of oneOf matches" : "does not match the schema; the validator reported no keyword" }];
 }
 
 function unescapePointer(segment: string): string {
