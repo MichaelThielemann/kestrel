@@ -192,7 +192,7 @@ describe("consoleLogger", () => {
     expect(errorSpy.mock.calls.map((_call, index) => logLine(errorSpy.mock.calls, index))).toEqual([line, { ...line, data: "disk full" }, { ...line, data: "unreadable value" }, { ...line, data: "unreadable value" }]);
   });
 
-  describe("writes a line of bounded length and in bounded time", () => {
+  describe("writes a line of bounded length with bounded work", () => {
     const shared = (levels: number): unknown => {
       let value: unknown = { id: "a1" };
       for (let level = 0; level < levels; level += 1) value = { left: value, right: value };
@@ -211,26 +211,44 @@ describe("consoleLogger", () => {
       "long numbers": [50_000, (size) => Array.from({ length: size }, (_, index) => -(index + 0.1) * 1e-100)],
       "many errors": [1000, (size) => Array.from({ length: size }, () => new Error("y".repeat(50_000)))],
     };
+    function printed(message: string, value: unknown): { reads: number; characters: number } {
+      let reads = 0;
+      let characters = 0;
+      const watched = typeof value !== "object" || value === null ? value : new Proxy(value, { get: (target, key): unknown => ((reads += 1), Reflect.get(target, key)) });
+      const stringify = JSON.stringify.bind(JSON);
+      const spy = vi.spyOn(JSON, "stringify").mockImplementation((data: unknown) => {
+        if (typeof data === "string") characters += data.length;
+        return stringify(data);
+      });
+      try {
+        consoleLogger.error(message, { runId: "r1", value: watched, after: "not reached" });
+      } finally {
+        spy.mockRestore();
+      }
+      return { reads, characters };
+    }
+
     it.each(Object.entries(cases))("for %s", (_name, [size, of]) => {
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-      const fastest = (value: unknown): number =>
-        Math.min(
-          ...[0, 1, 2].map(() => {
-            const started = performance.now();
-            consoleLogger.error("item could not be saved", { runId: "r1", value, after: "not reached" });
-            return performance.now() - started;
-          }),
-        );
-      const quarter = fastest(of(Math.ceil(size / 4)));
-      errorSpy.mockClear();
-      const full = fastest(of(size));
-      expect(full).toBeLessThan(Math.max(500, 10 * quarter));
+      const work = printed("item could not be saved", of(size));
+      expect(work.reads).toBeLessThan(100_000);
+      expect(work.characters).toBeLessThan(400_000);
       expect(String(errorSpy.mock.calls[0]?.[0]).length).toBeLessThan(66_000);
       const line = logLine(errorSpy.mock.calls, 0);
       expect(line).toMatchObject({ level: "error", message: "item could not be saved", runId: "r1" });
       expect(JSON.stringify(line)).toMatch(/\[cut\]|more characters/);
       expect(line.after).not.toBe("not reached");
     }, 120_000);
+
+    it("without a fixed delay per line", () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const durations = [0, 1, 2, 3, 4].map(() => {
+        const started = performance.now();
+        consoleLogger.error("item could not be saved", { runId: "r1" });
+        return performance.now() - started;
+      });
+      expect(Math.min(...durations)).toBeLessThan(250);
+    });
 
     it("for a message of any length", () => {
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
