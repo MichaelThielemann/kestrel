@@ -229,7 +229,8 @@ a triggered pipeline has neither step, since that one may take every collection,
 subscribes with `events.on`. It also warns (`missed-schedules-not-reported`) for a pipeline that runs
 `workflow.loadMissed` while no pipeline runs `workflow.emitMissed`.
 
-A pipeline per collection turns the event into a message:
+A pipeline per collection turns the event into a message. Two of these steps in one pipeline, or two
+`workflow.applyScheduled`, end the run for each other's collection, and boot does not warn about it:
 
 ```ts
 definePipeline({
