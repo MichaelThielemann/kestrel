@@ -279,6 +279,28 @@ function watched() {
   return { db: { ...db, updateMany }, shown };
 }
 
+describe("a page that used up its attempts and fails again for another reason", () => {
+  it.each<[string, number, (s: Awaited<ReturnType<typeof setUp>>, id: string) => Promise<unknown>]>([
+    ["saved", 2, (s, id) => s.delivery.publish("pages", id)],
+    ["rendered again by hand", 3, (s, id) => s.delivery.republishOutput({ type: "pages", docId: id, locale: "" })],
+  ])("names the last reason everywhere and stays given up when it is %s", async (_what, staleAttempts, again) => {
+    const s = await setUp();
+    const id = await s.publish("pages", "a");
+    s.broken.set("/a", "the quote block failed");
+    expectOk(await s.delivery.publish("pages", id));
+    await s.delivery.republishOutput({ type: "pages", docId: id, locale: "" });
+    const given = { state: "error", path: "/a", staleFailed: true };
+    expect(expectOk(await s.delivery.status("pages", id))).toMatchObject([{ ...given, error: "the quote block failed", staleError: "the quote block failed" }]);
+    const marked = expectOk(await s.db.findOne<StatusRow>(STATUS, { docId: id }));
+    s.broken.set("/a", "the hero block failed");
+    await again(s, id);
+    const reason = { error: "the hero block failed", staleError: "the hero block failed" };
+    expect(expectOk(await s.db.findOne<StatusRow>(STATUS, { docId: id }))).toMatchObject({ ...reason, state: "error", staleToken: marked?.staleToken, staleAt: marked?.staleAt, staleAttempts });
+    expect(expectOk(await s.delivery.status("pages", id))).toMatchObject([{ ...given, ...reason }]);
+    expect((await s.of("pages")).failures).toMatchObject({ total: 1, outputs: [{ error: "the hero block failed", attemptsLeft: 0 }] });
+  });
+});
+
 describe("an error an earlier release stored", () => {
   const earlier = async (fields: Partial<StatusRow>, db = createFakePersistence()) => {
     const s = await setUp({ db });

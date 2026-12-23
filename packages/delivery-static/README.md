@@ -913,7 +913,9 @@ row reports `error` with the previous path. The failed render records `staleErro
 `dependencies.backoffSeconds`, up to `dependencies.maxAttempts` times; with `"events"`, set both to the event
 delivery's own values. A failed render of `delivery.publish` or `delivery.publishAll` marks its output the same
 way, as its first attempt: the loop renders it after the first backoff, and with `"events"` `delivery.resumeStale`
-raises its job once that backoff has passed. A render that throws counts as a failed attempt. Rows of a type or a
+raises its job once that backoff has passed. When one of them fails for an output that is marked already, it replaces
+`staleError` with its own reason and leaves the number of attempts as it is, also after the last one. A render that
+throws counts as a failed attempt. Rows of a type or a
 locale that is no longer delivered are never marked; the recovery pass unpublishes those of a type or locale removed
 after the first pass recorded the delivered set (see `delivery.resumeStale`).
 The loop claims up to five marked outputs at a time and renews the claim before each render; a row whose claim
