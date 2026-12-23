@@ -14,6 +14,7 @@ export { routesConfig, type Mounts, type Move, type Route, type RoutesConfig } f
 import { splitTail, tailOf, withRouteConditions, type Route } from "./routes.ts";
 import { pathOfTail, prefixSource } from "./table.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+export { SITE_REASONS, type SiteReason } from "./reasons.ts";
 
 interface Rules {
   home: string | null;

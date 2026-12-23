@@ -5,7 +5,7 @@ import { err, failure, ok, type KestrelError, type Result } from "@michaelthiele
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
-import { blockedRemoval, blockersIn, type PathBlockers } from "./blockers.ts";
+import { blockedRemoval, blockersIn, type PathBlockers, claimedConcurrently } from "./blockers.ts";
 import { collectionNewlyOnHome, treeRefusal } from "./parentRules.ts";
 import { descendants, liveWithoutSlug, lostRows, needsTranslation, translationBlockers, type TranslationBlockers } from "./translationRemoval.ts";
 import { defaultLocaleKey, localeKeys, PATHS_MOVED, routesHash, tailOf, type Mounts, type Move, type Route, type RoutesConfig } from "./routes.ts";
@@ -145,7 +145,7 @@ class Abort extends Error {
 
 function need<T>(result: Result<T, KestrelError>, from: string): T {
   if (result.ok) return result.value;
-  if (result.error.code === "TRANSIENT") throw new Abort(failure("TRANSIENT", result.error.message, { cause: result.error }));
+  if (result.error.code === "TRANSIENT") throw new Abort(failure("TRANSIENT", "site/default: could not read or write the paths", { cause: result.error }));
   throw new Error(`site/default: unexpected ${from} error ${result.error.code}: ${result.error.message}`);
 }
 
@@ -215,7 +215,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     for (const part of chunks(removed)) need(await db.deleteMany(collection, { id: { in: part } }), "persistence@2");
     for (const part of chunks(created)) {
       const written = await db.createMany<T>(collection, part);
-      if (!written.ok && written.error.code === "CONFLICT") throw new Abort(failure("CONFLICT", "site/default: a path was claimed concurrently; save again", { cause: written.error }));
+      if (!written.ok && written.error.code === "CONFLICT") throw new Abort(claimedConcurrently(format, part, written.error));
       need(written, "persistence@2");
     }
   }

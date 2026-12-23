@@ -44,7 +44,7 @@ export function checkRoutedModel(config: RoutesConfig, model: ContentModel, logg
     if (field?.type === "slug" && field.unique === true && nested) {
       problems.push(`routes.${type}: "${type}.${route.slugField}" must not be unique; it would reject the same slug under two different parents without naming the occupant`);
     } else if (field?.type === "slug" && field.unique === true) {
-      logWarn(logger, `site/default: "${type}.${route.slugField}" is unique; the public path is what must be unique, and a unique slug rejects the same slug in two places without naming the occupant`, { type });
+      logWarn(logger, `site/default: "${type}.${route.slugField}" is unique; remove unique, the public path is already unique and names the occupant`, { type });
     }
   }
   const mountable = Object.entries(routes).filter(([, r]) => r.mount).map(([t]) => t);

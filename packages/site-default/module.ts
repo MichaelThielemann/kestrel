@@ -21,6 +21,8 @@ import { checkPathWiring, checkRoutedModel, missingPathRefusals } from "./wiring
 import type { TranslationBlockers } from "./translationRemoval.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { checkHiddenBlockOrder, hiddenBlockFields, omitHiddenBlocksFromResult } from "./hidden-blocks.ts";
+import type { SiteReason } from "./reasons.ts";
+export { SITE_REASONS, type SiteReason } from "./reasons.ts";
 
 const routeSchema = z
   .object({
@@ -79,7 +81,7 @@ const indexSpec = (type: string): string => `site.indexPath:${type}`;
 
 function pathRefusals(type: string, mountsType: string, { children, mounted }: PathBlockers): DeleteRefusal[] {
   const step = indexSpec(type);
-  return [...children.map((id) => ({ reason: "child", step, type, id })), ...mounted.map((collection) => ({ reason: "mount", step, type: mountsType, collection }))];
+  return [...children.map((id) => ({ reason: "child" satisfies SiteReason, step, type, id })), ...mounted.map((collection) => ({ reason: "mount" satisfies SiteReason, step, type: mountsType, collection }))];
 }
 
 function translationPathRefusals(type: string, id: string, locale: string, { ownSlugMissing, translationIncomplete, parent, unusable, losing }: TranslationBlockers): DeleteRefusal[] {

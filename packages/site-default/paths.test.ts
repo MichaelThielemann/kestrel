@@ -2,13 +2,15 @@ import { describe, expect, it } from "vitest";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { PAGES_ROUTE, recordingEvents, routedContent, routedSite } from "./__fixtures__/routed.ts";
 import { createSiteDefault } from "./impl.ts";
 import { createSitePaths } from "./paths.ts";
+import { checkRoutedModel } from "./wiring.ts";
 import { routeWith, routesConfig, type Move, type RoutesConfig } from "./routes.ts";
-import { RUNS, type RunRow } from "./table.ts";
+import { PATHS, RUNS, type RunRow } from "./table.ts";
 
 const MODEL: ContentModel = {
   locales: ["de", "en"],
@@ -485,5 +487,35 @@ describe("site/default routed paths: a locale code with a region", () => {
     expectOk(await content.update("pages", page.id, { slug: "fete", title: "Fête", status: "published" }, { locale: "fr-CH" }));
     expect(paths.pathsOf("pages", page.id, "reachable")).toEqual({ "de-CH": "/fest", "fr-CH": "/fr-CH/fete" });
     expect(expectOk(await site.resolve("pages", "fr-CH/fete", { rules: published }))).toMatchObject({ id: page.id, _locale: "fr-CH" });
+  });
+});
+
+describe("site/default routed paths: storage refusals", () => {
+  it("names the path a concurrent save claimed", async () => {
+    const db = createFakePersistence();
+    const { content } = await routedSite({ model: MODEL, db });
+    const createMany = db.createMany.bind(db);
+    db.createMany = async (collection, rows) => (collection === PATHS ? err(failure("CONFLICT", "duplicate")) : createMany(collection, rows));
+    const error = expectErr(await content.create("pages", { slug: "news", title: "News", status: "published" }), "CONFLICT");
+    expect(error.message).toBe("site/default: path /news was claimed by a concurrent save; save again");
+    expect(error.details).toEqual({ reason: "claimed-concurrently", paths: ["/news"] });
+  });
+
+  it("keeps the text of a storage error out of the answer and in the cause", async () => {
+    const db = createFakePersistence();
+    const { content } = await routedSite({ model: MODEL, db });
+    db.createMany = async () => err(failure("TRANSIENT", "SQLITE_FULL: /srv/data/site.db"));
+    const error = expectErr(await content.create("pages", { slug: "news", title: "News", status: "published" }), "TRANSIENT");
+    expect(error.message).toBe("site/default: could not read or write the paths");
+    expect(error.cause).toMatchObject({ message: "SQLITE_FULL: /srv/data/site.db" });
+  });
+});
+
+describe("site/default routed paths: a unique slug", () => {
+  it("is logged with what to change", () => {
+    const warnings: string[] = [];
+    const model: ContentModel = { ...MODEL, types: { pages: { kind: "multi", fields: { slug: { type: "slug", required: true, unique: true }, title: { type: "text", required: true } } } } };
+    checkRoutedModel(routesConfig({ routes: { pages: { slugField: "slug" } } }), model, { ...silentLogger, warn: (message) => warnings.push(message) });
+    expect(warnings).toEqual(['site/default: "pages.slug" is unique; remove unique, the public path is already unique and names the occupant']);
   });
 });

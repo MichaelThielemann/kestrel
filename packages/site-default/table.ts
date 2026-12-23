@@ -1,5 +1,6 @@
 import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { formatPath, reservedMatch, tailOf, type Mounts, type Move, type RoutesConfig } from "./routes.ts";
+import type { SiteReason } from "./reasons.ts";
 
 export const DOCS = "site_docs";
 export const PATHS = "site_paths";
@@ -79,24 +80,7 @@ export interface PathFieldError {
 }
 
 /** The reason codes of a refused save that is not about a taken, reserved or locale-shadowed path. */
-export type PathRefusalCode =
-  | "ownParent"
-  | "parentMissing"
-  | "homeHasNoChildren"
-  | "homeHasNoParent"
-  | "homeHasSubpages"
-  | "cycle"
-  | "tooDeep"
-  | "parentWithoutSlug"
-  | "publishedBelowLosePath"
-  | "cascadeTooLarge"
-  | "ownSlugMissing"
-  | "translationIncomplete"
-  | "notMountable"
-  | "mountNotAPageId"
-  | "mountTargetMissing"
-  | "homeHoldsMount"
-  | "mountTaken";
+export type PathRefusalCode = Exclude<SiteReason, "taken" | "reserved" | "locale" | "claimed-concurrently" | "child" | "mount" | "unknown">;
 
 /**
  * A field error of a save that cannot be indexed for another reason than a path that cannot be claimed: the `reason`
