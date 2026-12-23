@@ -6,6 +6,7 @@ import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { blockedRemoval, blockersIn, type PathBlockers } from "./blockers.ts";
+import { parentRefusal } from "./parentRules.ts";
 import { descendants, liveWithoutSlug, lostRows, needsTranslation, translationBlockers, type TranslationBlockers } from "./translationRemoval.ts";
 import { defaultLocaleKey, localeKeys, PATHS_MOVED, routesHash, tailOf, type Mounts, type Move, type Route, type RoutesConfig } from "./routes.ts";
 import {
@@ -524,19 +525,9 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
 
     const parent = fresh?.[0]?.parent ?? null;
     if (fresh && route.parentField !== null && parent !== null) {
-      const field = route.parentField;
-      const parentRef = { type, id: parent };
-      if (parent === id) throw fieldError(field, "a page cannot be its own parent", "ownParent");
-      const parentRow = rowOf(type, parent);
-      if (!parentRow) throw fieldError(field, "the parent does not exist or has no path", "parentMissing", { parent: parentRef });
-      if (parentRow.parent === null && parentRow.tail === "") throw fieldError(field, "the home page cannot have subpages", "homeHasNoChildren", { parent: parentRef });
       const ownDefault = fresh.find((b) => b.locale === defaultLocale)?.own ?? null;
-      if (ownDefault !== null && ownDefault === route.home) throw fieldError(field, "the home page cannot have a parent", "homeHasNoParent");
-      let depth = 1;
-      for (let at: string | null = parent; at !== null; at = rowOf(type, at)?.parent ?? null) {
-        if (at === id) throw fieldError(field, "that parent lies below this page and would make a cycle", "cycle", { parent: parentRef });
-        if (++depth > config.maxDepth) throw fieldError(field, `the parent chain would be deeper than ${config.maxDepth} (maxDepth)`, "tooDeep", { maxDepth: config.maxDepth });
-      }
+      const refused = parentRefusal({ type, id, parent, ownDefault, route, rows: current, defaultLocale, maxDepth: config.maxDepth });
+      if (refused) throw fieldError(route.parentField, refused.message, refused.reason, refused.values);
     }
 
     if (fresh) await refuseLiveWithoutSlug(type, id, fresh, written, route);
@@ -724,7 +715,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
       return out;
     },
 
-    translationBlockers: (type, id, locale) => guarded(async () => translationBlockers({ content, format, route: routeOf(type), current: await all<DocRow>(DOCS, {}), mounts: await readMounts(), defaultLocale }, { type, id, locale })),
+    translationBlockers: (type, id, locale) => guarded(async () => translationBlockers({ content, format, route: routeOf(type), current: await all<DocRow>(DOCS, {}), mounts: await readMounts(), defaultLocale, maxDepth: config.maxDepth }, { type, id, locale })),
 
     blockersOf: (type, ids) => guarded(async () => blockersIn(type, await all<DocRow>(DOCS, { type, parent: { in: [...ids] } }), await readMounts(), config.mountTarget, ids)),
 

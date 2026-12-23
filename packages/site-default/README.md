@@ -220,7 +220,12 @@ refuse once the translation is gone, computed without removing it:
 - `translationIncomplete`: the translation of another locale would stay published under its slug without its required
   translated fields, `{ reason, step, type, id, locale }`; only with `requireTranslatedFields`.
 
-A taken or reserved path and `maxCascade` are left to the delete. Boot warns (`translation-refusals-without-paths`)
+- `ownParent`, `parentMissing`, `homeHasNoChildren`, `homeHasNoParent`, `cycle`, `tooDeep`: the parent the document
+  is stored with is one `site.indexPath` no longer accepts, `{ reason, step, type, id, locale }`.
+- `taken`, `reserved`, `locale`: a path of the document or of one below it cannot be used. One refusal per reason,
+  type and locale with `count` and `ids`, as for `publishedBelowLosePath`.
+
+`maxCascade` is left to the delete. Boot warns (`translation-refusals-without-paths`)
 for a started answer that lacks this step while the delete pipeline can be refused over paths: with a
 localized slug, documents take their path from the type or it can stay published without the translation; with one
 slug for all locales, it can stay published and `requireTranslatedFields` holds.
@@ -298,7 +303,7 @@ persistence settings:
 | `site.resolveLinks:<arg>` | Replace internal kestrel:<type>:<id> references in the <arg> document with public paths (_links map added) | `result` | `result` | ?locale: string | { _links?: object, … } | – | – | no |
 | `site.indexPath:<arg>` | Recompute the public paths of the saved <arg> (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group | `result.id?`, `params.id?`, `params.locale?`, `payload.locale?` | – | ?locale: string | – | 400 the path is reserved or starts with a locale code, or the written locale is published without a slug of its own; 409 another document holds the path; 503 the store is unavailable | – | yes |
 | `site.refusals:<arg>` | Add what site.indexPath of the pipeline ?deletedBy names refuses over, a child page or a mounted collection, to result.refusals of the <arg> referrers; a result without refusals stays without | `params.id?`, `result.referrers`, `result.refusals?` | `result.refusals?` | – | { … } | 503 the store is unavailable | – | yes |
-| `site.translationRefusals:<arg>` | Add to result.translation what site.indexPath of the pipeline ?deletedBy names refuses once that <arg> translation is gone: published pages below without a path, a published default locale without a slug, or a published locale without its required translated fields | `params.id?`, `result.translation?` | `result.translation.refusals?` | – | { … } | 503 the store is unavailable | – | yes |
+| `site.translationRefusals:<arg>` | Add to result.translation what site.indexPath of the pipeline ?deletedBy names refuses once that <arg> translation is gone: published pages below without a path, a published default locale without a slug, a published locale without its required translated fields, a refused parent, or a path that cannot be used | `params.id?`, `result.translation?` | `result.translation.refusals?` | – | { … } | 503 the store is unavailable | – | yes |
 | `site.announcePaths` | After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run | – | – | – | – | – | – | no |
 | `site.resumePaths` | Announce path changes a run left unannounced (patches the in-memory path table from the committed rows and raises site.pathsMoved) and prune announced ones older than 7 days | – | `result` | – | { announced: integer, pruned: integer, … } | 503 the store is unavailable | – | no |
 | `site.planRebuild` | Recompute every routed document's paths from content@1 outside any group (adds `rebuild` to the result) | – | `result.rebuild` | – | { rebuild: object, … } | 503 the store is unavailable | – | no |

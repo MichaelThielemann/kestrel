@@ -36,6 +36,7 @@ interface Variant {
   workflow: boolean;
   statusPerLocale: boolean;
   slugPerLocale: boolean;
+  requireTranslatedFields?: false;
 }
 
 const variants: Variant[] = [
@@ -44,6 +45,7 @@ const variants: Variant[] = [
   { name: "with a workflow per locale", workflow: true, statusPerLocale: true, slugPerLocale: true },
   { name: "with a workflow that is not per locale", workflow: true, statusPerLocale: false, slugPerLocale: true },
   { name: "with one slug and one status for all locales", workflow: false, statusPerLocale: false, slugPerLocale: false },
+  { name: "with one slug and no required translated fields", workflow: false, statusPerLocale: false, slugPerLocale: false, requireTranslatedFields: false },
 ];
 
 const WRITE = /^content\.(create|createWithId|update|removeTranslation):pages/;
@@ -63,7 +65,7 @@ function guardedByWorkflow(pipeline: PipelineDefinition): PipelineDefinition {
   });
 }
 
-async function bootExample(variant: Variant, dataDir: string, changed: PipelineDefinition[] = []): Promise<Kestrel> {
+async function bootExample(variant: Variant, dataDir: string, changed: PipelineDefinition[] = [], database = ":memory:", reservedPaths: string[] = []): Promise<Kestrel> {
   const loaded = await loadConfig(join(root, "kestrel.config.ts"));
   const config: KestrelConfigInput = {
     ...loaded,
@@ -71,10 +73,15 @@ async function bootExample(variant: Variant, dataDir: string, changed: PipelineD
     triggers: [...loaded.triggers, { http: "POST /admin/pages/:id/transitions/publish", pipeline: "transitionPagePublish" }],
     modules: loaded.modules.map((m) => {
       const own = boundaryCast<Record<string, unknown>>(m.config, "host");
-      if (m.use === "@michaelthielemann/kestrel-persistence-sqlite") return { ...m, config: { ...own, file: ":memory:" } };
+      if (m.use === "@michaelthielemann/kestrel-persistence-sqlite") return { ...m, config: { ...own, file: database } };
       if (m.use === "@michaelthielemann/kestrel-replication-sqlite") return { ...m, config: { ...own, file: join(dataDir, "replication.db") } };
       if (m.use === "@michaelthielemann/kestrel-blobstore-filesystem") return { ...m, config: { ...own, root: join(dataDir, "blobs") } };
       if (m.use === "@michaelthielemann/kestrel-workflow-default") return { ...m, config: { collections: { news: "default", ...(variant.workflow ? { pages: "default" } : {}) } } };
+      if (m.use === "@michaelthielemann/kestrel-site-default") {
+        const site = boundaryCast<{ routes: { pages: Record<string, unknown> }; reservedPaths: string[] }>(own, "host");
+        const pages = { ...site.routes.pages, ...(variant.requireTranslatedFields === false ? { requireTranslatedFields: false } : {}) };
+        return { ...m, config: { ...own, maxDepth: 3, routes: { pages }, reservedPaths: [...site.reservedPaths, ...reservedPaths] } };
+      }
       if (m.use === "@michaelthielemann/kestrel-content-default") {
         const content = boundaryCast<{ types: Record<string, { fields: Record<string, Record<string, unknown>> }> }>(own, "host");
         const { completeWhen, ...pages } = boundaryCast<{ completeWhen?: unknown; fields: Record<string, Record<string, unknown>> }>(content.types.pages, "host");
@@ -154,7 +161,7 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses for 
   };
   const reasons = (refusals: Refusal[]): string[] => [...new Set(refusals.map((refusal) => refusal.reason))].sort();
   const liveRefused = (): string[] => (variant.workflow && variant.statusPerLocale ? ["live"] : []);
-  const removalOfEnglish = (): string[] => [...liveRefused(), ...(variant.slugPerLocale ? [] : ["translationIncomplete"])];
+  const removalOfEnglish = (): string[] => [...liveRefused(), ...(variant.slugPerLocale || variant.requireTranslatedFields === false ? [] : ["translationIncomplete"])];
 
   beforeAll(async () => {
     dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-translations-"));
@@ -216,10 +223,59 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses for 
     if (missing) expect(refusals).toEqual([{ reason: "ownSlugMissing", step: "site.indexPath:pages", type: "pages", id, locale: "de" }]);
   });
 
+  it("names a parent that has become the home page", async () => {
+    const parent = await page();
+    const child = await page({ parent });
+    await translate(child);
+    await saved("PATCH", `/pages/${parent}`, { locale: "de", slug: "home" });
+    expect(await verdict(child, "en")).toEqual([{ reason: "homeHasNoChildren", step: "site.indexPath:pages", type: "pages", id: child, locale: "en" }]);
+  });
+
+  it("names a parent chain that a move has made too deep", async () => {
+    const top = await page();
+    const middle = await page({ parent: top });
+    const bottom = await page({ parent: middle });
+    await translate(bottom);
+    const elsewhere = await page({ parent: await page() });
+    await saved("PATCH", `/pages/${top}`, { locale: "de", parent: elsewhere });
+    expect(await verdict(bottom, "en")).toEqual([{ reason: "tooDeep", step: "site.indexPath:pages", type: "pages", id: bottom, locale: "en" }]);
+  });
+
   it("says nothing about a translation without a locale asked, or one the page does not have", async () => {
     const id = await page();
     expect(await answerFor(id)).not.toHaveProperty("translation");
     expect(await answerFor(id, "?locale=en")).not.toHaveProperty("translation");
+  });
+});
+
+describe("examples/minimal: a translation of a page under a path reserved after it was saved", () => {
+  it("names the reserved path the delete answers with", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-translations-"));
+    const database = join(dataDir, "content.db");
+    const call = async (kestrel: Kestrel, name: string, input: Record<string, unknown>) => kestrel.run(name, { trigger: { kind: "http", name: "test" }, ...input });
+    const session = async (kestrel: Kestrel) => {
+      const login = await call(kestrel, "login", { body: { username: "admin", password: "kestrel-demo" }, payload: { username: "admin", password: "kestrel-demo" } });
+      return { authorization: `Bearer ${boundaryCast<{ token: string }>(login.result, "json").token}` };
+    };
+    const before = await bootExample(variants[0]!, dataDir, [], database);
+    const headers = await session(before);
+    const body = { slug: "shop", title: "Shop", status: "draft", locale: "de" };
+    const { id } = boundaryCast<{ id: string }>((await call(before, "createPage", { headers, body, payload: body })).result, "json");
+    const english = { locale: "en", slug: "shop", title: "Shop", status: "draft" };
+    expect((await call(before, "updatePage", { headers, params: { id }, body: english, payload: english })).status).toBe(200);
+    await before.stop();
+
+    const after = await bootExample(variants[0]!, dataDir, [], database, ["/shop"]);
+    const again = await session(after);
+    const answer = await call(after, "pageReferrers", { headers: again, params: { id }, payload: { locale: "en" }, query: { locale: "en" } });
+    const { translation } = boundaryCast<{ translation: { refusals: Refusal[] } }>(answer.result, "json");
+    expect([...new Set(translation.refusals.map((refusal) => refusal.reason))]).toEqual(["reserved"]);
+    expect(translation.refusals[0]).toEqual({ reason: "reserved", step: "site.indexPath:pages", type: "pages", locale: "de", count: 1, ids: [id] });
+    const deletion = await call(after, "deletePageTranslation", { headers: again, params: { id, locale: "en" } });
+    expect(deletion.status).toBe(400);
+    expect(deletion.details).toMatchObject({ fields: [{ reason: "reserved" }] });
+    await after.stop();
+    rmSync(dataDir, { recursive: true, force: true });
   });
 });
 

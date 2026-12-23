@@ -15231,7 +15231,7 @@
                     "properties": {
                       "reason": {
                         "type": "string",
-                        "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\" (for a translation), or a reason of another step"
+                        "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"homeHasNoChildren\", \"tooDeep\", \"taken\", \"reserved\", \"locale\" and the other parent reasons (for a translation), or a reason of another step"
                       },
                       "step": {
                         "type": "string",
@@ -15243,7 +15243,7 @@
                       },
                       "id": {
                         "type": "string",
-                        "description": "the id of the blocking document; absent for a mount and for \"publishedBelowLosePath\""
+                        "description": "the id of the blocking document; absent for a mount and for a refusal that stands for several documents"
                       },
                       "locale": {
                         "type": "string",
@@ -15251,7 +15251,7 @@
                       },
                       "count": {
                         "type": "integer",
-                        "description": "how many documents of this type \"publishedBelowLosePath\" stands for"
+                        "description": "how many documents of this type the refusal stands for"
                       },
                       "ids": {
                         "type": "array",
@@ -15535,7 +15535,7 @@
       "factory": true,
       "description": {
         "effect": "read",
-        "summary": "Add to result.translation what site.indexPath of the pipeline ?deletedBy names refuses once that <arg> translation is gone: published pages below without a path, a published default locale without a slug, or a published locale without its required translated fields",
+        "summary": "Add to result.translation what site.indexPath of the pipeline ?deletedBy names refuses once that <arg> translation is gone: published pages below without a path, a published default locale without a slug, a published locale without its required translated fields, a refused parent, or a path that cannot be used",
         "reads": [
           "params.id?",
           "result.translation?"
@@ -33887,7 +33887,7 @@
                     "properties": {
                       "reason": {
                         "type": "string",
-                        "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\" (for a translation), or a reason of another step"
+                        "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"homeHasNoChildren\", \"tooDeep\", \"taken\", \"reserved\", \"locale\" and the other parent reasons (for a translation), or a reason of another step"
                       },
                       "step": {
                         "type": "string",
@@ -33899,7 +33899,7 @@
                       },
                       "id": {
                         "type": "string",
-                        "description": "the id of the blocking document; absent for a mount and for \"publishedBelowLosePath\""
+                        "description": "the id of the blocking document; absent for a mount and for a refusal that stands for several documents"
                       },
                       "locale": {
                         "type": "string",
@@ -33907,7 +33907,7 @@
                       },
                       "count": {
                         "type": "integer",
-                        "description": "how many documents of this type \"publishedBelowLosePath\" stands for"
+                        "description": "how many documents of this type the refusal stands for"
                       },
                       "ids": {
                         "type": "array",
@@ -34069,7 +34069,7 @@
                       "properties": {
                         "reason": {
                           "type": "string",
-                          "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\" (for a translation), or a reason of another step"
+                          "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"homeHasNoChildren\", \"tooDeep\", \"taken\", \"reserved\", \"locale\" and the other parent reasons (for a translation), or a reason of another step"
                         },
                         "step": {
                           "type": "string",
@@ -34081,7 +34081,7 @@
                         },
                         "id": {
                           "type": "string",
-                          "description": "the id of the blocking document; absent for a mount and for \"publishedBelowLosePath\""
+                          "description": "the id of the blocking document; absent for a mount and for a refusal that stands for several documents"
                         },
                         "locale": {
                           "type": "string",
@@ -34089,7 +34089,7 @@
                         },
                         "count": {
                           "type": "integer",
-                          "description": "how many documents of this type \"publishedBelowLosePath\" stands for"
+                          "description": "how many documents of this type the refusal stands for"
                         },
                         "ids": {
                           "type": "array",
@@ -34940,7 +34940,7 @@
                     "properties": {
                       "reason": {
                         "type": "string",
-                        "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\" (for a translation), or a reason of another step"
+                        "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"homeHasNoChildren\", \"tooDeep\", \"taken\", \"reserved\", \"locale\" and the other parent reasons (for a translation), or a reason of another step"
                       },
                       "step": {
                         "type": "string",
@@ -34952,7 +34952,7 @@
                       },
                       "id": {
                         "type": "string",
-                        "description": "the id of the blocking document; absent for a mount and for \"publishedBelowLosePath\""
+                        "description": "the id of the blocking document; absent for a mount and for a refusal that stands for several documents"
                       },
                       "locale": {
                         "type": "string",
@@ -34960,7 +34960,7 @@
                       },
                       "count": {
                         "type": "integer",
-                        "description": "how many documents of this type \"publishedBelowLosePath\" stands for"
+                        "description": "how many documents of this type the refusal stands for"
                       },
                       "ids": {
                         "type": "array",
@@ -35053,7 +35053,7 @@
                         "properties": {
                           "reason": {
                             "type": "string",
-                            "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\" (for a translation), or a reason of another step"
+                            "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"homeHasNoChildren\", \"tooDeep\", \"taken\", \"reserved\", \"locale\" and the other parent reasons (for a translation), or a reason of another step"
                           },
                           "step": {
                             "type": "string",
@@ -35065,7 +35065,7 @@
                           },
                           "id": {
                             "type": "string",
-                            "description": "the id of the blocking document; absent for a mount and for \"publishedBelowLosePath\""
+                            "description": "the id of the blocking document; absent for a mount and for a refusal that stands for several documents"
                           },
                           "locale": {
                             "type": "string",
@@ -35073,7 +35073,7 @@
                           },
                           "count": {
                             "type": "integer",
-                            "description": "how many documents of this type \"publishedBelowLosePath\" stands for"
+                            "description": "how many documents of this type the refusal stands for"
                           },
                           "ids": {
                             "type": "array",
@@ -35117,7 +35117,7 @@
           "module": "site/default",
           "description": {
             "effect": "read",
-            "summary": "Add to result.translation what site.indexPath of deletePageTranslation refuses once that pages translation is gone: published pages below without a path, a published default locale without a slug, or a published locale without its required translated fields",
+            "summary": "Add to result.translation what site.indexPath of deletePageTranslation refuses once that pages translation is gone: published pages below without a path, a published default locale without a slug, a published locale without its required translated fields, a refused parent, or a path that cannot be used",
             "reads": [
               "params.id?",
               "result.translation?"
@@ -35267,7 +35267,7 @@
                       "properties": {
                         "reason": {
                           "type": "string",
-                          "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\" (for a translation), or a reason of another step"
+                          "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"homeHasNoChildren\", \"tooDeep\", \"taken\", \"reserved\", \"locale\" and the other parent reasons (for a translation), or a reason of another step"
                         },
                         "step": {
                           "type": "string",
@@ -35279,7 +35279,7 @@
                         },
                         "id": {
                           "type": "string",
-                          "description": "the id of the blocking document; absent for a mount and for \"publishedBelowLosePath\""
+                          "description": "the id of the blocking document; absent for a mount and for a refusal that stands for several documents"
                         },
                         "locale": {
                           "type": "string",
@@ -35287,7 +35287,7 @@
                         },
                         "count": {
                           "type": "integer",
-                          "description": "how many documents of this type \"publishedBelowLosePath\" stands for"
+                          "description": "how many documents of this type the refusal stands for"
                         },
                         "ids": {
                           "type": "array",

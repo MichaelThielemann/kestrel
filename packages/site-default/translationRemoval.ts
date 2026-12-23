@@ -5,7 +5,8 @@ import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/hel
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Mounts, Route } from "./routes.ts";
-import { baseOfRows, derive, docKey, prefixSource, type Base, type DocRow, type Formatter } from "./table.ts";
+import { parentRefusal } from "./parentRules.ts";
+import { baseOfRows, derive, docKey, prefixSource, rowId, type Base, type DocRow, type Formatter } from "./table.ts";
 
 /** The documents of `roots` and every document whose path starts with one of theirs, as `type/id` keys. */
 export function descendants(format: Formatter, bases: readonly Base[], mounts: Mounts, roots: readonly string[]): Set<string> {
@@ -65,8 +66,8 @@ export function localizedFields(content: Content, type: string): Set<string> {
   return new Set(Object.entries(content.model().types[type]?.fields ?? {}).flatMap(([name, raw]) => (contentFieldDefinition(raw).localized === true ? [name] : [])));
 }
 
-/** The published documents of one type that would lose their path in one locale, their ids in path order. */
-export interface LosingDocuments {
+/** The documents of one type that one reason holds in one locale, their ids in path order. */
+export interface BlockedDocuments {
   type: string;
   locale: string;
   ids: string[];
@@ -77,7 +78,12 @@ export interface TranslationBlockers {
   ownSlugMissing: boolean;
   /** The translation is of another locale, would stay published under its slug, and the route requires translated fields. */
   translationIncomplete: boolean;
-  losing: LosingDocuments[];
+  /** Why the parent of the document is refused, `null` when it is not. */
+  parent: string | null;
+  /** The documents whose path cannot be used, by the `reason` of the refusal: `"taken"`, `"reserved"` or `"locale"`. */
+  unusable: Array<BlockedDocuments & { reason: string }>;
+  /** The published documents that would lose their path. */
+  losing: BlockedDocuments[];
 }
 
 export interface TranslationRemovalState {
@@ -87,6 +93,7 @@ export interface TranslationRemovalState {
   current: readonly DocRow[];
   mounts: Mounts;
   defaultLocale: string;
+  maxDepth: number;
 }
 
 async function liveAfterRemoval(content: Content, type: string, id: string, locale: string, liveWhen: Filter, emptied: ReadonlySet<string>): Promise<boolean> {
@@ -99,31 +106,46 @@ async function liveAfterRemoval(content: Content, type: string, id: string, loca
 }
 
 /** What `site.indexPath` would refuse once the translation is gone, derived from the stored rows with that slug taken away. */
-export async function translationBlockers({ content, format, route, current, mounts, defaultLocale }: TranslationRemovalState, target: { type: string; id: string; locale: string }): Promise<TranslationBlockers> {
+export async function translationBlockers({ content, format, route, current, mounts, defaultLocale, maxDepth }: TranslationRemovalState, target: { type: string; id: string; locale: string }): Promise<TranslationBlockers> {
   const { type, id, locale } = target;
   const key = docKey(type, id);
   const stored = current.find((r) => r.type === type && r.docId === id && r.locale === locale);
-  if (stored === undefined) return { ownSlugMissing: false, translationIncomplete: false, losing: [] };
+  if (stored === undefined) return { ownSlugMissing: false, translationIncomplete: false, parent: null, unusable: [], losing: [] };
   const emptied = localizedFields(content, type);
   const own = emptied.has(route.slugField) ? null : stored.own;
   const live = await liveAfterRemoval(content, type, id, locale, route.liveWhen, emptied);
   const bases = baseOfRows(current).map((base) => (docKey(base.type, base.docId) === key && base.locale === locale ? { ...base, own, slug: own, live } : base));
   const moving = descendants(format, bases, mounts, [key]);
-  const { rows } = derive(format, bases, current, mounts);
-  const pathBefore = new Map(current.map((r) => [r.id, r.tail ?? ""]));
-  const lost = lostRows(rows, current, moving, { key, locale }).sort((a, b) => {
-    const [left, right] = [pathBefore.get(a.id) ?? "", pathBefore.get(b.id) ?? ""];
-    return left < right ? -1 : left > right ? 1 : a.docId < b.docId ? -1 : 1;
+  const { rows, conflicts } = derive(format, bases, current, mounts);
+  const unusable = conflicts.flatMap((conflict) => {
+    const reason = conflict.winner === null ? conflict.reason : "taken";
+    return conflict.losers.filter((loser) => moving.has(docKey(loser.type, loser.id))).map((loser) => ({ reason, type: loser.type, id: loser.id, locale: conflict.locale }));
   });
-  const losing = new Map<string, LosingDocuments>();
-  for (const row of lost) {
-    const group = losing.get(`${row.type}/${row.locale}`) ?? { type: row.type, locale: row.locale, ids: [] };
-    group.ids.push(row.docId);
-    losing.set(`${row.type}/${row.locale}`, group);
-  }
+  const conflicted = new Set(unusable.map((u) => rowId(u.type, u.id, u.locale)));
+  const pathBefore = new Map(current.map((r) => [r.id, r.tail ?? ""]));
+  const inPathOrder = <T extends { type: string; id: string; locale: string }>(documents: T[]): T[] => {
+    const keyOf = (d: T): string => `${pathBefore.get(rowId(d.type, d.id, d.locale)) ?? ""}\u0000${d.id}`;
+    return documents.sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0));
+  };
+  const lost = lostRows(rows, current, moving, { key, locale }).filter((row) => !conflicted.has(row.id)).map((row) => ({ reason: "publishedBelowLosePath", type: row.type, id: row.docId, locale: row.locale }));
+  const ownDefault = locale === defaultLocale ? own : (current.find((r) => r.type === type && r.docId === id && r.locale === defaultLocale)?.own ?? null);
+  const refused = route.parentField === null || stored.parent === null ? undefined : parentRefusal({ type, id, parent: stored.parent, ownDefault, route, rows: current, defaultLocale, maxDepth });
   return {
     ownSlugMissing: locale === defaultLocale && liveWithoutSlug({ own, live }),
     translationIncomplete: route.requireTranslatedFields && needsTranslation({ live, own, locale }, defaultLocale),
-    losing: [...losing.values()],
+    parent: refused?.reason ?? null,
+    unusable: grouped(inPathOrder(unusable)),
+    losing: grouped(inPathOrder(lost)).map(({ type: owner, locale: at, ids }) => ({ type: owner, locale: at, ids })),
   };
+}
+
+function grouped(documents: ReadonlyArray<{ reason: string; type: string; id: string; locale: string }>): Array<BlockedDocuments & { reason: string }> {
+  const groups = new Map<string, BlockedDocuments & { reason: string }>();
+  for (const { reason, type, id, locale } of documents) {
+    const key = `${reason}/${type}/${locale}`;
+    const group = groups.get(key) ?? { reason, type, locale, ids: [] };
+    group.ids.push(id);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
 }
