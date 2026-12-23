@@ -345,7 +345,7 @@ describe("persistence/sqlite reportStorageFaults", () => {
       } finally {
         DatabaseSync.prototype.prepare = original;
       }
-      expect(module.health!(db)).toEqual(reportStorageFaults ? { ok: false, reason: "persistence/sqlite: storage fault storage-full: database or disk is full", restartRequired: false } : { ok: true });
+      expect(module.health!(db)).toEqual(reportStorageFaults ? { ok: false, reason: "persistence/sqlite: storage fault storage-full: no space left", restartRequired: false } : { ok: true });
       await module.teardown!(db);
     }
   });

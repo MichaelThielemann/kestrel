@@ -130,7 +130,7 @@ from `BEGIN IMMEDIATE`. A call still waiting when `acquireTimeoutMs` runs out an
 `Err(TRANSIENT)`, a group a failed `begin`, and neither runs afterwards, even if the connection
 frees up in that same moment. A group that outlasts `scopeTimeoutMs` rolls back and answers
 `TRANSIENT` with `details: { reason: "scope-timeout", pipeline }`; the answer for a call or group that
-timed out waiting carries no `reason`. `checkpoint()` and `snapshot()` wait for their turn without this
+timed out waiting carries no `reason`. Both messages name the limit that ran out. `checkpoint()` and `snapshot()` wait for their turn without this
 budget. `acquireTimeoutMs` defaults to `busyTimeoutMs + 10000` (`15000` when `busyTimeoutMs`
 is also left at its own default of `5000`). Setup rejects an explicit `acquireTimeoutMs` that does not
 exceed `busyTimeoutMs`, naming the key – `BEGIN IMMEDIATE` blocks the event loop for up to
@@ -158,14 +158,18 @@ underneath the group so its state cannot be read, the module can neither finish 
 nor prove it finished. It then marks the store unusable: from that point every call answers
 `Err(TRANSIENT)`, naming the reason and that the process needs a restart, because serving writes
 from that connection could turn one incident into silent corruption. That covers the calls and
-groups already waiting for their turn too: none of them runs on the connection. A group answers a
-failed `begin` with that error, and `checkpoint()`/`snapshot()` reject with an error the steps
+groups already waiting for their turn too: none of them runs on the connection. The log line of the rollback names its
+cause. A group answers a failed `begin` with that error, and `checkpoint()`/`snapshot()` reject with an error the steps
 answer as the same `TRANSIENT`. The transaction `createMany` runs on its own outside a group is
 treated the same way: when its `ROLLBACK` fails with the transaction still open, that `createMany`
 answers the same `Err(TRANSIENT)`, or rethrows the wiring error it was rolling back for. A
 `ROLLBACK` that fails because SQLite already rolled the transaction back on its own (after some I/O
 errors, for example) leaves no transaction open, so it is not a failed rollback and the store stays
 usable.
+
+**A `BEGIN` or `COMMIT` that fails on the storage**, such as a full disk, answers `Err(TRANSIENT)` with the cause in
+`details.reason` and `retryable: false`, and none of the changes are stored: a group with the phase `begin` or `commit`,
+a `createMany` outside a group with the same text.
 
 The module declares `health()`, synchronous and with no I/O, which reports that unusable state as
 `{ ok: false, reason, restartRequired: true }`, a storage fault as described below, and otherwise `{ ok: true }`;
@@ -177,8 +181,9 @@ lock contention, a busy database, a unique conflict and a wiring error never cha
 (`CORRUPT`) or foreign (`NOTADB`) database file or a read-only database (`READONLY`) throws or answers exactly
 as it does with `reportStorageFaults: false`, on every method including `checkpoint()` and `snapshot()`; with
 `reportStorageFaults: true` (the default) `health()` also remembers the first such fault of that
-store and reports `{ ok: false, reason: "persistence/sqlite: storage fault <reason>: <SQLite message>",
-restartRequired: false }` from then on. The reason is `storage-full`, `storage-read-only`, `storage-io-failed` for an I/O
+store and reports `{ ok: false, reason: "persistence/sqlite: storage fault <reason>: <cause>",
+restartRequired: false }` from then on. The text of SQLite is in the log line of the call
+that failed. The reason is `storage-full`, `storage-read-only`, `storage-io-failed` for an I/O
 error or `storage-damaged` for a corrupt or foreign file, as `helpers/storage-reason` of the contracts package names them.
 An I/O error does not say that the data is damaged: SQLite also answers it for an exhausted quota or a file size limit, so
 free space first, and restore a backup only when `PRAGMA integrity_check` reports damage. The report holds until the process restarts, since nothing proves

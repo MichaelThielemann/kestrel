@@ -276,7 +276,7 @@ describe("every BEGIN/COMMIT/ROLLBACK failure inside the scope becomes a value",
       expect(after.error.status).toBe(503);
       expect(after.error.retryable).toBe(true);
       expect(after.error.details?.retryAfterSeconds).toBeGreaterThan(1);
-      expect(after.error).toMatchObject({ message: expect.stringContaining("restart the process") as unknown, details: { reason: "store-unusable" } });
+      expect(after.error).toMatchObject({ message: expect.stringContaining("until the process restarts") as unknown, details: { reason: "store-unusable" } });
     }
     db.close();
   });
@@ -442,7 +442,7 @@ describe("the late-call warning and the rollback-failure error go through the gi
     expectOk(await db.ensureCollection("rows", { name: "string" }));
     await withPatchedExec([{ sql: "ROLLBACK", error: () => new Error("simulated rollback failure") }], () => db.scope({ pipeline: "p", group: 1 }, async () => "rollback"));
     expect(errors.length).toBeGreaterThanOrEqual(1);
-    expect(errors[0]?.message).toMatch(/rollback failed; the store is now unusable/);
+    expect(errors[0]?.message).toMatch(/rollback failed; the store refuses every call until the process restarts/);
     db.close();
   });
 

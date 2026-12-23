@@ -51,7 +51,12 @@ section and later are checked against the rule reference.
   Upgrade rule: none, by hand
 - `persistence-sqlite`: the health text of a storage fault names the reason, `storage fault storage-full: …`, where it was
   `storage fault FULL: …`; `IOERR` is `storage-io-failed`, `CORRUPT` and `NOTADB` are `storage-damaged`,
-  `READONLY` is `storage-read-only`.
+  `READONLY` is `storage-read-only`. The text of the cause follows the reason, `no space left`, where the text of SQLite did.
+  Upgrade rule: none, by hand
+- `persistence-sqlite`: an atomic group that the storage keeps from beginning or committing answers 503 `TRANSIENT` with
+  `retryable: false` and the cause in `details.reason`, where it was 500 `INTERNAL` with the text of SQLite. A `createMany`
+  outside a group answers the same for its commit, where `retryable` was `true`. The messages of a group that ran too long
+  and of a call that waited too long name the limit, and no message carries the text of SQLite any more.
   Upgrade rule: none, by hand
 - `ops`: `status` reports the protection of the replica as `unknown` when the store rejects the key itself
   (`InvalidAccessKeyId`, `SignatureDoesNotMatch`), where every 403 counted as `yes`.
@@ -131,7 +136,7 @@ section and later are checked against the rule reference.
   doing, where it was the text of the database.
   Upgrade rule: none, by hand
 - `persistence-sqlite`: after a failed rollback, `details.reason` of every call is `store-unusable`, where it was a
-  sentence; the message says to restart the process.
+  sentence; the message says that the store refuses every call until the process restarts.
   Upgrade rule: none, by hand
 - `audit-persistence`: the lines of a security entry that was not stored and of entries that could not be counted are
   `audit/persistence: the security entry <event> was not recorded` and
