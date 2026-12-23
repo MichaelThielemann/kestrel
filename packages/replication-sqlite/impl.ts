@@ -18,8 +18,8 @@ import { asFailure } from "./causes.ts";
 import { copyBackOnWorker, prepareCopyBack, restartOnWorker, type CopyBack } from "./copyBack.ts";
 import { guardDatabaseFiles, shipAfterLoss } from "./databaseFiles.ts";
 import { createListingCache } from "./listingCache.ts";
-import { diverged, findTail, readTail, sameLog, TailReader, UNKNOWN_END, type CommittedTail, type WalPosition } from "./logTail.ts";
-import { applySegments, readVerified, SEGMENT_TARGET_BYTES, type Checks } from "./segmentReads.ts";
+import { diverged, findTail, readTail, indexInvalid, sameLog, TailReader, type CommittedTail, type WalPosition } from "./logTail.ts";
+import { applySegments, damagedImage, readVerified, SEGMENT_TARGET_BYTES, type Checks } from "./segmentReads.ts";
 import { readSnapshot, type WalState } from "./snapshot.ts";
 import { databasePath, removeLossNote, writeLossNote } from "./lossNote.ts";
 import { applySegment, FRAME_HEADER_SIZE, frameSize, WAL_HEADER_SIZE } from "./wal.ts";
@@ -387,7 +387,7 @@ export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target:
     const verdict = checkImage(part);
     if (verdict !== "ok") {
       removeImage(part);
-      return err(failure("TRANSIENT", `replication/sqlite: restored image of generation ${generation} (up to ${stamp(at)}) failed quick_check: ${verdict}`));
+      return err(damagedImage(generation, stamp(at), verdict));
     }
     renameSync(part, outFile);
   } catch (e) {
@@ -693,7 +693,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     if (settling) await settling;
     if (closed) return ok(null);
     const index = await guard.openIndex();
-    if (index === null) return err(guard.lost() ? loss.error() : UNKNOWN_END);
+    if (isErr(index)) return guard.lost() ? err(loss.error()) : index;
     const halted = (): boolean => closed || (stopping && generation !== null);
     reading = true;
     let copyBack: CopyBack | null = null;
@@ -705,11 +705,11 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
         copyBack.start();
         await copyBack.done;
       }
-      const read = await readSnapshot({ file, walFile, probe: walState, committed: index, now, stopped: halted });
+      const read = await readSnapshot({ file, walFile, probe: walState, committed: index.value.read, now, stopped: halted });
       if (guard.lost()) return err(loss.error());
       if (read === "stopped") return ok(null);
-      if (read === "unknown") return err(failure("TRANSIENT", "replication/sqlite: could not read how far the write-ahead log is committed, so no snapshot was taken"));
       if (read === "unsettled") return err(failure("TRANSIENT", "replication/sqlite: the WAL kept starting over while the snapshot read it; the next run tries again"));
+      if (typeof read === "string") return err(indexInvalid(index.value.file, read));
       const { image, position, at } = read;
       snapshotOrder = Math.max(at, newestListed + 1, snapshotOrder + 1);
       const gen = `${stamp(snapshotOrder)}-${orderKey(snapshotOrder)}${orderKey(at)}${randomBytes(10).toString("hex")}`;
@@ -751,6 +751,13 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     return snap.value === null ? err(CLOSED) : ok(result);
   };
 
+  const startOverAndShip = async (shipped: { bytes: number; frames: number }): Promise<Result<{ bytes: number; frames: number }, BlobstoreError>> => {
+    const started = await startOver(shipped);
+    if (isErr(started)) return started;
+    const rest = await shipNewFrames();
+    return isErr(rest) ? rest : ok({ bytes: shipped.bytes + rest.value.bytes, frames: shipped.frames + rest.value.frames });
+  };
+
   const shipNewFrames = async (): Promise<Result<{ bytes: number; frames: number }, BlobstoreError>> => {
     const currentGeneration = generation;
     if (currentGeneration === null) return ok({ bytes: 0, frames: 0 });
@@ -759,10 +766,12 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     const handle = await guard.openWal(walFile);
     if (handle === null) return ok({ bytes: 0, frames: 0 });
     try {
-      const found = await findTail(cursor, await guard.openIndex(), handle);
+      const index = await guard.openIndex();
+      if (isErr(index)) return guard.lost() ? err(loss.error()) : index;
+      const found = await findTail(cursor, index.value, handle);
       if (isErr(found)) return found;
       if (found.value === "nothing") return ok({ bytes: 0, frames: 0 });
-      if (found.value === "diverged") return await startOver({ bytes: 0, frames: 0 });
+      if (found.value === "diverged") return await startOverAndShip({ bytes: 0, frames: 0 });
       let at = continueFrom(found.value.at);
       const reader = new TailReader(found.value);
       const shipped = { bytes: 0, frames: 0 };
@@ -788,7 +797,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
         const emitted = await emit();
         if (isErr(emitted)) return emitted;
       }
-      if (!reader.complete()) return await startOver(shipped);
+      if (!reader.complete()) return await startOverAndShip(shipped);
       const emitted = await emit();
       return isErr(emitted) ? emitted : ok(shipped);
     } finally {
@@ -832,7 +841,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     const currentGeneration = generation;
     if (currentGeneration === null) return ok({ done: false, failed: false, bytes: 0, frames: 0 });
     const index = await guard.openIndex();
-    if (index === null) return guard.lost() ? ok({ done: false, failed: false, bytes: 0, frames: 0 }) : err(UNKNOWN_END);
+    if (isErr(index)) return guard.lost() ? ok({ done: false, failed: false, bytes: 0, frames: 0 }) : index;
     let bytes = 0;
     let frames = 0;
     let failed = false;
@@ -861,17 +870,17 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       try {
         if (stopping) return ended(false);
         const tail = underWriteLock(() => {
-          const read = readTail(cursor, index, walFile);
-          if (read === "moved" || read === "diverged") return read;
+          const read = readTail(cursor, index.value, walFile);
+          if (isErr(read) || read.value === "diverged") return read;
           release();
           holdRead();
           copyBack.start();
           return read;
         });
         if (tail === "busy") return ended(false);
-        if (tail === "moved") return err(UNKNOWN_END);
-        if (tail === "diverged") return await startOver({ done: false, failed, bytes, frames });
-        kept(tail);
+        if (isErr(tail)) return tail;
+        if (tail.value === "diverged") return await startOver({ done: false, failed, bytes, frames });
+        kept(tail.value);
         await copyBack.done;
       } finally {
         copyBack.cancel();
@@ -880,19 +889,20 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     }
     if (stopping) return ended(false);
     const finished = underWriteLock(() => {
-      const tail = readTail(cursor, index, walFile);
-      if (tail === "moved" || tail === "diverged") return tail;
+      const read = readTail(cursor, index.value, walFile);
+      if (isErr(read)) return read;
+      if (read.value === "diverged") return read.value;
       release();
       try {
-        return { tail, state: writeBack.attempt(() => writeBack.checkpoint(conn, "PASSIVE")) };
+        return ok({ tail: read.value, state: writeBack.attempt(() => writeBack.checkpoint(conn, "PASSIVE")) });
       } finally {
         holdRead();
       }
     });
     if (finished === "busy") return ended(false);
-    if (finished === "moved") return err(UNKNOWN_END);
     if (finished === "diverged") return startOver({ done: false, failed, bytes, frames });
-    const { tail, state } = finished;
+    if (isErr(finished)) return finished;
+    const { tail, state } = finished.value;
     kept(tail);
     failed = state === "failed";
     return ended(state !== "failed" && state.busy === 0 && state.log === state.checkpointed);

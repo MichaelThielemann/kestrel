@@ -1264,6 +1264,11 @@ section and later are checked against the rule reference.
 - `persistence-sqlite`: when a commit fails with a read or write error, the message says that a crash before the next
   successful write can bring the changes back, and the log line says what to check. SQLite rolls such a commit back, but
   its pages can stay in the write-ahead log.
+- `replication-sqlite`: a restore whose rebuilt database fails SQLite's `quick_check` answers `retryable: false` with
+  `details.reason: "restored-image-damaged"`, where `retryable` was `true` and the message held the whole answer of SQLite,
+  which is in the log line now. The boot error names the way back to an earlier time.
+- `replication-sqlite`: a sync, a snapshot, a prepared restore and a stop fail with `TRANSIENT` when the `-shm` file does
+  not tell how far the write-ahead log is committed, with `details.reason` `wal-index-invalid` or `wal-index-missing`.
 - `replication-sqlite`: the note `sync-behind` names the reason the last sync failed for, where it could hold the text of
   an exception; that text is in the log line under `cause`. A start that the store keeps from reading the replica names
   the fix behind the reason in its boot error.
@@ -1395,8 +1400,9 @@ section and later are checked against the rule reference.
   disk was full, and was rolled back, could reach the replica all the same. Later writes were then missing from the
   replica, and after the next checkpoint it could not be restored at all, while every sync reported success. Segments and
   snapshots now end at the last frame SQLite committed, and a WAL that does not go on where the replica ends starts a new
-  generation. When the disk was full under 6.x, the replica needs
-  [three steps before the update](docs/upgrading.md#replication-sqlite-a-full-disk-under-6x).
+  generation. An app on a disk that is empty at every start needs
+  [three steps before the update](docs/upgrading.md#replication-sqlite-a-full-disk-under-6x), also when no failure is known;
+  the same section says how to go back when it restarted from a wrong replica.
 - `replication-sqlite`: a disk that refuses to take the write-ahead log back, such as a full one, no longer ends the
   server between two syncs.
 - `blobstore-filesystem`: calls that run at the same time no longer fail each other. `list` leaves out a file another call

@@ -55,7 +55,7 @@ describe("replication/sqlite parseWalIndex", () => {
     expect(parseWalIndex(index())).toMatchObject({ frames: 0 });
   });
 
-  it("answers null for a header that is short, not set up, half written or damaged", () => {
+  it("answers why for a header that is short, not set up, half written or damaged", () => {
     const whole = database().index();
     const changed = (change: (index: Uint8Array) => Uint8Array) => parseWalIndex(change(whole.slice()));
     const flip = (index: Uint8Array, at: number) => {
@@ -63,14 +63,14 @@ describe("replication/sqlite parseWalIndex", () => {
       return index;
     };
     expect(parseWalIndex(signed(whole.slice()))).toEqual(parseWalIndex(whole));
-    expect(changed((index) => index.subarray(0, WAL_INDEX_HEADER_SIZE - 1))).toBeNull();
-    expect(changed((index) => index.fill(0))).toBeNull();
+    expect(changed((index) => index.subarray(0, WAL_INDEX_HEADER_SIZE - 1))).toBe("it is shorter than its header");
+    expect(changed((index) => index.fill(0))).toBe("it was never set up");
     expect(changed((index) => {
       index[12] = 0;
       return signed(index);
-    })).toBeNull();
-    expect(changed((index) => flip(index, 16))).toBeNull();
-    expect(changed((index) => flip(index, COPY_BYTES + 16))).toBeNull();
-    expect(changed((index) => flip(flip(index, 16), COPY_BYTES + 16))).toBeNull();
+    })).toBe("it was never set up");
+    expect(changed((index) => flip(index, 16))).toBe("the two copies of its header differ");
+    expect(changed((index) => flip(index, COPY_BYTES + 16))).toBe("the two copies of its header differ");
+    expect(changed((index) => flip(flip(index, 16), COPY_BYTES + 16))).toBe("the checksum of its header does not fit");
   });
 });

@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { markerKey, type Origin } from "@michaelthielemann/kestrel-replication-sqlite/impl";
+import { checksumDocument, checksumKey, markerKey, type Origin } from "@michaelthielemann/kestrel-replication-sqlite/impl";
+import { FRAME_HEADER_SIZE, WAL_HEADER_SIZE } from "@michaelthielemann/kestrel-replication-sqlite/wal";
 import type { FakeApp } from "./fakeApp.fixture.ts";
 import { createHarness, LOCATION, PREFIXES, type Harness } from "./harness.fixture.ts";
 import { Journal } from "./journal.ts";
@@ -53,6 +54,14 @@ async function history(h: Harness, later?: (base: number) => Promise<void>): Pro
   return { base, generation: gens[0]?.name ?? "" };
 }
 
+function withDamagedPages(segment: Uint8Array): Uint8Array {
+  const wal = new Uint8Array(segment);
+  const view = new DataView(wal.buffer);
+  const size = view.getUint32(8) + FRAME_HEADER_SIZE;
+  for (let frame = WAL_HEADER_SIZE; frame < wal.byteLength; frame += size) wal.fill(0xff, frame + FRAME_HEADER_SIZE + (view.getUint32(frame) === 1 ? 100 : 0), frame + size);
+  return wal;
+}
+
 const titles = (rows: unknown[]): Record<string, string> => Object.fromEntries(boundaryCast<Array<{ id: string; title: string }>>(rows, "host").map((row) => [row.id, row.title]));
 
 const accept = (h: Harness): string[] => ["--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"];
@@ -77,6 +86,33 @@ describe("restore --at", () => {
       const undo = await h.run(["restore", "--backup", String(restored.json.safetyBackup), ...accept(h)]);
       expect(undo.code).toBe(0);
       expect(titles(h.app.rows("pages")).home).toBe("Broken");
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("goes back to a time before the damage while the newest state fails quick_check, after the unreadable-current answer", async () => {
+    const bucket = new MemoryBucket("restore-at-damaged");
+    const h = createHarness({ store: memoryStore(bucket) });
+    try {
+      const { base, generation } = await history(h);
+      await h.app.stop();
+      const last = (await listGenerations(h.store, PREFIXES.replica)).find((gen) => gen.name === generation)?.segments.at(-1);
+      const segment = bucket.objects.get(last?.key ?? "")?.data;
+      if (last === undefined || segment === undefined) throw new Error("a segment expected");
+      const damaged = withDamagedPages(segment);
+      bucket.tamper(last.key, damaged);
+      bucket.tamper(checksumKey(last.key), checksumDocument(damaged));
+      const answers = (extra: Record<string, string>) => ["--yes", "--answers", h.answers({ "access-changes": "accept", ...extra }), "--json"];
+      const refused = await h.run(["restore", "--at", iso(base + 15_000), ...answers({})]);
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain("the current database cannot be read");
+      expect(refused.stderr).toContain("fails SQLite's quick_check, so nothing was restored");
+      expect(refused.stderr).toContain('"unreadable-current" needs an answer');
+      const restored = await h.run(["restore", "--at", iso(base + 15_000), ...answers({ "unreadable-current": "accept" })]);
+      expect(restored.code).toBe(0);
+      expect(restored.json).toMatchObject({ ok: true, loss: null, acknowledgement: "applied" });
+      expect(titles(h.app.rows("pages"))).toEqual({ about: "About", contact: "Contact", home: "Home", news: "News" });
     } finally {
       await h.dispose();
     }

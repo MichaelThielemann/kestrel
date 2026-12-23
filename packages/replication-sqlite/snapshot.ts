@@ -2,7 +2,7 @@ import { open, type FileHandle } from "node:fs/promises";
 import { openDatabaseFile } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { headOf, sameChecksum, type WalHead, type WalPosition } from "./logTail.ts";
 import { FRAME_HEADER_SIZE, frameSize, parseFrameHeader, WAL_HEADER_SIZE, walChecksum, type WalChecksum } from "./wal.ts";
-import type { CommittedLog } from "./walIndex.ts";
+import type { CommittedLog, WalIndexFault } from "./walIndex.ts";
 
 /** The answer of `PRAGMA wal_checkpoint(PASSIVE)`. */
 export interface WalState {
@@ -22,8 +22,8 @@ export interface SnapshotSource {
   walFile: string;
   /** Runs a passive checkpoint on a connection without a transaction, while the module's read transaction holds the WAL. */
   probe(): WalState;
-  /** Reads how far the WAL is committed; null while a writer updates that. */
-  committed(): CommittedLog | null;
+  /** Reads how far the WAL is committed, or why its index does not tell, as for a moment while a writer updates it. */
+  committed(): CommittedLog | WalIndexFault;
   /** The current time; read right after the probe the snapshot is taken at. */
   now(): number;
   /** True once the snapshot is to end without an image. */
@@ -85,7 +85,7 @@ async function copyFile(db: FileHandle, image: Uint8Array, bytes: number, source
   return "done";
 }
 
-async function readImage(source: SnapshotSource, db: FileHandle, wal: FileHandle | null, attempt: number): Promise<SnapshotRead | "stopped" | "moved" | "unknown"> {
+async function readImage(source: SnapshotSource, db: FileHandle, wal: FileHandle | null, attempt: number): Promise<SnapshotRead | "stopped" | "moved" | WalIndexFault> {
   const before = wal ? await readAt(wal, 0, WAL_HEADER_SIZE) : null;
   if (source.stopped()) return "stopped";
   const state = source.probe();
@@ -93,7 +93,7 @@ async function readImage(source: SnapshotSource, db: FileHandle, wal: FileHandle
   if (!probed && attempt < BUSY_ATTEMPTS) return "moved";
   const committed = source.committed();
   const at = source.now();
-  if (committed === null) return "unknown";
+  if (typeof committed === "string") return committed;
   const { frames } = committed;
   const head = before === null ? null : headOf(before);
   if (frames === 0) {
@@ -162,16 +162,16 @@ async function readImage(source: SnapshotSource, db: FileHandle, wal: FileHandle
  * the database file up to the size after the last copied frame, with the frames after it applied, which is what
  * the whole file with every committed frame applied holds. When another connection still holds the checkpoint lock
  * at the fourth try, every committed frame, from the first, is applied to the whole database file instead. Answers `"stopped"` once `source.stopped()` is true,
- * `"unsettled"` when the WAL kept starting over while it was read, and `"unknown"` when the last try could not read
- * how far the WAL is committed.
+ * `"unsettled"` when the WAL kept starting over while it was read, and the fault of the WAL index when the last try
+ * could not read from it how far the WAL is committed.
  */
-export async function readSnapshot(source: SnapshotSource): Promise<SnapshotRead | "stopped" | "unsettled" | "unknown"> {
-  let unknown = false;
+export async function readSnapshot(source: SnapshotSource): Promise<SnapshotRead | "stopped" | "unsettled" | WalIndexFault> {
+  let last: "moved" | WalIndexFault = "moved";
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     if (source.stopped()) return "stopped";
     const db = await openDatabaseFile(source.file);
     if (db === null) throw new Error(`replication/sqlite: ${source.file} is missing`);
-    let read: SnapshotRead | "stopped" | "moved" | "unknown";
+    let read: Awaited<ReturnType<typeof readImage>>;
     try {
       const wal = await openExisting(source.walFile);
       try {
@@ -182,9 +182,9 @@ export async function readSnapshot(source: SnapshotSource): Promise<SnapshotRead
     } finally {
       await db.release();
     }
-    if (read !== "moved" && read !== "unknown") return read;
-    unknown = read === "unknown";
+    if (typeof read !== "string" || read === "stopped") return read;
+    last = read;
     await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
   }
-  return unknown ? "unknown" : "unsettled";
+  return last === "moved" ? "unsettled" : last;
 }

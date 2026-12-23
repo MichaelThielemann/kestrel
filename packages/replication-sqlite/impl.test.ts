@@ -198,8 +198,8 @@ describe("replication/sqlite", () => {
     snapshot.data.fill(0xff, 100);
     blobs.blobs.set(checksumKey(key), { data: checksumDocument(snapshot.data), contentType: "application/json" });
     const error = expectErr(await restoreResult({}), "TRANSIENT");
-    expect(error.message).toContain(gen);
-    expect(error.message).toContain("quick_check");
+    expect(error.message).toMatch(new RegExp(`^replication/sqlite: the database rebuilt from generation ${gen} up to \\S+ fails SQLite's quick_check, so nothing was restored: the replica holds a change the database rolled back, as 6\\.x shipped it after a full disk, or damaged pages$`));
+    expect(error).toMatchObject({ retryable: false, details: { reason: "restored-image-damaged" }, cause: { message: expect.stringMatching(/^quick_check: ./) as unknown }, hint: expect.stringContaining("kestrel restore --at <time>") as unknown });
     expect(readdirSync(dir).filter((f) => f.startsWith("restore-"))).toEqual([]);
   });
 

@@ -27,17 +27,21 @@ export interface CommittedLog {
   salt2: number;
 }
 
+/** Why the header of a WAL index does not tell how far the log is committed. */
+export type WalIndexFault = "it is shorter than its header" | "it was never set up" | "the two copies of its header differ" | "the checksum of its header does not fit";
+
 /**
  * Reads the header of the WAL index, as SQLite does: only when both copies are the same and their checksum fits.
- * Null otherwise, which is the case for a moment while a writer updates them.
+ * Otherwise answers why not, which is the case for a moment while a writer updates them.
  */
-export function parseWalIndex(bytes: Uint8Array): CommittedLog | null {
-  if (bytes.byteLength < WAL_INDEX_HEADER_SIZE || bytes[INITIALIZED] === 0) return null;
-  for (let i = 0; i < COPY_BYTES; i++) if (bytes[i] !== bytes[COPY_BYTES + i]) return null;
+export function parseWalIndex(bytes: Uint8Array): CommittedLog | WalIndexFault {
+  if (bytes.byteLength < WAL_INDEX_HEADER_SIZE) return "it is shorter than its header";
+  for (let i = 0; i < COPY_BYTES; i++) if (bytes[i] !== bytes[COPY_BYTES + i]) return "the two copies of its header differ";
+  if (bytes[INITIALIZED] === 0) return "it was never set up";
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const little = endianness() === "LE";
   const sum = walChecksum(little ? 0 : 1, bytes.subarray(0, COPY_CHECKSUM), [0, 0]);
-  if (sum[0] !== view.getUint32(COPY_CHECKSUM, little) || sum[1] !== view.getUint32(COPY_CHECKSUM + 4, little)) return null;
+  if (sum[0] !== view.getUint32(COPY_CHECKSUM, little) || sum[1] !== view.getUint32(COPY_CHECKSUM + 4, little)) return "the checksum of its header does not fit";
   return {
     frames: view.getUint32(FRAMES, little),
     checksum: [view.getUint32(FRAME_CHECKSUM, little), view.getUint32(FRAME_CHECKSUM + 4, little)],

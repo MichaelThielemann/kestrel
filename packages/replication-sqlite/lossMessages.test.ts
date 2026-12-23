@@ -11,7 +11,7 @@ import { createContext } from "@michaelthielemann/kestrel/context";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
-import { createReplicationSqlite, type Replication } from "./impl.ts";
+import { checksumDocument, createReplicationSqlite, type Replication } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
 import { checkSkippedRestore } from "./restoreFreshness.ts";
 import { applySegment } from "./wal.ts";
@@ -210,6 +210,17 @@ describe("replication/sqlite: what a start, a stop and a restore say", () => {
     await expect(module.setup(config, deps(blobs, dir))).rejects.toThrow(`blobstore/s3: could not list the files: access denied; ${DENIED_FIX}`);
     writeFileSync(config.file, "x");
     await expect(checkSkippedRestore(config, blobs, silentLogger, Date.now() - 1000, () => Date.now())).rejects.toThrow(`access denied; ${DENIED_FIX}`);
+  });
+
+  it("names the way back in the boot error of a replica whose newest state is damaged", async () => {
+    const dir = folder();
+    const { blobs, stored } = memory();
+    const generation = "20260101T000000Z";
+    const snapshot = new Uint8Array(8192).fill(0xff);
+    stored.set(`replica/gen/${generation}/snapshot.db`, snapshot);
+    stored.set(`replica/gen/${generation}/snapshot.db.sha256`, checksumDocument(snapshot));
+    const config = configSchema.parse({ file: join(dir, "live.db"), prefix: "replica/", siteId: "test-site" });
+    await expect(module.setup(config, deps(blobs, dir))).rejects.toThrow(/^replication\/sqlite: the database rebuilt from generation 20260101T000000Z up to 20260101T000000Z fails SQLite's quick_check, so nothing was restored: .*; go back to a time before the damage, which loses what was saved after it: kestrel restore --at <time>, restoreFromBlobs with at, or a backup$/);
   });
 
   it("logs the causes of a stop that threw", async () => {

@@ -1,5 +1,5 @@
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import { customFailure, failure, STATUS_OF, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { verifyChecksum, type ChecksumError, type Signing } from "./checksum.ts";
 import type { Point } from "./impl.ts";
@@ -95,4 +95,14 @@ export async function applySegments(blobs: Blobstore, segments: readonly Point[]
   if (failed === undefined || failed === null) return ok({ segments: applied, bytes });
   if ("thrown" in failed) throw failed.thrown;
   return err(failed.error);
+}
+
+/** The failure of a database rebuilt from `generation` up to `upTo` that SQLite finds damaged; `verdict` is what `quick_check` answered. */
+export function damagedImage(generation: string, upTo: string, verdict: string): KestrelError<"TRANSIENT"> {
+  return customFailure("TRANSIENT", STATUS_OF.TRANSIENT, `replication/sqlite: the database rebuilt from generation ${generation} up to ${upTo} fails SQLite's quick_check, so nothing was restored: the replica holds a change the database rolled back, as 6.x shipped it after a full disk, or damaged pages`, {
+    retryable: false,
+    details: { reason: "restored-image-damaged" },
+    cause: new Error(`quick_check: ${verdict}`),
+    hint: "go back to a time before the damage, which loses what was saved after it: kestrel restore --at <time>, restoreFromBlobs with at, or a backup",
+  });
 }

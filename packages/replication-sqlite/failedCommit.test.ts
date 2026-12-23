@@ -51,27 +51,41 @@ const COPY_CHECKSUM = 40;
 const salts = (index: Uint8Array) => index.subarray(SALTS, COPY_CHECKSUM);
 const startedOver = (last: Uint8Array, next: Uint8Array): boolean => !Buffer.from(salts(last)).equals(salts(next));
 
-function emptied(last: Uint8Array, next: Uint8Array): Uint8Array {
+function signed(last: Uint8Array, change: (index: Uint8Array) => void): Uint8Array {
   const index = last.slice();
   const view = new DataView(index.buffer);
   const little = endianness() === "LE";
-  view.setUint32(LOG_FRAMES, 0);
-  index.set(salts(next), SALTS);
+  change(index);
   walChecksum(little ? 0 : 1, index.subarray(0, COPY_CHECKSUM), [0, 0]).forEach((sum, i) => view.setUint32(COPY_CHECKSUM + 4 * i, sum, little));
   index.copyWithin(INDEX_COPY_BYTES, 0, INDEX_COPY_BYTES);
   return index;
 }
 
+const emptied = (last: Uint8Array, next: Uint8Array): Uint8Array =>
+  signed(last, (index) => {
+    index.fill(0, LOG_FRAMES, LOG_FRAMES + 4);
+    index.set(salts(next), SALTS);
+  });
+
 type Overrides = { checkpointSeconds?: number };
 
-function setup() {
+function withoutLog(): void {
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- called only through call, with the connection as this
+  const original = DatabaseSync.prototype.exec;
+  vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, sql: string) {
+    original.call(this, sql.replace("PRAGMA journal_mode = WAL", ""));
+  });
+}
+
+function setup({ journalMode = "WAL" }: { journalMode?: "WAL" | "DELETE" } = {}) {
+  if (journalMode === "DELETE") withoutLog();
   const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-failed-commit-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, "live.db");
   const app = new DatabaseSync(file);
   app.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
-  const index = openSync(`${file}-shm`, "r+");
-  cleanups.push(() => closeSync(index));
+  const index = journalMode === "WAL" ? openSync(`${file}-shm`, "r+") : -1;
+  if (index >= 0) cleanups.push(() => closeSync(index));
   cleanups.push(() => app.close());
   const store = memory();
   const warnings: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
@@ -335,6 +349,20 @@ describe("replication/sqlite: a replica that holds a failed commit", () => {
     expect(await run.restored()).toEqual(run.live());
   });
 
+  it("gets what is committed while a stop uploads the new generation", async () => {
+    const run = await shippedFailedCommit();
+    run.add(20, "after");
+    let uploads = 0;
+    run.state.put = (key) => {
+      if (key.endsWith("/snapshot.db") && uploads++ === 0) run.add(3, "late");
+      return null;
+    };
+    run.repl.quiesce();
+    expectOk(await run.repl.seal());
+    expect(uploads).toBe(1);
+    expect(await run.restored()).toEqual(run.live());
+  });
+
   it("gets a new generation from the first sync of the next process", async () => {
     const run = await shippedFailedCommit();
     run.add(20, "after");
@@ -346,7 +374,71 @@ describe("replication/sqlite: a replica that holds a failed commit", () => {
   });
 });
 
+const UNKNOWN_END = "so neither changes nor snapshots reach the replica, and a start on an empty disk loses the missing changes";
+const INVALID = {
+  code: "TRANSIENT",
+  message: `replication/sqlite: the header of the -shm file, which tells how far the write-ahead log is committed, is not valid, ${UNKNOWN_END}`,
+  retryable: true,
+  details: { reason: "wal-index-invalid" },
+  hint: "read or save something in the app, which makes SQLite rebuild it; keep other programs away from the database files",
+};
+
 describe("replication/sqlite: an index of the log that cannot be read", () => {
+  it("answers a stop and a prepared restore with the reason, the effect and the fix as well", async () => {
+    const run = setup();
+    const repl = run.start();
+    expectOk(await repl.sync());
+    run.add(3, "before");
+    const index = run.readIndex();
+    run.writeIndex(new Uint8Array(index.byteLength));
+    const setBack = { ...INVALID, cause: { message: `${run.file}-shm: it was never set up` } };
+    expect(expectErr(await repl.prepareRestore({}), "TRANSIENT")).toMatchObject(setBack);
+    repl.quiesce();
+    expect(expectErr(await repl.seal(), "TRANSIENT")).toMatchObject(setBack);
+    expect([...run.stored.keys()].filter((key) => key.endsWith("sealed.json"))).toEqual([]);
+    run.writeIndex(index);
+    expectOk(await repl.seal());
+    expect(await run.restored()).toEqual(run.live());
+  });
+
+  it("is valid again after the next read of the app, as the hint says", async () => {
+    const run = setup();
+    const repl = run.start();
+    expectOk(await repl.sync());
+    run.add(3, "before");
+    run.writeIndex(new Uint8Array(2 * INDEX_COPY_BYTES));
+    expectErr(await repl.sync(), "TRANSIENT");
+    const live = run.live();
+    expectOk(await repl.sync());
+    expect(await run.restored()).toEqual(live);
+  });
+
+  it("names an index that belongs to another log", async () => {
+    const run = setup();
+    const repl = run.start();
+    expectOk(await repl.sync());
+    run.add(3, "before");
+    const index = run.readIndex();
+    run.writeIndex(signed(index, (bytes) => bytes.fill(7, SALTS, COPY_CHECKSUM)));
+    expect(expectErr(await repl.sync(), "TRANSIENT")).toMatchObject({ ...INVALID, cause: { message: `${run.file}-shm: it belongs to another log than the -wal file` } });
+    run.writeIndex(index);
+    expectOk(await repl.sync());
+    expect(await run.restored()).toEqual(run.live());
+  });
+
+  it("names a database without one, which another attempt does not change", async () => {
+    const run = setup({ journalMode: "DELETE" });
+    const repl = run.start();
+    expect(expectErr(await repl.sync(), "TRANSIENT")).toMatchObject({
+      message: `replication/sqlite: the database has no -shm file, which tells how far the write-ahead log is committed, ${UNKNOWN_END}`,
+      retryable: false,
+      details: { reason: "wal-index-missing" },
+      hint: "put the database on a local disk, where SQLite can keep a write-ahead log",
+      cause: { message: `${run.file}-shm does not exist` },
+    });
+    expect(run.stored.size).toBe(0);
+  });
+
   it("fails a snapshot that has to read the log itself, instead of guessing where it ends", async () => {
     const run = setup();
     const repl = run.start();
@@ -355,7 +447,7 @@ describe("replication/sqlite: an index of the log that cannot be read", () => {
     const torn = index.slice();
     torn[16] = (torn[16] ?? 0) ^ 1;
     checkpointLockHeld(() => run.writeIndex(torn));
-    expect(expectErr(await repl.sync(), "TRANSIENT")).toMatchObject({ message: "replication/sqlite: could not read how far the write-ahead log is committed, so no snapshot was taken", retryable: true });
+    expect(expectErr(await repl.sync(), "TRANSIENT")).toMatchObject({ ...INVALID, cause: { message: `${run.file}-shm: the two copies of its header differ` } });
     expect(run.stored.size).toBe(0);
     vi.restoreAllMocks();
     run.writeIndex(index);
@@ -375,7 +467,7 @@ describe("replication/sqlite: an index of the log that cannot be read", () => {
     const stored = run.stored.size;
     const synced = (await repl.status()).lastSyncAt;
     const failed = expectErr(await repl.sync(), "TRANSIENT");
-    expect(failed).toMatchObject({ message: "replication/sqlite: could not read how far the write-ahead log is committed, so the rest of it was not shipped", retryable: true });
+    expect(failed).toMatchObject({ ...INVALID, cause: { message: `${run.file}-shm: the two copies of its header differ` } });
     expect(run.stored.size).toBe(stored);
     expect((await repl.status()).lastSyncAt).toBe(synced);
     run.writeIndex(index);

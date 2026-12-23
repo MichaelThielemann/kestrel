@@ -7,9 +7,9 @@ import { databaseLossState, isDatabaseSaved, openDatabaseFile, type DatabaseFile
 import { storageFailure, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { customFailure, STATUS_OF, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { errorData, logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
-import { err, isErr, type Result } from "@michaelthielemann/kestrel/result";
+import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { causeKey } from "./causes.ts";
-import type { WalIndexReader, WalReader } from "./logTail.ts";
+import { indexMissing, type WalIndexReader, type WalReader } from "./logTail.ts";
 import { parseWalIndex, WAL_INDEX_HEADER_SIZE } from "./walIndex.ts";
 
 const SUFFIXES = ["", "-wal", "-shm"];
@@ -40,9 +40,9 @@ export interface DatabaseGuard {
   openWal(walFile: string): Promise<WalReader | null>;
   /**
    * Opens the index of that log, the `-shm` file, and keeps it until `close`, so it stays readable once the file is
-   * removed or replaced. Null when that happened before the first call.
+   * removed or replaced. {@link indexMissing} when that happened before the first call or there never was one.
    */
-  openIndex(): Promise<WalIndexReader | null>;
+  openIndex(): Promise<Result<WalIndexReader, KestrelError<"TRANSIENT">>>;
   /** Why the last check could not look at the files, or null. */
   checkFailure(): string | null;
   /** True when the path of the database holds a file this process did not have open. */
@@ -64,6 +64,7 @@ export function guardDatabaseFiles(file: string, logger: Logger, onLoss: () => v
   fence.prepare("SELECT count(*) FROM sqlite_master").get();
   const seen = new Map<string, string>();
   let walFd: number | null = null;
+  const indexFile = `${file}-shm`;
   let index: DatabaseFileReader | null = null;
   let failed: string | null = null;
   let fencing = false;
@@ -171,15 +172,14 @@ export function guardDatabaseFiles(file: string, logger: Logger, onLoss: () => v
     },
     async openIndex() {
       if (index === null) {
-        const opened = await openDatabaseFile(`${file}-shm`);
-        if (opened === null) return null;
-        if (index !== null || lost()) await opened.release();
+        const opened = await openDatabaseFile(indexFile);
+        if (index !== null || lost()) await opened?.release();
         else index = opened;
       }
-      if (index === null) return null;
+      if (index === null) return err(indexMissing(indexFile));
       const { handle } = index;
       const bytes = new Uint8Array(WAL_INDEX_HEADER_SIZE);
-      return () => (readSync(handle.fd, bytes, 0, bytes.byteLength, 0) === bytes.byteLength ? parseWalIndex(bytes) : null);
+      return ok({ file: indexFile, read: () => parseWalIndex(bytes.subarray(0, readSync(handle.fd, bytes, 0, bytes.byteLength, 0))) });
     },
     checkFailure: () => failed,
     foreign,

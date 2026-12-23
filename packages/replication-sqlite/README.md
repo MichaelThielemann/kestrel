@@ -9,9 +9,10 @@ nowhere to ship frames to, so they wait. Point-in-time
 restore = snapshot + segments up to the requested time, applied page by page into one image that grows
 in place; the rebuilt image is written to `<name>.part`, synced to disk, opened and passes
 `PRAGMA quick_check` before it is renamed to its name, otherwise the restore fails with `TRANSIENT` naming
-the generation and removes the `.part` file. A rebuild that fails while it writes removes it too; on a full
-disk or an exhausted quota (`ENOSPC`, `EDQUOT`) the restore fails with `TRANSIENT` naming the image size and the
-directory instead of throwing, and one killed while it writes leaves only the `.part` file, which a start removes
+the generation, `retryable: false` and `details.reason: "restored-image-damaged"`, and removes the `.part` file; the
+answer of SQLite is in the log line, and a restore to an earlier time is the way back. A rebuild that fails while it writes removes it too; on a full
+disk or an exhausted quota (`ENOSPC`, `EDQUOT`) the restore fails with `TRANSIENT` naming the image size
+instead of throwing, and one killed while it writes leaves only the `.part` file, which a start removes
 and never applies.
 
 A restore reads the snapshot first, then the segments of the generation with up to eight reads at once, and applies
@@ -193,9 +194,16 @@ awaits `sync()`, `seal()` or `settled()` and has nothing else running gets the a
 Only frames that SQLite committed leave the process. A commit that fails after its frames were written, which a full
 disk can cause, is rolled back, but its frames stay in the `-wal` file with valid checksums until a later write replaces
 them. So every read of the WAL, for a segment, for what a checkpoint keeps and for a snapshot, ends at the frame count
-in SQLite's WAL index, the `-shm` file. When that count cannot be read, nothing is shipped and the sync or snapshot
-answers `TRANSIENT`. When the WAL does not go on after the last frame in the replica, the same run starts a new
-generation, and the log has one warning with the code `REPLICA_DIVERGED`, the cause and the fix.
+in SQLite's WAL index, the `-shm` file. When that file does not give the count, nothing is shipped, and a sync, a
+snapshot, a prepared restore and the stop fail with `TRANSIENT`. `details.reason` is `wal-index-invalid` when the header of
+the file is not valid; SQLite rebuilds it with the next read or write of the app, and the next sync ships what is missing.
+It is `wal-index-missing`, with `retryable: false`, when there is no such file, as on a file system on which SQLite cannot
+keep a WAL.
+
+When the WAL does not go on after the last frame in the replica, the same run starts a new generation, ships what was
+committed while its snapshot was uploaded, and logs one warning with the code `REPLICA_DIVERGED`, the cause and the fix.
+This is about a replica that went wrong while the process runs: every process starts a generation of its own with its
+first sync, whatever state the replica is in.
 
 If an upload fails after a checkpoint, the frames stay in memory and go out first on the next run;
 a new snapshot supersedes them, as does the snapshot a restarted process takes on its first sync.
