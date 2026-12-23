@@ -143,8 +143,8 @@ guard as `?origin=trash`. The write keeps the stored state when it is `initial` 
 instance without an `authz@1` provider bring the entry back in `initial`. The state is never refused, so a restore
 does not fail for want of the transition right: it comes back as a draft. A restore does not write a history row.
 Only `identity` and the `authz@1` permission of the transition decide; the `when` rules of the transition (`notBy`,
-`complete`) are not evaluated for a restore. A run under `?origin=trash` declares the reads of `identity` and
-`transferJob` the same way a run under `?origin=import` does.
+`complete`) are not evaluated for a restore. The guard declares the read of `identity` under
+`?origin=trash` and `?origin=import`, and the one of `transferJob` under `?origin=import` alone.
 
 At attach the module fails boot for a pipeline that writes a workflow collection without the guard
 before the write (in the same atomic group, when the write is in one), or with a guard of the wrong

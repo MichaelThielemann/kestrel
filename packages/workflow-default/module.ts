@@ -163,6 +163,12 @@ function applyStep(workflow: WorkflowDefault, argument: TransitionArgument): Ste
   };
 }
 
+const GUARD_ERRORS = { 409: "the write would change the workflow state, the document is in a locked state, or the translation is live" };
+
+function guardSummary(arg: string): string {
+  return `Before a content write of ${parseStepArgument(arg).target}: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, put a document or translation back from the trash in its state only where the caller may move it there, and refuse to remove a live translation`;
+}
+
 export default defineModule({
   name: "workflow/default",
   provides: [WORKFLOW],
@@ -313,13 +319,21 @@ export default defineModule({
       extendsOutput: { type: "object", properties: {}, required: [] },
       atomicSafe: true,
     }),
-    guard: (arg: string) => ({
+    guard: (arg: string) => (parseStepArgument(arg).raw.origin === "import" ? {
       effect: "read" as const,
-      summary: `Before a content write of ${parseStepArgument(arg).target}: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, put a document or translation back from the trash in its state only where the caller may move it there, and refuse to remove a live translation`,
-      reads: ["import", "trash"].includes(parseStepArgument(arg).raw.origin ?? "") ? ["params.id?", "params.locale?", "payload", "revisionParent?", "identity?", "transferJob?"] : ["params.id?", "params.locale?", "payload", "revisionParent?"],
+      summary: guardSummary(arg),
+      reads: ["params.id?", "params.locale?", "payload", "revisionParent?", "identity?", "transferJob?"],
       writes: ["payload?"],
       query: LOCALE_QUERY,
-      errors: { 409: "the write would change the workflow state, the document is in a locked state, or the translation is live" },
+      errors: GUARD_ERRORS,
+      atomicSafe: true,
+    } : {
+      effect: "read" as const,
+      summary: guardSummary(arg),
+      reads: parseStepArgument(arg).raw.origin === "trash" ? ["params.id?", "params.locale?", "payload", "revisionParent?", "identity?"] : ["params.id?", "params.locale?", "payload", "revisionParent?"],
+      writes: ["payload?"],
+      query: LOCALE_QUERY,
+      errors: GUARD_ERRORS,
       atomicSafe: true,
     }),
     apply: (arg: string) => ({
