@@ -1152,8 +1152,8 @@ the place of the sign-in steps and identifies the user who created the job, with
 import run has read no document to compare with. `workflow.guard`, `revisions.keepLive`, `content.complete` and `content.createWithId` run with
 `origin=import`. Every other step stays, in order. A check pipeline
 runs the steps in front of the first atomic group that write nothing, then the owning modules' `planImport` steps,
-`content.planComplete` where the save runs `content.complete`, and `transfer.recordCheck`. At boot, `attach` derives the pipelines again from the manifest and stops the boot when a
-booted one differs, when a mirrored step reads the request (`token`, `headers`, `ip`) or when a derived pipeline has
+`content.planComplete` where the save runs `content.complete`, and `transfer.recordCheck` with the names of what these
+steps write. At boot, `attach` derives the pipelines again from the manifest and stops the boot when a booted one differs, when a mirrored step reads the request (`token`, `headers`, `ip`) or when a derived pipeline has
 an HTTP or cron trigger. A change to the project's save pipeline therefore reaches the import in the same boot, and an
 import cannot write what an editor's save would refuse. What a step has to tell a later step about the import (the
 job's mode, a line for the report) travels on the context as `transferJob`, not in the payload.

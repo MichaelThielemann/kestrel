@@ -179,6 +179,11 @@ function remapStep(route: TransferRoute, save: readonly PipelineEntry[]): string
   return flat(save).some((spec) => nameOf(spec).startsWith("references.") && argOf(spec) === collection) ? `references.remap:${collection}` : null;
 }
 
+function recordStep(judged: readonly string[]): string {
+  const runs = (name: string) => judged.some((spec) => nameOf(spec) === name);
+  return `transfer.recordCheck:${["importCheck", ...(runs("references.remap") ? ["foundRefs"] : []), ...(runs("content.planComplete") ? ["importGaps"] : [])].join(",")}`;
+}
+
 function afterIdentify(entries: PipelineEntry[], spec: string | null): PipelineEntry[] {
   if (spec === null) return entries;
   const at = entries.findIndex((entry) => entry === "authn.identifyActor");
@@ -206,7 +211,7 @@ function refuseRequestBound(derived: DerivedTransfer, source: string, steps: rea
  * pipeline checks references, rewrites ids with `references.remap`. A check pipeline runs the same prefix, the steps
  * before the first atomic group whose module `moduleOf` names as one that writes nothing (`authz/roles`,
  * `validate/jsonschema`, `sanitize/svg`), the owning module's `planImport` steps, `content.planComplete` for a save pipeline
- * with `content.complete`, and `transfer.recordCheck`. `content.planImport` runs with `completeWhen=true` where neither
+ * with `content.complete`, and `transfer.recordCheck` with the names of what these steps write. `content.planImport` runs with `completeWhen=true` where neither
  * `content.complete` nor `workflow.guard` stands in the save pipeline: the first keeps such an entry offline, the second
  * may still change its state. Without `moduleOf` no step of the prefix is checked. With `describe`, a save pipeline whose mirrored steps read the request (`token`,
  * `headers`, `ip`) is refused. An export pipeline is its read pipeline by the same rule: it starts with
@@ -238,7 +243,8 @@ export function deriveTransferPipelines(saved: readonly PipelineDefinition[], ro
       }
     }
     const checkName = checkPipelineOf(route.pipeline);
-    derived.pipelines.push({ name: route.pipeline, steps: mirrored }, { name: checkName, steps: [...check, ...planSteps(save.steps), "transfer.recordCheck"] });
+    const judged = [...check, ...planSteps(save.steps)];
+    derived.pipelines.push({ name: route.pipeline, steps: mirrored }, { name: checkName, steps: [...judged, recordStep(judged)] });
     derived.triggers.push({ event: scheduledEvent(route.pipeline), pipeline: route.pipeline }, { event: scheduledEvent(checkName), pipeline: checkName });
   }
   for (const route of exports) {

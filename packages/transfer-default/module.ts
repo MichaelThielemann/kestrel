@@ -7,6 +7,7 @@ import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import "@michaelthielemann/kestrel-contracts/transferContext";
 import { binaryResult, first, stepFactory, type Context, type Step } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
+import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { blockFieldProblem } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -23,6 +24,9 @@ export { checkPipelineOf, deriveTransferPipelines, moduleOfSteps, scheduledEvent
 
 const COUNT = /^(0|[1-9][0-9]{0,6})$/;
 
+const RECORDED: readonly string[] = ["importCheck", "foundRefs", "importGaps"];
+const NO_CHECKED_ENTRY = { 409: "the run holds no entry of a check pass" };
+const recordSummary = (found: string): string => `Record on the entry this check run holds what the check steps found: ${found}, of the verdict (importCheck), the references found (foundRefs) and the empty required fields (importGaps)`;
 const PART = /^(0|[1-9][0-9]{0,8})$/;
 
 function kindOf(step: string, kind: string): JobKind {
@@ -322,11 +326,16 @@ export default defineModule({
       };
     }),
 
-    recordCheck: async (ctx: Context) => {
-      const recorded = await transfer.scheduler.recordCheck(ctx.runId, { check: ctx.importCheck, refs: ctx.foundRefs, gaps: ctx.importGaps });
-      if (isErr(recorded)) return ctx.fail(recorded.error);
-      return ok(ctx);
-    },
+    recordCheck: stepFactory((arg: string) => {
+      const keys = arg.split(",");
+      const unknown = keys.some((key) => !RECORDED.includes(key)) || !keys.includes("importCheck");
+      if (unknown) throw new KestrelBootError("transfer/default", `transfer.recordCheck:${arg}: the argument lists what the check steps before it write, importCheck and any of foundRefs and importGaps, separated by commas; deriveTransferPipelines writes it`, "step-argument");
+      return async (ctx: Context) => {
+        const recorded = await transfer.scheduler.recordCheck(ctx.runId, { check: ctx.importCheck, refs: keys.includes("foundRefs") ? ctx.foundRefs : undefined, gaps: keys.includes("importGaps") ? ctx.importGaps : undefined });
+        if (isErr(recorded)) return ctx.fail(recorded.error);
+        return ok(ctx);
+      };
+    }),
   }),
 
   describe: () => ({
@@ -513,12 +522,9 @@ export default defineModule({
       writes: [],
       errors: { 409: "the run holds no chunk of an export" },
     },
-    recordCheck: {
-      effect: "write",
-      summary: "Record the verdict of the check steps (importCheck), the references found (foundRefs) and the empty required fields (importGaps) on the entry this check run holds",
-      reads: ["importCheck?", "foundRefs?", "importGaps?"],
-      writes: [],
-      errors: { 409: "the run holds no entry of a check pass" },
-    },
+    recordCheck: (arg: string) =>
+      arg.includes("foundRefs")
+        ? { effect: "write" as const, summary: recordSummary(arg), reads: arg.includes("importGaps") ? ["importCheck?", "foundRefs?", "importGaps?"] : ["importCheck?", "foundRefs?"], writes: [], errors: NO_CHECKED_ENTRY }
+        : { effect: "write" as const, summary: recordSummary(arg), reads: arg.includes("importGaps") ? ["importCheck?", "importGaps?"] : ["importCheck?"], writes: [], errors: NO_CHECKED_ENTRY },
   }),
 });

@@ -1462,6 +1462,10 @@ section and later are checked against the rule reference.
   pipelines run `content.createWithId` with `origin=import` and `content.planImport` with `origin=new` and
   `completeWhen=true`. Without an argument `content.createWithId` is unchanged, and `content.planImport` also refuses a
   single whose required field is missing or `null`, which only `content.set` refused before.
+- `transfer-default`: a server with imports but without `references-default`, or without content, no longer warns at boot
+  that `transfer.recordCheck` reads something no step writes. The step takes the names of what the check steps before it
+  write, such as `transfer.recordCheck:importCheck,foundRefs`; `deriveTransferPipelines` fills them in, and a list of
+  pipelines that spells the derived ones out needs them too.
 - `transfer-default`: an import with `conflictMode` `overwrite` writes the translations of a stored document whose own entry
   it leaves out, for broken references or hidden blocks, as the report of the check announced. They were skipped as
   `parent-not-imported`.
