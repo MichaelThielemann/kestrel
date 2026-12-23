@@ -127,7 +127,8 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   `code` is stable and machine-readable — the frontend should branch on it, not on `error` (the
   text can change). A step that throws (a bug) answers `INTERNAL` with
   `error: "<pipeline>/<step>: unexpected <ErrorName>"`; its message and stack are in the server log
-  under the answer's `runId`. The status follows unambiguously from `code`:
+  under the answer's `runId`. A failure outside every step answers
+  `error: "cause unknown; search the server log for <runId>"`. The status follows unambiguously from `code`:
 
   | Code | Status | Meaning |
   |---|---|---|
@@ -142,11 +143,12 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   | `UNSUPPORTED` | 415 | file/content type not allowed |
   | `RATE_LIMITED` | 429 | too many requests (`details.retryAfterSeconds`) |
   | `INTERNAL` | 500 | internal error (a bug) |
-  | `TRANSIENT` | 503 | temporarily unavailable — `retryable: true` |
+  | `TRANSIENT` | 503 | could not be carried out for a reason outside the request; `retryable` says whether a repetition can help |
 
   `retryable: true` (only for `RATE_LIMITED` and `TRANSIENT`) means: the same request may be
   retried after a short wait; the response then also carries the header `Retry-After` (seconds —
-  `details.retryAfterSeconds` if it's a positive integer, otherwise `1`). `step` is the name of the
+  `details.retryAfterSeconds` if it's a positive integer, otherwise `1`). A `TRANSIENT` with
+  `retryable: false`, such as a full disk, fails again until somebody changes something on the server. `step` is the name of the
   step the error originated in (absent only for errors before the pipeline starts: unknown route,
   an unreadable or too-large body — there `retryable: false` and `code` follows from the status
   alone: 400 → `VALIDATION`, 404 → `NOT_FOUND`, 413 → `PAYLOAD_TOO_LARGE`, 500 → `INTERNAL`).

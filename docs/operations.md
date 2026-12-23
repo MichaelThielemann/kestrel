@@ -1,6 +1,7 @@
 # Operations
 
-How to back up, restore and update a deployed Kestrel instance with `@michaelthielemann/kestrel-ops`. The tool
+How to read the log of a deployed Kestrel instance, and how to back it up, restore and update it with
+`@michaelthielemann/kestrel-ops`. The tool
 works on an app that keeps its SQLite database in a `replication-sqlite` replica and its media in an
 S3-compatible bucket, with exactly one instance. It reaches the bucket with its own credentials and the app
 through a target: `local` for a process on the same machine, or a target package such as
@@ -14,6 +15,36 @@ Every environment is described in `kestrel.environments.json` in the project roo
 the prefixes the app writes, the backup location and, for updates, an `update` block. The file holds no secret
 values, only where they come from. The kestrel-ops README documents the file, each option of `status`, `backup`
 and `restore`, and the questions they ask.
+
+## Log lines
+
+A server writes one JSON object per line, `warn` and `error` to stderr and the rest to stdout
+([configuration](configuration.md#logging)). `message` says what failed and to what; the cause and the fix stand under
+fixed keys, so a person reads the line and a collector filters it:
+
+```
+{"time":"…","level":"error","message":"pipeline \"uploadMedia\" step \"media.store\" failed with TRANSIENT","runId":"ff344962-…","requestId":"req-7","pipeline":"uploadMedia","step":"media.store","error":"media: could not store the file","cause":"store/disk: could not write: ENOSPC: no space left on device, write","code":"TRANSIENT","reason":"storage-full","hint":"free space on the volume of root","stack":"Error: ENOSPC: …"}
+```
+
+| Key | Value | On |
+|---|---|---|
+| `time`, `level`, `message` | The time, the level, what happened. Data a module passes under one of these names stands under `data.time`, `data.level`, `data.message` | every line |
+| `runId` | The run; `X-Kestrel-Run-Id` of the answer | every line the core writes about a run |
+| `requestId` | The request the run goes back to: a valid `X-Request-Id`, handed on to the runs its events start | every line of such a run |
+| `parentRunId` | The run that started this one | every line of such a run |
+| `pipeline`, `step` | Where it failed | a failure in a run |
+| `trigger` | `cron <expression>` or `event <name>`; absent for a request | a failure in such a run |
+| `module` | The module | a failed boot, `quiesce`, `health` or `teardown` |
+| `error` | The text of the failure, or of what was thrown | a failure of status 500 or above, and everything thrown |
+| `cause` | The texts of its causes, the outer one first | a failure with a cause |
+| `code` | The code of the failure (`INTERNAL` for a throw), or the [boot error code](configuration.md#error-codes) | a failure |
+| `reason` | The cause as a fixed word, the `details.reason` of the answer; on an `http` line why the request was refused, on `boot failed` the text | when known |
+| `hint` | What to do | when known |
+| `stack` | The stacks, joined with `caused by:` | when an `Error` was caught |
+
+A failure in a run leaves one line. Below status 500 the caller has the answer, so there is a `warn` line only when the
+failure has a cause or a hint or rolled an atomic group back, and it leaves `error` out, since that text may repeat what
+the caller sent. To follow an error id an editor reads out, search for it in `requestId` and `runId`.
 
 ## Backups and restore
 

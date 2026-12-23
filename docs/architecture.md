@@ -201,7 +201,7 @@ and the error is logged once per module. A broken hook thus takes the instance o
 | Compile | Types, ESLint import rules, step-name types, no unsafe casts (see below). | immediate |
 | Test | One contract test per contract, every implementation must pass it. | seconds |
 | Boot | Registry check as above; `describe()` is required for every step, and `checkDataflow` proves that an earlier step writes each `reads` path or an overlapping one, not the shape of the value (see `pipelines.md` § `reads`/`writes`). | at startup |
-| Value (runtime) | Expected errors are `Result` values, not a `throw`: every async contract method and every step returns `Result<T, KestrelError>` (`{ code, status, message, retryable, details?, cause? }`, a code-→-status table `STATUS_OF`); `throw` is reserved for wiring errors and becomes a 500 `INTERNAL`. Details: `pipelines.md` § Errors as values, `contracts.md`. | per call |
+| Value (runtime) | Expected errors are `Result` values, not a `throw`: every async contract method and every step returns `Result<T, KestrelError>` (`{ code, status, message, retryable, details?, cause?, hint? }`, a code-→-status table `STATUS_OF`); `throw` is reserved for wiring errors and becomes a 500 `INTERNAL`. Details: `pipelines.md` § Errors as values, `contracts.md`. | per call |
 
 ### Compile-time guarantees
 

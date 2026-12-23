@@ -58,6 +58,10 @@ may define its own contracts with the same `defineContract`; the core treats the
   `validate`, `pathOf`, `formats`, `targets`, `check`, `on`) are unaffected. Every contract
   declares its `E` as the smallest possible code union plus `TRANSIENT` (any IO can fail
   transiently); an implementation may return fewer codes than the union, never more.
+  `TRANSIENT` means "could not be carried out for a reason outside the call"; only `retryable` says
+  whether the same call can succeed without a change. A provider that knows a repetition is useless
+  (a full disk, a refused credential) answers `TRANSIENT` with `retryable: false`, and a caller that
+  repeats calls reads `retryable`, never the code or the status.
   `packages/contracts/src/errors.ts` re-exports `KestrelError`, `CoreCode`, `failure`,
   `customFailure`, `Result`, `ok`, `err`, `isErr`, so a contract file needs only one import
   path. Details, the code list and the builder functions: `pipelines.md` § Errors as values.

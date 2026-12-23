@@ -9,6 +9,46 @@ section and later are checked against the rule reference.
 
 ### Breaking
 
+- `core`: the log line of a failed step has other texts and keys, so a collector's filter or alarm on them needs a look.
+  `message` is `pipeline "<name>" step "<step>" threw <ErrorName>` or `… failed with <CODE>`, where it was the thrown
+  text itself or `… failed with a cause`. The text stands under `error`, the causes as one text under `cause`, where
+  that was an object, and `reason` and `hint` are new. Every failure of status 500 or above has this line, also one
+  without a cause. The keys are listed in `docs/operations.md` § Log lines.
+  Upgrade rule: none, by hand
+- `core`: a step that fails inside an atomic group logs one line ending in `; its atomic group is rolled back`; the
+  second line `atomic group rolled back` is gone, except for a rollback without a recorded cause, which is an `error`.
+  Upgrade rule: none, by hand
+- `core`: `consoleLogger` keeps `time`, `level` and `message` of the line. Data under one of these names stands under
+  `data.time`, `data.level` or `data.message`, where it replaced the line's own. An `Error` in the data prints with name,
+  message, code, stack and causes, where it printed as `{}`. A `Logger` of your own does neither by itself.
+  Upgrade rule: none, by hand
+- `core`: a cron run that failed with status 500 or above has the line of its failed step only; the line
+  `cron "…" pipeline "…" ended with <status>` is written for a refused run, status 400 to 499.
+  Upgrade rule: none, by hand
+- `core`: `reason` of the `http` line of a refused client is `<ip> is not in http.allow`,
+  `client address unknown, so not in http.allow` or `header <name> missing`, where it was `client not allowed` or
+  `missing trusted client header`. The line `http handler failed` has the text under `error` and the stack under
+  `stack`, with the ids, method, path and pipeline.
+  Upgrade rule: none, by hand
+- `core`: a crash outside every step answers 500 with `cause unknown; search the server log for <runId>` instead of
+  `internal error`, a body that did not arrive 408 with `request body not received within the server timeout` instead of
+  `request timeout`. The codes are the same.
+  Upgrade rule: none, by hand
+- `core`: `start()` rejects with a `KestrelBootError` of the code `listen-failed` when it cannot listen, where it was
+  Node's error; that one is its `cause`, with `EADDRINUSE` and the like in `cause.code`.
+  Upgrade rule: none, by hand
+- `core`: `failure("TRANSIENT", …, { cause })` around a `TRANSIENT` failure takes its `retryable` and its
+  `details.reason`, where it was always `retryable: true`. Code that decides whether to repeat a call reads `retryable`,
+  not the code.
+  Upgrade rule: none, by hand
+- `core`: the health note of a module whose `health()` throws is
+  `health() threw <ErrorName>; the server log has the error`, where it was `health() threw`.
+  Upgrade rule: none, by hand
+- `cli`: `boot failed` carries `code`. An unexpected boot error, `shutdown failed`, `unhandledRejection` and
+  `uncaughtException` have the text under `error` and the stack under `stack`, where the stack stood under `error` or the
+  text under `reason`. The line of a missed shutdown deadline starts with
+  `shutdown deadline hit with runs or connections still open` and names the setting in `hint`.
+  Upgrade rule: none, by hand
 - `replication-sqlite`, `backup-blobstore`: with both on one database file, the module set up first also applies
   what the other one staged for that file, even when that module has been removed from the config since; 6.1.0 left
   such a file alone. It logs a warning and shows a health note naming the `<file>.previous-<time>` that keeps the
@@ -518,6 +558,15 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `core`: a `KestrelError` may carry a `hint`, what the operator can do about the cause, given to `failure()` and
+  `customFailure()`. It is written to the log line only; no answer, run result or observer event carries it.
+- `core`: every line of a run carries `requestId` beside `runId` when it goes back to a request. A run an event starts
+  takes it from the run `parentRunId` names while that is active, or from the new `requestId` of `ContextInput`.
+- `core`: `errorData(error)` gives the log keys of a failure, with the texts of its causes, for a module's own lines.
+  `logHttpCrash()` writes the line `http handler failed`, which `kestrel-h3` now writes too.
+- `core`: `runEnd` of a run observer says in `retryable` whether a failed run can succeed without a change.
+- `core`: lines of a throwing observer, `quiesce`, `health` or `teardown` hook carry the causes and the stack, and a run
+  refused after `stop()` leaves a line.
 - `replication-sqlite`, `backup-blobstore`: with both on one database file and both restoring on start,
   `backup-blobstore` set up first now raises the boot warning `restore-order`, since after a lost disk the server would
   start from the backup and not from the replica. When that happens while the replica holds data, the start logs an

@@ -165,7 +165,8 @@ module reports that the process needs a restart, 200 otherwise.
 
 A misconfiguration stops the boot instead of failing at runtime: an unknown step name, a missing
 contract, a step reading context a previous step never wrote, or a cycle between modules ends with
-`boot failed` naming the module and the reason.
+`boot failed` naming the module, the reason and a code
+([list](configuration.md#error-codes)).
 
 `kestrel check` finds the same problems without starting anything, every one at once, and
 `kestrel explain createPage` shows the pipeline's steps, what each reads and writes, and the events

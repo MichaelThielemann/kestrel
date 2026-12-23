@@ -415,7 +415,9 @@ For every run:
 3. Log per step: `runId`, pipeline, step name, duration in ms, `ok | fail(<code>) | error`;
    every JSON log line starts with `time` (local ISO-8601 time with milliseconds and UTC
    offset). If the run was triggered by another run (an event trigger), that run's id also
-   appears as `parentRunId` in every step line.
+   appears as `parentRunId` in every line of the run, and the id of the request it goes back to
+   as `requestId`. A run without request headers takes that id from the input's `requestId`, or
+   from the run `parentRunId` names while that one is active.
 4. A step returns a `Result<Context, KestrelError>` (no `throw`, no bare `Context`).
    `ctx.fail(...)` returns an `Err` — the run ends immediately, and the result carries the
    status from `STATUS_OF[code]`. `ctx.done(result)` returns an `Ok<Context>`, which ends
@@ -423,8 +425,10 @@ For every run:
    [Errors as Values](#errors-as-values).
 5. An unexpected `throw` (a bug, not an expected error message), a step that doesn't
    return a `Result<Context>`, or a step whose writes do not match its declaration
-   ([reads/writes](#readswrites)) → status 500, code `INTERNAL`, full stack in the log,
-   pipeline and step name in the error text (unchanged: `"<pipeline>/<step>: <message>"`).
+   ([reads/writes](#readswrites)) → status 500, code `INTERNAL`. The answer says
+   `"<pipeline>/<step>: unexpected <ErrorName>"`; the thrown text, its causes and the stack are
+   in the log. Every failure of status 500 or above leaves one line that names pipeline, step,
+   error and cause; its keys are in [`operations.md`](operations.md#log-lines).
 6. Every error result carries `code`, `retryable`, `step` (the step it originated in) and —
    if the `KestrelError` has any — `details`; all four appear in the HTTP error body
    (`api.md`).
@@ -432,7 +436,7 @@ For every run:
    result).
 8. Independently of the logger, every observer registered with `kestrel.observe()` (or through
    a module's `attach` hook) sees `runStart`, `stepStart`, `stepEnd` (duration, status,
-   `ok | fail(<code>) | error`) and `runEnd` (duration, status, `ok | fail | error`, code, step,
+   `ok | fail(<code>) | error`) and `runEnd` (duration, status, `ok | fail | error`, code, `retryable`, step,
    message and details of a failure, the client `ip` and the `identityId` known at the end) — the
    source of `insights` stats and of `audit-persistence`'s security entries. A throwing observer is logged and never touches
    the run.
@@ -481,10 +485,18 @@ place in the code maps codes to HTTP status:
 | `UNSUPPORTED` | 415 | no |
 | `RATE_LIMITED` | 429 | yes |
 | `INTERNAL` | 500 | no |
-| `TRANSIENT` | 503 | yes |
+| `TRANSIENT` | 503 | yes, unless its cause is not |
+
+`TRANSIENT` means "could not be carried out for a reason outside the call"; only `retryable` says
+whether the same call can succeed without a change. A full disk is `TRANSIENT` with
+`retryable: false`: the call was fine, and repeating it fails until somebody frees space. Code that
+decides whether to repeat a call reads `retryable`, never the code or the status. `Retry-After` is
+sent only with `retryable: true`.
 
 `failure(code, message, options?)` builds a `KestrelError<CoreCode>` (the status comes from
-`STATUS_OF`); `customFailure(code, status, message, options?)` is for codes a contract
+`STATUS_OF`). A `TRANSIENT` failure whose `cause` is itself a `TRANSIENT` failure keeps that
+failure's `retryable` and `details.reason`, so a wrapper cannot turn a permanent cause into a
+retryable one; no other detail of the cause is taken over. `customFailure(code, status, message, options?)` is for codes a contract
 defines itself (the status lives in the contract file, never at the call site) — see
 `contracts.md`. A contract may extend the code union with its own string literals (e.g.
 `MigrationsCode = "CONFLICT" | "TRANSIENT" | "MIGRATION_FAILED"`).
@@ -508,10 +520,25 @@ end a pipeline *successfully* ahead of time.
 `message` leaves the process three ways: in the HTTP error body, in the log, and — for a
 failed run — in `runEnd.message`, from where `insights` keeps it in its ring buffer of recent
 failures and the admin UI shows it. A module author therefore writes only text a logged-in
-admin may read: no passwords, tokens, connection strings, API keys or raw rows. Secrets belong
-in `logger.error`, never in the error. The runner truncates the message at 500 characters, and
-an unexpected `throw` contributes only `"<pipeline>/<step>: unexpected <ErrorName>"` to the
-event — the thrown text and the stack stay in the log.
+admin may read: no connection strings, server paths, raw rows or text of a library. The runner
+truncates the message at 500 characters, and an unexpected `throw` contributes only
+`"<pipeline>/<step>: unexpected <ErrorName>"` to the event — the thrown text and the stack stay
+in the log.
+
+| Member | Says | Reaches |
+|---|---|---|
+| `message` | what failed and to what | the answer, the observers, the log |
+| `details.reason` | the cause as a fixed word a program can compare | the answer, the observers, the log |
+| `cause` | the caught error, unchanged | the log only |
+| `hint` | what the operator can do, as one imperative that may name a setting or a path | the log only |
+
+The text of a caught error goes into `cause`, not into `message`:
+`failure("TRANSIENT", "media: could not store the file", { cause: error })`. The log line walks the
+`cause` chain, joins its texts and takes the first `reason` and the first `hint` it meets, so the
+outer one wins. A hint is not copied into `message`, `details` or a stored record. Credentials
+(passwords, tokens, API keys) belong nowhere: not in a message, not in a cause a module builds, not in
+a line it logs. A module that logs a failure itself passes
+`errorData(error)` of `@michaelthielemann/kestrel` beside its ids, which gives its line the same keys.
 
 `throw` stays reserved for wiring bugs (a bug, not an expected runtime error message): an
 unknown contract type, a step running without a precondition the boot dataflow check was

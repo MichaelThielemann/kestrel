@@ -456,6 +456,7 @@ code it does not recognize rather than assume this list is complete.
 | Output declarations | `undeclared-output`, `undeclared-required`, `output-fold-contradiction`, `terminal-output-misplaced` |
 | Schema keywords | `unsupported-schema-keyword` |
 | Attach | `attach-failed` |
+| Start (`start()`, not `boot()`) | `listen-failed`: the HTTP server cannot open `http.host` and `http.port`; the reason names the address, the cause and the setting |
 | Loading (`loadConfig`/`loadModule`/`loadPipelineFile`) | `load-failed`, `no-default-export`, `not-a-module`, `not-a-pipeline`, `module-unresolved`, `config-not-object`, `pipelines-not-directory` |
 
 `boot()` and `checkBoot()` take `modules` as a record keyed by the `use` of each `config.modules` entry, such as
@@ -509,10 +510,11 @@ top-level `stepLog` decides which steps write their line:
 | `"errors"` | every step whose outcome is not `ok`: `fail(<CODE>)` or `error` |
 | `"off"` | none |
 
-`stepLog` only filters the `step` lines. The lines for a step that throws (`error`) or fails with a
-cause (`error` from status 500, `warn`, with the stack, below status 500), the `http` lines, run
-observers and everything built on them, such as insights and the audit trail, are the same in every
-mode. Under high load `"errors"` or `"off"` saves one synchronous log
+`stepLog` only filters the `step` lines. The line of a step that failed (`error` when it threw or
+answered 500 or above; below that a `warn`, only when the failure has a cause or a hint or rolled an
+atomic group back), the `http` lines, run observers and everything built on them, such as insights
+and the audit trail, are the same in every mode. What the keys of a failure say is in
+[`operations.md`](operations.md#log-lines). Under high load `"errors"` or `"off"` saves one synchronous log
 write per step; `"all"` is the setting for debugging. There is no other level or format setting: an
 embedded host passes its own `Logger` to `boot({ logger })`.
 
@@ -539,12 +541,12 @@ The `http` line has the same fields in the core server and in `kestrel-h3`'s han
 | 400 | `invalid path: dot segment` (no `pipeline`, `path` as sent), `invalid body: malformed JSON`, `invalid body: body must be a JSON object`, `invalid multipart body: <cause>` |
 | 400 | `invalid body: malformed HTTP framing` (the HTTP parser rejected the request's framing while the body was read; a connection that ends early stays `body not received: connection closed`) |
 | 400 | `body not received: connection closed` (the client closed the connection before the body was complete, so no answer reaches it) |
-| 403 | core server only: `client not allowed` (outside `http.allow`), `missing trusted client header` |
+| 403 | core server only: `<ip> is not in http.allow`, `client address unknown, so not in http.allow` (fewer `X-Forwarded-For` entries than `http.proxyHops`), `header <name> missing` (the `http.trustedHeader`); the answer says `forbidden` only |
 | 404 | `no route` (also an `OPTIONS` request through the h3 adapter, which answers no preflight, unless a trigger declares `OPTIONS`) |
 | 408 | `body not received: request timeout` (the server's request timeout, `http.timeouts.requestMs` in the core server, ended the upload; Node answers the 408) |
 | 413 | `body exceeds <n> bytes`, `multipart body has more than <n> <parts>` |
 | 415 | `unsupported content type`, `this route does not accept multipart/form-data` |
-| 500 | `handler failed` (the handler threw; the core server also logs `http handler failed` with the stack) |
+| 500 | `handler failed` (the handler threw; the line `http handler failed` before it has the error, its causes and the stack, under the same `runId`) |
 
 `ms` runs from the moment the request's header section has been read and the request handler
 starts, so it includes the time the body took to arrive but not the time the header section took.
