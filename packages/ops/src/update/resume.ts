@@ -1,5 +1,5 @@
 import { readManifest } from "../backup.ts";
-import { messageOf } from "../context.ts";
+import { messageOf } from "../errors.ts";
 import { readUpdateRun, reportOf } from "./journal.ts";
 import { begunRollback, failedAfterStop, resumeAction } from "./resumeAction.ts";
 import { finishStartedRollback, guardRollback, startedPrevious, type StartedPrevious } from "./rollback.ts";

@@ -1,6 +1,7 @@
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { readManifest } from "../backup.ts";
-import { messageOf, recordQuietly, reportUnchecked } from "../context.ts";
+import { messageOf } from "../errors.ts";
+import { recordQuietly, reportUnchecked } from "../context.ts";
 import { fromJsonl, jsonBytes, keys, type BlobEntry } from "../layout.ts";
 import { Interrupted } from "../interrupt.ts";
 import { confirm } from "../questions.ts";

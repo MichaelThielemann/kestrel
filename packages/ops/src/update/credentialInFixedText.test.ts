@@ -162,7 +162,7 @@ describe("command hints when a credential equals a word of them", { timeout: 60_
       });
       const text = await s.update(["status"], { credentials, json: false, store: denied });
       expect(text.code).toBe(1);
-      expect(text.stderr).toContain(`error: AccessDenied: access key ${MASK} with secret ${MASK} may not list this bucket`);
+      expect(text.stderr).toContain(`error: update status failed: cause unknown (AccessDenied: access key ${MASK} with secret ${MASK} may not list this bucket)\n`);
       expect(text.stderr).not.toContain(SECRET);
       const json = await s.update(["status"], { credentials, store: denied });
       expect(String(json.json.message)).toContain(`access key ${MASK} with secret ${MASK} may not list`);

@@ -7,7 +7,7 @@ import { checksumDocument, checksumKey, markerKey, readSiteId, restoreFromBlobs,
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok } from "@michaelthielemann/kestrel/result";
 import { REPLICATION_PACKAGE, type OpsContext } from "./context.ts";
-import { OpsError } from "./errors.ts";
+import { messageOf, OpsError } from "./errors.ts";
 import { fixedText } from "./redact.ts";
 import { hex, jsonBytes, parseJsonOrNull, stamp, unstamp, type SealState } from "./layout.ts";
 import { integrityCheck, sha256, sha256File, vacuumInto } from "./sqlite.ts";
@@ -93,7 +93,7 @@ export function blobstoreOf(store: ObjectStore): Blobstore {
     try {
       return ok(await run());
     } catch (cause) {
-      return err(failure("TRANSIENT", `${what} failed`, { cause }));
+      return err(failure("TRANSIENT", `could not ${what}: ${messageOf(cause)}`, { cause }));
     }
   };
   return {

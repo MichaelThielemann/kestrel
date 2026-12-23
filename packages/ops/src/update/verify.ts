@@ -1,4 +1,5 @@
-import { messageOf, recordQuietly } from "../context.ts";
+import { messageOf } from "../errors.ts";
+import { recordQuietly } from "../context.ts";
 import { Interrupted } from "../interrupt.ts";
 import { listGenerations, readAcknowledgement, type Generation } from "../replica.ts";
 import { readManifest, siteKeys } from "../backup.ts";

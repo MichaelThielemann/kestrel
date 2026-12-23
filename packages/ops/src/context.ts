@@ -1,5 +1,5 @@
 import type { Environment, UpdateSettings } from "./environments.ts";
-import { OpsError } from "./errors.ts";
+import { messageOf, OpsError } from "./errors.ts";
 import type { Journal } from "./journal.ts";
 import type { Output } from "./output.ts";
 import type { AnswerSource } from "./questions.ts";
@@ -99,11 +99,6 @@ export async function stopTarget(ctx: OpsContext): Promise<{ stoppedAt: number; 
     if (wasRunning) await startAgain(ctx);
     throw error;
   }
-}
-
-/** The message of a caught value. */
-export function messageOf(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
 }
 
 /** Records a journal entry, reporting a failure to write it as a warning instead of failing the step it describes. */

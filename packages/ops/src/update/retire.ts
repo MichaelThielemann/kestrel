@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
-import { messageOf } from "../context.ts";
-import { OpsError } from "../errors.ts";
+import { messageOf, OpsError } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
 import { fixedText, literal } from "../redact.ts";
 import { stableList } from "../store.ts";

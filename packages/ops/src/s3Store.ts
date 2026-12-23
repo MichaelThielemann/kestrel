@@ -5,7 +5,7 @@ import { clientOptions, type Config } from "@michaelthielemann/kestrel-blobstore
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import type { Result } from "@michaelthielemann/kestrel/result";
-import { ObjectMissing, PreconditionFailed, type ObjectInfo, type ObjectStore } from "./store.ts";
+import { ObjectMissing, PreconditionFailed, StoreError, type ObjectInfo, type ObjectStore } from "./store.ts";
 
 /** Where and how an {@link s3Store} reaches its bucket. Credentials are resolved values, never written anywhere. */
 export interface S3StoreConfig {
@@ -41,12 +41,22 @@ interface ServiceError {
 const statusOf = (cause: unknown): number | undefined => boundaryCast<ServiceError>(cause, "host").$metadata?.httpStatusCode;
 const nameOf = (cause: unknown): string | undefined => boundaryCast<ServiceError>(cause, "host").name;
 
-function unwrap<T>(what: string, result: Result<T, KestrelError>): T {
+function unwrap<T>(call: string, result: Result<T, KestrelError>): T {
   if (result.ok) return result.value;
-  if (result.error.code === "PRECONDITION_FAILED") throw new PreconditionFailed(`${what}: ${result.error.message}`, { cause: result.error });
-  if (result.error.code === "NOT_FOUND") throw new ObjectMissing(`${what}: ${result.error.message}`, { cause: result.error });
-  throw new Error(`${what}: ${result.error.message}`, { cause: result.error });
+  if (result.error.code === "PRECONDITION_FAILED") throw new PreconditionFailed(`could not ${call}: ${result.error.message}`, { cause: result.error });
+  if (result.error.code === "NOT_FOUND") throw new ObjectMissing(`could not ${call}: ${result.error.message}`, { cause: result.error });
+  throw new StoreError(call, result.error);
 }
+
+async function named<T>(call: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (cause) {
+    throw cause instanceof PreconditionFailed || cause instanceof ObjectMissing || cause instanceof StoreError ? cause : new StoreError(call, cause);
+  }
+}
+
+const quoted = (key: string): string => JSON.stringify(key);
 
 const refusedMatchingCondition = (details: Record<string, unknown> | undefined, ifMatch: string): boolean => details?.reason === "store-refused" && details.destinationWritten === false && typeof details.foundEtag === "string" && details.foundEtag === normalizeEtag(ifMatch);
 
@@ -93,23 +103,26 @@ export function s3Store(config: S3StoreConfig): S3Store {
     close: () => client.destroy(),
     locate: (key) => ({ bucket: config.bucket, key: full(key) }),
     async list(prefix) {
-      return unwrap(`list ${prefix}`, await admin.listDetailed(prefix)).map(toInfo);
+      const call = `list ${quoted(prefix)}`;
+      return unwrap(call, await named(call, () => admin.listDetailed(prefix))).map(toInfo);
     },
     async head(key) {
-      const info = unwrap(`head ${key}`, await admin.head(key));
+      const call = `read the metadata of ${quoted(key)}`;
+      const info = unwrap(call, await named(call, () => admin.head(key)));
       return info === null ? null : toInfo(info);
     },
     async get(key) {
-      return (await getObject(key))?.data ?? null;
+      return (await named(`read ${quoted(key)}`, () => getObject(key)))?.data ?? null;
     },
     async read(key, readOptions = {}) {
-      return getObject(key, readOptions.ifMatch);
+      return named(`read ${quoted(key)}`, () => getObject(key, readOptions.ifMatch));
     },
     async put(key, data, putOptions = {}) {
-      await client.send(new PutObjectCommand({ Bucket: config.bucket, Key: full(key), Body: data, ...(putOptions.contentType === undefined ? {} : { ContentType: putOptions.contentType }) }));
+      await named(`write ${quoted(key)}`, () => client.send(new PutObjectCommand({ Bucket: config.bucket, Key: full(key), Body: data, ...(putOptions.contentType === undefined ? {} : { ContentType: putOptions.contentType }) })));
     },
     async copy(sourceKey, key, copyOptions = {}) {
       const source = (copyOptions.from ?? store).locate(sourceKey);
+      const call = `copy ${quoted(sourceKey)} to ${quoted(key)}`;
       if (source.bucket !== config.bucket) throw new Error(`s3 store: cannot copy from bucket ${source.bucket} into ${config.bucket} on the server`);
       if (copyOptions.replace === true) {
         const copySource = `${source.bucket}/${source.key.split("/").map(encodeURIComponent).join("/")}`;
@@ -118,28 +131,29 @@ export function s3Store(config: S3StoreConfig): S3Store {
         } catch (cause) {
           if (statusOf(cause) === 412 || nameOf(cause) === "PreconditionFailed") throw new PreconditionFailed(`${sourceKey} changed since it was listed`, { cause });
           if (statusOf(cause) === 404 || nameOf(cause) === "NoSuchKey") throw new ObjectMissing(`${sourceKey} does not exist`, { cause });
-          throw cause;
+          throw new StoreError(call, cause);
         }
         return;
       }
       const ifMatch = copyOptions.ifMatch;
       if (ifMatch === undefined) {
-        unwrap(`copy ${sourceKey}`, await bucketAdmin.copy(source.key, full(key)));
+        unwrap(call, await named(call, () => bucketAdmin.copy(source.key, full(key))));
         return;
       }
-      let copied = await bucketAdmin.copy(source.key, full(key), { ifMatch, sourceCheck });
+      let copied = await named(call, () => bucketAdmin.copy(source.key, full(key), { ifMatch, sourceCheck }));
       if (!copied.ok && sourceCheck === "header" && refusedMatchingCondition(copied.error.details, ifMatch)) {
         sourceCheck = "compare";
-        copied = await bucketAdmin.copy(source.key, full(key), { ifMatch, sourceCheck });
+        copied = await named(call, () => bucketAdmin.copy(source.key, full(key), { ifMatch, sourceCheck }));
       }
-      unwrap(`copy ${sourceKey}`, copied);
+      unwrap(call, copied);
     },
     async delete(key) {
-      await client.send(new DeleteObjectCommand({ Bucket: config.bucket, Key: full(key) }));
+      await named(`delete ${quoted(key)}`, () => client.send(new DeleteObjectCommand({ Bucket: config.bucket, Key: full(key) })));
     },
     async serverTime(prefix, clock, poll = {}) {
       const probe = adminAt(full(prefix), { now: clock, observeAttempts: poll.attempts ?? 30, retryDelayMs: poll.delayMs ?? 1000, ...(poll.sleep === undefined ? {} : { sleep: poll.sleep }) });
-      const measured = unwrap(`clock probe below ${prefix}`, await probe.serverTime());
+      const call = `measure the store's clock with a probe below ${quoted(prefix)}`;
+      const measured = unwrap(call, await named(call, () => probe.serverTime()));
       return { skewMs: measured.localMs - measured.serverMs, ...(measured.leftover === undefined ? {} : { leftover: prefix + measured.leftover }) };
     },
   };

@@ -1,5 +1,6 @@
 import { readManifest } from "../backup.ts";
-import { messageOf, recordQuietly, startTarget } from "../context.ts";
+import { messageOf } from "../errors.ts";
+import { recordQuietly, startTarget } from "../context.ts";
 import { stableGenerations } from "../replica.ts";
 import { releaseUpdatePin } from "./cleanup.ts";
 import { guardRollback } from "./rollback.ts";

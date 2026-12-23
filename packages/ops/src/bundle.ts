@@ -1,9 +1,8 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { messageOf } from "./context.ts";
 import { ENVIRONMENTS_FILE, loadEnvironments } from "./environments.ts";
-import { OpsError } from "./errors.ts";
+import { messageOf, OpsError } from "./errors.ts";
 import { installedPackageDir, packageDir, packagesBroughtBy } from "./packages.ts";
 import { sha256File } from "./sqlite.ts";
 import type { HostFacts, VersionSet } from "./update/types.ts";

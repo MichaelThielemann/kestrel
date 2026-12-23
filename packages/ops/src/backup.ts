@@ -1,7 +1,7 @@
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { messageOf, REPLICATION_PACKAGE, reportUnchecked, runtimeVersion, startTarget, stopTarget, type OpsContext } from "./context.ts";
-import { OpsError } from "./errors.ts";
+import { REPLICATION_PACKAGE, reportUnchecked, runtimeVersion, startTarget, stopTarget, type OpsContext } from "./context.ts";
+import { messageOf, OpsError } from "./errors.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
 import { openRuns, listRuns, RUN_STALE_MS } from "./journal.ts";
 import { heldLocks } from "./lock.ts";

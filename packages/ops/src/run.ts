@@ -5,15 +5,15 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createBackup, listBackups, prune, unpin, verifyBackup } from "./backup.ts";
 import { projectFacts } from "./bundle.ts";
-import { messageOf, type OpsContext, type UncheckedRebuild } from "./context.ts";
+import type { OpsContext, UncheckedRebuild } from "./context.ts";
 import { resolveCredential, type CommandRunner } from "./credentials.ts";
 import { ENVIRONMENTS_FILE, environmentProblems, loadEnvironments, updateSettings, type Environment, type StorageConfig } from "./environments.ts";
-import { OpsError } from "./errors.ts";
+import { messageOf, OpsError } from "./errors.ts";
 import { Journal } from "./journal.ts";
 import { Interrupt, interruptible, type SignalSource } from "./interrupt.ts";
 import { hex, parseBackupId, parseJson, type BackupKind } from "./layout.ts";
 import { acquireLock, breakLocks, type Lock } from "./lock.ts";
-import { createOutput, type Output } from "./output.ts";
+import { createOutput, reportFailure, type Output } from "./output.ts";
 import { packageDir, packageEntry } from "./packages.ts";
 import type { Prompt } from "./questions.ts";
 import { fixedText, literal, Redactor } from "./redact.ts";
@@ -525,12 +525,10 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
     }
     throw usage("unknown command");
   } catch (error) {
-    const opsError = error instanceof OpsError ? error : null;
-    const message = messageOf(error);
-    out.error(opsError?.element !== undefined && !message.includes(opsError.element) ? fixedText`${opsError.element}: ${message}` : message);
+    const { message, element, backupId, exitCode } = reportFailure(out, error, COMMANDS[cmd.name].label);
     if (ctx !== null && writes) await ctx.journal.finish(false, { message }).catch(() => undefined);
-    emit("error", { ok: false, message, element: opsError?.element ?? null, ...(opsError?.backupId === undefined ? {} : { backupId: opsError.backupId }) });
-    return opsError?.exitCode ?? 1;
+    emit("error", { ok: false, message, element, ...(backupId === undefined ? {} : { backupId }) });
+    return exitCode;
   } finally {
     await lock?.release().catch(() => undefined);
     opened?.close();

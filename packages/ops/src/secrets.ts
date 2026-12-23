@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { OpsContext } from "./context.ts";
-import { messageOf } from "./context.ts";
+import { messageOf } from "./errors.ts";
 import { updateSettings, type UpdateSettings } from "./environments.ts";
 import { confirm } from "./questions.ts";
 import { fixedText, literal, type Redactor } from "./redact.ts";

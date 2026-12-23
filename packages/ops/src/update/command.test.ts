@@ -207,7 +207,7 @@ describe("kestrel update on the command line", () => {
     expect(refused.json).toMatchObject({ schema: "kestrel-ops/update-accept@1", ok: false, exitCode: 1, element: "accept", report: { steps: [{ step: "gate" }] } });
     const crashed = await run(h, ["accept"], { updateCommands: failing(new Error("disk full")) });
     expect(crashed.code).toBe(1);
-    expect(crashed.stderr).toContain("error: disk full");
+    expect(crashed.stderr).toContain("error: update accept failed: cause unknown (disk full)\n");
     const missing = await run(h, ["accept"], { updateCommands: failing(new OpsError("kestrel-ops update: accept(x) is not implemented", 2, "accept(x)")) });
     expect(missing.code).toBe(2);
   });

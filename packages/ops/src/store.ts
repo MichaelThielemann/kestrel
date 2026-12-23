@@ -1,3 +1,7 @@
+import { isKestrelError } from "@michaelthielemann/kestrel/errors";
+import { STORAGE_REASONS, storageReasonOf, type StorageReason } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import { messageOf } from "./errors.ts";
+import { fixedText, literal } from "./redact.ts";
 import type { PollOptions } from "./replica.ts";
 
 /** One object as a listing or HEAD reports it. `etag` is unquoted; `lastModified` is the server's clock in epoch milliseconds. */
@@ -29,7 +33,8 @@ export interface CopyOptions {
 /**
  * The object operations backup and restore need from a bucket, relative to the store's own key prefix. Every method
  * throws on a failure it cannot report as a value: {@link PreconditionFailed} when `ifMatch` no longer holds,
- * {@link ObjectMissing} when a copy source is gone.
+ * {@link ObjectMissing} when a copy source is gone, and otherwise best a {@link StoreError}, whose message names the
+ * call and the cause.
  */
 export interface ObjectStore {
   /** Identifies the physical store and credentials; two stores with the same `id` can copy server-side. */
@@ -51,6 +56,63 @@ export interface ObjectStore {
    * measurement. A store without it is measured by `serverClock` through `put`, `list` and `delete`.
    */
   serverTime?(prefix: string, clock: () => number, poll?: PollOptions): Promise<{ skewMs: number; leftover?: string }>;
+}
+
+function rootOf(cause: unknown): unknown {
+  const seen = new Set<unknown>();
+  let root = cause;
+  for (let next = cause; typeof next === "object" && next !== null && !seen.has(next); next = Reflect.get(next, "cause")) {
+    seen.add(next);
+    root = next;
+  }
+  return root;
+}
+
+function answerOf(root: unknown, withMessage: boolean): string {
+  if (typeof root !== "object" || root === null) return String(root);
+  const name: unknown = Reflect.get(root, "name");
+  const code: unknown = Reflect.get(root, "code");
+  const metadata: unknown = Reflect.get(root, "$metadata");
+  const status: unknown = typeof metadata === "object" && metadata !== null ? Reflect.get(metadata, "httpStatusCode") : undefined;
+  const signs = [...(typeof name === "string" && name !== "Error" && name !== "AggregateError" ? [name] : []), ...(typeof code === "string" && code !== name ? [code] : []), ...(typeof status === "number" ? [`HTTP ${status}`] : [])];
+  const message = messageOf(root);
+  return [signs.join(", "), ...(withMessage && !signs.includes(message) ? [message] : [])].filter((part) => part !== "").join(": ");
+}
+
+const HINTS: Partial<Record<StorageReason, string>> = {
+  "storage-access-denied": "give the access key of the environments file the right to read, write, list and delete there",
+  "storage-credentials-rejected": "correct the credentials the environments file names, and check the clock of this machine",
+  "storage-credentials-expired": "renew the credentials the environments file names, and check the clock of this machine",
+  "storage-missing": "create the bucket, or correct the bucket name in the environments file",
+  "storage-misconfigured": "correct the region, the endpoint and the TLS setup of the storage in the environments file",
+};
+
+function hintFor(reason: StorageReason): string | undefined {
+  const hint = HINTS[reason] ?? STORAGE_REASONS[reason].hint;
+  return hint === undefined ? undefined : fixedText`${literal(hint)}`;
+}
+
+/**
+ * A call of an {@link ObjectStore} that failed. The message names the call with its object, the cause and what the
+ * store answered: the error's name or code and the HTTP status.
+ */
+export class StoreError extends Error {
+  override readonly name = "StoreError";
+
+  /** The stable reason of the failure, see `helpers/storage-reason` of kestrel-contracts. */
+  readonly reason: StorageReason;
+  /** The fix alone; absent when none is known. */
+  readonly hint?: string | undefined;
+
+  constructor(call: string, cause: unknown) {
+    const reason = storageReasonOf(cause);
+    const root = rootOf(cause);
+    const known = reason !== "storage-unknown";
+    const timedOut = typeof root === "object" && root !== null && Reflect.get(root, "name") === "TimeoutError";
+    super(`could not ${call}: ${!known && isKestrelError(root) ? root.message : `${STORAGE_REASONS[reason].text} (${answerOf(root, !known || timedOut)})`}`, { cause });
+    this.reason = reason;
+    this.hint = hintFor(reason);
+  }
 }
 
 /** The source of a copy no longer has the ETag the copy was asked to match. */

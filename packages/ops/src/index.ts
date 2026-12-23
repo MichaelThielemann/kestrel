@@ -3,7 +3,7 @@ export { writeBundle, OPS_PACKAGE, type BundleInfo } from "./bundle.ts";
 export { REPLICATION_PACKAGE, runtimeVersion, startTarget, stopTarget, type OpsContext, type UncheckedRebuild } from "./context.ts";
 export { commandRunner, resolveCredential, withSecretFile, type CommandRunner, type CredentialSource } from "./credentials.ts";
 export { ENVIRONMENTS_FILE, environmentProblems, loadEnvironments, overlaps, UPDATE_DEFAULTS, updateSettings, type CredentialConfig, type Environment, type LocalBootConfig, type StorageConfig, type UpdateSettings } from "./environments.ts";
-export { OpsError } from "./errors.ts";
+export { OpsError, type OpsErrorOptions } from "./errors.ts";
 export { Interrupt, interruptible, Interrupted, type SignalSource } from "./interrupt.ts";
 export { Journal, listRuns, openRuns, RUN_STALE_MS, type JournalEntry, type RunSummary } from "./journal.ts";
 export { BACKUP_KINDS, backupId, keys, parseBackupId, stamp, unstamp, type BackupKind, type BlobEntry, type DerivedEntry, type Manifest, type SealState, type SiteEntry } from "./layout.ts";

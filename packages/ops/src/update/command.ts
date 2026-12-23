@@ -1,11 +1,11 @@
 import { resolve } from "node:path";
-import { messageOf, type UncheckedRebuild } from "../context.ts";
+import type { UncheckedRebuild } from "../context.ts";
 import { projectFacts, releaseVersions, writeBundle } from "../bundle.ts";
 import { updateSettings } from "../environments.ts";
-import { OpsError } from "../errors.ts";
+import { messageOf, OpsError } from "../errors.ts";
 import { hex } from "../layout.ts";
 import { acquireLock, breakLocks, type Lock } from "../lock.ts";
-import { createOutput } from "../output.ts";
+import { createOutput, reportFailure } from "../output.ts";
 import { fixedText, literal, Redactor } from "../redact.ts";
 import { flagValue, openContext, parseArgs, selectEnvironment, type OpenedContext, type ParsedArgs, type RunOptions } from "../run.ts";
 import { abort } from "./abort.ts";
@@ -228,13 +228,10 @@ export async function runUpdate(argv: readonly string[], options: RunOptions = {
     emit(schema, { ok: outcome.exitCode === 0, ...outcome, ...(receipt === null ? {} : { receipt }) });
     return outcome.exitCode;
   } catch (error) {
-    const opsError = error instanceof OpsError ? error : null;
-    const message = messageOf(error);
-    out.error(opsError?.element !== undefined && !message.includes(opsError.element) ? fixedText`${opsError.element}: ${message}` : message);
+    const { message, element, exitCode } = reportFailure(out, error, `update ${sub}`);
     if (ctx !== null && journaled) await ctx.journal.finish(false, { message }).catch(() => undefined);
-    const exitCode = opsError?.exitCode ?? 1;
     const report = ctx !== null && journaled ? await readUpdateRun(ctx, ctx.run.id).then(reportOf).catch(() => null) : null;
-    emit(schema, { ok: false, exitCode, message, element: opsError?.element ?? null, runId: ctx?.run.id ?? null, ...(report === null ? {} : { report }) });
+    emit(schema, { ok: false, exitCode, message, element, runId: ctx?.run.id ?? null, ...(report === null ? {} : { report }) });
     return exitCode;
   } finally {
     await lock?.release().catch(() => undefined);

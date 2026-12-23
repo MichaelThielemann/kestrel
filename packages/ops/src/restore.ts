@@ -1,8 +1,8 @@
 import { closeSync, existsSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { acceptSeal, createBackup, entryCountMismatch, readManifest, verifyBackup, type BackupMode } from "./backup.ts";
-import { messageOf, recordQuietly, reportUnchecked, runtimeVersion, startTarget, stopTarget, type OpsContext } from "./context.ts";
-import { OpsError } from "./errors.ts";
+import { recordQuietly, reportUnchecked, runtimeVersion, startTarget, stopTarget, type OpsContext } from "./context.ts";
+import { messageOf, OpsError } from "./errors.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
 import { Interrupted } from "./interrupt.ts";
 import { fromJsonl, hex, keys, type BlobEntry, type Manifest, type SiteEntry } from "./layout.ts";

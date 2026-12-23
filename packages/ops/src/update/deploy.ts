@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, writeFileSync } from "node:fs";
 import { acceptSeal, createBackup, precopy, readManifest } from "../backup.ts";
-import { messageOf, stopTarget } from "../context.ts";
-import { OpsError } from "../errors.ts";
+import { stopTarget } from "../context.ts";
+import { messageOf, OpsError } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
 import { hex, keys, unstamp } from "../layout.ts";
 import { maskSecretEnv, secretEnvNames } from "../secrets.ts";

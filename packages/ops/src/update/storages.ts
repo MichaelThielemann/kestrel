@@ -5,8 +5,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { err, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { orderStorages, type ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { exportsStorage, SANITIZE_SVG_PACKAGE } from "../bundle.ts";
-import { messageOf } from "../context.ts";
-import { OpsError } from "../errors.ts";
+import { messageOf, OpsError } from "../errors.ts";
 import { installedPackageDir, packageDir } from "../packages.ts";
 import type { UpdateContext } from "./types.ts";
 

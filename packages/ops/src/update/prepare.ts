@@ -1,8 +1,7 @@
 import { copyFileSync, mkdirSync } from "node:fs";
 import { failure, err, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { runShapeMigrations, type BlobOps } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
-import { messageOf } from "../context.ts";
-import { OpsError } from "../errors.ts";
+import { messageOf, OpsError } from "../errors.ts";
 import { MemoryBucket, memoryStore } from "../memoryStore.ts";
 import { blobstoreOf, MAX_SKEW_MS, refuseRuntimeBefore6 } from "../replica.ts";
 import { serverClock } from "../serverTime.ts";
