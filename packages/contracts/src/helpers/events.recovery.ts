@@ -28,7 +28,10 @@ export async function dropRecoveryEvents(db: Persistence, collection: string, us
 
 export interface RecoveryAnnouncement {
   db: Persistence;
-  events: Events;
+  /** Where the events are raised; without it nothing is sent and only the rows of deleted accounts are cleared. */
+  events?: Events | undefined;
+  /** The ids of the stored accounts, or `undefined` when they cannot be read, which leaves every row open. */
+  accounts: () => Promise<ReadonlySet<string> | undefined>;
   /** The collection of applied-recovery rows. */
   collection: string;
   /** The event to raise for each open row. */
@@ -40,15 +43,27 @@ export interface RecoveryAnnouncement {
 
 const SETTLE_WAIT_MS = 1000;
 
-async function sendOpenRows({ db, events, collection, event, module, logger }: RecoveryAnnouncement): Promise<void> {
+async function sendOpenRows({ db, events, accounts, collection, event, module, logger }: RecoveryAnnouncement): Promise<void> {
   const later = "the next start tries again";
   const open = await db.findMany<RecoveryEventRow>(collection, { announced: false }, { sort: { appliedAt: "asc" } });
   if (isErr(open)) {
     logWarn(logger, `${module}: could not read the recoveries whose ${event} event is still to be sent (${open.error.code}); ${later}`);
     return;
   }
+  if (open.value.items.length === 0) return;
+  const stored = await accounts();
+  if (stored === undefined) {
+    logWarn(logger, `${module}: could not read the accounts, so the ${event} events of recoveries stay pending; ${later}`);
+    return;
+  }
   for (const row of open.value.items) {
     if (typeof row.userId !== "string") continue;
+    if (!stored.has(row.userId)) {
+      const dropped = await dropRecoveryEvents(db, collection, row.userId);
+      if (isErr(dropped)) logWarn(logger, `${module}: could not clear the recovery of a deleted account (${dropped.error.code}); ${later}`);
+      continue;
+    }
+    if (events === undefined) continue;
     try {
       await events.emit(event, { eventId: row.eventId, event, at: row.appliedAt, identity: { id: "recovery" }, params: {}, id: row.userId, ip: null });
     } catch (error) {
@@ -61,8 +76,8 @@ async function sendOpenRows({ db, events, collection, event, module, logger }: R
 }
 
 /**
- * Raises `event` for every applied recovery not announced yet, with the actor `recovery`, the account id and the time
- * of the recovery, and marks each row once its `emit` resolved. It never rejects and the caller does not wait for it.
+ * Clears the rows of accounts that are gone and raises `event` for every other applied recovery not announced yet, with
+ * the actor `recovery`, the account id and the time of the recovery, and marks each row once its `emit` resolved. It never rejects and the caller does not wait for it.
  * Returns the function `teardown` calls: it waits for the sending to end, at most one second.
  */
 export function announceRecoveries(announcement: RecoveryAnnouncement): () => Promise<void> {

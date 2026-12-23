@@ -255,6 +255,31 @@ describe("restore --to local --scrub-accounts", () => {
     }
   });
 
+  it("clears the account ids the rows of applied recoveries hold", async () => {
+    const { h } = await seeded("scrub-recovery");
+    try {
+      for (const table of ["authn_recoveries", "mfa_recoveries"]) {
+        h.app.run(`CREATE TABLE ${table} ("id" TEXT PRIMARY KEY, "appliedAt" REAL, "userId" TEXT, "eventId" TEXT, "announced" INTEGER)`);
+        h.app.run(`INSERT INTO ${table} VALUES ('r1', 1, 'recovered-account-9917', 'e1', 0)`);
+      }
+      await h.app.sync();
+      const backup = await h.run(["backup", "create", "--json"]);
+      const out = join(h.root, "scrubbed-recoveries");
+      const copied = await h.run(["restore", "--to", "local", out, "--backup", String(backup.json.id), "--scrub-accounts", "--json"]);
+      expect(copied.code).toBe(0);
+      const file = join(out, "kestrel.db");
+      const db = new DatabaseSync(file, { readOnly: true });
+      try {
+        for (const table of ["authn_recoveries", "mfa_recoveries"]) expect(db.prepare(`SELECT "userId", "announced" FROM ${table}`).all()).toEqual([{ userId: null, announced: 1 }]);
+      } finally {
+        db.close();
+      }
+      expect(readFileSync(file).toString("latin1")).not.toContain("recovered-account-9917");
+    } finally {
+      await h.dispose();
+    }
+  });
+
   it("counts 0 queued events when the database has no event queue", async () => {
     const { h, id } = await seeded("scrub-no-queue", { queue: false });
     try {

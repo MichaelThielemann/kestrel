@@ -131,10 +131,14 @@ export default defineModule({
     if (isErr(guarded)) throw new Error(guarded.error.message);
     const authn = await createAuthnMulti(config, deps.get(PERSISTENCE), Date.now, deps.find(AUTHZ), deps.logger);
     const instance: Instance = { ...authn, recoveryFor: config.recovery === undefined ? null : recoveryName(config.recovery.username), logger: deps.logger };
+    const db = deps.get(PERSISTENCE);
     const events = deps.find(EVENTS);
-    if (events && deps.eventTriggers.some((entry) => entry.event === RECOVERY_EVENT)) {
-      instance.announce = () => announceRecoveries({ db: deps.get(PERSISTENCE), events, collection: RECOVERIES, event: RECOVERY_EVENT, module: "authn/multi", logger: deps.logger });
-    }
+    const listening = events !== undefined && deps.eventTriggers.some((entry) => entry.event === RECOVERY_EVENT);
+    const accounts = async (): Promise<ReadonlySet<string> | undefined> => {
+      const listed = await authn.listUsers();
+      return isErr(listed) ? undefined : new Set(listed.value.map((user) => user.id));
+    };
+    instance.announce = () => announceRecoveries({ db, events: listening ? events : undefined, accounts, collection: RECOVERIES, event: RECOVERY_EVENT, module: "authn/multi", logger: deps.logger });
     return instance;
   },
 

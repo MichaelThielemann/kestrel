@@ -12,6 +12,10 @@ import { countedNames, createDeadDeliveries, createRelayReports, HELD_LIMIT, hol
 
 const SWEEP_AFTER_MS = 60_000;
 
+function total(counts: ReadonlyMap<string, number>): number {
+  return [...counts.values()].reduce((sum, count) => sum + count, 0);
+}
+
 interface DirectInstance {
   bus: Events;
   reports: RelayReports;
@@ -34,16 +38,17 @@ export default defineModule({
 
   triggers: {
     event: (instance, entries, run, logger) => {
-      const overflowed = instance.held?.overflowed() ?? [];
-      if (overflowed.length > 0) logWarn(logger, `events/direct: dropped ${overflowed.length} event(s) raised before start() beyond the ${HELD_LIMIT} held: ${countedNames(overflowed)}`);
+      const overflowed = instance.held?.overflowed() ?? new Map<string, number>();
+      if (overflowed.size > 0) logWarn(logger, `events/direct: dropped ${total(overflowed)} event(s) raised before start() beyond the ${HELD_LIMIT} held: ${countedNames([], overflowed)}`);
       return startEventTriggers(instance.bus, entries, run, logger, instance.reports, instance.dead, instance.held?.release());
     },
   },
 
   teardown: (instance) => {
-    const held = instance.held?.release() ?? [];
-    const dropped = held.length === 0 ? [] : [...held.map((event) => event.name), ...(instance.held?.overflowed() ?? [])];
-    if (dropped.length > 0) logWarn(instance.logger, `events/direct: stopped before start(), dropped ${dropped.length} event(s) that were never delivered: ${countedNames(dropped)}`);
+    const held = instance.held?.release().map((event) => event.name) ?? [];
+    const overflowed = instance.held?.overflowed() ?? new Map<string, number>();
+    if (held.length === 0) return;
+    logWarn(instance.logger, `events/direct: stopped before start(), dropped ${held.length + total(overflowed)} event(s) that were never delivered: ${countedNames(held, overflowed)}`);
   },
 
   steps: (instance) => ({

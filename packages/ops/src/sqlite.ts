@@ -10,6 +10,7 @@ const USERS_TABLE = "authn_users";
 const FACTORS_TABLE = "mfa_factors";
 const AUDIT_TABLE = "audit_entries";
 const QUEUE_TABLE = "events_queue";
+const RECOVERY_TABLES = ["authn_recoveries", "mfa_recoveries"];
 
 const quote = (name: string): string => `"${name.replace(/"/g, '""')}"`;
 
@@ -85,7 +86,7 @@ export interface ScrubbedRows {
   events_queue: number;
 }
 
-/** Empties the user accounts, their second factors, the audit entries and the event queue, which hold password hashes, factor secrets, client addresses and usernames; a missing table counts 0. */
+/** Empties the user accounts, their second factors, the audit entries and the event queue, which hold password hashes, factor secrets, client addresses and usernames; a missing table counts 0. The rows of applied recoveries stay, without their account id and with nothing left to send. */
 export function scrubAccounts(file: string): ScrubbedRows {
   return withDb(file, false, (db) => {
     const present = tables(db);
@@ -95,6 +96,9 @@ export function scrubAccounts(file: string): ScrubbedRows {
       db.exec(`DELETE FROM ${quote(table)}`);
       return n;
     };
+    for (const table of RECOVERY_TABLES) {
+      if (present.includes(table) && columns(db, table).includes("userId")) db.exec(`UPDATE ${quote(table)} SET "userId" = NULL, "announced" = 1 WHERE "userId" IS NOT NULL`);
+    }
     return { authn_users: empty(USERS_TABLE), mfa_factors: empty(FACTORS_TABLE), audit_entries: empty(AUDIT_TABLE), events_queue: empty(QUEUE_TABLE) };
   });
 }

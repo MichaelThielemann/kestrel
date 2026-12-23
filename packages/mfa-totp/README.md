@@ -101,7 +101,10 @@ A recovery raises `user.secondFactorReset` through `events@1` with `identity: { 
 the project's event triggers decide whether it is recorded. Without a trigger it stays pending and is sent at the
 first start that has one, with the time of the recovery. With `events/direct`, a process that ends between the end of
 boot and `start()` loses it, as does one that already holds 1000 events, and the warning the applying start logs is
-then the only record. `mfa.forget` drops a pending event of the account. "The record of a
+then the only record.
+Nothing is sent for a deleted account: every start checks the accounts of the pending events through `listUsers` and
+drops those that are gone; while they cannot be read, the events stay pending. `mfa.forget` and `kestrel user
+reset-mfa` leave a pending event as it is. "The record of a
 recovery" in the `authn-multi` README has the details.
 
 **Resetting.** `mfa.reset` (`params.id`) removes another user's factor and answers

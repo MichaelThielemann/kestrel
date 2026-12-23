@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EVENTS, type EventData, type Events } from "@michaelthielemann/kestrel-contracts/events";
-import { PERSISTENCE, type Document } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
+import { PERSISTENCE, type Document, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -210,5 +211,26 @@ describe("the event of an applied recovery", () => {
     expect(events.raised).toEqual([]);
     expect(JSON.stringify(await rows(db))).not.toContain(user?.id);
     expect(await rows(db)).toHaveLength(1);
+  });
+
+  it("stays pending while the accounts cannot be read", async () => {
+    const db = await store();
+    await run(db, { recovery: passwordHash });
+    const events = recordingBus();
+    const logger = recordingLogger();
+    let reads = 0;
+    const unreadable: ReturnType<typeof createFakePersistence> = {
+      ...db,
+      findMany: boundaryCast<Persistence["findMany"]>((...[collection, filter, options]: Parameters<Persistence["findMany"]>) => (collection === USERS && ++reads > 0 ? Promise.resolve(err(failure("TRANSIENT", "the accounts are locked"))) : db.findMany(collection, filter, options)), "host"),
+    };
+
+    await run(unreadable, { events, trigger: listening, logger });
+
+    expect(reads).toBeGreaterThan(0);
+    expect(events.raised).toEqual([]);
+    const [row] = await rows(db);
+    expect(row?.announced).toBe(false);
+    expect(typeof row?.userId).toBe("string");
+    expect(logger.lines.join("\n")).toContain("authn/multi: could not read the accounts");
   });
 });

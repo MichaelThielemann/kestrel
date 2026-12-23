@@ -75,14 +75,15 @@ export interface HeldEvents {
   release(): HeldEvent[];
   /** The names of the events still held, in the order raised. */
   names(): string[];
-  /** The name of each event dropped beyond the limit, one entry per event. */
-  overflowed(): string[];
+  /** How many events of each name were dropped beyond the limit. */
+  overflowed(): ReadonlyMap<string, number>;
 }
 
-/** Each name once with the number of times it occurs, in the order first seen: `a (2), b (1)`. */
-export function countedNames(names: readonly string[]): string {
+/** Each name once with the number of times it occurs, `more` added to it, in the order first seen: `a (2), b (1)`. */
+export function countedNames(names: readonly string[], more: ReadonlyMap<string, number> = new Map()): string {
   const counts = new Map<string, number>();
   for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  for (const [name, count] of more) counts.set(name, (counts.get(name) ?? 0) + count);
   return [...counts].map(([name, count]) => `${name} (${count})`).join(", ");
 }
 
@@ -92,15 +93,15 @@ export function countedNames(names: readonly string[]): string {
  */
 export function holdEvents(events: Events, names: readonly string[], logger: Logger): HeldEvents {
   let held: HeldEvent[] = [];
-  const overflowed: string[] = [];
+  const overflowed = new Map<string, number>();
   let offs = [...new Set(names)].map((event) =>
     events.on(event, async (name, data) => {
       if (held.length < HELD_LIMIT) {
         held.push({ name, data: withEventIdentity(name, data) });
         return;
       }
-      if (overflowed.length === 0) logWarn(logger, `events/direct: holds ${HELD_LIMIT} events raised before start(), further ones are dropped, the first one "${name}"`);
-      overflowed.push(name);
+      if (overflowed.size === 0) logWarn(logger, `events/direct: holds ${HELD_LIMIT} events raised before start(), further ones are dropped, the first one "${name}"`);
+      overflowed.set(name, (overflowed.get(name) ?? 0) + 1);
     }),
   );
   return {
@@ -112,7 +113,7 @@ export function holdEvents(events: Events, names: readonly string[], logger: Log
       return released;
     },
     names: () => held.map((event) => event.name),
-    overflowed: () => [...overflowed],
+    overflowed: () => new Map(overflowed),
   };
 }
 

@@ -4,7 +4,7 @@ import { AUTHZ } from "@michaelthielemann/kestrel-contracts/authz";
 import "@michaelthielemann/kestrel-contracts/knownDevice";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { announceRecoveries } from "@michaelthielemann/kestrel-contracts/helpers/events.recovery";
-import { customFailure, err, failure } from "@michaelthielemann/kestrel-contracts/errors";
+import { customFailure, err, failure, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import type { Manifest } from "@michaelthielemann/kestrel";
@@ -61,22 +61,35 @@ function usernameOf(ctx: Context): string {
   return typeof given === "string" ? given : "";
 }
 
-function listsUsers(value: unknown): value is { listUsers(): Promise<unknown> } {
-  return typeof value === "object" && value !== null && typeof Reflect.get(value, "listUsers") === "function";
+function listsUsers(value: Authn): value is Authn & { listUsers(): Promise<unknown> } {
+  return typeof Reflect.get(value, "listUsers") === "function";
+}
+
+async function listAccounts(authn: Authn & { listUsers(): Promise<unknown> }): Promise<Result<unknown[], KestrelError<"TRANSIENT">>> {
+  const listed = await authn.listUsers();
+  if (!isRecord(listed) || listed.ok !== true || !Array.isArray(listed.value)) {
+    const message = isRecord(listed) && isRecord(listed.error) && typeof listed.error.message === "string" ? listed.error.message : "no list of accounts";
+    return err(failure("TRANSIENT", `could not read the accounts: ${message}`));
+  }
+  const accounts: unknown[] = listed.value;
+  return ok(accounts);
 }
 
 function accountFinder(authn: Authn): FindAccount {
   if (!listsUsers(authn)) throw new Error("mfa/totp: recovery needs an authn@1 module that lists its accounts (listUsers), such as authn/multi");
   return async (username) => {
-    const listed = await authn.listUsers();
-    if (!isRecord(listed) || listed.ok !== true || !Array.isArray(listed.value)) {
-      const message = isRecord(listed) && isRecord(listed.error) && typeof listed.error.message === "string" ? listed.error.message : "no list of accounts";
-      return err(failure("TRANSIENT", `could not read the accounts: ${message}`));
-    }
-    const accounts: unknown[] = listed.value;
-    for (const user of accounts) if (isRecord(user) && user.username === username && typeof user.id === "string") return ok(user.id);
+    const listed = await listAccounts(authn);
+    if (isErr(listed)) return listed;
+    for (const user of listed.value) if (isRecord(user) && user.username === username && typeof user.id === "string") return ok(user.id);
     return ok(null);
   };
+}
+
+async function accountIds(authn: Authn): Promise<ReadonlySet<string> | undefined> {
+  if (!listsUsers(authn)) return undefined;
+  const listed = await listAccounts(authn);
+  if (isErr(listed)) return undefined;
+  return new Set(listed.value.flatMap((user) => (isRecord(user) && typeof user.id === "string" ? [user.id] : [])));
 }
 
 const CREDENTIALS_INPUT = { type: "object", properties: { username: { type: "string", maxLength: 320 }, email: { type: "string", maxLength: 320 }, password: { type: "string" }, enrollmentCode: { type: "string", maxLength: 64 } }, required: ["password"], additionalProperties: false } as const;
@@ -96,9 +109,8 @@ export default defineModule({
     if (config.recovery) await recoverFactor(db, config.recovery, accountFinder(authn), deps.logger);
     const instance: Instance = { ...mfa, authn, logger: deps.logger, recoveryFor: config.recovery === undefined ? null : config.recovery.username.normalize("NFC").trim() };
     const events = deps.find(EVENTS);
-    if (events && deps.eventTriggers.some((entry) => entry.event === RECOVERY_EVENT)) {
-      instance.announce = () => announceRecoveries({ db, events, collection: RECOVERIES, event: RECOVERY_EVENT, module: "mfa/totp", logger: deps.logger });
-    }
+    const listening = events !== undefined && deps.eventTriggers.some((entry) => entry.event === RECOVERY_EVENT);
+    instance.announce = () => announceRecoveries({ db, events: listening ? events : undefined, accounts: () => accountIds(authn), collection: RECOVERIES, event: RECOVERY_EVENT, module: "mfa/totp", logger: deps.logger });
     return instance;
   },
 

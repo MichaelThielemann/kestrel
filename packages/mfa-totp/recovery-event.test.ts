@@ -4,21 +4,23 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { boot } from "@michaelthielemann/kestrel";
-import { defineModule, type ModuleDefinition } from "@michaelthielemann/kestrel/defineModule";
+import { defineModule, type AttachContext, type Deps, type ModuleDefinition } from "@michaelthielemann/kestrel/defineModule";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
-import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
+import { EVENTS, type Events } from "@michaelthielemann/kestrel-contracts/events";
 import { PERSISTENCE, type Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import auditPersistence from "@michaelthielemann/kestrel-audit-persistence";
-import authnMulti from "@michaelthielemann/kestrel-authn-multi";
-import { hashPassword } from "@michaelthielemann/kestrel-authn-multi/impl";
+import authnMulti, { configSchema as authnSchema } from "@michaelthielemann/kestrel-authn-multi";
+import { createAuthnMulti, hashPassword } from "@michaelthielemann/kestrel-authn-multi/impl";
 import eventsDirect from "@michaelthielemann/kestrel-events-direct";
 import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
 import eventsQueue from "@michaelthielemann/kestrel-events-queue";
 import inbox from "@michaelthielemann/kestrel-inbox-default";
 import persistence from "@michaelthielemann/kestrel-persistence-sqlite";
-import { createMfaTotp, FACTORS, RECOVERIES } from "./impl.ts";
+import { FACTORS, RECOVERIES } from "./impl.ts";
 import mfaTotp, { configSchema } from "./module.ts";
 
 const KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -78,7 +80,7 @@ async function bootInstance(delivery: (typeof DELIVERIES)[keyof typeof DELIVERIE
       "@michaelthielemann/kestrel-audit-persistence": auditPersistence,
       "@michaelthielemann/kestrel-inbox-default": inbox,
     },
-    pipelines: [definePipeline({ name: "record", steps: ["audit.record"] }), definePipeline({ name: "notify", steps: ["inbox.deliver:account.changed?to=id"] })],
+    pipelines: [definePipeline({ name: "record", steps: ["audit.record"] }), definePipeline({ name: "notify", steps: ["inbox.deliver:account.changed?to=id"] }), definePipeline({ name: "forget", steps: ["mfa.forget"] })],
     logger: options.logger ?? silentLogger,
   });
   const db = kestrel.contracts.get(PERSISTENCE);
@@ -154,21 +156,85 @@ describe.each(Object.entries(DELIVERIES))("a recovery with %s", (_name, delivery
     await second.kestrel.stop();
   });
 
-  it("sends no second factor event for an account forgotten while it was pending", async () => {
+  it.each([
+    ["with mfa.forget run for it", true],
+    ["without mfa.forget", false],
+  ])("sends nothing for an account deleted while the events were pending, %s", async (_name, forget) => {
     const applied = await bootInstance(delivery, { recover: true, triggers: false });
     const [user] = await applied.rows<Document>("authn_users");
-    const mfa = await createMfaTotp(configSchema.parse({ secretKey: KEY }), applied.db);
-    expectOk(await mfa.forget(user?.id ?? ""));
-    expect(JSON.stringify(await applied.rows(RECOVERIES))).not.toContain(user?.id);
+    const authn = await createAuthnMulti(authnSchema.parse({}), applied.db);
+    expectOk(await authn.deleteUser(user?.id ?? ""));
+    if (forget) expect((await applied.kestrel.run("forget", { trigger: { kind: "event", name: "user.deleted" }, payload: { id: user?.id } })).status).toBe(200);
     await applied.kestrel.stop();
 
     const { kestrel, rows } = await bootInstance(delivery);
     await kestrel.start();
-    await vi.waitFor(async () => expect(await rows("audit_entries")).toHaveLength(1));
-    const events = (await rows<Entry>("audit_entries")).map((entry) => entry.event);
+    await vi.waitFor(async () => expect(await rows("mfa_recoveries")).toMatchObject([{ announced: true, userId: null }]));
+    const stored = [await rows("audit_entries"), await rows("inbox_messages"), await rows("authn_recoveries"), await rows("mfa_recoveries")];
     await kestrel.stop();
 
-    expect(events).toEqual(["user.passwordSet"]);
+    expect(stored.slice(0, 2)).toEqual([[], []]);
+    expect(JSON.stringify(stored)).not.toContain(user?.id);
+  });
+
+  it("clears the id of an account that is gone at a start without any trigger", async () => {
+    const applied = await bootInstance(delivery, { recover: true, triggers: false });
+    const [user] = await applied.rows<Document>("authn_users");
+    for (const row of await applied.rows<Document>("authn_users")) expectOk(await applied.db.deleteOne("authn_users", row.id));
+    await applied.kestrel.stop();
+
+    const { kestrel, rows } = await bootInstance(delivery, { triggers: false });
+    await vi.waitFor(async () => {
+      for (const collection of ["authn_recoveries", RECOVERIES]) expect(await rows(collection)).toMatchObject([{ announced: true, userId: null }]);
+    });
+    expect(JSON.stringify([await rows("authn_recoveries"), await rows(RECOVERIES)])).not.toContain(user?.id);
+    await kestrel.stop();
+  });
+
+  it("keeps the entry of an existing account whose second factor is removed while the event is pending", async () => {
+    const applied = await bootInstance(delivery, { recover: true, triggers: false });
+    const [user] = await applied.rows<Document>("authn_users");
+    expect((await applied.kestrel.run("forget", { trigger: { kind: "event", name: "cli" }, payload: { id: user?.id } })).status).toBe(200);
+    await applied.kestrel.stop();
+
+    const { kestrel, rows } = await bootInstance(delivery);
+    await kestrel.start();
+    const entries = await recorded(rows);
+    await kestrel.stop();
+
+    expect(entries.map((entry) => entry.event).sort()).toEqual(EVENTS_RAISED);
+  });
+});
+
+describe("the second factor event of a recovery while the accounts cannot be read", () => {
+  it("stays pending and nothing is sent", async () => {
+    const applied = await bootInstance(DELIVERIES["events-queue"], { recover: true, triggers: false });
+    await applied.kestrel.stop();
+    const { kestrel, db, rows } = await bootInstance(DELIVERIES["events-queue"], { triggers: false });
+    const raised: string[] = [];
+    const warnings: string[] = [];
+    const events: Events = { on: () => () => {}, emit: async (name) => void raised.push(name) };
+    const unreadable = { listUsers: async () => err(failure("TRANSIENT", "the accounts are locked")) };
+    const deps = boundaryCast<Deps>(
+      {
+        get: (contract: { name: string }) => (contract.name === PERSISTENCE.name ? db : unreadable),
+        find: (contract: { name: string }) => (contract.name === EVENTS.name ? events : undefined),
+        eventTriggers: [{ event: "user.secondFactorReset", pipeline: "record" }],
+        logger: { ...silentLogger, warn: (message: string) => void warnings.push(message) },
+      },
+      "host",
+    );
+
+    const instance = await mfaTotp.setup(configSchema.parse({ secretKey: KEY }), deps);
+    mfaTotp.attach?.(instance, boundaryCast<AttachContext>({ describe: () => ({ pipelines: [] }) }, "host"));
+    await mfaTotp.teardown?.(instance);
+
+    expect(raised).toEqual([]);
+    const [row] = await rows<Document>(RECOVERIES);
+    expect(row?.announced).toBe(false);
+    expect(typeof row?.userId).toBe("string");
+    expect(warnings).toEqual([expect.stringContaining("mfa/totp: could not read the accounts")]);
+    await kestrel.stop();
   });
 });
 

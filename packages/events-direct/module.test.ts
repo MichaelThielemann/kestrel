@@ -12,7 +12,7 @@ import { err, ok as success } from "@michaelthielemann/kestrel/result";
 import busModule from "@michaelthielemann/kestrel-events-inmemory";
 import { createEventsInmemory } from "@michaelthielemann/kestrel-events-inmemory/impl";
 import module from "./module.ts";
-import { createDeadDeliveries, createRelayReports, startEventTriggers } from "./impl.ts";
+import { createDeadDeliveries, createRelayReports, holdEvents, startEventTriggers } from "./impl.ts";
 
 function fakeCtx(overrides: Partial<Context> = {}): Context {
   return {
@@ -377,6 +377,19 @@ describe("events/direct events raised before start", () => {
     await kestrel.stop();
 
     expect(warnings.at(-1)).toBe("events/direct: stopped before start(), dropped 1002 event(s) that were never delivered: thing.happened (1001), other.happened (1)");
+  });
+});
+
+describe("events/direct events beyond the limit", () => {
+  it("keeps one counter per event name", async () => {
+    const events = createEventsInmemory();
+    const held = holdEvents(events, ["page.created", "page.deleted"], silentLogger);
+
+    for (let n = 0; n < 1000; n++) await events.emit("page.created", {});
+    for (let n = 0; n < 3; n++) await events.emit("page.deleted", {});
+    await events.emit("page.created", {});
+
+    expect(held.overflowed()).toEqual(new Map([["page.deleted", 3], ["page.created", 1]]));
   });
 });
 

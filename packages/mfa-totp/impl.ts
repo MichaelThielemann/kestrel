@@ -3,7 +3,7 @@ import type { Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import type { Authz, AuthzError } from "@michaelthielemann/kestrel-contracts/authz";
 import { customFailure, err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Document, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
-import { dropRecoveryEvents, pendingRecoveryEvent, RECOVERY_EVENT_FIELDS } from "@michaelthielemann/kestrel-contracts/helpers/events.recovery";
+import { pendingRecoveryEvent, RECOVERY_EVENT_FIELDS } from "@michaelthielemann/kestrel-contracts/helpers/events.recovery";
 import { checkPasswordHash, malformedHashError } from "@michaelthielemann/kestrel-contracts/helpers/password";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 
@@ -407,8 +407,6 @@ export async function createMfaTotp(config: Config, db: Persistence, now: () => 
     async forget(userId) {
       const removed = await db.deleteMany(FACTORS, { userId });
       if (isErr(removed)) return removed;
-      const unsent = await dropRecoveryEvents(db, RECOVERIES, userId);
-      if (isErr(unsent)) return unsent;
       return ok();
     },
 
