@@ -117,7 +117,7 @@ export function base32Decode(text: string): Buffer {
   const out: number[] = [];
   for (const char of text.replace(/[\s=-]/g, "").toUpperCase()) {
     const index = BASE32.indexOf(char);
-    if (index === -1) throw new Error("mfa/totp: not a base32 string");
+    if (index === -1) throw new Error("mfa/totp: stored secret is not base32 (A-Z, 2-7)");
     value = ((value << 5) | index) & 0xffff;
     bits += 5;
     if (bits >= 8) {
@@ -455,7 +455,7 @@ export async function recoverFactor(db: Persistence, recovery: Recovery, findAcc
   const checked = checkPasswordHash(recovery.passwordHash);
   if (!checked.ok && checked.kind === "malformed") throw malformedHashError("mfa/totp", `recovery: ${checked.reason}`);
   if (!checked.ok) {
-    logWarn(logger, `mfa/totp: recovery.passwordHash checks no password (${checked.reason}); nothing was changed`);
+    logWarn(logger, `mfa/totp: recovery.passwordHash checks no password (${checked.reason}); nothing was changed; set it again with hashPassword()`);
     return;
   }
   const id = createHash("sha256").update(`mfa/totp recovery\0${username}\0${recovery.passwordHash}`).digest("base64url");

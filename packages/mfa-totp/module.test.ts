@@ -259,3 +259,15 @@ describe("mfa/totp recovery option", () => {
     await expect(module.setup(configSchema.parse({ secretKey: KEY }), depsWith(createAuthnFake()))).resolves.toBeDefined();
   });
 });
+
+describe("mfa/totp refusal texts", () => {
+  it("says that no valid session is present and what to do", async () => {
+    const { options } = await boot();
+    const result = await runPipeline(definePipeline({ name: "bare", steps: ["mfa.check"] }), {}, { modules: options.modules });
+    expect(result).toMatchObject({ status: 401, error: "authn: not authenticated, no valid session; sign in again" });
+  });
+
+  it("names the value that is no base32", () => {
+    expect(() => base32Decode("0189")).toThrow("mfa/totp: stored secret is not base32 (A-Z, 2-7)");
+  });
+});

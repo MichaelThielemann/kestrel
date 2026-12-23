@@ -539,7 +539,7 @@ describe("mfa/totp recovery at boot", () => {
     await expect(recoverFactor(env.db, { ...recovery, passwordHash: "the new password" }, findAccount, recordingLogger(), env.now)).rejects.toThrow(/^mfa\/totp: passwordHash must look like .*recovery: not a scrypt hash$/);
     const logger = recordingLogger();
     await recoverFactor(env.db, { ...recovery, passwordHash: "scrypt$zz$zz" }, findAccount, logger, env.now);
-    expect(logger.warnings[0]?.message).toMatch(/^mfa\/totp: recovery.passwordHash checks no password \(.*\); nothing was changed$/);
+    expect(logger.warnings[0]?.message).toMatch(/^mfa\/totp: recovery.passwordHash checks no password \(.*\); nothing was changed; set it again with hashPassword\(\)$/);
     expect(expectOk(await env.mfa.usersWithFactor())).toEqual(new Set([ALICE.id, ROOT.id]));
     expect(expectOk(await env.db.count(RECOVERIES, {}))).toBe(0);
   });
