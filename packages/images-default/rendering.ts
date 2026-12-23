@@ -9,10 +9,11 @@ import type { Lease, Original, RenderSignals, Variant } from "./types.ts";
 import { PRUNED, VARIANTS } from "./collections.ts";
 import { parseCrop } from "./framing.ts";
 import { contentTypeOf, type Planned, type Rendered } from "./generate.ts";
+import type { RenderSession } from "./session.ts";
 import { type Size, spec } from "./sizes.ts";
 
 export function createRendering(rt: Runtime) {
-  const { config, blobs, db, logger, renderImage, now, maxAttempts } = rt.env;
+  const { config, blobs, db, logger, openSession, now, maxAttempts } = rt.env;
   const { state } = rt;
   const { removing } = state;
 
@@ -25,11 +26,11 @@ export function createRendering(rt: Runtime) {
     return ok(whenGone);
   }
 
-  async function renderWithin(original: Uint8Array, contentType: string, size: Size, planned: Planned): Promise<Result<Rendered, KestrelError>> {
-    if (!contentMatchesMediaType(original, contentType)) return err(renderFailure("content-mismatch", "VALIDATION", `the original's content does not match its media type ${contentType}`));
-    const timedOut = (): Result<Rendered, KestrelError> => err(renderFailure("render-timeout", "TRANSIENT", `${TIMED_OUT} after ${config.renderTimeoutMs}ms`));
-    const settled = renderImage(original, size, planned, { timeoutSeconds: Math.max(1, Math.ceil(config.renderTimeoutMs / 1000)), limitInputPixels: config.limitInputPixels }).then(
-      (rendered) => ({ rendered }),
+  async function within<T>(work: (signal: AbortSignal) => Promise<T>): Promise<Result<T, KestrelError>> {
+    const timedOut = (): Result<T, KestrelError> => err(renderFailure("render-timeout", "TRANSIENT", `${TIMED_OUT} after ${config.renderTimeoutMs}ms`));
+    const abandoned = new AbortController();
+    const settled = work(abandoned.signal).then(
+      (value) => ({ value }),
       (cause: unknown) => ({ cause }),
     );
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -38,14 +39,38 @@ export function createRendering(rt: Runtime) {
     });
     try {
       const outcome = await Promise.race([settled, expiry]);
-      if (outcome === "timeout") return timedOut();
+      if (outcome === "timeout") {
+        abandoned.abort();
+        return timedOut();
+      }
       if ("cause" in outcome && outcome.cause instanceof Error && outcome.cause.message.startsWith("timeout")) return timedOut();
       if ("cause" in outcome) return err(renderFailure("render-failed", "VALIDATION", errorMessage(outcome.cause), outcome.cause));
-      if (outcome.rendered.data.byteLength === 0) return err(renderFailure("empty-render", "VALIDATION", "the render produced no bytes"));
-      return ok(outcome.rendered);
+      return ok(outcome.value);
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  interface Run {
+    original: Original;
+    decodeOnce: boolean;
+    session: RenderSession | null;
+    /** Set when opening the session failed, until the run has dealt with it. */
+    openFailed: boolean;
+  }
+
+  function open(run: Run): Promise<Result<RenderSession, KestrelError>> {
+    const options = { timeoutSeconds: Math.max(1, Math.ceil(config.renderTimeoutMs / 1000)), limitInputPixels: config.limitInputPixels, decodeOnce: run.decodeOnce };
+    return within((signal) => openSession(run.original.data, { ...options, signal }));
+  }
+
+  async function renderWith(run: Run, contentType: string, size: Size, planned: Planned): Promise<Result<Rendered, KestrelError>> {
+    const session = run.session;
+    if (session === null) return err(renderFailure("content-mismatch", "VALIDATION", `the original's content does not match its media type ${contentType}`));
+    const rendered = await within(() => session.render(size, planned));
+    if (isErr(rendered)) return rendered;
+    if (rendered.value.data.byteLength === 0) return err(renderFailure("empty-render", "VALIDATION", "the render produced no bytes"));
+    return rendered;
   }
 
   function renderable(row: Variant, size: Size): boolean {
@@ -71,10 +96,10 @@ export function createRendering(rt: Runtime) {
     return shared;
   }
 
-  function renderShared(shared: Shared, row: Variant, item: MediaFile, size: Size, original: Original): Promise<Result<Rendered, KestrelError>> {
+  function renderShared(shared: Shared, row: Variant, item: MediaFile, size: Size, run: Run): Promise<Result<Rendered, KestrelError>> {
     const key = renderKey(row);
     const group = shared.get(key) ?? { pending: 1, render: null };
-    group.render ??= renderWithin(original.data, item.contentType, size, { width: row.width, height: row.height, format: row.format, crop: parseCrop(row.crop) });
+    group.render ??= renderWith(run, item.contentType, size, { width: row.width, height: row.height, format: row.format, crop: parseCrop(row.crop) });
     const render = group.render;
     group.pending -= 1;
     if (group.pending <= 0) shared.delete(key);
@@ -130,16 +155,30 @@ export function createRendering(rt: Runtime) {
 
     const results: Variant[] = [];
     const shared = sharedRenders(byName);
+    const run: Run | null = original === null ? null : { original, decodeOnce: shared.size >= 2, session: null, openFailed: false };
+    try {
+      const rendered = await renderSizes(lease, item, byName, signals, shared, run, results);
+      if (isErr(rendered)) return rendered;
+    } finally {
+      run?.session?.close();
+    }
+
+    if (results.some((row) => row.state === "planned")) rt.leases.schedulePlacement(mediaId);
+    return ok(results);
+  }
+
+  async function renderSizes(lease: Lease, item: MediaFile, byName: Map<string, Variant>, signals: RenderSignals, shared: Shared, run: Run | null, results: Variant[]): Promise<Result<void, KestrelError>> {
+    const mediaId = item.id;
     let stopped = false;
     let timedOut = false;
     for (const size of state.effective) {
       const row = byName.get(size.name);
       if (row === undefined) continue;
-      if (original === null || stopped || !renderable(row, size) || removing.has(mediaId) || (timedOut && (shared.get(renderKey(row))?.render ?? null) === null)) {
+      if (run === null || stopped || !renderable(row, size) || removing.has(mediaId) || (timedOut && (shared.get(renderKey(row))?.render ?? null) === null)) {
         results.push(row);
         continue;
       }
-      const rendered = await renderVariant(lease, item, size, row, original, signals, shared);
+      const rendered = await renderVariant(lease, item, size, row, run, signals, shared);
       if (isErr(rendered)) {
         if ([...byName.values()].some((stored) => stored.state === "planned")) rt.leases.schedulePlacement(mediaId);
         return rendered;
@@ -152,10 +191,10 @@ export function createRendering(rt: Runtime) {
       }
       results.push(rendered.value);
       if (rendered.value.state !== "failed" && rendered.value.error?.startsWith(TIMED_OUT) === true) timedOut = true;
+      if (run.openFailed && rendered.value.state !== "failed") stopped = true;
+      run.openFailed = false;
     }
-
-    if (results.some((row) => row.state === "planned")) rt.leases.schedulePlacement(mediaId);
-    return ok(results);
+    return ok(undefined);
   }
 
   function failurePatch(row: Variant, attempts: number, message: string, code: ImageFailureCode, landed: Partial<Variant>): Partial<Variant> {
@@ -241,7 +280,7 @@ export function createRendering(rt: Runtime) {
     return isErr(refunded) ? refunded : ok(null);
   }
 
-  async function renderVariant(lease: Lease, item: MediaFile, size: Size, read: Variant, original: Original, signals: RenderSignals, shared: Shared): Promise<Result<Variant | null | "gone", KestrelError>> {
+  async function renderVariant(lease: Lease, item: MediaFile, size: Size, read: Variant, run: Run, signals: RenderSignals, shared: Shared): Promise<Result<Variant | null | "gone", KestrelError>> {
     let row = read;
     if (read.state !== "planned") {
       const counted = await countAttempt(read, size);
@@ -250,7 +289,20 @@ export function createRendering(rt: Runtime) {
       row = counted.value;
     }
     const attempts = row.state === "planned" ? row.attempts + 1 : row.attempts;
-    const attempt = await renderShared(shared, row, item, size, original);
+    const { original } = run;
+    if (run.session === null && contentMatchesMediaType(original.data, item.contentType)) {
+      const opened = await open(run);
+      if (isErr(opened)) {
+        run.openFailed = true;
+        return recordFailure(row, size, attempts, opened.error.message, renderFailureCodeOf(opened.error));
+      }
+      run.session = opened.value;
+      if (opened.value.decoded) {
+        const held = await rt.leases.mayWrite(lease, false);
+        if (isErr(held) || !held.value) return isErr(held) ? held : refundAttempt(row, read);
+      }
+    }
+    const attempt = await renderShared(shared, row, item, size, run);
     if (isErr(attempt)) return recordFailure(row, size, attempts, attempt.error.message, renderFailureCodeOf(attempt.error));
 
     const may = await rt.leases.mayWrite(lease, true);

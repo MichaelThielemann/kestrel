@@ -9,7 +9,7 @@ import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok } from "@michaelthielemann/kestrel/result";
-import { DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_TIMEOUT_MS, FRAMING, ITEMS, VARIANTS, createImages, type Config, type ItemLease, type Variant } from "./impl.ts";
+import { DEFAULT_DECODE_ONCE_MAX_BYTES, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_TIMEOUT_MS, FRAMING, ITEMS, VARIANTS, createImages, type Config, type ItemLease, type Variant } from "./impl.ts";
 import type { Renderer } from "./generate.ts";
 import type { Size } from "./sizes.ts";
 
@@ -28,7 +28,7 @@ function memoryBlobs(): Blobstore & { blobs: Map<string, { data: Uint8Array; con
 const quiet: Logger = { step() {}, info() {}, error() {} };
 const THUMB: Size = { name: "thumb", width: 64, fit: "inside", format: "webp", quality: 82 };
 const SQUARE: Size = { name: "square", width: 100, height: 100, fit: "cover", format: "webp", quality: 82 };
-const CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 5, staleAfterMs: 60000, maxAttempts: 2, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, sizes: [THUMB, SQUARE] };
+const CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 5, staleAfterMs: 60000, maxAttempts: 2, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, decodeOnceMaxBytes: DEFAULT_DECODE_ONCE_MAX_BYTES, sizes: [THUMB, SQUARE] };
 
 const jpeg = async (width: number, height: number): Promise<Uint8Array> => new Uint8Array(await sharp({ create: { width, height, channels: 3, background: "#557799" } }).jpeg().toBuffer());
 

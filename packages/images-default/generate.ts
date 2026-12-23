@@ -1,8 +1,9 @@
-import sharp, { type FormatEnum } from "sharp";
+import sharp, { type FormatEnum, type Sharp } from "sharp";
 import type { MediaFilter } from "@michaelthielemann/kestrel-contracts/media";
 import { mediaTypeAllowed } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { PixelCrop } from "./framing.ts";
+import type { Pixels } from "./session.ts";
 import { extOf } from "./sizes.ts";
 import type { Size } from "./sizes.ts";
 
@@ -50,11 +51,7 @@ export interface RenderOptions {
 /** Renders one size of an original. Sizes of one run that give the same picture (same spec, planned dimensions, format and crop) share one call, made with the first size of the group, so a renderer must not depend on `size.name`. */
 export type Renderer = (data: Uint8Array, size: Size, planned: Planned, options?: RenderOptions) => Promise<Rendered>;
 
-/** Renders to exactly `planned.width`x`planned.height` in `planned.format`: the plan, not the decoder, decides the output shape. A `planned.crop` is cut from the oriented original first, then stretched to the planned dimensions. */
-export async function render(data: Uint8Array, size: Size, planned: Planned, options: RenderOptions = {}): Promise<Rendered> {
-  const decoder = sharp(data, { failOn: "error", limitInputPixels: options.limitInputPixels ?? DEFAULT_LIMIT_INPUT_PIXELS });
-  const limited = options.timeoutSeconds === undefined ? decoder : decoder.timeout({ seconds: options.timeoutSeconds });
-  const oriented = limited.rotate();
+async function encode(oriented: Sharp, size: Size, planned: Planned): Promise<Rendered> {
   const crop = planned.crop ?? null;
   const pipeline =
     crop === null
@@ -64,4 +61,21 @@ export async function render(data: Uint8Array, size: Size, planned: Planned, opt
   const { data: buffer, info } = await output.toBuffer({ resolveWithObject: true });
   const format = info.format;
   return { data: buffer, width: info.width, height: info.height, format, ext: extOf(size, format), contentType: contentTypeOf(format) };
+}
+
+function limited(decoder: Sharp, options: RenderOptions): Sharp {
+  return options.timeoutSeconds === undefined ? decoder : decoder.timeout({ seconds: options.timeoutSeconds });
+}
+
+/** Renders to exactly `planned.width`x`planned.height` in `planned.format`: the plan, not the decoder, decides the output shape. A `planned.crop` is cut from the oriented original first, then stretched to the planned dimensions. */
+export async function render(data: Uint8Array, size: Size, planned: Planned, options: RenderOptions = {}): Promise<Rendered> {
+  const decoder = sharp(data, { failOn: "error", limitInputPixels: options.limitInputPixels ?? DEFAULT_LIMIT_INPUT_PIXELS });
+  return encode(limited(decoder, options).rotate(), size, planned);
+}
+
+/** Renders one size as `render` does, from an original that is already decoded and oriented. */
+export async function renderPixels(pixels: Pixels, size: Size, planned: Planned, options: RenderOptions = {}): Promise<Rendered> {
+  const { data, width, height, channels } = pixels;
+  const decoder = sharp(data, { raw: { width, height, channels }, limitInputPixels: options.limitInputPixels ?? DEFAULT_LIMIT_INPUT_PIXELS });
+  return encode(limited(decoder, options), size, planned);
 }

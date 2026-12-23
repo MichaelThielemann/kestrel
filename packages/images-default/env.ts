@@ -6,7 +6,7 @@ import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import type { Result } from "@michaelthielemann/kestrel/result";
 import type { Config, Job, Variant } from "./types.ts";
-import type { Renderer } from "./generate.ts";
+import type { SessionOpener } from "./session.ts";
 import type { Size, SizeRow } from "./sizes.ts";
 
 export interface Env {
@@ -15,7 +15,7 @@ export interface Env {
   db: Persistence;
   logger: Logger;
   library: MediaFiles;
-  renderImage: Renderer;
+  openSession: SessionOpener;
   bus: Events | undefined;
   now: () => number;
   baseSizes: Size[];

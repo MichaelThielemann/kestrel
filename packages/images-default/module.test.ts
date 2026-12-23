@@ -20,7 +20,7 @@ import { validateSchema } from "@michaelthielemann/kestrel/schema";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import module, { configSchema } from "./module.ts";
-import { DEFAULT_MAX_ATTEMPTS, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_TIMEOUT_MS, JOBS, RETIRED, VARIANTS, createImages, whenIdle, type Config, type Images, type Job, type Variant } from "./impl.ts";
+import { DEFAULT_MAX_ATTEMPTS, DEFAULT_DECODE_ONCE_MAX_BYTES, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_TIMEOUT_MS, JOBS, RETIRED, VARIANTS, createImages, whenIdle, type Config, type Images, type Job, type Variant } from "./impl.ts";
 import type { Renderer } from "./generate.ts";
 import { provesObjectBinding } from "../../scripts/objectBinding.globalSetup.ts";
 
@@ -77,7 +77,7 @@ function manifestWithPipelines(names: Array<{ pipeline: string; module: string; 
 }
 
 const noLogger: Logger = { step() {}, info() {}, error() {} };
-const baseConfig: Config = { prefix: "media-variants/", publicPath: "/media", chunk: 20, staleAfterMs: 60000, maxAttempts: DEFAULT_MAX_ATTEMPTS, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS };
+const baseConfig: Config = { prefix: "media-variants/", publicPath: "/media", chunk: 20, staleAfterMs: 60000, maxAttempts: DEFAULT_MAX_ATTEMPTS, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, decodeOnceMaxBytes: DEFAULT_DECODE_ONCE_MAX_BYTES };
 
 async function jpeg(width: number, height: number): Promise<Uint8Array> {
   return sharp({ create: { width, height, channels: 3, background: "#336699" } }).jpeg().toBuffer();
@@ -99,8 +99,13 @@ function addImage(media: FakeMedia, id: string, data: Uint8Array, contentType = 
 describe("images/default configSchema", () => {
   it("applies defaults", () => {
     const parsed = configSchema.parse({});
-    expect(parsed).toEqual({ prefix: "media-variants/", publicPath: "/media", chunk: 20, staleAfterMs: 60000, maxAttempts: 5, renderTimeoutMs: 30000, limitInputPixels: 52000000, storageMigrations: "check" });
+    expect(parsed).toEqual({ prefix: "media-variants/", publicPath: "/media", chunk: 20, staleAfterMs: 60000, maxAttempts: 5, renderTimeoutMs: 30000, limitInputPixels: 52000000, decodeOnceMaxBytes: 80000000, storageMigrations: "check" });
     expect(parsed.publicCopy).toBeUndefined();
+  });
+
+  it("accepts a whole decodeOnceMaxBytes from 0 on and rejects anything else", () => {
+    for (const good of [0, 156_000_000]) expect(configSchema.parse({ decodeOnceMaxBytes: good }).decodeOnceMaxBytes).toBe(good);
+    for (const bad of [-1, 1.5, "80000000"]) expect(configSchema.safeParse({ decodeOnceMaxBytes: bad }).success).toBe(false);
   });
 
   it("accepts a positive whole limitInputPixels and rejects anything else", () => {

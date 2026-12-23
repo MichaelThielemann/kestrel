@@ -7,7 +7,7 @@ import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
-import { DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_MAX_ATTEMPTS, DEFAULT_RENDER_TIMEOUT_MS, VARIANTS, createImages } from "./impl.ts";
+import { DEFAULT_DECODE_ONCE_MAX_BYTES, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_MAX_ATTEMPTS, DEFAULT_RENDER_TIMEOUT_MS, VARIANTS, createImages } from "./impl.ts";
 import type { Config, Variant } from "./impl.ts";
 import type { Planned, Renderer } from "./generate.ts";
 import type { Size } from "./sizes.ts";
@@ -33,7 +33,7 @@ function memoryBlobstore(): MemoryBlobstore {
 }
 
 const noLogger: Logger = { step() {}, info() {}, error() {} };
-const baseConfig: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 20, staleAfterMs: 60000, maxAttempts: DEFAULT_MAX_ATTEMPTS, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS };
+const baseConfig: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 20, staleAfterMs: 60000, maxAttempts: DEFAULT_MAX_ATTEMPTS, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, decodeOnceMaxBytes: DEFAULT_DECODE_ONCE_MAX_BYTES };
 
 const ROOM: Size = { name: "room", width: 480, height: 420, fit: "cover", format: "webp", quality: 82 };
 const SPLIT: Size = { ...ROOM, name: "split" };

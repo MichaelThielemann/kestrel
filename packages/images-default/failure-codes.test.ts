@@ -7,14 +7,14 @@ import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
-import { DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_TIMEOUT_MS, IMAGE_FAILURE_CODES, VARIANTS, createImages } from "./impl.ts";
+import { DEFAULT_DECODE_ONCE_MAX_BYTES, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_TIMEOUT_MS, IMAGE_FAILURE_CODES, VARIANTS, createImages } from "./impl.ts";
 import type { Config, ImageFailureCode, Variant } from "./impl.ts";
 import { failureCodeOf } from "./failureCodes.ts";
 import module from "./module.ts";
 import type { Renderer } from "./generate.ts";
 
 const noLogger: Logger = { step() {}, info() {}, error() {} };
-const baseConfig: Config = { prefix: "media-variants/", publicPath: "/media", chunk: 20, staleAfterMs: 60000, maxAttempts: 2, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, sizes: [{ name: "thumb", width: 320, fit: "inside", format: "webp", quality: 82 }] };
+const baseConfig: Config = { prefix: "media-variants/", publicPath: "/media", chunk: 20, staleAfterMs: 60000, maxAttempts: 2, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, decodeOnceMaxBytes: DEFAULT_DECODE_ONCE_MAX_BYTES, sizes: [{ name: "thumb", width: 320, fit: "inside", format: "webp", quality: 82 }] };
 
 function memoryBlobstore(failPuts = false): Blobstore {
   const blobs = new Map<string, Uint8Array>();

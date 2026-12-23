@@ -10,6 +10,7 @@ import type { z } from "zod";
 import type { FramingView } from "./framed.ts";
 import type { Framing, Rect } from "./framing.ts";
 import type { Renderer } from "./generate.ts";
+import type { Decoder } from "./session.ts";
 import type { ImageFailureCode } from "./failureCodes.ts";
 import type { SizeRow } from "./sizes.ts";
 import type { configSchema } from "./module.ts";
@@ -232,5 +233,7 @@ export interface ImagesDeps {
   media: MediaFiles;
   logger: Logger;
   render?: Renderer;
+  /** Decodes an original once for a run; unused when `render` is given. */
+  decode?: Decoder;
   events?: Events;
 }

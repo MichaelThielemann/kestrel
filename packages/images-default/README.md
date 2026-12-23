@@ -83,7 +83,8 @@ below).
 Config: `sizes` (defaults `thumb 320, small 640, medium 1024, large 1600, xl 2400`, all
 `inside`/`webp`/82), `prefix`, `publicPath` (default `/media`), `publicCopy` (optional `{ prefix }`),
 `chunk`, `staleAfterMs`, `maxAttempts` (default 5), `renderTimeoutMs` (default 30000, and below
-`staleAfterMs`, or the config fails its schema), `limitInputPixels` (default 52000000, see below).
+`staleAfterMs`, or the config fails its schema), `limitInputPixels` (default 52000000, see below),
+`decodeOnceMaxBytes` (default 80000000, see "Decoding the original once").
 Steps: `images.register` (`VALIDATION` on an empty or malformed list, `CONFLICT` on a config
 collision), `images.listSizes`, `images.plan` (id from params/payload/event; places without
 rendering), `images.generate` (id from params/payload/event; `VALIDATION` without an id, `NOT_FOUND`
@@ -528,6 +529,32 @@ the highest value that is useful, is `268402689` (16383 x 16383). A value below 
 makes it undecodable: new uploads and the variants an existing one gets when it is planned again (a new
 size, a changed spec, format or framing) fail with `cannot decode`.
 
+### Decoding the original once
+
+A run with two or more different renders open decodes the original once and renders every size from those pixels,
+if the picture is 8 bit, not CMYK, and its decoded size (width × height × channels, at least three channels) fits
+into what `decodeOnceMaxBytes` has left over all running renders. The default of 80000000 holds one picture of 26
+megapixels, or 20 with transparency; `0` turns it off. A run that does not fit reads the original for every size, at
+once and without waiting, and so does a renderer of its own. The decode has its own `renderTimeoutMs`; if it fails
+or times out, the first open size records the attempt and the run ends, unless that attempt was the size's last.
+
+A variant rendered this way can differ slightly from one read per size, because a JPEG is read at full size, not at reduced
+scale (mean difference 0 to 5 of 255, largest at 320 px). Variants that exist are not rendered again for it.
+
+Time and extra memory of rendering 18 sizes as WebP, measured on a workstation (32 cores, glibc, Node 22, operation
+cache off, `MALLOC_MMAP_THRESHOLD_=131072`, synthetic pictures), with sharp alone and no server, three runs each.
+Other hardware and other sizes give other numbers:
+
+| Original | read per size | decoded once |
+|---|---|---|
+| 24 MP baseline JPEG | 2.8–2.9 s, 85–87 MB | 2.3 s, 140–143 MB |
+| 12 MP progressive JPEG | 4.0–4.1 s, 136–138 MB | 2.2 s, 108–110 MB |
+| 24 MP progressive JPEG | 5.8–5.9 s, 156–159 MB | 2.4–2.5 s, 150–154 MB |
+| 52 MP progressive JPEG | 10.2–10.4 s, 242–245 MB | 3.1 s, 325–327 MB |
+
+A baseline JPEG needs about 55 MB more this way. A 52 MP picture decodes to 156 MB, above the default, and is read
+per size unless `decodeOnceMaxBytes` is raised.
+
 **The image library's operation cache** is turned off (`sharp.cache(false)`) when the module starts, also when
 a renderer of its own is passed in. The cache keeps the decoders of recent renders open, and a progressive JPEG sits
 there in full, so the memory of rendering its sizes grew with every size, past 1 GB for a 49-megapixel original;
@@ -616,6 +643,7 @@ A build that bundles these libraries is subject to those licences when it is pas
 | `maxAttempts` | integer | no | `5` |
 | `renderTimeoutMs` | integer | no | `30000` |
 | `limitInputPixels` | integer | no | `52000000` |
+| `decodeOnceMaxBytes` | integer | no | `80000000` |
 | `storageMigrations` | enum | no | `"check"` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |

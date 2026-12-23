@@ -9,6 +9,7 @@ export { DEFAULT_MAX_ATTEMPTS, DEFAULT_RENDER_TIMEOUT_MS } from "./helpers.ts";
 export type { Config, VariantState, Variant, Retired, Pruned, Hidden, FramingRow, ItemLease, Job, FailedVariant, VariantCounts, ImagesStatus, VariantBlob, RetiredFailures, PublicSync, Images } from "./types.ts";
 
 export { DEFAULT_LIMIT_INPUT_PIXELS };
+export { DEFAULT_DECODE_ONCE_MAX_BYTES } from "./session.ts";
 
 export async function createImages(config: Config, deps: ImagesDeps, now: () => number = Date.now): Promise<Images> {
   const rt = new Runtime(await prepareEnv(config, deps, now));
