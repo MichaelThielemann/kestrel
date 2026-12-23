@@ -9,7 +9,7 @@ import { compareSecrets, readConfiguration, restoreConfiguration } from "./confi
 import { deleteDroplet, listDroplets, listRevisions, restoreDroplet, saveDroplet } from "./droplets.ts";
 import { appManifest, withManifestFiles } from "./manifest.ts";
 import { installedPackages } from "./packages.ts";
-import { get as getRead, reads, type CfRead } from "./reads.ts";
+import { get as getRead, reads, runningInstances, type CfRead } from "./reads.ts";
 import { CfApiError, noJsonMessage, splitHeaders, type CfSession } from "./session.ts";
 import { crashEvents, preflight, probeReady, stagePackage } from "./staging.ts";
 
@@ -172,7 +172,7 @@ export async function targetOnRunner(raw: Record<string, unknown>, deps: TargetD
     if (deployments.resources.length > 0) throw new OpsError(`a deployment of ${app} is in progress, such as a rolling push`, 1, "target", { hint: `wait until it has ended; cf cancel-deployment ${app} ends it and goes back to the release before it` });
     const process = await get(reads.webProcess(guid));
     const stats = await get(reads.webStats(guid));
-    const running = stats.resources.filter((r) => r.state !== "DOWN" && r.state !== "CRASHED").length;
+    const running = runningInstances(stats);
     const instances = Math.max(process.instances, running);
     if (instances > 1) throw new OpsError(`${app} is scaled to ${instances} instances; backup and restore need exactly one, since a second one goes on writing`, 1, "target", { hint: `run cf scale ${app} -i 1` });
     if (process.instances === 0) throw new OpsError(`${app} is scaled to 0 instances; backup and restore need exactly one`, 1, "target", { hint: `run cf scale ${app} -i 1, after cf stop ${app} to keep it offline: scaling a stopped app does not start it` });

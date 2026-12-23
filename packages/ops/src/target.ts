@@ -13,7 +13,8 @@ import { packageDir, packageVersion } from "./packages.ts";
 export interface TargetStatus {
   state: "started" | "stopped" | "unknown";
   /**
-   * Running instances; a promotion needs 0. A command that stops the app checks before the stop what the app could not
+   * Running instances; a promotion needs 0. An instance that crashed and that the platform has not started again does
+   * not count, since nothing writes there. A command that stops the app checks before the stop what the app could not
    * start from again only while this is above 0. A target that reports 0 for a running app skips that check, and the
    * question `unreadable-current` then comes after the stop.
    */

@@ -105,6 +105,11 @@ describe("the preflight of the Cloud Foundry target", { timeout: 60_000 }, () =>
     expect(await (await target({ readyUrl: "https://site.example.net/ready" })).preflight()).toEqual({ instances: 1, running: 0, activeDeployment: null, healthCheck: "port", readinessChecked: true });
   });
 
+  it("reports no running instance while the only one has crashed", async () => {
+    cf.app(API.name).crashed = true;
+    expect(await (await target()).preflight()).toMatchObject({ instances: 1, running: 0 });
+  });
+
   it("reports that readiness is not checked without a readiness URL", async () => {
     expect((await (await target()).preflight()).readinessChecked).toBe(false);
   });

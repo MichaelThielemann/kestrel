@@ -36,6 +36,9 @@ const revisionSchema = z.object({ guid: z.string(), version: z.number().int(), c
 const variablesSchema = z.object({ var: z.record(z.string(), z.unknown()).nullish() });
 const eventsSchema = z.object({ resources: z.array(z.object({ type: z.string(), created_at: z.string(), data: z.record(z.string(), z.unknown()).nullish() })) });
 
+/** How many instances of a process's stats run or are about to; one that is down or crashed writes nothing. */
+export const runningInstances = (stats: z.infer<typeof statsSchema>): number => stats.resources.filter((r) => r.state !== "DOWN" && r.state !== "CRASHED").length;
+
 /**
  * The reads of the v3 API that the update steps make for the app `guid`, each with the schema its caller parses the
  * answer with. A caller and the preflight take path and schema from here, so the preflight asks the platform exactly

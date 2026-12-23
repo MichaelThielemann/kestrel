@@ -1,7 +1,7 @@
 import type { CrashEvent, ReadyProbe, ReleaseSource, StagedDroplet, TargetPreflight } from "@michaelthielemann/kestrel-ops";
 import { OpsError } from "@michaelthielemann/kestrel-ops";
 import { CfUnfinished, type CfResult } from "./cf.ts";
-import { get, reads } from "./reads.ts";
+import { get, reads, runningInstances } from "./reads.ts";
 import { CfApiError, type CfSession } from "./session.ts";
 
 /** How long one readiness check may take before it counts as unverifiable, in milliseconds. */
@@ -36,7 +36,7 @@ export async function preflight(session: CfSession): Promise<TargetPreflight> {
   const active = deployments.resources[0];
   return {
     instances: process.instances,
-    running: stats.resources.filter((r) => r.state !== "DOWN").length,
+    running: runningInstances(stats),
     activeDeployment: active === undefined ? null : `${active.strategy ?? "deployment"} ${active.guid}`,
     healthCheck: process.health_check?.type ?? "port",
     readinessChecked: session.config.readyUrl !== undefined,
