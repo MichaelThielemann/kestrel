@@ -30,7 +30,7 @@ section and later are checked against the rule reference.
   knows it from `outFile`.
   Upgrade rule: none, by hand
 - `contracts`: `blobstoreContractTests` takes a second argument, a function that makes a store whose storage refuses every
-  call; the suite checks that it answers `Err` and never rejects.
+  call; the suite checks that it answers `Err`, never rejects and names no key in the message or the `details`.
   Upgrade rule: none, by hand
 - `images-default`: the sync job and the repair pass stop when the store refuses a picture for now, or two pictures in a
   row for good. They keep their place, and no size loses an attempt, where a refused picture lost one. When the store
