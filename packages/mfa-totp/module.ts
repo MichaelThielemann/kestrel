@@ -70,7 +70,7 @@ async function listAccounts(authn: Authn & { listUsers(): Promise<unknown> }): P
   const listed = await authn.listUsers();
   if (!isRecord(listed) || listed.ok !== true || !Array.isArray(listed.value)) {
     const message = isRecord(listed) && isRecord(listed.error) && typeof listed.error.message === "string" ? listed.error.message : "no list of accounts";
-    return err(failure("TRANSIENT", `could not read the accounts: ${message}`));
+    return err(failure("TRANSIENT", `could not read the accounts: ${message}`, isRecord(listed) ? { cause: listed.error } : {}));
   }
   const accounts: unknown[] = listed.value;
   return ok(accounts);
@@ -87,7 +87,7 @@ function accountFinder(authn: Authn): FindAccount {
 }
 
 async function accountIds(authn: Authn): Promise<Result<ReadonlySet<string>, KestrelError>> {
-  if (!listsUsers(authn)) return err(failure("INTERNAL", "the authn@1 module lists no accounts (listUsers)"));
+  if (!listsUsers(authn)) return err(failure("INTERNAL", "the authn@1 module does not list its accounts (listUsers)"));
   const listed = await listAccounts(authn);
   if (isErr(listed)) return listed;
   return ok(new Set(listed.value.flatMap((user) => (isRecord(user) && typeof user.id === "string" ? [user.id] : []))));

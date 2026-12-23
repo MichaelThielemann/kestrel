@@ -234,6 +234,7 @@ describe("the event of an applied recovery", () => {
     expect(logger.lines).toHaveLength(1);
     expect(logger.lines[0]).toContain("authn/multi: could not read the accounts, so the user.passwordSet events of recoveries stay pending; the next start tries again");
     expect(logger.lines[0]).toContain('"error":"the accounts are locked","code":"TRANSIENT"');
+    expect(logger.lines[0]).not.toContain(String(row?.userId));
   });
 
   it("names the cause of every database call that fails, and no account of a deleted user", async () => {

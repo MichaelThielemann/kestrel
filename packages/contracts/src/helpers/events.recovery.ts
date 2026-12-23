@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { errorData, logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import type { KestrelError } from "../errors.ts";
 import type { Events } from "../events.ts";
 import type { Document, Persistence, PersistenceError } from "../persistence2.ts";
 
@@ -31,7 +31,7 @@ export interface RecoveryAnnouncement {
   db: Persistence;
   /** Where the events are raised; without it nothing is sent and only the rows of deleted accounts are cleared. */
   events?: Events | undefined;
-  /** The ids of the stored accounts, or why they cannot be read, which leaves every row open. */
+  /** The ids of the stored accounts, or why they cannot be read, which leaves every row open and is logged. */
   accounts: () => Promise<Result<ReadonlySet<string>, KestrelError>>;
   /** The collection of applied-recovery rows. */
   collection: string;

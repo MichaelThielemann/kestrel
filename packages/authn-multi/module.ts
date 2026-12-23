@@ -11,9 +11,9 @@ import { actorStepDescriptions, actorSteps } from "@michaelthielemann/kestrel-co
 import { clearedSessionCookie, sessionCookie, sessionStepDescriptions, sessionSteps, NOT_AUTHENTICATED } from "@michaelthielemann/kestrel-contracts/helpers/session";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type JsonSchema, type ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
-import { customFailure } from "@michaelthielemann/kestrel/errors";
+import { customFailure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
-import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { storage } from "./storage.ts";
 import { createAuthnMulti, sessionId, RECOVERIES, type AuthnMulti, type ImportedUser } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -135,9 +135,9 @@ export default defineModule({
     const db = deps.get(PERSISTENCE);
     const events = deps.find(EVENTS);
     const listening = events !== undefined && deps.eventTriggers.some((entry) => entry.event === RECOVERY_EVENT);
-    const accounts = async () => {
+    const accounts = async (): Promise<Result<ReadonlySet<string>, KestrelError>> => {
       const listed = await authn.listUsers();
-      return isErr(listed) ? listed : ok<ReadonlySet<string>>(new Set(listed.value.map((user) => user.id)));
+      return isErr(listed) ? listed : ok(new Set(listed.value.map((user) => user.id)));
     };
     instance.announce = () => announceRecoveries({ db, events: listening ? events : undefined, accounts, collection: RECOVERIES, event: RECOVERY_EVENT, module: "authn/multi", logger: deps.logger });
     return instance;
