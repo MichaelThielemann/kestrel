@@ -1,10 +1,10 @@
 import { describe, it, expect, expectTypeOf } from "vitest";
 import type { Context, Step, StepResult } from "./context.ts";
-import { customFailure } from "./errors.ts";
+import { customFailure, failure, type KestrelError } from "./errors.ts";
 import { silentLogger, type Logger, type StepLog } from "./logger.ts";
 import type { RunEndEvent, RunObserver } from "./observer.ts";
 import { boundaryCast } from "./cast.ts";
-import { ok } from "./result.ts";
+import { ok, type Result } from "./result.ts";
 import type { ResolvedStep } from "./registry.ts";
 import { createRunTracker, runPipeline, type RunPipelineOptions, type RunResult } from "./runner.ts";
 
@@ -600,6 +600,19 @@ describe("runPipeline observer", () => {
     await runPipeline({ name: "p", steps: [{ name: "deny", description, fn: async (ctx: Context) => ctx.fail("FORBIDDEN", "no") }] }, input, silentLogger, collect);
     await runPipeline({ name: "p", steps: [{ name: "boom", description, fn: async () => { throw new TypeError("secret=hunter2"); } }] }, input, silentLogger, collect);
     expect(ends.map((e) => e.message)).toEqual([undefined, "no", "p/boom: unexpected TypeError"]);
+  });
+
+  it("tells whether a failed run can succeed unchanged, and leaves a run that succeeded without the member", async () => {
+    const ends: Array<RunEndEvent> = [];
+    const collect: RunObserver = { runEnd: (e) => ends.push(e) };
+    const full = customFailure("TRANSIENT", 503, "disk full", { retryable: false, hint: "free space" });
+    const step = (name: string, fn: (ctx: Context) => Promise<Result<Context, KestrelError>>) => ({ name: "p", steps: [{ name, description, fn }] });
+    await runPipeline(step("one", async (ctx) => ok(ctx)), input, silentLogger, collect);
+    await runPipeline(step("busy", async (ctx) => ctx.fail("TRANSIENT", "busy")), input, silentLogger, collect);
+    await runPipeline(step("full", async (ctx) => ctx.fail(failure("TRANSIENT", "not stored", { cause: full }))), input, silentLogger, collect);
+    await runPipeline(step("boom", async () => { throw new Error("boom"); }), input, silentLogger, collect);
+    expect(ends.map((e) => [e.status, "retryable" in e, e.retryable])).toEqual([[200, false, undefined], [503, true, true], [503, true, false], [500, true, false]]);
+    expect(JSON.stringify(ends)).not.toContain("free space");
   });
 
   it("truncates a long failure message", async () => {

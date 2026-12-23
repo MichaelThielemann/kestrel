@@ -16,6 +16,8 @@ export interface RunEndEvent extends RunStartEvent {
   status: number;
   outcome: "ok" | "fail" | "error";
   code?: string;
+  /** Only for a status of 400 and above: whether the same run can succeed without a change, as a client would see it. */
+  retryable?: boolean;
   step?: string;
   /** Only for a status of 400 and above: the failure message a client would see, truncated and without a stack. A thrown error contributes its name only. */
   message?: string;

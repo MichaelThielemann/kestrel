@@ -145,9 +145,21 @@ export interface FailureOptions {
 
 type Mutable<C extends string> = { -readonly [K in keyof KestrelError<C>]: KestrelError<C>[K] };
 
+function transientCause(code: CoreCode, cause: unknown): KestrelError | undefined {
+  return code === "TRANSIENT" && isKestrelError(cause) && cause.code === "TRANSIENT" ? cause : undefined;
+}
+
+/**
+ * Builds the failure of a core code. A `TRANSIENT` failure whose `cause` is itself a `TRANSIENT` failure keeps that
+ * failure's `retryable` and `details.reason`, so a wrapper cannot turn a permanent cause into a retryable one. A
+ * `reason` in the wrapper's own `details` comes first, and no other detail of the cause is taken over.
+ */
 export function failure<C extends CoreCode>(code: C, message: string, options: FailureOptions = {}): KestrelError<C> {
-  const error: Mutable<C> = { code, status: STATUS_OF[code], message, retryable: RETRYABLE.has(code) };
-  if (options.details !== undefined) error.details = options.details;
+  const inner = transientCause(code, options.cause);
+  const error: Mutable<C> = { code, status: STATUS_OF[code], message, retryable: inner?.retryable ?? RETRYABLE.has(code) };
+  const reason = inner?.details?.reason;
+  if (typeof reason === "string" && options.details?.reason === undefined) error.details = { ...options.details, reason };
+  else if (options.details !== undefined) error.details = options.details;
   if (options.cause !== undefined) error.cause = options.cause;
   if (options.hint !== undefined) error.hint = options.hint;
   return error;

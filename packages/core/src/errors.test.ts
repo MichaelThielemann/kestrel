@@ -52,6 +52,39 @@ describe("failure", () => {
     });
     expect("hint" in failure("TRANSIENT", "busy")).toBe(false);
   });
+
+  describe("around a TRANSIENT cause", () => {
+    const permanent = customFailure("TRANSIENT", 503, "store/disk: could not write: disk full", { retryable: false, details: { reason: "storage-full", path: "/srv/files/a.jpg" }, hint: "free space on the volume" });
+
+    it("stays not retryable and keeps the reason of a permanent cause, through every wrapper", () => {
+      const wrapped = failure("TRANSIENT", "picture not stored", { cause: permanent });
+      expect(wrapped).toEqual({ code: "TRANSIENT", status: 503, message: "picture not stored", retryable: false, details: { reason: "storage-full" }, cause: permanent });
+      expect(failure("TRANSIENT", "page not published", { cause: wrapped })).toMatchObject({ retryable: false, details: { reason: "storage-full" } });
+    });
+
+    it("stays retryable around a retryable cause", () => {
+      const busy = failure("TRANSIENT", "store/disk: could not write: busy", { details: { reason: "storage-busy" } });
+      expect(failure("TRANSIENT", "picture not stored", { cause: busy })).toMatchObject({ retryable: true, details: { reason: "storage-busy" } });
+    });
+
+    it("prefers its own reason, keeps its own details and copies no other detail of the cause", () => {
+      expect(failure("TRANSIENT", "x", { cause: permanent, details: { reason: "export-stopped", id: "e1" } }).details).toEqual({ reason: "export-stopped", id: "e1" });
+      const own = { id: "e1" };
+      expect(failure("TRANSIENT", "x", { cause: permanent, details: own }).details).toEqual({ id: "e1", reason: "storage-full" });
+      expect(own).toEqual({ id: "e1" });
+      expect("details" in failure("TRANSIENT", "x", { cause: customFailure("TRANSIENT", 503, "y", { details: { reason: 7, path: "/srv" } }) })).toBe(false);
+    });
+
+    it("takes nothing from a cause of another code, from an Error, or for another code", () => {
+      const taken = failure("CONFLICT", "taken", { details: { reason: "revision-changed" } });
+      for (const cause of [taken, new Error("socket closed"), "socket closed"]) {
+        const wrapped = failure("TRANSIENT", "not stored", { cause });
+        expect(wrapped.retryable).toBe(true);
+        expect("details" in wrapped).toBe(false);
+      }
+      expect(failure("RATE_LIMITED", "slow down", { cause: permanent })).toEqual({ code: "RATE_LIMITED", status: 429, message: "slow down", retryable: true, cause: permanent });
+    });
+  });
 });
 
 describe("customFailure", () => {

@@ -416,6 +416,7 @@ async function execute(pipeline: ResolvedPipeline, input: ContextInput, initial:
   const finish = (result: RunResult): RunResult => {
     const end: RunEndEvent = { ...runEvent, ms: elapsed(runStarted), status: result.status, outcome: runOutcome(result, thrown) };
     if (result.code !== undefined) end.code = result.code;
+    if (result.status >= 400 && result.retryable !== undefined) end.retryable = result.retryable;
     if (result.step !== undefined) end.step = result.step;
     const message = thrownMessage ?? (result.status < 400 ? undefined : result.error);
     if (message !== undefined) end.message = truncate(message);
