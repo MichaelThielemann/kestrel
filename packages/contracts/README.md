@@ -245,9 +245,10 @@ filter on, and the `raw` strings; a key given twice keeps its last entry), `help
 `unstartedTranslationAnswers` — the shape of a referrer answer's `refusals` and `translation`, the lookup of which
 steps a delete pipeline runs and the warnings for an answer that is not wired completely),
 `helpers/storage-reason` (`storageReasonOf`, `storageFailure`, `wroteNothing`, `STORAGE_REASONS`, `StorageReason` —
-the cause of a file system, S3 or SQLite error as one of nine words, the failure a store answers for it, and whether a
+the cause of a file system, S3 or SQLite error as one of twelve words, the failure a store answers for it, and whether a
 failed write left nothing behind for certain),
-`helpers/entry-failure` (`causedOutsideEntry` — whether a loop over entries stops at a failure and keeps its place),
+`helpers/entry-failure` (`createEntryLoop`, `countWrites`, `causedOutsideEntry` — a loop over entries that goes on past one
+entry the store refuses and halts at its place when the store refuses every entry),
 `helpers/paging` (`eachPage` — visits the rows of a collection page by page in `id` order, with an optional
 first `id` and an early end when the visitor answers `"stop"`; a page's error and the visitor's come back unchanged),
 `helpers/mediaType` (`parseMediaType`, `mediaTypeEssence`, `canonicalMediaType`, `publicFormOf`,

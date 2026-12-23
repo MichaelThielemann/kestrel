@@ -16,11 +16,13 @@ can leave a temporary file behind; it is never listed or read, and its name is u
 
 ## Errors
 
-An error of the file system answers `Err(TRANSIENT)` with the message `blobstore/filesystem: could not write "<key>":
-<reason>`, the [reason](../../docs/contracts.md#storage-reasons) in `details.reason` and the original error in
-`cause`. `retryable` is `true` for `EBUSY`, `EMFILE`, `ENFILE` and `EAGAIN` and `false` for a cause that stays until
+An error of the file system answers `Err(TRANSIENT)` with the message `blobstore/filesystem: could not write the file:
+<reason>`, the [reason](../../docs/contracts.md#storage-reasons) in `details.reason`, and the key and the original error in
+the `cause` chain, for the log. `retryable` is `true` for `EBUSY`, `EMFILE`, `ENFILE` and `EAGAIN` and `false` for a cause that stays until
 somebody removes it, such as a folder without write permission (`EACCES`) or a full disk (`ENOSPC`). `move` from a
 missing key answers `NOT_FOUND`. A key that leaves the root and a bug in the module throw.
+Calls that run at the same time do not fail each other: `list` leaves out a file that vanishes while it reads, and `put`
+and `move` create the folder a second time when another call removed it as empty.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest

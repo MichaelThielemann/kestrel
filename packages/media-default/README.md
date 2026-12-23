@@ -121,7 +121,9 @@ turned on, and every write of its copy logs a warning naming the row's id. Serve
 guesses a type or runs a document from it, and no SVG in the tree can load a resource from anywhere. It pages through the items by id, so an item
 deleted or added during the run never makes it skip another, and re-reads an item after writing its
 copy and removes the copy again when the item was deleted meanwhile; an upload or a delete running at
-the same time therefore never leaves a deleted item's copy behind or costs a ready item its copy. It
+the same time therefore never leaves a deleted item's copy behind or costs a ready item its copy. An item whose
+copy the store refuses for good is logged and counted under `missing`, and the run goes on; when the store refuses the next
+item too, or can answer later, the run stops with that failure and the next one starts again. It
 marks an upload `failed` only while the row is still `uploading`, and an upload turns its row `ready`
 only under the same condition: when the sync abandoned it first, the upload removes what it wrote and
 answers `TRANSIENT`. This holds as long as only an upload and the sync itself write depth-1 files in

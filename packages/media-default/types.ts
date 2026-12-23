@@ -229,6 +229,7 @@ export interface Reconciliation {
 export interface PublicSync {
   written: number;
   removed: number;
+  /** Items whose stored bytes are missing, and items the store refused while it took others. */
   missing: number;
 }
 

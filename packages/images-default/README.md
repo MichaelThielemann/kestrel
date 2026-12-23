@@ -525,12 +525,17 @@ variants and public copies removed. An item it cannot place or render — for
 instance one its provider reports as ready but whose bytes it has lost, which `images.plan` and
 `images.generate` report as `INTERNAL` (`the stored bytes of media/<id> are missing`) — is logged and
 skipped, and the stalled job is resumed regardless. The sync job skips such an item the same way and
-counts it as failed. A failure whose cause lies outside the item (code `TRANSIENT`, or `retryable`), such as a
-blobstore on a full disk, stops the job, the repair pass and `images.syncPublic` at that item instead, since the
-next one would meet the same cause: the job keeps its cursor and becomes `error` with the text in `error` and the
-`details.reason` in `reason`, `images.resume` still resumes a stalled job and then answers the failure, and no size
-loses an attempt. While it lasts, each run of `images.resume` tries to write one item for its repair pass and one for
-the job. The first run after the fix goes on where the job stopped; nothing has to be retried by hand.
+counts it as failed.
+
+**A store that refuses** is a cause outside the item (code `TRANSIENT`, or `retryable`). A `retryable` failure stops the
+job, the repair pass and `images.syncPublic` at that item. After one that no retry heals, such as a full disk, they try the
+next item: when the store refuses that one for good too, they stop and keep their place at the first, and no size loses an
+attempt; when it takes a write, only the first counts as failed. The sync job then counts it under `failed` and one attempt
+of its first size, so that `images.resume` tries it again up to `maxAttempts` times, and `images.syncPublic` counts it under
+`missing`. A stopped job becomes `error` with the text in `error` and the `details.reason` in `reason`; `images.resume`
+still resumes a stalled job and then answers the failure. While the store refuses, each run of `images.resume` tries two
+items for its repair pass and two for the job. The first run after the fix goes on where the job stopped; nothing has to be
+retried by hand.
 
 **A render that hangs** (a pathological image that keeps sharp busy, a blocked file descriptor) is
 given up on after `renderTimeoutMs`. sharp gets the same limit, rounded up to whole seconds, and stops

@@ -112,10 +112,11 @@ if (first !== undefined) {
 
 Every method returns a `Result<T, BlobstoreError>`. `move` answers `NOT_FOUND` when the source key
 is missing. Once the SDK's own `maxAttempts` are spent, a request that fails answers `TRANSIENT` with the message
-`blobstore/s3: could not write "<key>": <reason>`, the [reason](../../docs/contracts.md#storage-reasons) in
-`details.reason` and the SDK's error in `cause`. `retryable` is `true` for a server that is busy (429, 500 and 503) or
+`blobstore/s3: could not write the file: <reason>`, the [reason](../../docs/contracts.md#storage-reasons) in
+`details.reason`, and the request with its key and the SDK's error in the `cause` chain, for the log. `retryable` is `true` for a server that is busy (429, 500 and 503) or
 cannot be reached and `false` for a cause that stays until somebody removes it: `AccessDenied`, a rejected access key,
-a missing bucket, an exhausted quota. An invalid key and a bug in the module throw.
+a missing bucket, an exhausted quota, a wrong region or endpoint, a certificate that is refused, or an operation the
+store does not implement. An expired temporary key (`ExpiredToken`) is `retryable`, since its rotation brings a valid one. An invalid key and a bug in the module throw.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest

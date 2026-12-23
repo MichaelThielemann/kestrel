@@ -315,7 +315,7 @@ contains `not found` (pinned by the contract test) — an adapter must not let a
 
 ## Storage reasons
 
-`helpers/storage-reason` turns an error of the file system, of S3 or of SQLite into one of nine words, which stands in
+`helpers/storage-reason` turns an error of the file system, of S3 or of SQLite into one of twelve words, which stands in
 `details.reason` of the failure and never changes its name. `retryable` is fixed per reason: where it is `false`, the
 same call fails until somebody removes the cause. The hint goes to the log line only.
 
@@ -323,24 +323,38 @@ same call fails until somebody removes the cause. The hint goes to the log line 
 |---|---|---|---|
 | `storage-access-denied` | no | `EACCES`, `EPERM`, `AccessDenied`, 403 | give the server's account or access key the right to read, write, list and delete there |
 | `storage-credentials-rejected` | no | `InvalidAccessKeyId`, `SignatureDoesNotMatch`, 401 | enter a valid access key and check the server's clock |
-| `storage-full` | no | `ENOSPC`, `EDQUOT`, `SQLITE_FULL`, `QuotaExceeded`, 507 | free space or raise the quota |
+| `storage-credentials-expired` | yes | `ExpiredToken` | enter a valid access key, check the server's clock and the rotation of the key |
+| `storage-full` | no | `ENOSPC`, `EDQUOT`, `SQLITE_FULL`, `QuotaExceeded`, `XMinioAdminBucketQuotaExceeded`, 507 | free space or raise the quota |
 | `storage-read-only` | no | `EROFS`, `SQLITE_READONLY` | mount the storage writable |
 | `storage-unreachable` | yes | `ECONNREFUSED`, `ENOTFOUND`, a timeout, 502, 504 | check the endpoint and the network |
 | `storage-missing` | no | `ENOENT`, `ENOTDIR`, `NoSuchBucket` | create the bucket or folder, or correct the setting that names it |
-| `storage-busy` | yes | `EBUSY`, `EMFILE`, `SQLITE_BUSY`, 429, 500, 503 | wait; background work is repeated |
+| `storage-misconfigured` | no | `PermanentRedirect`, `AuthorizationHeaderMalformed`, `EPROTO`, a certificate that is refused, 301 | correct the region, the endpoint and the TLS setup of the store |
+| `storage-unsupported` | no | `NotImplemented`, 501 | use a storage that supports the operation the log line names |
+| `storage-busy` | yes | `EBUSY`, `EMFILE`, `SQLITE_BUSY`, `SlowDown`, `OperationAborted`, 429, 500, 503 | wait; background work is repeated |
 | `storage-damaged` | no | `EIO`, `SQLITE_IOERR`, `SQLITE_CORRUPT` | check the disk and restore a backup |
 | `storage-unknown` | no | anything else | – |
 
-A provider answers a failed IO call with `storageFailure(what, cause)`, which builds the `TRANSIENT` failure with the
-reason, its text, `retryable`, the hint and the cause. Only the error of the IO call goes through it: a wiring error or a
+A provider answers a failed IO call with `storageFailure(what, cause, { call, details })`, which builds the `TRANSIENT`
+failure with the reason, its text, `retryable`, the hint and the cause. A visitor or an editor can read the message, so
+`what` names no key and no path (`blobstore/s3: could not write the file`); `call` names them (`PutObject "media/a.jpg"`)
+and goes to the log line only, in front of the causes. Only the error of the IO call goes through it: a wiring error or a
 bug of the provider still throws. `storageReasonOf(cause)` reads a `details.reason` along the `cause` chain before it
 looks at error codes, so a provider for another kind of storage sets the reason itself.
 
-Two questions of a caller have their own answer. A loop over entries asks `causedOutsideEntry(error)` of
-`helpers/entry-failure`: a failure with the code `TRANSIENT`, or a `retryable` one, stops the loop at its place and costs
-the entry no attempt, any other failure belongs to the entry. A writer that has to clean up after a failed `put` asks
-`wroteNothing(error)`: only `storage-access-denied`, `storage-credentials-rejected`, `storage-read-only` and
-`storage-missing` say for certain that no object was left.
+Two questions of a caller have their own answer in the helpers.
+
+A loop over entries that all use the same store runs in `createEntryLoop` of `helpers/entry-failure`. A failure with the
+code `TRANSIENT`, or a `retryable` one, has its cause outside the entry (`causedOutsideEntry`); any other failure belongs
+to the entry, which counts as failed, and the loop goes on. A `retryable` failure from outside halts the loop at its
+place. After one that no retry heals, the loop tries the next entry, and the next one that reaches the store decides: when
+its write succeeds, the store refused only the first, which counts as failed with its reason; when it is refused for good
+too, the loop halts, keeps its place at the first, and neither loses an attempt. Without a further entry the first counts
+as failed.
+
+A writer that has to clean up after a failed `put` asks `wroteNothing(error)`. Only `storage-access-denied`,
+`storage-credentials-rejected`, `storage-read-only` and `storage-missing` can say for certain that no object was left, and
+only when the error shows a single attempt: a client that repeats a call by itself reports the last answer, while an
+attempt before it may have stored the object and lost its answer.
 
 ## What else lives in the contracts package
 

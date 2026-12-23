@@ -12,21 +12,34 @@ section and later are checked against the rule reference.
 - `blobstore-filesystem`, `blobstore-s3`: a permanent error of the storage, such as a full disk, a folder without write
   permission, a refused key or a missing bucket, is answered as `TRANSIENT` with `retryable: false`, so a request gets 503
   with the cause in `details.reason` and without `Retry-After`, where the store threw and the request got 500 `INTERNAL`.
-  The nine reasons are listed in `docs/contracts.md` § Storage reasons, and `docs/operations.md` says how interrupted work
-  goes on after the fix. A bug in the provider still throws. Code that calls a store repeats a call only when
-  `retryable` is `true`. A `blobstore@1` of your own answers a failed IO call with `storageFailure(what, cause)` of
-  `@michaelthielemann/kestrel-contracts/helpers/storage-reason`, or sets `details.reason` and `retryable` itself.
+  The twelve reasons are listed in `docs/contracts.md` § Storage reasons, and `docs/operations.md` says how interrupted
+  work goes on after the fix. A bug in the provider still throws. Code that calls a store repeats a call only when
+  `retryable` is `true`. A `blobstore@1` of your own answers a failed IO call with `storageFailure(what, cause, { call })`
+  of `@michaelthielemann/kestrel-contracts/helpers/storage-reason`, or sets `details.reason` and `retryable` itself.
+  Upgrade rule: none, by hand
+- `blobstore-filesystem`, `blobstore-s3`: the message of a failure is `could not write the file: <reason>` and names no
+  key, where it could name one, also when `move` finds no source. The key is in the `cause` chain, so the log line has it.
+  Upgrade rule: none, by hand
+- `blobstore-s3`: the export `isTransient` of `@michaelthielemann/kestrel-blobstore-s3/impl` is gone. Read `retryable` of
+  the failure, or `STORAGE_REASONS[storageReasonOf(cause)].retryable` of
+  `@michaelthielemann/kestrel-contracts/helpers/storage-reason` for an error of the SDK.
+  Upgrade rule: none, by hand
+- `replication-sqlite`: `restoreFromBlobs` answers a full disk with `retryable: false`, where it was `true`, and with the
+  text `could not write the restored image of generation <generation> (<bytes> bytes): no space left`, which names no
+  directory. `details` has `reason: "storage-full"` beside `diskFull` and `bytes`; `details.directory` is gone, the caller
+  knows it from `outFile`.
   Upgrade rule: none, by hand
 - `contracts`: `blobstoreContractTests` takes a second argument, a function that makes a store whose storage refuses every
   call; the suite checks that it answers `Err` and never rejects.
   Upgrade rule: none, by hand
-- `contracts`: `accounts` of `announceRecoveries` answers a `Result`, where it answered the ids or `undefined`, so the
-  warning names why the accounts could not be read.
+- `images-default`: the sync job and the repair pass stop when the store refuses a picture for now, or two pictures in a
+  row for good. They keep their place, and no size loses an attempt, where a refused picture lost one. When the store
+  refuses a single picture, that one counts as failed, and they go on. `images.resume` answers the failure that stopped them, where it only
+  logged it, after it resumed a stalled job. A job names the cause in the new field `reason`, a column added at start-up.
   Upgrade rule: none, by hand
-- `images-default`: the sync job, the repair pass and `images.syncPublic` stop at the first failure whose cause lies
-  outside the picture and keep their place, and no size loses an attempt for it. `images.resume` answers such a failure,
-  where it only logged it, after it resumed a stalled job. A job names the cause in the new field
-  `reason`, a column added at start-up.
+- `images-default`, `media-default`: `images.syncPublic` and `media.syncPublic` go on past a single item the store refuses
+  for good, log it and count it under `missing`, where they stopped at it. They still stop when the store refuses two items
+  in a row, or can answer later. A pipeline that has to notice a refused copy reads `missing`.
   Upgrade rule: none, by hand
 - `transfer-default`: an entry or an export is repeated when its run failed with `retryable: true`, where the status 503
   decided. An entry a store refuses for good is `failed` after one attempt, and `transfer.retry` repeats it with the others;
@@ -642,15 +655,16 @@ section and later are checked against the rule reference.
 
 ### Added
 
-- `contracts`: `helpers/storage-reason` names the cause of a storage error in one of nine words (`storageReasonOf`,
+- `contracts`: `helpers/storage-reason` names the cause of a storage error in one of twelve words (`storageReasonOf`,
   `STORAGE_REASONS`), builds the failure a store answers (`storageFailure`) and says whether a failed write left nothing
-  behind (`wroteNothing`). `helpers/entry-failure` has `causedOutsideEntry` for loops over entries. `createFakeBlobstore`
-  fails every call after `failWith(cause)` until `recover()`.
+  behind (`wroteNothing`). `helpers/entry-failure` runs a loop over entries (`createEntryLoop`, with `countWrites` and
+  `causedOutsideEntry`): it goes on past one entry a store refuses and halts when the store refuses the next one too.
+  `createFakeBlobstore` fails every call after `failWith(cause)` until `recover()`.
 - `delivery-static`: the outcome of an export in `delivery.readStaleStatus` has `reason`, and an export that stops on an
   unexpected error is recorded as failed, where the last success stayed.
-- `replication-sqlite`: after a snapshot the store refused before it took a byte, the next sync ships frames without
-  removing anything, so a key without the right to delete is enough. After any other failure, a thrown one included, the
-  snapshot is remembered and removed first.
+- `replication-sqlite`: after a snapshot the store refused at the only attempt, before it took a byte, the next sync ships
+  frames without removing anything, so a key without the right to delete is enough. After any other failure, a thrown one
+  and one after several attempts included, the snapshot is remembered and removed first.
 - `core`: a `KestrelError` may carry a `hint`, what the operator can do about the cause, given to `failure()` and
   `customFailure()`. It is written to the log line only; no answer, run result or observer event carries it.
 - `core`: every line of a run carries `requestId` beside `runId` when it goes back to a request. A run an event starts
@@ -686,7 +700,7 @@ section and later are checked against the rule reference.
   without a trigger the event stays pending and follows at the first start that has one. Nothing is sent for an account
   deleted in the meantime, and `restore --to local --scrub-accounts` clears the account ids of pending events. An `events@1` provider of
   your own that requires `authn@1` now fails the boot with a dependency cycle. `helpers/events.recovery`
-  holds the shared sending.
+  holds the shared sending. While the accounts cannot be read, the warning names the cause.
 - `delivery-static`: a field of `data.collections` can name a file of the media library, such as `photo` or
   `author.portrait`. The data file then holds its public object: address, name, type, size and dimensions, the texts
   in the language of the data file, whether a person or an AI made it and each text, and with a provider of `images@1`
@@ -1193,6 +1207,8 @@ section and later are checked against the rule reference.
   takes well under a second at that size; 6.x runs on the same database with it.
 - `openapi`: the default description of a 503 answer says that `retryable` decides whether to repeat the request, where it
   promised that a repetition after `Retry-After` helps.
+- `delivery-static`, `images-default`, `media-default`, `transfer-default`, `replication-sqlite`: the log line of work a
+  store failure interrupted has `cause`, which names the file or object, `reason` and `hint` beside `error`.
 - `images-default`: one process renders one picture at a time. Wirings that rendered several at once now render one
   after another: `events-direct`, `events-queue` with `relayPipelines: "all"` (its default) and `events.relay` in the
   upload pipeline, and `generateImageVariants` and `refreshImageVariants` in separate lanes. Uploads that arrive
@@ -1309,6 +1325,9 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `blobstore-filesystem`: calls that run at the same time no longer fail each other. `list` leaves out a file another call
+  removes while it reads, and `put` and `move` create a folder again that another `remove` took away as empty, where each
+  could end in an error.
 - `backup-blobstore`, `replication-sqlite`: on one database file, a prepared restore of either module is applied
   whichever of the two is set up first. In 6.1.0, a `backup-blobstore` listed after `replication-sqlite` put its
   restore in place under the connections that were already open.

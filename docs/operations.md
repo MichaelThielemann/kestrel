@@ -59,23 +59,29 @@ events of the request started later.
 ## Work a storage failure interrupted
 
 A full disk, a folder without write permission or a refused S3 key ends a call with 503 `TRANSIENT`, `retryable: false`
-and the cause in `details.reason` ([the nine reasons and their fixes](contracts.md#storage-reasons)); the log line of the
-failure has the fix under `hint`. Remove the cause first. The work that waited then goes on as follows, never item by item:
+and the cause in `details.reason` ([the twelve reasons and their fixes](contracts.md#storage-reasons)); the log line of the
+failure names the file or object under `cause` and the fix under `hint`. Remove the cause first. The work that waited then goes on as follows, never item by item:
 
 | Work | While the store refuses | After the fix |
 |---|---|---|
 | Replica (`replication.sync`) | every sync fails, the database goes on | the next sync ships what is missing |
 | Backup (`backup.run`) | every run fails, the last backup stays | the next run writes a new backup |
-| Image sizes (`images.resume`) | the job stops at its picture, no attempt is counted, the job names the reason | the next `images.resume` goes on there |
+| Image sizes (`images.resume`) | the job stops after a second picture is refused, no attempt is counted, the job names the reason | the next `images.resume` goes on at the first of the two |
 | Pages waiting for a re-render | repeated after `dependencies.backoffSeconds`, up to `dependencies.maxAttempts` times | by itself while attempts are left, otherwise one `delivery.retryStale` |
 | Sitemap, `llms.txt`, search index and data files, `render: "background"` | repeated after `dependencies.backoffSeconds` without a limit; `delivery.readStaleStatus` has `error` and `reason` | by itself |
 | Events of `events-queue`, and with them the re-renders and index files of `render: "events"` | repeated up to `maxAttempts` times, then dead | by itself while attempts are left, otherwise one `events.retryDead:all` |
 | Import | an entry that met the failure is `failed` with its reason, the others run | one `transfer.retry` of the job |
 | Export of `transfer` | the export is `failed` | start it again |
-| Public copies (`media.syncPublic`, `images.syncPublic`) | the run stops at the first refusal | run it again |
+| Public copies (`media.syncPublic`, `images.syncPublic`) | the run stops after a second item is refused | run it again |
 | A request, such as an upload | answered with 503 and without `Retry-After` | send it again |
 
-A failure with `retryable: true` (the store is busy or unreachable) needs nothing of this: the same work is repeated as it is.
+When the store refuses a single picture and takes the next one, for example because one folder belongs to another user, the
+runs go on: a sync job counts the picture under `failed` and names it in the log, and `images.resume` tries it again until
+`maxAttempts` is reached; a run for the public copies counts it under `missing`. After the fix, `images.generate` renders a
+picture that gave up, and the next run writes a missing copy.
+
+A failure with `retryable: true` (the store is busy or unreachable, or a temporary key has expired) needs nothing of this:
+the same work is repeated as it is.
 
 ## Backups and restore
 

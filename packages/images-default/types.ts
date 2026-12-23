@@ -157,6 +157,7 @@ export interface PublicSync {
   written: number;
   removed: number;
   planned: number;
+  /** Copies whose source bytes are missing, and items the store refused while it took others. */
   missing: number;
 }
 
