@@ -100,7 +100,8 @@ at boot while only one is left.
 A recovery raises `user.secondFactorReset` through `events@1` with `identity: { id: "recovery" }` and the account id;
 the project's event triggers decide whether it is recorded. Without a trigger it stays pending and is sent at the
 first start that has one, with the time of the recovery. With `events/direct`, a process that ends between the end of
-boot and `start()` loses it, and the warning the applying start logs is then the only record. "The record of a
+boot and `start()` loses it, as does one that already holds 1000 events, and the warning the applying start logs is
+then the only record. `mfa.forget` drops a pending event of the account. "The record of a
 recovery" in the `authn-multi` README has the details.
 
 **Resetting.** `mfa.reset` (`params.id`) removes another user's factor and answers

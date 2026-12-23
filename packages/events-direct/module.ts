@@ -8,7 +8,7 @@ import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
-import { createDeadDeliveries, createRelayReports, holdEvents, startEventTriggers, type DeadDeliveries, type HeldEvents, type RelayReports } from "./impl.ts";
+import { countedNames, createDeadDeliveries, createRelayReports, HELD_LIMIT, holdEvents, startEventTriggers, type DeadDeliveries, type HeldEvents, type RelayReports } from "./impl.ts";
 
 const SWEEP_AFTER_MS = 60_000;
 
@@ -32,12 +32,18 @@ export default defineModule({
     return { bus, reports: createRelayReports(), dead: createDeadDeliveries(deps.bootStartedAt ?? Date.now()), logger: deps.logger, held };
   },
 
-  triggers: { event: (instance, entries, run, logger) => startEventTriggers(instance.bus, entries, run, logger, instance.reports, instance.dead, instance.held?.release()) },
+  triggers: {
+    event: (instance, entries, run, logger) => {
+      const overflowed = instance.held?.overflowed() ?? [];
+      if (overflowed.length > 0) logWarn(logger, `events/direct: dropped ${overflowed.length} event(s) raised before start() beyond the ${HELD_LIMIT} held: ${countedNames(overflowed)}`);
+      return startEventTriggers(instance.bus, entries, run, logger, instance.reports, instance.dead, instance.held?.release());
+    },
+  },
 
   teardown: (instance) => {
-    const dropped = instance.held?.names() ?? [];
-    instance.held?.release();
-    if (dropped.length > 0) logWarn(instance.logger, `events/direct: stopped before start(), dropped ${dropped.length} event(s) that were never delivered: ${dropped.join(", ")}`);
+    const held = instance.held?.release() ?? [];
+    const dropped = held.length === 0 ? [] : [...held.map((event) => event.name), ...(instance.held?.overflowed() ?? [])];
+    if (dropped.length > 0) logWarn(instance.logger, `events/direct: stopped before start(), dropped ${dropped.length} event(s) that were never delivered: ${countedNames(dropped)}`);
   },
 
   steps: (instance) => ({

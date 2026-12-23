@@ -104,7 +104,7 @@ function windowSeconds(arg: string): number {
   return Number(arg);
 }
 
-type Instance = AuthnMulti & { readonly recoveryFor: string | null; readonly logger: Logger; announce?: () => () => Promise<void>; settle?: (() => Promise<void>) | undefined };
+type Instance = AuthnMulti & { readonly recoveryFor: string | null; readonly logger: Logger; announce?: () => () => Promise<void>; settle?: (() => Promise<void>) | undefined; settling?: Promise<void> | undefined };
 
 const RECOVERY_EVENT = "user.passwordSet";
 
@@ -138,7 +138,11 @@ export default defineModule({
     return instance;
   },
 
-  teardown: (authn) => authn.settle?.(),
+  quiesce: (authn) => {
+    authn.settling = authn.settle?.();
+  },
+
+  teardown: (authn) => authn.settling ?? authn.settle?.(),
 
   attach: (authn, kestrel) => {
     authn.settle = authn.announce?.();

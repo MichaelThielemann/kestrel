@@ -94,7 +94,11 @@ In both cases: only pipelines with a trigger are reachable from outside.
    before an `events.emit` step), or when one step produces a number of facts a single
    `events.emit` step cannot express. Such an event is the module's own fact, declared in its
    `emits`, or through `emitsFromConfig` when its name depends on the module's config; an event name has exactly one producer, so a module never raises an event that belongs
-   to another module or to a pipeline. The event table of `pipelines.md` is the one list of these
+   to another module or to a pipeline. The one exception to that is a lockout recovery:
+   `authn/multi` raises `user.passwordSet` and `mfa/totp` raises `user.secondFactorReset`, names
+   that pipelines raise too, because it is the same fact about the account and the triggers a
+   project has for it have to see it; a recovery is applied in `setup()`, where no pipeline runs.
+   The event table of `pipelines.md` is the one list of these
    events: each has a row there naming the module that raises it and why.
 4. **Business logic lives in pipelines.** A pipeline file shows the complete flow.
 5. **Errors at boot, not at runtime.** A missing contract, a missing method, an unknown step,

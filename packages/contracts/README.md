@@ -204,7 +204,7 @@ opposed to the frozen `StepSet` type they return), `helpers/steps` (`STEP_SETS`,
 sets a reader consults for the portability marking), `helpers/events.envelope` (`eventEnvelope`,
 `parseEmitSpec`, `withEventIdentity`, `relaySummary`, `mergeRelayReport` — runtime logic built on the
 frozen shapes in `events.steps`),
-`helpers/events.recovery` (`announceRecoveries`, `pendingRecoveryEvent`, `RECOVERY_EVENT_FIELDS` — the event a
+`helpers/events.recovery` (`announceRecoveries`, `pendingRecoveryEvent`, `dropRecoveryEvents`, `RECOVERY_EVENT_FIELDS` — the event a
 lockout recovery raises), `helpers/persistence.owned` (`ownedPersistence`),
 `helpers/content-locale` (`satisfiesFilter`, `publishedLocale`, `narrowListTranslations`, `localeColumnKey`, `localizedColumn`),
 `helpers/html-allowlist` (`HTML_ALLOWED_TAGS`, `HTML_ALLOWED_ATTRIBUTES`, `HTML_ALLOWED_SCHEMES`, `HTML_IMG_SCHEMES`,

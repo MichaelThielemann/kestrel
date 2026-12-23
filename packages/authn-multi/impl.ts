@@ -1,4 +1,4 @@
-import { pendingRecoveryEvent, RECOVERY_EVENT_FIELDS } from "@michaelthielemann/kestrel-contracts/helpers/events.recovery";
+import { dropRecoveryEvents, pendingRecoveryEvent, RECOVERY_EVENT_FIELDS } from "@michaelthielemann/kestrel-contracts/helpers/events.recovery";
 import { createHash, randomBytes } from "node:crypto";
 import type { Authn, AuthnError, Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import type { Authz } from "@michaelthielemann/kestrel-contracts/authz";
@@ -461,6 +461,8 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       if (isErr(guarded)) return guarded;
       const cleared = await db.deleteMany(SESSIONS, { userId: id });
       if (isErr(cleared)) return cleared;
+      const unsent = await dropRecoveryEvents(db, RECOVERIES, id);
+      if (isErr(unsent)) return unsent;
       const deleted = await db.deleteOne(USERS, id);
       if (isErr(deleted)) return deleted;
       return ok();

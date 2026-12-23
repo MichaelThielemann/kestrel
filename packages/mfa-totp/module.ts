@@ -40,7 +40,7 @@ export const configSchema = z
 /** The status of every refusal that concerns the second factor rather than the password. */
 export const SECOND_FACTOR_STATUS = 401;
 
-type Instance = MfaTotp & { authn: Authn; logger: Logger; recoveryFor: string | null; announce?: () => () => Promise<void>; settle?: (() => Promise<void>) | undefined };
+type Instance = MfaTotp & { authn: Authn; logger: Logger; recoveryFor: string | null; announce?: () => () => Promise<void>; settle?: (() => Promise<void>) | undefined; settling?: Promise<void> | undefined };
 
 const RECOVERY_EVENT = "user.secondFactorReset";
 
@@ -102,7 +102,11 @@ export default defineModule({
     return instance;
   },
 
-  teardown: (mfa) => mfa.settle?.(),
+  quiesce: (mfa) => {
+    mfa.settling = mfa.settle?.();
+  },
+
+  teardown: (mfa) => mfa.settling ?? mfa.settle?.(),
 
   attach: (mfa, kestrel) => {
     if (mfa.recoveryFor !== null) {

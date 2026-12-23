@@ -6,7 +6,7 @@ import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { AttachContext, Deps } from "@michaelthielemann/kestrel/defineModule";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
-import { hashPassword, RECOVERIES, USERS } from "./impl.ts";
+import { createAuthnMulti, hashPassword, RECOVERIES, USERS } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
 
 const NEW_PASSWORD = "a replacement password";
@@ -20,6 +20,7 @@ interface Raised {
 interface Row extends Document {
   announced?: boolean | null;
   eventId?: string | null;
+  userId?: string | null;
   appliedAt: number;
 }
 
@@ -169,7 +170,7 @@ describe("the event of an applied recovery", () => {
     const started = await start(db, { recovery: passwordHash, events, trigger: listening });
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const stopped = started.stop();
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(1000);
     await stopped;
 
     expect((await rows(db))[0]?.announced).toBe(false);
@@ -183,5 +184,31 @@ describe("the event of an applied recovery", () => {
     await run(db, { events, trigger: listening });
 
     expect(events.raised).toEqual([]);
+  });
+
+  it("keeps the account id only until the event is sent", async () => {
+    const db = await store();
+
+    await run(db, { recovery: passwordHash });
+    const [user] = expectOk(await db.findMany<{ id: string }>(USERS, {})).items;
+    expect((await rows(db))[0]?.userId).toBe(user?.id);
+    await run(db, { events: recordingBus(), trigger: listening });
+
+    expect((await rows(db))[0]).toMatchObject({ announced: true, userId: null });
+  });
+
+  it("is not raised for an account deleted while it was pending, whose id the row then no longer holds", async () => {
+    const db = await store();
+    await run(db, { recovery: passwordHash });
+    const authn = await createAuthnMulti(configSchema.parse({ minPasswordLength: 8 }), db);
+    const [user] = expectOk(await db.findMany<{ id: string }>(USERS, {})).items;
+
+    expectOk(await authn.deleteUser(user?.id ?? ""));
+    const events = recordingBus();
+    await run(db, { events, trigger: listening });
+
+    expect(events.raised).toEqual([]);
+    expect(JSON.stringify(await rows(db))).not.toContain(user?.id);
+    expect(await rows(db)).toHaveLength(1);
   });
 });

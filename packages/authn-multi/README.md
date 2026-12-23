@@ -103,11 +103,16 @@ example a pipeline `audit.record` on both names (`events@1` and a delivery modul
 removed from the config, and is sent at the first start that has a trigger for it. It is sent at the end of boot and
 marked as sent once `emit` resolved; a failed `emit` is logged and tried again at the next start. A process that
 ends in between, or two processes that start together, can send it twice with one `eventId`, which `audit.record`
-and `inbox.deliver` store once. A recovery applied by an earlier release raises nothing.
+and `inbox.deliver` store once. A recovery applied by an earlier release raises nothing. The row holds the account id
+only until the event is sent; deleting the account drops a pending event (for `mfa-totp`, through `mfa.forget`).
+An `events@1` provider of your own that requires `authn@1` cannot be used with this module or `mfa-totp`: the boot
+fails with a dependency cycle.
 
 With `events/direct`, `emit` only hands the event to memory until `start()` runs, and the row is marked as sent then.
 If the process ends, or the boot fails, between the end of boot and `start()`, or `start({ localStart: true })` leaves
 event triggers off, there is no entry and none follows: the warning the applying start logs is then the only record.
+The same holds for a recovery whose event is raised after 1000 others are already held: `events/direct` drops it,
+and its warning names the event.
 
 **Risks.** `recovery` is a way into any account, so treat the configuration and the environment that feed it like
 the database:

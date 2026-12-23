@@ -500,7 +500,8 @@ section and later are checked against the rule reference.
 - `authn-multi`, `mfa-totp`: an applied `recovery` raises `user.passwordSet` and `user.secondFactorReset` through
   `events@1`, with the actor `recovery` and the account id, so a project's event triggers can write an audit entry and
   notify the account's owner. Both modules declare the events in `emits` and use `events@1` when one is configured;
-  without a trigger the event stays pending and follows at the first start that has one. `helpers/events.recovery`
+  without a trigger the event stays pending and follows at the first start that has one. An `events@1` provider of
+  your own that requires `authn@1` now fails the boot with a dependency cycle. `helpers/events.recovery`
   holds the shared sending.
 - `content-default`, `workflow-default`, `site-default`: the steps `content.translationRefusals`,
   `workflow.translationRefusals` and `site.translationRefusals`, each with `?deletedBy=<pipeline>`, say in a referrer
@@ -1018,7 +1019,9 @@ section and later are checked against the rule reference.
 
 - `events-direct`: an event raised before `start()`, such as `migrations.applied` or one a module raises in `setup()`,
   reaches its pipelines: the module subscribes in `setup()`, holds up to 1000 events in memory and delivers them in
-  order when `start()` runs. Before, nothing was subscribed yet and the event was lost. A `stop()` without a `start()`
+  order when `start()` runs. Before, nothing was subscribed yet and the event was lost, so after a boot that applied
+  migrations the rebuilds on `migrations.applied` no longer have to be started by hand. An event raised after `start()`
+  is delivered at once and can overtake the held ones. A `stop()` without a `start()`
   that delivers them logs their names.
 - `site-default`: pages in a tree that breaks a rule can be saved again. A home page with subpages, a home page
   holding a mounted collection, a home page with a parent and pages deeper than a lowered `maxDepth` no longer

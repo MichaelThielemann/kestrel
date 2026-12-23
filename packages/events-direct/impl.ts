@@ -60,7 +60,8 @@ export function createRelayReports(now: () => number = Date.now): RelayReports {
   };
 }
 
-const HELD_LIMIT = 1000;
+/** The most events held until `start()`. */
+export const HELD_LIMIT = 1000;
 
 /** An event raised before `start()` handed over the runner. */
 export interface HeldEvent {
@@ -74,6 +75,15 @@ export interface HeldEvents {
   release(): HeldEvent[];
   /** The names of the events still held, in the order raised. */
   names(): string[];
+  /** The name of each event dropped beyond the limit, one entry per event. */
+  overflowed(): string[];
+}
+
+/** Each name once with the number of times it occurs, in the order first seen: `a (2), b (1)`. */
+export function countedNames(names: readonly string[]): string {
+  const counts = new Map<string, number>();
+  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return [...counts].map(([name, count]) => `${name} (${count})`).join(", ");
 }
 
 /**
@@ -82,15 +92,15 @@ export interface HeldEvents {
  */
 export function holdEvents(events: Events, names: readonly string[], logger: Logger): HeldEvents {
   let held: HeldEvent[] = [];
-  let full = false;
+  const overflowed: string[] = [];
   let offs = [...new Set(names)].map((event) =>
     events.on(event, async (name, data) => {
       if (held.length < HELD_LIMIT) {
         held.push({ name, data: withEventIdentity(name, data) });
         return;
       }
-      if (!full) logWarn(logger, `events/direct: holds ${HELD_LIMIT} events raised before start(), further ones are dropped, the first one "${name}"`);
-      full = true;
+      if (overflowed.length === 0) logWarn(logger, `events/direct: holds ${HELD_LIMIT} events raised before start(), further ones are dropped, the first one "${name}"`);
+      overflowed.push(name);
     }),
   );
   return {
@@ -102,6 +112,7 @@ export function holdEvents(events: Events, names: readonly string[], logger: Log
       return released;
     },
     names: () => held.map((event) => event.name),
+    overflowed: () => [...overflowed],
   };
 }
 
@@ -150,7 +161,7 @@ export function startEventTriggers(events: Events, entries: readonly EventEntry[
     for (const [index, { name, data }] of backlog.entries()) {
       if (stopped) {
         const left = backlog.slice(index).map((event) => event.name);
-        logWarn(logger, `events/direct: stopped, dropped ${left.length} event(s) raised before start(): ${left.join(", ")}`);
+        logWarn(logger, `events/direct: stopped, dropped ${left.length} event(s) raised before start(): ${countedNames(left)}`);
         return;
       }
       try {

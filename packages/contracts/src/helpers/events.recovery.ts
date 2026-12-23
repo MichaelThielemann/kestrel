@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
-import { isErr } from "@michaelthielemann/kestrel/result";
+import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Events } from "../events.ts";
-import type { Document, Persistence } from "../persistence2.ts";
+import type { Document, Persistence, PersistenceError } from "../persistence2.ts";
 
 /** The collection fields an applied-recovery row needs so that its event can be sent later. */
 export const RECOVERY_EVENT_FIELDS = { userId: "string", eventId: "string", announced: "boolean" } as const;
 
-/** What an applied-recovery row keeps about its event. A row without `announced` counts as announced. */
+/** What an applied-recovery row keeps about its event. A row without `announced` counts as announced; `userId` is kept only while the event is pending. */
 export interface RecoveryEventRow extends Document {
   appliedAt: number;
   userId?: string | null;
@@ -18,6 +18,12 @@ export interface RecoveryEventRow extends Document {
 /** The fields to store with a recovery that was just applied to the account `userId`. */
 export function pendingRecoveryEvent(userId: string): { userId: string; eventId: string; announced: false } {
   return { userId, eventId: randomUUID(), announced: false };
+}
+
+/** Removes the account id from the applied-recovery rows of `userId` and marks them as done, so that nothing is sent for a deleted account. */
+export async function dropRecoveryEvents(db: Persistence, collection: string, userId: string): Promise<Result<void, PersistenceError>> {
+  const dropped = await db.updateMany<RecoveryEventRow>(collection, { userId }, { userId: null, announced: true });
+  return isErr(dropped) ? dropped : ok();
 }
 
 export interface RecoveryAnnouncement {
@@ -32,7 +38,7 @@ export interface RecoveryAnnouncement {
   logger: Logger;
 }
 
-const SETTLE_WAIT_MS = 5000;
+const SETTLE_WAIT_MS = 1000;
 
 async function sendOpenRows({ db, events, collection, event, module, logger }: RecoveryAnnouncement): Promise<void> {
   const later = "the next start tries again";
@@ -42,13 +48,14 @@ async function sendOpenRows({ db, events, collection, event, module, logger }: R
     return;
   }
   for (const row of open.value.items) {
+    if (typeof row.userId !== "string") continue;
     try {
       await events.emit(event, { eventId: row.eventId, event, at: row.appliedAt, identity: { id: "recovery" }, params: {}, id: row.userId, ip: null });
     } catch (error) {
       logWarn(logger, `${module}: the ${event} event of a recovery could not be sent; ${later}`, { userId: row.userId, error: error instanceof Error ? error.message : String(error) });
       continue;
     }
-    const marked = await db.updateOne<RecoveryEventRow>(collection, row.id, { announced: true });
+    const marked = await db.updateOne<RecoveryEventRow>(collection, row.id, { announced: true, userId: null });
     if (isErr(marked)) logWarn(logger, `${module}: sent the ${event} event of a recovery but could not record that (${marked.error.code}); ${later}`, { userId: row.userId });
   }
 }
@@ -56,7 +63,7 @@ async function sendOpenRows({ db, events, collection, event, module, logger }: R
 /**
  * Raises `event` for every applied recovery not announced yet, with the actor `recovery`, the account id and the time
  * of the recovery, and marks each row once its `emit` resolved. It never rejects and the caller does not wait for it.
- * Returns the function `teardown` calls: it waits for the sending to end, at most five seconds.
+ * Returns the function `teardown` calls: it waits for the sending to end, at most one second.
  */
 export function announceRecoveries(announcement: RecoveryAnnouncement): () => Promise<void> {
   const sending = sendOpenRows(announcement).catch((error: unknown) => {

@@ -352,7 +352,7 @@ describe("events/direct events raised before start", () => {
     await kestrel.stop();
 
     expect(seen).toEqual([]);
-    expect(warnings.filter((message) => message.startsWith("events/direct"))).toEqual(["events/direct: stopped before start(), dropped 3 event(s) that were never delivered: thing.happened, other.happened, thing.happened"]);
+    expect(warnings.filter((message) => message.startsWith("events/direct"))).toEqual(["events/direct: stopped before start(), dropped 3 event(s) that were never delivered: thing.happened (2), other.happened (1)"]);
     expect(warnings.join()).not.toContain("not for a log");
   });
 
@@ -364,7 +364,19 @@ describe("events/direct events raised before start", () => {
     await vi.waitFor(() => expect(seen).toHaveLength(1000));
     await kestrel.stop();
 
-    expect(warnings).toEqual(['events/direct: holds 1000 events raised before start(), further ones are dropped, the first one "thing.happened"']);
+    expect(warnings).toEqual([
+      'events/direct: holds 1000 events raised before start(), further ones are dropped, the first one "thing.happened"',
+      "events/direct: dropped 2 event(s) raised before start() beyond the 1000 held: thing.happened (2)",
+    ]);
+  });
+
+  it("counts what was held and what was not when it stops before start()", async () => {
+    const many = [...Array.from({ length: 1000 }, (_, n) => ({ event: "thing.happened", data: { n } })), { event: "other.happened", data: { n: 1000 } }, { event: "thing.happened", data: { n: 1001 } }];
+    const { kestrel, warnings } = await bootEmitting(many);
+
+    await kestrel.stop();
+
+    expect(warnings.at(-1)).toBe("events/direct: stopped before start(), dropped 1002 event(s) that were never delivered: thing.happened (1001), other.happened (1)");
   });
 });
 
@@ -401,7 +413,7 @@ describe("events/direct held events that are being delivered", () => {
     stop();
     finish();
 
-    await vi.waitFor(() => expect(warnings).toEqual(["events/direct: stopped, dropped 2 event(s) raised before start(): page.created, page.created"]));
+    await vi.waitFor(() => expect(warnings).toEqual(["events/direct: stopped, dropped 2 event(s) raised before start(): page.created (2)"]));
     expect(seen).toEqual([1]);
   });
 });

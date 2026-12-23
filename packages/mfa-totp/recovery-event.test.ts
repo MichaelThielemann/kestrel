@@ -2,9 +2,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { boot } from "@michaelthielemann/kestrel";
+import { defineModule, type ModuleDefinition } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
+import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { PERSISTENCE, type Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import auditPersistence from "@michaelthielemann/kestrel-audit-persistence";
@@ -15,8 +18,8 @@ import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
 import eventsQueue from "@michaelthielemann/kestrel-events-queue";
 import inbox from "@michaelthielemann/kestrel-inbox-default";
 import persistence from "@michaelthielemann/kestrel-persistence-sqlite";
-import { FACTORS, RECOVERIES } from "./impl.ts";
-import mfaTotp from "./module.ts";
+import { createMfaTotp, FACTORS, RECOVERIES } from "./impl.ts";
+import mfaTotp, { configSchema } from "./module.ts";
 
 const KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const NEW_PASSWORD = "a replacement password";
@@ -47,7 +50,7 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-async function bootInstance(delivery: (typeof DELIVERIES)[keyof typeof DELIVERIES], options: { recover?: boolean; triggers?: boolean; logger?: Logger } = {}) {
+async function bootInstance(delivery: (typeof DELIVERIES)[keyof typeof DELIVERIES], options: { recover?: boolean; triggers?: boolean; logger?: Logger; probe?: ModuleDefinition } = {}) {
   const configured = options.recover === true ? { recovery } : {};
   const triggers = options.triggers === false ? [] : EVENTS_RAISED.flatMap((event) => [{ event, pipeline: "record" }, { event, pipeline: "notify" }]);
   const kestrel = await boot({
@@ -55,6 +58,7 @@ async function bootInstance(delivery: (typeof DELIVERIES)[keyof typeof DELIVERIE
       modules: [
         { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: join(directory, "kestrel.db") } },
         { use: "@michaelthielemann/kestrel-events-inmemory", config: {} },
+        ...(options.probe === undefined ? [] : [{ use: "./probe.ts", config: {} }]),
         { use: delivery.use, config: delivery.config },
         { use: "@michaelthielemann/kestrel-authn-multi", config: { bootstrap: { username: "owner", passwordHash: hashPassword("the owner's long password") }, ...configured } },
         { use: "@michaelthielemann/kestrel-mfa-totp", config: { secretKey: KEY, ...configured } },
@@ -68,6 +72,7 @@ async function bootInstance(delivery: (typeof DELIVERIES)[keyof typeof DELIVERIE
       "@michaelthielemann/kestrel-persistence-sqlite": persistence,
       "@michaelthielemann/kestrel-events-inmemory": eventsInmemory,
       [delivery.use]: delivery.module,
+      ...(options.probe === undefined ? {} : { "./probe.ts": options.probe }),
       "@michaelthielemann/kestrel-authn-multi": authnMulti,
       "@michaelthielemann/kestrel-mfa-totp": mfaTotp,
       "@michaelthielemann/kestrel-audit-persistence": auditPersistence,
@@ -131,8 +136,9 @@ describe.each(Object.entries(DELIVERIES))("a recovery with %s", (_name, delivery
     const first = await bootInstance(delivery, { recover: true });
     await first.kestrel.start();
     await recorded(first.rows);
+    const [user] = await first.rows<Document>("authn_users");
     for (const collection of ["authn_recoveries", RECOVERIES]) {
-      for (const row of await first.rows<Document>(collection)) expectOk(await first.db.updateOne(collection, row.id, { announced: false }));
+      for (const row of await first.rows<Document>(collection)) expectOk(await first.db.updateOne(collection, row.id, { announced: false, userId: user?.id }));
     }
     await first.kestrel.stop();
 
@@ -147,4 +153,43 @@ describe.each(Object.entries(DELIVERIES))("a recovery with %s", (_name, delivery
     expect(await second.rows(FACTORS)).toHaveLength(1);
     await second.kestrel.stop();
   });
+
+  it("sends no second factor event for an account forgotten while it was pending", async () => {
+    const applied = await bootInstance(delivery, { recover: true, triggers: false });
+    const [user] = await applied.rows<Document>("authn_users");
+    const mfa = await createMfaTotp(configSchema.parse({ secretKey: KEY }), applied.db);
+    expectOk(await mfa.forget(user?.id ?? ""));
+    expect(JSON.stringify(await applied.rows(RECOVERIES))).not.toContain(user?.id);
+    await applied.kestrel.stop();
+
+    const { kestrel, rows } = await bootInstance(delivery);
+    await kestrel.start();
+    await vi.waitFor(async () => expect(await rows("audit_entries")).toHaveLength(1));
+    const events = (await rows<Entry>("audit_entries")).map((entry) => entry.event);
+    await kestrel.stop();
+
+    expect(events).toEqual(["user.passwordSet"]);
+  });
 });
+
+describe("a stop while neither event of a recovery can be handed over", () => {
+  it("waits about a second for both modules together", async () => {
+    const hanging = defineModule({
+      name: "probe/hang",
+      provides: [],
+      requires: [EVENTS],
+      configSchema: z.object({}).strict(),
+      async setup(_config, deps) {
+        for (const event of EVENTS_RAISED) deps.get(EVENTS).on(event, () => new Promise<void>(() => {}));
+        return {};
+      },
+    });
+    const { kestrel } = await bootInstance(DELIVERIES["events-direct"], { recover: true, probe: hanging });
+
+    const before = performance.now();
+    await kestrel.stop();
+
+    expect(performance.now() - before).toBeLessThan(1900);
+  });
+});
+
