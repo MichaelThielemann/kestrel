@@ -26,6 +26,44 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
   await rt.datafiles.warnAboutPages();
   let startExport: NodeJS.Timeout | undefined;
 
+  const requestOutdated = async (rowsSwept: boolean, requested: ReadonlySet<string> = new Set()): Promise<ReadonlySet<string>> => {
+    const outdated = await rt.exportfiles.outdated(rowsSwept);
+    if (isErr(outdated)) logger.error("delivery/static: could not tell whether the index files and the data files are behind, the next recovery pass looks again", { error: outdated.error.message });
+    if (rowsSwept && (isErr(outdated) || outdated.value.size > 0)) logged("could not record an index export request, a restart before the export loses it", {})(await rt.exportfiles.recordIndexesRequest());
+    const due = new Set(isErr(outdated) ? [] : [...outdated.value].filter((id) => !requested.has(id)));
+    for (const [id, what, request] of [
+      [INDEXES_OUTCOME, "index", rt.scheduler.requestIndexFiles],
+      [LLMS_FULL_OUTCOME, "llms-full.txt", rt.scheduler.requestLlmsFull],
+      [SEARCH_OUTCOME, "search index", rt.scheduler.requestSearchIndex],
+    ] as const) {
+      if (due.has(id)) logged(`could not request the ${what} export from the recovery pass`, {})(await request());
+    }
+    const dataRequested = await rt.scheduler.requestDataOnce(async () => ok(rt.datafiles.among(due)));
+    if (isErr(dataRequested)) logger.error("delivery/static: could not request the data files from the recovery pass, the next one tries again", { error: dataRequested.error.message });
+    return due;
+  };
+
+  const compareFiles = async (): Promise<boolean> => {
+    let found = false;
+    for (const compared of [...(await rt.exportfiles.indexFiles.compare()), await rt.datafiles.compare()]) {
+      if (isErr(compared)) {
+        logger.error("delivery/static: could not compare the stored index, search and data files with their records, the next recovery pass tries again", { error: compared.error.message });
+        continue;
+      }
+      found ||= compared.value.found;
+      const [first] = compared.value.unread;
+      if (first !== undefined) logger.error("delivery/static: could not read stored files to compare them with their records, because the blob store did not answer for them; the next recovery pass reads these again, and if it logs this too, check them in the store", { keys: compared.value.unread.map(({ key }) => key), error: first.error });
+    }
+    return found;
+  };
+
+  const removeLeftovers = async (): Promise<void> => {
+    const indexesGone = await rt.exportfiles.indexFiles.removeLeftovers();
+    if (isErr(indexesGone)) logger.error("delivery/static: could not remove the index files that are no longer written, the next recovery pass tries again", { error: indexesGone.error.message });
+    const leftGone = await rt.datafiles.removeLeftovers();
+    if (isErr(leftGone)) logger.error("delivery/static: could not remove the data files of a collection that is no longer listed, the next recovery pass tries again", { error: leftGone.error.message });
+  };
+
   return {
     publish: rt.render.publish,
     async unpublish(type, id) {
@@ -204,28 +242,13 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
         return rt.marking.dispatch(rows);
       });
       if (isErr(due)) return due;
-      const verified = [await rt.exportfiles.indexFiles.verify(), await rt.datafiles.verify()];
-      for (const compared of verified) if (isErr(compared)) logger.error("delivery/static: could not compare the stored index, search and data files with their records, the next recovery pass tries again", { error: compared.error.message });
-      const outdated = await rt.exportfiles.outdated(rowsSwept > 0);
-      if (isErr(outdated)) logger.error("delivery/static: could not tell whether the index files and the data files are behind, the next recovery pass looks again", { error: outdated.error.message });
-      if (rowsSwept > 0 && (isErr(outdated) || outdated.value.size > 0)) logged("could not record an index export request, a restart before the export loses it", {})(await rt.exportfiles.recordIndexesRequest());
-      for (const [id, what, request] of [
-        [INDEXES_OUTCOME, "index", rt.scheduler.requestIndexFiles],
-        [LLMS_FULL_OUTCOME, "llms-full.txt", rt.scheduler.requestLlmsFull],
-        [SEARCH_OUTCOME, "search index", rt.scheduler.requestSearchIndex],
-      ] as const) {
-        if (!isErr(outdated) && outdated.value.has(id)) logged(`could not request the ${what} export from the recovery pass`, {})(await request());
-      }
-      const indexesGone = await rt.exportfiles.indexFiles.removeLeftovers();
-      if (isErr(indexesGone)) logger.error("delivery/static: could not remove the index files that are no longer written, the next recovery pass tries again", { error: indexesGone.error.message });
-      const dataRequested = await rt.scheduler.requestDataOnce(async () => ok(isErr(outdated) ? [] : rt.datafiles.among(outdated.value)));
-      if (isErr(dataRequested)) logger.error("delivery/static: could not request the data files from the recovery pass, the next one tries again", { error: dataRequested.error.message });
-      const leftGone = await rt.datafiles.removeLeftovers();
-      if (isErr(leftGone)) logger.error("delivery/static: could not remove the data files of a collection that is no longer listed, the next recovery pass tries again", { error: leftGone.error.message });
+      const requested = await requestOutdated(rowsSwept > 0);
       const orphans = await rt.orphans.removeOrphans();
       if (isErr(orphans)) logger.error("delivery/static: the one-time removal of orphaned output files failed, the next recovery pass tries again", { error: orphans.error.message });
       const scanned = await rt.orphans.scanOrphans();
       if (isErr(scanned)) logger.error("delivery/static: the scan for orphaned output files failed, the next recovery pass tries again", { error: scanned.error.message });
+      if (await compareFiles()) await requestOutdated(false, requested);
+      await removeLeftovers();
       return ok({ released: released.value, swept, dispatched, aged, orphans: isErr(orphans) ? 0 : orphans.value, undelivered: isErr(undelivered) ? [] : undelivered.value });
     },
     async retryStale() {

@@ -15,7 +15,9 @@ import { createDeliveryStatic, DATA_STALE, INDEXES_STALE, LLMS_STALE, SEARCH_STA
 import { configSchema } from "./module.ts";
 import { processOn, type Interruption, type Process } from "./process.fixture.ts";
 
-const HOUR = 3_600_000;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 const SECRET = "Zugvogelbeobachtung";
 const FILES = ["sitemap.xml", "robots.txt", "llms.txt", "llms-full.txt"];
 
@@ -40,21 +42,28 @@ const model: ContentModel = {
 interface Files extends Blobstore {
   files: Map<string, Uint8Array>;
   gets: string[];
+  refused: Set<string>;
+  waiting: Map<string, Promise<void>>;
 }
 
 function memoryBlobs(): Files {
   const files = new Map<string, Uint8Array>();
   const gets: string[] = [];
+  const refused = new Set<string>();
+  const waiting = new Map<string, Promise<void>>();
   return {
     files,
     gets,
+    refused,
+    waiting,
     async put(key, data) {
       files.set(key, data);
       return ok();
     },
     async get(key) {
       gets.push(key);
-      return ok(files.get(key) ?? null);
+      await waiting.get(key);
+      return refused.has(key) ? err(failure("TRANSIENT", `the store refuses ${key}`)) : ok(files.get(key) ?? null);
     },
     async remove(key) {
       files.delete(key);
@@ -358,16 +367,167 @@ describe("a write that lands after its claim has run out", () => {
     expect(kept(h)).toEqual(wanted);
   });
 
-  it("costs one read per file and copy, in the first recovery pass of a process only", async () => {
+  it("costs one read per file and copy, at the start without the data files that are written then, some minutes later and once a day", async () => {
     const { h } = await settled();
     const next = await h.restart();
-    h.blobs.gets.length = 0;
-    expectOk(await next.delivery.resumeStale());
-    expect([...h.blobs.gets].sort()).toEqual(everyFile.flatMap((name) => [`site/${name}`, `site/${name}.gz`]).sort());
-    h.blobs.gets.length = 0;
+    const reads = async (): Promise<string[]> => {
+      h.blobs.gets.length = 0;
+      expectOk(await next.delivery.resumeStale());
+      return [...h.blobs.gets].sort();
+    };
+    const all = everyFile.flatMap((name) => [`site/${name}`, `site/${name}.gz`]).sort();
+    expect(await reads()).toEqual(all.filter((key) => !key.includes("_data/")));
+    next.advance(5 * MINUTE);
+    expect(await reads()).toEqual([]);
+    next.advance(5 * MINUTE);
+    expect(await reads()).toEqual(all);
+    next.advance(23 * HOUR);
+    expect(await reads()).toEqual([]);
     next.advance(HOUR);
+    expect(await reads()).toEqual(all);
+    expect(await reads()).toEqual([]);
+  });
+
+  const oneDay = async (h: Site): Promise<void> => {
+    for (let passed = 0; passed <= DAY; passed += HOUR) {
+      h.advance(HOUR);
+      await recoverAll(h);
+    }
+  };
+
+  it.each<[string, "exportIndexes" | "exportLlmsFull" | "exportSearchIndex" | "exportData", Record<string, unknown>]>([
+    ["sitemap.xml", "exportIndexes", {}],
+    ["llms-full.txt", "exportLlmsFull", {}],
+    ["_search/de.json", "exportSearchIndex", {}],
+    ["_data/pages/de.json", "exportData", {}],
+    ["sitemap.xml", "exportIndexes", { sitemap: false }],
+    ["llms-full.txt", "exportLlmsFull", { llms: { full: false } }],
+    ["_search/de.json", "exportSearchIndex", { search: {} }],
+    ["_data/pages/de.json", "exportData", { data: { collections: {} } }],
+  ])("is put right within a day when a process that has long compared the files is the only one left: %s, %s, then %j", async (name, run, after) => {
+    const live = { pages: { liveWhen: { status: "published" }, fields: ["title"] } };
+    for (const restarts of [false, true]) {
+      const db = createFakePersistence();
+      const blobs = memoryBlobs();
+      let land = (): void => {};
+      const landed = new Promise<void>((resolve) => (land = resolve));
+      let begun = (): void => {};
+      const started = new Promise<void>((resolve) => (begun = resolve));
+      const cut = { armed: false, dead: false };
+      const never = new Promise<never>(() => {});
+      const cutOff: Blobstore = {
+        ...blobs,
+        put: async (key, data, options) => {
+          if (cut.armed && key === `site/${name}`) {
+            begun();
+            await landed;
+            cut.dead = true;
+            await blobs.put(key, data, options);
+            return never;
+          }
+          return cut.dead ? never : blobs.put(key, data, options);
+        },
+      };
+      const older = await harness({ db, blobs, through: { db, blobs: cutOff }, config: { data: { collections: live } } });
+      await older.page("offen");
+      await older.exportAll();
+      expectOk(await older.delivery.exportData());
+      const id = await older.page("intern", { title: SECRET, text: SECRET });
+      cut.armed = true;
+      void older.delivery[run]();
+      await started;
+      let newer = await older.restart({ through: undefined, config: { data: { collections: live }, ...after } });
+      newer.advance(HOUR);
+      await newer.withdraw(id);
+      await newer.exportAll();
+      expectOk(await newer.delivery.exportData());
+      for (let pass = 0; pass < 3; pass++) {
+        await recoverAll(newer);
+        newer.advance(HOUR);
+      }
+      const wanted = kept(newer);
+      land();
+      await expect.poll(() => cut.dead && newer.text(name) !== wanted[name]).toBe(true);
+      if (restarts) {
+        newer = await newer.restart();
+        newer.advance(4 * HOUR);
+        await recoverAll(newer);
+      } else await oneDay(newer);
+      expect(kept(newer)).toEqual(wanted);
+    }
+  });
+
+  it("is put right some minutes after the start for files a process of an earlier release wrote without a record", async () => {
+    const { h } = await settled();
+    const wanted = kept(h);
+    const next = await h.restart();
+    await recoverAll(next);
+    for (const name of ["llms.txt", "robots.txt"]) h.blobs.files.set(`site/${name}`, late);
+    for (let minutes = 0; minutes < 15; minutes += 5) {
+      next.advance(5 * MINUTE);
+      await recoverAll(next);
+    }
+    expect(kept(next)).toEqual(wanted);
+  });
+
+  it("does not keep other repairs waiting while the store answers slowly", async () => {
+    const { h } = await settled();
+    await h.page("neu");
+    const next = await h.restart();
+    let answer = (): void => {};
+    h.blobs.waiting.set("site/robots.txt", new Promise((resolve) => (answer = resolve)));
+    const pass = next.delivery.resumeStale();
+    await expect.poll(() => [...next.asked].sort()).toEqual([DATA_STALE, INDEXES_STALE, LLMS_STALE, SEARCH_STALE].sort());
+    answer();
+    expectOk(await pass);
+  });
+
+  it("is found in every other file when the store refuses one, which alone is read again", async () => {
+    const { h } = await settled();
+    const wanted = kept(h);
+    h.blobs.refused.add("site/sitemap.xml");
+    for (const name of ["llms-full.txt", "_search/en.json"]) h.blobs.files.set(`site/${name}`, late);
+    const next = await h.restart();
+    await recoverAll(next);
+    expect(kept(next)).toEqual(wanted);
+    expect(next.lines.filter((line) => line.includes("compare")).length).toBe(1);
+    h.blobs.gets.length = 0;
     expectOk(await next.delivery.resumeStale());
-    expect(h.blobs.gets).toEqual([]);
+    expect(h.blobs.gets).toEqual(["site/sitemap.xml"]);
+    h.blobs.refused.clear();
+    h.blobs.files.set("site/sitemap.xml", late);
+    await recoverAll(next);
+    expect(kept(next)).toEqual(wanted);
+  });
+
+  it("is looked for again when the file was written while it was compared", async () => {
+    const { h } = await settled();
+    const next = await h.restart();
+    let answer = (): void => {};
+    h.blobs.waiting.set("site/llms.txt.gz", new Promise((resolve) => (answer = resolve)));
+    h.blobs.files.set("site/llms.txt", late);
+    const pass = next.delivery.resumeStale();
+    await expect.poll(() => h.blobs.gets.at(-1)).toBe("site/llms.txt.gz");
+    await h.page("neu");
+    expectOk(await h.delivery.exportIndexes());
+    const wanted = h.text("llms.txt");
+    answer();
+    expectOk(await pass);
+    h.blobs.files.set("site/llms.txt", late);
+    await recoverAll(next);
+    expect(next.text("llms.txt")).toBe(wanted);
+  });
+
+  it("is not looked for under a name the module does not write", async () => {
+    const { h } = await settled();
+    const foreign = ["_search/index.wasm", "_search/fr.json", "_search/tool/de.json", "_data/pages/photos.json", "_data/pages/de.old.json", "_data/export/de.json", "_data/dump.json"];
+    for (const name of foreign) h.blobs.files.set(`site/${name}`, late);
+    for (const config of [{ data: { collections } }, { search: {}, data: { collections: {} } }]) {
+      const next = await h.restart({ config });
+      h.blobs.gets.length = 0;
+      await oneDay(next);
+      expect(h.blobs.gets.filter((key) => foreign.some((name) => key.startsWith(`site/${name}`)))).toEqual([]);
+    }
   });
 
   type Run = "exportIndexes" | "exportLlmsFull" | "exportSearchIndex" | "exportData";

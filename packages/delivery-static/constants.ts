@@ -53,6 +53,8 @@ export const DATA_FILE = "data-file:";
 export const APPLIED_OPTIONS = "applied:";
 export const PENDING_OPTIONS = "pending";
 export const INDEXES_REQUESTED = "export:indexes:requested";
+/** Before the row of a file's record: the contents of writes that were given up after `claimTtlSeconds`. */
+export const LAPSED = "lapsed:";
 export const LOST_RENDER = "lost-render:";
 export const KEPT_HASHES = 5;
 export const DELIVERED_CONFIG = "delivered-config";

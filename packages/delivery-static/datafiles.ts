@@ -1,12 +1,12 @@
-import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { noteRead, unobserved, type ObservedRead } from "@michaelthielemann/kestrel/reads";
 import { DATA_DIRECTORY, dataFileName, dataFilePath } from "./data-format.ts";
 import { createDataItems, dataFilePieces, isDataFile, partsOf, type DataItems } from "./dataitems.ts";
 import type { DataSource } from "./dataplan.ts";
-import { copyKeyOf } from "./compress.ts";
+import { createFileComparison, storedNames, type FileComparison } from "./comparefiles.ts";
 import { encodePieces, joined, nextTurn, sha256 } from "./encoding.ts";
-import { createOwnedFiles, filesDigest, recordedDigest, stoppedFailure } from "./ownedfiles.ts";
+import { createOwnedFiles, filesDigest, recordedDigest, stoppedFailure, type OwnedFilesConfig, type OwnedFilesDeps } from "./ownedfiles.ts";
 import type { ChangeRow, DataExportFile, DeliveryError, ExportOutcome, StatusRow } from "./types.ts";
 import { CHANGES, DATA_FILE, DATA_OUTCOME, MARKABLE, PATH_CHANGE, STATUS } from "./constants.ts";
 import { reservedMatch, transientOnly } from "./helpers.ts";
@@ -54,8 +54,8 @@ export interface Datafiles {
   /** Whether files of a collection or a locale outside the configuration are recorded. */
   leftovers: () => Promise<Result<boolean, DeliveryError>>;
   removeLeftovers: () => Promise<Result<void, DeliveryError>>;
-  /** `OwnedFiles.verify` for every file below `_data/`. */
-  verify: () => Promise<Result<void, DeliveryError>>;
+  /** Compares the stored files with their records, see {@link createFileComparison}. */
+  compare: () => Promise<Result<FileComparison, KestrelError>>;
   /** What the last export of each collection has to match while its files hold. */
   checks: () => Promise<Result<ExportCheck[], DeliveryError>>;
   /** The collections whose outcome is among `outcomes`. */
@@ -75,7 +75,9 @@ export function createDatafiles(rt: Runtime): Datafiles {
   const { config, content, site, blobs, db, logger, now, claimTtlMs, model, deliveredTypes, deliveredLocales, data: sources, state } = rt.env;
   const { dbFailure, pagedRows, writeState, logged, fileRecords } = rt.base;
   const records = fileRecords(DATA_FILE);
-  const files = createOwnedFiles({ directory: `${config.prefix}${DATA_DIRECTORY}`, contentType: DATA_CONTENT_TYPE, precompress: config.precompress, claimTtlMs }, { blobs, logger, records, now, copiesReady: () => rt.copies.copiesReady(), stopping: () => state.stopping });
+  const owned: OwnedFilesConfig = { directory: `${config.prefix}${DATA_DIRECTORY}`, contentType: DATA_CONTENT_TYPE, precompress: config.precompress, claimTtlMs };
+  const ownedDeps: OwnedFilesDeps = { blobs, logger, records, now, copiesReady: () => rt.copies.copiesReady(), stopping: () => state.stopping };
+  const files = createOwnedFiles(owned, ownedDeps);
   const answers = new Map<string, Answer>();
   const building = new Map<string, Promise<Result<Answer, DeliveryError>>>();
   const told = new Set<string>();
@@ -156,8 +158,8 @@ export function createDatafiles(rt: Runtime): Datafiles {
     return parts.map((part, index) => ({ name: dataFileName(locale, index + 1), pieces: dataFilePieces({ collection: type, locale, total: lines.length, files: parts.length, revision }, part) }));
   };
 
-  const partOf = (file: string): { locale: string; part: number } | undefined => {
-    for (const locale of deliveredLocales) {
+  const partOf = (file: string, among: readonly string[] = deliveredLocales): { locale: string; part: number } | undefined => {
+    for (const locale of among) {
       if (dataFileName(locale) === file) return { locale, part: 1 };
       const stem = dataFileName(locale).slice(0, -".json".length);
       const part = file.startsWith(`${stem}.`) ? Number(file.slice(stem.length + 1, -".json".length)) : Number.NaN;
@@ -171,12 +173,9 @@ export function createDatafiles(rt: Runtime): Datafiles {
   const presentNames = async (type: string): Promise<Result<string[], DeliveryError>> => {
     const recorded = await records.all();
     if (isErr(recorded)) return err(transientOnly(recorded.error, "data export"));
-    const listed = await blobs.list(files.keyOf(`${type}/`));
-    if (isErr(listed)) return err(transientOnly(listed.error, "blobstore@1"));
-    const start = files.keyOf("").length;
-    const copy = copyKeyOf("");
-    const stored = listed.value.map(({ key }) => (key.endsWith(copy) ? key.slice(start, -copy.length) : key.slice(start)));
-    return ok([...new Set([...recorded.value.keys(), ...stored])]);
+    const stored = await storedNames(blobs, owned.directory, `${type}/`);
+    if (isErr(stored)) return err(transientOnly(stored.error, "blobstore@1"));
+    return ok([...new Set([...recorded.value.keys(), ...stored.value])]);
   };
 
   type Written = { hashes: Array<[name: string, hash: string]>; again: boolean };
@@ -247,10 +246,20 @@ export function createDatafiles(rt: Runtime): Datafiles {
     return isErr(removed) ? err(transientOnly(removed.error, "data export")) : ok();
   };
 
-  const verify = async (): Promise<Result<void, DeliveryError>> => {
-    const compared = await files.verify({ isWritten: configured, isOwn: isDataFile });
-    return isErr(compared) ? err(transientOnly(compared.error, "data export")) : ok();
+  const isNameOfAnExport = (name: string): boolean => {
+    const at = name.indexOf("/");
+    return Object.hasOwn(model.types, name.slice(0, at)) && partOf(name.slice(at + 1), [...deliveredLocales, ""]) !== undefined;
   };
+
+  const compare = createFileComparison(owned, ownedDeps, {
+    isWritten: configured,
+    isOwn: isDataFile,
+    names: async () => {
+      const stored = await storedNames(blobs, owned.directory);
+      return isErr(stored) ? stored : ok([...stored.value].filter(isNameOfAnExport));
+    },
+    writtenAtStart: true,
+  });
 
   const exportOne = async (type: string, source: DataSource): Promise<Result<{ entries: number }, DeliveryError>> => {
     const startedAt = now();
@@ -383,5 +392,5 @@ export function createDatafiles(rt: Runtime): Datafiles {
     }
   };
 
-  return { showing, showingPaths, exportDataNow, removeLeftovers, leftovers, verify, checks, among, readOutcome, readData, servedAt, pageChanged, warnAboutPages };
+  return { showing, showingPaths, exportDataNow, removeLeftovers, leftovers, compare, checks, among, readOutcome, readData, servedAt, pageChanged, warnAboutPages };
 }

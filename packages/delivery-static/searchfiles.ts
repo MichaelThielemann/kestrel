@@ -1,10 +1,11 @@
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
+import { createFileComparison, storedNames, type FileComparison } from "./comparefiles.ts";
 import { nextTurn, sha256, sha256InSlices } from "./encoding.ts";
 import type { IndexEntry } from "./entries.ts";
 import type { ExportCount, IndexCollection } from "./indexes.ts";
-import { createOwnedFiles, filesDigest, isCertain, leftAsTheyAre, recordedDigest, stoppedFailure, WRITE_ROUNDS, type OwnedFilePut, type OwnedFileRecord, type OwnedFileRecords } from "./ownedfiles.ts";
+import { createOwnedFiles, filesDigest, isCertain, leftAsTheyAre, recordedDigest, stoppedFailure, WRITE_ROUNDS, type OwnedFilePut, type OwnedFileRecord, type OwnedFileRecords, type OwnedFilesConfig, type OwnedFilesDeps } from "./ownedfiles.ts";
 import { cutAtWord, SEARCH_CONTENT_TYPE, SEARCH_DIRECTORY, searchEntryOf, searchFileName, searchLinePieces, searchLinesOf, searchTextOf, type SearchText } from "./search.ts";
 
 const SEARCH_CACHE_CHARS = 16 * 1024 * 1024;
@@ -136,8 +137,8 @@ export interface SearchFiles {
   prune(listed: readonly IndexEntry[]): Promise<Result<void, KestrelError>>;
   /** Removes the recorded files that belong to no delivered locale, and all of them without `enabled`, each only while it holds what an export wrote. */
   removeLeftovers(): Promise<Result<void, KestrelError>>;
-  /** `OwnedFiles.verify` for the files of the search index. */
-  verify(): Promise<Result<void, KestrelError>>;
+  /** Compares the stored files with their records, see {@link createFileComparison}. */
+  compare(): Promise<Result<FileComparison, KestrelError>>;
   /** {@link recordedDigest} of the files of the delivered locales. */
   digest(): Promise<Result<string | null, KestrelError>>;
 }
@@ -145,7 +146,9 @@ export interface SearchFiles {
 export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDeps, cache: SearchTextCache = new SearchTextCache()): SearchFiles {
   const { blobs, logger } = deps;
   const names = new Set(deps.locales.map(searchFileName));
-  const files = createOwnedFiles({ directory: `${config.prefix}${SEARCH_DIRECTORY}`, contentType: SEARCH_CONTENT_TYPE, precompress: config.precompress, claimTtlMs: config.claimTtlMs }, { blobs, logger, records: deps.records, now: () => deps.now(), copiesReady: deps.copiesReady, stopping: () => deps.stopping() });
+  const owned: OwnedFilesConfig = { directory: `${config.prefix}${SEARCH_DIRECTORY}`, contentType: SEARCH_CONTENT_TYPE, precompress: config.precompress, claimTtlMs: config.claimTtlMs };
+  const ownedDeps: OwnedFilesDeps = { blobs, logger, records: deps.records, now: () => deps.now(), copiesReady: deps.copiesReady, stopping: () => deps.stopping() };
+  const files = createOwnedFiles(owned, ownedDeps);
 
   const put = (name: string, locale: string, lines: readonly string[], owners: string, basis: OwnedFileRecord): Promise<Result<OwnedFilePut, KestrelError>> => files.put(name, searchLinePieces(locale, lines), owners, basis);
 
@@ -351,7 +354,15 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     return isErr(recorded) ? recorded : ok(recordedDigest([...recorded.value].filter(([name]) => isWritten(name))));
   };
 
-  const verify: SearchFiles["verify"] = () => files.verify({ isWritten, isOwn: (name, body) => searchLinesOf(new TextDecoder().decode(body), name.replace(/\.json$/, "")) !== null });
+  const compare = createFileComparison(owned, ownedDeps, {
+    isWritten,
+    isOwn: (name, body) => searchLinesOf(new TextDecoder().decode(body), name.replace(/\.json$/, "")) !== null,
+    names: async () => {
+      const stored = await storedNames(blobs, owned.directory);
+      return isErr(stored) ? stored : ok([...stored.value].filter((name) => names.has(name) || name === searchFileName("")));
+    },
+    writtenAtStart: false,
+  });
 
-  return { exportAll, prune, verify, removeLeftovers: () => files.locked(() => files.removeOthers(isWritten)), digest };
+  return { exportAll, prune, compare, removeLeftovers: () => files.locked(() => files.removeOthers(isWritten)), digest };
 }

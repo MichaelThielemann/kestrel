@@ -377,21 +377,29 @@ export is asked for. After `precompress` was turned on, the first index export w
 **Two processes at once.** This holds for the search index, for `sitemap.xml`, `robots.txt`, `llms.txt` and
 `llms-full.txt`, and for the data files. During a rolling deploy the old process may still run an export with its own
 configuration, or with a list it read before a page was withdrawn, and it may be closed in the middle of that.
-`delivery_state` therefore notes each write of a file before it begins and again when it has ended, and the outcome of an
-export says which contents it wrote. An export that finds that another process wrote the file since it read its pages
-reads them again. Every recovery pass (`delivery.resumeStale`) compares the notes with the last outcome and asks for an
-export when a file may hold anything else; it also removes what was written late for a file, a locale or a search that is
-turned off. A write that was cut off counts for `dependencies.claimTtlSeconds`; until then each pass writes the file once
-more.
+`delivery_state` therefore notes each write and each removal of a file before it begins and again when it has ended, and
+the outcome of an export says which contents it wrote. An export that finds that another process wrote the file since it
+read its pages reads them again. Every recovery pass (`delivery.resumeStale`) compares the notes with the last outcome and
+asks for an export when a file may hold anything else; it also removes what was written late for a file, a locale or a
+search that is turned off. A write or a removal that was cut off counts for `dependencies.claimTtlSeconds`; until then
+each pass writes the file once more.
 
-`dependencies.claimTtlSeconds` must be longer than the slowest write of one file plus the difference between the clocks of
-the processes: a write that takes longer can land unnoticed when its process is closed right after it. The first
-recovery pass of each process therefore reads all these files and their copies and compares them with the notes. A file
-that holds anything else, or is missing, is written again. In `_search/` and `_data/` one that is no longer written is
-removed when its content has the format of this module; a `sitemap.xml` or `llms-full.txt` that is turned off could be the
-site's own, so it stays, with a warning when the module has a record of a file there. With 2,000 entries (6.5 MB in 16
-files) this takes about 50 ms on a disk. With S3 it is one read per file and copy and two listings per start, 18 requests
-here and 96 when the data file is split into parts of 50 entries.
+A write can also land when its note no longer counts: when it takes longer than `claimTtlSeconds`, less the difference
+between the clocks of the processes, or when it comes from kestrel 6.x, which notes no writes. The recovery pass therefore
+also reads the stored files and their copies and compares them with the notes: in the first pass of each process, in one
+at least ten minutes later, and then once a day. So such a file is wrong for a day at most, provided a cron runs the step.
+
+- A file that holds anything else, or is missing, is written again.
+- One that is no longer written is removed when it holds what a write that was given up would have stored (the last eight
+  contents per file are kept), or, in `_search/` and `_data/`, when its content has the format of this module. Any other
+  content could be the site's own, so it stays, with a warning when the module has a record of a file there.
+- The first comparison leaves out the files of listed collections, which are written after every start anyway.
+- Only names this module can write are read. The exports that are due are requested first, so a slow store does not hold
+  them up, and a file the store does not answer for is read again in the next pass, alone.
+
+With 2,000 pages in one language and one collection (8 files with their 8 copies) the first pass makes 14 requests to the
+store, and each later comparison 18, two of them listings; with S3 each is billed. A data file split into parts adds two
+requests per part to the later ones. A pass without a comparison reads nothing.
 
 **When the option or a locale is turned off**, `delivery.exportIndexes` removes the files the module wrote and their
 copies, each only while it still holds what the module wrote; a file of the site's own is left alone, with a warning when
@@ -549,8 +557,8 @@ write (see "Two processes at once" above). Without a cron for the step both stay
 
 **What is removed.** The files of a collection or a locale that is no longer listed go after the next start, and in every
 recovery pass while one turns up again; each only while it still holds what the module wrote. After a restore of the
-database, whose records are older than the files, the first recovery pass tells them by their format. A file of the site's
-own stays, with a warning when the module has a record of a file at that address. The files
+database, whose records are older than the files, the first recovery pass tells those of a type and a locale in the content
+model by their format. A file of the site's own stays, with a warning when the module has a record of a file at that address. The files
 of a listed collection belong to the module: it overwrites them, and an export removes every part above the number it
 needs, whatever is in it.
 

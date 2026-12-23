@@ -5,9 +5,10 @@ import { publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/co
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
+import { createFileComparison, type FileComparison } from "./comparefiles.ts";
 import { nextTurn, sha256InSlices } from "./encoding.ts";
 import { createLlmsFull } from "./llmsfull.ts";
-import { createOwnedFiles, filesDigest, leftAsTheyAre, recordedDigest, stoppedFailure, WRITE_ROUNDS, type OwnedFileRecord, type OwnedFileRecords } from "./ownedfiles.ts";
+import { createOwnedFiles, filesDigest, leftAsTheyAre, recordedDigest, stoppedFailure, WRITE_ROUNDS, type OwnedFileRecord, type OwnedFileRecords, type OwnedFilesConfig, type OwnedFilesDeps } from "./ownedfiles.ts";
 import { pageUrl } from "./site-url.ts";
 import { createSearchFiles, type SearchFilesConfig, type SearchFilesDeps } from "./searchfiles.ts";
 import { buildLlmsTxt, LLMS_CONTENT_TYPE, LLMS_FULL_KEY, LLMS_KEY, type LlmsConfig, type LlmsHeader, type LlmsSection } from "./llms.ts";
@@ -205,8 +206,8 @@ export interface IndexFiles {
   exportSearchIndex(alone?: boolean): Promise<Result<ExportCount, KestrelError>>;
   /** Removes the recorded files the configuration does not write, except robots.txt, each only while it holds what an export wrote. */
   removeLeftovers(): Promise<Result<void, KestrelError>>;
-  /** `OwnedFiles.verify` for the files the configuration writes and for every file of the search index. */
-  verify(): Promise<Result<void, KestrelError>>;
+  /** Compares the stored index files and search index files with their records, see {@link createFileComparison}. */
+  compare(): Promise<Array<Result<FileComparison, KestrelError>>>;
   header(): Promise<Result<LlmsHeader, KestrelError>>;
   /** What an export would see now, of all delivered types or of `types`. */
   seen(types?: readonly string[]): Promise<Result<SeenPages, KestrelError>>;
@@ -224,10 +225,9 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
   const { content, blobs, logger } = deps;
   const siteOrigin = config.siteUrl === undefined ? undefined : new URL(config.siteUrl).origin;
   const sitemapOn = config.sitemap && config.siteUrl !== undefined;
-  const files = createOwnedFiles(
-    { directory: config.prefix, contentType: (name) => (isIndexFileName(name) ? INDEX_FILE_TYPES[name] : ROBOTS_CONTENT_TYPE), precompress: config.precompress === true, claimTtlMs: config.claimTtlMs },
-    { blobs, logger, records: deps.records, now: () => deps.now(), copiesReady: deps.copiesReady, copiesLeft: () => deps.copiesLeft(), stopping: () => deps.stopping() },
-  );
+  const owned: OwnedFilesConfig = { directory: config.prefix, contentType: (name) => (isIndexFileName(name) ? INDEX_FILE_TYPES[name] : ROBOTS_CONTENT_TYPE), precompress: config.precompress === true, claimTtlMs: config.claimTtlMs };
+  const ownedDeps: OwnedFilesDeps = { blobs, logger, records: deps.records, now: () => deps.now(), copiesReady: deps.copiesReady, copiesLeft: () => deps.copiesLeft(), stopping: () => deps.stopping() };
+  const files = createOwnedFiles(owned, ownedDeps);
   const listing = new Set<string>([...(sitemapOn ? [SITEMAP_KEY] : []), ...(config.robots === null ? [] : [ROBOTS_KEY]), LLMS_KEY]);
 
   const header: IndexFiles["header"] = async () => {
@@ -410,11 +410,8 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     return isErr(removed) ? removed : search;
   };
 
-  const verify: IndexFiles["verify"] = async () => {
-    const own = await files.verify({ isWritten: () => true, isOwn: () => true, names: [...listing, ...(config.llms.full ? [LLMS_FULL_KEY] : [])] });
-    const search = await searchFiles.verify();
-    return isErr(own) ? own : search;
-  };
+  const written = new Set([...listing, ...(config.llms.full ? [LLMS_FULL_KEY] : [])]);
+  const compareOwn = createFileComparison(owned, ownedDeps, { isWritten: (name) => written.has(name), isOwn: () => false, names: async () => ok(written), writtenAtStart: false });
 
   const digests: IndexFiles["digests"] = async () => {
     const recorded = await deps.records.all();
@@ -515,7 +512,7 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     exportLlmsFull: async (alone) => (deps.stopping() ? err(stoppedFailure()) : config.llms.full ? exportLlmsFull(alone) : ok({ entries: 0 })),
     exportSearchIndex: (alone) => searchFiles.exportAll(alone),
     removeLeftovers,
-    verify,
+    compare: async () => [await compareOwn(), await searchFiles.compare()],
     header,
     seen,
     digests,

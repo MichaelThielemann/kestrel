@@ -2,9 +2,9 @@ import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import type { OwnedFileRecord, OwnedFileRecords, OwnedFileVersion } from "./ownedfiles.ts";
+import type { OwnedFileRecord, OwnedFileRecords, OwnedFileRows, OwnedFileVersion } from "./ownedfiles.ts";
 import type { DeliveryError, PublishStatus, StateRow, StatusRow, TypeConfig } from "./types.ts";
-import { INDEX_FILE_ROWS, ROW_PAGE, STATE, STATUS } from "./constants.ts";
+import { INDEX_FILE_ROWS, LAPSED, ROW_PAGE, STATE, STATUS } from "./constants.ts";
 import { isIndexFileName } from "./indexes.ts";
 import { filesKept, sourceOf, transient, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
@@ -86,7 +86,7 @@ export function createBase(rt: Runtime) {
     }
   };
 
-  const recordsOf = (rows: Filter, idOf: (name: string) => string, nameOf: (id: string) => string): OwnedFileRecords => ({
+  const recordsOf = (rows: Filter, idOf: (name: string) => string, nameOf: (id: string) => string): OwnedFileRows => ({
     all: async () => {
       const found = await db.findMany<StateRow>(STATE, rows);
       if (isErr(found)) return err(dbFailure(found.error));
@@ -114,21 +114,25 @@ export function createBase(rt: Runtime) {
     },
   });
 
-  const fileRecords = (prefix: string): OwnedFileRecords =>
+  const rowsUnder = (prefix: string): OwnedFileRows =>
     recordsOf(
       { id: { like: `${prefix}%` } },
       (name) => `${prefix}${name}`,
       (id) => id.slice(prefix.length),
     );
 
-  const indexFileRecords = (): OwnedFileRecords => {
-    const names = new Map<string, string>(Object.entries(INDEX_FILE_ROWS).map(([name, id]) => [id, name]));
+  const fileRecords = (prefix: string): OwnedFileRecords => ({ ...rowsUnder(prefix), lapsed: rowsUnder(`${LAPSED}${prefix}`) });
+
+  const indexFileRows = (prefix: string): OwnedFileRows => {
+    const names = new Map<string, string>(Object.entries(INDEX_FILE_ROWS).map(([name, id]) => [`${prefix}${id}`, name]));
     return recordsOf(
       { id: { in: [...names.keys()] } },
-      (name) => (isIndexFileName(name) ? INDEX_FILE_ROWS[name] : name),
+      (name) => `${prefix}${isIndexFileName(name) ? INDEX_FILE_ROWS[name] : name}`,
       (id) => names.get(id) ?? id,
     );
   };
+
+  const indexFileRecords = (): OwnedFileRecords => ({ ...indexFileRows(""), lapsed: indexFileRows(LAPSED) });
 
   return { typeConfig, dbFailure, attemptsOf, backoffMs, toPublic, readRow, pagedRows, logged, writeState, fileRecords, indexFileRecords };
 }

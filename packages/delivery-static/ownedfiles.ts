@@ -3,9 +3,10 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { copyKeyOf, gzipBytes } from "./compress.ts";
-import { encodePieces, hashOfStored, joined, readHashed, sha256 } from "./encoding.ts";
+import { encodePieces, hashOfStored, joined, sha256 } from "./encoding.ts";
 
 const KEPT_VERSIONS = 4;
+const KEPT_LAPSED = 8;
 
 /** A content an owned file has, or may have: its sha256 (hex), and what the writer noted about whose entries it holds. */
 export interface OwnedFileVersion {
@@ -20,13 +21,19 @@ export interface OwnedFileVersion {
 /** What is known to be stored in one owned file, the newest first. More than one version, or one whose write has not ended, means that nobody can tell which of them the file holds. A version without a hash stands for a removal. */
 export type OwnedFileRecord = readonly OwnedFileVersion[];
 
-/** What was stored per file name, shared by every process on the database and kept across restarts. */
-export interface OwnedFileRecords {
+/** One record per file name, shared by every process on the database and kept across restarts. */
+export interface OwnedFileRows {
   /** Every name with a record that is not empty. */
   all(): Promise<Result<ReadonlyMap<string, OwnedFileRecord>, KestrelError>>;
   read(name: string): Promise<Result<OwnedFileRecord, KestrelError>>;
   /** Replaces a record by what `change` makes of it and answers the result. `change` runs again whenever another process wrote the record in between, so nothing of either is lost. */
   update(name: string, change: (record: OwnedFileRecord) => OwnedFileRecord): Promise<Result<OwnedFileRecord, KestrelError>>;
+}
+
+/** What was stored per file name. */
+export interface OwnedFileRecords extends OwnedFileRows {
+  /** The latest contents whose write was given up after `claimTtlMs`. One may still land, and then only this tells that it is the module's own. */
+  lapsed: OwnedFileRows;
 }
 
 export interface OwnedFilesConfig {
@@ -63,16 +70,6 @@ export interface OwnedFilePut {
   again: boolean;
 }
 
-/** Which stored files `verify` compares with their records. */
-export interface OwnedFilesCheck {
-  /** Whether the configuration has an export write the file. */
-  isWritten: (name: string) => boolean;
-  /** Whether a content is one an export of this module writes under this name, for a file the configuration does not write. */
-  isOwn: (name: string, body: Uint8Array) => boolean;
-  /** Without them, every file of the directory and every recorded one. */
-  names?: readonly string[];
-}
-
 /** Files one export writes under a directory: it overwrites them, and removes one only while the file holds what an export wrote. */
 export interface OwnedFiles {
   keyOf(name: string): string;
@@ -95,8 +92,6 @@ export interface OwnedFiles {
   discard(name: string, basis?: OwnedFileRecord): Promise<Result<boolean, KestrelError>>;
   /** `removeOwned` for every recorded file that is not `kept`. */
   removeOthers(kept: (name: string) => boolean): Promise<Result<void, KestrelError>>;
-  /** Reads every file and copy once per process, because a write that outlasted its claim is in no record. What it finds beside the record is added to it: the record of a written file then no longer tells what the file holds, so its export is due, and `removeOthers` removes one that is not written. */
-  verify(check: OwnedFilesCheck): Promise<Result<void, KestrelError>>;
 }
 
 /** The answer of an export that ends because the process does. */
@@ -126,9 +121,15 @@ export function leftAsTheyAre(records: Iterable<readonly [name: string, record: 
   return files === null ? {} : { files };
 }
 
+/** Whether a write or a removal has begun and may still reach the store. */
+export function isUnderWay({ since }: OwnedFileVersion, now: number, claimTtlMs: number): boolean {
+  return since !== undefined && Math.abs(now - since) < claimTtlMs;
+}
+
 const isSame = (one: OwnedFileVersion, other: OwnedFileVersion): boolean => one.write === other.write && one.hash === other.hash && one.owners === other.owners;
 
-function isUnchanged(before: OwnedFileRecord, now: OwnedFileRecord): boolean {
+/** Whether no process has written the record since it was read as `before`. */
+export function isUnchanged(before: OwnedFileRecord, now: OwnedFileRecord): boolean {
   return before.length === now.length && before.every((version, index) => {
     const other = now[index];
     return other !== undefined && isSame(version, other) && version.since === other.since;
@@ -142,7 +143,7 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
   const told = new Set<string>();
   const gone = new Set<string>();
   const keyOf = (name: string): string => `${config.directory}${name}`;
-  const underWay = ({ since }: OwnedFileVersion): boolean => since !== undefined && Math.abs(deps.now() - since) < config.claimTtlMs;
+  const underWay = (version: OwnedFileVersion): boolean => isUnderWay(version, deps.now(), config.claimTtlMs);
 
   const locked: OwnedFiles["locked"] = (run, lane = "") => {
     const result = (lanes.get(lane) ?? Promise.resolve()).then(run);
@@ -188,6 +189,13 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
     return copied;
   };
 
+  const noteLapsed = async (name: string, record: OwnedFileRecord): Promise<Result<void, KestrelError>> => {
+    const hashes = record.filter((version) => version.since !== undefined && version.hash !== "" && !underWay(version)).map(({ hash }) => hash);
+    if (hashes.length === 0) return ok();
+    const noted = await records.lapsed.update(name, (lapsed) => [...new Set([...hashes, ...lapsed.map(({ hash }) => hash)])].slice(0, KEPT_LAPSED).map((hash) => ({ hash, owners: "" })));
+    return isErr(noted) ? noted : ok();
+  };
+
   const put: OwnedFiles["put"] = async (name, pieces, owners, basis) => {
     const encoded = await encodePieces(pieces, () => deps.stopping());
     if (encoded === null) return err(stoppedFailure());
@@ -222,6 +230,8 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
       if (isErr(there)) return there;
       outdated = over.filter((other) => !there.value.includes(other.hash));
     }
+    const lapsed = await noteLapsed(name, before);
+    if (isErr(lapsed)) return lapsed;
     let replaced: OwnedFileRecord = [];
     let overtaken = false;
     const noted = await records.update(name, (record) => {
@@ -265,6 +275,8 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
 
   const removeKeys = async (name: string, keys: readonly string[], seen: OwnedFileRecord, { basis, forgets }: { basis?: OwnedFileRecord | undefined; forgets: boolean }): Promise<Result<boolean, KestrelError>> => {
     known.delete(name);
+    const lapsed = await noteLapsed(name, seen);
+    if (isErr(lapsed)) return lapsed;
     const ended: OwnedFileVersion = { hash: "", owners: "", write: randomUUID() };
     let overtaken = false;
     const noted = await records.update(name, (record) => {
@@ -330,48 +342,6 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
     return ok();
   };
 
-  let verified = false;
-
-  const everyName = async (recorded: Iterable<string>): Promise<Result<string[], KestrelError>> => {
-    const listed = await blobs.list(config.directory);
-    if (isErr(listed)) return listed;
-    const copy = copyKeyOf("");
-    const stored = listed.value.map(({ key }) => key.slice(config.directory.length, key.endsWith(copy) ? -copy.length : undefined));
-    return ok([...new Set([...recorded, ...stored])]);
-  };
-
-  const strangeVersions = async (name: string, record: OwnedFileRecord, { isWritten, isOwn }: OwnedFilesCheck): Promise<Result<OwnedFileVersion[], KestrelError>> => {
-    const file = await readHashed(blobs, keyOf(name), false);
-    if (isErr(file)) return file;
-    const copy = config.precompress || !isWritten(name) ? await readHashed(blobs, copyKeyOf(keyOf(name)), true) : ok(null);
-    if (isErr(copy)) return copy;
-    const stored = [file.value, copy.value].filter((read) => read !== null);
-    const hashes = new Set(stored.filter(({ hash, body }) => !record.some((version) => version.hash === hash) && (isWritten(name) || isOwn(name, body))).map(({ hash }) => hash));
-    const complete = stored.length === (config.precompress ? 2 : 1) && new Set(stored.map(({ hash }) => hash)).size === 1;
-    if (hashes.size === 0 && isWritten(name) && isCertain(record) && !complete) hashes.add("");
-    return ok([...hashes].map((hash) => ({ hash, owners: "", write: randomUUID() })));
-  };
-
-  const verify: OwnedFiles["verify"] = async (check) => {
-    if (verified) return ok();
-    const recorded = await records.all();
-    if (isErr(recorded)) return recorded;
-    const names = check.names === undefined ? await everyName(recorded.value.keys()) : ok(check.names);
-    if (isErr(names)) return names;
-    for (const name of names.value) {
-      if (deps.stopping()) return err(stoppedFailure());
-      const record = recorded.value.get(name) ?? [];
-      if (record.some(underWay)) continue;
-      const strange = await strangeVersions(name, record, check);
-      if (isErr(strange)) return strange;
-      if (strange.value.length === 0) continue;
-      const noted = await records.update(name, (now) => (isUnchanged(record, now) ? [...now, ...strange.value] : now));
-      if (isErr(noted)) return noted;
-    }
-    verified = true;
-    return ok();
-  };
-
   return {
     keyOf,
     locked,
@@ -385,6 +355,5 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
     discard,
     removeOwned,
     removeOthers,
-    verify,
   };
 }

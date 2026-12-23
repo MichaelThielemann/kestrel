@@ -19,6 +19,7 @@ import { createDeliveryStatic, INDEXES_STALE, LLMS_STALE, SEARCH_STALE, STATE, S
 import { configSchema } from "./module.ts";
 import type { IndexEntry, StoredHtml } from "./indexes.ts";
 import { processOn, type Interruption } from "./process.fixture.ts";
+import type { OwnedFileRows } from "./ownedfiles.ts";
 import { createSearchFiles, SearchTextCache, type SearchFileRecord } from "./searchfiles.ts";
 
 const model: ContentModel = {
@@ -664,7 +665,18 @@ describe("the text kept in memory", () => {
 
   function setUp(pages: IndexEntry[], limit?: number, maxTextChars: number | null = null) {
     const cache = new SearchTextCache(limit);
-    const stored = new Map<string, SearchFileRecord>();
+    const rows = (): OwnedFileRows => {
+      const stored = new Map<string, SearchFileRecord>();
+      return {
+        all: async () => ok(stored),
+        read: async (name) => ok(stored.get(name) ?? []),
+        update: async (name, change) => {
+          const record = change(stored.get(name) ?? []);
+          stored.set(name, record);
+          return ok(record);
+        },
+      };
+    };
     const state = { pages, collects: 0, failCollectAt: 0 };
     const blobs = memoryBlobs();
     const files = createSearchFiles(
@@ -680,15 +692,7 @@ describe("the text kept in memory", () => {
           return ok({ candidates: state.pages.length, entries: state.pages, seen: { list: "", html: "seen", paths: new Map<string, string>() } });
         },
         waitsForRender: async () => ok(false),
-        records: {
-          all: async () => ok(stored),
-          read: async (name) => ok(stored.get(name) ?? []),
-          update: async (name, change) => {
-            const record = change(stored.get(name) ?? []);
-            stored.set(name, record);
-            return ok(record);
-          },
-        },
+        records: { ...rows(), lapsed: rows() },
         stopping: () => false,
         interleave: async () => {},
         onBehind: async () => {},

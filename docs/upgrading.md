@@ -1036,6 +1036,15 @@ column, `withheld`. After going back to 6.x, run `delivery.publishAll:<type>` fo
 withheld page. A "publish all" wired to `delivery.markAll` does not bring them back: 6.x marks no withheld row and
 creates none for a document that has one.
 
+### delivery-static: going back to 6.x
+
+- **Do not turn off `sitemap`, `llms.full` or `siteUrl` in the same step.** 6.x cannot read what 7.0 recorded about
+  `sitemap.xml` and `llms-full.txt`, so it takes them for files of the site's own and leaves them online as they are. Go
+  back with the options on, let one export run, then turn them off; or delete the two files and their `.gz` copies by hand.
+- **Delete `_search/` and `_data/` below `prefix`.** 6.x writes neither the search index nor the data files, so what they
+  hold stays online, also of pages that are withdrawn later. Turning off `search.enabled` and emptying `data.collections`
+  on 7.0 before going back, followed by one `delivery.exportIndexes`, removes them too.
+
 ## Rule reference
 
 Every finding's `docs` field links to one of the anchors below.
