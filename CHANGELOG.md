@@ -1014,9 +1014,9 @@ section and later are checked against the rule reference.
 ### Changed
 
 - `images-default`: `images_variants` has an index over `size` and `state`, and `images.readStatus` reads through it,
-  so the status no longer holds up the server on a large library: below 10 ms at 90,000 variants, where it took about
-  a second. The index is built once at the first start and takes well under a second at that size; 6.x runs on the
-  same database with it.
+  so the status no longer holds up the server on a large library: at 90,000 variants a few milliseconds while few of
+  them failed, about 40 ms when all did, where it took about a second. The index is built once at the first start and
+  takes well under a second at that size; 6.x runs on the same database with it.
 - `images-default`: one process renders one picture at a time. Wirings that rendered several at once now render one
   after another: `events-direct`, `events-queue` with `relayPipelines: "all"` (its default) and `events.relay` in the
   upload pipeline, and `generateImageVariants` and `refreshImageVariants` in separate lanes. Uploads that arrive
