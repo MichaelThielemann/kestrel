@@ -1030,8 +1030,10 @@ request the run goes back to, and `reason`, the `details.reason` of the failure.
 the missing file, `ERR_MODULE_NOT_FOUND`. One that brings an older copy of the contracts package loads and then fails the
 boot with a missing provider, whether it requires `insights@1` or uses it optionally; the message names both contracts
 and what to change. Import from `@michaelthielemann/kestrel-contracts/insights2` (the suite from
-`insights2.contract.test`); nothing else changes for a reader. A module that provides the contract itself fills both
-members from the `runEnd` event. The numbers live in memory and start at zero with every boot, so no stored data is
+`insights2.contract.test`). For a reader one more thing changes: `code` is absent when it is not shaped like a code, that
+is letters and digits joined by `-`, `_` or `.`, at most 64 characters; `reason` follows the same rule. A module that
+provides the contract itself fills both members from the `runEnd` event. It boots with an older copy of the contracts
+package, but nothing reads `insights@1` any more. The numbers live in memory and start at zero with every boot, so no stored data is
 affected. [`contracts/insights-v2`](#contracts-insights-v2) lists the modules of the project that still name `insights@1`.
 
 ### delivery-static: redirected and gone addresses

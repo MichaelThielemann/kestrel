@@ -584,8 +584,9 @@ section and later are checked against the rule reference.
   An entry of `recentFailures` may have `requestId`, the request the run goes back to, and `reason`, the
   `details.reason` of the failure. A module that imports `@michaelthielemann/kestrel-contracts/insights` fails to load
   with `Cannot find module` (`ERR_MODULE_NOT_FOUND`); one that brings an older copy of the contracts package loads and
-  fails the boot with a missing provider, whether it requires `insights@1` or uses it optionally. Change the import. A
-  module that provides the contract fills both members.
+  fails the boot with a missing provider, whether it requires `insights@1` or uses it optionally. Change the import.
+  `code` of an entry is absent when it is not shaped like a code, as `reason` is. A module that provides the contract
+  fills both members; one that still provides `insights@1` has no reader.
   Upgrade rule: `contracts/insights-v2`
 - `delivery-static`: a withheld page has the new state `withheld` instead of `error`; `PublishStatus`,
   `delivery.readStaleStatus` and `delivery.publishAll` have new `withheld` members. It is not retried and leaves

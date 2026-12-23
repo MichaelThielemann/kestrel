@@ -679,6 +679,11 @@ describe("contracts/insights-v2", () => {
       ["contracts/insights-v2:status/local:requires", "error", "manual"],
       ["contracts/insights-v2:status/local:optionally uses", "error", "manual"],
     ]);
+    expect(findings.map((f) => f.message)).toEqual([
+      'module "status/local" provides "insights@1"; from 7.0.0 on readers use "insights@2": the module fails to load, or boots with an older copy of the contracts package and nobody reads what it provides',
+      'module "status/local" requires "insights@1"; from 7.0.0 on insights provides "insights@2", and the module fails to load or to boot',
+      'module "status/local" optionally uses "insights@1"; from 7.0.0 on insights provides "insights@2", and the module fails to load or to boot',
+    ]);
     expect(findings[0]?.where).toEqual({ module: "status/local", file });
     expect(findings[0]?.docs).toBe(upgradingDocs("contracts-insights-v2"));
   });
