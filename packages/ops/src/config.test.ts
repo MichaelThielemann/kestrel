@@ -1,10 +1,12 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { checksumDocument, checksumKey } from "@michaelthielemann/kestrel-replication-sqlite/impl";
 import { describe, expect, it } from "vitest";
 import { createHarness, LOCATION, PREFIXES, SECRETS } from "./harness.fixture.ts";
 import { environmentProblems, loadEnvironments, type Environment } from "./environments.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
+import type { TargetDeps } from "./target.ts";
 
 const env = (app: Partial<Environment["app"]>, backups = "kestrel-backups/"): Environment => ({
   production: true,
@@ -113,6 +115,23 @@ describe("app credentials", () => {
   });
 });
 
+describe("what a target adapter gets", () => {
+  it("masks the credentials of the run in the text of another program", async () => {
+    const h = createHarness({ store: memoryStore(new MemoryBucket("adapter-deps")) });
+    try {
+      let deps: TargetDeps | undefined;
+      const fake = (_config: Record<string, unknown>, given: TargetDeps): typeof h.app => {
+        deps = given;
+        return h.app;
+      };
+      await h.run(["backup", "list"], { targets: { fake } });
+      expect(deps?.redact?.(`the login with ${SECRETS.secretAccessKey} was refused`)).toBe("the login with [redacted] was refused");
+    } finally {
+      await h.dispose();
+    }
+  });
+});
+
 describe("replica signing key", () => {
   it("reads app.replicaSigningKey from its source and refuses to back up a replica whose checksums it did not sign", async () => {
     const h = createHarness({ store: memoryStore(new MemoryBucket("replica-signing")) });
@@ -130,7 +149,33 @@ describe("replica signing key", () => {
       const refused = await h.run(["backup", "create", "--json"], { env: { OPS_ACCESS_KEY: SECRETS.accessKeyId, OPS_SECRET_KEY: SECRETS.secretAccessKey, REPLICA_SIGNING_KEY: key } });
       expect(refused.code).toBe(1);
       expect(refused.stderr).toContain("carries no signature");
+      expect(refused.stderr).toContain("; no backup was written\nhint: ");
+      expect(refused.stderr).toContain("remove app.replicaSigningKey only if");
+      expect(refused.stderr).not.toMatch(/start on an empty disk|may still hold a sound database|requireSignatures/);
       expect(refused.stdout + refused.stderr).not.toContain(key);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("points to app.replicaSigningKey when the replica is signed with another key, and calls the generation neither damaged nor lost", async () => {
+    const bucket = new MemoryBucket("replica-signed-otherwise");
+    const store = memoryStore(bucket);
+    const h = createHarness({ store });
+    try {
+      h.editEnvironments((file) => Reflect.set(Object(file.environments.prod?.app), "replicaSigningKey", { env: "REPLICA_SIGNING_KEY" }));
+      await h.app.start();
+      await h.app.seed();
+      for (const [key, object] of [...bucket.objects]) if (key.startsWith(PREFIXES.replica) && /\.(db|wal)$/.test(key)) await store.put(checksumKey(key), checksumDocument(object.data, { signing: { key: "the-signing-key-the-app-itself-has", prefix: PREFIXES.replica }, key }));
+      const env = { OPS_ACCESS_KEY: SECRETS.accessKeyId, OPS_SECRET_KEY: SECRETS.secretAccessKey, REPLICA_SIGNING_KEY: "a-signing-key-of-at-least-thirty-two-characters" };
+      const backup = await h.run(["backup", "create"], { env });
+      const copy = await h.run(["restore", "--to", "local", join(h.root, "copy"), "--latest"], { env });
+      for (const refused of [backup, copy]) {
+        expect(refused.code).toBe(1);
+        expect(refused.stderr).toMatch(/cannot rebuild generation \S+: the checksum \S+snapshot\.db\.sha256 carries a signature that does not match app\.replicaSigningKey, so this kestrel-ops and the app hold different keys, or someone without the key changed the replica/);
+        expect(refused.stderr).toContain("hint: set app.replicaSigningKey to the signingKey of the app's replication, then run the command again");
+        expect(refused.stderr).not.toMatch(/start on an empty disk|replication\.snapshot|requireSignatures|damaged/);
+      }
     } finally {
       await h.dispose();
     }

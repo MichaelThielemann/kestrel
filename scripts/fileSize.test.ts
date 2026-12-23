@@ -12,7 +12,7 @@ const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/core/src/triggers/http.ts": 807,
   "packages/core/src/zodSchema.ts": 749,
   "packages/events-queue/impl.ts": 817,
-  "packages/ops/src/backup.ts": 627,
+  "packages/ops/src/backup.ts": 625,
   "packages/replication-sqlite/impl.ts": 1298,
   "packages/site-default/paths.ts": 809,
   "packages/upgrade/src/cli-run.ts": 1091,

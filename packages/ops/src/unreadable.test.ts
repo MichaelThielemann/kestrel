@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createHarness, LOCATION, PREFIXES } from "./harness.fixture.ts";
 import { keys, parseJson } from "./layout.ts";
@@ -72,6 +73,47 @@ describe("restore over a replica that cannot be read", { timeout: 30_000 }, () =
       }
     });
   }
+});
+
+describe("a copy of the newest generation of a running app that cannot be rebuilt", { timeout: 30_000 }, () => {
+  for (const [label, damage, told] of [
+    ["has a gap", (bucket: MemoryBucket, first: string) => void bucket.objects.delete(first), /hint: run the command again, since a store may list new keys late; when it stays so and the app runs, take a new snapshot there with replication\.snapshot, which loses nothing; without a running app, restore --at \S+Z goes back to the state before the gap and loses what was saved after it\n/],
+    ["is damaged", (bucket: MemoryBucket, first: string) => bucket.tamper(first, new TextEncoder().encode("no frames")), /hint: when the app runs, take a new snapshot there with replication\.snapshot, which loses nothing; without a running app, a restore to an earlier time or of a backup loses what was saved after it\n/],
+  ] as const) {
+    it(`names the new snapshot, which loses nothing, before the way back when it ${label}`, async () => {
+      const bucket = new MemoryBucket(`local-${label}`);
+      const h = createHarness({ store: memoryStore(bucket) });
+      try {
+        await h.app.start();
+        await h.app.seed();
+        h.app.run(`INSERT INTO pages VALUES ('late', 'Late', 'saved later')`);
+        await h.app.sync();
+        damage(bucket, (await listGenerations(h.store, PREFIXES.replica)).at(-1)?.segments[0]?.key ?? "");
+        const refused = await h.run(["restore", "--to", "local", join(h.root, "copy"), "--latest"]);
+        expect(refused.code).toBe(1);
+        expect(refused.stderr).toMatch(told);
+      } finally {
+        await h.dispose();
+      }
+    });
+  }
+
+  it("names only the time before the gap when a point in time was asked for", async () => {
+    const bucket = new MemoryBucket("local-gap-at");
+    const h = createHarness({ store: memoryStore(bucket) });
+    try {
+      await h.app.start();
+      await h.app.seed();
+      h.app.run(`INSERT INTO pages VALUES ('late', 'Late', 'saved later')`);
+      await h.app.sync();
+      bucket.objects.delete((await listGenerations(h.store, PREFIXES.replica)).at(-1)?.segments[0]?.key ?? "");
+      const refused = await h.run(["restore", "--to", "local", join(h.root, "copy"), "--at", new Date(Date.now() + 60_000).toISOString()]);
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toMatch(/hint: run the command again, since a store may list new keys late; when it stays so, choose --at \S+Z, the last state before the gap, which lacks what was saved after it\n/);
+    } finally {
+      await h.dispose();
+    }
+  });
 });
 
 describe("a backup of the running app over a replica that cannot be read", { timeout: 30_000 }, () => {

@@ -35,16 +35,41 @@ export function vacuumInto(source: string, target: string): void {
   for (const suffix of ["-wal", "-shm"]) rmSync(target + suffix, { force: true });
 }
 
-/** The full `PRAGMA integrity_check` verdict: `"ok"` or the problems it found. */
+const integrityVerdict = (file: string): string =>
+  withDb(file, true, (db) =>
+    boundaryCast<Array<{ integrity_check: string }>>(db.prepare("PRAGMA integrity_check").all(), "host")
+      .map((r) => r.integrity_check)
+      .join("; "),
+  );
+
+/** The full `PRAGMA integrity_check` verdict: `"ok"`, the problems it found, or why it could not run. */
 export function integrityCheck(file: string): string {
   try {
-    return withDb(file, true, (db) =>
-      boundaryCast<Array<{ integrity_check: string }>>(db.prepare("PRAGMA integrity_check").all(), "host")
-        .map((r) => r.integrity_check)
-        .join("; "),
-    );
+    return integrityVerdict(file);
   } catch (cause) {
     return describeFailure(cause, "PRAGMA integrity_check");
+  }
+}
+
+/** Why a database did not pass `PRAGMA integrity_check`. */
+export interface IntegrityProblem {
+  /** What follows the name of the database in a message: that it is damaged, or that the check could not run. */
+  text: string;
+  /** SQLite found damage or cannot read the file as a database; `false` when the check itself failed, which says nothing about the database. */
+  damaged: boolean;
+  /** What the check failed with. */
+  cause?: unknown;
+}
+
+/** Runs `PRAGMA integrity_check` on `file`; null when it is sound. */
+export function integrityProblem(file: string): IntegrityProblem | null {
+  try {
+    const verdict = integrityVerdict(file);
+    return verdict === "ok" ? null : { text: `fails integrity_check, so it is damaged: ${verdict}`, damaged: true };
+  } catch (cause) {
+    const reason = describeFailure(cause, "PRAGMA integrity_check");
+    if (storageReasonOf(cause) === "storage-damaged") return { text: `fails integrity_check, so it is damaged: ${reason}`, damaged: true, cause };
+    return { text: `could not be checked, so it is not known whether it is damaged: ${reason}`, damaged: false, cause };
   }
 }
 

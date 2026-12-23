@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { messageOf, OpsError } from "./errors.ts";
-import { vacuumInto } from "./sqlite.ts";
+import { integrityCheck, integrityProblem, vacuumInto } from "./sqlite.ts";
 
 let dir: string;
 beforeEach(() => {
@@ -22,6 +22,37 @@ function thrown(run: () => void): unknown {
   }
   throw new Error("expected the call to throw");
 }
+
+describe("integrityProblem", () => {
+  const file = (name: string, content: string): string => {
+    const path = join(dir, name);
+    writeFileSync(path, content);
+    return path;
+  };
+
+  it("is null for a sound database", () => {
+    const sound = join(dir, "sound.db");
+    const db = new DatabaseSync(sound);
+    db.exec("CREATE TABLE pages (id TEXT)");
+    db.close();
+    expect(integrityProblem(sound)).toBeNull();
+    expect(integrityCheck(sound)).toBe("ok");
+  });
+
+  it("calls a file damaged that SQLite refuses to read as a database", () => {
+    const problem = integrityProblem(file("broken.db", "not a database, but long enough to be read as the header of one".repeat(20)));
+    expect(problem).toMatchObject({ damaged: true });
+    expect(problem?.text).toMatch(/^fails integrity_check, so it is damaged: .*file is not a database/);
+  });
+
+  it("does not call a file damaged when the check could not run, and keeps the cause", () => {
+    const problem = integrityProblem(join(dir, "missing.db"));
+    expect(problem).toMatchObject({ damaged: false });
+    expect(problem?.text).toMatch(/^could not be checked, so it is not known whether it is damaged: PRAGMA integrity_check failed: .*unable to open database file/);
+    expect(problem?.text).not.toContain("so it is damaged");
+    expect(problem?.cause).toBeInstanceOf(Error);
+  });
+});
 
 describe("vacuumInto", () => {
   it("copies a database into one file", () => {

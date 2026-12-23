@@ -91,19 +91,28 @@ describe("backup create of a running app whose replica is stale", () => {
     expect(frozen.json.replica).toBeUndefined();
   });
 
-  it("names the generation with the time it was last written, then every cause with its sign in the server's status and what it means for the content", async () => {
+  it("names the generation with the time it was last written, then every sign in the server's status with its cause and what it means for the content", async () => {
     const s = await scene(12);
     s.shift(13 * HOUR);
     const created = await s.backup();
     const replica = boundaryCast<{ generation: string; lastFrameAt: number }>(created.json.replica, "json");
     expect(created.stderr).toContain(`the newest replica generation ${replica.generation} is 13 h old (last written at ${new Date(replica.lastFrameAt).toISOString()}), over app.replicaMaxAgeHours (12) while the app runs`);
     expect(created.stderr).toContain("the server's own status tells the cause (replication.readStatus, the health route, the system page of an admin):");
-    const [standing, paused, setting] = causesOf(created.stderr);
-    expect(standing).toMatch(/note sync-behind, or the server does not answer: .*a restart on an empty disk loses what was written since/);
-    expect(paused).toMatch(/note write-back-failed: snapshots pause.*nothing is lost.*free space/);
-    expect(paused).not.toContain("restart");
-    expect(setting).toMatch(/neither note: the app's snapshotSeconds is above 12 h, or app\.replicaPrefix \(database\/\) is not the prefix the app writes to/);
+    const [standing, paused, unshown, setting] = causesOf(created.stderr);
+    expect(standing).toMatch(/note sync-behind, lastSyncAt old or null also without a note, or no answer from the server: the sync stands still, and a start on an empty disk loses what was written since/);
+    expect(paused).toMatch(/note write-back-failed, also beside sync-behind: snapshots pause.*complete only up to the time the note names, .*a start on an empty disk loses the rest.*free space/);
+    expect(setting).toMatch(/lastSyncAt a few minutes old and none of these notes: the app's snapshotSeconds is above 12 h, or app\.replicaPrefix \(database\/\) is not the prefix the app writes to; only then raise app\.replicaMaxAgeHours or correct app\.replicaPrefix/);
+    expect(unshown).toMatch(/note lock-lost, or a server before 7\.0: neither of these two notes shows there, so only lastSyncAt and the log of the app tell/);
+    expect(created.stderr).not.toContain("nothing is lost");
     expect(created.stderr).not.toContain("has stopped");
+  });
+
+  it("advises to raise the limit only where the sync is known to run", async () => {
+    const s = await scene(12);
+    s.shift(13 * HOUR);
+    const advice = (await s.backup()).stderr.split("\n").filter((line) => line.includes("raise app.replicaMaxAgeHours"));
+    expect(advice).toHaveLength(1);
+    expect(advice[0]).toMatch(/^ {2}lastSyncAt a few minutes old/);
   });
 
   it("describes a stale replica in status as backup create does", async () => {
@@ -111,7 +120,7 @@ describe("backup create of a running app whose replica is stale", () => {
     s.shift(30 * HOUR);
     const clock = (): number => Date.now() + 30 * HOUR;
     const [created, checked] = [await s.backup(), await s.h.run(["status"], { clock })];
-    expect(causesOf(created.stderr)).toHaveLength(4);
+    expect(causesOf(created.stderr)).toHaveLength(5);
     expect(causesOf(checked.stderr)).toEqual(causesOf(created.stderr));
     expect(checked.stderr).not.toContain("stopped");
   });

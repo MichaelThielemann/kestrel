@@ -197,7 +197,7 @@ describe("promote", () => {
     const page = new Uint8Array(readFileSync(broken));
     page.fill(0xff, 100, page.byteLength);
     writeFileSync(broken, page);
-    await expect(promote(input(new MemoryBucket("y"), { database: broken, verifiedSha256: sha256File(broken) }))).rejects.toThrow(/integrity_check after reading it back/);
+    await expect(promote(input(new MemoryBucket("y"), { database: broken, verifiedSha256: sha256File(broken) }))).rejects.toThrow(/read back from the store, fails integrity_check, so it is damaged/);
   });
 
   it("waits until a lagging listing shows the promoted generation as the newest", async () => {

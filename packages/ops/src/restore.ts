@@ -16,7 +16,7 @@ import { buildDatabase, checkBackupSite, checkPromotable, completeGeneration, ma
 import { updateSettings } from "./environments.ts";
 import { appClock, type ServerClock } from "./serverTime.ts";
 import { describeLoss } from "./lossText.ts";
-import { deleteSessions, hasAccessChanges, integrityCheck, lossReport, scrubAccounts, sha256, vacuumInto, type LossReport, type ScrubbedRows } from "./sqlite.ts";
+import { deleteSessions, hasAccessChanges, integrityProblem, lossReport, scrubAccounts, sha256, vacuumInto, type LossReport, type ScrubbedRows } from "./sqlite.ts";
 import { listMap, stableList, transfer, type ObjectInfo, type ObjectStore } from "./store.ts";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 
@@ -351,8 +351,8 @@ export async function placeAndStart(ctx: OpsContext, restoredDb: string, clock: 
   const sessionsDeleted = deleteSessions(restoredDb);
   const prepared = ctx.workspace.path("restore.db");
   vacuumInto(restoredDb, prepared);
-  const verdict = integrityCheck(prepared);
-  if (verdict !== "ok") throw new OpsError(`the database to restore fails integrity_check, so it is damaged: ${verdict}`, 1, "db.sqlite", { hint: fixedText`choose another backup or an earlier time` });
+  const problem = integrityProblem(prepared);
+  if (problem !== null) throw new OpsError(`the database to restore ${problem.text}`, 1, "db.sqlite", problem.damaged ? { hint: fixedText`choose another backup or an earlier time` } : { cause: problem.cause });
   let promoted: Promoted | null = null;
   let ack: Acknowledgement | null = null;
   if (clock !== null) {

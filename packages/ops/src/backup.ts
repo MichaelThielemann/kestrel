@@ -12,10 +12,10 @@ import { removeStaleProbes } from "./probes.ts";
 import { expiredRunTrails } from "./runTrails.ts";
 import { confirm } from "./questions.ts";
 import { recordSecrets } from "./secrets.ts";
-import { buildDatabase, completeGeneration, kestrelMajor, majorOf, noGeneration, readReplicaSite, refuseRuntimeBefore6, sealOf, stableGenerations, type SealReport } from "./replica.ts";
+import { buildDatabase, completeGeneration, kestrelMajor, leavesReplicaOpen, majorOf, noGeneration, readReplicaSite, refuseRuntimeBefore6, sealOf, stableGenerations, type SealReport } from "./replica.ts";
 import { UPDATE_PIN_PREFIX } from "./update/layout.ts";
 import { obsoleteSavedCode } from "./update/savedCode.ts";
-import { integrityCheck, referencedBlobs, sha256, sha256File, tableCounts, vacuumInto } from "./sqlite.ts";
+import { integrityCheck, integrityProblem, referencedBlobs, sha256, sha256File, tableCounts, vacuumInto } from "./sqlite.ts";
 import { ObjectMissing, PreconditionFailed, listMap, stableList, transfer, type ObjectInfo, type ObjectStore } from "./store.ts";
 
 export { readManifest } from "./manifest.ts";
@@ -170,6 +170,7 @@ const NEW_SNAPSHOT_HINT = fixedText`the running app may still hold a sound datab
 
 function refuseLiveReplica(cause: unknown): never {
   if (!(cause instanceof OpsError)) throw cause;
+  if (leavesReplicaOpen(cause)) throw new OpsError(fixedText`${cause.message}; no backup was written`, 1, cause.element, { cause });
   throw new OpsError(fixedText`${cause.message}; no backup was written, and a start on an empty disk cannot take this generation either`, 1, cause.element, { cause, hint: NEW_SNAPSHOT_HINT });
 }
 
@@ -196,15 +197,12 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
   let db: Manifest["db"] = null;
   if (seal !== null) {
     const built = ctx.workspace.path(`${id}.source.db`);
-    reportUnchecked(ctx, await buildDatabase(ctx.app, app.replicaPrefix, seal.listed, built, undefined, ctx.replicaSigningKey).catch((cause: unknown) => {
-      if (mode.kind === "live") refuseLiveReplica(cause);
-      throw cause;
-    }));
+    reportUnchecked(ctx, await buildDatabase(ctx.app, app.replicaPrefix, seal.listed, built, undefined, ctx.replicaSigningKey).catch(mode.kind === "live" ? refuseLiveReplica : null));
     dbFile = ctx.workspace.path(`${id}.db`);
     vacuumInto(built, dbFile);
-    const integrity = integrityCheck(dbFile);
-    if (integrity !== "ok") throw new OpsError(`the database rebuilt from generation ${seal.generation} fails integrity_check, so it is damaged: ${integrity}`, 1, "db.sqlite", mode.kind === "live" ? { hint: NEW_SNAPSHOT_HINT } : {});
-    db = { bytes: statSync(dbFile).size, sha256: sha256File(dbFile), integrity, rows: tableCounts(dbFile) };
+    const problem = integrityProblem(dbFile);
+    if (problem !== null) throw new OpsError(`the database rebuilt from generation ${seal.generation} ${problem.text}`, 1, "db.sqlite", mode.kind === "live" && problem.damaged ? { hint: NEW_SNAPSHOT_HINT } : { cause: problem.cause });
+    db = { bytes: statSync(dbFile).size, sha256: sha256File(dbFile), integrity: "ok", rows: tableCounts(dbFile) };
   }
 
   const existing = await listMap(ctx.backups, `${ctx.location}objects/`);

@@ -243,10 +243,11 @@ async function credentialsOf(config: StorageConfig["credentials"], label: string
   };
 }
 
-async function loadTarget(env: Environment, options: RunOptions, root: string, clock: () => number) {
+async function loadTarget(env: Environment, options: RunOptions, root: string, clock: () => number, redactor: Redactor) {
   const { adapter, ...config } = env.target;
   const factory = options.targets?.[adapter] ?? (adapter === "local" ? localTarget : null);
-  if (factory) return factory(config, { root, clock });
+  const deps = { root, clock, redact: (text: string): string => redactor.apply(text) };
+  if (factory) return factory(config, deps);
   const dir = packageDir(adapter, root) ?? packageDir(adapter, fileURLToPath(new URL("..", import.meta.url)));
   if (dir === null) throw new OpsError(`target adapter ${adapter} is not installed`, 2, "target", { hint: fixedText`install it as a development dependency: pnpm add -D ${literal(adapter)}` });
   let mod: unknown;
@@ -257,7 +258,7 @@ async function loadTarget(env: Environment, options: RunOptions, root: string, c
   }
   const create: unknown = typeof mod === "object" && mod !== null ? Reflect.get(mod, "createTarget") : undefined;
   if (typeof create !== "function") throw new OpsError(`target adapter ${adapter} exports no createTarget`, 2, "target");
-  return boundaryCast<TargetFactory>(create, "host")(config, { root, clock });
+  return boundaryCast<TargetFactory>(create, "host")(config, deps);
 }
 
 function readAnswers(file: string | null): Record<string, string> {
@@ -348,7 +349,7 @@ export async function openContext(options: RunOptions, request: ContextRequest):
     const app = stores(environment.storage, toolCredentials, "tool");
     const backups = environment.backups.storage ? stores(backupStorage, backupCredentials, "tool") : app;
     workspace = createWorkspace(options.stateRoot ?? stateDir(env), runId, request.keep);
-    const target = await loadTarget(environment, options, request.root, clock);
+    const target = await loadTarget(environment, options, request.root, clock, redactor);
     const journal = new Journal(runId, backups, environment.backups.prefix, redactor, clock, workspace.path("journal.jsonl"));
     const ask = options.prompt ?? terminalPrompt(interrupt.signal);
     const prompt: Prompt | undefined = ask && ((question) => interrupt.race(ask(redactor.apply(question))));

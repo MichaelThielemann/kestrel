@@ -51,6 +51,8 @@ export interface TargetDeps {
   /** The directory `kestrel.environments.json` lives in. */
   root: string;
   clock: () => number;
+  /** Masks every secret of the run in `text`. A target applies it to what another program wrote before it shortens that text, since the start of a secret is not recognized any more. */
+  redact?: (text: string) => string;
 }
 
 /** Builds a target from its `target` block in `kestrel.environments.json`. */

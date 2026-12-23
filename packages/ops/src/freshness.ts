@@ -16,7 +16,7 @@ export interface ReplicaAge {
   stale: boolean;
   /** True when `app.replicaMaxAgeHours` sets the limit: a stale replica is then a problem, otherwise only a warning. */
   configured: boolean;
-  /** What describes a stale replica: the measured age, then a line for each possible cause; empty when it is not stale. */
+  /** What describes a stale replica: the measured age, then a line for each sign in the server's status with its cause; empty when it is not stale. */
   message: string;
 }
 
@@ -24,9 +24,10 @@ function staleMessage({ generation, lastFrameAt, hours, limit, configured, repli
   const measured = fixedText`the newest replica generation ${literal(generation)} is ${hours} h old (last written at ${literal(new Date(lastFrameAt).toISOString())})`;
   return fixedLines([
     fixedText`${measured}${literal(configured ? `, over app.replicaMaxAgeHours (${limit})` : "")} while the app runs; the server's own status tells the cause (replication.readStatus, the health route, the system page of an admin):`,
-    fixedText`  note sync-behind, or the server does not answer: the sync stands still, and a restart on an empty disk loses what was written since; the note names the last error to fix`,
-    fixedText`  note write-back-failed: snapshots pause while the sync still ships every change, so nothing is lost; free space on the disk of the database, or fix the reason the note names`,
-    fixedText`  neither note: the app's snapshotSeconds is above ${limit} h, or app.replicaPrefix (${literal(replicaPrefix)}) is not the prefix the app writes to; raise app.replicaMaxAgeHours or correct app.replicaPrefix`,
+    fixedText`  note sync-behind, lastSyncAt old or null also without a note, or no answer from the server: the sync stands still, and a start on an empty disk loses what was written since; fix the last error that the note or the log of the app names`,
+    fixedText`  note write-back-failed, also beside sync-behind: snapshots pause, and the replica is complete only up to the time the note names, so a start on an empty disk loses the rest; free space on the disk of the database, or fix the reason the note names`,
+    fixedText`  note lock-lost, or a server before 7.0: neither of these two notes shows there, so only lastSyncAt and the log of the app tell whether the replica lacks something`,
+    fixedText`  lastSyncAt a few minutes old and none of these notes: the app's snapshotSeconds is above ${limit} h, or app.replicaPrefix (${literal(replicaPrefix)}) is not the prefix the app writes to; only then raise app.replicaMaxAgeHours or correct app.replicaPrefix`,
     ...(configured ? [] : [fixedText`  only a warning until app.replicaMaxAgeHours (${DEFAULT_REPLICA_MAX_AGE_HOURS} for the default snapshot interval of 24 h) is set, then a problem with exit 1`]),
   ]);
 }
@@ -35,9 +36,9 @@ function staleMessage({ generation, lastFrameAt, hours, limit, configured, repli
  * Judges the age of the newest generation (`generation`, last written at `lastFrameAt`) against `now`. A running app
  * writes a snapshot into a new generation at least once per `snapshotSeconds`, so a newest generation older than the
  * limit means that its sync stands still, that its snapshots pause because the disk of the database takes no
- * write while the sync still ships every change, or that the limit or the replica prefix does not fit the app. The object store alone
- * does not tell these apart, so the message names each with its sign in the server's status. Without
- * `app.replicaMaxAgeHours` the limit is {@link DEFAULT_REPLICA_MAX_AGE_HOURS} and the finding is a warning only.
+ * write, or that the limit or the replica prefix does not fit the app. The object store alone does not tell these
+ * apart, so the message names each with its sign in the server's status; only a recent `lastSyncAt` without a note
+ * speaks for the limit or the prefix. Without `app.replicaMaxAgeHours` the limit is {@link DEFAULT_REPLICA_MAX_AGE_HOURS} and the finding is a warning only.
  */
 export function replicaAge(env: Pick<Environment, "app">, generation: string, lastFrameAt: number, now: number): ReplicaAge {
   const ageMs = now - lastFrameAt;

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { OpsError } from "./errors.ts";
 import { createOutput, reportFailure, type Output } from "./output.ts";
 import { MASK, Redactor } from "./redact.ts";
-import { StoreError } from "./store.ts";
+import { StoreError } from "./index.ts";
 
 function capture(quiet = false): { out: Output; stdout: () => string; stderr: () => string } {
   const redactor = new Redactor();
