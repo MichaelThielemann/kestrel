@@ -41,18 +41,16 @@ export function completeStep(content: JudgingInstance) {
       const id = judge.single ? undefined : ctx.params.id;
       const saved = judge.savedLocale(localeOf(ctx).locale);
       if (isErr(saved)) return ctx.fail(saved.error);
-      const found = judge.single || id !== undefined ? await judge.read(id, saved.value) : ok(null);
+      const found = judge.single || id !== undefined ? await content.stored(type, id) : ok(null);
       if (isErr(found)) return ctx.fail(found.error);
-      const before = found.value;
-      if (before === null && id !== undefined && origin !== "trash") return ok(ctx);
+      const stored = found.value;
+      if (stored === null && id !== undefined && origin !== "trash") return ok(ctx);
 
-      const judged = await judge.judge({ id, saved: saved.value, before, given: payloadOf(ctx) });
-      if (isErr(judged)) return ctx.fail(judged.error);
-      const { incomplete, kept } = judged.value;
+      const { incomplete, kept } = judge.judge({ saved: saved.value, stored, given: payloadOf(ctx) });
       if (incomplete === null) return ok(ctx);
 
       if (origin === "trash") {
-        const offline = status?.initial !== undefined && (status.perLocale || before === null) ? { payload: { ...ctx.payload, [status.field]: status.initial } } : {};
+        const offline = status?.initial !== undefined && (status.perLocale || stored === null) ? { payload: { ...ctx.payload, [status.field]: status.initial } } : {};
         return ok({ ...ctx, ...offline, incompleteRestore: incomplete });
       }
       const name = judge.single ? type : id === undefined ? `a new ${type} entry` : `${type}/${id}`;

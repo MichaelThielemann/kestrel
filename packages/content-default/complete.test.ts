@@ -4,7 +4,7 @@ import { boot as bootKestrel, checkBoot } from "@michaelthielemann/kestrel";
 import { COMPLETENESS, type Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { PERSISTENCE, type Document, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import "@michaelthielemann/kestrel-contracts/revisions";
 import { createFakeCompleteness } from "@michaelthielemann/kestrel-contracts/testing/fakeCompleteness";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
@@ -54,8 +54,8 @@ const MODEL = {
 const PAGE = { title: "Zeiten", category: "info", status: "published" };
 const DEPTH = createFakeCompleteness({ "pages.body": { entries: { required: ["text"], members: { rows: { entries: { required: ["label"] } } } } }, "pages.links": { entries: { required: ["href"] } } });
 
-async function boot({ model = MODEL, completeness }: { model?: Record<string, unknown>; completeness?: Completeness } = {}): Promise<ContentDefault> {
-  const providers = new Map<string, unknown>([[PERSISTENCE.name, createFakePersistence()]]);
+async function boot({ model = MODEL, completeness, persistence = createFakePersistence() }: { model?: Record<string, unknown>; completeness?: Completeness; persistence?: Persistence } = {}): Promise<ContentDefault> {
+  const providers = new Map<string, unknown>([[PERSISTENCE.name, persistence]]);
   if (completeness !== undefined) providers.set(COMPLETENESS.name, completeness);
   const deps: Deps = {
     get: <T>(contract: Contract<T>): T => {
@@ -281,6 +281,41 @@ describe("content.complete: more than one language", () => {
     const id = await seed(content, "notes", { title: "Notiz", owner: "a" }, { en: { title: "Note" } });
     expect((await save(content, "notes", id, { title: null }, "en")).details).toMatchObject({ locale: "en", gaps: [{ paths: ["/title"] }] });
     expect((await save(content, "notes", id, { summary: "Bientôt" }, "fr")).status).toBe(200);
+  });
+});
+
+describe("content.complete: the first write of a document", () => {
+  const status = { type: "enum", options: STATES, required: true };
+  const STATE_FIELDS: Record<string, Record<string, unknown>> = { none: {}, shared: { status }, "per language": { status: { ...status, localized: true } } };
+  const GRID = Object.keys(STATE_FIELDS).flatMap((state) => ["required", "optional"].flatMap((bio) => ["de", "en"].flatMap((locale) => ["create", "set"].map((write) => ({ state, bio, locale, write })))));
+
+  it.each(GRID)("judges $write in $locale: status $state, localized field $bio", async ({ state, bio, locale, write }) => {
+    const fields = { name: { type: "text", required: true }, bio: { type: "text", localized: true, ...(bio === "required" ? { required: true } : {}) }, ...STATE_FIELDS[state] };
+    const content = await boot({ model: { ...MODEL, types: { authors: { kind: write === "set" ? "single" : "multi", fields } } } });
+    const states = state === "none" ? { live: {}, draft: {} } : { live: { status: "published" }, draft: { status: "draft" } };
+    const step = `content.complete:authors${state === "none" ? "" : BY_STATUS}`;
+    const first = (body: Record<string, unknown>) => run(content, [step, `content.${write}:authors`], { body: { ...body, locale } });
+    const empty = { name: "", ...(bio === "required" ? { bio: "" } : {}) };
+
+    const refused = await first({ ...empty, ...states.live });
+    expect(refused).toMatchObject({ status: 400, details: { reason: "incomplete" } });
+    expect(refused.details?.gaps).toContainEqual({ locale, paths: bio === "required" ? ["/name", "/bio"] : ["/name"], total: bio === "required" ? 2 : 1 });
+    const kept = await first(state === "none" ? { name: "Ada", bio: "x" } : { ...empty, ...states.draft });
+    expect(kept.status, kept.error).toBe(200);
+  });
+});
+
+describe("content.complete: what it reads", () => {
+  it("reads a stored document once, however many languages it judges", async () => {
+    const reads: string[] = [];
+    const persistence = createFakePersistence();
+    const counted = { ...persistence, findOne: <T extends Document>(...args: Parameters<typeof persistence.findOne<T>>) => { reads.push(args[0]); return persistence.findOne<T>(...args); } };
+    const content = await boot({ persistence: counted });
+    const id = await seed(content, "pages", PAGE, { en: { title: "Hours", status: "published" }, fr: { title: "Heures", status: "published" } });
+    reads.length = 0;
+    const refused = await run(content, [completeStep("pages")], { params: { id }, body: { category: "" } });
+    expect(refused.details).toMatchObject({ gaps: [{ locale: "de" }, { locale: "en" }, { locale: "fr" }] });
+    expect(reads).toEqual(["pages"]);
   });
 });
 

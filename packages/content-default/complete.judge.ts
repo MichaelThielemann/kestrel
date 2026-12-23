@@ -1,13 +1,13 @@
 import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
-import type { ContentDocument, ContentError, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
+import type { ContentError, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { incompleteIn, isEmptyValue, type Incomplete, type JudgedDocument } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
-import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
-import type { ContentDefault } from "./impl.ts";
+import { err, ok, type Result } from "@michaelthielemann/kestrel/result";
+import type { ContentDefault, StoredDocument } from "./impl.ts";
 import { decisiveFields } from "./state.ts";
 
 /** What judging needs of the module's instance. */
@@ -59,10 +59,10 @@ export function completeArgument(model: ContentModel, step: string, arg: string,
 
 /** A write about to happen, as the step in front of it sees it. */
 export interface Save {
-  id: string | undefined;
   /** The language the write is in; `undefined` where the model has none. */
   saved: string | undefined;
-  before: ContentDocument | null;
+  /** What is stored before the write; `null` when the write stores the document first. */
+  stored: StoredDocument | null;
   given: Readonly<Record<string, unknown>>;
 }
 
@@ -77,9 +77,8 @@ export interface Judge {
   single: boolean;
   /** The language a write in `locale` is in, or a refusal of one the model does not have. */
   savedLocale: (locale: string | undefined) => Result<string | undefined, ContentError>;
-  read: (id: string | undefined, locale: string | undefined) => Promise<Result<ContentDocument | null, ContentError>>;
   isLive: (document: Readonly<Record<string, unknown>> | null) => boolean;
-  judge: (save: Save) => Promise<Result<Judgement, ContentError>>;
+  judge: (save: Save) => Judgement;
 }
 
 function sameValue(a: unknown, b: unknown): boolean {
@@ -97,10 +96,10 @@ export function createJudge(content: JudgingInstance, { type, status }: Pick<Com
   const perLocale = status?.perLocale === true;
   const { completeness } = content;
 
-  const read: Judge["read"] = (id, locale) => content.get(type, id, locale === undefined ? {} : { locale });
   const isLive: Judge["isLive"] = (document) => document !== null && (status === undefined || document[status.field] === status.live);
 
-  const standingLive = async ({ id, saved, before, given }: Save): Promise<Result<JudgedDocument[], ContentError>> => {
+  const standingLive = ({ saved, stored, given }: Save): JudgedDocument[] => {
+    const before = stored?.(saved) ?? null;
     const replaces = single || before === null;
     const patch = new Map(names.flatMap((name) => {
       const value = Object.hasOwn(given, name) ? given[name] : undefined;
@@ -115,21 +114,19 @@ export function createJudge(content: JudgingInstance, { type, status }: Pick<Com
     const goesLive = status !== undefined && !perLocale && isLive(after) && !isLive(before);
 
     const judged: JudgedDocument[] = [];
-    if (isLive(after) && (perLocale || saved === undefined || inUse(saved) || translates)) judged.push({ ...(saved === undefined ? {} : { locale: saved }), document: after });
-    if (decisive.length === 0 || (!goesLive && changed.length === 0) || (!perLocale && !isLive(after))) return ok(judged);
+    if (isLive(after) && (before === null || perLocale || saved === undefined || inUse(saved) || translates)) judged.push({ ...(saved === undefined ? {} : { locale: saved }), document: after });
+    if (decisive.length === 0 || (!goesLive && changed.length === 0) || (!perLocale && !isLive(after))) return judged;
     for (const locale of model.locales ?? []) {
       if (locale === saved || (!perLocale && !inUse(locale))) continue;
-      const other = before === null ? ok(null) : await read(id, locale);
-      if (isErr(other)) return other;
-      if (perLocale && !isLive(other.value)) continue;
-      judged.push({ locale, document: { ...other.value, ...Object.fromEntries(sharedPatch) }, ...(goesLive ? {} : { only: changed }) });
+      const other = stored?.(locale) ?? null;
+      if (perLocale && !isLive(other)) continue;
+      judged.push({ locale, document: { ...other, ...Object.fromEntries(sharedPatch) }, ...(goesLive ? {} : { only: changed }) });
     }
-    return ok(judged);
+    return judged;
   };
 
   return {
     single,
-    read,
     isLive,
 
     savedLocale(locale) {
@@ -137,14 +134,13 @@ export function createJudge(content: JudgingInstance, { type, status }: Pick<Com
       return ok(shared.size < names.length ? (locale ?? model.defaultLocale) : model.defaultLocale);
     },
 
-    async judge(save) {
-      const judged = await standingLive(save);
-      if (isErr(judged)) return judged;
-      const kept = [save.saved, model.defaultLocale, ...judged.value.flatMap((document) => (document.only === undefined ? [] : [document.locale]))];
-      return ok({
-        incomplete: incompleteIn({ type, fields, ...(completeness === undefined ? {} : { completeness }) }, judged.value),
+    judge(save) {
+      const judged = standingLive(save);
+      const kept = [save.saved, model.defaultLocale, ...judged.flatMap((document) => (document.only === undefined ? [] : [document.locale]))];
+      return {
+        incomplete: incompleteIn({ type, fields, ...(completeness === undefined ? {} : { completeness }) }, judged),
         kept: kept.filter((language) => language !== undefined),
-      });
+      };
     },
   };
 }

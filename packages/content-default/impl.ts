@@ -72,8 +72,11 @@ export type TranslationRemoval = "absent" | "last" | "removable";
 
 export type { LocaleTranslationState, TranslationState, TranslationStates } from "./state.ts";
 
+/** A stored document as one read found it, in the given locale or, without one, in the default locale. */
+export type StoredDocument = (locale?: string) => ContentDocument;
+
 /** `content@1` plus the {@link GuardedWrites}, {@link ImportWrites} and {@link TranslationStates} the steps of `content/default` use, and the {@link ContentTrash} when `trashRetentionDays` is configured. */
-export type ContentDefault = Content & { guarded: GuardedWrites; imports: ImportWrites; translations: TranslationStates; translationRemoval(type: string, id: string, locale: string): Promise<Result<TranslationRemoval, ContentError>>; trash?: ContentTrash; modelFindings: readonly ModelFinding[] };
+export type ContentDefault = Content & { guarded: GuardedWrites; imports: ImportWrites; translations: TranslationStates; stored(type: string, id?: string): Promise<Result<StoredDocument | null, ContentError>>; translationRemoval(type: string, id: string, locale: string): Promise<Result<TranslationRemoval, ContentError>>; trash?: ContentTrash; modelFindings: readonly ModelFinding[] };
 
 /** Behaviour switches of `createContentDefault` that are not part of the `content@1` model. */
 export interface ContentDefaultOptions extends TrashOptions {
@@ -420,6 +423,13 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     return db.findOne<Document>(typeName, { id });
   };
 
+  const stored: ContentDefault["stored"] = async (typeName, id) => {
+    const found = await locate(typeName, id);
+    if (isErr(found)) return found;
+    const row = found.value;
+    return ok(row === null ? null : (locale = defaultLocale) => fromRow(typeName, row, locale));
+  };
+
   const untracked = (typeName: string): Err<KestrelError<"VALIDATION">> | null => (isTracked(typeName) ? null : err(failure("VALIDATION", `content/default: "${typeName}" has no localized field, so it has no translation state`)));
 
   const translations: TranslationStates = {
@@ -529,6 +539,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       planImport,
     },
     translations,
+    stored,
     guarded: {
       set: (typeName, data, options) => setDocument(typeName, data, options, options?.expectedUpdatedAt),
       update: (typeName, id, patch, options) => updateDocument(typeName, id, patch, options, options?.expectedUpdatedAt),
