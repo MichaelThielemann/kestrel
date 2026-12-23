@@ -167,6 +167,11 @@ does:
 - `action: "offline"`: the entry is written in the initial state instead of the live one, and the report gets the note
   `{ reason: "incomplete", document, locale, field, value, written }`. When the languages of a document share the state
   (`shared`), one language with a gap keeps the whole document offline, and all its entries carry the gaps.
+  The check counts on every entry of the file, the import does not: it judges an entry with the other languages as they
+  are stored, so such a document goes live with the entry that fills its last gap. Until then, and when that entry fails
+  or the job is cancelled, it stays in the initial state, and the entries written before carry the note although the
+  check named nothing. The note is taken back once the document has the state of the file. The default language is
+  written first, whatever order the file lists.
 - `action: "skip"`: the entry is not written and its outcome is `skipped` with reason `incomplete`, because a live stored
   document would get the gaps, or because the type has no state that is not live, such as a single. What is stored stays.
   The other languages of a stored document are still imported.

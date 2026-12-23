@@ -17,7 +17,7 @@ export interface ImportGaps {
 
 /** What the file holds of the document of the entry a run writes. */
 export interface ImportedDocument {
-  /** The languages the file brings the document in, the one of the entry included, without those that were left out. */
+  /** The languages the file brings the document in, the one of the entry included. The check counts on their entries, a write does not: one may still fail. */
   locales: readonly string[];
   /** Whether the check found a gap, in any of these languages, that keeps the whole document offline. */
   offline: boolean;

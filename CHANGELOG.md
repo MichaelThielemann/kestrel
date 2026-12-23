@@ -757,7 +757,9 @@ section and later are checked against the rule reference.
   field into live content. An entry that would go live with a gap is written in the initial state, with the note
   `incomplete` in its report; one that would replace live content, or whose type has no state that is not live, is
   `skipped` with reason `incomplete`. The check pass names both before anything is written, per entry in
-  `problems.incomplete` and as counts in the job's `incomplete: { total, areas }`. The derived pipelines run
+  `problems.incomplete` and as counts in the job's `incomplete: { total, areas }`. A document whose languages share the
+  state goes live with the entry that fills its last gap, and stays in the initial state when that entry fails or the job
+  is cancelled; the default language of a document is written first. The derived pipelines run
   `content.complete` with `origin=import` and the new step `content.planComplete`; `contracts` declares what they pass on
   as `importGaps` and `importedDocument` (`@michaelthielemann/kestrel-contracts/importGaps`).
 - `replication-sqlite`, `backup-blobstore`: with both on one database file and both restoring on start,

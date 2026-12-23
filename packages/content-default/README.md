@@ -214,8 +214,10 @@ missing.
   `initial`, so its question names the state the entry comes back in and the empty fields.
 - **An import**: `transfer-default` derives `&origin=import` for its import pipelines. An entry that is not live yet and
   would go live with a gap is written in the state `initial`, with a note in the job's report. One that would put a gap
-  into live content is refused, also one of a type without a state. `content.planComplete` with the same argument says so
-  in the check pass, in `importGaps` on the context, and writes nothing.
+  into live content is refused, also one of a type without a state. Where the languages share the state, the others are
+  judged as they are stored, so the document goes live with the entry that fills its last gap. `content.planComplete` with
+  the same argument says in the check pass, in `importGaps` on the context, how it ends when every entry of the file is
+  written, and writes nothing.
 - **A restored revision**: with `&origin=revision` after `revisions.restore`, the message says that nothing was restored
   and the revision stays in the history.
 

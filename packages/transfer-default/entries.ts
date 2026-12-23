@@ -32,12 +32,14 @@ export class EntryWriter {
   private readonly jobId: string;
   private readonly manifest: Manifest;
   private readonly maxImportEntries: number;
+  private readonly defaultLocale: string | undefined;
 
-  constructor(db: Persistence, jobId: string, manifest: Manifest, maxImportEntries: number) {
+  constructor(db: Persistence, jobId: string, manifest: Manifest, maxImportEntries: number, defaultLocale?: string) {
     this.db = db;
     this.jobId = jobId;
     this.manifest = manifest;
     this.maxImportEntries = maxImportEntries;
+    this.defaultLocale = defaultLocale;
   }
 
   private refuse(reason: string, message: string, origin: Origin): Refusal {
@@ -71,7 +73,10 @@ export class EntryWriter {
     return isErr(written) ? { error: written.error } : null;
   }
 
-  /** One document of `collection`: one entry per locale, in the order the manifest lists them. */
+  /**
+   * One document of `collection`: one entry per locale, the default locale of the site first, since the first entry
+   * creates the document and one that goes live needs that language; the others in the order the manifest lists them.
+   */
   async content(collection: string, value: unknown, origin: Origin): Promise<Outcome> {
     const declared = this.manifest.areas.content?.[collection];
     if (declared === undefined) return this.refuse("invalid-entry", `the collection "${collection}" is not in the manifest`, origin);
@@ -86,7 +91,8 @@ export class EntryWriter {
     const sourceId = entry.id ?? null;
     if (sourceId !== null && !this.firstUse(`content:${collection}`, sourceId)) return this.refuse("duplicate-id", `the id ${sourceId} occurs twice in "${collection}"`, origin);
     if (sourceId === null && !this.firstUse(`content:${collection}`, "")) return this.refuse("duplicate-id", `the single type "${collection}" occurs twice`, origin);
-    const locales = declared.locales.filter((locale) => Object.hasOwn(entry.locales, locale));
+    const present = declared.locales.filter((locale) => Object.hasOwn(entry.locales, locale));
+    const locales = [...present.filter((locale) => locale === this.defaultLocale), ...present.filter((locale) => locale !== this.defaultLocale)];
     if (locales.length === 0) return this.refuse("invalid-entry", "a document without any locale", origin);
     for (const locale of locales) {
       const limited = this.counted(origin);

@@ -34,6 +34,9 @@ const blobstore = defineModule({
   },
 });
 
+const REFUSED = "Refused by the target";
+let beforeWrite: (() => Promise<void>) | undefined;
+
 const signIn = defineModule({
   name: "test/signin",
   provides: [],
@@ -42,8 +45,17 @@ const signIn = defineModule({
   async setup() {
     return {};
   },
-  steps: () => ({ as: async (ctx: Context) => ok({ ...ctx, identity: { id: ctx.headers["x-user-id"] ?? "", claims: { roles: ["admin"] } } }) }),
-  describe: () => ({ as: { summary: "the caller named by the x-user-id header", reads: [], writes: ["identity"] } }),
+  steps: () => ({
+    as: async (ctx: Context) => ok({ ...ctx, identity: { id: ctx.headers["x-user-id"] ?? "", claims: { roles: ["admin"] } } }),
+    accept: async (ctx: Context) => {
+      await beforeWrite?.();
+      return ctx.payload.title === REFUSED ? ctx.fail("VALIDATION", "refused by the target") : ok(ctx);
+    },
+  }),
+  describe: () => ({
+    as: { summary: "the caller named by the x-user-id header", reads: [], writes: ["identity"] },
+    accept: { summary: "refuses one title", reads: ["payload"], writes: [], input: { type: "object", properties: { title: {} }, additionalProperties: true } },
+  }),
 });
 
 const status = { type: "enum" as const, options: ["draft", "published"], required: true };
@@ -62,8 +74,8 @@ const SAVE: PipelineDefinition[] = [
   definePipeline({ name: "createPage", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["references.check:pages", "workflow.guard:pages", `content.complete:pages?${STATE}&origin=new`, "content.create:pages", "references.index:pages"] }] }),
   definePipeline({ name: "updatePage", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["references.check:pages", "workflow.guard:pages", `content.complete:pages?${STATE}`, "content.update:pages", "references.index:pages"] }] }),
   ...["articles", "news"].flatMap((type) => [
-    definePipeline({ name: `create${upper(type)}`, steps: ["authn.requireUser", "authz.requireRole", { atomic: [`content.complete:${type}?${STATE}&origin=new`, `content.create:${type}`] }] }),
-    definePipeline({ name: `update${upper(type)}`, steps: ["authn.requireUser", "authz.requireRole", { atomic: [`content.complete:${type}?${STATE}`, `content.update:${type}`] }] }),
+    definePipeline({ name: `create${upper(type)}`, steps: ["authn.requireUser", "authz.requireRole", "test.accept", { atomic: [`content.complete:${type}?${STATE}&origin=new`, `content.create:${type}`] }] }),
+    definePipeline({ name: `update${upper(type)}`, steps: ["authn.requireUser", "authz.requireRole", "test.accept", { atomic: [`content.complete:${type}?${STATE}`, `content.update:${type}`] }] }),
   ]),
   definePipeline({ name: "createNote", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.create:notes"] }] }),
   definePipeline({ name: "updateNote", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.update:notes"] }] }),
@@ -89,6 +101,8 @@ const TRANSFER: PipelineDefinition[] = [
   definePipeline({ name: "stage", steps: ["test.as", "transfer.stage"] }),
   definePipeline({ name: "checkTransfer", steps: ["test.as", "transfer.check"] }),
   definePipeline({ name: "confirmTransfer", steps: ["test.as", "transfer.confirm"] }),
+  definePipeline({ name: "cancelTransfer", steps: ["test.as", "transfer.cancel"] }),
+  definePipeline({ name: "retryTransfer", steps: ["test.as", "transfer.retry"] }),
   definePipeline({ name: "readJob", steps: ["test.as", "transfer.job"] }),
   definePipeline({ name: "readReport", steps: ["test.as", "transfer.report"] }),
   definePipeline({ name: "advanceTransfers", steps: ["transfer.advance"] }),
@@ -99,6 +113,7 @@ const LOOKUP = { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.
 const booted: Kestrel[] = [];
 
 afterEach(async () => {
+  beforeWrite = undefined;
   for (const kestrel of booted.splice(0)) await kestrel.stop();
 });
 
@@ -141,6 +156,7 @@ const GAP = { title: "", status: "published" };
 
 type Locales = Record<string, Record<string, unknown>>;
 interface File {
+  order?: string[];
   pages?: Record<string, Locales>;
   articles?: Record<string, Locales>;
   news?: Record<string, Locales>;
@@ -148,9 +164,9 @@ interface File {
   settings?: Locales;
 }
 
-function transferFile({ settings, ...collections }: File): Uint8Array {
+function transferFile({ settings, order = ["de", "en"], ...collections }: File): Uint8Array {
   const multi = Object.entries(collections).map(([name, documents]) => [name, Object.entries(documents).map(([id, locales]) => ({ id, locales }))] as const);
-  const areas = Object.fromEntries(multi.map(([name, documents]) => [name, { kind: "multi", locales: ["de", "en"], fields: name === "notes" ? { title: "text", owner: "text" } : { title: "text", status: "enum" }, count: documents.length }]));
+  const areas = Object.fromEntries(multi.map(([name, documents]) => [name, { kind: "multi", locales: order, fields: name === "notes" ? { title: "text", owner: "text" } : { title: "text", status: "enum" }, count: documents.length }]));
   const content: Record<string, unknown> = { ...Object.fromEntries(multi), ...(settings === undefined ? {} : { settings: [{ locales: settings }] }) };
   const single = settings === undefined ? {} : { settings: { kind: "single", locales: ["de", "en"], fields: { title: "text" }, count: 1 } };
   const manifest = { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: "2026-12-01T10:00:00.000Z", areas: { content: { ...areas, ...single }, users: { count: 0 } } };
@@ -199,6 +215,22 @@ class Job {
   async confirm(conflictMode = "skip"): Promise<ReportEntry[]> {
     await this.run("confirmTransfer", { body: { conflictMode } });
     await this.until("finished");
+    return this.report();
+  }
+
+  async cancel(): Promise<void> {
+    await this.run("cancelTransfer");
+  }
+
+  async retry(): Promise<ReportEntry[]> {
+    await this.run("retryTransfer");
+    await this.until("finished");
+    return this.report();
+  }
+
+  async start(conflictMode: string, end: string): Promise<ReportEntry[]> {
+    await this.run("confirmTransfer", { body: { conflictMode } });
+    await this.until(end);
     return this.report();
   }
 
@@ -310,6 +342,96 @@ describe("transfer/default importing entries with empty required fields", () => 
     expect(outcomes(entries)).toEqual(["skipped: incomplete"]);
     expect(entries[0]?.problems.incomplete).toEqual({ action: "skip", gaps: [{ locale: "de", paths: ["/title"], total: 1 }], total: 1 });
     expect(await job.stored("news", ONE)).toMatchObject({ title: "Alt", status: "published" });
+  });
+});
+
+describe("transfer/default completing a stored draft whose languages share the state", () => {
+  const HELD = { reason: "incomplete", document: ONE, field: "status", value: "published", written: "draft" };
+  const text = (title: string) => ({ title, status: "published" });
+
+  async function draft(texts: Record<string, string>, locales = ["de", "en"]): Promise<Kestrel> {
+    const kestrel = await boot({ locales });
+    const stored = Object.fromEntries(Object.entries(texts).map(([locale, title]) => [locale, { title, status: "draft" }]));
+    await (await Job.checked(kestrel, { order: locales, articles: { [ONE]: stored } })).confirm();
+    return kestrel;
+  }
+
+  const ORDERS = [["de", "en"], ["en", "de"]];
+
+  it.each(ORDERS)("takes it live with the entry that fills the last gap and leaves no note, listed %s, %s", async (...order) => {
+    const kestrel = await draft({ de: "Alt", en: "" });
+    const job = await Job.checked(kestrel, { order, articles: { [ONE]: { de: text("Neu"), en: text("New") } } });
+    expect(await job.counts()).toEqual({ skipped: 0, offline: 0, offlineOverwrite: 0 });
+    const entries = await job.confirm("overwrite");
+    expect(entries.map((entry) => [entry.locale, entry.outcome, entry.notes])).toEqual([["de", "updated", []], ["en", "updated", []]]);
+    expect(await job.stored("articles", ONE, "en")).toMatchObject({ title: "New", status: "published" });
+  });
+
+  it.each(ORDERS)("keeps it offline and says so when the entry with the missing text fails, listed %s, %s", async (...order) => {
+    const kestrel = await draft({ de: "Alt", en: "" });
+    const job = await Job.checked(kestrel, { order, articles: { [ONE]: { de: text("Neu"), en: text(REFUSED) } } });
+    const entries = await job.confirm("overwrite");
+    expect(entries.map((entry) => [entry.locale, entry.outcome, entry.notes])).toEqual([["de", "updated", [{ ...HELD, locale: "de" }]], ["en", "failed", []]]);
+    expect(await job.stored("articles", ONE)).toMatchObject({ title: "Neu", status: "draft" });
+    expect(await job.stored("articles", ONE, "en")).toMatchObject({ title: "" });
+  });
+
+  it.each(ORDERS)("keeps it offline and says so when the job is cancelled before that entry ran, listed %s, %s", async (...order) => {
+    const kestrel = await draft({ de: "Alt", en: "" });
+    const job = await Job.checked(kestrel, { order, articles: { [ONE]: { de: text("Neu"), en: text("New") } } });
+    beforeWrite = async () => {
+      beforeWrite = undefined;
+      await job.cancel();
+    };
+    const running = () => job.report().then((entries) => entries.some((entry) => entry.outcome === null));
+    await job.start("overwrite", "cancelled");
+    await expect.poll(running).toBe(false);
+    const entries = await job.report();
+    expect(entries.map((entry) => [entry.locale, entry.outcome, entry.notes])).toEqual([["de", "updated", [{ ...HELD, locale: "de" }]], ["en", "cancelled", []]]);
+    expect(await job.stored("articles", ONE)).toMatchObject({ title: "Neu", status: "draft" });
+    expect(await job.stored("articles", ONE, "en")).toMatchObject({ title: "" });
+  });
+
+  it("goes live with the retry of the failed entry, and the note is gone", async () => {
+    const kestrel = await draft({ de: "Alt", en: "" });
+    let refuse = true;
+    const job = await Job.checked(kestrel, { articles: { [ONE]: { de: text("Neu"), en: text("New") } } });
+    beforeWrite = async () => {
+      if (refuse && (await job.stored("articles", ONE))?.title === "Neu") throw new Error("the target is down");
+    };
+    expect((await job.confirm("overwrite")).map((entry) => [entry.outcome, entry.notes.length])).toEqual([["updated", 1], ["failed", 0]]);
+    refuse = false;
+    expect((await job.retry()).map((entry) => [entry.outcome, entry.notes.length])).toEqual([["updated", 0], ["updated", 0]]);
+    expect(await job.stored("articles", ONE)).toMatchObject({ status: "published" });
+  });
+
+  it("takes it live at once when no stored text has a gap, whatever becomes of the other entries", async () => {
+    const kestrel = await draft({ de: "", en: "Old" });
+    const job = await Job.checked(kestrel, { articles: { [ONE]: { de: text("Neu"), en: text(REFUSED) } } });
+    expect((await job.confirm("overwrite")).map((entry) => [entry.outcome, entry.notes])).toEqual([["updated", []], ["failed", []]]);
+    expect(await job.stored("articles", ONE, "en")).toMatchObject({ title: "Old", status: "published" });
+  });
+
+  it.each([
+    ["live once all three languages are there", "Neuf", ["updated", "updated", "updated"], 0, "published"],
+    ["offline while the third is missing", REFUSED, ["updated", "updated", "failed"], 1, "draft"],
+  ])("takes a document in three languages %s", async (_, french, outcome, notes, state) => {
+    const kestrel = await draft({ de: "Alt", en: "", fr: "" }, ["de", "en", "fr"]);
+    const job = await Job.checked(kestrel, { order: ["de", "en", "fr"], articles: { [ONE]: { de: text("Neu"), en: text("New"), fr: text(french) } } });
+    const entries = await job.confirm("overwrite");
+    expect(entries.map((entry) => entry.outcome)).toEqual(outcome);
+    expect(entries.map((entry) => entry.notes.length)).toEqual([notes, notes, 0]);
+    expect(await job.stored("articles", ONE)).toMatchObject({ status: state });
+  });
+
+  it.each([["Neu", ["created", "updated"], "published"], [REFUSED, ["failed: null", "skipped: parent-not-imported"], undefined]])("writes the default language of a new document first, wherever the file lists it: %s", async (german, outcome, state) => {
+    const kestrel = await boot();
+    const job = await Job.checked(kestrel, { order: ["en", "de"], articles: { [ONE]: { en: text("New"), de: text(german) } } });
+    const entries = await job.confirm();
+    expect(entries.map((entry) => entry.locale)).toEqual(["de", "en"]);
+    expect(outcomes(entries)).toEqual(outcome);
+    expect(entries.flatMap((entry) => entry.notes)).toEqual([]);
+    expect((await job.stored("articles", ONE))?.status).toBe(state);
   });
 });
 

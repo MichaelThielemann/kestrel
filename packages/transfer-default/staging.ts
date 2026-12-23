@@ -19,6 +19,8 @@ export interface StageInput {
   blobs: Blobstore;
   jobId: string;
   config: TransferConfig;
+  /** The default locale of the content model, when there is one. */
+  defaultLocale?: string | undefined;
 }
 
 /** The size of one blob a staged media file is cut into. */
@@ -211,7 +213,7 @@ export async function stageArchive(input: StageInput, source: ByteSource): Promi
   const problem = membersProblem(manifest, members);
   if (problem !== null) return problem;
   const listed = manifest.members ?? {};
-  const writer = new EntryWriter(input.db, input.jobId, manifest, input.config.maxImportEntries);
+  const writer = new EntryWriter(input.db, input.jobId, manifest, input.config.maxImportEntries, input.defaultLocale);
   const each = async (name: string, onLine: (value: unknown, origin: Origin) => ReturnType<EntryWriter["user"]>) => {
     const member = members.get(name);
     if (member === undefined) return null;
@@ -258,7 +260,7 @@ export async function stageJson(input: StageInput, source: ByteSource): Promise<
   if (!parsed.ok) return refusal(parsed.reason, parsed.message);
   const manifest = parsed.manifest;
   if ((manifest.areas.media?.count ?? 0) > 0) return refusal("format", "media need the archive shape; the JSON shape carries no files");
-  const writer = new EntryWriter(input.db, input.jobId, manifest, input.config.maxImportEntries);
+  const writer = new EntryWriter(input.db, input.jobId, manifest, input.config.maxImportEntries, input.defaultLocale);
   const each = async (member: string, values: readonly unknown[], write: (value: unknown, origin: Origin) => ReturnType<EntryWriter["user"]>) => {
     for (const [index, value] of values.entries()) {
       const origin = { member, line: index + 1 };

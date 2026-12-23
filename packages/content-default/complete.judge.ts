@@ -75,7 +75,7 @@ export interface Save {
   /** What is stored before the write; `null` when the write stores the document first. */
   stored: StoredDocument | null;
   given: Readonly<Record<string, unknown>>;
-  /** Languages other writes bring the document in, so that this one does not answer for them. */
+  /** Languages other entries of the same file bring the document in, for a check that writes nothing; a write leaves them out and judges what is stored. */
   elsewhere?: readonly string[];
   /** Whether another write stores the document first, so that a shared field this one leaves out may be filled by then. */
   follows?: boolean;

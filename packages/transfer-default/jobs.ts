@@ -14,7 +14,7 @@ import type { ImportGaps } from "@michaelthielemann/kestrel-contracts/importGaps
 import type { FoundRef, ImportCheck, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { TransferConfig } from "./config.ts";
 import { checkPipelineOf, CONTENT_KINDS, scheduledEvent, type RouteKind, type TransferRoute } from "./derive.ts";
-import { documentOf, eventData, isStored, LANDED, withLines } from "./entryRun.ts";
+import { documentOf, dropSettledNotes, eventData, isStored, LANDED, withLines } from "./entryRun.ts";
 import { failureLine } from "./failureLine.ts";
 import { omittedFields, storedHiddenBlocks } from "./hidden-blocks.ts";
 import { holdSharedOffline, INCOMPLETE, refusedGaps } from "./incomplete.ts";
@@ -76,9 +76,9 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     return isErr(updated) ? updated.error : null;
   };
 
-  const entriesOf = async (job: JobRow, row: EntryRow): Promise<Result<EntryRow[], KestrelError>> => {
+  const entriesOf = async (row: EntryRow): Promise<Result<EntryRow[], KestrelError>> => {
     const area = primaryArea(row);
-    const filter = { jobId: job.id, area, ...(area === "content" ? { collection: row.collection } : {}), sourceId: row.sourceId };
+    const filter = { jobId: row.jobId, area, ...(area === "content" ? { collection: row.collection } : {}), sourceId: row.sourceId };
     const found = await db.findMany<EntryRow>(ENTRIES, filter, { sort: { n: "asc" } });
     return isErr(found) ? found : ok(found.value.items);
   };
@@ -497,7 +497,11 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       patch = { state: "settled", outcome: "failed", failure: fail, passes };
     }
     const updated = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, runId: event.runId, state: "running" }, { ...patch, updatedAt: now() });
-    return isErr(updated) ? updated.error : null;
+    if (isErr(updated)) return updated.error;
+    if (deps.content === undefined || row.area !== "content" || (row.parent === null && row.notes === null) || row.pass === "check" || event.status >= 400) return null;
+    const entries = await entriesOf(row);
+    const settled = isErr(entries) ? entries : await dropSettledNotes(db, deps.content, entries.value);
+    return isErr(settled) ? settled.error : null;
   };
 
   return {
@@ -558,7 +562,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
         const spent = await settle(row, { state: "settled", ...(event.pass === "check" ? { check: { status: "invalid", reason: "attempts" } } : { outcome: "failed" }) });
         return spent === null ? ok({ skipped: "attempts" }) : err(spent);
       }
-      const entries = await entriesOf(job.value, row);
+      const entries = await entriesOf(row);
       if (isErr(entries)) return entries;
       const target = targetOf(job.value, row, entries.value[0] ?? null, event.pass);
       const claimed = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, state: { in: ["scheduled", "retrying"] }, generation: event.generation, attempts: row.attempts }, { state: "running", runId, claimedAt: now(), attempts: row.attempts + 1, claims: row.claims + (event.pass === "import" ? 1 : 0), targetId: target, updatedAt: now() });

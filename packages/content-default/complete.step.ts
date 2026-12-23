@@ -44,7 +44,8 @@ function judgeImported(judge: Judge, status: Status | undefined, inFile: Save, {
  * `content.dropTrash` names the gaps in the answer. With `origin=revision` the refusal says what became of the revision.
  * With `origin=new` it judges the request alone, whatever `params.id` names. With `origin=import` an entry of a transfer
  * file that is not live yet is written in the state `initial`, which the report of the entry names, and one that would
- * put a gap into live content is refused.
+ * put a gap into live content is refused. Where the languages share the state, the others are judged as they are stored,
+ * so a document goes live with the entry that fills its last gap.
  */
 export function completeStep(content: JudgingInstance) {
   const model = content.model();
@@ -69,9 +70,8 @@ export function completeStep(content: JudgingInstance) {
       if ((stored !== null || judge.single) && (expected.value.expectedUpdatedAt ?? current) !== current) return ok(ctx);
 
       const save = { saved: saved.value, stored, given: payloadOf(ctx) };
-      const { locales = [], offline = false } = ctx.importedDocument ?? {};
       const judged = origin === "import"
-        ? judgeImported(judge, status, { ...save, elsewhere: locales }, { offline, fileState: status === undefined ? undefined : ctx.body[status.field], keepsState: ctx.transferJob?.mode === "migration" })
+        ? judgeImported(judge, status, save, { offline: ctx.importedDocument?.offline === true, fileState: status === undefined ? undefined : ctx.body[status.field], keepsState: ctx.transferJob?.mode === "migration" })
         : judge.judge(save);
       if (judged === "offline") {
         if (status?.initial === undefined) return ok(ctx);

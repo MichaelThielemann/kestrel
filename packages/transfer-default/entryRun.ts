@@ -1,6 +1,11 @@
 import type { ImportedDocument } from "@michaelthielemann/kestrel-contracts/importGaps";
 import type { TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
-import type { EntryRow, Outcome, Pass } from "./store.ts";
+import type { Content } from "@michaelthielemann/kestrel-contracts/content";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { KestrelError } from "@michaelthielemann/kestrel/errors";
+import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { INCOMPLETE } from "./incomplete.ts";
+import { ENTRIES, type EntryRow, type Outcome, type Pass } from "./store.ts";
 
 /** The outcomes of an entry whose document or medium the target holds as the file does. */
 export const LANDED: readonly Outcome[] = ["created", "updated", "unchanged", "deferred"];
@@ -26,9 +31,34 @@ export function withLines(stored: TransferReportLine[] | null, lines: TransferRe
   return { notes: [...(stored ?? []), ...lines.filter((line) => !known.has(JSON.stringify(line)))] };
 }
 
+/**
+ * Removes the note `incomplete` from the entries of one document where the document holds the state the file names.
+ * Call it when the notes of an ended run are stored: of runs that end side by side, the last one then sees every note.
+ * A row that another run writes in the meantime is left to that run.
+ */
+export async function dropSettledNotes(db: Persistence, content: Content, rows: readonly EntryRow[]): Promise<Result<void, KestrelError>> {
+  for (const row of rows) {
+    const { collection, notes } = row;
+    if (collection === null || notes === null) continue;
+    const kept: TransferReportLine[] = [];
+    for (const line of notes) {
+      if (line.reason !== INCOMPLETE || line.field === undefined) {
+        kept.push(line);
+        continue;
+      }
+      const found = await content.get(collection, line.document, line.locale === undefined ? {} : { locale: line.locale });
+      if (isErr(found)) return found;
+      if (found.value?.[line.field] !== line.value) kept.push(line);
+    }
+    if (kept.length === notes.length) continue;
+    const updated = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, updatedAt: row.updatedAt }, { notes: kept });
+    if (isErr(updated)) return updated;
+  }
+  return ok(undefined);
+}
+
 /** What the run of the content entry `row` gets to know of its document from `rows`, every entry the file has of it. */
 export function documentOf(row: EntryRow, rows: readonly EntryRow[]): ImportedDocument {
-  const lands = rows.filter((other) => other.outcome === null || LANDED.includes(other.outcome));
   const incomplete = row.check?.incomplete;
-  return { locales: lands.flatMap((other) => (other.locale === null ? [] : [other.locale])), offline: incomplete?.action === "offline" && incomplete.shared === true };
+  return { locales: rows.flatMap((other) => (other.locale === null ? [] : [other.locale])), offline: incomplete?.action === "offline" && incomplete.shared === true };
 }

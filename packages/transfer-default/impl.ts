@@ -322,10 +322,11 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
       if (claimed.value !== 1) return err(failure("CONFLICT", "transfer/default: the upload is not complete, or it is staged already", { details: { reason: "phase", phase: row.phase } }));
       const source = partSource(blobs, row.parts);
       const head = await source.read(0, Math.min(4, source.size));
+      const stage = { db, blobs, jobId, config, defaultLocale: deps.content?.model().defaultLocale };
       let outcome: StageOutcome;
       if (!head.ok) outcome = { error: head.error };
-      else if (ZIP_MAGIC.every((byte, at) => head.bytes[at] === byte)) outcome = await stageArchive({ db, blobs, jobId, config }, source);
-      else outcome = await stageJson({ db, blobs, jobId, config }, source);
+      else if (ZIP_MAGIC.every((byte, at) => head.bytes[at] === byte)) outcome = await stageArchive(stage, source);
+      else outcome = await stageJson(stage, source);
       if ("ok" in outcome) {
         const removed = await removeParts(jobId);
         if (removed !== null) return err(removed);

@@ -153,14 +153,22 @@ describe("content.complete: an entry of a transfer file", () => {
     expect(await stored(content, "articles")).toMatchObject({ status: "draft", title: "Zeiten" });
   });
 
-  it("takes a document live whose default language the file brings later, and none whose default language is missing", async () => {
-    const both = await boot();
-    const english = { type: "articles", locale: "en", fields: { ...PAGE, title: "Hours" } };
-    expect((await importOne(both, { ...english, file: { locales: ["en", "de"], offline: false } })).lines).toEqual([]);
-    expect(await stored(both, "articles", "en")).toMatchObject({ status: "published" });
-    const alone = await boot();
-    expect((await importOne(alone, english)).lines).toMatchObject([{ written: "draft" }]);
-    expect(await stored(alone, "articles", "en")).toMatchObject({ status: "draft" });
+  it("takes a document whose languages share the state live only with the entry that fills its last gap", async () => {
+    const content = await boot();
+    const file = { locales: ["en", "de"], offline: false };
+    const english = await importOne(content, { type: "articles", locale: "en", fields: { ...PAGE, title: "Hours" }, file });
+    expect(english.lines).toEqual([{ reason: "incomplete", document: ID, locale: "en", field: "status", value: "published", written: "draft" }]);
+    expect(await stored(content, "articles", "en")).toMatchObject({ status: "draft", title: "Hours" });
+    const german = await importOne(content, { type: "articles", fields: PAGE, file }, "update");
+    expect(german.lines).toEqual([]);
+    expect(await stored(content, "articles", "en")).toMatchObject({ status: "published" });
+  });
+
+  it("does not wait for a language of the file that is not stored yet", async () => {
+    const content = await boot();
+    const { lines } = await importOne(content, { type: "articles", fields: PAGE, file: { locales: ["de", "en"], offline: false } });
+    expect(lines).toEqual([]);
+    expect(await stored(content, "articles")).toMatchObject({ status: "published" });
   });
 });
 
