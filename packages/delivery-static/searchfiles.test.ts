@@ -771,7 +771,7 @@ describe("the text kept in memory", () => {
 
   it("stays below its bound, and a page beyond the bound is still in the file", async () => {
     const s = setUp([page("a", "x".repeat(8)), page("b", "y".repeat(8))], 10);
-    expect(expectOk(await s.files.exportAll())).toMatchObject({ entries: 2 });
+    expect(expectOk(await s.files.exportAll())).toEqual({ entries: 2, files: expect.any(String) as unknown });
     expect(s.cache.chars).toBe(8);
     expect(new TextDecoder().decode(s.blobs.files.get("_search/de.json"))).toContain("yyyyyyyy");
   });
