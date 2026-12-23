@@ -14,7 +14,9 @@ import contentModule from "@michaelthielemann/kestrel-content-default";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeBlobstore, type FakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
+import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
 import eventsQueue from "@michaelthielemann/kestrel-events-queue";
 import imagesModule from "@michaelthielemann/kestrel-images-default";
@@ -24,6 +26,7 @@ import referencesModule from "@michaelthielemann/kestrel-references-default";
 import type { ReportEntry } from "./control.ts";
 import { deriveTransferPipelines, moduleOfSteps, type ExportRoute, type TransferRoute } from "./derive.ts";
 import module from "./module.ts";
+import { JOBS } from "./store.ts";
 import { provesObjectBinding } from "../../scripts/objectBinding.globalSetup.ts";
 
 const blobstore = defineModule({
@@ -383,15 +386,20 @@ describe("transfer/default export", () => {
     expect(kestrel.describe().warnings).toEqual(kestrel.warnings);
   });
 
-  it("fails an export at once when the store refuses the read of a file for good, and the next one succeeds after the fix", async () => {
+  it.each([
+    ["at once when the store refuses the read of a file for good", Object.assign(new Error("Access Denied"), { name: "AccessDenied" }), "access denied", (attempts: number) => attempts === 1],
+    ["after several attempts when the store cannot answer the read of a file for now", Object.assign(new Error("Slow Down"), { name: "SlowDown" }), "busy", (attempts: number) => attempts > 1],
+  ])("fails an export %s, and the next one succeeds after the fix", async (_when, cause, text, expectedAttempts) => {
     const source = await boot();
     const admin = await user(source, "admin", ["admin"]);
     await seed(source, admin);
     const headers = { "x-user-id": admin };
     const blobs = boundaryCast<FakeBlobstore>(source.contracts.get(BLOBSTORE), "host");
-    blobs.failWith(Object.assign(new Error("Access Denied"), { name: "AccessDenied" }));
-    const { job } = await exported(source, headers, { media: true });
-    expect(job).toMatchObject({ phase: "failed", failure: { reason: "read", message: expect.stringContaining("access denied") as unknown } });
+    blobs.failWith(cause);
+    const { id, job } = await exported(source, headers, { media: true });
+    expect(job).toMatchObject({ phase: "failed", failure: { message: expect.stringContaining(text) as unknown } });
+    const row = expectOk(await source.contracts.get(PERSISTENCE).findOne<{ id: string; attempts: number }>(JOBS, { id }));
+    expect(row?.attempts).toSatisfy(expectedAttempts);
     blobs.recover();
     expect((await exported(source, headers, { media: true })).job).toMatchObject({ phase: "finished", counts: { media: 1 } });
   });
