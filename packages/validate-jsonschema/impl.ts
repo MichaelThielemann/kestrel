@@ -1,13 +1,13 @@
 import { watch as fsWatch } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
-import { Ajv2020, type ErrorObject, type ValidateFunction } from "ajv/dist/2020.js";
+import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { Problem, Validate, Validation } from "@michaelthielemann/kestrel-contracts/validate";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
-import { compileGaps, type GapFinder } from "./gaps.ts";
+import { compileWithGaps, type CompiledWithGaps } from "./gaps.ts";
 import { sanitize, sanitizeBySchema } from "./sanitize.ts";
 
 export type { Problem, Validation };
@@ -216,15 +216,12 @@ function newAjv(): Ajv2020 {
   return ajv;
 }
 
-interface Compiled {
+interface Compiled extends CompiledWithGaps {
   schema: Record<string, unknown>;
-  fn: ValidateFunction;
-  findGaps: GapFinder | undefined;
 }
 
 function compileSchema(schema: Record<string, unknown>): Compiled {
-  const tagged = boundaryCast<object>(withDiscriminators(schema), "json");
-  return { schema, fn: newAjv().compile(tagged), findGaps: compileGaps(newAjv(), tagged) };
+  return { schema, ...compileWithGaps(newAjv(), boundaryCast<object>(withDiscriminators(schema), "json")) };
 }
 
 async function loadSchema(path: string): Promise<Compiled> {

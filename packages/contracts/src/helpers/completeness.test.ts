@@ -25,6 +25,11 @@ describe("documentGaps", () => {
     expect(documentGaps(RULES, { body: [{ text: "a" }, { text: "" }], tags: [], title: null })).toEqual({ paths: ["/title", "/tags", "/body/1/text", "/a~1b"], total: 4 });
   });
 
+  it("takes a field the document does not hold for empty, also one named like an inherited member", () => {
+    const fields: GapRules["fields"] = Object.fromEntries([["constructor", { type: "text", required: true }]]);
+    expect(documentGaps({ type: "notes", fields }, {})).toEqual({ paths: ["/constructor"], total: 1 });
+  });
+
   it("names the field itself for a value that is too large to look into", () => {
     const completeness = createFakeCompleteness({ "notes.body": { entries: { required: ["text"] } } }, { maxNodes: 2 });
     expect(documentGaps({ ...RULES, completeness }, { ...FULL, body: [{ text: "a" }, { text: "b" }] })).toEqual({ paths: ["/body"], total: 1 });

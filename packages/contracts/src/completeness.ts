@@ -4,8 +4,9 @@ import { defineContract } from "@michaelthielemann/kestrel/defineContract";
 export interface Gaps {
   /**
    * JSON Pointers (RFC 6901) from the value down to each empty place, in the order of the value: the entries of a list
-   * by index, the members of an object as the object holds them, and the members it lacks after those. Every call with
-   * an equal value answers the same list.
+   * by index, the members an object holds in the order of `Object.keys`, and after them the members it lacks, sorted by
+   * name in code unit order. Nothing else decides the order, so providers with the same rules answer the same list, and
+   * two objects whose members stand in a different order may get different ones.
    */
   paths: string[];
   /** How many places are empty, counted also where `paths` names fewer. */
@@ -13,10 +14,10 @@ export interface Gaps {
 }
 
 /**
- * Looks inside stored values for required places that hold nothing. A place holds nothing when it is missing or holds
- * `null`, `""` or `[]`; `false`, `0` and blank text are values. Which places are required, and when, is the provider's
- * knowledge. Whether the field itself may be empty is the content model's, so it is not judged here. A value of the
- * wrong type or shape is no gap; `validate@1` judges that.
+ * Looks inside stored values for required places that hold nothing. A place holds nothing when its object has no own
+ * member of that name, or one that is `null`, `""` or `[]`; `false`, `0` and blank text are values. Which places are
+ * required, and when, is the provider's knowledge. Whether the field itself may be empty is the content model's, so it
+ * is not judged here. A value of the wrong type or shape is no gap; `validate@1` judges that.
  */
 export interface Completeness {
   /**

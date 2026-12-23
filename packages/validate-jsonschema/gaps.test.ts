@@ -120,6 +120,8 @@ describe("x-kestrel-filled", () => {
     for (const names of ["title", [], [1], ["a", "a"]]) await expect(make({ "notes.body": { "x-kestrel-filled": names } })).rejects.toThrow(SchemaLoadError);
     await expect(make({ "notes.body": { "x-kestrel-filled": ["a"], "x-kestrel-filled-unless": "off" } })).rejects.toThrow(SchemaLoadError);
     await expect(make({ "notes.body": { "x-kestrel-filled-unless": "off" } })).rejects.toThrow(SchemaLoadError);
+    await expect(make({ "notes.body": { "x-kestrel-filled": ["a"], "x-kestrel-filled-unless": { type: "nothing" } } })).rejects.toThrow(SchemaLoadError);
+    await expect(make({ "notes.body": { "x-kestrel-filled": ["a"], "x-kestrel-filled-unless": { $ref: "#/$defs/gone" } } })).rejects.toThrow(SchemaLoadError);
   });
 });
 
@@ -135,6 +137,49 @@ describe("x-kestrel-filled-unless", () => {
     const validator = await make({ "notes.body": TREE });
     const many = Array.from({ length: 12 }, (_, index) => ({ ...card({ title: "" }), ...(index === 1 ? { off: true } : {}) }));
     expect(paths(validator, many)).toEqual(many.flatMap((_, index) => (index === 1 ? [] : [`/${index}/props/title`])));
+  });
+
+  it("leaves an alternative that holds an exempt object as good as it is", async () => {
+    const off: Schema = { properties: { off: { const: true } }, required: ["off"] };
+    const items: Schema = { type: "array", items: { type: "object", "x-kestrel-filled": ["label"], "x-kestrel-filled-unless": off } };
+    const link: Schema = { type: "object", properties: { items }, "x-kestrel-filled": ["url"] };
+    const page: Schema = { type: "object", properties: { items }, "x-kestrel-filled": ["page"] };
+    for (const [first, second] of [[link, page], [page, link]]) {
+      const validator = await make({ "notes.body": { anyOf: [first, second] } });
+      expect(paths(validator, { url: "u", items: [{ off: true }] })).toEqual([]);
+      expect(paths(validator, { items: [{ off: true }] })).toEqual(["/page", "/url"]);
+      expect(paths(validator, { url: "u", items: [{ off: true }, {}] })).toEqual(["/items/1/label", "/page"]);
+    }
+  });
+
+  it("does not turn a condition of the schema round that looks at an exempt object", async () => {
+    const entry: Schema = { type: "object", required: ["kind"], "x-kestrel-filled-unless": { properties: { off: { const: true } }, required: ["off"] } };
+    const validator = await make({ "notes.body": { if: { properties: { entry }, required: ["entry"] }, then: { "x-kestrel-filled": ["title"] } } });
+    expect(paths(validator, { entry: { kind: "a" } })).toEqual(["/title"]);
+    expect(paths(validator, { entry: { kind: "a", off: true } })).toEqual(["/title"]);
+    expect(paths(validator, { entry: { off: true } })).toEqual([]);
+  });
+
+  it("holds for an object whatever part of the schema names the exemption", async () => {
+    const validator = await make({ "notes.body": { "x-kestrel-filled": ["a"], allOf: [{ "x-kestrel-filled": ["b"] }, { "x-kestrel-filled-unless": { required: ["off"] } }] } });
+    expect(paths(validator, { off: 1 })).toEqual([]);
+    expect(paths(validator, {})).toEqual(["/a", "/b"]);
+  });
+
+  it("adds nothing to what the check of a write accepts", async () => {
+    const schema: Schema = { type: "object", properties: { a: { type: "string" } }, unevaluatedProperties: false };
+    const keyed = await make({ "notes.body": { ...schema, "x-kestrel-filled": ["a", "off"], "x-kestrel-filled-unless": { properties: { off: { const: true } }, required: ["off"] } } });
+    const plain = await make({ "notes.body": schema });
+    for (const value of [{ a: "" }, { a: "x", off: true }, { off: 1 }, {}, "text"]) {
+      expect(keyed.check("notes.body", value)).toEqual(plain.check("notes.body", value));
+      keyed.gaps("notes.body", value, 10);
+      expect(keyed.check("notes.body", value)).toEqual(plain.check("notes.body", value));
+    }
+  });
+
+  it("alone asks for no place, so a value of any size has no gap", async () => {
+    const validator = await make({ "notes.body": { items: { "x-kestrel-filled-unless": true } } }, { maxNodes: 3 });
+    expect(validator.gaps("notes.body", [1, 2, 3, 4], 10)).toEqual({ paths: [], total: 0 });
   });
 
   it("reads a condition that points into the schema", async () => {

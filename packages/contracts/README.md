@@ -142,7 +142,8 @@ upload is treated as — the identified type when a declared image type or PDF h
 type, the declared value otherwise — and `contentMatchesMediaType` whether the bytes are the declared
 type.
 `helpers/completeness` says what an empty required place is, for a server and a browser alike: `isEmptyValue` holds for
-a missing value, `null`, `""` and `[]`, never for `false`, `0` or blank text. `documentGaps({ type, fields, completeness? },
+a missing value, `null`, `""` and `[]`, never for `false`, `0` or blank text, and `isEmptyMember(object, name)` for a
+member that is one of these or that the object only inherits. `documentGaps({ type, fields, completeness? },
 document, limit?)` answers the required fields of a document that hold nothing and the empty places a `completeness@1`
 provider finds inside the others, as `{ paths, total }` with JSON Pointers from the document down, at most `limit`
 (`GAP_LIMIT`, 50) by path. It asks the provider only for fields the provider lists, and judges the document as it is
@@ -274,7 +275,7 @@ first `id` and an early end when the visitor answers `"stop"`; a page's error an
 `helpers/mediaType` (`parseMediaType`, `mediaTypeEssence`, `canonicalMediaType`, `publicFormOf`,
 `mediaTypeMatches`, `mediaTypeAllowed`, `isMediaTypePattern`, `sniffMediaType`, `verifiedMediaType`, `contentMatchesMediaType`,
 `EXTENSION_BY_TYPE`, `NEUTRAL_TYPE`, `NEUTRAL_EXTENSION`),
-`helpers/completeness` (`isEmptyValue`, `documentGaps`, `incompleteIn`, `incompleteCause`, `INCOMPLETE_HINT`, `GAP_LIMIT`,
+`helpers/completeness` (`isEmptyValue`, `isEmptyMember`, `documentGaps`, `incompleteIn`, `incompleteCause`, `INCOMPLETE_HINT`, `GAP_LIMIT`,
 `GapRules`, `LocaleGaps`, `Incomplete` — the empty required places of a document, with no runtime imports),
 `helpers/blocks` (`HIDDEN_BLOCK_KEY`, `HIDDEN_BLOCK_SCHEMA`, `isHiddenBlock`, `omitHiddenBlocks`, `omitHiddenBlocksIn`, `countHiddenBlocks`, `hiddenBlockCounts`, `blockFieldProblem`, `OMIT_HIDDEN_BLOCKS_STEP`, `hiddenBlockArgument` —
 the rule for block-tree nodes marked `hidden: true`, with no runtime imports),

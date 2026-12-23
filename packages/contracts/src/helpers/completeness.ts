@@ -22,6 +22,11 @@ export function isEmptyValue(value: unknown): boolean {
   return value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0);
 }
 
+/** Whether an object holds nothing under a name, see {@link isEmptyValue}. What it inherits, such as `constructor`, is not held. */
+export function isEmptyMember(holder: Readonly<Record<string, unknown>>, name: string): boolean {
+  return !Object.hasOwn(holder, name) || isEmptyValue(holder[name]);
+}
+
 /**
  * The empty required places of a document as it stands in one language: the required fields that hold nothing and the
  * empty places inside the others, as JSON Pointers from the document down (`/title`, `/body/2/props/title`), in the
@@ -34,9 +39,8 @@ export function documentGaps(rules: GapRules, document: Readonly<Record<string, 
   const paths: string[] = [];
   let total = 0;
   for (const [field, definition] of Object.entries(fields)) {
-    const value = document[field];
     const pointer = `/${field.replaceAll("~", "~0").replaceAll("/", "~1")}`;
-    if (isEmptyValue(value)) {
+    if (isEmptyMember(document, field)) {
       if (typeof definition === "string" || definition.required !== true) continue;
       total += 1;
       if (paths.length < limit) paths.push(pointer);
@@ -44,7 +48,7 @@ export function documentGaps(rules: GapRules, document: Readonly<Record<string, 
     }
     const target = `${type}.${field}`;
     if (completeness === undefined || !known.has(target)) continue;
-    const inside = completeness.gaps(target, value, limit - paths.length);
+    const inside = completeness.gaps(target, document[field], limit - paths.length);
     total += inside.total;
     for (const path of inside.paths) paths.push(`${pointer}${path}`);
   }

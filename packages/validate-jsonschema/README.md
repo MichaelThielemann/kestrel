@@ -64,7 +64,8 @@ with such a gap is stored; `gaps()` of `completeness@1` reads nothing else of th
   the entries of a list, behind a `$ref`, in the matching branch of a union by `type`, and in the `then` or `else` of
   a condition. The list names at least one member, each once. Do not use it inside `if` or `not`.
 - `"x-kestrel-filled-unless": { … }` on an object schema: an object that matches the given schema has no gaps, and
-  nothing below it has, at any depth. `{ "properties": { "archived": { "const": true } }, "required": ["archived"] }`
+  nothing below it has, at any depth. One part of the schema that says so is enough, also an alternative the value does
+  not match. `{ "properties": { "archived": { "const": true } }, "required": ["archived"] }`
   exempts every object marked `archived: true`. Without `required` an object lacking the member matches as well.
 
 ```json
@@ -80,8 +81,10 @@ with such a gap is stored; `gaps()` of `completeness@1` reads nothing else of th
 
 `gaps("notes.body", [{ "title": "", "rows": [{ "label": "a" }, {}] }], 50)` answers
 `{ paths: ["/0/title", "/0/rows/1/label"], total: 2 }`. In an `anyOf`, or a `oneOf` that is no union by `type`, a value
-that fills one alternative has no gap; a value that fills none is answered with the gaps of every alternative. A field
-whose schema has neither keyword never has a gap. A value over `maxDepth` or `maxNodes` is one gap with the path `""`.
+that matches one alternative and fills its places has no gap; any other value is answered with the gaps of every
+alternative. A value that fills the alternative it is meant for and breaks another rule of it, such as `maxLength`, is
+therefore given the empty places of the others. A union by `type` has no such answer, since only the branch of the
+value's `type` is looked at. A field whose schema has no `x-kestrel-filled` never has a gap. A value over `maxDepth` or `maxNodes` is one gap with the path `""`.
 A keyword of the wrong form stops the boot like any invalid schema.
 
 <!-- kestrel-docs:start -->

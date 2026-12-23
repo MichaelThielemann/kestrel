@@ -14,7 +14,7 @@ export interface RequiredPlaces {
 /** A provider under test. */
 export interface CompletenessUnderTest {
   completeness: Completeness;
-  /** A value larger than the provider looks into; omitted by a provider without a limit. */
+  /** A value larger than the provider looks into, whichever field it stands in; omitted by a provider without a limit. */
   oversized?: unknown;
 }
 
@@ -23,8 +23,9 @@ const ROW: RequiredPlaces = { required: ["label"], members: { parts: { entries: 
 const FIELDS: Readonly<Record<string, RequiredPlaces>> = {
   "notes.body": { entries: { required: ["title", "count", "done", "tags"], members: { rows: { entries: ROW }, range: { required: ["from", "to"] } } } },
   "notes.period": { required: ["from", "to"] },
-  "notes.keys": { required: ["a/b", "c~d"] },
-  "notes.remark": {},
+  "notes.keys": { required: ["c~d", "a/b", "B"] },
+  "notes.inherited": { required: ["toString", "constructor"] },
+  "notes.remark": { members: { rows: { entries: {} } } },
 };
 
 const FULL = { title: "Hours", count: 0, done: false, tags: ["a"] };
@@ -71,7 +72,22 @@ export function completenessContractTests(make: (fields: Readonly<Record<string,
       expect(gaps([{ rows: [{ label: "" }], tags: [], title: "", done: true }]).paths).toEqual(["/0/rows/0/label", "/0/tags", "/0/title", "/0/count"]);
     });
 
-    it("answers the same list for an equal value", () => {
+    it("answers the members an object lacks by name, in code unit order, whatever order the rules name them in", () => {
+      expect(gaps([{ range: {} }]).paths).toEqual(["/0/range/from", "/0/range/to", "/0/count", "/0/done", "/0/tags", "/0/title"]);
+      expect(completeness.gaps("notes.keys", {}, 10).paths).toEqual(["/B", "/a~1b", "/c~0d"]);
+    });
+
+    it("follows the order of the members, so two objects that differ in it alone get two lists", () => {
+      expect(gaps([{ ...FULL, tags: [], title: "" }]).paths).toEqual(["/0/title", "/0/tags"]);
+      expect(gaps([{ tags: [], title: "", count: 0, done: false }]).paths).toEqual(["/0/tags", "/0/title"]);
+    });
+
+    it("asks for an own member, not for one every object inherits", () => {
+      expect(completeness.gaps("notes.inherited", {}, 10)).toEqual({ paths: ["/constructor", "/toString"], total: 2 });
+      expect(completeness.gaps("notes.inherited", { constructor: "a", toString: "b" }, 10)).toEqual({ paths: [], total: 0 });
+    });
+
+    it("answers the same list for the same value", () => {
       const value = [{ rows: [{}, { parts: [{}] }] }, {}];
       const first = gaps(value);
       expect(first.total).toBeGreaterThan(8);
@@ -90,7 +106,7 @@ export function completenessContractTests(make: (fields: Readonly<Record<string,
 
     it("answers paths from the value down, with / and ~ escaped", () => {
       expect(completeness.gaps("notes.period", { from: null, to: 1 }, 10)).toEqual({ paths: ["/from"], total: 1 });
-      expect(completeness.gaps("notes.keys", { "a/b": "", "c~d": "" }, 10)).toEqual({ paths: ["/a~1b", "/c~0d"], total: 2 });
+      expect(completeness.gaps("notes.keys", { "a/b": "", "c~d": "", B: 1 }, 10)).toEqual({ paths: ["/a~1b", "/c~0d"], total: 2 });
     });
 
     it("finds nothing in a null or missing value and in a field without a required place", () => {
@@ -113,6 +129,11 @@ export function completenessContractTests(make: (fields: Readonly<Record<string,
       if (oversized === undefined) return;
       expect(gaps(oversized)).toEqual({ paths: [""], total: 1 });
       expect(gaps(oversized, 0)).toEqual({ paths: [], total: 1 });
+    });
+
+    it("finds nothing in such a value either where no place is required", () => {
+      if (oversized === undefined) return;
+      expect(completeness.gaps("notes.remark", oversized, 10)).toEqual({ paths: [], total: 0 });
     });
 
     it("leaves the value as it was", () => {
