@@ -17,7 +17,7 @@ export const configSchema = z
     /** How long an atomic group may hold the connection once it has it, measured from BEGIN IMMEDIATE. */
     scopeTimeoutMs: z.number().int().min(100).default(5000),
     reportStorageFaults: z.boolean().default(true).describe("Report a failed call with a full disk, an I/O error, a corrupt or foreign database file or a read-only database as not ready in health() until the process restarts; the failing call itself answers as before"),
-    restartOnStorageFault: z.boolean().default(false).describe("Report an I/O error or a corrupt or foreign database file with restartRequired in health(), so a liveness probe restarts the process; only for a disk that a restart rebuilds the database on, as replication restoreOnStart does on an empty ephemeral disk"),
+    restartOnStorageFault: z.boolean().default(false).describe("Report an I/O error or a corrupt or foreign database file with restartRequired in health(), so a liveness probe restarts the process; only for a disk that a restart rebuilds the database on, as replication restoreOnStart does on an empty ephemeral disk. An exhausted quota or file size limit is such an I/O error, although the database is intact: the restart cures it only on a disk that starts empty, where the rows since the last sync are lost, and repeats with the next write on a lasting disk"),
     allowConcurrentProcesses: z.boolean().default(false).describe("Let other processes open the file while this one runs, instead of refusing to start beside them"),
   })
   .strict()

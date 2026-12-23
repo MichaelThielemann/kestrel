@@ -327,7 +327,7 @@
             "restartOnStorageFault": {
               "type": "boolean",
               "default": false,
-              "description": "Report an I/O error or a corrupt or foreign database file with restartRequired in health(), so a liveness probe restarts the process; only for a disk that a restart rebuilds the database on, as replication restoreOnStart does on an empty ephemeral disk"
+              "description": "Report an I/O error or a corrupt or foreign database file with restartRequired in health(), so a liveness probe restarts the process; only for a disk that a restart rebuilds the database on, as replication restoreOnStart does on an empty ephemeral disk. An exhausted quota or file size limit is such an I/O error, although the database is intact: the restart cures it only on a disk that starts empty, where the rows since the last sync are lost, and repeats with the next write on a lasting disk"
             },
             "allowConcurrentProcesses": {
               "type": "boolean",

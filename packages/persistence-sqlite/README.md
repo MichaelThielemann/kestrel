@@ -194,7 +194,10 @@ request, not only for those that write; with `reportStorageFaults: false` a full
 foreign database file with `restartRequired: true`, so a liveness probe restarts the process; a full disk and a
 read-only database stay `restartRequired: false`. Use it only where a restart rebuilds the database, as
 `replication-sqlite` with `restoreOnStart` does on an empty ephemeral disk; it rebuilds only a missing file, so on a
-lasting disk the process would restart again and again without healing.
+lasting disk the process would restart again and again without healing. **An exhausted quota or a file size limit restarts
+the process as well, although the database is intact**: SQLite answers them, `EDQUOT` included, as an I/O error
+(`IOERR_WRITE`), so the reason is `storage-io-failed`. The restart cures that only on a disk that starts empty, and there the
+rows written since the last sync are lost; on a lasting disk it repeats with the next write.
 
 Not included: migrations beyond adding columns, savepoints or nested groups, full-text search.
 

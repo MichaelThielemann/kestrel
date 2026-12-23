@@ -586,7 +586,9 @@ A change in the media library leaves nothing to compare, so every pass exports e
 other files. A file that comes out the same is not written, and `revision` stays. Every export of such a collection also
 marks the pages whose last render read the files in another state than it wrote. So a page follows as well after a crash or
 a lost event, and one that is right is not rendered again. Only while two processes run that list other fields for the
-collection, as in a rolling deploy, each export asks once more for the pages the other process rendered. Comparing costs the
+collection, as in a rolling deploy, each export asks once more for the pages the other process rendered. When the new
+configuration no longer names a file of the media library in a collection, no export marks the pages the old process
+rendered last: once it has ended, run `delivery.markAll:<type>` for the types that read the data files. Comparing costs the
 reads: with 10,000 entries and as many pictures about 1.7 seconds per pass, with 1,000 0.15 seconds. Boot warns
 (`data-media-recovery`) when no trigger runs the step.
 
