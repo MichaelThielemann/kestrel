@@ -1,0 +1,31 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { CONTENT_REASONS } from "./module.ts";
+
+const dir = dirname(fileURLToPath(import.meta.url));
+const sources = readdirSync(dir)
+  .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && file !== "reasons.ts")
+  .map((file) => readFileSync(join(dir, file), "utf8"))
+  .join("\n");
+
+const NOT_IN_DETAILS: readonly string[] = ["differs", "not_found"];
+
+function written(): string[] {
+  return [...sources.matchAll(/\breason:(?! *\{)([^,}\n]*)/g)].flatMap((match) => [...(match[1] ?? "").matchAll(/"([^"]*)"/g)].map((literal) => literal[1] ?? ""));
+}
+
+describe("content/default: details.reason", () => {
+  it("lists every reason the source writes", () => {
+    expect(written().filter((reason) => !Object.hasOwn(CONTENT_REASONS, reason) && !NOT_IN_DETAILS.includes(reason))).toEqual([]);
+  });
+
+  it("uses every listed reason", () => {
+    expect(Object.keys(CONTENT_REASONS).filter((reason) => reason !== "unknown" && !sources.includes(`"${reason}"`))).toEqual([]);
+  });
+
+  it("says for every reason what happened", () => {
+    expect(Object.values(CONTENT_REASONS).filter((situation) => situation === "")).toEqual([]);
+  });
+});

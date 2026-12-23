@@ -15,6 +15,8 @@ import { collectionIndexes, type TypeIndexes } from "./indexes.ts";
 import { check, FIELD_STORAGE } from "./check.ts";
 import { loadModelPlan, MODEL_COLLECTION, refuseStoredValues, settleRenames, writeModel, type Acknowledgements, type ModelFinding } from "./model.ts";
 import { createContentTrash, TRASH_COLLECTION, type ContentTrash, type TrashOptions } from "./trash.ts";
+import type { ContentReason } from "./reasons.ts";
+export { CONTENT_REASONS, type ContentReason } from "./reasons.ts";
 
 /** The members every document carries and the system sets: `id`, `createdAt`, `updatedAt`. A filter or sort may name them on any type. */
 export const SYSTEM_FIELDS: ReadonlySet<string> = new Set(["id", "createdAt", "updatedAt"]);
@@ -305,9 +307,9 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
 
   const single = (typeName: string) => db.findOne<Document>(typeName, {});
 
-  const idTaken = (typeName: string, id: string): Err<KestrelError<"CONFLICT">> => err(failure("CONFLICT", `${typeName}/${id} already exists`, { details: { reason: "exists" } }));
+  const idTaken = (typeName: string, id: string): Err<KestrelError<"CONFLICT">> => err(failure("CONFLICT", `${typeName}/${id} already exists`, { details: { reason: "exists" satisfies ContentReason } }));
   const stale = (typeName: string, id: string, updatedAt: unknown): Err<KestrelError<"CONFLICT">> =>
-    err(failure("CONFLICT", `${typeName}/${id} was changed since it was read`, { details: { reason: "stale", updatedAt: typeof updatedAt === "number" ? updatedAt : null } }));
+    err(failure("CONFLICT", `${typeName}/${id} was changed since it was read`, { details: { reason: "stale" satisfies ContentReason, updatedAt: typeof updatedAt === "number" ? updatedAt : null } }));
 
   const touched = (row: Document): number => Math.max(now(), (typeof row.updatedAt === "number" ? row.updatedAt : 0) + 1);
 
@@ -335,7 +337,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     let existing = await single(typeName);
     if (isErr(existing)) return existing;
     if (existing.value === null) {
-      if (expected !== undefined && expected !== NEVER_STORED) return err(failure("CONFLICT", `${typeName} was never stored`, { details: { reason: "stale", updatedAt: null } }));
+      if (expected !== undefined && expected !== NEVER_STORED) return err(failure("CONFLICT", `${typeName} was never stored`, { details: { reason: "stale" satisfies ContentReason, updatedAt: null } }));
       const at = now();
       const id = singleId(typeName);
       const created = await db.createOne<Document>(typeName, { id, ...toRow(typeName, fields, locale.value), ...stampPatch(typeName, null, fields, locale.value, at, true), createdAt: at, updatedAt: at });
@@ -452,7 +454,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     if (expected !== undefined && existing.value.updatedAt !== expected) return stale(typeName, existing.value.id, existing.value.updatedAt);
     const removal = removalOf(typeName, existing.value, locale);
     if (removal === "absent") return err(failure("NOT_FOUND", `${typeName}/${id} has no ${locale} translation`));
-    if (removal === "last") return err(failure("CONFLICT", `${typeName}/${id}: ${locale} is the last translation – remove the document`, { details: { reason: "lastTranslation" } }));
+    if (removal === "last") return err(failure("CONFLICT", `${typeName}/${id}: ${locale} is the last translation – remove the document`, { details: { reason: "lastTranslation" satisfies ContentReason } }));
     const cleared: Record<string, unknown> = {};
     for (const [field, raw] of Object.entries(type.fields)) {
       const def = contentFieldDefinition(raw);
@@ -469,7 +471,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
 
   const locate = async (typeName: string, id: string | undefined): Promise<Result<Document | null, ContentError>> => {
     if (typeOf(typeName).kind === "single") return single(typeName);
-    if (id === undefined) return err(failure("VALIDATION", "content/default: a multi type needs an id"));
+    if (id === undefined) return err(failure("VALIDATION", `content/default: "${typeName}" is a multi type and needs an id`));
     return db.findOne<Document>(typeName, { id });
   };
 

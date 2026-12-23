@@ -330,3 +330,22 @@ rewriting (see site-default), versioning.
 Used by 21 of 145 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->
+
+## Reasons
+
+`CONTENT_REASONS` lists the values that stand in `details.reason` and as the `reason` of a refused delete. A value is never renamed, a minor release may add some,
+and a client treats one it does not know as `unknown`.
+
+| Reason | Situation |
+|---|---|
+| `exists` | a document with this id is stored |
+| `stale` | the document was changed since it was read |
+| `unique` | another entry holds a value that must be unique |
+| `path` | the public path of an entry to restore is taken or reserved |
+| `conflict` | an entry to restore is refused without a more precise reason |
+| `confirm` | an entry to restore comes back live, which the request has to confirm |
+| `lastTranslation` | the translation to remove is the only one of its document |
+| `invalid-filter-value` | a filter value does not parse for its field |
+| `unsupported-filter-operator` | a field does not take the filter operator |
+| `conflicting-filter-operators` | one field is filtered by two operators |
+| `unknown` | the failure names no reason of this list |

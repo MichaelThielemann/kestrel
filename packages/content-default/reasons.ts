@@ -1,0 +1,16 @@
+/** The values `details.reason`, and the `reason` of a refused delete, take in content/default, with the situation each one stands for. */
+export const CONTENT_REASONS = {
+  exists: "a document with this id is stored",
+  stale: "the document was changed since it was read",
+  unique: "another entry holds a value that must be unique",
+  path: "the public path of an entry to restore is taken or reserved",
+  conflict: "an entry to restore is refused without a more precise reason",
+  confirm: "an entry to restore comes back live, which the request has to confirm",
+  lastTranslation: "the translation to remove is the only one of its document",
+  "invalid-filter-value": "a filter value does not parse for its field",
+  "unsupported-filter-operator": "a field does not take the filter operator",
+  "conflicting-filter-operators": "one field is filtered by two operators",
+  unknown: "the failure names no reason of this list",
+} as const;
+
+export type ContentReason = keyof typeof CONTENT_REASONS;

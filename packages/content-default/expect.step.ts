@@ -2,6 +2,7 @@ import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/con
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import type { ContentDefault } from "./impl.ts";
+import type { ContentReason } from "./reasons.ts";
 
 function expectedUpdatedAt(raw: Context["query"][string]): number | undefined {
   if (typeof raw === "number") return Number.isInteger(raw) && raw >= 0 ? raw : undefined;
@@ -21,7 +22,7 @@ export function expectStep(content: ContentDefault) {
       const stored = await content.get(type, ctx.params.id);
       if (isErr(stored)) return ctx.fail(stored.error);
       if (stored.value === null) return ctx.fail("NOT_FOUND", `${type}/${ctx.params.id} not found`);
-      if (stored.value.updatedAt !== expected) return ctx.fail("CONFLICT", `${type}/${ctx.params.id} was changed since it was read`, { reason: "stale", updatedAt: stored.value.updatedAt });
+      if (stored.value.updatedAt !== expected) return ctx.fail("CONFLICT", `${type}/${ctx.params.id} was changed since it was read`, { reason: "stale" satisfies ContentReason, updatedAt: stored.value.updatedAt });
       return ok(ctx);
     };
   });

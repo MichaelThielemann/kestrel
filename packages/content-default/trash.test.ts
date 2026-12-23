@@ -4,6 +4,8 @@ import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferC
 import type { ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { createContext } from "@michaelthielemann/kestrel/context";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
@@ -13,6 +15,7 @@ import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { createContentDefault, type ContentDefault } from "./impl.ts";
+import { anonymizeTrashActorStep } from "./trash.steps.ts";
 import module, { configSchema } from "./module.ts";
 import { TRASH_COLLECTION } from "./trash.ts";
 
@@ -568,5 +571,34 @@ describe("the translation state of a restored locale", () => {
     expect((await run(restore("document", "content.createWithId:notes"), { params: { entry: document.id } }, instance)).status).toBe(200);
     expect((await run(restore("translation", "content.update:notes"), { params: { entry: sibling?.id } }, instance)).status).toBe(200);
     expect(await stateOf(instance, id)).toEqual(before);
+  });
+});
+
+describe("refusals of the trash steps", () => {
+  it("keeps the config key of a missing trash out of the answer and hands it to the log", async () => {
+    const { instance } = await boot({});
+    const result = await anonymizeTrashActorStep(instance)(createContext({ params: { id: "user-1" } }));
+    expect(result.ok ? null : result.error).toMatchObject({ message: "content.anonymizeTrashActor: the module has no trash", hint: "set trashRetentionDays in the content/default config" });
+  });
+
+  it("names the holder of a unique value and the path that is taken", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance);
+    await run(["content.trash:notes"], { params: { id } }, instance);
+    const entry = (await instance.trash!.selectAll("notes")).ok ? expectOk(await instance.trash!.selectAll("notes")).entries[0]!.id : "";
+    const restore = async (check: ImportCheck) => runPipeline(definePipeline({ name: "test", steps: ["test.check", "content.requireRestorable:notes"] }), { params: { entry } }, {
+      modules: [{ module, instance }],
+      steps: { "test.check": async (ctx: Context) => ok({ ...ctx, importCheck: check }) },
+      writes: { "test.check": ["importCheck"] },
+    });
+    expect((await restore({ status: "conflict", reason: "unique", existingId: "other" })).error).toBe(`notes/${id} cannot be restored: other holds a value that must be unique`);
+    expect((await restore({ status: "conflict", reason: "path", path: { path: "/first", conflict: { reason: "taken", id: "other" } } })).error).toBe(`notes/${id} cannot be restored: path /first is taken or reserved; free the path`);
+  });
+});
+
+describe("a multi type without an id", () => {
+  it("names the type", async () => {
+    const { instance } = await boot();
+    expect(expectErr(await instance.translations.state("notes"), "VALIDATION").message).toBe(`content/default: "notes" is a multi type and needs an id`);
   });
 });

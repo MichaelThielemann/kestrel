@@ -5,6 +5,7 @@ import { first, type Context, type Step } from "@michaelthielemann/kestrel/conte
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import type { ContentDefault } from "./impl.ts";
+import type { ContentReason } from "./reasons.ts";
 
 export const TRANSLATION_REFUSALS_STEP = "content.translationRefusals";
 
@@ -30,7 +31,7 @@ export function translationRefusalsStep(content: Instance, type: string, deleted
     const removal = await content.translationRemoval(type, id, locale);
     if (isErr(removal)) return ctx.fail(removal.error);
     if (removal.value === "absent") return ok(ctx);
-    const translation: TranslationRefusals = { locale, refusals: removal.value === "last" ? [{ reason: "lastTranslation", step, type, id, locale }] : [] };
+    const translation: TranslationRefusals = { locale, refusals: removal.value === "last" ? [{ reason: "lastTranslation" satisfies ContentReason, step, type, id, locale }] : [] };
     return ok({ ...ctx, result: { ...(isRecord(ctx.result) ? ctx.result : {}), translation } });
   };
 }

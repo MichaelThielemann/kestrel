@@ -6,6 +6,7 @@ import { first } from "@michaelthielemann/kestrel/context";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { err, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { SYSTEM_FIELDS } from "./impl.ts";
+import type { ContentReason } from "./reasons.ts";
 
 type Operator = "eq" | "in" | "gte" | "lte";
 type Kind = "text" | "enum" | "number" | "boolean" | "date" | "id" | "timestamp";
@@ -28,7 +29,7 @@ const PARAMETERS = new Set(["limit", "offset", "sort", "locale", "fallback"]);
 const BRACKETED = /^([^[\]]+)\[([^[\]]*)\]$/;
 
 /** The reason in `details.reason` of a `VALIDATION` refusal of a filter value or operator. */
-export const FILTER_REFUSALS = { value: "invalid-filter-value", operator: "unsupported-filter-operator", conflict: "conflicting-filter-operators" } as const;
+export const FILTER_REFUSALS = { value: "invalid-filter-value", operator: "unsupported-filter-operator", conflict: "conflicting-filter-operators" } as const satisfies Record<string, ContentReason>;
 
 /** The names of a `filter=a,b` argument, without repeats; empty when the argument names none. */
 export function filterNames(raw: string): string[] {
@@ -124,13 +125,13 @@ function textOf(raw: unknown): string | undefined {
 
 /** A refused filter parameter: the `details.reason` code, the field and operator it concerns, and the message. */
 export interface FilterRefusal {
-  reason: string;
+  reason: ContentReason;
   field: string;
   operator: string;
   message: string;
 }
 
-function refusal(reason: string, field: string, operator: string, message: string): Result<never, FilterRefusal> {
+function refusal(reason: ContentReason, field: string, operator: string, message: string): Result<never, FilterRefusal> {
   return err({ reason, field, operator, message: `content/default: ${message}` });
 }
 

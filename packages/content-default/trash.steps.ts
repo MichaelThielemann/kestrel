@@ -7,6 +7,8 @@ import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import type { ContentDefault } from "./impl.ts";
 import { TRASH_MAX_IDS, type ContentTrash, type TrashActor, type TrashEntry } from "./trash.ts";
+import type { ContentReason } from "./reasons.ts";
+import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 
 type Instance = ContentDefault & { maxLimit: number; defaultLimit: number };
 
@@ -128,6 +130,12 @@ export function loadTrashStep(content: Instance) {
   });
 }
 
+function conflictCause(check: ImportCheck): string {
+  if (check.reason !== "path") return `${check.existingId ?? "another entry"} holds a value that must be unique`;
+  const path = check.path?.path;
+  return `${typeof path === "string" ? `path ${path}` : "its public path"} is taken or reserved; free the path`;
+}
+
 export function requireRestorableStep(content: Instance) {
   return stepFactory((arg: string) => {
     const { type, live, always } = argumentOf(content, "requireRestorable", arg, ["liveField", "live", "always"]);
@@ -140,10 +148,10 @@ export function requireRestorableStep(content: Instance) {
       const entry: TrashEntry | null = read.value;
       if (entry === null || entry.type !== type) return ctx.fail("NOT_FOUND", `the trash of ${type} has no entry "${entryId}"`);
       const check: ImportCheck = ctx.importCheck ?? { status: "new" };
-      if (check.status === "conflict") return ctx.fail("CONFLICT", `${type}/${entry.documentId} cannot be restored: ${check.reason === "path" ? "its public path is taken or reserved" : "another entry holds a value that must be unique"}`, { reason: check.reason ?? "conflict", ...(check.existingId === undefined ? {} : { existingId: check.existingId }), ...(typeof check.path?.path === "string" ? { path: check.path.path } : {}), ...(check.path?.conflict ? { pathReason: check.path.conflict.reason } : {}), ...(check.path?.conflict?.id === undefined ? {} : { holderId: check.path.conflict.id }) });
+      if (check.status === "conflict") return ctx.fail("CONFLICT", `${type}/${entry.documentId} cannot be restored: ${conflictCause(check)}`, { reason: check.reason ?? "conflict", ...(check.existingId === undefined ? {} : { existingId: check.existingId }), ...(typeof check.path?.path === "string" ? { path: check.path.path } : {}), ...(check.path?.conflict ? { pathReason: check.path.conflict.reason } : {}), ...(check.path?.conflict?.id === undefined ? {} : { holderId: check.path.conflict.id }) });
       if (entry.kind === "document" && check.status !== "new") {
         const same = check.existingId === undefined || check.existingId === entry.documentId;
-        return ctx.fail("CONFLICT", `${type}/${entry.documentId} cannot be restored: ${same ? "it exists again" : "another entry holds a value that must be unique"}`, { reason: same ? "exists" : "unique", existingId: check.existingId ?? entry.documentId });
+        return ctx.fail("CONFLICT", `${type}/${entry.documentId} cannot be restored: ${same ? "it exists again" : `${String(check.existingId)} holds a value that must be unique`}`, { reason: (same ? "exists" : "unique") satisfies ContentReason, existingId: check.existingId ?? entry.documentId });
       }
       const holdsLive = (fields: Record<string, unknown>) => always || (live !== undefined && fields[live.field] === live.value);
       if ((always || live !== undefined) && !confirmed(ctx.query.confirmed)) {
@@ -153,7 +161,7 @@ export function requireRestorableStep(content: Instance) {
           comesBackLive = isErr(stored) ? false : stored.value !== null && holdsLive(stored.value);
         }
         if (comesBackLive) {
-          return ctx.fail("CONFLICT", `${type}/${entry.documentId} is live and comes back live; restore it with confirmed=true`, { reason: "confirm", ...(live === undefined ? {} : { field: live.field, value: live.value }) });
+          return ctx.fail("CONFLICT", `${type}/${entry.documentId} is live and comes back live; restore it with confirmed=true`, { reason: "confirm" satisfies ContentReason, ...(live === undefined ? {} : { field: live.field, value: live.value }) });
         }
       }
       return ok(ctx);
@@ -251,7 +259,7 @@ export const ITEM_SCHEMA: JsonSchema = {
 export function anonymizeTrashActorStep(content: Instance) {
   return async (ctx: Context) => {
     const trash = content.trash;
-    if (trash === undefined) return ctx.fail("VALIDATION", "content.anonymizeTrashActor: the module has no trash; set trashRetentionDays in its config");
+    if (trash === undefined) return ctx.fail(failure("VALIDATION", "content.anonymizeTrashActor: the module has no trash", { hint: "set trashRetentionDays in the content/default config" }));
     const id = ctx.params.id ?? (typeof ctx.payload.id === "string" ? ctx.payload.id : undefined);
     if (id === undefined || id === "") return ctx.fail("VALIDATION", "content.anonymizeTrashActor: no user id in params.id or the event payload");
     const changed = await trash.anonymizeActor(id);
