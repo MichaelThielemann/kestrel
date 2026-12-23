@@ -201,15 +201,17 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       if (isErr(behind)) logger.error("delivery/static: could not tell whether the index files are behind, the recovery pass asks for an export", { error: behind.error.message });
       if (removedEvidence || isErr(behind)) logged("could not record an index export request, a restart before the export loses it", {})(await rt.exportfiles.recordIndexesRequest());
       if (isErr(behind) || behind.value) logged("could not request an index export from the recovery pass", {})(await rt.scheduler.requestIndexFiles());
-      for (const [wanted, id, what, request] of [
-        [config.llms.full, LLMS_FULL_OUTCOME, "llms-full.txt", rt.scheduler.requestLlmsFull],
-        [config.search.enabled, SEARCH_OUTCOME, "search index", rt.scheduler.requestSearchIndex],
+      for (const [wanted, what, isBehind, request] of [
+        [config.llms.full, "llms-full.txt", rt.exportfiles.llmsFullBehind, rt.scheduler.requestLlmsFull],
+        [config.search.enabled, "search index", rt.exportfiles.searchBehind, rt.scheduler.requestSearchIndex],
       ] as const) {
         if (!wanted) continue;
-        const last = await rt.exportfiles.readOutcome(id);
-        if (isErr(last)) logger.error(`delivery/static: could not read the outcome of the last ${what} export`, { error: last.error.message });
-        else if (last.value !== null && last.value.error !== null) logged(`could not request the ${what} export from the recovery pass`, {})(await request());
+        const repeat = await isBehind();
+        if (isErr(repeat)) logger.error(`delivery/static: could not tell whether the last ${what} export still holds, the next recovery pass looks again`, { error: repeat.error.message });
+        else if (repeat.value) logged(`could not request the ${what} export from the recovery pass`, {})(await request());
       }
+      const searchGone = await rt.exportfiles.indexFiles.removeSearchLeftovers();
+      if (isErr(searchGone)) logger.error("delivery/static: could not remove the search index files that are no longer written, the next recovery pass tries again", { error: searchGone.error.message });
       const orphans = await rt.orphans.removeOrphans();
       if (isErr(orphans)) logger.error("delivery/static: the one-time removal of orphaned output files failed, the next recovery pass tries again", { error: orphans.error.message });
       const scanned = await rt.orphans.scanOrphans();

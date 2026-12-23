@@ -18,6 +18,7 @@ import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { createDeliveryStatic, INDEXES_STALE, LLMS_STALE, SEARCH_STALE, STATE, STATUS, type Delivery, type SearchIndexEntry } from "./impl.ts";
 import { configSchema } from "./module.ts";
 import type { IndexEntry, StoredHtml } from "./indexes.ts";
+import { processOn, type Interruption } from "./process.fixture.ts";
 import { createSearchFiles, SearchTextCache, type SearchFileRecord } from "./searchfiles.ts";
 
 const model: ContentModel = {
@@ -95,6 +96,7 @@ interface Options {
   db?: Persistence;
   content?: Content;
   blobs?: Files;
+  through?: { db: Persistence; blobs: Blobstore } | undefined;
   render?: "events" | "background";
   model?: ContentModel;
 }
@@ -134,7 +136,7 @@ async function harness(options: Options = {}) {
   };
   let offset = 0;
   const config = configSchema.parse({ types: { pages: { home: "home", omitHiddenBlocks: ["body"] } }, prefix: "site/", siteUrl: "https://example.org", robots: { policy: "allow" }, precompress: true, search: { enabled: true }, dependencies: { render: options.render ?? "events" }, ...options.config });
-  const delivery = await createDeliveryStatic(config, { content, site, renderer, blobs, db, logger, events }, () => Date.now() + offset);
+  const delivery = await createDeliveryStatic(config, { content, site, renderer, blobs, db, logger, events, ...options.through }, () => Date.now() + offset);
   instances.push(delivery);
   const save = async (values: Record<string, unknown>, locale = "de", id?: string): Promise<string> => {
     const saved = id === undefined ? expectOk(await content.create("pages", { status: "published", title: "Titel", ...values }, { locale })).id : id;
@@ -184,6 +186,7 @@ function gate(): { waiting: Promise<void>; opened: Promise<void>; arrive(): void
 }
 
 const SECRET = "Zugvogelbeobachtung";
+const HOUR = 3_600_000;
 
 describe("what a search index file holds", () => {
   it("lists the delivered pages of its locale by path, with title, description, headings and text of the stored HTML, and a gzip copy of the same content", async () => {
@@ -665,9 +668,10 @@ describe("the text kept in memory", () => {
     const state = { pages, collects: 0, failCollectAt: 0 };
     const blobs = memoryBlobs();
     const files = createSearchFiles(
-      { enabled: true, maxTextChars, warnBytes: 1_000_000, prefix: "", precompress: false },
+      { enabled: true, maxTextChars, warnBytes: 1_000_000, prefix: "", precompress: false, claimTtlMs: 300_000 },
       {
         blobs,
+        now: Date.now,
         logger: { step() {}, info() {}, error() {} },
         locales: ["de"],
         async collect() {
@@ -677,11 +681,12 @@ describe("the text kept in memory", () => {
         },
         publishedExists: async () => ok(false),
         records: {
-          names: async () => ok([...stored.keys()]),
+          all: async () => ok(stored),
           read: async (name) => ok(stored.get(name) ?? []),
-          write: async (name, record) => {
+          update: async (name, change) => {
+            const record = change(stored.get(name) ?? []);
             stored.set(name, record);
-            return ok();
+            return ok(record);
           },
         },
         stopping: () => false,
@@ -766,7 +771,7 @@ describe("the text kept in memory", () => {
 
   it("stays below its bound, and a page beyond the bound is still in the file", async () => {
     const s = setUp([page("a", "x".repeat(8)), page("b", "y".repeat(8))], 10);
-    expect(expectOk(await s.files.exportAll())).toEqual({ entries: 2 });
+    expect(expectOk(await s.files.exportAll())).toMatchObject({ entries: 2 });
     expect(s.cache.chars).toBe(8);
     expect(new TextDecoder().decode(s.blobs.files.get("_search/de.json"))).toContain("yyyyyyyy");
   });
@@ -813,6 +818,8 @@ describe("a site with the search turned off", () => {
     expect(off.text("site/_search/de.json")).toBe("eigene Datei");
     expect(off.blobs.files.has("site/_search/de.json.gz")).toBe(false);
     expect([off.text("site/_search/en.json"), off.text("site/_search/en.json.gz")]).toEqual(["own file", "own file"]);
+    expectOk(await off.delivery.resumeStale());
+    expect(off.lines.filter((line) => line.message.includes("no longer written")).map((line) => line.message)).toEqual(["de", "en"].map((locale) => `delivery/static: site/_search/${locale}.json is no longer written, but it holds something no export recorded, so it stays; delete it unless it belongs to the site`));
   });
 
   it("removes a file whose write was cut off before it was recorded as done", async () => {
@@ -997,5 +1004,100 @@ describe("reading a search index file back", () => {
     for (const name of ["fr.json", "de", "de.json.gz", "../llms.txt", "DE.json", ""]) expect(expectOk(await h.delivery.readSearchIndex(name)), name).toBeNull();
     const off = await h.restart({ config: { search: {} } });
     expect(expectOk(await off.delivery.readSearchIndex("de.json"))).toBeNull();
+  });
+});
+
+describe("a search index file another process writes late", () => {
+  type Site = Awaited<ReturnType<typeof harness>>;
+
+  async function recover(h: Site): Promise<string[]> {
+    h.emitted.length = 0;
+    expectOk(await h.delivery.resumeStale());
+    const asked = h.emitted.map((event) => event.name);
+    if (asked.includes(INDEXES_STALE)) expectOk(await h.delivery.exportIndexes());
+    if (asked.includes(SEARCH_STALE)) expectOk(await h.delivery.exportSearchIndex());
+    return asked;
+  }
+
+  const stored = (h: Site): string => ["de", "en"].map((locale) => h.everywhere(locale)).join("");
+
+  interface Late {
+    before?: Partial<Options>;
+    after: (h: Site) => Promise<Options>;
+    run: "exportIndexes" | "exportSearchIndex";
+    meanwhile?: (h: Site, secret: string) => Promise<void>;
+  }
+
+  const secretPage = { slug: "intern", title: "Intern", text: SECRET };
+
+  async function overlap({ before = {}, after, run, meanwhile }: Late, at: Interruption): Promise<{ newer: Site; writes: number }> {
+    const db = createFakePersistence();
+    const blobs = memoryBlobs();
+    const process = processOn(db, blobs);
+    const older = await harness({ db, blobs, through: process, ...before });
+    const open = await older.save({ slug: "offen", text: "Bleibt" });
+    await older.save({ slug: "open", title: "Open", text: "Stays", status: "published" }, "en", open);
+    if (meanwhile === undefined) await older.save(secretPage);
+    expectOk(await older.delivery.exportIndexes());
+    expectOk(await older.delivery.exportSearchIndex());
+    const newer = await older.restart({ through: undefined, ...(await after(older)) });
+    for (const h of [older, newer]) h.advance(HOUR);
+    expectOk(await newer.delivery.exportIndexes());
+    expectOk(await newer.delivery.exportSearchIndex());
+    expect(stored(newer)).not.toContain(SECRET);
+    const secret = meanwhile === undefined ? "" : await newer.save(secretPage);
+    process.interrupt(at);
+    const writing = older.delivery[run]();
+    if (at.holdBefore !== undefined) {
+      await Promise.race([process.held, writing]);
+      await meanwhile?.(newer, secret);
+      expectOk(await newer.delivery.exportIndexes());
+      expectOk(await newer.delivery.exportSearchIndex());
+      expect(stored(newer)).not.toContain(SECRET);
+    }
+    process.resume();
+    await Promise.race([process.died, writing]);
+    return { newer, writes: process.writes() };
+  }
+
+  const cases: Array<[string, Late]> = [
+    ["an option it does not have yet, with a full export", { after: async () => ({ config: { unlistedPaths: ["/intern"] } }), run: "exportSearchIndex" }],
+    ["an option it does not have yet, with an index export", { after: async () => ({ config: { unlistedPaths: ["/intern"] } }), run: "exportIndexes" }],
+    ["a page that was withdrawn meanwhile, with a full export", { after: async () => ({}), run: "exportSearchIndex", meanwhile: async (h, id) => {
+      expectOk(await h.content.update("pages", id, { status: "draft" }, { locale: "de" }));
+      expectOk(await h.delivery.unpublish("pages", id));
+    } }],
+    ["the search that is turned off, with a full export", { after: async () => ({ config: { search: {} } }), run: "exportSearchIndex" }],
+    ["a locale that is no longer delivered, with a full export", { after: async (h) => {
+      const content = await createContentDefault({ ...model, locales: ["en"], defaultLocale: "en" }, h.db);
+      await createContentDefault(model, h.db);
+      return { content };
+    }, run: "exportSearchIndex" }],
+  ];
+
+  describe.each(cases)("%s", (_name, late) => {
+    it("is put right by the next recovery pass, whichever write came last and wherever the other process was closed", async () => {
+      const counted = await overlap(late, late.meanwhile === undefined ? {} : { holdBefore: 1 });
+      expect(counted.writes).toBeGreaterThan(3);
+      const left: string[] = [];
+      for (let hold = 0; hold <= counted.writes; hold++) {
+        for (let last = Math.max(1, hold); last <= counted.writes + 1; last++) {
+          if (hold === 0 && late.meanwhile !== undefined) continue;
+          const at: Interruption = { ...(hold === 0 ? {} : { holdBefore: hold }), ...(last > counted.writes ? {} : { dieAfter: last }) };
+          const { newer } = await overlap(late, at);
+          await recover(newer);
+          if (stored(newer).includes(SECRET)) left.push(`${JSON.stringify(at)}: after one pass`);
+          for (let pass = 0; pass < 2; pass++) {
+            newer.advance(HOUR);
+            await recover(newer);
+          }
+          newer.advance(HOUR);
+          if (stored(newer).includes(SECRET)) left.push(`${JSON.stringify(at)}: later`);
+          const asked = await recover(newer);
+          if (asked.includes(SEARCH_STALE)) left.push(`${JSON.stringify(at)}: still asks for the export`);
+        }
+      }
+      expect(left).toEqual([]);
+    });
   });
 });

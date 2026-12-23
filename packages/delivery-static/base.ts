@@ -8,6 +8,8 @@ import { ROW_PAGE, STATE, STATUS } from "./constants.ts";
 import { filesKept, sourceOf, transient, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
+const RECORD_TRIES = 20;
+
 export function createBase(rt: Runtime) {
   const { config, db, logger, now, dependencies } = rt.env;
 
@@ -70,7 +72,7 @@ export function createBase(rt: Runtime) {
     return err(transient(`delivery/static: the state row ${id} kept changing – try again`));
   };
 
-  const isVersion = (value: unknown): value is OwnedFileVersion => isRecord(value) && typeof value.hash === "string" && typeof value.owners === "string";
+  const isVersion = (value: unknown): value is OwnedFileVersion => isRecord(value) && typeof value.hash === "string" && typeof value.owners === "string" && (value.write === undefined || typeof value.write === "string") && (value.since === undefined || typeof value.since === "number");
 
   const parseRecord = (raw: string | null | undefined): OwnedFileRecord => {
     try {
@@ -82,16 +84,31 @@ export function createBase(rt: Runtime) {
   };
 
   const fileRecords = (prefix: string): OwnedFileRecords => ({
-    names: async () => {
+    all: async () => {
       const rows = await db.findMany<StateRow>(STATE, { id: { like: `${prefix}%` } });
       if (isErr(rows)) return err(dbFailure(rows.error));
-      return ok(rows.value.items.filter((row) => parseRecord(row.value).length > 0).map((row) => row.id.slice(prefix.length)));
+      return ok(new Map(rows.value.items.map((row) => [row.id.slice(prefix.length), parseRecord(row.value)] as const).filter(([, record]) => record.length > 0)));
     },
     read: async (name) => {
       const row = await db.findOne<StateRow>(STATE, { id: `${prefix}${name}` });
       return isErr(row) ? err(dbFailure(row.error)) : ok(parseRecord(row.value?.value));
     },
-    write: (name, record) => writeState(`${prefix}${name}`, record.length === 0 ? "" : JSON.stringify(record)),
+    update: async (name, change) => {
+      const id = `${prefix}${name}`;
+      for (let tries = 0; tries < RECORD_TRIES; tries++) {
+        const row = await db.findOne<StateRow>(STATE, { id });
+        if (isErr(row)) return err(dbFailure(row.error));
+        const before = row.value?.value ?? null;
+        const next = change(parseRecord(before));
+        const value = next.length === 0 ? "" : JSON.stringify(next);
+        if (value === (before ?? "")) return ok(next);
+        const at = now();
+        const written: Result<unknown, KestrelError> = row.value === null ? await db.createOne<StateRow>(STATE, { id, value, seq: null, updatedAt: at }) : await db.updateMany<StateRow>(STATE, { id, value: before }, { value, updatedAt: at });
+        if (isErr(written) && written.error.code !== "CONFLICT") return err(dbFailure(written.error));
+        if (!isErr(written) && written.value !== 0) return ok(next);
+      }
+      return err(transient(`delivery/static: the state row ${id} kept changing – try again`));
+    },
   });
 
   return { typeConfig, dbFailure, attemptsOf, backoffMs, toPublic, readRow, pagedRows, logged, writeState, fileRecords };

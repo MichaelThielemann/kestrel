@@ -370,8 +370,17 @@ per entry. After a restart the first index export reads each file once and compa
 page that is still listed, for example because the file is newer than a restored database, are taken out, and a full
 export is asked for. After `precompress` was turned on, the first index export writes the missing copies.
 
+**Two processes at once.** During a rolling deploy the old process may still run an export with its own configuration, or
+with a list it read before a page was withdrawn, and it may be closed in the middle of that. `delivery_state` therefore
+notes each write of a file before it begins and again when it has ended, and the outcome of an export says which contents
+it wrote. An export that finds that another process wrote the file since it read its pages reads them again. Every
+recovery pass (`delivery.resumeStale`) compares the notes with the last outcome and asks for an export when a file may
+hold anything else; it also removes what was written late for a locale or a search that is turned off. A write that was
+cut off counts for `dependencies.claimTtlSeconds`; until then each pass writes the file once more.
+
 **When the option or a locale is turned off**, `delivery.exportIndexes` removes the files the module wrote and their
-copies, each only while it still holds what the module wrote; a file of the site's own is left alone. While the option
+copies, each only while it still holds what the module wrote; a file of the site's own is left alone, with a warning when
+the module had a file at that address. While the option
 is on, the module owns the file of every delivered locale and overwrites it.
 
 **Size.** The file is loaded as a whole, so its size bounds the number of pages. Measured with German texts of about
@@ -542,7 +551,8 @@ export failed, was cut off or never ran; a status row changed, or `delivery.requ
 export began (with `claimTtlSeconds` of margin); `unlistedPaths` or the `search` option differ from those of the last export; or the pass itself removed status rows or released expired claims,
 in which case it also records the request in `delivery_state`, so a restart before the export does not lose it. This
 repairs a lost or dead-lettered export and removes a deleted page that never got its export, and a pass with nothing
-to do writes nothing and starts no export. It asks for llms-full.txt and for the search index again while the last export of each failed. A changed
+to do writes nothing and starts no export. It asks for llms-full.txt and for the search index again while the last export of each failed, and for the search index
+also when a file may hold anything but what that export wrote (see "Two processes at once" above). A changed
 `siteUrl` or `robots.policy` changes no status row, so it reaches the files after a restart only through
 `delivery.requestIndexes` in the pipeline that runs `delivery.checkBuild`; the recovery pass does not repair a boot
 pipeline without it.

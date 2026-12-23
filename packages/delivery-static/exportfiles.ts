@@ -1,6 +1,6 @@
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
-import { sha256 } from "./encoding.ts";
+import { nextTurn, sha256 } from "./encoding.ts";
 import { createIndexFiles, type ExportCount, type IndexCandidate } from "./indexes.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Delivery, DeliveryError, ExportOutcome, StateRow, StatusRow } from "./types.ts";
@@ -41,11 +41,12 @@ export function createExportfiles(rt: Runtime) {
   });
 
   const indexFiles = createIndexFiles(
-    { siteUrl, sitemap: config.sitemap, robots, llms: config.llms, search: config.search, unlistedPaths: config.unlistedPaths, prefix: config.prefix, precompress: config.precompress },
+    { siteUrl, sitemap: config.sitemap, robots, llms: config.llms, search: config.search, unlistedPaths: config.unlistedPaths, prefix: config.prefix, precompress: config.precompress, claimTtlMs },
     {
       content,
       blobs,
       logger,
+      now,
       copiesReady: () => rt.copies.copiesReady(),
       copiesLeft: () => rt.copies.copiesLeft(),
       fallback: config.fallback,
@@ -77,19 +78,26 @@ export function createExportfiles(rt: Runtime) {
     },
   );
 
-  const isOutcome = (value: unknown): value is Omit<ExportOutcome, "skipped"> & { skipped?: unknown } => isRecord(value) && typeof value.at === "number" && typeof value.entries === "number" && (value.error === null || typeof value.error === "string");
+  const isOutcome = (value: unknown): value is Omit<ExportOutcome, "skipped"> & { skipped?: unknown; files?: unknown } => isRecord(value) && typeof value.at === "number" && typeof value.entries === "number" && (value.error === null || typeof value.error === "string");
 
-  const readOutcome = async (id: string): Promise<Result<ExportOutcome | null, DeliveryError>> => {
+  const readRecorded = async (id: string): Promise<Result<(ExportOutcome & { files: string | null }) | null, DeliveryError>> => {
     const row = await db.findOne<StateRow>(STATE, { id });
     if (isErr(row)) return err(dbFailure(row.error));
     const raw = row.value?.value;
     if (raw === null || raw === undefined) return ok(null);
     try {
       const parsed: unknown = JSON.parse(raw);
-      return ok(isOutcome(parsed) ? { at: parsed.at, entries: parsed.entries, error: parsed.error, skipped: parsed.skipped === true } : null);
+      return ok(isOutcome(parsed) ? { at: parsed.at, entries: parsed.entries, error: parsed.error, skipped: parsed.skipped === true, files: typeof parsed.files === "string" ? parsed.files : null } : null);
     } catch {
       return ok(null);
     }
+  };
+
+  const readOutcome = async (id: string): Promise<Result<ExportOutcome | null, DeliveryError>> => {
+    const read = await readRecorded(id);
+    if (isErr(read) || read.value === null) return isErr(read) ? read : ok(null);
+    const { at, entries, error, skipped } = read.value;
+    return ok({ at, entries, error, skipped });
   };
 
   const unlisted = [...new Set(config.unlistedPaths)].sort();
@@ -99,34 +107,27 @@ export function createExportfiles(rt: Runtime) {
     { id: SEARCH_OUTCOME, on: config.search.enabled, options: JSON.stringify({ unlisted, maxTextChars: config.search.maxTextChars }), unrecorded: "" },
   ].map((entry) => (entry.on ? entry : { ...entry, options: "", unrecorded: "" }));
   type ExportOptions = (typeof exportsWithOptions)[number];
-  const applied = new Set<string>();
 
   const isApplied = async ({ id, options, unrecorded }: ExportOptions): Promise<Result<boolean, DeliveryError>> => {
-    if (applied.has(id)) return ok(true);
     const row = await db.findOne<StateRow>(STATE, { id: `${APPLIED_OPTIONS}${id}` });
     if (isErr(row)) return err(dbFailure(row.error));
-    if ((row.value?.value ?? unrecorded) !== options) return ok(false);
-    applied.add(id);
-    return ok(true);
+    return ok((row.value?.value ?? unrecorded) === options);
   };
 
   const recordApplied = async (entry: ExportOptions): Promise<Result<void, DeliveryError>> => {
     const before = await isApplied(entry);
     if (isErr(before)) return before;
-    if (before.value) return ok();
-    const written = await writeState(`${APPLIED_OPTIONS}${entry.id}`, entry.options);
-    if (!isErr(written)) applied.add(entry.id);
-    return written;
+    return before.value ? ok() : writeState(`${APPLIED_OPTIONS}${entry.id}`, entry.options);
   };
 
   const recorded = (id: string, startedAt?: number) => async (outcome: Result<ExportCount, KestrelError>): Promise<Result<{ entries: number }, DeliveryError>> => {
     if (isErr(outcome) && state.stopping) return err(transientOnly(outcome.error, "index export"));
-    const entry: ExportOutcome = isErr(outcome) ? { at: now(), entries: 0, error: outcome.error.message, skipped: false } : { at: now(), entries: outcome.value.entries, error: null, skipped: outcome.value.skipped === true };
-    logged("could not record the outcome of an export", { id })(await writeState(id, JSON.stringify(startedAt === undefined ? entry : { ...entry, startedAt })));
-    if (isErr(outcome)) return err(transientOnly(outcome.error, "index export"));
     const ran = exportsWithOptions.find((candidate) => candidate.id === id && candidate.on);
-    if (ran !== undefined && outcome.value.skipped !== true) logged("could not record the options of an export, the next index export repeats it", { id })(await recordApplied(ran));
-    return ok({ entries: outcome.value.entries });
+    if (ran !== undefined && !isErr(outcome) && outcome.value.skipped !== true) logged("could not record the options of an export, the next index export repeats it", { id })(await recordApplied(ran));
+    const entry: ExportOutcome = isErr(outcome) ? { at: now(), entries: 0, error: outcome.error.message, skipped: false } : { at: now(), entries: outcome.value.entries, error: null, skipped: outcome.value.skipped === true };
+    const files = isErr(outcome) ? undefined : outcome.value.files;
+    logged("could not record the outcome of an export", { id })(await writeState(id, JSON.stringify({ ...entry, ...(startedAt === undefined ? {} : { startedAt }), ...(files === undefined ? {} : { files }) })));
+    return isErr(outcome) ? err(transientOnly(outcome.error, "index export")) : ok({ entries: outcome.value.entries });
   };
 
   const runWithNewOptions = async (indexesWritten: boolean): Promise<Result<void, DeliveryError>> => {
@@ -159,12 +160,26 @@ export function createExportfiles(rt: Runtime) {
     const noted = await notePending();
     if (isErr(noted)) return recorded(INDEXES_OUTCOME, startedAt)(noted);
     const written = await indexFiles.exportIndexes();
+    await nextTurn();
     const repeated = await runWithNewOptions(!isErr(written));
     return recorded(INDEXES_OUTCOME, startedAt)(isErr(repeated) && !isErr(written) ? repeated : written);
   };
   const exportLlmsFullNow: Delivery["exportLlmsFull"] = async () => recorded(LLMS_FULL_OUTCOME)(await indexFiles.exportLlmsFull());
 
   const exportSearchIndexNow: Delivery["exportSearchIndex"] = async () => recorded(SEARCH_OUTCOME)(await indexFiles.exportSearchIndex());
+
+  const llmsFullBehind = async (): Promise<Result<boolean, DeliveryError>> => {
+    const last = await readRecorded(LLMS_FULL_OUTCOME);
+    return isErr(last) ? last : ok(last.value !== null && last.value.error !== null);
+  };
+
+  const searchBehind = async (): Promise<Result<boolean, DeliveryError>> => {
+    const last = await readRecorded(SEARCH_OUTCOME);
+    if (isErr(last)) return last;
+    if (last.value === null || last.value.error !== null || last.value.skipped) return ok(last.value !== null && last.value.error !== null);
+    const stored = await indexFiles.searchDigest();
+    return isErr(stored) ? err(transientOnly(stored.error, "index export")) : ok(stored.value === null || stored.value !== last.value.files);
+  };
 
   const indexesStartedAt = async (): Promise<Result<number | null, DeliveryError>> => {
     const row = await db.findOne<StateRow>(STATE, { id: INDEXES_OUTCOME });
@@ -203,5 +218,5 @@ export function createExportfiles(rt: Runtime) {
     return ok(requested.value !== null);
   };
 
-  return { filterFor, htmlKeyOf, candidateOf, indexFiles, isOutcome, readOutcome, recorded, exportIndexesNow, exportLlmsFullNow, exportSearchIndexNow, recordIndexesRequest, optionsChanged, indexesBehind };
+  return { filterFor, htmlKeyOf, candidateOf, indexFiles, isOutcome, readOutcome, recorded, exportIndexesNow, exportLlmsFullNow, exportSearchIndexNow, recordIndexesRequest, optionsChanged, indexesBehind, llmsFullBehind, searchBehind };
 }

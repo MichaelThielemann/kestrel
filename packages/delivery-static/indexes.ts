@@ -8,7 +8,7 @@ import { copyKeyOf, gzipBytes, isCompressible } from "./compress.ts";
 import { encodePieces, joined, nextTurn, sha256, sha256InSlices } from "./encoding.ts";
 import { stoppedFailure } from "./ownedfiles.ts";
 import { pageUrl } from "./site-url.ts";
-import { createSearchFiles, holdsForeignPage, type SearchFilesConfig, type SearchFilesDeps } from "./searchfiles.ts";
+import { createSearchFiles, holdsForeignPage, type SearchFiles, type SearchFilesConfig, type SearchFilesDeps } from "./searchfiles.ts";
 import { BODY_HEADING_OFFSET, bodyOf, buildLlmsTxt, extractMain, htmlToMarkdown, LLMS_CONTENT_TYPE, LLMS_FULL_KEY, LLMS_KEY, llmsFullPieces, type LlmsConfig, type LlmsFullPage, type LlmsFullSection, type LlmsSection } from "./llms.ts";
 import { SEARCH_CONTENT_TYPE, SEARCH_DIRECTORY } from "./search.ts";
 import { dedupeEntries, type IndexCandidate, type IndexEntry } from "./entries.ts";
@@ -134,12 +134,15 @@ export interface IndexFilesConfig {
   /** Writes a gzip copy `<name>.gz` next to every text index file. */
   precompress?: boolean;
   search: Pick<SearchFilesConfig, "enabled" | "maxTextChars" | "warnBytes">;
+  /** How long a write that another process has begun counts as one that may still store its bytes. */
+  claimTtlMs: number;
 }
 
 export interface IndexFilesDeps {
   content: Content;
   blobs: Blobstore;
   logger: Logger;
+  now(): number;
   /** Runs before the first gzip copy is written; a failure keeps the copy from being written. */
   copiesReady?: () => Promise<Result<void, KestrelError>>;
   /** Whether gzip copies an instance with `precompress` wrote may still be stored. */
@@ -175,6 +178,8 @@ export type OwnedFile = "sitemap" | "llmsFull";
 export interface ExportCount {
   entries: number;
   skipped?: true;
+  /** {@link filesDigest} of the files a search index export wrote. */
+  files?: string;
 }
 
 export interface IndexFiles {
@@ -182,6 +187,8 @@ export interface IndexFiles {
   /** With `alone` it does not let other due work run between two pages. */
   exportLlmsFull(alone?: boolean): Promise<Result<ExportCount, KestrelError>>;
   exportSearchIndex(alone?: boolean): Promise<Result<ExportCount, KestrelError>>;
+  removeSearchLeftovers: SearchFiles["removeLeftovers"];
+  searchDigest: SearchFiles["digest"];
 }
 
 const REMOVED = "-";
@@ -365,10 +372,11 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
   };
 
   const searchFiles = createSearchFiles(
-    { ...config.search, prefix: config.prefix, precompress: config.precompress === true },
+    { ...config.search, prefix: config.prefix, precompress: config.precompress === true, claimTtlMs: config.claimTtlMs },
     {
       blobs,
       logger,
+      now: () => deps.now(),
       copiesReady: deps.copiesReady,
       locales: deps.locales,
       collect,
@@ -453,7 +461,7 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     if (deps.stopping()) return err(stoppedFailure());
     const collected = await collect();
     if (isErr(collected)) return collected;
-    const search = config.search.enabled ? await searchFiles.prune(collected.value.entries) : await searchFiles.removeAll();
+    const search = config.search.enabled ? await searchFiles.prune(collected.value.entries) : await searchFiles.removeLeftovers();
     const exported = await writeIndexes(collected.value);
     if (!isErr(exported) && exported.value.skipped !== true) logUnmatched();
     return isErr(exported) || !isErr(search) ? exported : search;
@@ -551,5 +559,5 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     return ok({ entries: entries.length });
   };
 
-  return { exportIndexes, exportLlmsFull, exportSearchIndex: (alone) => searchFiles.exportAll(alone) };
+  return { exportIndexes, exportLlmsFull, exportSearchIndex: (alone) => searchFiles.exportAll(alone), removeSearchLeftovers: () => searchFiles.removeLeftovers(), searchDigest: () => searchFiles.digest() };
 }
