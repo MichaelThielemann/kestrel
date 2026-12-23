@@ -1076,7 +1076,9 @@ section and later are checked against the rule reference.
 - `workflow-default`: `details.reason` `no-workflow` and `unknown-locale` on the `NOT_FOUND` of a target without a
   workflow or with a locale the content model does not declare.
 - `site-default`: the `CONFLICT` of a path another save claimed at the same time has `details.reason`
-  `claimed-concurrently` and the claimed paths in `details.paths`.
+  `claimed-concurrently`; `details.paths` holds the path when the write held exactly one, and is empty otherwise.
+- `authn-multi`: a taken name on `createUser` and on a rename has `details.reason` `username`, next to `field`.
+- `contracts`: `helpers/session` exports `NOT_AUTHENTICATED`.
 
 ### Changed
 
@@ -1184,12 +1186,17 @@ section and later are checked against the rule reference.
   and crop) are rendered once per run and the bytes are written to each of them. Every size keeps its own row, file,
   public copy, path, state and attempt count. A renderer passed as `deps.render` is called once per group, with its
   first size, so a renderer that told sizes apart by name now gets one call for all of them.
-- `authn-multi`, `mfa-totp`: `not authenticated` of their own steps reads
-  `authn: not authenticated, no valid session; sign in again`.
+- `contracts`, `authn-single`, `authn-multi`, `mfa-totp`, `authz-roles`: the answer `not authenticated` of their steps
+  reads `authn: not authenticated, no valid session; sign in again`.
 - `content-default`, `workflow-default`, `site-default`, `revisions-default`, `authz-roles`, `validate-jsonschema`,
   `migrations-default`: refusals name the object, the cause and, where one is known, what to change. A config key is
-  no longer part of the answer of `content.anonymizeTrashActor` and of an oversized working copy, and the text of a
+  no longer part of the text of the answer of `content.anonymizeTrashActor`, of an oversized working copy
+  (`details.maxSnapshotBytes` stays) and of a path save over `maxDepth` or `maxCascade`, and the text of a
   storage error no longer of the answers of `site-default` and `workflow-default`. Status and `code` are the same.
+- `content-default`: the import check of a document that clashes on a unique value names the other document in
+  `existingId`, where it named the entry's own.
+- `workflow-default`: `workflow.status` of a locale the content model does not declare answers with `details.reason`
+  `unknown-locale`.
 - `authn-multi`, `mfa-totp`, `site-default`: the warnings about a recovery password hash, a rehash that could not be
   stored and a unique slug field say what failed and what to do.
 
