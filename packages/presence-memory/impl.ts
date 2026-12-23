@@ -8,6 +8,8 @@ export interface PresenceConfig {
 export interface Presence {
   /** Marks `identity`, shown as `name`, as present on `record` until `ttlSeconds` from now, and returns the names of every other identity present on `record`, sorted. */
   touch(record: string, identity: string, name: string): string[];
+  /** The names of every identity but `identity` present on `record`, sorted. Marks no one and changes no entry. */
+  peek(record: string, identity: string): string[];
   /** Removes the entry of `identity` on `record`; `false` when there was none. */
   leave(record: string, identity: string): boolean;
   /** Removes every entry of `identity`, returning how many there were. */
@@ -57,6 +59,12 @@ export function createPresenceMemory(config: PresenceConfig, now: () => number =
     if (first.done !== true) remove(first.value[0], first.value[1]);
   };
 
+  const othersOn = (record: string, identity: string, t: number): string[] =>
+    [...(byRecord.get(record)?.values() ?? [])]
+      .filter((other) => other.identity !== identity && other.expiresAt > t)
+      .map((other) => other.name)
+      .sort((a, b) => a.localeCompare(b));
+
   return {
     touch(record, identity, name) {
       const t = now();
@@ -70,11 +78,9 @@ export function createPresenceMemory(config: PresenceConfig, now: () => number =
       const present = byRecord.get(record) ?? new Map<string, Entry>();
       present.set(identity, entry);
       byRecord.set(record, present);
-      return [...present.values()]
-        .filter((other) => other.identity !== identity)
-        .map((other) => other.name)
-        .sort((a, b) => a.localeCompare(b));
+      return othersOn(record, identity, t);
     },
+    peek: (record, identity) => othersOn(record, identity, now()),
     leave(record, identity) {
       const key = entryKey(record, identity);
       const entry = entries.get(key);

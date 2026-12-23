@@ -126,4 +126,36 @@ describe("presence/memory table", () => {
     expect(presence.size()).toBe(0);
     expect(presence.touch("page-1", "u2", "Grace")).toEqual([]);
   });
+
+  it("peeks at the others present on a record without marking the caller", () => {
+    const presence = createPresenceMemory(config);
+    presence.touch("page-1", "u1", "Ada");
+    presence.touch("page-1", "u2", "Grace");
+    expect(presence.peek("page-1", "u1")).toEqual(["Grace"]);
+    expect(presence.peek("page-1", "u3")).toEqual(["Ada", "Grace"]);
+    expect(presence.peek("page-2", "u3")).toEqual([]);
+    expect(presence.size()).toBe(2);
+    expect(presence.touch("page-1", "u1", "Ada")).toEqual(["Grace"]);
+  });
+
+  it("peeks past an expired entry and extends none", () => {
+    const presence = createPresenceMemory(config);
+    presence.touch("page-1", "u1", "Ada");
+    vi.advanceTimersByTime(89_999);
+    expect(presence.peek("page-1", "u1")).toEqual([]);
+    expect(presence.peek("page-1", "u2")).toEqual(["Ada"]);
+    vi.advanceTimersByTime(1);
+    expect(presence.peek("page-1", "u2")).toEqual([]);
+  });
+
+  it("keeps the order of eviction when a record is peeked at", () => {
+    const presence = createPresenceMemory({ ttlSeconds: 90, maxEntries: 2 });
+    presence.touch("page-1", "u1", "Ada");
+    presence.touch("page-2", "u2", "Grace");
+    presence.peek("page-1", "u1");
+    presence.peek("page-1", "u3");
+    presence.touch("page-3", "u3", "Alan");
+    expect(presence.peek("page-1", "u4")).toEqual([]);
+    expect(presence.peek("page-2", "u4")).toEqual(["Grace"]);
+  });
 });
