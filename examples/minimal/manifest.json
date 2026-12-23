@@ -21438,7 +21438,7 @@
       "factory": true,
       "description": {
         "effect": "read",
-        "summary": "List for each of up to 200 <arg> record ids in ids (without ids: the <arg> itself, under \"\") the names of the others present there; marks no one",
+        "summary": "List for each of up to 200 <arg> record ids in ids the names of the others present there; marks no one",
         "reads": [
           "identity",
           "payload.ids?"
@@ -21470,7 +21470,7 @@
           ]
         },
         "errors": {
-          "400": "more than 200 ids, an id longer than 200 characters or ids that are not one comma-separated text",
+          "400": "no ids, more than 200 ids, an id longer than 200 characters or ids that are not one comma-separated text",
           "401": "no signed-in caller"
         }
       }

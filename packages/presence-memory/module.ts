@@ -6,7 +6,7 @@ import { failure, KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { createPresenceMemory, type Presence } from "./impl.ts";
 
-/** The longest record id the steps accept; a longer `params.id` is refused with 400. */
+/** The longest record id the steps accept, as `params.id` or in `ids`; a longer one is refused with 400. */
 export const MAX_RECORD_ID = 200;
 
 /** The most distinct ids one presence.peek call answers; more are refused with 400. */
@@ -51,9 +51,18 @@ function checkType(step: string, type: string): void {
 
 const RECORD = (type: string): string => `the ${type} record params.id (the ${type} itself without one)`;
 
-function askedIds(text: string): string[] {
-  return [...new Set(text.split(",").filter((id) => id !== ""))];
+const SINGLE = "?single";
+
+function peekTarget(arg: string): { type: string; single: boolean } {
+  const single = arg.endsWith(SINGLE);
+  return { type: single ? arg.slice(0, -SINGLE.length) : arg, single };
 }
+
+function askedIds(text: string): string[] {
+  return [...new Set(text.split(",").map((id) => id.trim()).filter((id) => id !== ""))];
+}
+
+const PEEKED = { type: "object", properties: { present: { type: "object", additionalProperties: { type: "array", items: { type: "string" } } } }, required: ["present"] };
 
 const ERRORS = { 400: `params.id longer than ${MAX_RECORD_ID} characters`, 401: "no signed-in caller" };
 
@@ -80,16 +89,20 @@ export default defineModule({
         checkType("touch", type);
         return withCaller(type, (ctx, record, caller) => ({ ...ctx, result: { present: presence.touch(record, caller.id, caller.name) } }));
       }),
-      peek: stepFactory((type: string) => {
-        checkType("peek", type);
-        const step = `presence.peek:${type}`;
-        if (!presence.peekEnabled) throw new KestrelBootError("presence/memory", "the config option peek of presence/memory is off", "invalid-module-config");
+      peek: stepFactory((arg: string) => {
+        const { type, single } = peekTarget(arg);
+        const step = `presence.peek:${arg}`;
+        if (type === "" || type.includes("?")) throw new KestrelBootError("presence/memory", `presence.peek takes <type> or <type>${SINGLE}, not "${arg}"`, "step-argument");
+        if (!presence.peekEnabled) throw new KestrelBootError("presence/memory", "the config option peek of presence/memory is off; set peek: true in the config of presence/memory, or remove the step", "step-argument");
         return async (ctx: Context) => {
           const caller = callerOf(ctx, presence.nameClaim);
           if (caller === undefined) return ctx.fail("UNAUTHENTICATED", "presence needs a signed-in caller");
           const raw = ctx.payload.ids;
           if (raw !== undefined && typeof raw !== "string") return ctx.fail("VALIDATION", `${step} was given ids that are not one comma-separated text`);
-          const ids = raw === undefined ? [""] : askedIds(raw);
+          const asked = askedIds(raw ?? "");
+          if (single && asked.length > 0) return ctx.fail("VALIDATION", `${step} was given ids, and a single document is asked without`);
+          if (!single && asked.length === 0) return err(failure("VALIDATION", `${step} was given no ids`, { hint: `Name the records in ids; a single document is asked with presence.peek:<type>${SINGLE}.` }));
+          const ids = single ? [""] : asked;
           if (ids.length > MAX_PEEK_IDS) {
             return err(failure("VALIDATION", `${step} was asked for ${ids.length} ids, more than the ${MAX_PEEK_IDS} one call answers`, { hint: `Ask for at most ${MAX_PEEK_IDS} ids per call.` }));
           }
@@ -121,15 +134,25 @@ export default defineModule({
       output: { type: "object", properties: { present: { type: "array", items: { type: "string" } } }, required: ["present"] },
       errors: ERRORS,
     }),
-    peek: (type: string) => ({
-      effect: "read" as const,
-      summary: `List for each of up to ${MAX_PEEK_IDS} ${type} record ids in ids (without ids: the ${type} itself, under "") the names of the others present there; marks no one`,
-      reads: ["identity", "payload.ids?"],
-      writes: ["result"],
-      query: { ids: { type: "string", description: "comma-separated record ids" } },
-      output: { type: "object", properties: { present: { type: "object", additionalProperties: { type: "array", items: { type: "string" } } } }, required: ["present"] },
-      errors: { 400: `more than ${MAX_PEEK_IDS} ids, an id longer than ${MAX_RECORD_ID} characters or ids that are not one comma-separated text`, 401: "no signed-in caller" },
-    }),
+    peek: (arg: string) =>
+      peekTarget(arg).single
+        ? {
+            effect: "read" as const,
+            summary: `List under "" the names of the others present on the ${peekTarget(arg).type} itself; marks no one`,
+            reads: ["identity", "payload.ids?"],
+            writes: ["result"],
+            output: PEEKED,
+            errors: { 400: "ids were given", 401: "no signed-in caller" },
+          }
+        : {
+            effect: "read" as const,
+            summary: `List for each of up to ${MAX_PEEK_IDS} ${arg} record ids in ids the names of the others present there; marks no one`,
+            reads: ["identity", "payload.ids?"],
+            writes: ["result"],
+            query: { ids: { type: "string", description: "comma-separated record ids" } },
+            output: PEEKED,
+            errors: { 400: `no ids, more than ${MAX_PEEK_IDS} ids, an id longer than ${MAX_RECORD_ID} characters or ids that are not one comma-separated text`, 401: "no signed-in caller" },
+          },
     leave: (type: string) => ({
       effect: "write" as const,
       summary: `Remove the caller's presence on ${RECORD(type)} at once`,

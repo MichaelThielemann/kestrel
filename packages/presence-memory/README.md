@@ -19,6 +19,10 @@ the claim is missing or empty. A caller without an identity is refused with 401,
 than 200 characters with 400. The steps read `identity`, so the boot refuses a pipeline in which no
 earlier step signs the caller in.
 
+A step that answers names (`presence.touch`, `presence.peek`) **must have the permission to write the type
+in front of it**, such as `authz.require:pages.write`. The boot does not notice when it is missing: a
+pipeline with sign-in alone boots and shows the names to every signed-in reader.
+
 `presence.leaveAll` on sign-out also ends the person's entries from their other sessions; a session that is
 still open shows up again at its next touch. A session that expires or is revoked without signing out ends
 only through `ttlSeconds`. Anyone allowed to run `presence.touch` can touch ids that hold no record and so
@@ -32,25 +36,29 @@ is only ever answered to a caller who has the record open and is shown there too
 
 With `peek` on, **a caller sees who has a record open without being listed there**: whoever may run the
 step learns the names of the others present on the records it asks for, and they do not learn of the
-caller. Put it behind the same sign-in and the same permission as `presence.touch` for that type, the
-permission to write, not merely to read.
+caller. It must run behind the same sign-in and the same permission as `presence.touch` for that type, the
+permission to write, not merely to read. Sign-in alone boots without a warning and shows the names to every
+signed-in reader.
 A view that asks on a timer sends the request with the `x-kestrel-background` header (`BACKGROUND_HEADER` of
 `@michaelthielemann/kestrel-contracts/helpers/session-headers`), so that asking does not keep the session alive.
 
-The request names the records as `ids`, one comma-separated text of at most 200 distinct ids. The answer
-has one entry for every id asked, empty when nobody else is there, and none for any other:
+The request names the records as `ids`, one comma-separated text of at most 200 distinct ids. Spaces around
+an id are dropped, and an id that contains a comma cannot be asked for. The answer has one entry for every id asked, empty when nobody else is there, and none for any other:
 
 ```
 GET /pages/presence?ids=p1,p2
 { "present": { "p1": ["Ada", "Grace"], "p2": [] } }
 ```
 
-Without `ids` the step answers for the single document of a single type, under the key `""`. More than 200
-ids are refused with 400 and nothing is answered, so a view with more records asks in several calls.
+A call without `ids` is refused with 400. The single document of a single type has no id and is asked with
+`presence.peek:<type>?single`, which takes no `ids` and answers under the key `""`.
+
+More than 200 ids are refused with 400 and nothing is answered, so a view with more records asks in several
+calls. Long ids need smaller calls: 200 UUIDs make a URL of about 7.4 kB, and proxies commonly stop at 8 kB.
 
 The names follow the rules of `presence.touch`: the same name claim, the same `ttlSeconds`, the caller's
 own entry never included. The step only reads: it marks no one, extends no entry and changes nothing about
-which entry is pushed out next. It answers no times, and no call lists the records that are open.
+which entry is pushed out next. It answers no times, and no single call lists every open record: a call answers only for the ids it names.
 
 **Nothing is stored or evaluated.** Entries live only in the memory of the process: no collection, no
 event, no audit entry, and no log line or health report carries a name or an identity. A restart forgets
@@ -72,6 +80,7 @@ longest ago, whichever record it belongs to.
 // logout:                                          authn.requireUser > presence.leaveAll > authn.logout
 // with peek: true, the same guard as touchPagePresence:
 // peekPagePresence (GET /pages/presence):          authn.requireUser > authz.requireRole > authz.require:pages.write > presence.peek:pages
+// of a single type (GET /settings/presence):       authn.requireUser > authz.requireRole > authz.require:settings.write > presence.peek:settings?single
 ```
 
 Not included: presence shared across processes (needs a store-backed module), locks of any kind.
@@ -90,7 +99,7 @@ Not included: presence shared across processes (needs a store-backed module), lo
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
 | `presence.touch:<arg>` | Mark the caller as present on the <arg> record params.id (the <arg> itself without one) for 90 s and list the names of the others present there | `identity`, `params.id?` | `result` | – | { present: string[], … } | 400 params.id longer than 200 characters; 401 no signed-in caller | – | no |
-| `presence.peek:<arg>` | List for each of up to 200 <arg> record ids in ids (without ids: the <arg> itself, under "") the names of the others present there; marks no one | `identity`, `payload.ids?` | `result` | ?ids: string | { present: object, … } | 400 more than 200 ids, an id longer than 200 characters or ids that are not one comma-separated text; 401 no signed-in caller | – | no |
+| `presence.peek:<arg>` | List for each of up to 200 <arg> record ids in ids the names of the others present there; marks no one | `identity`, `payload.ids?` | `result` | ?ids: string | { present: object, … } | 400 no ids, more than 200 ids, an id longer than 200 characters or ids that are not one comma-separated text; 401 no signed-in caller | – | no |
 | `presence.leave:<arg>` | Remove the caller's presence on the <arg> record params.id (the <arg> itself without one) at once | `identity`, `params.id?` | `result` | – | { ok: boolean, … } | 400 params.id longer than 200 characters; 401 no signed-in caller | – | no |
 | `presence.leaveAll` | Remove every presence of the caller, e.g. before signing out; does nothing without a signed-in caller | `identity?` | – | – | – | – | – | no |
 

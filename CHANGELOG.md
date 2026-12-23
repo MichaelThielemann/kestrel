@@ -727,9 +727,6 @@ section and later are checked against the rule reference.
 
 ### Added
 
-- `presence-memory`: the step `presence.peek:<type>` answers for up to 200 record ids who else is present on each, without
-  marking the caller. It is off unless the module's config sets `peek: true`; without it a pipeline that uses the step is
-  refused at boot.
 - `contracts`: `helpers/storage-reason` names the cause of a storage error in one of thirteen words (`storageReasonOf`,
   `STORAGE_REASONS`), builds the failure a store answers (`storageFailure`) and says whether a failed write left nothing
   behind (`wroteNothing`). `helpers/entry-failure` runs a loop over entries (`createEntryLoop`, with `countWrites` and
@@ -1141,7 +1138,11 @@ section and later are checked against the rule reference.
   contract): shows who else has a record open. `presence.touch:<type>` marks the signed-in caller as present on
   `params.id` (the single document of a single type without one) and answers `{ present }`, the names of the others
   present there, never the caller's own and no times; `presence.leave:<type>` ends the caller's entry at once and
-  `presence.leaveAll` every entry of the caller, for the sign-out pipeline. An entry ends `ttlSeconds` (default 90)
+  `presence.leaveAll` every entry of the caller, for the sign-out pipeline. `presence.peek:<type>` answers for up to
+  200 record ids who else is present on each, without marking the caller (`presence.peek:<type>?single` for the single
+  document of a single type); it is off unless the config sets `peek: true`, and without that a pipeline using it is
+  refused at boot. `presence.touch` and `presence.peek` belong behind the permission to write the type, which the boot
+  does not check. An entry ends `ttlSeconds` (default 90)
   after its last touch; at most `maxEntries` (default 10 000) are held, and a new one beyond that pushes out the one
   touched longest ago. The name is the identity claim `nameClaim` (default `username`), else the identity id.
   Entries live only in the memory of one process: nothing is stored, emitted or logged, and with several processes

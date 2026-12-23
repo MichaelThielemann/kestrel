@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { boot as bootKestrel, defineModule } from "@michaelthielemann/kestrel";
+import { boot as bootKestrel, checkBoot, defineModule } from "@michaelthielemann/kestrel";
 import { createContext, isStepFactory, type Context, type Step } from "@michaelthielemann/kestrel/context";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
@@ -29,6 +29,7 @@ const leaveAll = definePipeline({ name: "leaveAll", steps: ["test.as", "presence
 const touchNews = definePipeline({ name: "touchNews", steps: ["test.as", "presence.touch:news"] });
 const peek = definePipeline({ name: "peek", steps: ["test.as", "presence.peek:pages"] });
 const peekNews = definePipeline({ name: "peekNews", steps: ["test.as", "presence.peek:news"] });
+const peekSingle = definePipeline({ name: "peekSingle", steps: ["test.as", "presence.peek:pages?single"] });
 
 function runner(instance: unknown) {
   return (pipeline: Parameters<typeof runPipeline>[0], input: ReturnType<typeof as>) => runPipeline(pipeline, input, { modules: [{ module, instance }], steps: AS, writes: WRITES });
@@ -154,14 +155,32 @@ describe("presence.peek", () => {
     await run(touch, as("u1", "Ada", "p2"));
     await run(touch, as("u1", "Ada"));
     expect((await run(peek, asking("u2", "p1"))).result).toStrictEqual({ present: { p1: ["Ada"] } });
-    expect((await run(peek, asking("u2", ""))).result).toStrictEqual({ present: {} });
     expect((await run(peekNews, asking("u2", "p1"))).result).toStrictEqual({ present: { p1: [] } });
   });
 
-  it("answers the record of a single type under the empty id when no ids are asked", async () => {
+  it("answers the record of a single type under the empty id when the step names a single document", async () => {
     const run = await booted();
     await run(touch, as("u1", "Ada"));
-    expect((await run(peek, asking("u2"))).result).toEqual({ present: { "": ["Ada"] } });
+    await run(touch, as("u1", "Ada", "p1"));
+    expect((await run(peekSingle, asking("u2"))).result).toStrictEqual({ present: { "": ["Ada"] } });
+    expect(await run(peekSingle, asking("u2", "p1"))).toMatchObject({ status: 400, code: "VALIDATION", error: "presence.peek:pages?single was given ids, and a single document is asked without" });
+  });
+
+  it("refuses a call without ids for a type of many documents", async () => {
+    const run = await booted();
+    for (const ids of [undefined, "", " , "]) expect(await run(peek, asking("u1", ids))).toMatchObject({ status: 400, code: "VALIDATION", error: "presence.peek:pages was given no ids" });
+  });
+
+  it("drops the spaces around an id and the empty parts between commas", async () => {
+    const run = await booted();
+    await run(touch, as("u1", "Ada", "p1"));
+    expect((await run(peek, asking("u2", " p1 ,, p2,p1"))).result).toStrictEqual({ present: { p1: ["Ada"], p2: [] } });
+  });
+
+  it("refuses an argument option it does not know at boot", async () => {
+    const instance = await bootPresence({ peek: true });
+    const factory = module.steps?.(instance).peek;
+    for (const arg of ["pages?singel", "?single", "pages?"]) expect(() => Reflect.apply(factory ?? (() => undefined), undefined, [arg])).toThrow("presence.peek takes <type> or <type>?single");
   });
 
   it("takes an id that names a property of every object as a plain id", async () => {
@@ -214,7 +233,7 @@ describe("presence.peek", () => {
     for (const config of [{}, { peek: false }]) {
       const instance = await bootPresence(config);
       const factory = module.steps?.(instance).peek;
-      expect(() => Reflect.apply(factory ?? (() => undefined), undefined, ["pages"])).toThrow("the config option peek of presence/memory is off");
+      expect(() => Reflect.apply(factory ?? (() => undefined), undefined, ["pages"])).toThrow("the config option peek of presence/memory is off; set peek: true in the config of presence/memory, or remove the step");
       expect((await runner(instance)(touch, as("u1", "Ada", "p1"))).result).toEqual({ present: [] });
     }
   });
@@ -226,7 +245,21 @@ describe("presence.peek", () => {
       pipelines: [definePipeline({ name: "peek", steps: ["presence.peek:pages"] })],
       logger: silentLogger,
     });
-    await expect(boot).rejects.toThrow('could not build step "presence.peek:pages": the config option peek of presence/memory is off');
+    await expect(boot).rejects.toThrow('could not build step "presence.peek:pages": the config option peek of presence/memory is off; set peek: true in the config of presence/memory, or remove the step');
+  });
+
+  it("leaves the module in place for a boot check when the option is off", async () => {
+    const found = await checkBoot(
+      {
+        config: { modules: [{ use: "./presence", config: {} }], triggers: [], http: null },
+        modules: { "./presence": module },
+        pipelines: [definePipeline({ name: "peek", steps: ["presence.peek:pages"] }), definePipeline({ name: "signOut", steps: ["presence.leaveAll"] })],
+        logger: silentLogger,
+      },
+      { setup: "all" },
+    );
+    expect(found.errors).toMatchObject([{ code: "step-argument", module: "presence/memory" }]);
+    expect(found.errors).toHaveLength(1);
   });
 });
 
