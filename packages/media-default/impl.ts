@@ -9,6 +9,7 @@ export { MAX_ORIGIN_CHARS, TEXT_ORIGIN_KINDS, type TextOrigin, type TextOriginKi
 export { suffixedName, safeName, nameFor, publishedFileOf, urlNameOf, canonicalIdOf, publicTreeOf, publicUrlOf } from "./names.ts";
 
 export { COLLECTION, FOLDERS, LEGACY_KEYS, ITEMS_SCHEMA, LEGACY_KEYS_SCHEMA, STRIPPABLE_TYPES, UNSTRIPPABLE_TYPES, TEXT_FIELDS, SORTABLE, MEDIA_KINDS } from "./constants.ts";
+export { MEDIA_REASONS, type MediaReason } from "./reasons.ts";
 export { matchesMediaKind, sortItems, keyFor, parseProvenance, checkPlainText, safeFolder } from "./helpers.ts";
 export type { MediaCode, MediaError, Origin, Provenance, Texts, MediaStatus, MediaItem, MetadataState, MetadataStatus, PublicMediaItem, TextField, TextOrigins, TextPatch, PublicCopyConfig, Config, TrashSkipReason, TrashOutcome, MoveFailure, MoveFailures, StripFailure, StripFailureReason, MoveOutcome, RestoreOutcome, TrashedItem, TrashListOptions, SortField, MediaKind, ListOptions, Reconciliation, PublicSync, StripStoredOutcome, Upload, Replacement, Media } from "./types.ts";
 

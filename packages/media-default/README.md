@@ -526,8 +526,8 @@ either. While `stripImageMetadata` is on, `unstrippableImages` decides what `med
 such a file:
 
 - `"reject"` (default): the upload is refused with `UNSUPPORTED` (415) and nothing is stored. The message
-  names the file and tells the editor to convert it to JPEG or PNG (or, for a file that cannot be read,
-  to save or export it again), and that the operator can set `unstrippableImages: "store"`. The refusal
+  names the file and says why it was not stored; the ways out, another format or
+  `unstrippableImages: "store"`, are in the `hint` of the log line. The refusal
   carries `details: { reason: "metadata-format", format: <type> }`, the type the bytes sniff as (`image/avif`,
   `image/heic`, `image/heif`, `image/tiff` or `image/jxl`), or `details: { reason: "metadata-unreadable" }`, so a
   client words it without reading the message. In a request
@@ -537,7 +537,7 @@ such a file:
   BMP), SVG and every other type (PDF, ...) are stored as sent, and so is a file that merely declares an
   image type without being one of the formats above.
 - `"store"` (opt-in): the file is stored as sent and keeps its metadata. A JPEG, PNG, WebP or GIF that cannot be
-  read to its end is logged as a warning naming the file.
+  read to its end is logged as a warning naming the item and the file.
 
 An upload of the same bytes to a place where such a file is already stored is answered with that item
 (`created: false`) under `"reject"` too: the check comes after the lookup of the existing item, so a stored file
@@ -557,8 +557,8 @@ their metadata, EXIF and GPS included:
 - **AVIF, HEIC, HEIF, TIFF, JPEG XL and a JPEG, PNG, WebP or GIF that cannot be read to its end, with
   `unstrippableImages: "store"`.** With `"reject"` (the default) they are refused at upload. With `"store"`
   they are stored as sent and written to the public copy at once, and the upload answers like any other;
-  a file that cannot be read to its end is logged, with `media/default: could not remove the metadata
-  from <name>, it is stored as uploaded`. A HEIC from a phone is the usual case: iOS converts HEIC to
+  a file that cannot be read to its end is logged, with `media/default: <name> could not be read to its end, so it is
+  stored as sent`. A HEIC from a phone is the usual case: iOS converts HEIC to
   JPEG when a browser asks for `image/*`, but a file copied to a computer first and uploaded from there
   stays HEIC. When sharp cannot decode a file that cannot be read to its end, `images-default` puts the
   original's bytes at every variant path of it, so the variants carry the metadata as well.
@@ -847,3 +847,28 @@ Not included: image resizing, tags, linking media to content documents.
 Used by 23 of 148 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->
+
+## Reasons
+
+`MEDIA_REASONS` lists the values that stand in `details.reason`, and as the `reason` of an item in `failed` and `copyFailed` of
+`media.stripStored`. A value is never renamed, a minor release may add some, and a client treats one it does not know as
+`unknown`. A `TRANSIENT` failure of the storage behind the module carries the storage reason in `details.reason`, which is
+none of these.
+
+| Reason | Situation |
+|---|---|
+| `metadata-format` | the file is of a type whose metadata cannot be removed |
+| `metadata-unreadable` | the file to store cannot be read to its end, so its metadata cannot be removed |
+| `too-many-pixels` | the picture has more pixels than the server takes |
+| `type-mismatch` | the new file would be published as another type than the file it replaces |
+| `replace-disabled` | replacing the file of an item is switched off |
+| `replace-in-progress` | another call replaces the file of the item or has just changed the item |
+| `strip-disabled` | removing the metadata of images is switched off |
+| `stale` | the item changed since it was read |
+| `missing` | the blob store has no original for the item |
+| `unreadable` | the stored original cannot be read to its end or is of a type whose metadata cannot be removed |
+| `copy-write` | the metadata of the original is removed, but its public copy could not be written |
+| `exists` | the id or the folder is taken |
+| `into-itself` | a folder cannot be moved into itself |
+| `not-empty` | the folder still holds files or folders |
+| `unknown` | the failure names no reason of this list |

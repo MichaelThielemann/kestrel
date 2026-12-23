@@ -66,7 +66,13 @@ export const STRIP_STORED_PAGE = 100;
 
 export const METADATA_FORMATS: Readonly<Record<string, string>> = { "image/avif": "an AVIF image", "image/heic": "a HEIC image", "image/heif": "a HEIF image", "image/tiff": "a TIFF image", "image/jxl": "a JPEG XL image" };
 
-export const STORE_HINT = 'The operator can set unstrippableImages to "store" to store such files as they are sent.';
+export const STORE_HINT = 'or set unstrippableImages to "store" to store such files as they are sent';
+
+export const ORIGINAL_HINT = "put the file back under this key from a copy of the blob store";
+
+export const PUBLIC_COPY_HINT = `${ORIGINAL_HINT}, then run media.syncPublic`;
+
+export const PIXELS_HINT = "scale the picture down, or raise maxPixels";
 
 export const ORIGINS = new Set<string>(["human", "ai", "mixed", "unknown"]);
 

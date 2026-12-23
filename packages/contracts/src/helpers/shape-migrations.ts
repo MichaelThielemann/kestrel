@@ -73,6 +73,8 @@ export interface Detection {
 export interface MigrationNote {
   item: string;
   reason: string;
+  /** The finding as a fixed word, for a caller that acts on it; `reason` is for a person and may change its wording. */
+  code?: string;
 }
 
 /** What a migration would do, counted without writing a row or a blob. */

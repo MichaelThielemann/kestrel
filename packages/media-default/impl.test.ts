@@ -355,7 +355,7 @@ describe("media/default", () => {
       expect([...blobs.blobs.keys()].filter((key) => key.startsWith("site/"))).toEqual([`site/media/${item.id}/logo-svg.bin`]);
       expect(blobs.blobs.get(`site/media/${item.id}/logo-svg.bin`)?.contentType).toBe("application/octet-stream");
       expect(after.toPublicItem(item).path).toBe(`/media/${item.id}/logo-svg.bin`);
-      expect(warnings).toEqual([{ message: expect.stringContaining(item.id) as unknown, data: { id: item.id } }]);
+      expect(warnings).toMatchObject([{ message: expect.stringContaining(item.id) as unknown, data: { id: item.id } }]);
     });
 
     it("a row that does not record sanitize.svg is published as .bin, and its raw .svg copy is removed", async () => {
@@ -371,7 +371,7 @@ describe("media/default", () => {
       expect(blobs.blobs.get("site/media/s1/logo-svg.bin")?.contentType).toBe("application/octet-stream");
       expect(expectOk(await media.serveFile("s1", "logo.svg"))).toBeNull();
       expect(expectOk(await media.serveFile("s1", "logo-svg.bin"))).not.toBeNull();
-      expect(warnings.map((w) => w.data)).toEqual([{ id: "s1" }]);
+      expect(warnings.map((w) => w.data)).toMatchObject([{ id: "s1" }]);
     });
 
     it("uploaded through a pipeline that runs sanitize.svg before media.upload, it is published as image/svg+xml", async () => {

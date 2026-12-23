@@ -91,7 +91,7 @@ describe("media/default: maxPixels", () => {
     const ctx = expectOk(await steps.upload(createContext({ trigger: { kind: "http", name: "t" }, files })));
     const result = boundaryCast<{ items: Array<{ filename: string }>; errors: unknown[]; ids: string[] }>(ctx.result, "host");
     expect(result.items.map((item) => item.filename)).toEqual(["small.png", "other.png"]);
-    expect(result.errors).toEqual([{ filename: "wide.png", status: 400, code: "VALIDATION", message: expect.stringContaining("more than maxPixels (100)") as unknown, details: { reason: "too-many-pixels", width: 20, height: 10, maxPixels: 100 } }]);
+    expect(result.errors).toEqual([{ filename: "wide.png", status: 400, code: "VALIDATION", message: "media/default: wide.png has 20 x 10 pixels, more than the 100 allowed, so it was not stored", details: { reason: "too-many-pixels", width: 20, height: 10, maxPixels: 100 } }]);
     expect(validateSchema(module.describe!(media).upload.output ?? {}, ctx.result)).toEqual([]);
   });
 

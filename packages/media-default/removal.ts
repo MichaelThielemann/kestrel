@@ -2,7 +2,7 @@ import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Runtime } from "./runtime.ts";
 import type { MediaError, MediaItem } from "./types.ts";
-import { COLLECTION, LIVE, MAX_SUFFIX, READY, REMOVING, TRASHED } from "./constants.ts";
+import { COLLECTION, LIVE, MAX_SUFFIX, PUBLIC_COPY_HINT, READY, REMOVING, TRASHED } from "./constants.ts";
 import { isReady, keyFor } from "./helpers.ts";
 import { publicTreeOf, publishedFileOf, suffixedName } from "./names.ts";
 
@@ -61,7 +61,7 @@ export function createRemoval(rt: Runtime) {
     const original = await blobs.get(item.key);
     if (isErr(original)) return original;
     if (original.value === null) {
-      logger.error(`media/default: blob ${item.key} for ${item.id} is missing, its public copy was not written`, { id: item.id, key: item.key });
+      logger.error(`media/default: the original of ${item.id} is missing at ${item.key}, so its public copy was not written`, { id: item.id, key: item.key, hint: PUBLIC_COPY_HINT });
       return ok();
     }
     const key = rt.locations.copyKey(item.id, publishedFileOf(item).name);
@@ -111,7 +111,7 @@ export function createRemoval(rt: Runtime) {
       if (outcome === null || !("changed" in outcome)) return ok(outcome);
       item = outcome.changed;
     }
-    return err(failure("TRANSIENT", `media/default: ${read.id} kept changing while it was restored – restore it again`));
+    return err(failure("TRANSIENT", `media/default: ${read.id} was not restored, because other calls changed it during each of 3 attempts`));
   };
 
   const trashOne = async (id: string): Promise<Result<{ item: MediaItem; version: number; unchanged: boolean } | null, MediaError>> => {
@@ -127,7 +127,7 @@ export function createRemoval(rt: Runtime) {
       if (isErr(moved)) return moved;
       if (moved.value > 0) return ok({ item, version, unchanged: false });
     }
-    return err(failure("TRANSIENT", `media/default: ${id} kept changing while it was trashed – trash it again`));
+    return err(failure("TRANSIENT", `media/default: ${id} was not moved to the trash, because other calls changed it during each of 3 attempts`));
   };
 
   const moveToFolder = async (read: MediaItem, folder: string): Promise<Result<void, MediaError>> => {

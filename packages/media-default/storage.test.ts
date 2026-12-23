@@ -162,6 +162,7 @@ describe("media-default storage: converting 5.x items to the id key layout", () 
     const run = report.modules[0]!.migrations[0]!;
     expect(run.detected.pending).toBe(6);
     expect(run.plan?.counts).toMatchObject({ items: 6, copies: 4, renamed: 1, missingOriginals: 2 });
+    expect(run.plan?.notes).toContainEqual({ item: "d4", code: "original-missing", reason: "the original media/docs/report.pdf is missing, so the item gets its new key without a file" });
     expect(counter.writes).toBe(0);
   });
 
@@ -184,7 +185,8 @@ describe("media-default storage: converting 5.x items to the id key layout", () 
     for (const key of OLD_KEYS) expect(expectOk(await blobs.get(key))).not.toBeNull();
     const outcome = report.modules[0]!.migrations[0]!.outcome!;
     expect(outcome.counts).toMatchObject({ copied: 4, missingOriginals: 2, trashed: 0, legacyKeys: 7 });
-    expect(outcome.notes.map((n) => n.item).sort()).toEqual(["d4", "f6"]);
+    expect(outcome.notes.map((n) => [n.item, n.code]).sort()).toEqual([["d4", "original-missing"], ["f6", "original-missing"]]);
+    expect(outcome.notes).toContainEqual({ item: "d4", code: "original-missing", reason: "the original media/docs/report.pdf is missing, so the item got its new key without a file" });
     expect(expectOk(await storageVersionOf(db, MODULE))).toMatchObject({ version: STORAGE_VERSION, migrations: [ID_KEY_LAYOUT] });
   });
 
@@ -316,6 +318,15 @@ describe("media-default storage: converting 5.x items to the id key layout", () 
     expect(expectOk(await storageVersionOf(db, MODULE))).toBeNull();
   });
 
+  it("names the item that holds the location of one already at its new key, and converts nothing", async () => {
+    const { db, blobs } = await oldStore([], false);
+    for (const id of ["a1", "b2"]) expectOk(await db.createOne(COLLECTION, { id, filename: "report.pdf", folder: "docs", contentType: "application/pdf", size: 1, key: `media/${id}/report.pdf`, status: "ready", createdAt: 1, updatedAt: 1 }));
+    const plan = expectOk(await runShapeMigrations({ storages: [storage()], db, blobs, apply: false, blobWrites: true })).modules[0]!.migrations[0]!.plan!;
+    expect(plan.notes).toEqual([{ item: "b2", reason: "its location docs/report.pdf is held by item a1, and an item that has its new key keeps its name, so no item is converted while both claim it" }]);
+    expectErr(await migrate(db, blobs), "STORAGE_MIGRATION_FAILED");
+    expect((await rowsOf(db)).map((row) => row.location)).toEqual([null, null]);
+  });
+
   it("moves an item whose original is missing to the trash when asked to", async () => {
     const { db, blobs } = await oldStore();
     expectOk(await migrate(db, blobs, { [MISSING_ORIGINAL.id]: "trash" }));
@@ -340,7 +351,9 @@ describe("media-default storage: converting 5.x items to the id key layout", () 
     const plan = expectOk(await runShapeMigrations({ storages: [storage()], db, blobs, apply: false, blobWrites: true, answers })).modules[0]!.migrations[0]!.plan!;
     expect(plan.counts).toMatchObject({ items: 1, missingOriginals: 1, trashed: 1 });
     const outcome = expectOk(await migrate(db, blobs, answers)).modules[0]!.migrations[0]!.outcome!;
-    expect(outcome.counts).toMatchObject({ trashed: 1 });
+    expect(outcome.counts).toMatchObject({ trashed: 1, missingOriginals: 1 });
+    expect(plan.notes).toEqual([{ item: "d4", code: "original-missing", reason: "the original media/docs/report.pdf is missing, so the item is moved to the trash" }]);
+    expect(outcome.notes).toEqual([{ item: "d4", code: "original-missing", reason: "the original media/docs/report.pdf is missing, so the item was moved to the trash" }]);
     expect((await rowsOf(db))[0]).toMatchObject({ id: "d4", status: "trashed", location: null });
   });
 
@@ -559,7 +572,7 @@ describe("media-default storage: 5.x SVGs with a sanitizer", () => {
       expect(outcome.counts, copy).toMatchObject({ svgSanitized: sanitized, svgDemoted: 1 - sanitized, missingOriginals: 1 - sanitized });
       const row = (await rowsOf(db))[0]!;
       expect({ key: row.key, svgSanitized: row.svgSanitized === true, ...(expected.svgSanitized ? { checksum: row.checksum } : {}) }, copy).toEqual(expected);
-      if (!expected.svgSanitized) expect(outcome.notes.some((n) => n.item === "s7" && n.reason.endsWith("is missing")), copy).toBe(true);
+      if (!expected.svgSanitized) expect(outcome.notes.some((n) => n.item === "s7" && n.code === "original-missing"), copy).toBe(true);
     }
   });
 

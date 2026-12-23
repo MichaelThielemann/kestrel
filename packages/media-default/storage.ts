@@ -29,6 +29,9 @@ export interface StorageConfig {
 /** Cleans the bytes of a stored SVG the way `sanitize.svg` cleans an upload; `Err` holds the reason it refuses the file. */
 export type SvgSanitizer = (file: { filename: string; contentType: string; data: Uint8Array }) => Promise<Result<Uint8Array, string>>;
 
+/** The `code` of the note about an item whose original is neither at its old key nor at its new one. */
+export const ORIGINAL_MISSING = "original-missing";
+
 /** What the storage migrations use besides the module config. */
 export interface StorageDeps {
   /** Without it, every 5.x SVG becomes a `.bin` download, since 5.x kept no record of whether it passed `sanitize.svg`. */
@@ -82,6 +85,8 @@ function isDemotedType(row: Row): boolean {
   return publicFormOf(row.contentType, true).extension === NEUTRAL_EXTENSION && canonicalMediaType(row.contentType) !== NEUTRAL_TYPE;
 }
 
+const lostNote = (row: Row, effect: string): MigrationNote => ({ item: row.id, code: ORIGINAL_MISSING, reason: `the original ${row.key} is missing, so the item ${effect}` });
+
 function demotedTypeNote(row: Row, name: string): MigrationNote {
   return { item: row.id, reason: `${row.key} is stored as ${row.contentType}, a type media/default does not publish as itself: it is kept as ${name} and served as ${NEUTRAL_TYPE}; upload it again as a listed type to serve it as its own type` };
 }
@@ -116,24 +121,25 @@ async function allRows<T extends Document>(db: Persistence, collection: string):
 function assign(rows: readonly Row[], prefix: string): { pending: Assignment[]; conflicts: MigrationNote[] } {
   const inLayout = (row: Row): boolean => canonicalIdOf(row.key, prefix) === row.id;
   const needsWork = (row: Row): boolean => !inLayout(row) || (!holdsNoName(row) && row.location === null);
-  const taken = new Set<string>();
-  for (const row of rows) if (!needsWork(row) && row.location !== null) taken.add(row.location);
+  const taken = new Map<string, string>();
+  for (const row of rows) if (!needsWork(row) && row.location !== null) taken.set(row.location, row.id);
   const assigned = new Map<string, Assignment>();
   const conflicts: MigrationNote[] = [];
   const ordered = [...rows.filter((r) => needsWork(r) && isReadyLike(r)), ...rows.filter((r) => needsWork(r) && !isReadyLike(r))];
   const place = (row: Row, name: string): void => {
     const location = isTrashed(row) ? null : keyFor(row.folder ?? "", name);
-    if (location !== null) taken.add(location);
+    if (location !== null) taken.set(location, row.id);
     assigned.set(row.id, { row, name, key: `${prefix}${row.id}/${name}`, location });
   };
   for (const row of ordered.filter(inLayout)) {
     const name = urlNameOf(row.key);
     const location = keyFor(row.folder ?? "", name);
-    if (taken.has(location)) {
-      conflicts.push({ item: row.id, reason: `its location ${location} is held by another item and its key cannot change` });
+    const holder = taken.get(location);
+    if (holder !== undefined) {
+      conflicts.push({ item: row.id, reason: `its location ${location} is held by item ${holder}, and an item that has its new key keeps its name, so no item is converted while both claim it` });
       continue;
     }
-    taken.add(location);
+    taken.set(location, row.id);
     assigned.set(row.id, { row, name, key: row.key, location });
   }
   const moving = ordered.filter((r) => !inLayout(r));
@@ -310,7 +316,7 @@ export function storage(config: StorageConfig = {}, deps: StorageDeps = {}): Mod
         if (source.value || (!target.value && svg !== undefined && "sanitized" in svg)) copies += 1;
         else if (!target.value) {
           missing += 1;
-          notes.push({ item: row.id, reason: `original ${row.key} is missing` });
+          notes.push(lostNote(row, decision.value.lost.has(row.id) ? "is moved to the trash" : "gets its new key without a file"));
         }
         if (name !== nameOf(row)) renamed += 1;
         if (isDemotedSvg(row)) {
@@ -361,7 +367,7 @@ export function storage(config: StorageConfig = {}, deps: StorageDeps = {}): Mod
           svgSanitized += 1;
         }
         if (lost.has(row.id)) {
-          notes.push({ item: row.id, reason: `original ${row.key} is missing` });
+          notes.push(lostNote(row, "was moved to the trash"));
           Object.assign(patch, { status: "trashed", trashedAt: ctx.now(), trashVersion: (row.trashVersion ?? 0) + 1 });
           trashed += 1;
         } else if (key !== row.key) {
@@ -370,7 +376,7 @@ export function storage(config: StorageConfig = {}, deps: StorageDeps = {}): Mod
           const target = await ctx.blobOps.head(key);
           if (isErr(target)) return target;
           if (source.value === null && target.value === null && cleaned === null) {
-            notes.push({ item: row.id, reason: `original ${row.key} is missing` });
+            notes.push(lostNote(row, "got its new key without a file"));
           } else if (source.value === null && target.value !== null && cleaned === null) {
             const targetSha = await blobSha256(ctx, key, target.value);
             if (isErr(targetSha)) return targetSha;
@@ -411,7 +417,7 @@ export function storage(config: StorageConfig = {}, deps: StorageDeps = {}): Mod
         const switched = await ctx.db.updateOne(COLLECTION, row.id, patch);
         if (isErr(switched)) return switched;
       }
-      return ok({ counts: { items: work.pending.length, copied, missingOriginals: notes.filter((n) => n.reason.endsWith("is missing")).length, trashed, svgSanitized, svgDemoted, typeDemoted, legacyKeys: recorded.value }, notes });
+      return ok({ counts: { items: work.pending.length, copied, missingOriginals: notes.filter((n) => n.code === ORIGINAL_MISSING).length, trashed, svgSanitized, svgDemoted, typeDemoted, legacyKeys: recorded.value }, notes });
     },
   };
 

@@ -221,7 +221,7 @@ describe("media.stripStored on the stored originals", () => {
     const lost = await legacyUpload(env, "lost.jpg", "image/jpeg", jpeg());
     env.blobs.blobs.delete(lost.key);
     const outcome = expectOk(await env.media.stripStored());
-    expect(outcome.failed).toEqual([{ id: lost.id, message: expect.stringMatching(/stored bytes of .* are missing/) as unknown, reason: "missing" }]);
+    expect(outcome.failed).toEqual([{ id: lost.id, message: `media/default: the original of ${lost.id} is missing, so its metadata cannot be removed`, reason: "missing" }]);
   });
 
   it("reports an item whose rewrite fails and still strips the others", async () => {

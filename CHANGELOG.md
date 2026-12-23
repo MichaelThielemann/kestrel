@@ -1321,9 +1321,14 @@ section and later are checked against the rule reference.
   this concerns and the two ways out.
 - `images-default`: a renderer passed as `deps.render` gets a `signal` in its options, aborted when the render exceeds
   `renderTimeoutMs`.
-- `authn-multi`, `authz-roles`, `content-default`, `site-default`, `workflow-default`, `revisions-default`: each
-  exports the values of its `details.reason` with the situation they stand for (`AUTHN_REASONS`, `AUTHZ_REASONS`,
-  `CONTENT_REASONS`, `SITE_REASONS`, `WORKFLOW_REASONS`, `REVISIONS_REASONS`), listed in its README.
+- `authn-multi`, `authz-roles`, `content-default`, `site-default`, `workflow-default`, `revisions-default`,
+  `media-default`: each exports the values of its `details.reason` with the situation they stand for (`AUTHN_REASONS`,
+  `AUTHZ_REASONS`, `CONTENT_REASONS`, `SITE_REASONS`, `WORKFLOW_REASONS`, `REVISIONS_REASONS`, `MEDIA_REASONS`), listed in
+  its README.
+- `media-default`: `details.reason` `strip-disabled` when `media.stripStored` runs while `stripImageMetadata` is off, and
+  `stale` when an item changed before its replacement or the removal of its metadata was recorded.
+- `contracts`: a `MigrationNote` of a storage migration may carry a `code`, a fixed word for the finding. The note of
+  `media-default:id-key-layout` about an original that is missing has `original-missing`.
 - `workflow-default`: `details.reason` `no-workflow` and `unknown-locale` on the `NOT_FOUND` of a target without a
   workflow or with a locale the content model does not declare.
 - `site-default`: the `CONFLICT` of a path another save claimed at the same time has `details.reason`
@@ -1370,6 +1375,12 @@ section and later are checked against the rule reference.
   promised that a repetition after `Retry-After` helps.
 - `delivery-static`, `images-default`, `media-default`, `transfer-default`, `replication-sqlite`: the log line of work a
   store failure interrupted has `cause`, which names the file or object, `reason` and `hint` beside `error`.
+- `media-default`: a refusal says what happened and why, and the fix stands in the `hint` of its log line: another image
+  format, a smaller picture, `replaceOriginals`, `stripImageMetadata`, `unstrippableImages`, `maxPixels` or
+  `uploadStaleAfterMs`. The refusal of a listing names the permission it needs. An original the blob store has lost is
+  named with its key and the way back in every log line about it.
+- `media-default`: the warning about a file that is stored with its metadata, because it cannot be read to its end, names
+  the item and comes once the file is stored. It also came for an upload that `unstrippableImages: "reject"` refused.
 - `images-default`: `images.plan` and `images.generate` of a ready item whose original has no stored bytes answer
   `images: media/<id> is ready, but its original has no stored bytes, so none of its sizes can be placed or rendered`,
   where the text was `the stored bytes of media/<id> are missing`. The code stays `INTERNAL`. The log lines of the module

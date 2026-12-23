@@ -18,6 +18,8 @@ import { storage } from "./storage.ts";
 import { createMediaDefault, MAX_ORIGIN_CHARS, MEDIA_KINDS, publishedFileOf, SORTABLE, type ListOptions, type Media, type MediaItem, type MediaKind, type MetadataStatus, type SortField, type TrashListOptions } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
+export { MEDIA_REASONS, type MediaReason } from "./reasons.ts";
+
 const LARGE_FILE_THRESHOLD = 32 * 1024 * 1024;
 
 export const configSchema = z
@@ -144,7 +146,7 @@ function searched(options: { q?: string; texts?: boolean }): { searchedFields: s
   return options.texts === true && options.q?.trim() ? { searchedFields: [...SEARCHED_TEXT_FIELDS] } : undefined;
 }
 
-type Instance = Media & { listAccess?: (identity: Identity) => Promise<Result<boolean, AuthzError>>; bootWarnings?: Array<{ check: string; message: string }> };
+type Instance = Media & { listAccess?: { permission: string; allowed: (identity: Identity) => Promise<Result<boolean, AuthzError>> }; bootWarnings?: Array<{ check: string; message: string }> };
 
 const UNCLEANABLE_LISTED = 10;
 
@@ -165,9 +167,10 @@ async function listRefusal(media: Instance, ctx: Context): Promise<StepResult | 
   if (media.anonymousListAllowed()) return undefined;
   if (!ctx.identity) return ctx.fail("UNAUTHENTICATED", ANONYMOUS_LIST_MESSAGE);
   if (media.listAccess === undefined) return undefined;
-  const allowed = await media.listAccess(ctx.identity);
+  const { permission, allowed: mayList } = media.listAccess;
+  const allowed = await mayList(ctx.identity);
   if (isErr(allowed)) return ctx.fail(allowed.error);
-  return allowed.value ? undefined : ctx.fail("FORBIDDEN", "media/default: listing the library needs its list permission");
+  return allowed.value ? undefined : ctx.fail("FORBIDDEN", `media/default: listing the library needs the permission ${permission}`);
 }
 
 const ANONYMOUS_LIST_MESSAGE = "media/default: anonymous callers read media by id only – sign in to list the library";
@@ -231,8 +234,8 @@ export default defineModule({
     const withStatus = Object.assign(media, { bootWarnings: metadataWarnings(status.value, config.unstrippableImages) });
     const authz = deps.find(AUTHZ);
     if (authz === undefined) return withStatus;
-    const listAccess = (identity: Identity) => authz.can(identity, config.listPermission);
-    return Object.assign(withStatus, { listAccess });
+    const permission = config.listPermission;
+    return Object.assign(withStatus, { listAccess: { permission, allowed: (identity: Identity) => authz.can(identity, permission) } });
   },
 
   attach: (media, kestrel) => {

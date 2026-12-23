@@ -32,22 +32,21 @@ export function createLifecycle(rt: Runtime) {
       throw new Error(`media/default: ${layoutViolations} stored item(s) use a blob key other than "${config.prefix}<id>/<name>" (first: ${firstViolation!.id} at "${firstViolation!.key}") – this version reads no other layout; convert them with the storage migration media-default:id-key-layout: run \`kestrel upgrade migrate --db <file> --blobs-dir <dir>\` on a copy of the data, or let \`kestrel update\` run it`);
     }
     const interrupted: string[] = [];
-    const causeText = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
     try {
       const listed = await rt.rows.eachItem({ status: REMOVING }, async (item) => {
         interrupted.push(item.id);
         return ok();
       });
-      if (isErr(listed)) logger.error("media/default: could not list the interrupted deletes at start", { error: listed.error.message });
+      if (isErr(listed)) logger.error("media/default: could not list the interrupted deletes at start", errorData(listed.error));
     } catch (cause) {
-      logger.error("media/default: could not list the interrupted deletes at start", { error: causeText(cause) });
+      logger.error("media/default: could not list the interrupted deletes at start", errorData(cause));
     }
     for (const id of interrupted) {
       try {
         const finished = await rt.removal.removeItem(id);
         if (isErr(finished)) logger.error("media/default: could not finish an interrupted delete at start", { id, ...errorData(finished.error) });
       } catch (cause) {
-        logger.error("media/default: could not finish an interrupted delete at start", { id, error: causeText(cause) });
+        logger.error("media/default: could not finish an interrupted delete at start", { id, ...errorData(cause) });
       }
     }
   }

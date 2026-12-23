@@ -6,7 +6,7 @@ import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel
 import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
 import type { Media, MediaError, MediaItem, MoveFailures, PreparedUpload, Upload, UploadedFile } from "./types.ts";
-import { COLLECTION, READY, SVG } from "./constants.ts";
+import { COLLECTION, PIXELS_HINT, READY, SVG } from "./constants.ts";
 import { isReady, keyFor, metadataStateOf, parseProvenance, safeFolder, unstrippableMessage } from "./helpers.ts";
 import { imageSize } from "./imageSize.ts";
 import { stripImageMetadata } from "./stripMetadata.ts";
@@ -17,13 +17,13 @@ export function createUploads(rt: Runtime) {
 
   const sha256 = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
 
-  const beingReplaced = (id: string) => err(failure("CONFLICT", `media/default: ${id} is being replaced or has just changed – run it again`, { details: { reason: "replace-in-progress" } }));
+  const beingReplaced = (id: string) => err(failure("CONFLICT", `media/default: ${id} is being replaced or has just changed, so its metadata was not removed`, { details: { reason: "replace-in-progress" } }));
 
   const stripOne = async (item: MediaItem): Promise<Result<{ copyError: MediaError | null; changed: boolean }, MediaError>> => {
     if (rt.rows.claimed(item)) return beingReplaced(item.id);
     const blob = await blobs.get(item.key);
     if (isErr(blob)) return blob;
-    if (blob.value === null) return err(failure("NOT_FOUND", `media/default: the stored bytes of ${item.id} are missing`, { details: { reason: "missing" } }));
+    if (blob.value === null) return err(failure("NOT_FOUND", `media/default: the original of ${item.id} is missing, so its metadata cannot be removed`, { details: { reason: "missing" }, hint: "put the file back from a copy of the blob store; media.reconcile lists its key under rowsWithoutBlob" }));
     const stripped = stripImageMetadata(blob.value);
     if (stripped.kind === "unsupported") return err(failure("UNSUPPORTED", `media/default: ${item.id} is not a JPEG, PNG, WebP or GIF file, so its metadata cannot be removed`, { details: { reason: "unreadable" } }));
     if (stripped.kind === "malformed") return err(failure("UNSUPPORTED", `media/default: ${item.id} could not be read to its end, so its metadata cannot be removed`, { details: { reason: "unreadable" } }));
@@ -47,7 +47,7 @@ export function createUploads(rt: Runtime) {
       const origin = item.sourceChecksum ?? item.checksum ?? current;
       const done = await claim.record({ size: stripped.data.byteLength, checksum: cleaned, sourceChecksum: origin === cleaned ? null : origin, updatedAt: now(), metadataState: "cleaned" });
       if (isErr(done)) return done;
-      if (done.value === 0) return err(failure("CONFLICT", `media/default: ${item.id} changed while its metadata was removed – run it again`));
+      if (done.value === 0) return err(failure("CONFLICT", `media/default: ${item.id} changed while its metadata was removed, so the outcome was not recorded`, { details: { reason: "stale" }, hint: "run media.stripStored again" }));
       recorded = true;
     } finally {
       if (!recorded) await claim.release();
@@ -86,7 +86,7 @@ export function createUploads(rt: Runtime) {
 
   const stillUploading = (item: MediaItem): boolean => item.status === "uploading" && now() - item.updatedAt < config.uploadStaleAfterMs;
 
-  const uploadUnderWay = (id: string): MediaError => failure("TRANSIENT", `media/default: ${id} is still being uploaded – try again`);
+  const uploadUnderWay = (id: string): MediaError => failure("TRANSIENT", `media/default: ${id} is still being uploaded`);
 
   const idTaken = (id: string): MediaError => failure("CONFLICT", `media/default: ${id} already exists`, { details: { collection: COLLECTION, reason: "exists" } });
 
@@ -94,7 +94,6 @@ export function createUploads(rt: Runtime) {
     const { file, contentType, essence, name, location, stripped, stripping, sanitized, data, checksum, sent } = prepared;
     const released = await rt.locations.releaseFailed(location);
     if (isErr(released)) return released;
-    if (stripping && stripped.kind === "malformed") logWarn(logger, `media/default: could not remove the metadata from ${name}, it is stored as uploaded`, { name });
     if (givenId !== undefined) {
       const byId = await db.findOne<Document>(COLLECTION, { id: givenId });
       if (isErr(byId)) return byId;
@@ -109,12 +108,12 @@ export function createUploads(rt: Runtime) {
     if (existing.value !== null) return givenId === undefined ? ok({ item: existing.value, created: false }) : err(rt.locations.locationConflict(location));
     if (stripping && config.unstrippableImages !== "store") {
       const refusal = unstrippableMessage(file.filename, stripped, essence, file.data);
-      if (refusal !== null) return err(failure("UNSUPPORTED", refusal.message, { details: refusal.details }));
+      if (refusal !== null) return err(failure("UNSUPPORTED", refusal.message, { details: refusal.details, hint: refusal.hint }));
     }
     const size = essence.startsWith("image/") ? imageSize(data) : null;
     if (givenId === undefined && config.maxPixels !== undefined && size !== null && size.width * size.height > config.maxPixels) {
       const { width, height } = size;
-      return err(failure("VALIDATION", `media/default: ${name} has ${width} x ${height} pixels, more than maxPixels (${config.maxPixels})`, { details: { reason: "too-many-pixels", width, height, maxPixels: config.maxPixels } }));
+      return err(failure("VALIDATION", `media/default: ${name} has ${width} x ${height} pixels, more than the ${config.maxPixels} allowed, so it was not stored`, { details: { reason: "too-many-pixels", width, height, maxPixels: config.maxPixels }, hint: PIXELS_HINT }));
     }
     const parsedProvenance = parseProvenance(provenance);
     if (isErr(parsedProvenance)) return parsedProvenance;
@@ -133,7 +132,7 @@ export function createUploads(rt: Runtime) {
     const stored = await blobs.put(key, data, { contentType });
     if (isErr(stored)) {
       const marked = await db.updateOne(COLLECTION, id, { status: "failed", updatedAt: now() });
-      if (isErr(marked)) logger.error(`media/default: could not mark ${id} as failed`, { id, key, error: marked.error.message });
+      if (isErr(marked)) logger.error(`media/default: could not mark ${id} as failed`, { id, key, ...errorData(marked.error) });
       return stored;
     }
     if (config.publicCopy !== undefined) {
@@ -142,7 +141,7 @@ export function createUploads(rt: Runtime) {
         const removedBlob = await blobs.remove(key);
         if (isErr(removedBlob)) logger.error(`media/default: could not delete blob ${key} after a failed public copy`, { id, key, ...errorData(removedBlob.error) });
         const marked = await db.updateOne(COLLECTION, id, { status: "failed", updatedAt: now() });
-        if (isErr(marked)) logger.error(`media/default: could not mark ${id} as failed`, { id, key, error: marked.error.message });
+        if (isErr(marked)) logger.error(`media/default: could not mark ${id} as failed`, { id, key, ...errorData(marked.error) });
         return copied;
       }
     }
@@ -156,8 +155,9 @@ export function createUploads(rt: Runtime) {
       }
       const droppedBlob = await blobs.remove(key);
       if (isErr(droppedBlob)) logger.error(`media/default: could not delete blob ${key} of abandoned upload ${id}`, { id, key, ...errorData(droppedBlob.error) });
-      return err(failure("TRANSIENT", `media/default: the upload of ${name} took longer than uploadStaleAfterMs and was abandoned – upload it again`));
+      return err(failure("TRANSIENT", `media/default: storing ${name} took longer than ${config.uploadStaleAfterMs} ms, so the upload was given up and the file is not in the library`, { hint: "find out why the blob store is slow, or raise uploadStaleAfterMs" }));
     }
+    if (stripping && stripped.kind === "malformed") logWarn(logger, `media/default: ${name} could not be read to its end, so it is stored as sent, with any metadata it holds, such as the place it was taken`, { id, name, hint: 'save or export it again as JPEG, PNG, WebP or GIF and upload that; with unstrippableImages "reject" such a file is refused' });
     return ok({ item: rt.rows.resolveWith({ ...created.value, status: "ready", updatedAt: readyAt }, fallbackLocale), created: true });
   };
 

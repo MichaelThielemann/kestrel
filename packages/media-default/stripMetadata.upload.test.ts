@@ -150,7 +150,7 @@ describe("media.upload removes image metadata", () => {
     const broken = bytes([0xff, 0xd8, 0xff, 0xe1, 0x7f, 0xff], "Exif\0\0GPSLatitude");
     expectOk(await media.upload({ filename: "broken.jpg", contentType: "image/jpeg", data: broken }));
     expect(Array.from([...blobs.values()][0]!)).toEqual(Array.from(broken));
-    expect(warnings.some((w) => w.includes("could not remove the metadata"))).toBe(true);
+    expect(warnings.some((w) => w.includes("broken.jpg could not be read to its end, so it is stored as sent"))).toBe(true);
   });
 
   it("stores a JPEG with no marker left behind a segment as sent and warns", async () => {
@@ -159,7 +159,7 @@ describe("media.upload removes image metadata", () => {
     const { item } = expectOk(await media.upload({ filename: "broken.jpg", contentType: "image/jpeg", data: broken }));
     expect(item.size).toBe(broken.byteLength);
     expect(Array.from([...blobs.values()][0]!)).toEqual(Array.from(broken));
-    expect(warnings.some((w) => w.includes("could not remove the metadata"))).toBe(true);
+    expect(warnings.some((w) => w.includes("broken.jpg could not be read to its end, so it is stored as sent"))).toBe(true);
   });
 
   it("stores a JPEG with a stray byte between two segments without its GPS position", async () => {

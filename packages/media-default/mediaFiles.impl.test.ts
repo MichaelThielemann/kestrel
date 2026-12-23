@@ -238,7 +238,7 @@ describe("media/default: a delete ends readiness before it removes a byte", () =
     blobs.blobs.delete(lost.key);
     expect(expectOk(await media.file(lost.id))).not.toBeNull();
     expect(expectOk(await media.load(lost.id))).toBeNull();
-    expect(errors).toEqual([{ message: `media/default: the stored bytes of ready item ${lost.id} are missing`, fields: { id: lost.id, key: lost.key } }]);
+    expect(errors).toEqual([{ message: `media/default: the original of ${lost.id} is missing at ${lost.key}, so its bytes could not be loaded`, fields: { id: lost.id, key: lost.key, hint: "put the file back under this key from a copy of the blob store" } }]);
   });
 });
 
@@ -302,7 +302,7 @@ describe("media/default: an interrupted delete without publicCopy", () => {
       return remove(key);
     };
     await createMediaDefault(CONFIG, blobs, db, logger);
-    expect(logged).toEqual([{ message: "media/default: could not finish an interrupted delete at start", fields: { id: photo.id, error: "EACCES: permission denied" } }]);
+    expect(logged).toMatchObject([{ message: "media/default: could not finish an interrupted delete at start", fields: { id: photo.id, error: "EACCES: permission denied" } }]);
     expect(expectOk(await db.findOne(COLLECTION, { id: photo.id }))).not.toBeNull();
     expect(expectOk(await db.findOne(COLLECTION, { id: other.id }))).toBeNull();
     expect(blobs.blobs.has(other.key)).toBe(false);

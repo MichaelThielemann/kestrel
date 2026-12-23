@@ -16,7 +16,7 @@ export function createLocations(rt: Runtime) {
   const copyKey = (id: string, name: string): string => copyKeyOf(config, id, name);
 
   const publishedTypeOf = (item: Pick<MediaItem, "id" | "key" | "contentType"> & { svgSanitized?: boolean | null }): string => {
-    if (item.svgSanitized !== true && mediaTypeEssence(item.contentType) === SVG) logWarn(logger, `media/default: SVG ${item.id} did not pass sanitize.svg before it was stored, so its public copy is written as ${NEUTRAL_TYPE}`, { id: item.id });
+    if (item.svgSanitized !== true && mediaTypeEssence(item.contentType) === SVG) logWarn(logger, `media/default: SVG ${item.id} did not pass sanitize.svg before it was stored, so its public copy is written as ${NEUTRAL_TYPE}`, { id: item.id, hint: "run sanitize.svg before the upload step, then upload the file as a new item" });
     return publishedFileOf(item).contentType;
   };
 

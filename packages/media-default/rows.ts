@@ -5,9 +5,10 @@ import { mediaTypeAllowed } from "@michaelthielemann/kestrel-contracts/helpers/m
 import type { Document, Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { errorData } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
 import type { MediaError, MediaItem, RowClaim, Texts } from "./types.ts";
-import { COLLECTION, FOLDERS, LIVE, READY, SCAN_PAGE, STRIPPABLE_TYPES, TEXT_FIELDS } from "./constants.ts";
+import { COLLECTION, FOLDERS, LIVE, ORIGINAL_HINT, READY, SCAN_PAGE, STRIPPABLE_TYPES, TEXT_FIELDS } from "./constants.ts";
 import { isAvailable, isLive, isReady, mediaFileOf } from "./helpers.ts";
 import { textOriginsIn } from "./textOrigin.ts";
 
@@ -152,8 +153,9 @@ export function createRows(rt: Runtime) {
     const again = await availableRow(item.id);
     if (isErr(again)) return again;
     if (again.value === null) return ok(null);
-    if (throwWhenLost) throw new Error(`media/default: blob ${item.key} for ${item.id} is missing`);
-    logger.error(`media/default: the stored bytes of ready item ${item.id} are missing`, { id: item.id, key: item.key });
+    const lost = `media/default: the original of ${item.id} is missing at ${item.key}, so its bytes could not be loaded`;
+    if (throwWhenLost) throw Object.assign(new Error(lost), { hint: ORIGINAL_HINT });
+    logger.error(lost, { id: item.id, key: item.key, hint: ORIGINAL_HINT });
     return ok(null);
   };
 
@@ -204,7 +206,7 @@ export function createRows(rt: Runtime) {
       record: (patch) => db.updateMany<Document>(COLLECTION, { ...guard, replaceClaim: { eq: token } }, { ...patch, replaceClaim: null, replaceUntil: null }),
       release: async () => {
         const released = await db.updateMany<Document>(COLLECTION, { id: item.id, replaceClaim: token }, { replaceClaim: null, replaceUntil: null });
-        if (isErr(released)) logger.error(`media/default: could not release the claim on ${item.id}`, { id: item.id, error: released.error.message });
+        if (isErr(released)) logger.error(`media/default: could not release the claim on ${item.id}`, { id: item.id, ...errorData(released.error) });
       },
     });
   };

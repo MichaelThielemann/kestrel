@@ -55,8 +55,7 @@ const EDITOR: Identity = { id: "ed", claims: { roles: ["editor"] } };
 describe("media/default listing the library", () => {
   it("refuses an account without the list permission with 403, for the library and its folders", async () => {
     const s = await steps(true);
-    expect(expectErr(await s.list(as(ROLELESS)), "FORBIDDEN").status).toBe(403);
-    expect(expectErr(await s.listFolders(as(ROLELESS)), "FORBIDDEN").status).toBe(403);
+    for (const step of [s.list, s.listFolders]) expect(expectErr(await step(as(ROLELESS)), "FORBIDDEN")).toMatchObject({ status: 403, message: "media/default: listing the library needs the permission media.list" });
   });
 
   it("lists for an account holding the permission", async () => {

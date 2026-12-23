@@ -79,16 +79,16 @@ describe("unstrippableImages", () => {
     expect(blobs.size).toBe(0);
   });
 
-  it("tells an editor what happened and what to do, and names the switch for the operator", async () => {
+  it("tells an editor what happened, and names what to do and the switch for the operator in the hint", async () => {
     const { media } = await setup();
     const avifError = expectErr(await media.upload({ filename: "holiday.avif", contentType: "image/avif", data: avif() }), "UNSUPPORTED");
     expect(avifError.message).toContain("holiday.avif");
-    expect(avifError.message).toMatch(/convert it to JPEG or PNG/);
-    expect(avifError.message).toContain('unstrippableImages to "store"');
+    expect(avifError.hint).toMatch(/convert it to JPEG or PNG/);
+    expect(avifError.hint).toContain('unstrippableImages to "store"');
     const brokenError = expectErr(await media.upload({ filename: "broken.jpg", contentType: "image/jpeg", data: brokenJpeg() }), "UNSUPPORTED");
     expect(brokenError.message).toMatch(/could not be read to its end/);
-    expect(brokenError.message).toMatch(/JPEG, PNG, WebP or GIF/);
-    expect(brokenError.message).toContain('unstrippableImages to "store"');
+    expect(brokenError.hint).toMatch(/JPEG, PNG, WebP or GIF/);
+    expect(brokenError.hint).toContain('unstrippableImages to "store"');
   });
 
   it("names the refusal in details: the sniffed format of an unsupported image, or an unreadable one", async () => {
@@ -120,7 +120,7 @@ describe("unstrippableImages", () => {
     expect([...blobs.get(item.key)!]).toEqual([...source]);
     const broken = expectOk(await media.upload({ filename: "broken.jpg", contentType: "image/jpeg", data: brokenJpeg() })).item;
     expect([...blobs.get(broken.key)!]).toEqual([...brokenJpeg()]);
-    expect(warnings.some((w) => w.includes("could not remove the metadata from broken.jpg"))).toBe(true);
+    expect(warnings.some((w) => w.includes("broken.jpg could not be read to its end, so it is stored as sent"))).toBe(true);
   });
 
   it("answers an upload of a file that is already stored with the stored item, also with reject", async () => {
@@ -165,6 +165,6 @@ describe("unstrippableImages", () => {
     const ctx = expectOk(await steps.upload(createContext({ trigger: { kind: "http", name: "t" }, payload: {}, files })));
     const result = boundaryCast<{ items: Array<{ filename: string }>; errors: Array<{ filename: string; status: number; code: string; details?: unknown }> }>(ctx.result, "host");
     expect(result.items.map((i) => i.filename)).toEqual(["ok.jpg"]);
-    expect(result.errors).toEqual([{ filename: "photo.avif", status: 415, code: "UNSUPPORTED", details: { reason: "metadata-format", format: "image/avif" }, message: expect.stringContaining("convert it to JPEG or PNG") as unknown }]);
+    expect(result.errors).toEqual([{ filename: "photo.avif", status: 415, code: "UNSUPPORTED", details: { reason: "metadata-format", format: "image/avif" }, message: "media/default: photo.avif is an AVIF image and its metadata, such as the place it was taken, cannot be removed, so it was not stored" }]);
   });
 });

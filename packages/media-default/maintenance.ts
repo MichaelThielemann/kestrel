@@ -6,7 +6,7 @@ import { createEntryLoop } from "@michaelthielemann/kestrel-contracts/helpers/en
 import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
 import type { Media, MediaError, MediaItem, MetadataStatus, StripStoredOutcome } from "./types.ts";
-import { COLLECTION, LEGACY_KEYS, READY, SCAN_PAGE, STRIP_STORED_PAGE, STRIPPABLE_TYPES, UNSTRIPPABLE_TYPES } from "./constants.ts";
+import { COLLECTION, LEGACY_KEYS, PUBLIC_COPY_HINT, READY, SCAN_PAGE, STRIP_STORED_PAGE, STRIPPABLE_TYPES, UNSTRIPPABLE_TYPES } from "./constants.ts";
 import { exportTargetPath, isReady } from "./helpers.ts";
 import { canonicalIdOf, publicTreeOf, publishedFileOf } from "./names.ts";
 
@@ -15,7 +15,7 @@ export function createMaintenance(rt: Runtime) {
   const { sanitizedRuns } = rt.state;
 
   const stripStored: Media["stripStored"] = async (options = {}) => {
-    if (config.stripImageMetadata === false) return err(failure("CONFLICT", "media/default: stripImageMetadata is off, so media.stripStored has nothing to apply – set it to true first"));
+    if (config.stripImageMetadata === false) return err(failure("CONFLICT", "media/default: stripImageMetadata is off, so media.stripStored has nothing to apply", { details: { reason: "strip-disabled" }, hint: "set stripImageMetadata to true first" }));
     const outcome: StripStoredOutcome = { ids: [], unchanged: [], failed: [], counts: { scanned: 0, changed: 0, unchanged: 0, failed: 0 }, pending: 0, next: null };
     let cursor = options.after ?? null;
     let remaining = options.limit ?? STRIP_STORED_PAGE;
@@ -199,7 +199,7 @@ export function createMaintenance(rt: Runtime) {
           return ok();
         }
         missing += 1;
-        logger.error(`media/default: blob ${item.key} for ${item.id} is missing, its public copy was not written`, { id: item.id, key: item.key });
+        logger.error(`media/default: the original of ${item.id} is missing at ${item.key}, so its public copy was not written`, { id: item.id, key: item.key, hint: PUBLIC_COPY_HINT });
         return ok();
       }
       const put = await blobs.put(key, original.value, { contentType: rt.locations.publishedTypeOf(item) });

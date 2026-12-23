@@ -79,7 +79,7 @@ async function guarded<T>(task: () => Promise<Result<T, { message: string }>>): 
   }
 }
 
-const MISSING_ORIGINALS = { migration: "media-default:id-key-layout", question: "media-default:id-key-layout:missing-original" } as const;
+const MISSING_ORIGINALS = { migration: "media-default:id-key-layout", question: "media-default:id-key-layout:missing-original", note: "original-missing" } as const;
 
 interface OriginalsCheck {
   blobsDir: string;
@@ -119,8 +119,8 @@ function missingOriginals(modules: readonly ModuleRun[], answers: Readonly<Recor
         if (nowhere) return { note: `--originals-gone: none of the originals is under --blobs-dir "${check.blobsDir}", and the ${missing} item(s) of ${module.module} without one are answered "${answer}"` };
         continue;
       }
-      const examples = (migration.plan?.notes ?? []).filter((n) => n.reason.endsWith(" is missing")).slice(0, 3).map((n) => `${n.item} (${n.reason})`);
-      const head = `${missing} of ${counts.items ?? missing} item(s) of ${module.module} have no original under --blobs-dir "${check.blobsDir}", e.g. ${examples.join(", ")}`;
+      const examples = (migration.plan?.notes ?? []).filter((n) => n.code === MISSING_ORIGINALS.note).slice(0, 3).map((n) => `${n.item} (${n.reason})`);
+      const head = `${missing} of ${counts.items ?? missing} item(s) of ${module.module} have no original under --blobs-dir "${check.blobsDir}"${examples.length === 0 ? "" : `, e.g. ${examples.join(", ")}`}`;
       if (nowhere && !check.originalsGone) return { stop: `${head}; none of the originals is there and no blob is under the media key prefix "${check.prefix}"; ${entriesOf(check.blobsDir)}. It most likely names another directory than the root of the copied blob store, such as one a level too deep, and then an answer to ${MISSING_ORIGINALS.question} does not cover this: name the root of the copy. When it is that root and every original is gone for good, run again with --originals-gone and an answer to ${MISSING_ORIGINALS.question} in an --answers file` };
       return { stop: `${head}; check that --blobs-dir is the copy of the directory the project's blobstore-filesystem root points at, and when the originals are gone for good, answer ${MISSING_ORIGINALS.question} in an --answers file: "keep" switches the items anyway and media.reconcile lists them, "trash" moves them to the trash` };
     }

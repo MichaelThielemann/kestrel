@@ -117,16 +117,17 @@ export function unsanitisedUpload(pipeline: PipelineManifest, isStep: (step: Pip
 
 export interface Unstrippable {
   message: string;
+  hint: string;
   details: { reason: "metadata-format"; format: string } | { reason: "metadata-unreadable" };
 }
 
 export function unstrippableMessage(filename: string, stripped: StripResult, essence: string, data: Uint8Array): Unstrippable | null {
   const name = safeName(filename);
-  if (stripped.kind === "malformed") return { message: `media/default: ${name} could not be read to its end, so its metadata, such as the place it was taken, cannot be removed and it was not stored – save or export it again as JPEG, PNG, WebP or GIF and upload that. ${STORE_HINT}`, details: { reason: "metadata-unreadable" } };
+  if (stripped.kind === "malformed") return { message: `media/default: ${name} could not be read to its end, so its metadata, such as the place it was taken, cannot be removed and it was not stored`, hint: `save or export it again as JPEG, PNG, WebP or GIF and upload that, ${STORE_HINT}`, details: { reason: "metadata-unreadable" } };
   if (stripped.kind !== "unsupported") return null;
   const type = essence in METADATA_FORMATS ? essence : sniffMediaType(data) ?? "";
   const format = METADATA_FORMATS[type];
-  return format === undefined ? null : { message: `media/default: ${name} is ${format} and its metadata, such as the place it was taken, cannot be removed, so it was not stored – convert it to JPEG or PNG and upload that. ${STORE_HINT}`, details: { reason: "metadata-format", format: type } };
+  return format === undefined ? null : { message: `media/default: ${name} is ${format} and its metadata, such as the place it was taken, cannot be removed, so it was not stored`, hint: `convert it to JPEG or PNG and upload that, ${STORE_HINT}`, details: { reason: "metadata-format", format: type } };
 }
 
 export function metadataStateOf(stripping: boolean, stripped: StripResult, essence: string, data: Uint8Array): MetadataState | null {
