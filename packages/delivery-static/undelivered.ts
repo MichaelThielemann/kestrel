@@ -1,11 +1,13 @@
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
-import { statusIdOf, type OutputRef } from "./keys.ts";
+import type { OutputRef } from "./keys.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { DeliveredSet, DeliveryError, StateRow, StatusRow, UndeliveredCount } from "./types.ts";
 import { DELIVERED_CONFIG, DELIVERED_SWEEP, STATE, STATUS, UNPUBLISH_TRIES } from "./constants.ts";
-import { hashesKnown, transient, withheldWithoutFiles } from "./helpers.ts";
+import { transient, withheldWithoutFiles } from "./helpers.ts";
+import { isStoreFailure, pendingOf, UNMARKED } from "./leftfiles.ts";
+import { tombstoneOf } from "./retries.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createUndelivered(rt: Runtime) {
@@ -115,7 +117,7 @@ export function createUndelivered(rt: Runtime) {
           if (!deliveredLocales.includes(row.locale)) strayLocales.add(row.locale);
         }
         const output: OutputRef = { type: row.type, docId: row.docId, locale: row.locale };
-        const swapped = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, { state: "deleted", version: (row.version ?? 0) + 1, updatedAt: now(), depSet: null, depCount: null, staleToken: null, staleAt: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null });
+        const swapped = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, { state: "deleted", version: (row.version ?? 0) + 1, updatedAt: now(), depSet: null, depCount: null, ...UNMARKED, claimedBy: null, claimedAt: null });
         if (isErr(swapped) || swapped.value === 0) {
           if (isErr(swapped)) logger.error("delivery/static: could not unpublish an output that is no longer delivered, the next recovery pass tries again", { ...output, error: swapped.error.message });
           continue;
@@ -146,7 +148,7 @@ export function createUndelivered(rt: Runtime) {
     const present = new Set(pending.map((r) => r.locale));
     for (const locale of locales.length > 0 ? locales : [""]) {
       if (present.has(locale)) continue;
-      const blocked = await db.createOne<StatusRow>(STATUS, { id: statusIdOf(type, id, locale), type, docId: id, locale, state: "deleted", path: null, writtenKeys: {}, error: null, withheld: null, publishedAt: null, updatedAt: now(), version: 1, depSet: null, depCount: null, staleAt: null, staleToken: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null, pendingRemoval: null });
+      const blocked = await db.createOne<StatusRow>(STATUS, tombstoneOf({ type, docId: id, locale }, now()));
       if (!isErr(blocked)) continue;
       if (blocked.error.code !== "CONFLICT") return err(dbFailure(blocked.error));
       const raced = await readRow(type, id, locale);
@@ -154,16 +156,20 @@ export function createUndelivered(rt: Runtime) {
       if (raced.value) pending.push(raced.value);
     }
     let count = 0;
+    let unread: DeliveryError | null = null;
     for (const row of pending) {
       const output: OutputRef = { type: row.type, docId: row.docId, locale: row.locale };
       let current: StatusRow | null = row;
       let tombstoned = false;
+      let stored: StatusRow | null = null;
       for (let tries = 0; current !== null && current.state !== "deleted"; tries++) {
         if (tries >= UNPUBLISH_TRIES) return err(transient(`delivery/static: ${type}/${id}/${row.locale} kept changing while it was being unpublished – try again`));
-        const swapped: Result<number, KestrelError> = await db.updateMany<StatusRow>(STATUS, { id: current.id, version: current.version }, { state: "deleted", version: (current.version ?? 0) + 1, updatedAt: now(), depSet: null, depCount: null, staleToken: null, staleAt: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null });
+        const tombstone = { state: "deleted" as const, version: (current.version ?? 0) + 1, updatedAt: now(), depSet: null, depCount: null, ...UNMARKED, claimedBy: null, claimedAt: null };
+        const swapped: Result<number, KestrelError> = await db.updateMany<StatusRow>(STATUS, { id: current.id, version: current.version }, tombstone);
         if (isErr(swapped)) return err(dbFailure(swapped.error));
         if (swapped.value === 1) {
           tombstoned = true;
+          stored = { ...current, ...tombstone };
           break;
         }
         const reread: Result<StatusRow | null, KestrelError> = await db.findOne<StatusRow>(STATUS, { id: current.id });
@@ -172,17 +178,15 @@ export function createUndelivered(rt: Runtime) {
       }
       if (current === null) continue;
       if (tombstoned) count += 1;
-      if (current.path !== null) {
-        const keys = Object.values(await rt.removal.ownedKeys(current));
-        const removed = await rt.removal.removeStaleKeys(current.path, keys, { hashed: hashesKnown(current, keys) });
-        if (isErr(removed)) return removed;
-        const cleared = await db.updateMany<StatusRow>(STATUS, { id: current.id, state: "deleted" }, { path: null, writtenKeys: {}, writtenHashes: null });
-        if (isErr(cleared)) return err(dbFailure(cleared.error));
+      if (current.path !== null || pendingOf(current) !== null) {
+        const settled = await rt.retries.retry(stored ?? current);
+        if (isErr(settled)) return settled;
+        if (settled.value !== null && !isStoreFailure(settled.value.error)) unread ??= settled.value.error;
       }
       if (tombstoned) await rt.datafiles.pageChanged(type, id, rt.datafiles.servedAt(current), null);
       if (tombstoned && current.depSet !== null) logged("could not remove the dependency set of an unpublished output, the sweep removes it", output)(await rt.depsets.retireSet(current.depSet, false));
     }
-    return ok(count);
+    return unread === null ? ok(count) : err(unread);
   };
 
   return { isCount, isStringList, readDelivered, deliveredOutputsWait, sameList, struckSince, countKey, addCounts, sortedCounts, retireUndelivered, unpublishOutputs };

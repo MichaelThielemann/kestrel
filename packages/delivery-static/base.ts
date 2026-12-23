@@ -4,10 +4,11 @@ import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielema
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { OwnedFileRecord, OwnedFileRecords, OwnedFileRows, OwnedFileVersion } from "./ownedfiles.ts";
-import type { DeliveryError, PublishStatus, StateRow, StatusRow, TypeConfig } from "./types.ts";
+import type { DeliveryError, PendingRemoval, PublishStatus, StateRow, StatusRow, TypeConfig } from "./types.ts";
 import { INDEX_FILE_ROWS, LAPSED, ROW_PAGE, STATE, STATUS } from "./constants.ts";
 import { isIndexFileName } from "./indexes.ts";
 import { errorText, filesKept, sourceOf, thrownExport, transient, transientOnly } from "./helpers.ts";
+import { isWithdrawn, pendingOf } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
 
 const RECORD_TRIES = 20;
@@ -25,22 +26,30 @@ export function createBase(rt: Runtime) {
   const attemptsOf = (row: StatusRow): number => row.staleAttempts ?? 0;
   const backoffMs = (attempts: number): number => (dependencies.backoffSeconds[Math.min(attempts - 1, dependencies.backoffSeconds.length - 1)] ?? 0) * 1000;
 
+  const publicWithheld = (row: StatusRow, left: readonly PendingRemoval[]): PublishStatus["withheld"] =>
+    row.state !== "withheld" || row.withheld === undefined || row.withheld === null ? null : { ...row.withheld, filesKept: filesKept(row) || left.some(({ path }) => path === row.path) };
+
   const toPublic = (row: StatusRow): PublishStatus => {
     const marked = row.staleToken !== null;
+    const left = pendingOf(row) ?? [];
+    const refused = left.filter(({ error }) => error !== undefined).at(-1);
+    const withdrawn = isWithdrawn(row);
+    const stored = refused === undefined ? "live" : "error";
+    const shown = row.state === "draft" || row.state === "deleted" ? (left.length === 0 ? "draft" : stored) : row.state;
     return {
       id: row.id,
       type: row.type,
       docId: row.docId,
       locale: row.locale,
-      state: row.state === "deleted" ? "draft" : row.state,
-      path: row.state === "deleted" ? null : row.path,
-      error: row.error,
-      withheld: row.state !== "withheld" || row.withheld === undefined || row.withheld === null ? null : { ...row.withheld, filesKept: filesKept(row) },
+      state: shown,
+      path: withdrawn ? (left.at(-1)?.path ?? null) : row.path,
+      error: row.error ?? refused?.error ?? null,
+      withheld: publicWithheld(row, left),
       publishedAt: row.publishedAt,
       updatedAt: row.updatedAt,
-      sourceUpdatedAt: row.state === "draft" || row.state === "deleted" ? null : sourceOf(row),
-      stale: marked,
-      staleSince: marked ? row.staleAt : null,
+      sourceUpdatedAt: withdrawn ? null : sourceOf(row),
+      stale: marked || left.length > 0,
+      staleSince: marked ? row.staleAt : left.length > 0 ? row.updatedAt : null,
       staleFailed: marked && attemptsOf(row) >= dependencies.maxAttempts,
       staleError: marked ? row.staleError : null,
       dependencies: row.depSet === null ? null : (row.depCount ?? null),

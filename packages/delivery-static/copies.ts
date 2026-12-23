@@ -40,14 +40,16 @@ export function createCopies(rt: Runtime) {
     if (isErr(listed)) return err(transientOnly(listed.error, "blobstore@1"));
     const keys = new Set(listed.value.map((entry) => entry.key));
     const otherSites = rt.orphans.otherSitesIn(keys);
+    const outdated: string[] = [];
     for (const key of keys) {
       const source = key.slice(0, -COPY_SUFFIX.length);
       if (!key.endsWith(COPY_SUFFIX) || !keys.has(source) || !COPY_SOURCE.test(source)) continue;
       const path = `/${source.slice(config.prefix.length)}`;
       if (reservedMatch(path, config.reservedPaths) !== undefined || reservedMatch(path, otherSites) !== undefined) continue;
-      const removed = await blobs.remove(key);
-      if (isErr(removed)) return err(transientOnly(removed.error, "blobstore@1"));
+      outdated.push(key);
     }
+    const removed = await rt.removal.removeKeys(outdated);
+    if (isErr(removed)) return removed;
     if (now() - recordedAt(row.value.value) <= claimTtlMs) return ok();
     const cleared = await db.deleteMany(STATE, { id: COPIES });
     return isErr(cleared) ? err(dbFailure(cleared.error)) : ok();

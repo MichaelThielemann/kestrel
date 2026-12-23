@@ -5,8 +5,15 @@ import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import { hashOfStored } from "./encoding.ts";
 import type { DeliveryError, PendingRemoval, RenderUpload, StateRow, StatusRow } from "./types.ts";
 import { COPY_SUFFIX, LOST_RENDER, MARKABLE, PATH_CHANGE, ROW_PAGE, STATE, STATUS } from "./constants.ts";
-import { filesKept, hashesOf, keyFor, sourceOf, transientOnly, withheldWithoutFiles } from "./helpers.ts";
+import { filesKept, hashesOf, keyFor, sourceOf, transient, withheldWithoutFiles } from "./helpers.ts";
+import { storeFailure } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
+
+/** Files the store did not remove, and why. */
+export interface RefusedRemoval {
+  entry: PendingRemoval;
+  error: DeliveryError;
+}
 
 interface OwnFiles {
   kept: Record<string, string>;
@@ -16,15 +23,26 @@ interface OwnFiles {
 }
 
 export function createRemoval(rt: Runtime) {
-  const { config, blobs, db, logger, now, claimTtlMs, startedAt } = rt.env;
-  const { dbFailure, pagedRows } = rt.base;
+  const { config, blobs, db, logger, now, claimTtlMs } = rt.env;
+  const { dbFailure } = rt.base;
+
+  const removeKey = async (key: string): Promise<Result<void, DeliveryError>> => {
+    const refused = (cause: unknown): Result<void, DeliveryError> => err(storeFailure(`delivery/static: could not delete ${JSON.stringify(key)}`, cause));
+    try {
+      const removed = await blobs.remove(key);
+      return isErr(removed) && removed.error.code !== "NOT_FOUND" ? refused(removed.error) : ok();
+    } catch (error) {
+      return refused(error);
+    }
+  };
 
   const removeKeys = async (keys: readonly string[]): Promise<Result<void, DeliveryError>> => {
+    let first: Result<void, DeliveryError> = ok();
     for (const key of keys) {
-      const removed = await blobs.remove(key);
-      if (isErr(removed)) return err(transientOnly(removed.error, "blobstore@1"));
+      const removed = await removeKey(key);
+      if (isErr(removed) && !isErr(first)) first = removed;
     }
-    return ok();
+    return first;
   };
   const afterRemoval = async (path: string): Promise<Result<void, DeliveryError>> => {
     const recorded = await rt.changes.recordChange(PATH_CHANGE, [path]);
@@ -71,8 +89,12 @@ export function createRemoval(rt: Runtime) {
   };
 
   const storedHash = async (key: string): Promise<Result<string | null, DeliveryError>> => {
-    const stored = await hashOfStored(blobs, key, key.endsWith(COPY_SUFFIX));
-    return isErr(stored) ? err(transientOnly(stored.error, "blobstore@1")) : stored;
+    try {
+      const stored = await hashOfStored(blobs, key, key.endsWith(COPY_SUFFIX));
+      return isErr(stored) ? err(storeFailure(`delivery/static: could not read ${JSON.stringify(key)}`, stored.error)) : stored;
+    } catch (error) {
+      return err(storeFailure(`delivery/static: could not read ${JSON.stringify(key)}`, error));
+    }
   };
 
   const holding = async (hashes: Record<string, string>): Promise<Result<string[], DeliveryError>> => {
@@ -179,46 +201,34 @@ export function createRemoval(rt: Runtime) {
 
   const removeFiles = async (path: string, keys: readonly string[]): Promise<Result<void, DeliveryError>> => {
     const removed = await removeKeys(keys);
-    if (isErr(removed)) return removed;
-    return afterRemoval(path);
+    const settled = await afterRemoval(path);
+    return isErr(removed) ? removed : settled;
   };
-
-  const pendingOf = (row: Pick<StatusRow, "pendingRemoval">): PendingRemoval[] | null => (row.pendingRemoval === undefined || row.pendingRemoval === null || row.pendingRemoval.length === 0 ? null : row.pendingRemoval);
 
   const leftBehind = (path: string, keys: readonly string[], more: Omit<PendingRemoval, "path" | "keys">): PendingRemoval[] => {
     const scoped = keys.filter((key) => underPath(key, path));
     return scoped.length === 0 ? [] : [{ path, keys: scoped, ...more }];
   };
 
-  const removePending = async (rowId: string, rowPath: string | null, entries: readonly PendingRemoval[], kept: Record<string, string> | null, hashed: readonly PendingRemoval[] = []): Promise<Array<{ entry: PendingRemoval; error: DeliveryError }>> => {
+  const removePending = async (row: Pick<StatusRow, "id" | "state" | "path">, entries: readonly PendingRemoval[], kept: Record<string, string> | null, hashed: readonly PendingRemoval[] = []): Promise<RefusedRemoval[]> => {
     const keep = new Set(Object.values(kept ?? {}));
-    const failed: Array<{ entry: PendingRemoval; error: DeliveryError }> = [];
+    const failed: RefusedRemoval[] = [];
     for (const entry of entries) {
       const keys = entry.keys.filter((key) => !keep.has(key));
       const { expected } = entry;
-      const how = { hashed: hashed.includes(entry), ...(expected === undefined ? {} : { expected }) };
-      const removed = entry.own || (entry.path === rowPath && expected === undefined) ? await removeStaleKeys(entry.path, keys, { ...how, excludeId: rowId, recordChange: false }) : await removeStaleKeys(entry.path, keys, how);
-      if (isErr(removed)) failed.push({ entry, error: removed.error });
+      const known = entry.hashed === true || hashed.includes(entry);
+      const fail = (error: DeliveryError): void => void failed.push({ entry: known ? { ...entry, hashed: true } : entry, error });
+      const how = { hashed: known, ...(expected === undefined ? {} : { expected }) };
+      const atOwnPath = entry.own || (entry.path === row.path && expected === undefined);
+      try {
+        const removed = await removeStaleKeys(entry.path, keys, atOwnPath ? { ...how, excludeId: row.id, recordChange: !MARKABLE.includes(row.state) } : how);
+        if (isErr(removed)) fail(removed.error);
+      } catch (error) {
+        fail(transient("delivery/static: could not find out whether files that have to go are still in use", error));
+      }
     }
     return failed;
   };
-
-  const abandonedBefore = (at: number): number => Math.max(at - claimTtlMs, startedAt - 1);
-
-  const resumeRowRemovals = async (at: number): Promise<Result<void, DeliveryError>> =>
-    pagedRows({ pendingRemoval: { ne: null }, updatedAt: { lte: abandonedBefore(at) } }, async (rows) => {
-      for (const row of rows) {
-        const entries = pendingOf(row);
-        if (entries === null) continue;
-        const served = row.state !== "deleted";
-        const failed = await removePending(row.id, served ? row.path : null, entries, served ? row.writtenKeys : null);
-        for (const { entry, error } of failed) logger.error("delivery/static: could not remove the files an output left, the next recovery pass tries again", { type: row.type, docId: row.docId, locale: row.locale, path: entry.path, ...errorData(error) });
-        if (failed.length > 0) continue;
-        const cleared = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, { pendingRemoval: null });
-        if (isErr(cleared)) logger.error("delivery/static: could not record that the files an output left are removed, the next recovery pass removes them again", { id: row.id, error: cleared.error.message });
-      }
-      return ok();
-    });
 
   const noteUpload = async (renderId: string, upload: RenderUpload): Promise<Result<void, DeliveryError>> => {
     const created = await db.createOne<StateRow>(STATE, { id: `${LOST_RENDER}${renderId}`, value: JSON.stringify(upload), seq: null, updatedAt: now() });
@@ -288,14 +298,17 @@ export function createRemoval(rt: Runtime) {
 
   const resumeLostRenders = async (at: number): Promise<Result<void, DeliveryError>> => {
     for (let offset = 0; ; ) {
-      const page = await db.findMany<StateRow>(STATE, { id: { like: `${LOST_RENDER}%` }, updatedAt: { lte: abandonedBefore(at) } }, { sort: { id: "asc" }, limit: ROW_PAGE, offset });
+      const page = await db.findMany<StateRow>(STATE, { id: { like: `${LOST_RENDER}%` }, updatedAt: { lte: rt.retries.abandonedBefore(at) } }, { sort: { id: "asc" }, limit: ROW_PAGE, offset });
       if (isErr(page)) return err(dbFailure(page.error));
       let kept = 0;
       for (const row of page.value.items) {
         const entry = parseUpload(row.value);
         const old = row.updatedAt === null || row.updatedAt <= at - claimTtlMs;
         const settled = entry === null ? ok({ complete: true }) : await settleNote(entry);
-        if (isErr(settled)) logger.error("delivery/static: could not remove the files of a render that lost, the next recovery pass tries again", { path: entry?.path, ...errorData(settled.error) });
+        if (isErr(settled)) {
+          logger.error("delivery/static: could not remove the files of a render that lost, the next recovery pass tries again", { path: entry?.path, ...errorData(settled.error) });
+          if (entry !== null && "output" in entry) await rt.retries.noteLate(entry, settled.error);
+        }
         if (isErr(settled) || (!settled.value.complete && !old)) {
           kept += 1;
           continue;
@@ -311,11 +324,5 @@ export function createRemoval(rt: Runtime) {
     }
   };
 
-  const resumePending = async (at: number): Promise<Result<void, DeliveryError>> => {
-    const rows = await resumeRowRemovals(at);
-    if (isErr(rows)) return rows;
-    return resumeLostRenders(at);
-  };
-
-  return { removeKeys, afterRemoval, legacyKeysFor, underPath, pathOwned, keysUnderOwnPath, recordedKeys, ownedKeys, removeStaleKeys, removeFiles, pendingOf, leftBehind, removePending, ownFiles, noteUpload, dropUpload, settleUpload, resumePending };
+  return { removeKeys, afterRemoval, legacyKeysFor, underPath, pathOwned, keysUnderOwnPath, recordedKeys, ownedKeys, removeStaleKeys, removeFiles, leftBehind, removePending, ownFiles, noteUpload, dropUpload, settleUpload, resumeLostRenders };
 }

@@ -23,6 +23,7 @@ import { createMediaChanges } from "./mediachanges.ts";
 import { createOrphans } from "./orphans.ts";
 import { createRemoval } from "./removal.ts";
 import { createRender } from "./render.ts";
+import { createRetries } from "./retries.ts";
 import { createScheduler } from "./scheduler.ts";
 import type { SearchCollectionPlan } from "./searchplan.ts";
 import { createUndelivered } from "./undelivered.ts";
@@ -59,6 +60,8 @@ export interface RuntimeState {
   orphansSkipLogged: boolean;
   undeliveredWaitLogged: boolean;
   copiesRecorded: boolean;
+  /** `retryStale` gave deleted outputs new attempts to remove their files, which the background loop makes. */
+  deletedRearmed: boolean;
   /** Per output file, how often this process began or ended writing it, and the status row it wrote it for last, `null` while it replaces the output of another row. */
   outputWrites: Map<string, { count: number; rowId: string | null }>;
   loop: BackgroundLoop | undefined;
@@ -82,6 +85,7 @@ export function createState(): RuntimeState {
     orphansSkipLogged: false,
     undeliveredWaitLogged: false,
     copiesRecorded: false,
+    deletedRearmed: false,
     outputWrites: new Map(),
     loop: undefined,
   };
@@ -120,6 +124,7 @@ export interface Env extends MediaProviders {
 export class Runtime {
   readonly base: ReturnType<typeof createBase>;
   readonly removal: ReturnType<typeof createRemoval>;
+  readonly retries: ReturnType<typeof createRetries>;
   readonly depsets: ReturnType<typeof createDepsets>;
   readonly changes: ReturnType<typeof createChanges>;
   readonly marking: ReturnType<typeof createMarking>;
@@ -140,6 +145,7 @@ export class Runtime {
     this.env = env;
     this.base = createBase(this);
     this.removal = createRemoval(this);
+    this.retries = createRetries(this);
     this.depsets = createDepsets(this);
     this.changes = createChanges(this);
     this.marking = createMarking(this);

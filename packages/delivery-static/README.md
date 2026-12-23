@@ -89,9 +89,21 @@ published. Only wiring bugs throw (unknown type, unconfigured type, an asset pat
 | `delivery.readSearchIndex` | `params.file` | `result` (the file) | NOT_FOUND (not exported, or not the file of a delivered locale), TRANSIENT |
 | `delivery.readData` | `params.collection`, `params.file` | `result` (the file) | NOT_FOUND (not listed, or no part of this name), TRANSIENT |
 
-Status rows (`readStatus`, `_delivery`) also carry `stale` (marked for a re-render), `staleSince`, `staleFailed`
-(the re-render failed `dependencies.maxAttempts` times), `staleError` and `dependencies` (how many dependencies the
-last render recorded, `null` when they are unknown).
+Status rows (`readStatus`, `_delivery`) also carry `stale` (marked for a re-render, or a file that has to go is still
+stored), `staleSince`, `staleFailed` (the re-render or the deletion failed `dependencies.maxAttempts` times),
+`staleError` and `dependencies` (how many dependencies the last render recorded, `null` when they are unknown).
+
+A page is offline only when its files are gone. While the blob store has not deleted them, the status says so:
+
+| What happened | `state` | `path` | `error` |
+|---|---|---|---|
+| withdrawn, expired, trashed, deleted, or its translation removed, and the deletion was refused | `error` | the address still online | the refused deletion |
+| the same, and the store has not answered yet | `live` | the address still online | `null` |
+| moved, and a file at the earlier address stays | `live` | the new address | the refused deletion |
+| withheld with `redirectedFiles: "remove"` or as `gone`, and a file stays | `withheld`, with `filesKept: true` | the address | the refused deletion |
+
+`stale` is `true` in all four. The `error` names what failed, the code or name of the cause, such as `AccessDenied`, and
+what to do; the keys and the message of the store are in the log. A failed render of the same output is shown first.
 
 `sourceUpdatedAt` names the version of the document behind a status: the `updatedAt` `content@1` answered when the
 render of the stored files, or of the `withheld` answer, read the document, before it called the renderer. It is not
@@ -907,10 +919,11 @@ store could not remove a file, is settled the same way by `delivery.resumeStale`
 first run after the start, any other once `claimTtlSeconds` have passed. With the usual cron of five minutes, a page such
 a stop damaged is rendered again after at most five minutes and the time the render waits. A note whose files are not all
 stored as noted stays until `claimTtlSeconds` have passed, so an upload that lands only after the first run is still
-found; then it is dropped, without a log line or a render when it never matched a file. A render whose note cannot be written stores nothing and
+found; then it is dropped, without a log line or a render when it never matched a file. Files the store refuses to delete
+also show on the status of the output. A render whose note cannot be written stores nothing and
 counts as a failed attempt. `delivery.unpublish` leaves a `deleted` row for every locale
 (also one that was never rendered), which blocks a render still in flight, and which `delivery.resumeStale` removes
-after `claimTtlSeconds`; reads never return it.
+after `claimTtlSeconds`; reads return it only while a file it left is still stored.
 
 **Removes exactly what it wrote.** Each status row keeps the blob key its own `live` or `error` output wrote per
 format, taken from the renderer's own `extension`, not derived from the format name – a renderer whose extension
@@ -928,9 +941,19 @@ same path removes the difference without recording a path change, so it never ma
 own cleanup; `delivery.exportLlmsFull` reads each page's own recorded `html` key the same way. A switch to draft, a
 slug or locale change, a re-render that writes fewer keys and a partly failed render at a new path record the keys
 they are about to remove on the status row, in the same write that changes the row, and clear that record only once
-every removal succeeded. When the blob store fails, the record stays, and `delivery.resumeStale` removes those keys
-later with the same checks: nothing at a path another output serves by then, nothing the row has written again since.
-A `deleted` row stays until its recorded keys are removed.
+every removal succeeded. A `deleted` row stays until its recorded keys are removed.
+
+**A file the blob store does not delete.** An answer other than success or `NOT_FOUND`, and a store that throws, is a
+failed deletion. The other files are still deleted, the save, the trash or the delete itself succeeds, and one line per
+output goes to the log. The output is marked and the deletion is repeated like a failed render: after
+`dependencies.backoffSeconds`, up to `dependencies.maxAttempts` times, by the background loop or with `"events"` by the
+job `delivery.resumeStale` raises. Such a repetition renders nothing. For an entry that was trashed or deleted, the
+repetitions are those of the recovery pass. After the last attempt `staleFailed` is `true`, and every recovery pass at
+least `claimTtlSeconds` after the withdrawal still tries once, so the page goes offline after the store accepts
+deletions again; `delivery.retryStale` asks for it at once. A restart changes nothing about this, since the files are recorded on
+the status row. Each repetition checks again: it deletes nothing at a path another output serves by then and nothing the
+row has written again since, so a page published again in the meantime keeps its files. The module puts no time limit
+of its own on a call to the store; that is the job of the provider (`timeoutMs` of `blobstore-s3`).
 
 **Changes that overlap a render.** A render reads a document for the first time; the document changes and is
 marked before the render has recorded its dependencies, so the mark finds nothing. To close that gap without
@@ -1010,7 +1033,7 @@ under `prefix` at paths that no `delivery.readStatus` row reports. Every export 
 database.
 
 `delivery.resumeStale` (a recovery net, not the render path) releases expired claims, removes the files a status row
-recorded as still to be removed at least `claimTtlSeconds` ago, removes tombstones and orphaned sets, re-raises marks
+recorded as still to be removed at least `claimTtlSeconds` ago, or before this process started, removes tombstones and orphaned sets, re-raises marks
 that are older than a minute, due and unclaimed, for example after a process stopped, and asks for the index exports
 (see above).
 
@@ -1060,8 +1083,8 @@ backup taken before the removal completed runs it again on the restored database
 removal (a file that cannot be deleted, a listing that fails) is logged and retried on the next run; the recovery pass
 still succeeds and answers `orphans: 0`. It answers `{ released, swept, dispatched, aged, orphans, undelivered }`, with
 `undelivered` listing `{ type, locale, count }` for the outputs this pass unpublished (`locale` is `""` on a site
-without locales). `delivery.retryStale` gives outputs that failed `maxAttempts` times new attempts, all of them with one run,
-for example after a store that refused every write works again.
+without locales). `delivery.retryStale` gives outputs whose render or whose deletion of files failed `maxAttempts` times
+new attempts, all of them with one run, for example after a store that refused every write or deletion works again.
 `delivery.readStaleStatus` answers `{ stale, failed, rendering, unknown, oldestStaleAt, abandoned, exports,
 undelivered, orphans, withheld }`, with `undelivered` as `{ at, outputs }` for the outputs unpublished since the delivered types or
 locales last changed, or `null` when that change unpublished none, and `orphans` as `{ at, count, paths }` of the last
@@ -1149,7 +1172,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `delivery.republishOutput` | Render one marked output (payload type, docId, locale) under a claim; a failed render is recorded on the output and answered as an error so the event delivery retries it | `payload` | `result` | { type: string, docId: string, locale: string, … } | { rendered: boolean, state: "live" \| "error" \| "draft" \| "withheld" \| null, … } | 400 payload needs type, docId and locale; 503 the render failed or another render holds the output | – | no |
 | `delivery.requestIndexes` | Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here, and for the data files that show the path of a page | – | – | – | – | 503 with dependencies.render "events": the export request could not be queued | – | no |
 | `delivery.resumeStale` | Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for the export of the index files, llms-full.txt, the search index and the data files that miss a change or may hold anything but what their last export wrote | – | `result` | – | { released: integer, swept: integer, dispatched: integer, aged: integer, orphans: integer, undelivered: object[], … } | – | – | no |
-| `delivery.retryStale` | Reset the attempts of every output whose re-render failed maxAttempts times and start it again (adds `retried` to the result) | – | `result` | – | { retried: integer, … } | – | – | no |
+| `delivery.retryStale` | Reset the attempts of every output whose re-render, or the deletion of whose files, failed maxAttempts times and start it again (adds `retried` to the result) | – | `result` | – | { retried: integer, … } | – | – | no |
 | `delivery.readStaleStatus` | How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, and the outputs unpublished because their type or locale is no longer delivered | – | `result` | – | { stale: integer, failed: integer, rendering: integer, unknown: integer, oldestStaleAt: number \| null, abandoned: integer, exports: object, undelivered: object \| null, orphans: object \| null, withheld: object, … } | – | – | yes |
 | `delivery.readIndexFile:<arg>` | Answer <arg> as the last export stored it under the prefix, with the content type the export writes it with, its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export | – | `result` | – | – | 404 no <arg> has been exported; 503 the blob store could not be read | – | no |
 | `delivery.readSearchIndex` | Answer the search index file params.file, `<locale>.json` of a delivered locale, as the last export stored it, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export | `params.file` | `result` | – | – | 404 the name is not the file of a delivered locale, the search is off or no export has written the file; 503 the blob store could not be read | – | no |

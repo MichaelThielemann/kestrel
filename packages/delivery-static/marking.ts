@@ -53,8 +53,8 @@ export function createMarking(rt: Runtime) {
     return dispatchToken(token.value);
   };
 
-  const remark = async (rowId: string, output: OutputRef, why: string): Promise<Result<void, DeliveryError>> => {
-    const token = await writeMarks([rowId], REMARKABLE);
+  const remark = async (rowId: string, output: OutputRef, why: string, states: RowState[] = REMARKABLE): Promise<Result<void, DeliveryError>> => {
+    const token = await writeMarks([rowId], states);
     if (isErr(token)) {
       logger.error(`delivery/static: could not mark an output ${why}`, { ...output, error: token.error.message });
       return err(transient(`delivery/static: could not mark ${output.type}/${output.docId}/${output.locale} ${why} – try again (${token.error.message})`, token.error));

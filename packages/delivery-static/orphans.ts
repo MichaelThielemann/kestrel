@@ -5,6 +5,7 @@ import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { DeliveryError, StateRow } from "./types.ts";
 import { INDEX_FILE, ORPHANS, ORPHAN_CANDIDATES, ORPHAN_SCAN, ORPHAN_SCAN_PATHS, PAGE, SITE_FILES, STATE, STATUS } from "./constants.ts";
 import { reservedMatch, transientOnly, withheldWithoutFiles } from "./helpers.ts";
+import { pendingOf } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createOrphans(rt: Runtime) {
@@ -56,6 +57,7 @@ export function createOrphans(rt: Runtime) {
     const extensions = new Set<string>(config.formats);
     const walked = await pagedRows({}, (rows) => {
       for (const row of rows) {
+        for (const key of (pendingOf(row) ?? []).flatMap(({ keys }) => keys)) owned.add(key);
         for (const key of Object.values(row.writtenKeys ?? {})) {
           owned.add(key);
           const written = pageFileOf(key);
@@ -211,9 +213,9 @@ export function createOrphans(rt: Runtime) {
       let failed: DeliveryError | null = null;
       for (const key of keys) {
         if (state.stopping || interrupted()) break;
-        const out = await blobs.remove(key);
+        const out = await rt.removal.removeKeys([key]);
         if (isErr(out)) {
-          failed = transientOnly(out.error, "blobstore@1");
+          failed = out.error;
           break;
         }
         logger.info("delivery/static: removed an orphaned output file no status row owns", { path, key });

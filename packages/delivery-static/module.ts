@@ -550,7 +550,7 @@ export default defineModule({
     },
     retryStale: {
       effect: "write",
-      summary: "Reset the attempts of every output whose re-render failed maxAttempts times and start it again (adds `retried` to the result)",
+      summary: "Reset the attempts of every output whose re-render, or the deletion of whose files, failed maxAttempts times and start it again (adds `retried` to the result)",
       reads: [],
       writes: ["result"],
       extendsOutput: { type: "object", properties: { retried: { type: "integer" } }, required: ["retried"] },

@@ -2,8 +2,9 @@ import { err, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import { INDEX_FILE_NAMES, isIndexFileName, readIndexFile, readSearchFile } from "./indexes.ts";
 import { searchFileName } from "./search.ts";
-import { ALL_OUTPUTS, BUILD, ORPHANS, PAGE, RESTORE, RESUME_MIN_AGE_MS, START_EXPORT_DELAY_MS, ROW_PAGE, STATE, STATUS, INDEXES_OUTCOME, LLMS_FULL_OUTCOME, MARKABLE, SEARCH_OUTCOME, WITHHELD_LISTED } from "./constants.ts";
-import { filesKept, hashesKnown, transient, transientOnly } from "./helpers.ts";
+import { ALL_OUTPUTS, BUILD, ORPHANS, PAGE, RESTORE, RESUME_MIN_AGE_MS, START_EXPORT_DELAY_MS, STATE, STATUS, INDEXES_OUTCOME, LLMS_FULL_OUTCOME, MARKABLE, SEARCH_OUTCOME, WITHHELD_LISTED } from "./constants.ts";
+import { filesKept, transient, transientOnly } from "./helpers.ts";
+import { isRemovalMark, pendingOf } from "./leftfiles.ts";
 import { Runtime } from "./runtime.ts";
 import { prepareEnv } from "./setup.ts";
 import type { Config, Delivery, DeliveryDeps, StaleStatus, StateRow, StatusRow } from "./types.ts";
@@ -74,9 +75,9 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     },
     async status(type, id) {
       typeConfig(type);
-      const page = await db.findMany<StatusRow>(STATUS, { type, docId: id, state: { ne: "deleted" } }, { sort: { locale: "asc" } });
+      const page = await db.findMany<StatusRow>(STATUS, { type, docId: id }, { sort: { locale: "asc" } });
       if (isErr(page)) return err(dbFailure(page.error));
-      return ok(page.value.items.map(toPublic));
+      return ok(page.value.items.filter((row) => row.state !== "deleted" || pendingOf(row) !== null).map(toPublic));
     },
     async publishAll(type) {
       typeConfig(type);
@@ -160,7 +161,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       typeConfig(target.type);
       const found = await readRow(target.type, target.docId, target.locale);
       if (isErr(found)) return found;
-      if (found.value === null || found.value.state === "deleted") return ok({ rendered: false, state: null });
+      if (found.value === null || (found.value.state === "deleted" && !isRemovalMark(found.value.staleToken))) return ok({ rendered: false, state: null });
       const token = await rt.scheduler.claim(found.value.id);
       if (isErr(token)) return token;
       if (token.value === null) return err(transient(`delivery/static: ${target.type}/${target.docId}/${target.locale} is being rendered elsewhere – try again`));
@@ -168,6 +169,12 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       try {
         const row = await db.findOne<StatusRow>(STATUS, { id: found.value.id });
         if (isErr(row)) return err(dbFailure(row.error));
+        if (row.value !== null && isRemovalMark(row.value.staleToken)) {
+          const settled = await rt.retries.retry(row.value);
+          if (isErr(settled)) return settled;
+          const state = row.value.state === "deleted" ? null : row.value.state;
+          return settled.value === null ? ok({ rendered: false, state }) : err(transient(`delivery/static: ${target.type}/${target.docId}/${target.locale}: ${rt.retries.shownError(settled.value.left) ?? "files are still stored"}`));
+        }
         if (row.value === null || row.value.state === "deleted" || row.value.staleToken === null) return ok({ rendered: false, state: row.value === null || row.value.state === "deleted" ? null : row.value.state });
         rendered = true;
         const outcome = await rt.scheduler.renderMarked(row.value);
@@ -198,24 +205,13 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       if (isErr(released)) return released;
       const at = now();
       let swept = 0;
-      const resumed = await rt.removal.resumePending(at);
+      const resumed = await rt.retries.resumePending(at);
       if (isErr(resumed)) return resumed;
       const undelivered = await rt.undelivered.retireUndelivered();
       if (isErr(undelivered)) logger.error("delivery/static: could not unpublish the outputs that are no longer delivered, the next recovery pass tries again", errorData(undelivered.error));
-      const tombstones = await db.findMany<StatusRow>(STATUS, { state: "deleted", updatedAt: { lte: at - claimTtlMs }, pendingRemoval: null }, { limit: ROW_PAGE });
-      if (isErr(tombstones)) return err(dbFailure(tombstones.error));
-      for (const row of tombstones.value.items) {
-        if (row.path !== null) {
-          const keys = Object.values(await rt.removal.ownedKeys(row));
-          const removed = await rt.removal.removeStaleKeys(row.path, keys, { hashed: hashesKnown(row, keys) });
-          if (isErr(removed)) continue;
-          const cleared = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, { path: null, writtenKeys: {}, writtenHashes: null });
-          if (isErr(cleared) || cleared.value === 0) continue;
-        }
-        const deleted = await db.deleteMany(STATUS, { id: row.id, version: row.version });
-        if (isErr(deleted)) return err(dbFailure(deleted.error));
-        swept += deleted.value;
-      }
+      const tombstones = await rt.retries.sweepTombstones(at);
+      if (isErr(tombstones)) return tombstones;
+      swept += tombstones.value;
       const rowsSwept = swept;
       const pending = await rt.depsets.sweepSets({ state: "pending", createdAt: { lte: at - claimTtlMs } });
       if (isErr(pending)) return pending;
@@ -255,14 +251,20 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     },
     async retryStale() {
       const failed: string[] = [];
+      const refused: StatusRow[] = [];
       const walked = await pagedRows({ staleToken: { ne: null }, staleAttempts: { gte: dependencies.maxAttempts } }, (rows) => {
-        for (const row of rows) failed.push(row.id);
+        for (const row of rows) {
+          if (isRemovalMark(row.staleToken)) refused.push(row);
+          else failed.push(row.id);
+        }
         return ok();
       });
       if (isErr(walked)) return walked;
       const marked = await rt.marking.markRows(failed, ALL_OUTPUTS);
       if (isErr(marked)) return marked;
-      return ok({ retried: marked.value });
+      const armed = await rt.retries.rearm(refused);
+      if (isErr(armed)) return armed;
+      return ok({ retried: marked.value + armed.value });
     },
     async readStaleStatus() {
       const counts = await Promise.all([

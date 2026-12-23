@@ -5,6 +5,7 @@ import { createBackgroundLoop, type PassOutcome } from "./loop.ts";
 import type { Delivery, DeliveryError, RenderOutcome, StatusRow } from "./types.ts";
 import { DATA_STALE, INDEXES_COALESCE_KEY, INDEXES_STALE, LLMS_COALESCE_KEY, LLMS_STALE, LOOP_BATCH, SEARCH_COALESCE_KEY, SEARCH_STALE, STATUS } from "./constants.ts";
 import { errorText, transient } from "./helpers.ts";
+import { isRemovalMark } from "./leftfiles.ts";
 import type { DeferredExport, Runtime } from "./runtime.ts";
 
 export function createScheduler(rt: Runtime) {
@@ -44,6 +45,11 @@ export function createScheduler(rt: Runtime) {
     if (isErr(outcome)) await recordFailure(row, outcome.error.message, outcome.error);
     else if (outcome.value.failure !== null) await recordFailure(row, outcome.value.failure, outcome.value.cause);
     return outcome;
+  };
+
+  const retryRemoval = async (row: StatusRow): Promise<Result<void, DeliveryError>> => {
+    const settled = await rt.retries.retry(row);
+    return isErr(settled) ? settled : ok();
   };
 
   const raise = async (event: string, coalesceKey: string, what: string, more: Record<string, string> = {}): Promise<Result<void, DeliveryError>> => {
@@ -207,6 +213,7 @@ export function createScheduler(rt: Runtime) {
   const pass = async (): Promise<PassOutcome> => {
     unwrap(await releaseExpiredClaims());
     await runDueIndexes();
+    unwrap(await rt.retries.retryRearmed());
     const at = now();
     const due = await db.findMany<StatusRow>(STATUS, { staleRetryAt: { lte: at }, claimedBy: null, staleAttempts: { lt: dependencies.maxAttempts }, type: { in: deliveredTypes } }, { sort: { staleRetryAt: "asc" }, limit: LOOP_BATCH });
     if (isErr(due)) throw new Error(due.error.message);
@@ -222,6 +229,10 @@ export function createScheduler(rt: Runtime) {
           if (row.staleToken !== null && !state.stopping) {
             const renewed = await db.updateMany<StatusRow>(STATUS, { id: row.id, claimedBy: token }, { claimedAt: now() });
             if (isErr(renewed) || renewed.value !== 1) continue;
+            if (isRemovalMark(row.staleToken)) {
+              logged("could not record what became of the files an output left, the loop tries again", { id: row.id })(await retryRemoval(row));
+              continue;
+            }
             await renderMarked(row);
             await requestAfterRender(row);
           }

@@ -1465,6 +1465,18 @@ section and later are checked against the rule reference.
   removal is recorded in `delivery_state` and `delivery.resumeStale` repeats it a `claimTtlSeconds` later, unless an
   output owns the path by then. Before, only an error was logged and the files stayed at a path no status row
   holds.
+- `delivery-static`: a page that was taken offline and whose file the blob store does not delete is no longer reported as
+  `draft`. Its publish status is `error` with the address still online in `path`, `stale: true` and an `error` that names
+  the cause and what to do, after a withdrawal, an expired publication, a removed translation, a trash or a delete; a
+  page that moved stays `live` at its new address with that `error`. The deletion is repeated after
+  `dependencies.backoffSeconds`, up to `maxAttempts` times, and by every recovery pass after that.
+  A store that throws, as `blobstore-s3` does on `AccessDenied`, no longer fails the publish or ends the recovery pass, the
+  other files are deleted all the same, and `delivery.unpublish` succeeds and runs the rest of its pipeline; it still
+  answers `503` when the database fails. See "A file the blob store does not delete" in the README.
+- `delivery-static`: a page published again while a render of its withdrawn state was still running is delivered. When
+  that render ended first, the page stayed offline until the next save.
+- `blobstore-s3`: `remove` answers `Ok` when the store says the key does not exist, as the contract asks; it threw for a
+  store that answers `NoSuchKey`.
 - `transfer-default`: the manifest summary of `transfer.cancel` names every job it cancels, exports included.
 - `replication-sqlite`: a first `sync()` or a `snapshot()` whose snapshot was reading the database when the
   replication closed, and a `seal()` that starts or waits for the WAL copy-back after the replication closed, no

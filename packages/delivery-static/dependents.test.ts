@@ -2577,11 +2577,20 @@ describe("delivery/static dependencies: keys recorded before this version", () =
     const row = (await h1.row(page))!;
     expectOk(await fake.updateMany(STATUS, { id: row.id }, { writtenKeys: null }));
 
-    const brokenBlobs = failingRemoveOnce(h1.blobs, "site/seite/index.html");
+    const recorded: unknown[] = [];
+    const refusing = failingRemoveOnce(h1.blobs, "site/seite/index.json");
+    const brokenBlobs: typeof refusing = {
+      ...refusing,
+      async remove(key) {
+        recorded.push(expectOk(await fake.findOne<StatusRow>(STATUS, { id: row.id }))?.writtenKeys);
+        return refusing.remove(key);
+      },
+    };
     const h2 = await harness({ db: fake, content, blobs: brokenBlobs, renderer, formats: ["html", "json"] });
-    expectErr(await h2.delivery.unpublish("pages", page), "TRANSIENT");
-    expect(expectOk(await fake.findOne<StatusRow>(STATUS, { id: row.id }))?.writtenKeys).toEqual({ html: "site/seite/index.html", json: "site/seite/index.json" });
-    expect(h1.blobs.files.has("site/seite/index.json")).toBe(true);
+    expectOk(await h2.delivery.unpublish("pages", page));
+    expect(recorded[0]).toEqual({ html: "site/seite/index.html", json: "site/seite/index.json" });
+    expect(expectOk(await fake.findOne<StatusRow>(STATUS, { id: row.id }))?.pendingRemoval).toMatchObject([{ path: "/seite", keys: ["site/seite/index.html", "site/seite/index.json"], own: false }]);
+    expect([h1.blobs.files.has("site/seite/index.html"), h1.blobs.files.has("site/seite/index.json")]).toEqual([false, true]);
 
     const h3 = await harness({ db: fake, content, blobs: h1.blobs, renderer, formats: ["html"] });
     expectOk(await h3.delivery.unpublish("pages", page));

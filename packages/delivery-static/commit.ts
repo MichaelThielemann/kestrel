@@ -2,13 +2,15 @@ import { randomUUID } from "node:crypto";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import type { DeliveryError, Flight, RenderOutcome, StatusRow, Target, Work } from "./types.ts";
-import { DEPENDENCY_SETS, REMARKABLE, STATUS } from "./constants.ts";
+import { ALL_OUTPUTS, DEPENDENCY_SETS, REMARKABLE, STATUS } from "./constants.ts";
 import { hashesKnown, hashesOf, readsOf, sourceOf } from "./helpers.ts";
+import { isRemovalMark, pendingOf, removalMark, UNMARKED } from "./leftfiles.ts";
+import type { Settled } from "./retries.ts";
 import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
 
 export function createCommit(rt: Runtime) {
-  const { config, db, logger, now, state } = rt.env;
+  const { config, db, logger, now, claimTtlMs, state } = rt.env;
   const { dbFailure, backoffMs, toPublic, readRow, logged } = rt.base;
 
   const commit = async (flight: Flight, output: OutputRef, before: StatusRow | null, renderId: string, target: Target, work: Work): Promise<Result<RenderOutcome, DeliveryError>> => {
@@ -49,9 +51,12 @@ export function createCommit(rt: Runtime) {
     const leftFormats = before !== null && oldPath !== null && oldPath === target.path && target.state === "live" ? rt.removal.leftBehind(oldPath, beforeKeys.filter((key) => !currentKeys.has(key)), { own: true }) : [];
     const leftWithheld = before !== null && oldPath !== null && oldPath === target.path && target.state === "withheld" ? (mayKeep ? rt.removal.leftBehind(oldPath, Object.keys(foreign), { own: false, expected: foreign }) : rt.removal.leftBehind(oldPath, beforeKeys, { own: true })) : [];
     const leftPartway = work.renderPath !== null && work.renderPath !== target.path ? rt.removal.leftBehind(work.renderPath, Object.values(work.written), { own: false }) : [];
-    const carried = before === null ? null : rt.removal.pendingOf(before);
+    const carried = before === null ? null : pendingOf(before);
     const pendingList = [...(carried ?? []), ...leftPath, ...leftFormats, ...leftWithheld, ...leftPartway];
     const pending = pendingList.length === 0 ? null : pendingList;
+    const held = before?.staleToken ?? null;
+    const removalToken = pending !== null && work.failure === null && held === null ? removalMark() : null;
+    const removalWaits = removalToken === null ? {} : { ...UNMARKED, staleToken: removalToken, staleAt: at, staleRetryAt: at + claimTtlMs };
     const keptSource = target.state === "error" && target.path !== null && (before?.state === "live" || before?.state === "error") ? sourceOf(before) : null;
     const sourceUpdatedAt = target.state === "live" || target.state === "withheld" ? target.sourceUpdatedAt : keptSource;
     const fields: Partial<Omit<StatusRow, "id">> = {
@@ -69,6 +74,7 @@ export function createCommit(rt: Runtime) {
       ...(newKeys === null ? {} : { writtenKeys: newKeys }),
       writtenHashes: newHashes,
       pendingRemoval: pending,
+      ...removalWaits,
     };
     let won: boolean;
     if (before) {
@@ -115,24 +121,20 @@ export function createCommit(rt: Runtime) {
 
     if (won) {
       const ownId = before?.id ?? statusIdOf(output.type, output.docId, output.locale);
+      let refused: Settled = null;
       if (pending !== null) {
         const hashed = [...(before !== null && hashesKnown(before, beforeKeys) ? leftPath : []), ...leftPartway];
-        const failed = await rt.removal.removePending(ownId, target.path, pending, newKeys ?? before?.writtenKeys ?? null, hashed);
-        for (const { entry, error } of failed) {
-          const what = entry.own ? "files a re-render no longer writes" : leftPartway.includes(entry) ? "the files of a render that failed partway" : "the files of a path this output left";
-          logger.error(`delivery/static: could not remove ${what}, the recovery pass removes them`, { ...output, path: entry.path, ...errorData(error) });
-        }
-        if (failed.length === 0) {
-          const cleared = await db.updateMany<StatusRow>(STATUS, { id: ownId, version }, { pendingRemoval: null });
-          if (isErr(cleared)) logger.error("delivery/static: could not record that the files an output left are removed, the recovery pass removes them again", { ...output, error: cleared.error.message });
-        }
+        refused = rt.retries.noted(target, await rt.removal.removePending({ id: ownId, state: target.state, path: target.path }, pending, newKeys ?? before?.writtenKeys ?? null, hashed));
+        if (refused !== null) rt.retries.logRefused(output, refused, 1);
+        const recorded = await db.updateMany<StatusRow>(STATUS, { id: ownId, version }, { pendingRemoval: refused === null ? null : refused.left });
+        if (isErr(recorded)) logger.error("delivery/static: could not record what became of the files an output left, the recovery pass removes them again", { ...output, ...errorData(recorded.error) });
       }
       if (unknown.length > 0) logWarn(logger, `delivery/static: ${output.type}/${output.docId}${output.locale === "" ? "" : `/${output.locale}`} is redirected and keeps the files stored at ${target.path}, but its status row does not say whether its own render stored them; check that they show this page`, { ...output, path: target.path, keys: unknown });
       const previousSet = before?.depSet ?? null;
       if (previousSet !== null && previousSet !== set?.setId) logged("could not retire the previous dependency set, the sweep removes it", output)(await rt.depsets.setState(previousSet, "retired"));
       if (set !== null) logged("could not adopt the new dependency set, the sweep adopts it", output)(await rt.depsets.setState(set.setId, "current"));
       if (previousSet !== null && previousSet !== set?.setId) logged("could not remove the previous dependency set, the sweep removes it", output)(await rt.depsets.deleteSet(previousSet, set?.inheritsPrevious === true));
-      const keepsItsMark = work.failure !== null && typeof before?.staleToken === "string";
+      const keepsItsMark = work.failure !== null && held !== null && !isRemovalMark(held);
       let overlaps = false;
       if (target.state !== "draft" && !keepsItsMark) {
         const listed = before !== null && before.path === target.path && REMARKABLE.includes(before.state);
@@ -145,12 +147,13 @@ export function createCommit(rt: Runtime) {
       if (overlaps) {
         const remarked = await rt.marking.remark(ownId, output, "whose render overlapped a change");
         if (isErr(remarked)) return remarked;
-      } else if (work.failure === null && before?.staleToken) {
-        const cleared = await db.updateMany<StatusRow>(STATUS, { id: ownId, staleToken: before.staleToken }, { staleToken: null, staleAt: null, staleRetryAt: null, staleAttempts: 0, staleError: null });
-        if (isErr(cleared)) return err(dbFailure(cleared.error));
+      } else if (work.failure === null && (held ?? removalToken) !== null) {
+        const settled = await db.updateMany<StatusRow>(STATUS, { id: ownId, staleToken: held ?? removalToken }, refused === null ? UNMARKED : rt.retries.firstFailure(target, refused.left));
+        if (isErr(settled)) return err(dbFailure(settled.error));
+        if (refused !== null) state.loop?.wake();
       } else if (work.failure !== null && !keepsItsMark) {
         const failedAt = now();
-        const marked = await db.updateMany<StatusRow>(STATUS, { id: ownId, version, staleToken: null }, { staleAt: failedAt, staleToken: randomUUID(), staleRetryAt: failedAt + backoffMs(1), staleAttempts: 1, staleError: work.failure });
+        const marked = await db.updateMany<StatusRow>(STATUS, { id: ownId, version, staleToken: held }, { staleAt: failedAt, staleToken: randomUUID(), staleRetryAt: failedAt + backoffMs(1), staleAttempts: 1, staleError: work.failure });
         if (isErr(marked)) return err(dbFailure(marked.error));
         if (marked.value > 0) state.loop?.wake();
       }
@@ -173,11 +176,13 @@ export function createCommit(rt: Runtime) {
       if (isErr(settled)) {
         uploads.settled = false;
         logger.error("delivery/static: could not remove the files of a render that lost, the recovery pass removes them", { ...output, path: work.renderPath, ...errorData(settled.error) });
+        if (work.upload !== undefined) await rt.retries.noteLate({ ...work.upload, keys: Object.values(work.written) }, settled.error);
       }
     }
     await dropOwnSet();
-    if (stillServed || current?.state === "withheld") {
-      const remarked = await rt.marking.remark(current.id, output, "after a newer write won against its render");
+    const missed = current?.state === "draft" && target.state !== "draft";
+    if (current !== null && (stillServed || current.state === "withheld" || missed)) {
+      const remarked = await rt.marking.remark(current.id, output, "after a newer write won against its render", ALL_OUTPUTS);
       if (isErr(remarked)) return remarked;
     }
     const reread = await readRow(output.type, output.docId, output.locale);

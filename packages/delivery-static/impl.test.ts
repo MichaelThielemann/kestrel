@@ -635,6 +635,10 @@ function failingPutOnce(blobs: ReturnType<typeof fakeBlobs>, matches: (key: stri
   };
 }
 
+function refused(clock: { now: () => number }, how: "withdrawn" | "moved"): { since: number; error: unknown } {
+  return { since: clock.now(), error: expect.stringMatching(how === "withdrawn" ? /^the withdrawn page could not be deleted from the storage/ : /^an earlier file of the page could not be deleted from the storage/) };
+}
+
 function testClock(): { now: () => number; pass(): void } {
   let at = 1_000_000;
   return {
@@ -955,9 +959,9 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     store.failFor("site/angebot/index.html");
     put("p1", { status__de: "draft" });
     const status = expectOk(await delivery.publish("pages", "p1"));
-    expect(status.find((s) => s.locale === "de")).toMatchObject({ state: "draft", path: null });
+    expect(status.find((s) => s.locale === "de")).toMatchObject({ state: "error", path: "/angebot", stale: true, error: refused(clock, "withdrawn").error });
     expect(blobs.blobs.has("site/angebot/index.html")).toBe(true);
-    expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/angebot", keys: ["site/angebot/index.html"], own: false }]);
+    expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/angebot", keys: ["site/angebot/index.html"], own: false, hashed: true, ...refused(clock, "withdrawn") }]);
 
     clock.pass();
     expectOk(await delivery.resumeStale());
@@ -1009,7 +1013,7 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     store.failFor("site/seite/index.html", "site/seite/index.pdf");
     put("p1", { status__de: "draft" });
     expectOk(await wide.publish("pages", "p1"));
-    expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/seite", keys: ["site/seite/index.html", "site/seite/index.pdf"], own: false }]);
+    expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/seite", keys: ["site/seite/index.html", "site/seite/index.pdf"], own: false, hashed: true, ...refused(clock, "withdrawn") }]);
     store.heal();
 
     const narrow = await createDeliveryStatic({ ...config, formats: ["html"] }, deps, clock.now);
@@ -1069,7 +1073,7 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     put("p1", { slug__de: "neu" });
     expectOk(await delivery.publish("pages", "p1"));
     expect(blobs.blobs.has("site/alt/index.html")).toBe(true);
-    expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/alt", keys: ["site/alt/index.html"], own: false }]);
+    expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/alt", keys: ["site/alt/index.html"], own: false, hashed: true, ...refused(clock, "moved") }]);
 
     store.heal();
     clock.pass();
@@ -1097,7 +1101,7 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const status = expectOk(await delivery2.publish("pages", "p1"));
     expect(status.find((s) => s.locale === "de")).toMatchObject({ state: "error", path: "/alt" });
     expect(blobs.blobs.has("site/neu/index.html")).toBe(true);
-    expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/neu", keys: ["site/neu/index.html", "site/neu/index.pdf"], own: false }]);
+    expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/neu", keys: ["site/neu/index.html", "site/neu/index.pdf"], own: false, hashed: true, ...refused(clock, "moved") }]);
 
     store.heal();
     clock.pass();
@@ -1144,7 +1148,7 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     store.failFor("site/seite/index.pdf");
     const narrow = await createDeliveryStatic({ ...config, formats: ["html"] }, deps, clock.now);
     expectOk(await narrow.publish("pages", "p1"));
-    expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/seite", keys: ["site/seite/index.pdf"], own: true }]);
+    expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/seite", keys: ["site/seite/index.pdf"], own: true, ...refused(clock, "moved") }]);
     store.heal();
 
     expectOk(await wide.publish("pages", "p1"));
@@ -1201,7 +1205,7 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
       store.failFor("site/angebot/index.html");
       put("p1", { status__de: "draft" });
       expectOk(await delivery.publish("pages", "p1"));
-      expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/angebot", keys: ["site/angebot/index.html"], own: false }]);
+      expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/angebot", keys: ["site/angebot/index.html"], own: false, hashed: true, ...refused(clock, "withdrawn") }]);
       expect(await pendingCount(db)).toBe(1);
       store.heal();
       clock.pass();

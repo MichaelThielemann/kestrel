@@ -899,6 +899,9 @@ waits for the render of its own save is described in the
 failed (`error` names the cause; the last `live` output stays in place). A failed render also marks
 the page for a re-render (`stale: true`, the cause in `staleError`), which runs after `backoffSeconds`,
 up to `maxAttempts` times; a page without a public path (`error: "no public path"`) is not marked.
+A page that was taken offline but whose file the blob store did not delete is `error` too, with the address that is
+still online in `path`; a page that moved stays `live` with `error` set while a file at its earlier address remains. Both
+are `stale` and the deletion is repeated (see the `delivery-static` README, "A file the blob store does not delete").
 `withheld` = the site does not show the address as a page; `withheld` then holds `{ reason: "redirected",
 target, filesKept }` or `{ reason: "gone", filesKept }`, otherwise `null` (see the `delivery-static` README,
 "Withheld addresses").
