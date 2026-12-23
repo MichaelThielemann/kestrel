@@ -640,7 +640,7 @@ describe("a note of an upload the process did not finish", () => {
     for (const file of EVERYWHERE.slice(2)) expect(s.text(file), file).not.toContain(OLD);
     const said = s.warnings.filter(({ message }) => message.includes("not what the last render of the page stored"));
     expect(new Set(said.map(({ message }) => (message.includes("llms-full.txt") ? "llms-full.txt" : "search index")))).toEqual(new Set(["llms-full.txt", "search index"]));
-    for (const { data } of said) expect(data).toEqual({ type: "pages", id: successor, locale: "", path: "/a" });
+    for (const { data } of said) expect(data).toEqual({ type: "pages", id: successor, locale: "", path: "/a", hint: "publish the page again, or run delivery.publishAll:pages" });
     s.jobs.length = 0;
     expectOk(await next.resumeStale());
     expect(s.jobs).toEqual([{ type: "pages", docId: successor, locale: "" }]);

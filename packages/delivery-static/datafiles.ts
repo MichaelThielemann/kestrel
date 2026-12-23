@@ -1,5 +1,5 @@
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { logWarn } from "@michaelthielemann/kestrel/logger";
+import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import { noteRead, unobserved, type ObservedRead } from "@michaelthielemann/kestrel/reads";
 import { DATA_DIRECTORY, dataFileName, dataFilePath } from "./data-format.ts";
 import { createDataItems, dataFilePieces, isDataFile, partsOf, type DataItems } from "./dataitems.ts";
@@ -426,7 +426,7 @@ export function createDatafiles(rt: Runtime): Datafiles {
     if (before === after || shown.length === 0) return;
     logged("could not request the data files that show a page, the recovery pass does", { type, docId })(await rt.scheduler.requestData(shown));
     const marked = await rt.dependents.markReaders(deliveredChange(type), [docId]);
-    if (isErr(marked)) logger.error("delivery/static: could not mark the outputs that show the entries of a page's collection", { type, docId, error: marked.error.message });
+    if (isErr(marked)) logger.error("delivery/static: could not mark the outputs that show the entries of a page's collection", { type, docId, ...errorData(marked.error) });
   };
 
   const warnAboutPages = async (): Promise<void> => {

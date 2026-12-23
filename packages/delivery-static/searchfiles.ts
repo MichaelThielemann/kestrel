@@ -5,6 +5,7 @@ import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { createFileComparison, storedNames, type FileComparison } from "./comparefiles.ts";
 import { nextTurn, sha256, sha256InSlices } from "./encoding.ts";
 import type { IndexEntry } from "./entries.ts";
+import { unusableHtml } from "./helpers.ts";
 import type { ExportCount, IndexCollection } from "./indexes.ts";
 import { createOwnedFiles, filesDigest, isCertain, leftAsTheyAre, recordedDigest, stoppedFailure, WRITE_ROUNDS, type OwnedFilePut, type OwnedFileRecord, type OwnedFileRecords, type OwnedFilesConfig, type OwnedFilesDeps, type OwnedFileVersion } from "./ownedfiles.ts";
 import { cutAtWord, SEARCH_CONTENT_TYPE, SEARCH_DIRECTORY, searchContentOf, searchEntryOf, searchFileName, searchLinePieces, searchPageOf, type SearchContent, type SearchPage, type SearchText } from "./search.ts";
@@ -260,14 +261,14 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
       }
       const page = await readPage(entry, anchors.get(entry.rowId) ?? []);
       if (isErr(page)) return page;
-      const where = { type: entry.type, id: entry.docId, locale, path: entry.path };
+      const effect = "the search index leaves the page out";
       if (page.value === "missing") {
-        logger.error("delivery/static: rendered output missing for the search index, the page is left out", where);
+        logger.error(...unusableHtml(entry, "missing", effect));
         left.set(entry.path, "page-not-rendered");
         continue;
       }
       if (page.value === "foreign") {
-        logWarn(logger, "delivery/static: the stored file is not what the last render of the page stored, the search index leaves the page out", where);
+        logWarn(logger, ...unusableHtml(entry, "foreign", effect));
         left.set(entry.path, "page-not-rendered");
         continue;
       }

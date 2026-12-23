@@ -5,6 +5,7 @@ import type { IndexEntry } from "./entries.ts";
 import type { ExportCount, IndexCollection } from "./indexes.ts";
 import { BODY_HEADING_OFFSET, bodyOf, extractMain, htmlToMarkdown, LLMS_FULL_KEY, llmsFullPieces, type LlmsFullPage, type LlmsHeader } from "./llms.ts";
 import { filesDigest, stoppedFailure, WRITE_ROUNDS, type OwnedFiles } from "./ownedfiles.ts";
+import { unusableHtml } from "./helpers.ts";
 import { holdsForeignPage } from "./searchfiles.ts";
 
 const LLMS_CACHE_CHARS = 8 * 1024 * 1024;
@@ -110,10 +111,10 @@ export function createLlmsFull(deps: LlmsFullDeps): (alone?: boolean) => Promise
       if (deps.stopping()) return err(stoppedFailure());
       const page = await readPage(entry);
       if (isErr(page)) return page;
-      const where = { type: entry.type, id: entry.docId, locale: entry.locale, path: entry.path };
       let body = "";
-      if (page.value === "missing") logger.error("delivery/static: rendered output missing for llms-full.txt", where);
-      else if (page.value === "foreign") logWarn(logger, "delivery/static: the stored file is not what the last render of the page stored, llms-full.txt takes no text from it", where);
+      const effect = "llms-full.txt lists the page without its text";
+      if (page.value === "missing") logger.error(...unusableHtml(entry, "missing", effect));
+      else if (page.value === "foreign") logWarn(logger, ...unusableHtml(entry, "foreign", effect));
       else {
         body = page.value.body;
         missingMain ||= page.value.missingMain;

@@ -24,17 +24,17 @@ export function createScheduler(rt: Runtime) {
 
   const release = async (rowId: string, token: string): Promise<void> => {
     const released = await db.updateMany<StatusRow>(STATUS, { id: rowId, claimedBy: token }, { claimedBy: null, claimedAt: null });
-    if (isErr(released)) logger.error("delivery/static: could not release a render claim, it expires after claimTtlSeconds", { id: rowId, error: released.error.message });
+    if (isErr(released)) logger.error("delivery/static: could not release a render claim, it expires after claimTtlSeconds", { id: rowId, ...errorData(released.error) });
   };
 
   const recordFailure = async (row: StatusRow, message: string, cause?: KestrelError): Promise<void> => {
     if (row.staleToken === null) return;
     const attempts = attemptsOf(row) + 1;
     const recorded = await db.updateMany<StatusRow>(STATUS, { id: row.id, staleToken: row.staleToken }, { staleAttempts: attempts, staleError: message, staleRetryAt: now() + backoffMs(attempts) });
-    if (isErr(recorded)) logger.error("delivery/static: could not record a failed re-render", { id: row.id, error: recorded.error.message });
+    if (isErr(recorded)) logger.error("delivery/static: could not record a failed re-render", { id: row.id, ...errorData(recorded.error) });
     else if (row.sourceRowVersion !== row.version) {
       const adopted = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, adoption(row));
-      if (isErr(adopted)) logger.error("delivery/static: could not record that the error of a failed re-render is of this release, so its status names no cause until the next attempt", { id: row.id, error: adopted.error.message });
+      if (isErr(adopted)) logger.error("delivery/static: could not record that the error of a failed re-render is of this release, so its status names no cause until the next attempt", { id: row.id, ...errorData(adopted.error) });
     }
     logger.error("delivery/static: re-render failed", { type: row.type, docId: row.docId, locale: row.locale, attempts, ...(cause === undefined ? {} : errorData(cause)), error: message });
   };

@@ -237,7 +237,7 @@ describe("what a search index file holds", () => {
     expectOk(await h.blobs.remove("site/weg/index.html"));
     expectOk(await h.delivery.exportSearchIndex());
     expect(h.urls()).toEqual(["/bleibt"]);
-    expect(h.lines.filter((line) => line.level === "error").at(-1)).toMatchObject({ message: "delivery/static: rendered output missing for the search index, the page is left out", data: { path: "/weg" } });
+    expect(h.lines.filter((line) => line.level === "error").at(-1)).toMatchObject({ message: "delivery/static: the stored HTML of /weg is missing from the blob store, so the search index leaves the page out", data: { path: "/weg", hint: "publish the page again, or run delivery.publishAll:pages" } });
   });
 
   it("writes an empty list for a locale without pages, and und.json on a site without locales", async () => {

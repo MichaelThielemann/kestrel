@@ -91,7 +91,7 @@ export function createOrphans(rt: Runtime) {
     if (isErr(recorded)) return recorded;
     state.orphansDone = true;
     const cleared = await db.deleteMany(STATE, { id: ORPHAN_CANDIDATES });
-    if (isErr(cleared)) logger.error("delivery/static: could not remove the candidates of the finished orphan removal, they are never read again", { error: cleared.error.message });
+    if (isErr(cleared)) logger.error("delivery/static: could not remove the candidates of the finished orphan removal, they are never read again", errorData(cleared.error));
     return ok();
   };
 

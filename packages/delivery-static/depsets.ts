@@ -1,6 +1,6 @@
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
-import { logWarn } from "@michaelthielemann/kestrel/logger";
+import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import { normalizeReads, type DependencySpec } from "./dependencies.ts";
 import { dependencyRowId, setIdOf, statusIdOf, type OutputRef } from "./keys.ts";
 import type { DeliveryError, DependencyRow, DependencySet, SetPlan, SetState, StatusRow } from "./types.ts";
@@ -53,15 +53,15 @@ export function createDepsets(rt: Runtime) {
     const keys = [...inherited, ...created];
     const set = await db.createOne<DependencySet>(DEPENDENCY_SETS, { id: setId, output: outputId, keys, createdAt: now(), state: "pending", replaces });
     if (isErr(set)) {
-      logger.error("delivery/static: could not record the dependencies of a render, the output is marked by every change until its next render", { ...output, error: set.error.message });
+      logger.error("delivery/static: could not record the dependencies of a render, the output is marked by every change until its next render", { ...output, ...errorData(set.error) });
       return null;
     }
     if (rows.length > 0) {
       const written = await db.createMany<DependencyRow>(DEPENDENCIES, rows);
       if (isErr(written)) {
-        logger.error("delivery/static: could not record the dependencies of a render, the output is marked by every change until its next render", { ...output, error: written.error.message });
+        logger.error("delivery/static: could not record the dependencies of a render, the output is marked by every change until its next render", { ...output, ...errorData(written.error) });
         const rowsGone = await deleteDependencyRows(created);
-        if (isErr(rowsGone)) logger.error("delivery/static: could not remove a partly written dependency set, the sweep removes it", { ...output, error: rowsGone.error.message });
+        if (isErr(rowsGone)) logger.error("delivery/static: could not remove a partly written dependency set, the sweep removes it", { ...output, ...errorData(rowsGone.error) });
         else logged("could not remove a partly written dependency set, the sweep removes it", output)(await deleteSet(setId, true));
         return null;
       }

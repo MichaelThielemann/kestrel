@@ -1,6 +1,6 @@
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
-import { logWarn } from "@michaelthielemann/kestrel/logger";
+import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import type { OutputRef } from "./keys.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { DeliveredSet, DeliveryError, StateRow, StatusRow, UndeliveredCount } from "./types.ts";
@@ -119,7 +119,7 @@ export function createUndelivered(rt: Runtime) {
         const output: OutputRef = { type: row.type, docId: row.docId, locale: row.locale };
         const swapped = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, rt.retries.withdrawn(row));
         if (isErr(swapped) || swapped.value === 0) {
-          if (isErr(swapped)) logger.error("delivery/static: could not unpublish an output that is no longer delivered, the next recovery pass tries again", { ...output, error: swapped.error.message });
+          if (isErr(swapped)) logger.error("delivery/static: could not unpublish an output that is no longer delivered, the next recovery pass tries again", { ...output, ...errorData(swapped.error) });
           continue;
         }
         if (row.depSet !== null) logged("could not remove the dependency set of an output that is no longer delivered, the sweep removes it", output)(await rt.depsets.retireSet(row.depSet, false));

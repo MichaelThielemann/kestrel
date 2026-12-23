@@ -1,5 +1,5 @@
 import { AsyncResource } from "node:async_hooks";
-import type { Logger } from "@michaelthielemann/kestrel/logger";
+import { errorData, type Logger } from "@michaelthielemann/kestrel/logger";
 
 /** What one pass of the loop reports: `busy` runs the next pass at once; otherwise the loop sleeps `sleepMs`, or until the next wake when `null`. */
 export interface PassOutcome {
@@ -40,7 +40,7 @@ export function createBackgroundLoop(pass: () => Promise<PassOutcome>, logger: L
         break;
       }
     } catch (error) {
-      logger.error(`${name}: background pass failed, retrying`, { error: error instanceof Error ? error.message : String(error), retryInMs: ERROR_RETRY_MS });
+      logger.error(`${name}: background pass failed, retrying`, { ...errorData(error), retryInMs: ERROR_RETRY_MS });
       sleepMs = ERROR_RETRY_MS;
     } finally {
       active = false;

@@ -32,11 +32,11 @@ export function createCommit(rt: Runtime) {
       if (set === null) return;
       const rowsGone = await rt.depsets.deleteDependencyRows(set.created);
       if (isErr(rowsGone)) {
-        logger.error("delivery/static: could not remove the dependencies of a render that lost, the sweep removes them", { ...output, error: rowsGone.error.message });
+        logger.error("delivery/static: could not remove the dependencies of a render that lost, the sweep removes them", { ...output, ...errorData(rowsGone.error) });
         return;
       }
       const removed = await db.deleteMany(DEPENDENCY_SETS, { id: set.setId });
-      if (isErr(removed)) logger.error("delivery/static: could not remove the dependency set of a render that lost, the sweep removes it", { ...output, error: removed.error.message });
+      if (isErr(removed)) logger.error("delivery/static: could not remove the dependency set of a render that lost, the sweep removes it", { ...output, ...errorData(removed.error) });
     };
     const at = now();
     const version = (before?.version ?? 0) + 1;
@@ -144,7 +144,7 @@ export function createCommit(rt: Runtime) {
         const watched = withheld?.reason ?? (target.state === "live" && !listed ? "redirected" : null);
         const reads = withheld !== null ? [] : set === null ? null : readsOf(work.set);
         const checked = await rt.changes.overlapped(flight, output, reads, target.state === "live" ? target.path : null, watched);
-        if (isErr(checked)) logger.error("delivery/static: could not read the change log, the output is marked again to be safe", { ...output, error: checked.error.message });
+        if (isErr(checked)) logger.error("delivery/static: could not read the change log, the output is marked again to be safe", { ...output, ...errorData(checked.error) });
         overlaps = isErr(checked) || checked.value;
       }
       if (overlaps) {

@@ -207,7 +207,7 @@ describe("delivery/static llms export", () => {
 
     expectOk(await blobs.remove("site/en/contact/index.html"));
     expectOk(await delivery.exportLlmsFull());
-    expect(logger.errors).toEqual(["delivery/static: rendered output missing for llms-full.txt"]);
+    expect(logger.errors).toEqual(["delivery/static: the stored HTML of /en/contact is missing from the blob store, so llms-full.txt lists the page without its text"]);
     expect(blobs.text("site/llms-full.txt")).toContain("### Contact us\n\nSource: https://example.org/en/contact\n\n### Kontakt");
 
     const off = await createDeliveryStatic({ ...base, llms }, { content: fakeContent().content, site, renderer, blobs, db, logger });

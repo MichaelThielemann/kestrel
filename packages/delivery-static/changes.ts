@@ -1,4 +1,5 @@
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { errorData } from "@michaelthielemann/kestrel/logger";
 import type { ObservedRead } from "@michaelthielemann/kestrel/reads";
 import type { OutputRef } from "./keys.ts";
 import type { ChangeRow, DeliveryError, Flight, StateRow, WithheldReason } from "./types.ts";
@@ -48,7 +49,7 @@ export function createChanges(rt: Runtime) {
     if (isErr(written)) return err(dbFailure(written.error));
     if (seq.value % CHANGE_PRUNE_EVERY === 0) {
       const pruned = await pruneChanges(seq.value);
-      if (isErr(pruned)) logger.error("delivery/static: could not prune the change log, the next prune removes the rows", { error: pruned.error.message });
+      if (isErr(pruned)) logger.error("delivery/static: could not prune the change log, the next prune removes the rows", errorData(pruned.error));
     }
     return ok();
   };

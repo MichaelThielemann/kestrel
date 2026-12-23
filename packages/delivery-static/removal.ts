@@ -89,7 +89,7 @@ export function createRemoval(rt: Runtime) {
     if (own !== null) return own;
     const derived = legacyKeysFor(path);
     const recorded = await db.updateMany<StatusRow>(STATUS, { id: row.id, path, writtenKeys: row.writtenKeys }, { writtenKeys: derived });
-    if (isErr(recorded)) logger.error("delivery/static: could not record the keys derived for an output with no keys recorded under its own path, the next removal derives them again", { id: row.id, error: recorded.error.message });
+    if (isErr(recorded)) logger.error("delivery/static: could not record the keys derived for an output with no keys recorded under its own path, the next removal derives them again", { id: row.id, ...errorData(recorded.error) });
     return derived;
   };
 
@@ -251,7 +251,7 @@ export function createRemoval(rt: Runtime) {
 
   const dropUpload = async (renderId: string): Promise<void> => {
     const dropped = await db.deleteMany(STATE, { id: `${LOST_RENDER}${renderId}` });
-    if (isErr(dropped)) logger.error("delivery/static: could not drop the note of a finished upload, the next recovery pass settles it again", { error: dropped.error.message });
+    if (isErr(dropped)) logger.error("delivery/static: could not drop the note of a finished upload, a later recovery pass settles it", { id: `${LOST_RENDER}${renderId}`, ...errorData(dropped.error) });
   };
 
   const settleUpload = async (upload: RenderUpload): Promise<Result<{ complete: boolean }, DeliveryError>> => {
@@ -329,7 +329,7 @@ export function createRemoval(rt: Runtime) {
         }
         const cleared = await db.deleteMany(STATE, { id: row.id });
         if (isErr(cleared)) {
-          logger.error("delivery/static: could not record that the files of a render that lost are removed, the next recovery pass removes them again", { id: row.id, error: cleared.error.message });
+          logger.error("delivery/static: could not record that the files of a render that lost are removed, the next recovery pass removes them again", { id: row.id, ...errorData(cleared.error) });
           kept += 1;
         }
       }

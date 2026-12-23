@@ -1398,6 +1398,9 @@ section and later are checked against the rule reference.
   promised that a repetition after `Retry-After` helps.
 - `delivery-static`, `images-default`, `media-default`, `transfer-default`, `replication-sqlite`: the log line of work a
   store failure interrupted has `cause`, which names the file or object, `reason` and `hint` beside `error`.
+- `delivery-static`: the log line about a page whose stored HTML is missing, or is not what its last render stored, names the
+  page and what `llms-full.txt` or the search index does without it, and has the fix as `hint`. The lines about work that goes
+  on after a failure carry its code, reason, cause and hint, where they had the message alone.
 - `transfer-default`: a refusal says what happened and why, and the fix stands in the `hint` of its log line. Every answer
   with the reason `phase` names the phase in `details.phase`, also when the job changed while the request ran, and the
   refusal to stage an upload says whether it is incomplete, refused or staged already. The message for a refused file

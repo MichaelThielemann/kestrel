@@ -43,7 +43,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       if (due.has(id)) logged(`could not request the ${what} export from the recovery pass`, {})(await request());
     }
     const dataRequested = await rt.scheduler.requestDataOnce(async () => ok(rt.datafiles.among(due)));
-    if (isErr(dataRequested)) logger.error("delivery/static: could not request the data files from the recovery pass, the next one tries again", { error: dataRequested.error.message });
+    if (isErr(dataRequested)) logger.error("delivery/static: could not request the data files from the recovery pass, the next one tries again", errorData(dataRequested.error));
     return due;
   };
 

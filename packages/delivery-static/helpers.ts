@@ -1,6 +1,7 @@
 import { failure, type KestrelError } from "@michaelthielemann/kestrel-contracts/errors";
 import { STORAGE_REASONS, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import type { ObservedRead } from "@michaelthielemann/kestrel/reads";
+import type { IndexEntry } from "./entries.ts";
 import type { OutputRef } from "./keys.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Change, DeliveryError, ExportOutcome, SetPlan, StatusRow, WithheldReason } from "./types.ts";
@@ -19,6 +20,12 @@ export function transientOnly(error: KestrelError, source: string): DeliveryErro
 export function reasonText(error: KestrelError): string {
   const reason = storageReasonOf(error);
   return reason === "storage-unknown" ? "" : `: ${STORAGE_REASONS[reason].text}`;
+}
+
+/** What the log says about a page whose stored HTML an export cannot use, with its fix as the `hint`. */
+export function unusableHtml(entry: Pick<IndexEntry, "type" | "docId" | "locale" | "path">, found: "missing" | "foreign", effect: string): [message: string, data: Record<string, unknown>] {
+  const cause = found === "missing" ? "is missing from the blob store" : "is not what the last render of the page stored";
+  return [`delivery/static: the stored HTML of ${entry.path} ${cause}, so ${effect}`, { type: entry.type, id: entry.docId, locale: entry.locale, path: entry.path, hint: `publish the page again, or run delivery.publishAll:${entry.type}` }];
 }
 
 /** The failure that `what` could not be read, with the one `source` answered as its cause. */
