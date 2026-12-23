@@ -11,6 +11,8 @@ export const DEFAULT_RENDER_TIMEOUT_MS = 30000;
 export const FAILURE_SAMPLE = 20;
 export const PLACEMENT_CONCURRENCY = 4;
 export const REPAIR_SAMPLE = 200;
+/** How often a holder that leaves the render to a later run places an item again for requests that keep coming, before it lets the item go with the request open. */
+export const SERVE_ROUNDS = 5;
 export const NEW_ITEM_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const PAGE = 500;
 export const EVENT_CHUNK = 200;

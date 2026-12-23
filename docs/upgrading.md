@@ -713,9 +713,12 @@ locale back to keep it, or run `delivery.publishAll` for it after the update to 
   another; a queue that renders outside the upload avoids that. To restore the earlier behaviour set
   `renderConcurrency` to the number of pictures that may render at once, up to 16. Each one needs memory of its own;
   the README of `images-default`, section "How many pictures render at the same time", has the details. A crop saved
-  while another picture renders is stored and answered at once with `pending` variants, and renders in its turn. Keep a
-  cron trigger on `images.resume`: it renders what still waited when the process stopped, and the start warns
-  (`resume-without-trigger`) when no trigger runs it.
+  while another picture renders is stored and answered at once with `pending` variants, and renders in its turn.
+  `events-queue` counts the wait as run time: a run that waits longer than `runTimeoutSeconds` counts as a failed
+  attempt, and where several processes share the queue so does one that waits longer than `lockTtlSeconds`, up to
+  `dead`, although its picture still renders. Run `images.generate` in a lane of its own, outside the upload, or raise
+  both limits. Keep a cron trigger on `images.resume`: it renders what still waited when the process stopped, and the
+  start warns (`resume-without-trigger`) when no trigger runs it.
 - **Stored originals are checked for metadata.** No migration runs: an original stored by 6.x has no recorded state,
   and a JPEG, PNG, WebP or GIF without one counts as not yet looked at. While there are such originals, the boot of
   the instance reports a `metadata-pending` warning with their number; `kestrel check` boots a scratch copy and does

@@ -57,6 +57,16 @@ describe("render slots", () => {
     expect(seen.granted).toEqual(["c1", "q1", "c2", "q2", "q3"]);
   });
 
+  it.each([[true, ["q", "c"]], [false, ["c", "q"]]])("count a slot taken without a wait as a turn (by a request: %s)", async (request, expected) => {
+    const slots = createSlots(1, 1000, quiet);
+    slots.take("before", !request)!.release();
+    const running = slots.take("running", request)!;
+    const seen = order({ c: slots.wait("c", true), q: slots.wait("q", false) });
+    running.release();
+    await drain(seen, 2);
+    expect(seen.granted).toEqual(expected);
+  });
+
   it("go to a waiting picture that moves to the requests in their turn", async () => {
     const slots = createSlots(1, 1000, quiet);
     const running = slots.take("running", false)!;
@@ -129,6 +139,18 @@ describe("render slots", () => {
     slot.release();
     expect(overdue).toEqual([]);
     expect(await slots.wait("b", false).granted).not.toBeNull();
+    expect(overdue).toEqual(["a"]);
+  });
+
+  it("stop counting abandoned work that went past the time limit, so the run goes on and gives its slot back at once", async () => {
+    const overdue: string[] = [];
+    const slots = createSlots(1, 20, (id) => overdue.push(id));
+    const slot = slots.take("a", false)!;
+    slot.abandon(new Promise(() => {}));
+    await slot.settled();
+    expect(slot.busy()).toBe(false);
+    slot.release();
+    expect(slots.take("b", false)).not.toBeNull();
     expect(overdue).toEqual(["a"]);
   });
 });

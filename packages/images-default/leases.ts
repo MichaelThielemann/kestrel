@@ -4,7 +4,7 @@ import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
 import type { ItemLease, Lease, Variant } from "./types.ts";
-import { errorMessage, UNDECODABLE } from "./helpers.ts";
+import { errorMessage, SERVE_ROUNDS, UNDECODABLE } from "./helpers.ts";
 import { ITEMS, VARIANTS } from "./collections.ts";
 import { eligible } from "./generate.ts";
 import type { Slot } from "./slots.ts";
@@ -185,22 +185,48 @@ export function createLeases(rt: Runtime) {
     });
   }
 
-  async function letGo<T>(lease: Lease, outcome: Result<T, KestrelError>, keepAsking: boolean): Promise<Result<T, KestrelError>> {
+  function letGoPatch(lease: Lease, keepAsking: boolean): Partial<ItemLease> {
     const released = { writer: "", writerUntil: 0, updatedAt: now() };
-    const left = await db.updateMany<ItemLease>(ITEMS, { mediaId: lease.mediaId, writer: lease.token }, keepAsking && lease.request === "" ? { ...released, request: randomUUID() } : released);
+    return keepAsking && lease.request === "" ? { ...released, request: randomUUID() } : released;
+  }
+
+  async function letGo<T>(lease: Lease, outcome: Result<T, KestrelError>, keepAsking: boolean): Promise<Result<T, KestrelError>> {
+    const left = await db.updateMany<ItemLease>(ITEMS, { mediaId: lease.mediaId, writer: lease.token }, letGoPatch(lease, keepAsking));
     if (isErr(left)) logger.error(`images: could not release media/${lease.mediaId}`, { mediaId: lease.mediaId, error: left.error.message });
     return outcome;
   }
 
-  async function settleLease<T>(lease: Lease, done: Result<T, KestrelError>, slot: Slot | undefined, owedAtStart: boolean): Promise<Result<T, KestrelError>> {
-    if (isErr(done)) {
+  async function leaveToRun<T>(lease: Lease, done: Result<T, KestrelError>, { reliedOn, owed }: { reliedOn: boolean; owed: boolean }): Promise<Result<T, KestrelError>> {
+    const keepAsking = !isErr(done) || (done.error.code !== "NOT_FOUND" && done.error.code !== "VALIDATION");
+    let serving = reliedOn;
+    for (let round = 0; round < SERVE_ROUNDS; round += 1) {
+      const served = serving ? await converge(lease) : ok(undefined);
+      if (isErr(served)) {
+        logger.error(`images: media/${lease.mediaId} could not be placed again before its render`, { mediaId: lease.mediaId, error: served.error.message });
+        break;
+      }
+      const left = await db.updateMany<ItemLease>(ITEMS, { mediaId: lease.mediaId, writer: lease.token, request: lease.request }, letGoPatch(lease, keepAsking));
+      if (isErr(left)) break;
+      if (left.value === 1) {
+        if (owed || serving) scheduleConverge(lease.mediaId);
+        return done;
+      }
       const found = await db.findOne<ItemLease>(ITEMS, { mediaId: lease.mediaId });
-      const asked = !isErr(found) && found.value !== null && found.value.writer === lease.token && found.value.request !== lease.request;
-      const left = await letGo<T>(lease, done, done.error.code !== "NOT_FOUND" && done.error.code !== "VALIDATION");
-      if (asked) scheduleConverge(lease.mediaId);
-      return left;
+      if (isErr(found)) break;
+      if (found.value === null || found.value.writer !== lease.token) return done;
+      lease.request = found.value.request;
+      lease.redo = found.value.redo;
+      serving = true;
     }
+    const left = await letGo(lease, done, keepAsking);
+    if (owed || serving) scheduleConverge(lease.mediaId);
+    return left;
+  }
+
+  async function settleLease<T>(lease: Lease, done: Result<T, KestrelError>, slot: Slot | undefined, owedAtStart: boolean): Promise<Result<T, KestrelError>> {
+    if (isErr(done)) return leaveToRun(lease, done, { reliedOn: false, owed: false });
     let owed = owedAtStart;
+    let repeated = false;
     for (;;) {
       if (!owed) {
         const released = await db.updateMany<ItemLease>(ITEMS, { mediaId: lease.mediaId, writer: lease.token, request: lease.request }, { writer: "", writerUntil: 0, request: "", redo: false, updatedAt: now() });
@@ -210,14 +236,12 @@ export function createLeases(rt: Runtime) {
       const found = await db.findOne<ItemLease>(ITEMS, { mediaId: lease.mediaId });
       if (isErr(found)) return letGo(lease, done, true);
       if (found.value === null || found.value.writer !== lease.token) return done;
+      const reliedOn = found.value.request !== lease.request;
       lease.request = found.value.request;
       lease.redo = found.value.redo;
       owed = false;
-      if (stopping() || slot === undefined) {
-        const left = await letGo(lease, done, true);
-        scheduleConverge(lease.mediaId);
-        return left;
-      }
+      if (stopping() || slot === undefined || repeated) return leaveToRun(lease, done, { reliedOn, owed: true });
+      repeated = true;
       const converged = await converge(lease, slot);
       if (isErr(converged)) {
         logger.error(`images: media/${lease.mediaId} could not be placed and rendered again`, { mediaId: lease.mediaId, error: converged.error.message });
@@ -226,7 +250,7 @@ export function createLeases(rt: Runtime) {
     }
   }
 
-  async function converge(lease: Lease, slot: Slot): Promise<Result<void, KestrelError>> {
+  async function converge(lease: Lease, slot?: Slot): Promise<Result<void, KestrelError>> {
     const mediaId = lease.mediaId;
     const media = await rt.store.readMedia(mediaId);
     if (isErr(media)) return media;
@@ -235,7 +259,7 @@ export function createLeases(rt: Runtime) {
       return isErr(removed) ? removed : ok(undefined);
     }
     if (!eligible(media.value.contentType)) return ok(undefined);
-    if (lease.redo) {
+    if (lease.redo && slot !== undefined) {
       const replanned = await rt.planning.replanItem(media.value, lease);
       if (isErr(replanned)) return replanned;
       const stored = await rt.store.rowsOfItem(mediaId);
@@ -244,11 +268,13 @@ export function createLeases(rt: Runtime) {
       const requeued = written.length === 0 ? ok(0) : await db.updateMany<Variant>(VARIANTS, { id: { in: written }, state: { in: ["done", "error", "failed"] }, size: { in: state.effective.map((size) => size.name) } }, { state: "pending", attempts: 0, error: null, errorCode: null, updatedAt: now() });
       if (isErr(requeued)) return requeued;
     }
-    const placed = await rt.planning.planItem(mediaId, lease);
+    const placed = slot === undefined && stopping() ? ok({ changed: false }) : await rt.planning.planItem(mediaId, lease);
     if (isErr(placed)) return placed;
     if (placed.value.changed) rt.store.raiseVariantsChanged([mediaId]);
-    const rendered = await rt.planning.generateOnce(mediaId, lease, slot);
-    if (isErr(rendered)) return rendered;
+    if (slot !== undefined) {
+      const rendered = await rt.planning.generateOnce(mediaId, lease, slot);
+      if (isErr(rendered)) return rendered;
+    }
     if (config.publicCopy === undefined) return ok(undefined);
     const hidden = await rt.store.isHidden(mediaId);
     if (isErr(hidden)) return hidden;

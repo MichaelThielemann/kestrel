@@ -2,6 +2,7 @@ import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fakeMedia";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
@@ -81,6 +82,7 @@ function countingRenderer(pictures: Map<Uint8Array, string>) {
 interface OpenOptions {
   config?: Partial<Config>;
   render?: Renderer;
+  db?: Persistence;
   blobs?: Blobstore;
 }
 
@@ -433,7 +435,183 @@ describe("images/default: a waiting run and other instances", () => {
   });
 });
 
+describe("images/default: a run that finds a request of somebody else when it starts to wait", () => {
+  it("serves it in full", async () => {
+    const w = await world();
+    const images = await w.open();
+    await rendered(w, images, ["a"]);
+    const { run } = await busyWith(w, images, "b");
+    expectOk(await images.setFraming("a", CORNER));
+    const failing = await w.open({ blobs: { ...w.blobs, list: async (prefix) => (prefix === "site/media/a/variants/" ? err(failure("TRANSIENT", "store gone")) : w.blobs.list(prefix)) } });
+    expectErr(await failing.hide(["a"]), "TRANSIENT");
+    expectOk(await images.generate("a", FROM_REQUEST));
+    w.renders.letGo();
+    await run;
+    await whenIdle(images);
+    expect([...w.blobs.blobs.keys()].filter((key) => key.startsWith("site/media/a/"))).toEqual([]);
+    expect(await w.asked("a")).toBe(false);
+    await Promise.all([images.close(), failing.close()]);
+  });
+});
+
+describe("images/default: another instance relies on a picture whose holder has no slot", () => {
+  async function holding() {
+    const w = await world();
+    let release = (): void => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const hold = { on: false, reached: false };
+    const db: Persistence = {
+      ...w.db,
+      updateMany: async (...args: Parameters<Persistence["updateMany"]>) => {
+        const [collection, filter, patch] = args;
+        if (hold.on && !hold.reached && collection === ITEMS && filter.mediaId === "a" && "writer" in patch && patch.writer === "") {
+          hold.reached = true;
+          await gate;
+        }
+        return w.db.updateMany(...args);
+      },
+    };
+    const images = await w.open({ db });
+    const other = await w.open();
+    await rendered(w, images, ["a"]);
+    const { run } = await busyWith(w, images, "b");
+    const files = (): string[] => [...w.blobs.blobs.keys()].filter((key) => key.startsWith("site/media/a/variants/")).sort();
+    const during = async (work: () => Promise<unknown>, meanwhile: () => Promise<unknown>): Promise<void> => {
+      hold.on = true;
+      const working = work();
+      await until("the picture is held", () => hold.reached);
+      await meanwhile();
+      release();
+      await working;
+    };
+    const finish = async (): Promise<void> => {
+      expect(w.renders.started).toEqual(["b/thumb"]);
+      w.renders.letGo();
+      await run;
+      for (const instance of [images, other]) await whenIdle(instance);
+      expect(await w.item("a")).toMatchObject({ writer: "", request: "" });
+      expect(await w.states("a")).toEqual(["done", "done"]);
+      await Promise.all([images.close(), other.close()]);
+    };
+    return { w, images, other, files, during, finish };
+  }
+
+  const FILES = ["site/media/a/variants/square.webp", "site/media/a/variants/thumb.webp"];
+
+  it.each<[string, (images: Images, w: World) => Promise<unknown>]>([
+    ["images.hide", (images) => images.hide(["a"])],
+    ["images.plan", (images) => images.plan(["a"])],
+    ["images.setFraming", (images) => images.setFraming("a", CORNER)],
+    ["images.syncPublic", (images, w) => {
+      w.blobs.blobs.delete("site/media/a/variants/thumb.webp");
+      return images.syncPublic();
+    }],
+  ])("%s leaves the public files in place that a show meanwhile promised, before any render", async (_step, work) => {
+    const { w, images, other, files, during, finish } = await holding();
+    await during(() => work(images, w), async () => {
+      expectOk(await other.hide(["a"]));
+      expectOk(await other.show(["a"]));
+    });
+    expect(files()).toEqual(FILES);
+    await finish();
+    expect(files()).toEqual(FILES);
+  });
+
+  it("images.show leaves no public file of a picture another instance hid meanwhile", async () => {
+    const { images, other, files, during, finish } = await holding();
+    await during(() => images.show(["a"]), async () => expectOk(await other.hide(["a"])));
+    expect(files()).toEqual([]);
+    await finish();
+    expect(files()).toEqual([]);
+  });
+
+  it("a framing another instance saved meanwhile is planned at once and rendered in its turn", async () => {
+    const { w, images, other, during, finish } = await holding();
+    await during(() => images.plan(["a"]), async () => expectOk(await other.setFraming("a", CORNER)));
+    expect((await w.rows("a")).find((row) => row.size === "square")).toMatchObject({ state: "pending", crop: "0,0,600,600" });
+    await finish();
+  });
+
+  it("the public files are in place also when the holder's own work fails", async () => {
+    const { w, images, other, files, during, finish } = await holding();
+    const list = w.blobs.list.bind(w.blobs);
+    let failing = true;
+    w.blobs.list = async (prefix) => {
+      if (!failing) return list(prefix);
+      failing = false;
+      return err(failure("TRANSIENT", "store gone"));
+    };
+    await during(async () => expectErr(await images.hide(["a"]), "TRANSIENT"), async () => {
+      for (const file of FILES) w.blobs.blobs.delete(file);
+      expectOk(await other.show(["a"]));
+    });
+    expect(files()).toEqual(FILES);
+    await finish();
+  });
+});
+
+describe("images/default: crops that arrive faster than their picture renders", () => {
+  it("do not keep the slot from the other pictures", async () => {
+    const w = await world();
+    const other = await w.open();
+    let crops = 0;
+    const images = await w.open({ render: async (...args) => {
+      const rendering = w.renders.render(...args);
+      if (w.renders.started.at(-1)!.startsWith("a/") && crops < 20) {
+        crops += 1;
+        expectOk(await other.setFraming("a", { focus: { x: (crops % 9) / 10, y: 0, w: 0.1, h: 0.1 } }));
+      }
+      return rendering;
+    } });
+    expectOk(await images.plan(["a", "b"]));
+    const cropped = images.generate("a");
+    const waiting = images.generate("b");
+    expectOk(await waiting);
+    expect(w.renders.started.filter((call) => call.startsWith("a/")).length).toBeLessThanOrEqual(2);
+    expectOk(await cropped);
+    await whenIdle(images);
+    expect(crops).toBe(20);
+    expect(await w.states("a")).toEqual(["done", "done"]);
+    expect(await w.item("a")).toMatchObject({ writer: "", request: "" });
+    await Promise.all([images.close(), other.close()]);
+  });
+});
+
 describe("images/default: stopping while runs wait", () => {
+  it("answers what is stored then to a further call for a picture whose wait ended", async () => {
+    const w = await world();
+    const images = await w.open();
+    const { run } = await busyWith(w, images, "b");
+    const waiting = images.generate("c");
+    await until("c waits", () => w.asked("c"));
+    images.quiesce();
+    expect(expectOk(await waiting)).toEqual([]);
+    expectOk(await images.plan(["c"]));
+    expect(expectOk(await images.generate("c")).map((row) => row.state)).toEqual(["pending", "pending"]);
+    w.renders.letGo();
+    await run;
+    await images.close();
+  });
+
+  it("renders no crop another instance saved during the last render, and leaves its request", async () => {
+    const w = await world();
+    const images = await w.open();
+    const other = await w.open();
+    const { run } = await busyWith(w, images, "a");
+    expectOk(await other.setFraming("a", CORNER));
+    images.quiesce();
+    w.renders.letGo();
+    await run;
+    await images.close();
+    expect(w.renders.started).toEqual(["a/thumb"]);
+    expect(await w.asked("a")).toBe(true);
+    w.clock.now += STALE + 1;
+    expectOk(await other.resume());
+    expect(await w.states("a")).toEqual(["done", "done"]);
+    expect((await w.rows("a")).find((row) => row.size === "square")).toMatchObject({ renderedCrop: "0,0,600,600" });
+    await other.close();
+  });
+
   it("lets the running render finish, ends the waiting ones without an attempt, and images.resume renders them", async () => {
     const w = await world();
     const images = await w.open();

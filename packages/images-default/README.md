@@ -280,8 +280,10 @@ event, `images.generate` answers the rows as they are, `images.hideMany` removes
 leaves a request on the lease and returns. The holder sees the request before it lets go and places
 and renders the item again with what is stored then, writing its public copies as well (or removing
 them while the item is hidden); a holder that does not render (`images.plan`, `images.setFraming`,
-`images.hideMany`, `images.showMany`, `images.syncPublic`) leaves this to a run in the background, which
-waits for its slot. A request that several callers rely on is only cleared by serving it in full. A request left after the holder let go waits for `images.resume`, which
+`images.hideMany`, `images.showMany`, `images.syncPublic`) places it for the request and writes or removes its public
+copies before it lets go, and leaves only the render to a run in the background, which waits for its slot. A holder that
+renders does the same once it has served one request and finds another. A request that several callers rely on is only
+cleared by serving it in full. A request left after the holder let go waits for `images.resume`, which
 serves it once `staleAfterMs` has passed; `images.showMany` takes the item itself in that case and
 writes its public copies before it returns, and leaves what still has to render to the background. An `images.setFraming` that stored
 its framing but could not leave its request places and renders the item in its background loop. A
@@ -581,7 +583,18 @@ server, resident memory over that at the start of the renders, two runs each, th
 | progressive JPEG | 144 MB | 157–161 MB | 149–150 MB | 460–466 MB | 477–516 MB |
 | PNG | 72 MB | 65 MB | 134 MB | 182–185 MB | 327–328 MB |
 
-The figures for one render, in both tables, hold for the default `renderConcurrency: 1`, those for five overlapping
+Extra memory of a queue, a saved crop and the repair pass of `images.resume` at the same time, for
+`renderConcurrency` 1 and 2, measured in a control group limited to 512 MB with 2 cores (16 sizes, the module in a
+bare process without a server, anonymous resident memory):
+
+| Original | limit 1 | limit 2 |
+|---|---|---|
+| 24 MP progressive JPEG turned by EXIF | 203–207 MB | 271–285 MB |
+| 49 MP baseline JPEG | 227–228 MB | 281–284 MB |
+| 49 MP progressive JPEG | 281 MB | 448–475 MB |
+| 49 MP progressive JPEG turned by EXIF | 376–377 MB | killed at 512 MB |
+
+The figures for one render, in the first two tables, hold for the default `renderConcurrency: 1`, those for five overlapping
 renders for `renderConcurrency: 5`. With one picture at a time `decodeOnceMaxBytes` is in effect a ceiling per
 picture; with more they share it, and what each render needs besides adds up. Uploading and placing need no slot and
 hold the original in memory as well.
@@ -609,6 +622,13 @@ ahead of it, and a long queue still moves.
   together therefore answer one after another; a queuing event delivery avoids that, since the upload answers before
   the render.
 
+The wait counts as run time of the event. With `events-queue`, a run that waits longer than `runTimeoutSeconds` counts
+as a failed attempt although nothing failed, which happens with `relayPipelines: "all"`, where uploads that arrive
+together all wait in their requests. Where several processes share the queue, another one counts a run that waits
+longer than `lockTtlSeconds` as failed as well, and after `maxAttempts` its row is `dead`. The picture still renders.
+Give the pipeline that runs `images.generate` a lane of its own and set `relayPipelines` so that the upload does not
+run it, or set both limits well above the time the pictures ahead of it need.
+
 **`images.resume` must run from a trigger**, a cron every few minutes as in `examples/minimal`: it is what renders a
 picture whose run still waited when the process stopped, a saved crop included. The start reports a boot warning
 (check `resume-without-trigger`) when no trigger runs it.
@@ -618,8 +638,9 @@ its request stays for `images.resume`.
 
 A render that exceeds `renderTimeoutMs` keeps its slot until the image library has really stopped, at most another
 `renderTimeoutMs`; the next size of the same picture waits for it too. After that the slot is given back and an error
-that names the picture is logged. Only in that case can one more picture than `renderConcurrency` allows be in
-memory. A renderer passed as `deps.render` gets a `signal` in its options, which is aborted at the time limit, so it
+that names the picture is logged. Only in that case can more pictures than `renderConcurrency` allows be in memory:
+one more for each render that still hangs, so several hung renders add up until they end or the process restarts. A
+renderer passed as `deps.render` gets a `signal` in its options, which is aborted at the time limit, so it
 can stop early.
 
 **The image library's operation cache** is turned off (`sharp.cache(false)`) when the module starts, also when
