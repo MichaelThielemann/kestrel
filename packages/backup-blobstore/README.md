@@ -80,17 +80,16 @@ matches and logs a warning, while a key is introduced or replaced; it has no eff
 does not tell the newest backup from an older one. Introducing and replacing the key is described in "Signed
 backups and replicas" of the operations guide.
 
-`backup.restore` never writes over the running database. It downloads the blob to
-`<file>.restore-pending` and then writes the marker `<file>.restore-marker` containing the key;
-setup applies both on the next start (it keeps the replaced file as described below, renames
-the staged file into place and removes the marker) and logs `applied pending restore`. A marker
-without a staged file – an interrupted download – is dropped instead of applied. The step result is
-`{ key, size, file, pending: true, appliedOnRestart }`; **restart the process** for it to take
-effect. `appliedOnRestart` is `false` while a restore of `replication-sqlite` is prepared for the same file, which the
-next start applies instead. Preparing a restore twice keeps the newer one. The staged file and the marker live on the local disk,
-so only a start on the same disk applies them. On an ephemeral disk, such as Cloud Foundry, a restart is a new
-instance with an empty disk: the staged restore is gone and `restoreOnStart` brings back the latest backup
-instead. Restore a deployed app there with `kestrel restore --backup <id>` of `kestrel-ops`.
+`backup.restore` never writes over the running database. It downloads the blob to `<file>.restore-pending` and then
+writes the marker `<file>.restore-marker` containing the key; the next start on the same disk applies them, keeps
+the replaced file as described below, removes the marker and logs `applied pending restore`. A staged file without a
+marker, an interrupted download, is not applied. The step result is `{ key, size, file, pending: true,
+appliedOnRestart }`; **restart the process** for it to take effect. `appliedOnRestart` is `false` while a restore of
+`replication-sqlite` is prepared for the same file, which the next start applies instead. Preparing a restore twice
+keeps the newer one. The staged file and the marker live on the local disk, so only a start on the same disk applies
+them. On an ephemeral disk, such as Cloud Foundry, a restart is a new instance with an empty disk: the staged
+restore is gone and `restoreOnStart` brings back the latest backup instead. Restore a deployed app there with
+`kestrel restore --backup <id>` of `kestrel-ops`.
 
 The next start checks the staged file before it moves anything: where `backup.restore` staged a SQLite database
 or `file` is one, the staged file has to pass `quick_check` and hold a table; otherwise it only has to hold something. A file that
@@ -99,16 +98,25 @@ shows a health note, and without a current file it is refused, naming the staged
 renamed to `<file>.previous-<time>` with its `-wal`, and a symlinked `<file>` is followed to its target. The newest
 three previous and three rejected files are kept, so the disk needs room for up to four copies besides the staged one.
 
-With `replication-sqlite` on the same `file`, list `replication-sqlite` before `backup-blobstore`: after a lost disk the replica, which is usually newer than the backup, then comes first, and the backup only fills in while the replica is empty. In the other order
-every start warns (`restore-order`) while both have `restoreOnStart` on, and when this module fills a missing file
-although the replica holds data, `replication-sqlite` logs an error and shows a health note.
+With `replication-sqlite` on the same `file`, list `replication-sqlite` before `backup-blobstore`: after a lost disk
+the replica, which is usually newer than the backup, then comes first. This order needs a filled replica: with an
+empty one, `replication-sqlite` creates an empty database and `backup-blobstore` refuses the start, and on a
+persistent disk the next start runs on that empty database. For the first start with an empty replica, list
+`backup-blobstore` first for one start (or restore the database once yourself), let a sync fill the replica, then
+list `replication-sqlite` first. After a refused start, move `<file>`, `<file>-wal` and `<file>-shm` away before
+that. In the other order every start warns (`restore-order`) while both have `restoreOnStart` on, and when this
+module fills a missing file although the replica holds data, `replication-sqlite` logs an error and shows a health
+note.
 
-With both on one file, whichever of the two modules is set up first applies the prepared
-restores of both, before the database is opened; each module reports its own. With both prepared, the one of
-`replication-sqlite` is applied and `.restore-pending` is renamed to `<file>.restore-superseded-<time>`, which the log
-and a health note name and which is not removed; when the other file fails its check, this module's is applied.
-Where something else in the process already has the database open, nothing is applied, `.restore-pending` and
-`.restore-marker` stay, and the log and a health note say how to discard them; with no database, the start is refused.
+Whichever of the two modules is set up first applies what `backup.restore` and `replication.prepareRestore` staged
+for this file, before the database is opened, and logs it: a restore of the other module is applied only when its
+marker shows that it was staged for this very file (`<file>.restore-marker`, `<file>.restore-staged`), so a
+`<file>.restore` without one, staged by a release before 7.0 or put there by hand, is applied by
+`replication-sqlite` alone. With both prepared, the one of `replication-sqlite` is applied and
+`<file>.restore-pending` is renamed to `<file>.restore-superseded-<time>`, which the log and a health note name and
+which is not removed; when the other file fails its check, the one of `backup-blobstore` is applied. Where something
+else in the process already has the database open, nothing is applied, and the log and a health note say how to
+discard the waiting restore; with no database, the start is refused.
 
 **One process per file.** The first thing `setup()` does is take the instance lock on `file`, the
 lock `<file>.instance-lock` next to it, which the operating system holds for the process: before it applies a pending restore or restores a missing file.
@@ -128,7 +136,7 @@ Every step returns a `Result`. A blobstore `Err` (`Err(TRANSIENT)`, 503, `retrya
 through unchanged; `backup.run` answers `Err(INTERNAL)` (500, not retryable, nothing uploaded) when no snapshot is
 the source and the `-wal` file next to the database holds data; a backup without a checksum or one that does not match it is `Err(CONFLICT)`, `backup.restore` with an unknown or missing backup key is `Err(NOT_FOUND)`
 (`no backup at <key>`), an unrecognised `key` in the payload is `Err(VALIDATION)`.
-`restoreWhenMissing`/`applyPendingRestore` (called from `setup`) still throw on a real blobstore or
+`restoreWhenMissing` and the prepared restore (both in `setup`) still throw on a real blobstore or
 filesystem failure – a boot error, not a request.
 
 | Step | reads | writes | errors |

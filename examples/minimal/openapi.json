@@ -12136,6 +12136,7 @@
                               "files-check-failed",
                               "restore-prepared",
                               "replica-unused",
+                              "restore-superseded",
                               "restore-rejected",
                               "empty-start",
                               "sync-behind",

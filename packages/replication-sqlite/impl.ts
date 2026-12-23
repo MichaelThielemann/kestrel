@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { isDatabaseSaved } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
-import { applyPreparedRestore, type PreparedRestoreOptions, type PreparedRestoreOutcome } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
+import { markPreparedRestore } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
@@ -66,7 +66,7 @@ export interface ReplicationOptions {
   onAcknowledged?: () => void;
   /** The note, coded `empty-start`, that the health carries until the instance is closed because the start found nothing to restore. */
   startNote?: string;
-  restoreNote?: ReplicationNote;
+  restoreNotes?: ReplicationNote[];
   /** The note, coded `earlier-loss`, that the health carries because an earlier process lost files of the database. */
   lossNote?: string;
   /**
@@ -283,14 +283,6 @@ const SYNC_CAUGHT_UP_LOG = "replication/sqlite: syncs succeed again";
 
 export function restoreMarker(file: string): string {
   return `${file}.restore`;
-}
-
-/** Moves a database rebuilt by `prepareRestore` into place as `applyPreparedRestore` does and answers whether it did; `beforeSwap` runs before the old file is renamed, while the restore can still be applied again, and `report` gets the outcome, `log` what is removed. */
-export function applyPendingRestore(file: string, beforeSwap: () => void = () => {}, report: (outcome: PreparedRestoreOutcome) => void = () => {}, log?: PreparedRestoreOptions["log"]): boolean {
-  removeImage(partFile(restoreMarker(file)));
-  const result = applyPreparedRestore(file, restoreMarker(file), { beforeSwap, ...(log === undefined ? {} : { log }) });
-  report(result);
-  return result.outcome === "applied";
 }
 
 export { checksumDocument, checksumKey, signingOf, UNSIGNED_RESTORE, verifyChecksum, type ChecksumError, type Signing } from "./checksum.ts";
@@ -1285,7 +1277,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     const unchecked = guard.checkFailure();
     if (unchecked !== null) found.push({ code: "files-check-failed", text: unchecked });
     if (restorePrepared) found.push({ code: "restore-prepared", text: "replication/sqlite: a restore is prepared; restart the process on this disk to apply it (a new instance on an empty disk never sees it)" });
-    if (options.restoreNote !== undefined) found.push(options.restoreNote);
+    found.push(...(options.restoreNotes ?? []));
     if (options.startNote !== undefined) found.push({ code: "empty-start", text: options.startNote });
     if (options.lossNote !== undefined) found.push({ code: "earlier-loss", text: options.lossNote });
     const behind = syncBehind();
@@ -1327,6 +1319,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
         const result = await restoreFromBlobs(blobs, config.prefix, target, out, undefined, undefined, { signing });
         if (!isErr(result) && result.value.unsigned.length > 0) logWarn(logger, UNSIGNED_RESTORE, { generation: result.value.generation, unsigned: result.value.unsigned.length });
         if (isErr(result)) return result;
+        markPreparedRestore(resolve(config.file));
         restorePrepared = true;
         return ok({ generation: result.value.generation, at: result.value.at, file: out, restartRequired: true as const });
       }),

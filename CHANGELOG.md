@@ -9,6 +9,20 @@ section and later are checked against the rule reference.
 
 ### Breaking
 
+- `backup-blobstore`: `backup.restore` answers `appliedOnRestart` as a boolean, where it was always `true`: it is
+  `false` while a restore of `replication.prepareRestore` waits for the same database file, which the next start
+  applies instead. A client that validates the answer against the former schema, or relies on the next start
+  applying the backup, reads the field.
+  Upgrade rule: none, by hand
+- `backup-blobstore`, `replication-sqlite`: with a restore of both prepared for one database file, the one of
+  `replication-sqlite` is applied in either order of the modules and the file of `backup-blobstore` is kept as
+  `<file>.restore-superseded-<time>`, where 6.1.0 applied whichever module was set up last over the other. Prepare
+  only the restore you want.
+  Upgrade rule: none, by hand
+- `backup-blobstore`, `replication-sqlite`: the `./impl` entries no longer export `applyPendingRestore()`.
+  `applyModuleRestore(file, "backup" | "replication")` of
+  `@michaelthielemann/kestrel-contracts/helpers/prepared-restore` does what it did.
+  Upgrade rule: none, by hand
 - `core`: `BootInput.modules` of `boot()` and `checkBoot()` is a record keyed by the `use` of the `config.modules` entry
   that names the module, such as `{ "@michaelthielemann/kestrel-persistence-sqlite": persistenceSqlite }`, not a list
   paired with `config.modules` by position; a list fails the boot once with `module-not-loaded`, saying so. `config.modules` alone decides what runs: a `use` without a key stops the
@@ -1068,10 +1082,7 @@ section and later are checked against the rule reference.
 
 - `backup-blobstore`, `replication-sqlite`: on one database file, a prepared restore of either module is applied
   whichever of the two is set up first. In 6.1.0, a `backup-blobstore` listed after `replication-sqlite` put its
-  restore in place under the connections that were already open. With both prepared, the one of `replication-sqlite`
-  is applied and the other is kept as `<file>.restore-superseded-<time>`, named in the log and a health note, where
-  6.1.0 applied whichever module was set up last over the other. `backup.restore` answers `appliedOnRestart: false`
-  while a restore of `replication-sqlite` waits.
+  restore in place under the connections that were already open.
 - `events-direct`: an event raised before `start()`, such as `migrations.applied` or one a module raises in `setup()`,
   reaches its pipelines: the module subscribes in `setup()`, holds up to 1000 events in memory and delivers them in
   order when `start()` runs. Before, nothing was subscribed yet and the event was lost, so after a boot that applied

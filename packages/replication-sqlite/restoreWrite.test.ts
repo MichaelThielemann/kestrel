@@ -7,7 +7,8 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { ok } from "@michaelthielemann/kestrel/result";
-import { applyPendingRestore, createReplicationSqlite, restoreMarker, type Replication } from "./impl.ts";
+import { createReplicationSqlite, restoreMarker, type Replication } from "./impl.ts";
+import { applyModuleRestore } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 
 const diskFull = vi.hoisted(() => ({ paths: new Set<string>(), code: "ENOSPC" }));
 
@@ -89,7 +90,7 @@ describe("replication/sqlite prepareRestore and a disk that fills while it write
     repl.close();
     app.close();
     open.splice(0);
-    expect(applyPendingRestore(file)).toBe(false);
+    expect((await applyModuleRestore(file, "replication")).outcome).toBe("none");
     expect(rows(file)).toBe(200);
   });
 
@@ -117,7 +118,7 @@ describe("replication/sqlite prepareRestore and a disk that fills while it write
   });
 });
 
-describe("replication/sqlite applyPendingRestore and a restore image left half written", () => {
+describe("replication/sqlite applying a restore with a restore image left half written", () => {
   it("does not apply a partly written image, removes it and keeps the live database", async () => {
     const { dir, file, app, repl, insert } = setup();
     insert(20);
@@ -127,7 +128,7 @@ describe("replication/sqlite applyPendingRestore and a restore image left half w
     open.splice(0);
     const half = fs.readFileSync(file).subarray(0, 2048);
     fs.writeFileSync(`${restoreMarker(file)}.part`, half);
-    expect(applyPendingRestore(file)).toBe(false);
+    expect((await applyModuleRestore(file, "replication")).outcome).toBe("none");
     expect(fs.readdirSync(dir).filter((name) => name.startsWith("live.db.restore"))).toEqual([]);
     expect(rows(file)).toBe(20);
   });

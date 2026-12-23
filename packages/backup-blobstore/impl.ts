@@ -2,7 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { openDatabaseFile } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
-import { applyModuleRestore, DATABASE_MARKER_LINE, preparedRestoreFiles, type ModuleRestoreOutcome, type PreparedRestoreOptions } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
+import { DATABASE_MARKER_LINE, preparedRestoreFiles } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
@@ -104,17 +104,6 @@ export function restoreMarker(file: string): string {
 }
 
 const isDatabaseContent = (data: Uint8Array): boolean => Buffer.from(data.subarray(0, 16)).toString("latin1") === "SQLite format 3\0";
-
-/**
- * Moves a restore staged by `prepareRestore` into place as `applyModuleRestore` does; null when
- * none was applied. `beforeSwap` runs before the old file is renamed, while the restore can
- * still be applied again, `report` gets the outcome and `log` what is removed.
- */
-export async function applyPendingRestore(file: string, beforeSwap: () => void = () => {}, report: (outcome: ModuleRestoreOutcome) => void = () => {}, log?: PreparedRestoreOptions["log"]): Promise<{ key: string; size: number } | null> {
-  const result = await applyModuleRestore(file, "backup", { beforeSwap, ...(log === undefined ? {} : { log }) });
-  report(result);
-  return result.outcome === "applied" ? { key: result.key ?? "", size: result.size ?? 0 } : null;
-}
 
 /** The time in the name of the newest kept copy of `key`, when that copy holds what `key` holds; null otherwise. */
 export async function backupTime(blobs: Blobstore, key: string): Promise<string | null> {

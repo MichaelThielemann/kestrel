@@ -234,10 +234,11 @@ gives the error of the last failed one. A restart in that state on a fresh disk 
 last successful sync, so alert on the note or on failed runs of the sync pipeline. The note goes once a sync
 succeeds again. Before the second call there is no gap to compare with, and no note.
 
-Each hint has a stable code: `restore-prepared`, `restore-rejected`, `empty-start`, `sync-behind`, `other-writer`, `database-size`,
-`lock-check-failed`, when the lock is lost `lock-lost`, and `wal-lost`, `earlier-loss` and `files-check-failed` (see
-below). `replication.readStatus` returns them as `notes`, a
-list of `{ code, text }` in the order of the joined `note`; the module exports the codes as `REPLICATION_NOTE_CODES`.
+Each hint has a stable code: `restore-prepared`, `restore-rejected`, `restore-superseded`, `replica-unused`,
+`empty-start`, `sync-behind`, `other-writer`, `database-size`, `lock-check-failed`, when the lock is lost
+`lock-lost`, and `wal-lost`, `earlier-loss` and `files-check-failed` (see below). `replication.readStatus` returns
+them as `notes`, a list of `{ code, text }` in the order of the joined `note`; the module exports the codes as
+`REPLICATION_NOTE_CODES`.
 
 The note reaches an operator in two ways. `replication.readStatus` returns it as `note` (`null` when there is
 none), with the same text as `health()` including the note of the instance lock; once the lock is lost,
@@ -294,13 +295,27 @@ wrote in between shows up with the next listing, at the latest five minutes late
 | `replication.prepareRestore` | – | `result` (writes `<file>.restore`; applied by setup on the next start on the same disk – the live database cannot be replaced while open; lost on an ephemeral disk) | `VALIDATION`, `NOT_FOUND`, `TRANSIENT` |
 
 `backup/blobstore` follows the same pattern with its own file names (`<file>.restore-pending` plus
-`<file>.restore-marker`), so both modules can point at the same database without clashing. List
-`replication-sqlite` before `backup-blobstore`: after a lost disk the replica, which is usually newer than the backup, then comes first, and the backup only fills in while the replica is empty. In the other order this module warns at every start
+`<file>.restore-marker`), so both modules can point at the same database without clashing. List `replication-sqlite`
+before `backup-blobstore`: after a lost disk the replica, which is usually newer than the backup, then comes first.
+This order needs a filled replica: with an empty one, `replication-sqlite` creates an empty database and
+`backup-blobstore` refuses the start, and on a persistent disk the next start runs on that empty database. For the
+first start with an empty replica, list `backup-blobstore` first for one start (or restore the database once
+yourself), let a sync fill the replica, then list `replication-sqlite` first. After a refused start, move `<file>`,
+`<file>-wal` and `<file>-shm` away before that. In the other order this module warns at every start
 (`restore-order`) while both have `restoreOnStart` on, and notes `replica-unused` when the backup filled a missing
-file although the replica holds data. Whichever of the two is
-set up first applies the prepared restores of both; with both prepared, the one of this module is applied and the
-other set aside as `<file>.restore-superseded-<time>`. When
-either module restores the file, it writes `<file>.restored-at` next to it:
+file although the replica holds data.
+
+Whichever of the two modules is set up first applies what `backup.restore` and `replication.prepareRestore` staged
+for this file, before the database is opened, and logs it: a restore of the other module is applied only when its
+marker shows that it was staged for this very file (`<file>.restore-marker`, `<file>.restore-staged`), so a
+`<file>.restore` without one, staged by a release before 7.0 or put there by hand, is applied by
+`replication-sqlite` alone. With both prepared, the one of `replication-sqlite` is applied and
+`<file>.restore-pending` is renamed to `<file>.restore-superseded-<time>`, which the log and a health note name and
+which is not removed; when the other file fails its check, the one of `backup-blobstore` is applied. Where something
+else in the process already has the database open, nothing is applied, and the log and a health note say how to
+discard the waiting restore; with no database, the start is refused.
+
+When either module restores the file, it writes `<file>.restored-at` next to it:
 `{ "restoredAtBootStartedAt": <epoch ms this boot started> }`, plus `"reported": true` when the
 restored file can be older than what was derived from the database before it; the format is defined by
 `@michaelthielemann/kestrel-contracts/helpers/restore-sidecar`. This module adds

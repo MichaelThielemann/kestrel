@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { announceRestoreModule, applyPreparedRestores } from "./prepared-restore.ts";
+import { applyPreparedRestores } from "./prepared-restore.ts";
 
 const stop = vi.hoisted(() => ({ after: Number.POSITIVE_INFINITY, done: 0 }));
 
@@ -48,25 +48,31 @@ function prepared(): { dir: string; file: string } {
   database(`${file}.restore`, 9);
   database(`${file}.restore-pending`, 7);
   writeFileSync(`${file}.restore-marker`, "backups/db\nsqlite");
+  writeFileSync(`${file}.restore-staged`, file);
   return { dir, file };
 }
 
-const holding = (dir: string, count: number): number => readdirSync(dir).filter((name) => name.startsWith("app.db") && !/-(wal|shm)$|restored-at|marker/.test(name) && rows(join(dir, name)) === count).length;
+const holding = (dir: string, count: number): number => readdirSync(dir).filter((name) => name.startsWith("app.db") && !/-(wal|shm)$|restored-at|marker|staged/.test(name) && rows(join(dir, name)) === count).length;
 
-describe("applyPreparedRestores with only one module loaded", () => {
-  it("leaves the prepared file of the other module alone", async () => {
+describe("applyPreparedRestores with a prepared file of the other module", () => {
+  it("leaves one without a marker alone", async () => {
     const { file } = prepared();
-    expect((await applyPreparedRestores(file, "replication", 1)).outcome).toBe("applied");
-    expect(existsSync(`${file}.restore-pending`)).toBe(true);
-    expect(existsSync(`${file}.restore-marker`)).toBe(true);
-    expect(rows(file)).toBe(9);
+    rmSync(`${file}.restore-staged`);
+    expect((await applyPreparedRestores(file, "backup", 1)).replication.outcome).toBe("none");
+    expect(existsSync(`${file}.restore`)).toBe(true);
+    expect(rows(file)).toBe(7);
+  });
+
+  it("leaves one whose marker names another file alone", async () => {
+    const { file } = prepared();
+    writeFileSync(`${file}.restore-staged`, `${file}.other`);
+    expect((await applyPreparedRestores(file, "backup", 1)).replication.outcome).toBe("none");
+    expect(existsSync(`${file}.restore`)).toBe(true);
   });
 });
 
-describe.each(["replication", "backup"] as const)("applyPreparedRestores with both loaded and both restores prepared, %s first", (first) => {
+describe.each(["replication", "backup"] as const)("applyPreparedRestores with both restores prepared, %s first", (first) => {
   it("ends with the same files wherever the start stops", async () => {
-    announceRestoreModule("replication");
-    announceRestoreModule("backup");
     const second = first === "replication" ? "backup" : "replication";
     let boot = 0;
     const start = async (file: string): Promise<void> => {

@@ -1,11 +1,11 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { BLOBSTORE, type Blobstore } from "../packages/contracts/src/blobstore.ts";
 import { databaseLossState } from "../packages/contracts/src/helpers/database-file.ts";
-import { reportedRestoreAt } from "../packages/contracts/src/helpers/restore-sidecar.ts";
+import { fileBirthMs, freshnessOf, reportedRestoreAt } from "../packages/contracts/src/helpers/restore-sidecar.ts";
 import { boundaryCast } from "../packages/core/src/cast.ts";
 import type { Contract } from "../packages/core/src/defineContract.ts";
 import type { Deps, ModuleHealth } from "../packages/core/src/defineModule.ts";
@@ -15,7 +15,7 @@ import backupBlobstore, { configSchema as backupConfigSchema } from "../packages
 import { checksumKey as backupChecksumKey, createBackupBlobstore, type Backup } from "../packages/backup-blobstore/impl.ts";
 import persistenceSqlite, { configSchema as persistenceConfigSchema, type PersistenceSqliteInstance } from "../packages/persistence-sqlite/module.ts";
 import replicationSqlite, { configSchema as replicationConfigSchema } from "../packages/replication-sqlite/module.ts";
-import { checksumDocument, checksumKey as replicaChecksumKey, type Replication } from "../packages/replication-sqlite/impl.ts";
+import { checksumDocument, checksumKey as replicaChecksumKey, createReplicationSqlite, type Replication } from "../packages/replication-sqlite/impl.ts";
 
 type Order = "replication-first" | "backup-first";
 type Module = "replication" | "backup";
@@ -68,6 +68,7 @@ function prepare(file: string, module: Module, good = true): void {
   if (good) database(prepared, PREPARED[module]);
   else writeFileSync(prepared, "not a database");
   if (module === "backup") writeFileSync(`${file}.restore-marker`, "backups/db\nsqlite");
+  else writeFileSync(`${file}.restore-staged`, file);
 }
 
 const aside = (dir: string, infix: string): string[] => readdirSync(dir).filter((name) => name.includes(infix) && !/-(wal|shm)$/.test(name));
@@ -129,6 +130,8 @@ async function started(dir: string, file: string, order: Order, check: (app: Awa
   }
 }
 
+const first = (order: Order): Module => (order === "replication-first" ? "replication" : "backup");
+
 const note = (part: string): object => ({ ok: true, note: expect.stringContaining(part) as unknown });
 
 describe.each(ORDERS)("replication-sqlite and backup-blobstore on one file with a prepared restore, %s", (order) => {
@@ -144,7 +147,7 @@ describe.each(ORDERS)("replication-sqlite and backup-blobstore on one file with 
     expect(rows(file)).toBe(PREPARED[module]);
     const [previous = "missing"] = aside(dir, ".previous-");
     expect(rows(join(dir, previous))).toBe(PRESENT);
-    expect(readdirSync(dir).filter((name) => name.endsWith(".restore") || name.includes("restore-pending") || name.includes("restore-marker"))).toEqual([]);
+    expect(readdirSync(dir).filter((name) => name.endsWith(".restore") || name.includes("restore-pending") || name.includes("restore-marker") || name.includes("restore-staged"))).toEqual([]);
   });
 
   it.each(MODULES)("sets the damaged one %s prepared aside and keeps the database", async (module) => {
@@ -152,7 +155,7 @@ describe.each(ORDERS)("replication-sqlite and backup-blobstore on one file with 
     database(file, PRESENT);
     prepare(file, module, false);
     await started(dir, file, order, async (app) => {
-      expect(await app.health(module)).toMatchObject(note("failed its check"));
+      expect(await app.health(first(order))).toMatchObject(note("failed its check"));
       expect(reportedRestoreAt(file)).toBeNull();
     });
     expect(rows(file)).toBe(PRESENT);
@@ -168,7 +171,7 @@ describe.each(ORDERS)("replication-sqlite and backup-blobstore on one file with 
     let kept = "missing";
     await started(dir, file, order, async (app) => {
       kept = aside(dir, ".restore-superseded-")[0] ?? "missing";
-      expect(await app.health("backup")).toMatchObject(note(kept));
+      expect(await app.health(first(order))).toMatchObject(note(kept));
       expect(app.logged.join("\n")).toContain(kept);
     });
     expect(rows(file)).toBe(PREPARED.replication);
@@ -182,7 +185,7 @@ describe.each(ORDERS)("replication-sqlite and backup-blobstore on one file with 
     prepare(file, "replication", false);
     prepare(file, "backup");
     await started(dir, file, order, async (app) => {
-      expect(await app.health("replication")).toMatchObject(note("failed its check"));
+      expect(await app.health(first(order))).toMatchObject(note("failed its check"));
     });
     expect(rows(file)).toBe(PREPARED.backup);
     expect(aside(dir, ".restore-superseded-")).toEqual([]);
@@ -388,7 +391,7 @@ describe("replication-sqlite and backup-blobstore on one file and a lost disk", 
     const note = app.note();
     await app.stop();
     expect(rows(file)).toBe(PREPARED.backup);
-    for (const part of ["restored from the backup", time, "the replica was not used"]) expect(note).toContain(part);
+    for (const part of ["restored from the backup", time, "the replica was not used", "kestrel restore --generation 20260101T000000Z", "replication.prepareRestore", "retention keeps it at least until"]) expect(note).toContain(part);
     expect(app.errors.join("\n")).toContain("the replica was not used");
     const next = await start(dir, file, blobs, { order: "backup-first" });
     await next.stop();
@@ -406,3 +409,131 @@ describe("replication-sqlite and backup-blobstore on one file and a lost disk", 
     expect(app.errors).toEqual([]);
   });
 });
+
+describe("a prepared file next to a database that only one module is configured for", () => {
+  function deps(dir: string, logged: string[], blobs = memory(), bootStartedAt = Date.now() + 60_000): Deps {
+    const log = (message: string): void => void logged.push(message);
+    return { get: <T>(): T => boundaryCast<T>(blobs, "host"), find: <T>(): T | undefined => undefined, logger: { ...silentLogger, info: log, warn: log, error: log }, root: dir, bootStartedAt, eventTriggers: [] };
+  }
+
+  const startBackup = async (file: string, on: Deps) => backupBlobstore.setup(backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db" }), on);
+
+  it.each([
+    ["a database", (path: string) => database(path, PREPARED.replication)],
+    ["a text file", (path: string) => writeFileSync(path, "my own notes")],
+  ])("is left alone by backup-blobstore when a person put %s there, replication-sqlite on another file or nowhere", async (_name, put) => {
+    for (const elsewhere of [false, true]) {
+      const { dir, file } = folder();
+      database(file, PRESENT);
+      put(`${file}.restore`);
+      const before = readFileSync(`${file}.restore`);
+      const logged: string[] = [];
+      const on = deps(dir, logged);
+      const backup = await startBackup(file, on);
+      if (elsewhere) {
+        database(`${file}.other`, PRESENT);
+        const replication = await replicationSqlite.setup(replicationConfigSchema.parse({ file: `${file}.other`, siteId: "test-site" }), on);
+        await replicationSqlite.teardown?.(replication);
+      }
+      await backupBlobstore.teardown?.(backup);
+      expect(rows(file)).toBe(PRESENT);
+      expect(readFileSync(`${file}.restore`).equals(before)).toBe(true);
+      expect(readdirSync(dir).filter((name) => name.startsWith("kestrel.db.restore-") || name.includes(".previous-"))).toEqual([]);
+    }
+  });
+
+  it.each(ORDERS)("applies a file without a marker, as 6.x staged it, by replication-sqlite only, %s", async (order) => {
+    const { dir, file } = folder();
+    database(file, PRESENT);
+    database(`${file}.restore`, PREPARED.replication);
+    await started(dir, file, order, async (app) => {
+      expect(app.logged.join("\n")).toContain("replication/sqlite: applied the prepared restore");
+      expect(app.logged.join("\n")).not.toContain("backup/blobstore: applied");
+    });
+    expect(rows(file)).toBe(PREPARED.replication);
+  });
+
+  it("is logged and noted by the module that applies it", async () => {
+    const { dir, file } = folder();
+    database(file, PRESENT);
+    await preparedByReplication(file);
+    const logged: string[] = [];
+    const backup = await startBackup(file, deps(dir, logged));
+    try {
+      expect(logged.join("\n")).toContain("backup/blobstore: applied the prepared restore of replication-sqlite");
+    } finally {
+      await backupBlobstore.teardown?.(backup);
+    }
+    expect(rows(file)).toBe(PREPARED.replication);
+  });
+
+  it("tells to use one path when the two modules spell the database differently", async () => {
+    const { dir, file } = folder();
+    database(file, PRESENT);
+    const link = join(dir, "link.db");
+    symlinkSync(file, link);
+    database(`${link}.restore-pending`, PREPARED.backup);
+    writeFileSync(`${link}.restore-marker`, "backups/db\nsqlite");
+    const logged: string[] = [];
+    const on = deps(dir, logged);
+    const replication = await replicationSqlite.setup(replicationConfigSchema.parse({ file, siteId: "test-site" }), on);
+    const backup = await startBackup(link, on);
+    try {
+      expect(backupBlobstore.health?.(backup)).toMatchObject(note("use the same path in both"));
+    } finally {
+      await replicationSqlite.teardown?.(replication);
+      await backupBlobstore.teardown?.(backup);
+    }
+  });
+
+  it("starts an empty replica with replication-sqlite first once backup-blobstore was first for one start", async () => {
+    const { dir, file } = folder();
+    const blobs = memory();
+    const source = join(dir, "source.db");
+    database(source, PREPARED.backup);
+    expect((await createBackupBlobstore({ file: source, key: "backups/db", restoreOnStart: false, versions: 1 }, blobs).backup()).ok).toBe(true);
+    const lose = (): void => {
+      for (const suffix of ["", "-wal", "-shm", ".restored-at"]) rmSync(file + suffix, { force: true });
+    };
+    const boots = async (order: Order): Promise<string | null> => {
+      const on = deps(dir, [], blobs, Date.now() - 1000);
+      const replicate = () => replicationSqlite.setup(replicationConfigSchema.parse({ file, prefix: "replica/", siteId: "test-site" }), on);
+      let replication = order === "replication-first" ? await replicate() : undefined;
+      let backup: unknown;
+      try {
+        backup = await startBackup(file, on);
+      } catch (err) {
+        await replicationSqlite.teardown?.(replication);
+        return err instanceof Error ? err.message : String(err);
+      }
+      replication ??= await replicate();
+      expect((await boundaryCast<Replication>(replication, "host").sync()).ok).toBe(true);
+      await replicationSqlite.teardown?.(replication);
+      await backupBlobstore.teardown?.(boundaryCast<never>(backup, "host"));
+      return null;
+    };
+    database(`${file}.probe`, 0);
+    if (freshnessOf(fileBirthMs(`${file}.probe`), Date.now() - 1000) !== "fresh") return;
+    expect(await boots("replication-first")).toContain("list backup-blobstore before replication-sqlite for one start");
+    lose();
+    expect(await boots("backup-first")).toBeNull();
+    expect(rows(file)).toBe(PREPARED.backup);
+    lose();
+    expect(await boots("replication-first")).toBeNull();
+    expect(rows(file)).toBe(PREPARED.backup);
+  });
+});
+
+async function preparedByReplication(file: string): Promise<void> {
+  const blobs = memory();
+  const source = `${file}.source`;
+  database(source, PREPARED.replication);
+  const data = new Uint8Array(readFileSync(source));
+  const snapshot = "replica/gen/20260101T000000Z/snapshot.db";
+  blobs.held.set(snapshot, data);
+  blobs.held.set(replicaChecksumKey(snapshot), checksumDocument(data));
+  const writer = createReplicationSqlite({ file, prefix: "replica/", checkpointBytes: 1 << 20, checkpointSeconds: 300, snapshotSeconds: 86400, retentionSeconds: 172800, restoreOnStart: false }, blobs);
+  expect((await writer.prepareRestore({ generation: "20260101T000000Z" })).ok).toBe(true);
+  writer.close();
+  rmSync(source);
+}

@@ -11,8 +11,9 @@ import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
-import { applyPendingRestore, checksumDocument, checksumKey, createBackupBlobstore, exists, pendingRestoreFile, restoreMarker, versionKey } from "./impl.ts";
+import { checksumDocument, checksumKey, createBackupBlobstore, exists, pendingRestoreFile, restoreMarker, versionKey } from "./impl.ts";
 import module from "./module.ts";
+import { applyModuleRestore } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 
 function fakeBlobstore(): Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }>; failNext(code: "TRANSIENT"): void } {
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
@@ -134,12 +135,12 @@ describe("backup/blobstore", () => {
     expect(await readFile(file, "utf8")).toBe("live");
     expect(await readFile(restoreMarker(file), "utf8")).toBe("backups/db");
 
-    expect(await applyPendingRestore(file)).toEqual({ key: "backups/db", size: 11 });
+    expect(await applyModuleRestore(file, "backup")).toMatchObject({ outcome: "applied", key: "backups/db", size: 11 });
     expect(await readFile(file, "utf8")).toBe("from-backup");
     expect(await exists(`${file}-wal`)).toBe(false);
     expect(await exists(pendingRestoreFile(file))).toBe(false);
     expect(await exists(restoreMarker(file))).toBe(false);
-    expect(await applyPendingRestore(file)).toBeNull();
+    expect((await applyModuleRestore(file, "backup")).outcome).toBe("none");
   });
 
   it("a marker without a staged file is dropped instead of applied", async () => {
@@ -148,7 +149,7 @@ describe("backup/blobstore", () => {
     const file = join(dir, "kestrel.db");
     await writeFile(file, "live");
     await writeFile(restoreMarker(file), "backups/db");
-    expect(await applyPendingRestore(file)).toBeNull();
+    expect((await applyModuleRestore(file, "backup")).outcome).toBe("none");
     expect(await readFile(file, "utf8")).toBe("live");
     expect(await exists(restoreMarker(file))).toBe(false);
   });
@@ -188,10 +189,10 @@ describe("backup/blobstore", () => {
     expect(versions).toEqual([versionKey("backups/db", Date.UTC(2026, 0, 1) + 120_000), versionKey("backups/db", Date.UTC(2026, 0, 1) + 60_000)]);
     expect(blobs.blobs.size).toBe(6);
     expect(expectOk(await b.prepareRestore(versions[1]))).toMatchObject({ prepared: true, key: versions[1], size: 2 });
-    expect(await applyPendingRestore(file)).toMatchObject({ key: versions[1] });
+    expect(await applyModuleRestore(file, "backup")).toMatchObject({ key: versions[1] });
     expect(await readFile(file, "utf8")).toBe("v2");
     expectOk(await b.prepareRestore());
-    await applyPendingRestore(file);
+    await applyModuleRestore(file, "backup");
     expect(await readFile(file, "utf8")).toBe("v3");
     await expect(b.prepareRestore("media/some-upload.png")).rejects.toThrow(/not a backup of/);
   });

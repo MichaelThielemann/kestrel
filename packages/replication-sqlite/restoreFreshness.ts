@@ -16,10 +16,14 @@ function holdsNoRows(file: string): boolean {
   }
 }
 
-async function hasSnapshot(blobs: Blobstore, prefix: string): Promise<boolean> {
+async function newestGeneration(blobs: Blobstore, prefix: string): Promise<string | null> {
   const list = await blobs.list(`${prefix}gen/`);
   if (isErr(list)) throw new Error(list.error.message, { cause: list.error });
-  return list.value.some((info) => /gen\/\d{8}T\d{6}Z(?:-[0-9a-f]+)?\/snapshot\.db$/.test(info.key));
+  return list.value.flatMap((info) => /gen\/(\d{8}T\d{6}Z(?:-[0-9a-f]+)?)\/snapshot\.db$/.exec(info.key)?.[1] ?? []).sort().at(-1) ?? null;
+}
+
+async function hasSnapshot(blobs: Blobstore, prefix: string): Promise<boolean> {
+  return (await newestGeneration(blobs, prefix)) !== null;
 }
 
 /** The reported restore from a placed generation that the `restoreSidecar` of `file` records as not acknowledged yet, or null. */
@@ -81,16 +85,17 @@ export async function checkSkippedRestore(config: Config, blobs: Blobstore, logg
 }
 
 /**
- * What the start says when `backup-blobstore`, set up before, filled the missing file from a backup of
- * the time `backedUpAt` while the replica holds data; null when the replica holds none.
+ * What the start at `now` says when `backup-blobstore`, set up before, filled the missing file from a
+ * backup of the time `backedUpAt` while the replica holds data; null when the replica holds none.
  */
-export async function unusedReplicaNote(config: Config, blobs: Blobstore, backedUpAt: string | null): Promise<string | null> {
-  let held: string;
+export async function unusedReplicaNote(config: Config, blobs: Blobstore, backedUpAt: string | null, now: number): Promise<string | null> {
+  let replica: string;
   try {
-    if (!(await hasSnapshot(blobs, config.prefix))) return null;
-    held = "holds data";
+    const generation = await newestGeneration(blobs, config.prefix);
+    if (generation === null) return null;
+    replica = `the replica holds data and the replica was not used, because backup-blobstore is set up before this module. To get that data back, run kestrel restore --generation ${generation} of kestrel-ops, or call replication.prepareRestore with that generation and restart on this disk; retention keeps it at least until ${new Date(now + config.retentionSeconds * 1000).toISOString()}`;
   } catch (err) {
-    held = `could not be checked (${err instanceof Error ? err.message : String(err)})`;
+    replica = `the replica could not be checked (${err instanceof Error ? err.message : String(err)}) and the replica was not used, because backup-blobstore is set up before this module`;
   }
-  return `replication/sqlite: the database file ${config.file} was missing and was restored from the backup, which holds the data of ${backedUpAt ?? "a time the store does not record"}; the replica ${held} and the replica was not used, because backup-blobstore is set up before this module. This start ships the restored data into a new generation and the earlier ones stay in the replica until retention removes them. List replication-sqlite before backup-blobstore in kestrel.config.modules. This note goes away with the next start`;
+  return `replication/sqlite: the database file ${config.file} was missing and was restored from the backup, which holds the data of ${backedUpAt ?? "a time the store does not record"}; ${replica}. List replication-sqlite before backup-blobstore in kestrel.config.modules. This note goes away with the next start`;
 }

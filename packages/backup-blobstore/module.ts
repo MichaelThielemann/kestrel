@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { announceRestoreModule, applyPreparedRestores, hasOutrankingRestore, preparedRestoreFiles, recordBackupStart, type ModuleRestoreOutcome } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
+import { applyPreparedRestores, describeRestore, hasOutrankingRestore, recordBackupStart, type ModuleRestoreOutcome, type RestoreModule } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import { databaseLossState, withoutRestartWhileUnsaved, type DatabaseLossState } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { lockDatabaseFile, withLockHealth, type ProcessLock } from "@michaelthielemann/kestrel-contracts/helpers/process-lock";
 import { markRestoredThisBoot, reportedRestoreAt } from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
@@ -30,40 +30,28 @@ type BackupInstance = Backup & { file: string; loss: DatabaseLossState; lock: Pr
 
 const NO_VERSIONS = "backup/blobstore: `restoreOnStart` is on with `versions: 0`, so a `backup.run` that stops between the upload of the backup and of its checksum leaves a backup that the start on an empty disk refuses, and no version exists to repair it from; the boot error names a repair in the store. A `backup.run` from an empty database replaces the only backup. Keep at least one version, whose checksum lets the start check the backup";
 
-function restoreReport(file: string, restore: ModuleRestoreOutcome, logger: Logger): string | undefined {
-  const { prepared, marker } = preparedRestoreFiles(file, "backup");
-  switch (restore.outcome) {
-    case "applied":
-      logger.info("backup/blobstore: the database replaced by the pending restore was kept", { file: restore.file, previous: restore.previous });
-      logger.info("backup/blobstore: applied pending restore", { file, key: restore.key, size: restore.size });
-      return undefined;
-    case "rejected": {
-      const note = `backup/blobstore: the pending restore of ${file} failed its check (${restore.reason}) and was not applied; this start uses ${file}, and the rejected file is ${restore.setAside}. This note goes away with the next start`;
-      logger.error(note, { file });
-      return note;
-    }
-    case "superseded": {
-      const note = `backup/blobstore: a restore of replication-sqlite and one of this module were both prepared for ${file}; the one of replication-sqlite was applied, and the file of this module was not, it is kept at ${restore.setAside}. This note goes away with the next start`;
-      logWarn(logger, note, { file });
-      return note;
-    }
-    case "deferred": {
-      const note = `backup/blobstore: a prepared restore of ${file} is waiting and was not applied, because something else in this process already has the database open. Everything written until it is applied will be replaced by it; the replaced database is then kept as ${file}.previous-<time>. To discard the restore, delete ${prepared} and ${marker}`;
-      logWarn(logger, note, { file });
-      return note;
-    }
-    case "none":
-      return undefined;
+function restoreReport(file: string, restores: Record<RestoreModule, ModuleRestoreOutcome>, logger: Logger): string | undefined {
+  const notes: string[] = [];
+  for (const source of ["replication", "backup"] as const) {
+    const outcome = restores[source];
+    const report = describeRestore(file, source, outcome);
+    if (report === null) continue;
+    const text = `backup/blobstore: ${report.message}`;
+    const details = outcome.outcome === "applied" ? { file: outcome.file, previous: outcome.previous, key: outcome.key, size: outcome.size } : { file };
+    if (report.level === "warn") logWarn(logger, text, details);
+    else logger[report.level](text, details);
+    if (report.code !== undefined) notes.push(text);
   }
+  return notes.length === 0 ? undefined : notes.join("; ");
 }
 
 async function start(cfg: Config, deps: Deps): Promise<Backup & { reportedRestoreAt: () => number | null; restoreNote: string | undefined; forgetStart: () => void }> {
   const blobs = deps.get(BLOBSTORE);
   if (cfg.restoreOnStart && cfg.versions === 0) logWarn(deps.logger, NO_VERSIONS, { file: cfg.file, key: cfg.key });
   const bootStartedAt = deps.bootStartedAt ?? Date.now();
-  const restore = await applyPreparedRestores(cfg.file, "backup", bootStartedAt, { log: (message, details) => logWarn(deps.logger, `backup/blobstore: ${message}`, details) });
-  const restoreNote = restoreReport(cfg.file, restore, deps.logger);
-  const applied = restore.outcome === "applied" || restore.outcome === "superseded";
+  const restores = await applyPreparedRestores(cfg.file, "backup", bootStartedAt, { log: (message, details) => logWarn(deps.logger, `backup/blobstore: ${message}`, details) });
+  const restoreNote = restoreReport(cfg.file, restores, deps.logger);
+  const applied = restores.backup.outcome === "applied" || restores.replication.outcome === "applied";
   let restoredFrom: (() => Promise<string | null>) | undefined;
   const backup = createBackupBlobstore(cfg, blobs, Date.now, deps.logger);
   if (cfg.restoreOnStart && !applied) {
@@ -73,8 +61,6 @@ async function start(cfg: Config, deps: Deps): Promise<Backup & { reportedRestor
   const forgetStart = recordBackupStart(cfg.file, deps.bootStartedAt, { restoreOnStart: cfg.restoreOnStart, ...(restoredFrom === undefined ? {} : { restoredFrom }) });
   return { ...backup, reportedRestoreAt: () => reportedRestoreAt(cfg.file), restoreNote, forgetStart };
 }
-
-announceRestoreModule("backup");
 
 export default defineModule({
   name: "backup/blobstore",

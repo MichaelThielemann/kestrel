@@ -6,8 +6,9 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { afterEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { applyPendingRestore, createBackupBlobstore } from "./impl.ts";
+import { createBackupBlobstore } from "./impl.ts";
 import module from "./module.ts";
+import { applyModuleRestore } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -103,9 +104,9 @@ describe("backup/blobstore start with a prepared restore", () => {
     expect((await backup.prepareRestore()).ok).toBe(true);
     rmSync(file);
     writeFileSync(`${file}.restore-pending`, "other text");
-    if (isDatabase) await expect(applyPendingRestore(file)).rejects.toThrow(`${file}.restore-pending`);
+    if (isDatabase) await expect(applyModuleRestore(file, "backup")).rejects.toThrow(`${file}.restore-pending`);
     else {
-      expect(await applyPendingRestore(file)).not.toBeNull();
+      expect((await applyModuleRestore(file, "backup")).outcome).toBe("applied");
       expect(readFileSync(file, "utf8")).toBe("other text");
     }
   });

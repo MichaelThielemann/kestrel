@@ -86,16 +86,26 @@ files are kept and every removal is logged. Before you try several restores one 
 database away, or it is removed by the fourth. Allow for up to four times the size of the database next to it, plus the prepared file while
 it waits. You may delete them by hand, a database together with its `-wal`.
 
-With `backup-blobstore` and `replication-sqlite` on the same file, list `replication-sqlite` before `backup-blobstore`
-in `kestrel.config.modules`: after a lost disk the replica, which is usually newer than the backup, then comes first, and the backup only fills in while the replica is empty. In the other order every start warns while both have
-`restoreOnStart` on, and a start that does fill a missing file from the backup logs an error and shows a health note.
+With `backup-blobstore` and `replication-sqlite` on the same file, list `replication-sqlite` before
+`backup-blobstore` in `kestrel.config.modules`: after a lost disk the replica, which is usually newer than the
+backup, then comes first. This order needs a filled replica: with an empty one, `replication-sqlite` creates an
+empty database and `backup-blobstore` refuses the start, and on a persistent disk the next start runs on that empty
+database. For the first start with an empty replica, list `backup-blobstore` first for one start (or restore the
+database once yourself), let a sync fill the replica, then list `replication-sqlite` first. After a refused start,
+move `<file>`, `<file>-wal` and `<file>-shm` away before that. In the other order every start warns while both have
+`restoreOnStart` on, and a start that does fill a missing file from the backup although the replica holds data logs
+an error and shows a health note.
 
-Whichever of the two is set up first applies the prepared
-restores of both before the database is opened. With both prepared, the one of `replication-sqlite` is applied, the
-file of `backup-blobstore` is renamed to `<file>.restore-superseded-<time>`, and the log and a health note name it;
-`backup.restore` answers `appliedOnRestart: false` while a restore of `replication-sqlite` waits. These files are
-not removed, delete them by hand. Where something else in the process already has the database open, nothing is
-applied: the log and a health note say that a restore is waiting and how to discard it.
+Whichever of the two modules is set up first applies what `backup.restore` and `replication.prepareRestore` staged
+for this file, before the database is opened, and logs it: a restore of the other module is applied only when its
+marker shows that it was staged for this very file (`<file>.restore-marker`, `<file>.restore-staged`), so a
+`<file>.restore` without one, staged by a release before 7.0 or put there by hand, is applied by
+`replication-sqlite` alone. With both prepared, the one of `replication-sqlite` is applied and
+`<file>.restore-pending` is renamed to `<file>.restore-superseded-<time>`, which the log and a health note name and
+which is not removed; when the other file fails its check, the one of `backup-blobstore` is applied. Where something
+else in the process already has the database open, nothing is applied, and the log and a health note say how to
+discard the waiting restore; with no database, the start is refused. `backup.restore` answers `appliedOnRestart:
+false` while a restore of `replication-sqlite` waits.
 
 A backup from the replica is only as current as the replica. When the sync of a running app stands still, for
 example because a bucket policy refuses writes below the replica prefix, uploads and publishes keep working and

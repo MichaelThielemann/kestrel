@@ -1,4 +1,4 @@
-import { closeSync, copyFileSync, fsyncSync, lstatSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { closeSync, copyFileSync, fsyncSync, lstatSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
@@ -208,9 +208,9 @@ export function applyPreparedRestore(file: string, prepared: string, options: Pr
 export type RestoreModule = "replication" | "backup";
 
 /**
- * What a start did with the restore one module had prepared. `key` and `size` name the backup of an
- * applied restore of `backup`. `superseded`: the restore `replication` had prepared took its place, and
- * the prepared file of `backup` is at `setAside`.
+ * What a start did with a prepared restore. `key` and `size` name the backup of an applied restore of
+ * `backup`. `superseded`: the restore `replication` had prepared took its place, and the prepared file
+ * of `backup` is at `setAside`.
  */
 export type ModuleRestoreOutcome =
   | Exclude<PreparedRestoreOutcome, { outcome: "applied" }>
@@ -228,37 +228,29 @@ export interface ModuleRestoreOptions {
 /** The line of the marker of `backup` that says the prepared file has to be a database. */
 export const DATABASE_MARKER_LINE = "sqlite";
 
-/** The prepared restore of `module` next to `file`, and for `backup` the marker without which it is none. */
-export function preparedRestoreFiles(file: string, module: "backup"): { prepared: string; marker: string };
-export function preparedRestoreFiles(file: string, module: RestoreModule): { prepared: string; marker: string | null };
-export function preparedRestoreFiles(file: string, module: RestoreModule): { prepared: string; marker: string | null } {
-  return module === "replication" ? { prepared: `${file}.restore`, marker: null } : { prepared: `${file}.restore-pending`, marker: `${file}.restore-marker` };
+/** The prepared restore of `module` next to `file`, and the marker that says kestrel staged it for this file. */
+export function preparedRestoreFiles(file: string, module: RestoreModule): { prepared: string; marker: string } {
+  return module === "replication" ? { prepared: `${file}.restore`, marker: `${file}.restore-staged` } : { prepared: `${file}.restore-pending`, marker: `${file}.restore-marker` };
 }
 
-interface RestoreModules {
-  loaded: Set<RestoreModule>;
-  reports: Map<string, ModuleRestoreOutcome>;
-  backupStarts: Map<string, { boot: number | undefined; start: BackupStart }>;
+/** Says that `replication.prepareRestore` staged the prepared file of `replication` next to `file` for that file. */
+export function markPreparedRestore(file: string): void {
+  const { marker } = preparedRestoreFiles(file, "replication");
+  writeFileSync(`${marker}.tmp`, resolve(file));
+  sync(`${marker}.tmp`);
+  renameSync(`${marker}.tmp`, marker);
 }
 
-const MODULES_KEY = Symbol.for("kestrel.preparedRestores");
-
-function restoreModules(): RestoreModules {
-  const existing: unknown = Reflect.get(globalThis, MODULES_KEY);
-  if (typeof existing === "object" && existing !== null && "loaded" in existing) return boundaryCast<RestoreModules>(existing, "host");
-  const created: RestoreModules = { loaded: new Set(), reports: new Map(), backupStarts: new Map() };
-  Reflect.set(globalThis, MODULES_KEY, created);
-  return created;
+function isStagedFor(file: string, module: RestoreModule): boolean {
+  const { prepared, marker } = preparedRestoreFiles(file, module);
+  if (sizeOf(prepared) === null || sizeOf(marker) === null) return false;
+  if (module === "backup") return true;
+  return instanceLockFile(readFileSync(marker, "utf8")) === instanceLockFile(resolve(file));
 }
 
-/** Says that `module` is loaded in this process, so that {@link applyPreparedRestores} of the other one applies its restores too. */
-export function announceRestoreModule(module: RestoreModule): void {
-  restoreModules().loaded.add(module);
-}
-
-/** Whether `replication` is loaded and has a restore of `file` prepared, which the next start applies in place of one of `backup`. */
+/** Whether `replication.prepareRestore` has a restore of `file` waiting, which the next start applies in place of one of `backup`. */
 export function hasOutrankingRestore(file: string): boolean {
-  return restoreModules().loaded.has("replication") && sizeOf(preparedRestoreFiles(file, "replication").prepared) !== null;
+  return isStagedFor(file, "replication");
 }
 
 async function holdsDatabase(file: string): Promise<boolean> {
@@ -274,15 +266,18 @@ async function holdsDatabase(file: string): Promise<boolean> {
 }
 
 /**
- * Applies the restore `module` prepared for `file` as {@link applyPreparedRestore} does. One of
- * `backup` needs its marker, without which it is left alone; it has to be a database when the marker
- * says so or `file` is one. A `deferred` one keeps its prepared file and marker.
+ * Applies the restore `module` prepared for `file` as {@link applyPreparedRestore} does, as the setup
+ * of that module does. One of `backup` needs its marker, without which it is left alone; it has to be a
+ * database when the marker says so or `file` is one. A `deferred` one keeps its prepared file and marker.
  */
 export async function applyModuleRestore(file: string, module: RestoreModule, options: ModuleRestoreOptions = {}): Promise<ModuleRestoreOutcome> {
   const { prepared, marker } = preparedRestoreFiles(file, module);
-  if (marker === null) {
+  if (module === "replication") {
     for (const suffix of ["", "-wal", "-shm"]) rmSync(`${prepared}.part${suffix}`, { force: true });
-    return applyPreparedRestore(file, prepared, options);
+    const replica = applyPreparedRestore(file, prepared, options);
+    if (replica.outcome !== "deferred") rmSync(marker, { force: true });
+    if (replica.outcome === "applied") rmSync(`${resolve(file)}.lost`, { force: true });
+    return replica;
   }
   const size = sizeOf(prepared);
   if (size === null) applyPreparedRestore(file, prepared, options.log === undefined ? {} : { log: options.log });
@@ -309,42 +304,75 @@ function setAsideBackupRestore(file: string, log: Log): ModuleRestoreOutcome | n
 
 /**
  * Applies, at the start of the boot `bootStartedAt` and before `module` opens a connection on `file`,
- * the restores prepared by `module` and by the other module that {@link announceRestoreModule} named,
- * records the restore in the `restoreSidecar`, and answers what happened to the one of `module`; the
- * other module gets its answer from its own call. With both prepared, the one of `replication` is
- * applied and the one of `backup` set aside, unless the former fails its check.
+ * the restore `module` prepared and the one of the other module when its marker shows that it was
+ * staged for `file`, records the restore in the `restoreSidecar`, and answers what happened to each.
+ * With both prepared, the one of `replication` is applied and the one of `backup` set aside, unless
+ * the former fails its check.
  */
-export async function applyPreparedRestores(file: string, module: RestoreModule, bootStartedAt: number, options: ModuleRestoreOptions = {}): Promise<ModuleRestoreOutcome> {
-  const { loaded, reports } = restoreModules();
-  const report = (of: RestoreModule): string => `${instanceLockFile(file) ?? file}\n${String(bootStartedAt)}\n${of}`;
-  const earlier = reports.get(report(module));
-  if (earlier !== undefined) {
-    reports.delete(report(module));
-    return earlier;
-  }
+export async function applyPreparedRestores(file: string, module: RestoreModule, bootStartedAt: number, options: ModuleRestoreOptions = {}): Promise<Record<RestoreModule, ModuleRestoreOutcome>> {
   const log: Log = options.log ?? (() => {});
   const record = (): void => markRestoredThisBoot(file, bootStartedAt, true);
   const apply = (of: RestoreModule, beforeSwap: () => void): Promise<ModuleRestoreOutcome> => applyModuleRestore(file, of, { log, beforeSwap });
+  const done: Record<RestoreModule, ModuleRestoreOutcome> = { replication: { outcome: "none" }, backup: { outcome: "none" } };
   const other: RestoreModule = module === "replication" ? "backup" : "replication";
-  if (!loaded.has(other)) return apply(module, record);
+  const eligible = (of: RestoreModule): boolean => of === module || isStagedFor(file, of);
   if (databaseLossState(file).savers.size > 0) {
-    if (sizeOf(linkTarget(file)) === null) await apply(other, record);
-    return apply(module, record);
+    if (sizeOf(linkTarget(file)) === null && eligible(other)) await apply(other, record);
+    done[module] = await apply(module, record);
+    return done;
   }
   const replica = preparedRestoreFiles(file, "replication").prepared;
-  const backupFirst = sizeOf(linkTarget(file)) === null && sizeOf(replica) !== null && faultOf(replica, true) !== null;
-  const done = new Map<RestoreModule, ModuleRestoreOutcome>();
+  const backupFirst = sizeOf(linkTarget(file)) === null && eligible("replication") && sizeOf(replica) !== null && faultOf(replica, true) !== null;
   for (const next of backupFirst ? (["backup", "replication"] as const) : (["replication", "backup"] as const)) {
-    if (done.has(next)) continue;
-    done.set(next, await apply(next, () => {
-      const superseded = next === "replication" ? setAsideBackupRestore(file, log) : null;
-      if (superseded !== null) done.set("backup", superseded);
+    if (!eligible(next) || done[next].outcome !== "none") continue;
+    done[next] = await apply(next, () => {
+      if (next === "replication") done.backup = setAsideBackupRestore(file, log) ?? done.backup;
       record();
-    }));
+    });
   }
-  const theirs = done.get(other);
-  if (theirs !== undefined && theirs.outcome !== "none") reports.set(report(other), theirs);
-  return done.get(module) ?? { outcome: "none" };
+  return done;
+}
+
+/** One line a module logs about a restore it dealt with; `code` marks one that its health notes too. */
+export interface RestoreReport {
+  level: "info" | "warn" | "error";
+  message: string;
+  code?: "restore-prepared" | "restore-rejected" | "restore-superseded";
+}
+
+/** What the module that dealt with the restore `source` prepared for `file` says about `outcome`; null when there is nothing to say. */
+export function describeRestore(file: string, source: RestoreModule, outcome: ModuleRestoreOutcome): RestoreReport | null {
+  const { prepared, marker } = preparedRestoreFiles(file, source);
+  const name = source === "replication" ? "replication-sqlite" : "backup-blobstore";
+  const until = "This note goes away with the next start";
+  switch (outcome.outcome) {
+    case "none":
+      return null;
+    case "applied": {
+      const what = source === "replication" ? "applied the prepared restore" : "applied pending restore";
+      return { level: "info", message: `${what} of ${name}` };
+    }
+    case "rejected":
+      return { level: "error", code: "restore-rejected", message: `the prepared restore ${prepared} of ${name} failed its check (${outcome.reason}) and was not applied; this start uses ${file}, and the rejected file is ${outcome.setAside}. ${until}` };
+    case "superseded":
+      return { level: "warn", code: "restore-superseded", message: `a restore of replication-sqlite and one of ${name} were both prepared for ${file}; the one of replication-sqlite was applied, and the one of ${name} was not, it is kept at ${outcome.setAside}. ${until}` };
+    case "deferred":
+      return { level: "warn", code: "restore-prepared", message: `the prepared restore ${prepared} of ${name} is waiting and was not applied, because something else in this process already has ${file} open. Everything written until it is applied will be replaced by it; the replaced database is then kept as ${file}.previous-<time>. To discard the restore, delete ${prepared} and ${marker}. If replication-sqlite and backup-blobstore name the database by different paths, such as a symbolic link and its target, use the same path in both` };
+  }
+}
+
+interface RestoreModules {
+  backupStarts: Map<string, { boot: number | undefined; start: BackupStart }>;
+}
+
+const MODULES_KEY = Symbol.for("kestrel.preparedRestores");
+
+function restoreModules(): RestoreModules {
+  const existing: unknown = Reflect.get(globalThis, MODULES_KEY);
+  if (typeof existing === "object" && existing !== null && "backupStarts" in existing) return boundaryCast<RestoreModules>(existing, "host");
+  const created: RestoreModules = { backupStarts: new Map() };
+  Reflect.set(globalThis, MODULES_KEY, created);
+  return created;
 }
 
 /** What `backup` tells a module set up after it about its start on a file. */

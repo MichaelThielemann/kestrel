@@ -5,6 +5,7 @@ export const REPLICATION_NOTE_CODES = {
   "files-check-failed": "the database files could not be checked",
   "restore-prepared": "a restore is prepared and waits for a restart on this disk",
   "replica-unused": "the missing database was filled from the backup of backup-blobstore, which is set up before replication-sqlite, although the replica holds data",
+  "restore-superseded": "a restore of backup-blobstore was not applied because one of replication-sqlite was prepared too; its file is kept",
   "restore-rejected": "the prepared restore failed its check at the start and was set aside; the database is the one from before",
   "empty-start": "the replica held no snapshot at start, so the database started empty; expected on a first start, a wrong blobstore or prefix on any other",
   "sync-behind": "no sync has succeeded for several sync intervals",

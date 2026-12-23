@@ -9,7 +9,8 @@ import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testin
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, ok } from "@michaelthielemann/kestrel/result";
-import { applyPendingRestore, createReplicationSqlite, restoreFromBlobs, restoreMarker, type Replication } from "./impl.ts";
+import { createReplicationSqlite, restoreFromBlobs, restoreMarker, type Replication } from "./impl.ts";
+import { applyModuleRestore } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 
 function memoryBlobs() {
   const stored = new Map<string, Uint8Array>();
@@ -290,7 +291,7 @@ describe.skipIf(process.platform === "win32")("replication/sqlite when another f
     expect(!health.ok && health.reason).toContain(".detached-");
     expectOk(await run.repl.seal());
     run.close();
-    expect(applyPendingRestore(run.file)).toBe(false);
+    expect((await applyModuleRestore(run.file, "replication")).outcome).toBe("none");
     expect(untouched(run.file)).toEqual({ rows: 500, check: "ok" });
     expect(await run.restored()).toEqual({ rows: run.acknowledged(), check: "ok" });
   });

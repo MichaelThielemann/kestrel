@@ -12,8 +12,9 @@ import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
-import { applyPendingRestore, checksumDocument, checksumKey, createReplicationSqlite, listReplica, listSealedReplica, restoreFromBlobs, restoreMarker, type Replication } from "./impl.ts";
+import { checksumDocument, checksumKey, createReplicationSqlite, listReplica, listSealedReplica, restoreFromBlobs, restoreMarker, type Replication } from "./impl.ts";
 import module from "./module.ts";
+import { applyModuleRestore } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 
 function fakeBlobs(): Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }>; failNext(code: "TRANSIENT"): void } {
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
@@ -348,7 +349,7 @@ describe("replication/sqlite", () => {
     app.close();
   });
 
-  it("prepareRestore writes the marker file that applyPendingRestore swaps in", async () => {
+  it("prepareRestore writes the marker file that the next start swaps in", async () => {
     const { repl, insert, file, app } = setup();
     insert(4);
     expectOk(await repl.sync());
@@ -360,11 +361,11 @@ describe("replication/sqlite", () => {
     repl.close();
     open.splice(0);
     app.close();
-    expect(applyPendingRestore(file)).toBe(true);
+    expect((await applyModuleRestore(file, "replication")).outcome).toBe("applied");
     const db = new DatabaseSync(file);
     expect(boundaryCast<{ n: number }>(db.prepare("SELECT count(*) AS n FROM t").get(), "host").n).toBe(104);
     db.close();
-    expect(applyPendingRestore(file)).toBe(false);
+    expect((await applyModuleRestore(file, "replication")).outcome).toBe("none");
   });
 
   it("health() reports a prepared restore informationally: the instance still serves", async () => {
