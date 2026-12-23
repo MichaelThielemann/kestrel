@@ -125,7 +125,7 @@ describe("StepRegistry", () => {
 
   it("rejects an invalid write path naming module and step", () => {
     const r = new StepRegistry();
-    expect(() => r.register("a/x", "a", { s: pass }, { s: { summary: "s", reads: [], writes: ["result..id"] } })).toThrow(/\[a\/x\] step "a\.s" declares an invalid write path "result\.\.id"/);
+    expect(() => r.register("a/x", "a", { s: pass }, { s: { summary: "s", reads: [], writes: ["result..id"] } })).toThrow(/\[a\/x\] step "a\.s" declares an invalid write path "result\.\.id"; use member names joined by dots/);
     expect(() => r.register("b/x", "b", { s: pass }, { s: { summary: "s", reads: [], writes: ["1result"] } })).toThrow(/invalid write path "1result"/);
   });
 
@@ -168,7 +168,7 @@ describe("StepRegistry", () => {
   it("checks the path grammar of a factory description when it is built", () => {
     const r = new StepRegistry();
     r.register("a/x", "a", { withArg: stepFactory((arg: string) => async (ctx: Context) => ok({ ...ctx, result: arg })) }, { withArg: (arg) => ({ summary: arg, reads: arg === PLACEHOLDER_ARG ? [] : [`payload.${arg}!`], writes: [] }) });
-    expect(() => r.resolve("a.withArg:pages", "pipelines/p")).toThrow(/\[a\/x\] step "a\.withArg:pages" declares an invalid read path "payload\.pages!"/);
+    expect(() => r.resolve("a.withArg:pages", "pipelines/p")).toThrow(/\[a\/x\] step "a\.withArg:pages" declares an invalid read path "payload\.pages!"; use member names joined by dots/);
   });
 
   it("checks the path grammar of a factory description for the placeholder argument at registration", () => {

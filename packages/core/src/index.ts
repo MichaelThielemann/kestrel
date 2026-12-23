@@ -22,7 +22,7 @@ export { KestrelBootError, STATUS_OF, failure, customFailure, isKestrelBootError
 export { ok, err, isOk, isErr, match, unwrapOr, type Ok, type Err, type Result } from "./result.ts";
 export { boundaryCast, type Boundary } from "./cast.ts";
 export { loadConfig, loadModules, loadModule, loadPipelines, loadPipelineFile, pipelineFiles } from "./load.ts";
-export { consoleLogger, silentLogger, logWarn, type Logger, type StepLog } from "./logger.ts";
+export { consoleLogger, silentLogger, logWarn, errorData, type ErrorData, type Logger, type StepLog } from "./logger.ts";
 export type { RunResult, Runner, RunTracker } from "./runner.ts";
 export { checkDataflow } from "./dataflow.ts";
 export { validateSchema, coerceQuery, type SchemaProblem, type UnknownProperty } from "./schema.ts";

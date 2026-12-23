@@ -53,12 +53,12 @@ function checkDescription(sink: Sink, owner: string, name: string, description: 
   let ok = true;
   for (const path of description.reads) {
     if (validPath(path)) continue;
-    sink.fail("invalid-read-path", owner, `step "${name}" declares an invalid read path "${path}"`, { step: name, path });
+    sink.fail("invalid-read-path", owner, `step "${name}" declares an invalid read path "${path}"; use member names joined by dots`, { step: name, path });
     ok = false;
   }
   for (const path of description.writes) {
     if (validPath(path)) continue;
-    sink.fail("invalid-write-path", owner, `step "${name}" declares an invalid write path "${path}"`, { step: name, path });
+    sink.fail("invalid-write-path", owner, `step "${name}" declares an invalid write path "${path}"; use member names joined by dots`, { step: name, path });
     ok = false;
   }
   for (const key of description.requiredQuery ?? []) {

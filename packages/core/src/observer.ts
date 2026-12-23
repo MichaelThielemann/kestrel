@@ -1,4 +1,5 @@
 import type { Trigger } from "./context.ts";
+import { errorData } from "./errorData.ts";
 import type { Logger, StepLog } from "./logger.ts";
 
 export interface RunStartEvent {
@@ -56,23 +57,35 @@ export interface ObserverHub {
   observe: (observer: RunObserver) => Unobserve;
 }
 
+interface ObservedRun {
+  runId: string;
+  requestId?: string;
+  pipeline: string;
+  step?: string;
+}
+
+function threwLine(method: keyof RunObserver, { runId, requestId, pipeline, step }: ObservedRun, thrown: unknown): [string, Record<string, unknown>] {
+  const type = thrown instanceof Error ? thrown.name : typeof thrown;
+  return [`run observer ${method} threw ${type}`, { runId, ...(requestId === undefined ? {} : { requestId }), pipeline, ...(step === undefined ? {} : { step }), ...errorData(thrown) }];
+}
+
 export function createObserverHub(logger: Logger): ObserverHub {
   const observers = new Set<RunObserver>();
-  const fanout = (method: keyof RunObserver, call: (observer: RunObserver) => void): void => {
+  const fanout = (method: keyof RunObserver, event: ObservedRun, call: (observer: RunObserver) => void): void => {
     for (const observer of observers) {
       try {
         call(observer);
       } catch (err) {
-        logger.error(`run observer ${method} threw`, { error: err instanceof Error ? err.message : String(err) });
+        logger.error(...threwLine(method, event, err));
       }
     }
   };
   return {
     observer: {
-      runStart: (e) => fanout("runStart", (o) => o.runStart?.(e)),
-      runEnd: (e) => fanout("runEnd", (o) => o.runEnd?.(e)),
-      stepStart: (e) => fanout("stepStart", (o) => o.stepStart?.(e)),
-      stepEnd: (e) => fanout("stepEnd", (o) => o.stepEnd?.(e)),
+      runStart: (e) => fanout("runStart", e, (o) => o.runStart?.(e)),
+      runEnd: (e) => fanout("runEnd", e, (o) => o.runEnd?.(e)),
+      stepStart: (e) => fanout("stepStart", e, (o) => o.stepStart?.(e)),
+      stepEnd: (e) => fanout("stepEnd", e, (o) => o.stepEnd?.(e)),
     },
     observe: (observer) => {
       observers.add(observer);

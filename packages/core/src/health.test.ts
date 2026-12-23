@@ -98,12 +98,12 @@ describe("kestrel.health()", () => {
       pipelines: [],
       logger,
     });
-    const expected = { ok: false, restartRequired: false, modules: [{ module: "watcher/throwing", ok: false, reason: "health() threw", restartRequired: false }] };
+    const expected = { ok: false, restartRequired: false, modules: [{ module: "watcher/throwing", ok: false, reason: "health() threw Error; the server log has the error", restartRequired: false }] };
     expect(kestrel.health()).toEqual(expected);
     expect(kestrel.health()).toEqual(expected);
     expect(errors).toHaveLength(1);
     expect(errors[0]?.message).toContain("watcher/throwing");
-    expect(String(errors[0]?.data?.error)).toContain("secret detail");
+    expect(errors[0]?.data).toMatchObject({ module: "watcher/throwing", error: "secret detail", stack: expect.stringContaining("Error: secret detail") as unknown });
     await kestrel.stop();
   });
 

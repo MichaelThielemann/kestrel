@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { boot, defineModule, definePipeline, silentLogger } from "@michaelthielemann/kestrel";
+import { boot, defineModule, definePipeline, failure, silentLogger } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
@@ -73,6 +73,35 @@ describe("insights/default module steps via runPipeline", () => {
     const stats = await kestrel.run("insightsStats", { trigger });
     expect(stats.result).toMatchObject({ runs: { total: 2 }, pipelines: [{ name: "insightsManifest", count: 1 }, { name: "pass", count: 1 }] });
     await kestrel.stop();
+  });
+
+  it("keeps the hint of a failure out of the recent failures, and the log line carries it", async () => {
+    const hint = "raise the quota of volume-9";
+    const full = failure("TRANSIENT", "store/disk: could not write: disk full", { hint, details: { reason: "storage-full" } });
+    const failing = defineModule({
+      ...probe,
+      steps: () => ({
+        refuse: async (ctx: Context) => ctx.fail(failure("TRANSIENT", "not stored", { hint, cause: full })),
+        crash: async () => { throw new Error("boom", { cause: full }); },
+      }),
+      describe: () => ({ refuse: { summary: "refuse", reads: [], writes: [] }, crash: { summary: "crash", reads: [], writes: [] } }),
+    });
+    const lines: unknown[] = [];
+    const kestrel = await boot({
+      config: { modules: [{ use: "./probe.ts", config: {} }, { use: "./insights.ts", config: {} }], triggers: [], http: null },
+      modules: { "./probe.ts": failing, "./insights.ts": module },
+      pipelines: [definePipeline({ name: "refuse", steps: ["probe.refuse"] }), definePipeline({ name: "crash", steps: ["probe.crash"] }), statsPipeline],
+      logger: { ...silentLogger, error: (_message, data) => void lines.push(data?.hint) },
+    });
+    try {
+      for (const name of ["refuse", "crash"]) await kestrel.run(name, { trigger: { kind: "cron", name: "test" } });
+      const stats = await kestrel.run("insightsStats", { trigger: { kind: "cron", name: "test" } });
+      expect(stats.result).toMatchObject({ recentFailures: [{ pipeline: "crash", code: "INTERNAL" }, { pipeline: "refuse", message: "not stored" }] });
+      expect(JSON.stringify(stats)).not.toContain("volume-9");
+      expect(lines).toEqual([hint, hint]);
+    } finally {
+      await kestrel.stop();
+    }
   });
 
   it("readManifest's schema accepts a step declaring terminalOutput and atomicSafe", async () => {

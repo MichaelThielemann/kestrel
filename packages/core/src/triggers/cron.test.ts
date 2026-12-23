@@ -175,29 +175,30 @@ describe("startCron", () => {
     stop();
   });
 
-  it("logs a failing run and keeps ticking", async () => {
+  it("logs a refused run and keeps ticking, and leaves a run that failed to the line of the run itself", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
-    const { logger, errors } = collectingLogger();
-    const run: Runner = async () => ({ runId: "r1", status: 500, error: "boom" });
+    const { logger, errors, errorLines } = collectingLogger();
+    const run: Runner = async (pipeline) => (pipeline === "sync" ? { runId: "r1", status: 400, error: "no source", code: "VALIDATION", step: "sync.read", details: { reason: "no-source" } } : { runId: "r2", status: 503, error: "busy", code: "TRANSIENT" });
 
-    const stop = startCron([createCronEntry("* * * * *", "sync")], run, logger);
+    const stop = startCron([createCronEntry("* * * * *", "sync"), createCronEntry("* * * * *", "backup")], run, logger);
     await vi.advanceTimersByTimeAsync(60_000);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(errors).toHaveLength(2);
-    expect(errors[0]).toMatch(/ended with 500/);
+    expect(errorLines[0]).toEqual({ message: 'cron "* * * * *" pipeline "sync" ended with 400', data: { runId: "r1", pipeline: "sync", step: "sync.read", error: "no source", code: "VALIDATION", reason: "no-source" } });
     stop();
   });
 
   it("logs a rejecting run instead of leaving the rejection unhandled", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
-    const { logger, errors } = collectingLogger();
+    const { logger, errors, errorLines } = collectingLogger();
     const run: Runner = () => Promise.reject(new Error("unknown pipeline"));
 
     const stop = startCron([createCronEntry("* * * * *", "sync")], run, logger);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(errors[0]).toMatch(/threw$/);
+    expect(errorLines[0]?.data).toEqual({ pipeline: "sync", error: "unknown pipeline", stack: expect.stringContaining("Error: unknown pipeline") as unknown });
     stop();
   });
 });

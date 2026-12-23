@@ -3,7 +3,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { AtomicScope } from "./atomic.ts";
 import { boundaryCast } from "./cast.ts";
-import type { ContextInput, StepMap } from "./context.ts";
+import { requestIdOf, type ContextInput, type StepMap } from "./context.ts";
 import { missingMethods, type Contract } from "./defineContract.ts";
 import { checkDataflow, checkDataflowCollecting } from "./dataflow.ts";
 import { configSchema, type KestrelConfig, type KestrelConfigInput } from "./defineConfig.ts";
@@ -13,6 +13,7 @@ import { eventsFromConfig, warnUnemittedEvents } from "./emits.ts";
 import { buildManifest, type Manifest } from "./describe.ts";
 import { pipelineSteps, type PipelineDefinition } from "./definePipeline.ts";
 import { resolveEntries } from "./resolveEntries.ts";
+import { errorData } from "./errorData.ts";
 import { KestrelBootError, failure, isKestrelBootError } from "./errors.ts";
 import { isRecord } from "./guards.ts";
 import { consoleLogger, logWarn, type Logger } from "./logger.ts";
@@ -269,7 +270,7 @@ async function teardownAll(ordered: readonly ModuleDefinition[], instances: Read
     try {
       await mod.teardown(instances.get(mod));
     } catch (err) {
-      logger.error(`teardown failed for module "${mod.name}"`, { module: mod.name, error: err instanceof Error ? err.message : String(err) });
+      logger.error(`teardown failed for module "${mod.name}"`, { module: mod.name, ...errorData(err) });
     }
   }
 }
@@ -280,7 +281,7 @@ function quiesceAll(ordered: readonly ModuleDefinition[], instances: ReadonlyMap
     try {
       mod.quiesce(instances.get(mod));
     } catch (err) {
-      logger.error(`quiesce failed for module "${mod.name}"`, { module: mod.name, error: err instanceof Error ? err.message : String(err) });
+      logger.error(`quiesce failed for module "${mod.name}"`, { module: mod.name, ...errorData(err) });
     }
   }
 }
@@ -653,9 +654,9 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
     } catch (error) {
       if (!healthThrew.has(mod)) {
         healthThrew.add(mod);
-        logger.error(`${mod.name}: health() threw`, { error: error instanceof Error ? error.stack : String(error) });
+        logger.error(`${mod.name}: health() threw`, { module: mod.name, ...errorData(error) });
       }
-      return { ok: false, reason: "health() threw", restartRequired: false };
+      return { ok: false, reason: `health() threw ${error instanceof Error ? error.name : typeof error}; the server log has the error`, restartRequired: false };
     }
   };
   const runs = createRunTracker();
@@ -694,9 +695,12 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
   return { introspection, contracts, steps, pipelines, routes, crons, events, eventHook, atomicScope, warnings, config, root, hub, stoppers, runs };
 }
 
-function tornDownResult(pipeline: string): RunResult {
+function tornDownResult(pipeline: string, input: ContextInput, logger: Logger): RunResult {
   const error = failure("TRANSIENT", `pipeline "${pipeline}" did not run: stop() has completed and the modules are torn down`);
-  return { runId: randomUUID(), status: error.status, error: error.message, code: error.code, retryable: error.retryable };
+  const requestId = requestIdOf(input.headers?.["x-request-id"]) ?? requestIdOf(input.requestId);
+  const ids = { runId: randomUUID(), ...(requestId === undefined ? {} : { requestId }) };
+  logger.error(`pipeline "${pipeline}" did not run`, { ...ids, pipeline, ...errorData(error) });
+  return { ...ids, status: error.status, error: error.message, code: error.code, retryable: error.retryable };
 }
 
 export async function boot(input: BootInput): Promise<Kestrel> {
@@ -718,7 +722,7 @@ export async function boot(input: BootInput): Promise<Kestrel> {
   const run = (name: string, ctxInput: ContextInput): Promise<RunResult> => {
     const pipeline = pipelines.get(name);
     if (!pipeline) throw new Error(`unknown pipeline "${name}"`);
-    if (torndown) return Promise.resolve(tornDownResult(name));
+    if (torndown) return Promise.resolve(tornDownResult(name, ctxInput, logger));
     return runs.track(() => runPipeline(pipeline, ctxInput, logger, hub.observer, { validateOutput, stepLog: config.stepLog, ...(atomicScope === undefined ? {} : { atomicScope }) }), name);
   };
   const triggers: Triggers = { http: routes, events, crons };

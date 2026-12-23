@@ -491,6 +491,19 @@ describe("boot", () => {
     expect((await fetch(`http://127.0.0.1:${http?.port ?? 0}/health`)).status).toBe(403);
   });
 
+  it("names the address, the cause and the setting when the server cannot listen", async () => {
+    kestrel = await boot({ config: baseConfig, modules, pipelines, logger: silentLogger });
+    const taken = (await kestrel.start()).http?.port ?? 0;
+    const refused = async (http: { port: number; host?: string }): Promise<unknown> => {
+      const second = await boot({ config: { ...baseConfig, http }, modules, pipelines, logger: silentLogger });
+      return second.start().then(() => undefined, (error: unknown) => error);
+    };
+    const inUse = await refused({ port: taken });
+    expect(inUse).toBeInstanceOf(KestrelBootError);
+    expect(inUse).toMatchObject({ code: "listen-failed", module: "kestrel", reason: `http: cannot listen on 127.0.0.1:${taken}: port in use; stop the other process or change http.port`, cause: { code: "EADDRINUSE" } });
+    expect(await refused({ port: 0, host: "203.0.113.7" })).toMatchObject({ code: "listen-failed", reason: "http: cannot listen on 203.0.113.7:0: no network interface of this machine has the address; change http.host" });
+  });
+
   it("accepts multipart uploads and serves binary results", async () => {
     kestrel = await boot({ config: baseConfig, modules: modules, pipelines, logger: silentLogger });
     const { http } = await kestrel.start();
@@ -1911,6 +1924,7 @@ describe("boot", () => {
 
   it("answers run() after stop() with 503 TRANSIENT without running a step, and still throws for an unknown pipeline", async () => {
     let ran = 0;
+    const lines: Record<string, unknown>[] = [];
     const mod = defineModule({
       name: "late/step",
       provides: [],
@@ -1926,14 +1940,19 @@ describe("boot", () => {
       config: { modules: [{ use: "./late", config: {} }], triggers: [], http: null },
       modules: { "./late": mod },
       pipelines: [definePipeline({ name: "late", steps: ["late.go"] })],
-      logger: silentLogger,
+      logger: { ...silentLogger, error: (message, data) => void lines.push({ message, ...data }) },
     });
     const before = await instance.run("late", { trigger: { kind: "event", name: "page.created" } });
     expect(before.status).toBe(200);
     expect(ran).toBe(1);
     await instance.stop();
     const first = await instance.run("late", { trigger: { kind: "event", name: "page.created" } });
-    const second = await instance.run("late", { trigger: { kind: "event", name: "page.created" } });
+    const second = await instance.run("late", { trigger: { kind: "http", name: "GET /late" }, headers: { "x-request-id": "req-late" } });
+    expect(lines).toEqual([
+      { message: 'pipeline "late" did not run', runId: first.runId, pipeline: "late", error: first.error, code: "TRANSIENT" },
+      { message: 'pipeline "late" did not run', runId: second.runId, requestId: "req-late", pipeline: "late", error: first.error, code: "TRANSIENT" },
+    ]);
+    expect(second.requestId).toBe("req-late");
     expect(first).toMatchObject({ status: 503, code: "TRANSIENT", retryable: true });
     expect(first.error).toMatch(/pipeline "late".*stop\(\)/);
     expect(first.runId).not.toBe(second.runId);
@@ -2096,7 +2115,7 @@ describe("boot", () => {
     await running;
     expect(await stopping).toEqual({ drained: true });
     expect(order).toEqual(["quiesce fine", "run", "teardown broken", "teardown fine"]);
-    expect(errors).toEqual([{ message: 'quiesce failed for module "quiesce/broken"', data: { module: "quiesce/broken", error: "boom" } }]);
+    expect(errors).toEqual([{ message: 'quiesce failed for module "quiesce/broken"', data: { module: "quiesce/broken", error: "boom", stack: expect.stringContaining("Error: boom") as unknown } }]);
   });
 
   it("passes the configured stepLog to every run", async () => {

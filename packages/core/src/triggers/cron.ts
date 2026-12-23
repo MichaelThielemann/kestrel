@@ -1,5 +1,6 @@
+import { errorData } from "../errorData.ts";
 import { logWarn, type Logger } from "../logger.ts";
-import type { Runner } from "../runner.ts";
+import type { RunResult, Runner } from "../runner.ts";
 import { cronMatches, parseCron, type CronSpec } from "./cronMatch.ts";
 
 export interface CronEntry {
@@ -12,6 +13,13 @@ export function createCronEntry(expression: string, pipeline: string): CronEntry
   return { expression, spec: parseCron(expression), pipeline };
 }
 
+function refusalData(pipeline: string, res: RunResult): Record<string, unknown> {
+  const { runId, step, error, code } = res;
+  const reason = res.details?.reason;
+  return { runId, pipeline, ...(step === undefined ? {} : { step }), error, code, ...(typeof reason === "string" ? { reason } : {}) };
+}
+
+/** Starts the scheduler and returns its stop function. It logs a run that was refused (status 400 to 499); a run that failed with 500 or above has the line of the runner. */
 export function startCron(entries: readonly CronEntry[], run: Runner, logger: Logger, now: () => Date = () => new Date(), longRunThresholdMs = Number.POSITIVE_INFINITY): () => void {
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
@@ -50,10 +58,10 @@ export function startCron(entries: readonly CronEntry[], run: Runner, logger: Lo
       void run(entry.pipeline, { trigger: { kind: "cron", name: entry.expression } })
         .then(
           (res) => {
-            if (res.status >= 400) logger.error(`cron "${entry.expression}" pipeline "${entry.pipeline}" ended with ${res.status}`, { runId: res.runId, error: res.error });
+            if (res.status >= 400 && res.status < 500) logger.error(`cron "${entry.expression}" pipeline "${entry.pipeline}" ended with ${res.status}`, refusalData(entry.pipeline, res));
           },
           (err: unknown) => {
-            logger.error(`cron "${entry.expression}" pipeline "${entry.pipeline}" threw`, { error: err instanceof Error ? (err.stack ?? err.message) : String(err) });
+            logger.error(`cron "${entry.expression}" pipeline "${entry.pipeline}" threw`, { pipeline: entry.pipeline, ...errorData(err) });
           },
         )
         .finally(() => running.delete(entry.pipeline));

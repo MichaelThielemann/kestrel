@@ -56,7 +56,10 @@ function firstString(links: readonly unknown[], pick: (link: Record<string, unkn
   return undefined;
 }
 
-/** The log data of a failure: a `KestrelError` a step returned, or anything that was thrown. */
+/**
+ * The log data of a failure, a `KestrelError` or anything that was thrown, for the `data` of a `Logger` call beside
+ * the ids. For the log alone: it holds the texts of the causes, the stacks and the hint, which no answer may carry.
+ */
 export function errorData(failure: unknown): ErrorData {
   const links = chainOf(failure);
   const data: ErrorData = { error: textOf(failure) };

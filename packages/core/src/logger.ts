@@ -1,6 +1,8 @@
 import { inspect } from "node:util";
 import { boundaryCast } from "./cast.ts";
 
+export { errorData, type ErrorData } from "./errorData.ts";
+
 export interface StepLog {
   runId: string;
   parentRunId?: string;
@@ -13,8 +15,7 @@ export interface StepLog {
 
 /**
  * Takes the log lines of a server. `message` says what happened and to what; `data` holds the rest, a failure under
- * the keys `error`, `cause`, `code`, `reason`, `hint` and `stack`. The keys `time`, `level` and `message` belong to
- * the line itself.
+ * the keys of {@link ErrorData}. The keys `time`, `level` and `message` belong to the line itself.
  */
 export interface Logger {
   step(entry: StepLog): void;

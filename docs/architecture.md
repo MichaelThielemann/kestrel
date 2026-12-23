@@ -191,8 +191,8 @@ process cannot recover on its own and needs a restart, not a retry. The built-in
 `restartRequired` is true and 200 otherwise.
 
 A `health()` hook that throws does not make `kestrel.health()` throw: the module is listed as
-`{ ok: false, reason: "health() threw", restartRequired: false }`, and the error is logged once per
-module. A broken hook thus takes the instance out of rotation without restarting it in a loop.
+`{ ok: false, reason: "health() threw <ErrorName>; the server log has the error", restartRequired: false }`,
+and the error is logged once per module. A broken hook thus takes the instance out of rotation without restarting it in a loop.
 
 ## Errors loud and cheap – four levels
 
