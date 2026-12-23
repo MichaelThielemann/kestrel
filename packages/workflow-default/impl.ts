@@ -4,6 +4,8 @@ import { err, failure, isErr, ok, type KestrelError, type Result } from "@michae
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { HistoryEntry, TransitionBlock, TransitionOption, Workflow, WorkflowActor, WorkflowDefinition, WorkflowError, WorkflowSchedule, WorkflowStatus, WorkflowTarget } from "@michaelthielemann/kestrel-contracts/workflow";
 import type { ExpandedWorkflow, WorkflowConfig } from "./definitions.ts";
+import type { WorkflowReason } from "./reasons.ts";
+export { WORKFLOW_REASONS, type WorkflowReason } from "./reasons.ts";
 
 export const HISTORY = "workflow_history";
 export const SCHEDULES = "workflow_schedules";
@@ -110,7 +112,7 @@ export interface WorkflowDeps {
 const ANONYMOUS: WorkflowActor = { id: null, name: null };
 
 function storageError(error: KestrelError): WorkflowError {
-  return failure("TRANSIENT", `workflow/default: storage failed: ${error.message}`, { cause: error });
+  return failure("TRANSIENT", "workflow/default: could not read or write the workflow state", { cause: error });
 }
 
 function contentError(error: KestrelError): WorkflowError {
@@ -118,7 +120,16 @@ function contentError(error: KestrelError): WorkflowError {
   return failure(code, error.message, { ...(error.details === undefined ? {} : { details: error.details }), cause: error });
 }
 
-const blocked = (block: TransitionBlock): WorkflowError => failure("CONFLICT", `workflow/default: blocked (${block.code})`, { details: { reason: "blocked", ...block } });
+function blockCause({ code, details }: TransitionBlock): string {
+  const listed = (value: unknown): string => (Array.isArray(value) ? value.join(" or ") : String(value));
+  if (code === "incomplete") return `required fields of the ${String(details?.locale)} locale are empty`;
+  if (code === "defaultLocale") return `the ${String(details?.locale)} version is not in ${listed(details?.states)}`;
+  if (code === "unknownActor") return `who ran ${listed(details?.transitions)} is not recorded`;
+  if (code === "sameActor") return `the person who ran ${listed(details?.transitions)} cannot run this one as well`;
+  return `code ${code}`;
+}
+
+const blocked = (block: TransitionBlock): WorkflowError => failure("CONFLICT", `workflow/default: transition blocked: ${blockCause(block)}`, { details: { reason: "blocked" satisfies WorkflowReason, ...block } });
 
 function entryOf(row: HistoryRow): HistoryEntry {
   return {
@@ -206,6 +217,11 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     return { workflow, target: { ...target, locale: workflow.localized ? target.locale : defaultLocale } };
   };
 
+  const noTarget = ({ collection, locale }: WorkflowTarget): WorkflowError =>
+    Object.hasOwn(workflows, collection)
+      ? failure("NOT_FOUND", `workflow/default: locale "${locale}" is not configured`, { details: { reason: "unknown-locale" satisfies WorkflowReason } })
+      : failure("NOT_FOUND", `workflow/default: "${collection}" has no workflow`, { details: { reason: "no-workflow" satisfies WorkflowReason } });
+
   const read = async (located: Located, locale = located.target.locale): Promise<Result<ContentDocument | null, WorkflowError>> => {
     const got = await content.get(located.target.collection, located.target.documentId, locales === null ? {} : { locale, fallback: false });
     if (isErr(got)) return err(contentError(got.error));
@@ -251,21 +267,21 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
 
   const run = async (request: TransitionRequest): Promise<Result<TransitionDone, WorkflowError>> => {
     const located = locate(request.target);
-    if (located === null) return err(failure("NOT_FOUND", `workflow/default: no workflow target ${request.target.collection}/${request.target.documentId} (${request.target.locale})`));
+    if (located === null) return err(noTarget(request.target));
     const { target, workflow } = located;
     const transition = workflow.definition.transitions[request.transition];
     if (transition === undefined) return err(failure("VALIDATION", `workflow/default: "${target.collection}" has no transition "${request.transition}"`));
     const comment = transition.comment === "none" ? null : (request.comment?.trim() || null);
-    if (transition.comment === "required" && comment === null) return err(failure("VALIDATION", `workflow/default: "${request.transition}" needs a comment`, { details: { reason: "comment" } }));
+    if (transition.comment === "required" && comment === null) return err(failure("VALIDATION", `workflow/default: "${request.transition}" needs a comment`, { details: { reason: "comment" satisfies WorkflowReason } }));
     const current = await read(located);
     if (isErr(current)) return current;
     const document = current.value;
     if (document === null) return err(failure("NOT_FOUND", `workflow/default: no ${target.collection} "${target.documentId}"`));
     if (request.expectedUpdatedAt !== undefined && document.updatedAt !== request.expectedUpdatedAt) {
-      return err(failure("CONFLICT", "workflow/default: the document changed since it was read", { details: { reason: "stale", updatedAt: document.updatedAt } }));
+      return err(failure("CONFLICT", "workflow/default: the document changed since it was read", { details: { reason: "stale" satisfies WorkflowReason, updatedAt: document.updatedAt } }));
     }
     const from = stateIn(document, workflow.definition);
-    if (from === null || !transition.from.includes(from)) return err(failure("CONFLICT", `workflow/default: "${request.transition}" does not start from "${String(from)}"`, { details: { reason: "state", state: from } }));
+    if (from === null || !transition.from.includes(from)) return err(failure("CONFLICT", `workflow/default: "${request.transition}" does not start from "${String(from)}"`, { details: { reason: "state" satisfies WorkflowReason, state: from } }));
     const block = await blockOf(located, document, request.transition, request.scheduledBy ?? request.actor);
     if (isErr(block)) return block;
     if (block.value !== null) return err(blocked(block.value));
@@ -371,7 +387,7 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
 
     async schedule(target, name, at, by): Promise<Result<WorkflowSchedule, WorkflowError>> {
       const located = locate(target);
-      if (located === null) return err(failure("NOT_FOUND", `workflow/default: no workflow target ${target.collection}/${target.documentId} (${target.locale})`));
+      if (located === null) return err(noTarget(target));
       const transition = located.workflow.definition.transitions[name];
       if (transition === undefined || !transition.schedulable) return err(failure("VALIDATION", `workflow/default: "${name}" of "${target.collection}" cannot be scheduled`));
       if (!Number.isFinite(at) || at <= clock()) return err(failure("VALIDATION", "workflow/default: a schedule must lie in the future"));
@@ -382,7 +398,10 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
       if (isErr(planned)) return planned;
       const reachable = new Set<string | null>([stateIn(current.value, located.workflow.definition)]);
       for (const row of planned.value) if (row.state === "pending" && row.transition !== name && row.at < at) reachable.add(located.workflow.definition.transitions[row.transition]?.to ?? null);
-      if (!transition.from.some((state) => reachable.has(state))) return err(failure("CONFLICT", `workflow/default: "${name}" does not start from the state the document will be in`, { details: { reason: "state" } }));
+      if (!transition.from.some((state) => reachable.has(state))) {
+        const states = [...reachable].filter((state) => state !== null);
+        return err(failure("CONFLICT", `workflow/default: "${name}" starts from ${transition.from.join(" or ")}; the document will be in ${states.join(" or ") || "no state"}`, { details: { reason: "state" satisfies WorkflowReason } }));
+      }
       const replaced = await db.deleteMany(SCHEDULES, { ...targetFilter(located.target), transition: name });
       if (isErr(replaced)) return err(storageError(replaced.error));
       const created = await db.createOne<ScheduleRow>(SCHEDULES, { id: randomUUID(), ...targetFilter(located.target), transition: name, at, byId: by.id, byName: by.name, createdAt: clock(), state: "pending", blocked: null, claimedUntil: 0 });

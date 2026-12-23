@@ -17,6 +17,8 @@ import { configSchema, expandWorkflows } from "./definitions.ts";
 import { APPLY_INPUT, APPLY_QUERY, DUE_OUTPUT, ENTRY, EVENT_INPUT, SKIPPED, HISTORY_PAGE, LOCALE_QUERY, REASSIGN, SCHEDULE, SCHEDULE_INPUT, STATUS, guardArgument, historyQuery, plainArgument, transitionArgument, translationRefusalsArgument, type GuardArgument, type TransitionArgument } from "./describe.ts";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { createWorkflowDefault, type Located, type WorkflowDefault } from "./impl.ts";
+import type { WorkflowReason } from "./reasons.ts";
+export { WORKFLOW_REASONS, type WorkflowReason } from "./reasons.ts";
 
 /** The event `workflow.emitDue` raises once per due schedule it claimed. */
 export const DUE_EVENT = "workflow.due";
@@ -78,7 +80,7 @@ function translationRefusalsStep(workflow: Instance, collection: string, deleted
     const state = await liveStateOf(workflow, target);
     if (isErr(state)) return ctx.fail(state.error);
     if (state.value === null) return ok(ctx);
-    const refusals = [...translation.refusals, { reason: "live", step, type: collection, id, locale: translation.locale }];
+    const refusals = [...translation.refusals, { reason: "live" satisfies WorkflowReason, step, type: collection, id, locale: translation.locale }];
     return ok({ ...ctx, result: { ...boundaryCast<Record<string, unknown>>(ctx.result, "json"), translation: { ...translation, refusals } } });
   };
 }
@@ -90,7 +92,7 @@ function guardStep(workflow: Instance, argument: GuardArgument): Step {
     const target = located(workflow, argument.collection, ctx, true);
     if (target === null) return ok(ctx);
     const { field, initial, states } = definition;
-    const refuse = (reason: string, message: string, state: string | null) => ctx.fail("CONFLICT", `workflow/default: ${message}`, { reason, state });
+    const refuse = (reason: WorkflowReason, message: string, state: string | null) => ctx.fail("CONFLICT", `workflow/default: ${message}`, { reason, state });
     const set = (value: string) => ok({ ...ctx, payload: { ...ctx.payload, [field]: value } });
 
     if (argument.write === "removeTranslation") {

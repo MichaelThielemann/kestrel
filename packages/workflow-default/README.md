@@ -200,3 +200,21 @@ and records it under the default locale.
 Used by 16 of 145 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->
+
+## Reasons
+
+`WORKFLOW_REASONS` lists the values that stand in `details.reason`. A value is never renamed, a minor release may add some,
+and a client treats one it does not know as `unknown`.
+
+| Reason | Situation |
+|---|---|
+| `blocked` | a condition of the transition refuses it; details.code names the condition |
+| `comment` | the transition needs a comment |
+| `stale` | the document was changed since it was read |
+| `state` | the transition does not start from the state of the document |
+| `live` | the translation to remove is live |
+| `locked` | the document is in a state only a transition leaves |
+| `transition-required` | a write would change the state, which only a transition does |
+| `no-workflow` | the collection has no workflow |
+| `unknown-locale` | the locale is none of the content model |
+| `unknown` | the failure names no reason of this list |

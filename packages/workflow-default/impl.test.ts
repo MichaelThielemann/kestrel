@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
+import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { WORKFLOW_TEST_MODEL, workflowContractTests } from "@michaelthielemann/kestrel-contracts/workflow.contract.test";
@@ -184,5 +185,43 @@ describe("workflow/default schedules", () => {
     expectOk(await content.remove("notes", target.documentId));
     clock.now += 2 * MINUTE;
     expect(expectOk(await workflow.applyScheduled(schedule.id))).toEqual({ missed: { code: "gone" } });
+  });
+});
+
+describe("workflow/default refusals", () => {
+  it("tells a collection without a workflow from a locale the content model does not declare", async () => {
+    const { workflow } = await harness(WORKFLOW_TEST_MODEL, SUITE_CONFIG, Date.now);
+    const unconfigured = expectErr(await workflow.run({ target: { collection: "pages", documentId: "a", locale: "de" }, transition: "publish", actor: ALICE }), "NOT_FOUND");
+    expect([unconfigured.message, unconfigured.details]).toEqual([`workflow/default: "pages" has no workflow`, { reason: "no-workflow" }]);
+    const foreign = expectErr(await workflow.schedule({ collection: "notes", documentId: "a", locale: "xx" }, "publish", Date.now() + 1000, ALICE), "NOT_FOUND");
+    expect([foreign.message, foreign.details]).toEqual([`workflow/default: locale "xx" is not configured`, { reason: "unknown-locale" }]);
+  });
+
+  it("names the states a schedule starts from and the states the document will be in", async () => {
+    const { content, workflow } = await harness(WORKFLOW_TEST_MODEL, SUITE_CONFIG, Date.now);
+    const doc = expectOk(await content.create("notes", { title: "Hours", status: "draft" }));
+    const error = expectErr(await workflow.schedule({ collection: "notes", documentId: doc.id, locale: "de" }, "unpublish", Date.now() + 60_000, ALICE), "CONFLICT");
+    expect([error.message, error.details]).toEqual([`workflow/default: "unpublish" starts from published; the document will be in draft`, { reason: "state" }]);
+  });
+
+  it("says in words what blocks a transition, without naming a person", async () => {
+    const { content, workflow } = await harness(WORKFLOW_TEST_MODEL, SUITE_CONFIG, Date.now);
+    const doc = expectOk(await content.create("articles", { title: "Spring", status: "review" }, { locale: "de" }));
+    const target = { collection: "articles", documentId: doc.id, locale: "de" };
+    const approve = async () => expectErr(await workflow.run({ target, transition: "approve", actor: ALICE }), "CONFLICT").message;
+    expect(await approve()).toBe("workflow/default: transition blocked: who ran submit is not recorded");
+    expectOk(await workflow.run({ target, transition: "reject", actor: BOB, comment: "again" }));
+    expectOk(await workflow.run({ target, transition: "submit", actor: ALICE }));
+    expect(await approve()).toBe("workflow/default: transition blocked: the person who ran submit cannot run this one as well");
+  });
+
+  it("keeps the text of a storage error out of the answer and in the cause", async () => {
+    const { db, content, workflow } = await harness(WORKFLOW_TEST_MODEL, SUITE_CONFIG, Date.now);
+    const doc = expectOk(await content.create("notes", { title: "Hours", status: "draft" }));
+    db.findMany = async () => err(failure("TRANSIENT", "SQLITE_IOERR: /srv/data/site.db", { details: { reason: "storage-damaged" } }));
+    const error = expectErr(await workflow.history({ collection: "notes", documentId: doc.id, locale: "de" }), "TRANSIENT");
+    expect(error.message).toBe("workflow/default: could not read or write the workflow state");
+    expect(error.details).toEqual({ reason: "storage-damaged" });
+    expect(error.cause).toMatchObject({ message: "SQLITE_IOERR: /srv/data/site.db" });
   });
 });
