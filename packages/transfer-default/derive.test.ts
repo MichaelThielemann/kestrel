@@ -67,6 +67,30 @@ describe("deriveTransferPipelines", () => {
     expect(derived.triggers).toContainEqual({ event: "transfer.checkCreatePage.scheduled", pipeline: "checkCreatePage" });
   });
 
+  it("judges the required fields of an entry as an import, in the check pass before it is written", () => {
+    const judge = "content.complete:pages?status=published&initial=draft";
+    const save = [
+      definePipeline({ name: "createPage", steps: [{ atomic: ["workflow.guard:pages", `${judge}&origin=new`, "content.create:pages", "site.indexPath:pages"] }] }),
+      definePipeline({ name: "updatePage", steps: [{ atomic: [judge, "content.update:pages"] }] }),
+      definePipeline({ name: "setSettings", steps: [{ atomic: ["content.complete:settings", "content.set:settings"] }] }),
+    ];
+    const routes: TransferRoute[] = [
+      { pipeline: "importCreatePage", save: "createPage", kind: "create", collection: "pages" },
+      { pipeline: "importUpdatePage", save: "updatePage", kind: "update", collection: "pages" },
+      { pipeline: "importSetSettings", save: "setSettings", kind: "set", collection: "settings" },
+    ];
+    const derived = deriveTransferPipelines(save, routes, { moduleOf });
+    const of = (name: string) => derived.pipelines.find((pipeline) => pipeline.name === name)?.steps.flatMap((step) => (isAtomicGroup(step) ? step.atomic : [step]));
+    expect(of("importCreatePage")).toEqual(expect.arrayContaining([`${judge}&origin=import`, "content.createWithId:pages"]));
+    expect(of("importUpdatePage")).toContain(`${judge}&origin=import`);
+    expect(of("importSetSettings")).toContain("content.complete:settings?origin=import");
+    const plan = "content.planComplete:pages?status=published&initial=draft";
+    expect(of("checkCreatePage")?.slice(-4)).toEqual(["content.planImport:pages", `${plan}&guarded=true`, "site.planImport:pages", "transfer.recordCheck"]);
+    expect(of("checkUpdatePage")).toContain(plan);
+    expect(of("checkSetSettings")).toContain("content.planComplete:settings");
+    expect(derived.notChecked.filter(({ step }) => step.startsWith("content."))).toEqual([]);
+  });
+
   it("drops a required precondition from the content writes it mirrors, since an import run has read no document", () => {
     const save = [
       definePipeline({ name: "updatePage", steps: ["authn.requireUser", { atomic: ["workflow.guard:pages", "content.update:pages?expectedUpdatedAt=required", "site.indexPath:pages"] }] }),

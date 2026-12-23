@@ -18,6 +18,7 @@ import "@michaelthielemann/kestrel-contracts/authn";
 import "@michaelthielemann/kestrel-contracts/searchedFields";
 import { createContentDefault, LOCALE_CODE, SYSTEM_FIELDS, type ContentDefault } from "./impl.ts";
 import { expectStep } from "./expect.step.ts";
+import { planCompleteStep } from "./complete.plan.ts";
 import { completeStep, completeTexts, INCOMPLETE_OUTPUT } from "./complete.step.ts";
 import { checkCompleteWiring } from "./complete.wiring.ts";
 import { expectedOf, idsOf, listOptions, localeOf, payloadOf } from "./request.ts";
@@ -247,6 +248,15 @@ function describeContent(content: ContentInstance) {
       errors: { 400: `unknown or missing locale${missing("removeTranslation", arg)}`, 404: "document or translation not found", 409: `last translation – remove the document; or ${STALE}` },
       atomicSafe: true,
     }),
+    planComplete: (arg: string) => ({
+      effect: "read" as const,
+      summary: `Judge a ${typeOf(arg)} to import as content.complete with origin=import will, over the document importCheck names, and write the empty required fields of what would stand live to importGaps, with what becomes of the entry: it is written in the initial state, or not at all`,
+      reads: ["params.locale?", "payload", "importCheck", "importedDocument?"],
+      writes: ["importGaps?"],
+      query: localeQuery(),
+      errors: { 400: "unknown locale" },
+      atomicSafe: true,
+    }),
     translationRefusals: (arg: string) => ({ effect: "read" as const, summary: `With ?locale=, start result.translation: what ${parseStepArgument(arg).raw.deletedBy ?? "the pipeline ?deletedBy names"} refuses the removal of that ${typeOf(arg)} translation for`, reads: ["params.id?", "payload.locale?", "result?"], writes: [STARTS_TRANSLATION], query: { locale: { type: "string" } }, extendsOutput: { type: "object", properties: { translation: TRANSLATION_REFUSALS_SCHEMA }, required: [] }, errors: { 400: "unknown locale" }, atomicSafe: true }),
     translationState: (arg: string) => ({
       effect: "read" as const,
@@ -289,7 +299,15 @@ function describeContent(content: ContentInstance) {
       errors: { 400: `missing id, or missing ${EXPECTED}`, 404: "not found", 409: STALE },
       atomicSafe: true,
     }),
-    complete: (arg: string) => ({
+    complete: (arg: string) => completeTexts(arg).origin === "import" ? ({
+      effect: "read" as const,
+      summary: completeTexts(arg).summary,
+      reads: ["params.id?", "params.locale?", "payload", "transferJob?", "importedDocument?"],
+      writes: ["payload?"],
+      query: localeQuery(),
+      errors: { 400: completeTexts(arg).refusal },
+      atomicSafe: true,
+    }) : ({
       effect: "read" as const,
       summary: completeTexts(arg).summary,
       reads: completeTexts(arg).origin === "revision" ? ["params.id?", "params.locale?", "payload", "revisionParent?"] : ["params.id?", "params.locale?", "payload"],
@@ -523,6 +541,7 @@ export default defineModule({
     purgeTrash: purgeTrashStep(content),
     expect: expectStep(content),
     complete: completeStep(content),
+    planComplete: planCompleteStep(content),
     translationRefusals: stepFactory((arg: string) => {
       const { type, deletedBy } = translationRefusalsArgument(arg);
       assertTranslatable(content, `${TRANSLATION_REFUSALS_STEP}:${arg}`, type);

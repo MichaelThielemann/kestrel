@@ -208,6 +208,10 @@ missing.
   translation of a document whose languages share the state. Either way `content.dropTrash` adds the gaps to the answer
   as `_incomplete: { locale, gaps, total }`, and the next save is judged. `content.requireRestorable` takes the same
   `initial`, so its question names the state the entry comes back in and the empty fields.
+- **An import**: `transfer-default` derives `&origin=import` for its import pipelines. An entry that is not live yet and
+  would go live with a gap is written in the state `initial`, with a note in the job's report. One that would put a gap
+  into live content is refused, also one of a type without a state. `content.planComplete` with the same argument says so
+  in the check pass, in `importGaps` on the context, and writes nothing.
 - **A restored revision**: with `&origin=revision` after `revisions.restore`, the message says that nothing was restored
   and the revision stays in the history.
 
@@ -215,9 +219,11 @@ Boot refuses a type, field or state the model does not have, a status field that
 the step would not judge what is stored:
 
 - it stands behind the write, or the write behind it is one of another type;
-- the origin does not fit the write: `new` for `content.create`, `trash` for `content.createWithId`, none or `revision`
-  for `content.update` and `content.set`. `trash` also goes before the `content.update` of a translation;
-- `origin=trash` without `content.loadTrash:<type>` before it and `content.dropTrash:<type>` after it;
+- the origin does not fit the write: `new` for `content.create`, `trash` or `import` for `content.createWithId`, none,
+  `revision` or `import` for `content.update` and `content.set`. `trash` also goes before the `content.update` of a
+  translation;
+- `origin=trash` without `content.loadTrash:<type>` before it and `content.dropTrash:<type>` after it, or `origin=import`
+  without a step before it that loads the entry of a transfer job;
 - it leaves the state out although `liveWhen`, `completeWhen` or another pipeline names one for the type, or it names
   another live state than `liveWhen`;
 - a `content.requireRestorable` before it names another `initial`.
@@ -394,6 +400,7 @@ rewriting (see site-default), versioning.
 | `content.purgeTrash:<arg>` | Delete the <arg> entries a select step put in result.entries for good, and answer their ids in result.ids | `result` | `result` | – | { ids: string[], skipped: object[], … } | 400 no selection before it | – | yes |
 | `content.expect:<arg>` | Refuse the run unless the stored <arg> still has the updatedAt the caller read; writes nothing | `params.id` | – | ?expectedUpdatedAt (required): integer | – | 400 missing id, or missing expectedUpdatedAt; 404 not found; 409 expectedUpdatedAt is stale (details.reason "stale", details.updatedAt) | – | yes |
 | `content.complete:<arg>` | Refuse a write of <arg> after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass | `params.id?`, `params.locale?`, `payload` | `payload?`, `incompleteRestore?` | ?locale: "de" \| "en" | – | 400 a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale | – | yes |
+| `content.planComplete:<arg>` | Judge a <arg> to import as content.complete with origin=import will, over the document importCheck names, and write the empty required fields of what would stand live to importGaps, with what becomes of the entry: it is written in the initial state, or not at all | `params.locale?`, `payload`, `importCheck`, `importedDocument?` | `importGaps?` | ?locale: "de" \| "en" | – | 400 unknown locale | – | yes |
 | `content.translationRefusals:<arg>` | With ?locale=, start result.translation: what the pipeline ?deletedBy names refuses the removal of that <arg> translation for | `params.id?`, `payload.locale?`, `result?` | `result.translation?` | ?locale: string | { translation?: object, … } | 400 unknown locale | – | yes |
 | `content.removeTranslation:<arg>` | Remove one translation of a <arg> (locale from the route or ?locale=); the document stays in its other locales | `params.id` | `result` | ?locale: "de" \| "en", expectedUpdatedAt: integer | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, … } | 400 unknown or missing locale; 404 document or translation not found; 409 last translation – remove the document; or expectedUpdatedAt is stale (details.reason "stale", details.updatedAt) | – | yes |
 

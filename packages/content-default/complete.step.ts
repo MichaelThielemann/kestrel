@@ -1,12 +1,14 @@
 import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { incompleteCause, incompleteHint, type Incomplete } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
+import "@michaelthielemann/kestrel-contracts/importGaps";
 import "@michaelthielemann/kestrel-contracts/revisions";
+import "@michaelthielemann/kestrel-contracts/transferContext";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { NEVER_STORED } from "./impl.ts";
-import { completeArgument, createJudge, refuseArgument, restoredAs, type JudgingInstance } from "./complete.judge.ts";
+import { completeArgument, createJudge, refuseArgument, restoredAs, type Judge, type Judgement, type JudgingInstance, type Save, type Status } from "./complete.judge.ts";
 import type { ContentReason } from "./reasons.ts";
 import { expectedOf, localeOf, payloadOf } from "./request.ts";
 
@@ -20,14 +22,29 @@ declare global {
 }
 
 const STEP = "content.complete";
-const ORIGINS = ["new", "trash", "revision"] as const;
+const ORIGINS = ["new", "trash", "revision", "import"] as const;
+const KEEPS_OFFLINE: readonly string[] = ["trash", "import"];
+
+function judgeImported(judge: Judge, status: Status | undefined, inFile: Save, { offline, fileState, keepsState }: { offline: boolean; fileState: unknown; keepsState: boolean }): Judgement | "offline" {
+  if (status?.initial === undefined) return judge.judge(inFile);
+  const { field, live, initial } = status;
+  const before = inFile.stored?.(inFile.saved) ?? null;
+  const guarded = !keepsState && (before?.[field] ?? null) === null && inFile.given[field] === initial && fileState === live;
+  const given = guarded ? { ...inFile.given, [field]: live } : inFile.given;
+  const judged = judge.judge({ ...inFile, given });
+  if ((judged.incomplete === null && !(offline && given[field] === live)) || judge.isLive(before)) return judged;
+  const held = judge.judge({ ...inFile, given: { ...given, [field]: initial } });
+  return held.incomplete === null ? "offline" : held;
+}
 
 /**
  * The step `content.complete:<type>[?<field>=<live>&initial=<state>]`: refuses the run when a required field would hold
  * nothing in a document that stands live after the write behind it. With `origin=trash` it refuses nothing: the entry
  * comes back in the state `initial`, or as it was where the type has no state of its own to fall back to, and
  * `content.dropTrash` names the gaps in the answer. With `origin=revision` the refusal says what became of the revision.
- * With `origin=new` it judges the request alone, whatever `params.id` names.
+ * With `origin=new` it judges the request alone, whatever `params.id` names. With `origin=import` an entry of a transfer
+ * file that is not live yet is written in the state `initial`, which the report of the entry names, and one that would
+ * put a gap into live content is refused.
  */
 export function completeStep(content: JudgingInstance) {
   const model = content.model();
@@ -35,7 +52,7 @@ export function completeStep(content: JudgingInstance) {
     const { type, status, extra } = completeArgument(model, STEP, arg, ["origin"]);
     const origin = ORIGINS.find((candidate) => candidate === extra.origin);
     if (extra.origin !== undefined && origin === undefined) return refuseArgument(STEP, arg, `origin must be ${ORIGINS.slice(0, -1).join(", ")} or ${ORIGINS.slice(-1).join("")}`);
-    if (origin === "trash" && status !== undefined && status.initial === undefined) return refuseArgument(STEP, arg, "origin=trash needs initial, the state an entry with an empty required field comes back in");
+    if (origin !== undefined && KEEPS_OFFLINE.includes(origin) && status !== undefined && status.initial === undefined) return refuseArgument(STEP, arg, `origin=${origin} needs initial, the state an entry with an empty required field comes in`);
     const judge = createJudge(content, { type, ...(status === undefined ? {} : { status }) });
 
     return async (ctx: Context) => {
@@ -45,13 +62,23 @@ export function completeStep(content: JudgingInstance) {
       const found = judge.single || id !== undefined ? await content.stored(type, id) : ok(null);
       if (isErr(found)) return ctx.fail(found.error);
       const stored = found.value;
-      if (stored === null && id !== undefined && origin !== "trash") return ok(ctx);
+      if (stored === null && id !== undefined && (origin === undefined || !KEEPS_OFFLINE.includes(origin))) return ok(ctx);
       const expected = expectedOf(ctx);
       if (isErr(expected)) return expected;
       const current = stored?.().updatedAt ?? NEVER_STORED;
       if ((stored !== null || judge.single) && (expected.value.expectedUpdatedAt ?? current) !== current) return ok(ctx);
 
-      const { incomplete, kept } = judge.judge({ saved: saved.value, stored, given: payloadOf(ctx) });
+      const save = { saved: saved.value, stored, given: payloadOf(ctx) };
+      const { locales = [], offline = false } = ctx.importedDocument ?? {};
+      const judged = origin === "import"
+        ? judgeImported(judge, status, { ...save, elsewhere: locales }, { offline, fileState: status === undefined ? undefined : ctx.body[status.field], keepsState: ctx.transferJob?.mode === "migration" })
+        : judge.judge(save);
+      if (judged === "offline") {
+        if (status?.initial === undefined) return ok(ctx);
+        ctx.transferJob?.report({ reason: "incomplete" satisfies ContentReason, document: id ?? stored?.().id ?? type, ...(saved.value === undefined ? {} : { locale: saved.value }), field: status.field, value: status.live, written: status.initial });
+        return ok({ ...ctx, payload: { ...ctx.payload, [status.field]: status.initial } });
+      }
+      const { incomplete, kept } = judged;
       if (incomplete === null) return ok(ctx);
 
       if (origin === "trash") {
@@ -59,9 +86,9 @@ export function completeStep(content: JudgingInstance) {
         return ok({ ...ctx, ...(status === undefined || state === undefined ? {} : { payload: { ...ctx.payload, [status.field]: state } }), incompleteRestore: incomplete });
       }
       const name = judge.single ? type : id === undefined ? `a new ${type} entry` : `${type}/${id}`;
-      const history = origin === "revision" && ctx.revisionParent !== undefined ? `; nothing was restored, revision ${ctx.revisionParent} stays in the history` : "";
+      const outcome = origin === "import" ? "; the entry was not imported" : origin === "revision" && ctx.revisionParent !== undefined ? `; nothing was restored, revision ${ctx.revisionParent} stays in the history` : "";
       return ctx.fail(
-        failure("VALIDATION", `content/default: ${name} cannot stand live: ${incompleteCause(incomplete)}${history}`, {
+        failure("VALIDATION", `content/default: ${name} cannot stand live: ${incompleteCause(incomplete)}${outcome}`, {
           details: { reason: "incomplete" satisfies ContentReason, ...incomplete },
           hint: incompleteHint(incomplete, kept),
         }),
@@ -84,6 +111,13 @@ export const INCOMPLETE_OUTPUT: JsonSchema = {
 /** What `content.complete` does for one argument, and why it answers 400, for its description. */
 export function completeTexts(arg: string): { origin: string | undefined; summary: string; refusal: string } {
   const { target, raw } = parseStepArgument(arg);
+  if (raw.origin === "import") {
+    return {
+      origin: raw.origin,
+      summary: `Judge a ${target} entry of a transfer file: one that would go live with an empty required field is written in the state ${raw.initial ?? "it had"}, which the report names, and one that would put such a gap into live content is refused`,
+      refusal: "the entry would leave a required field of a live document empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale",
+    };
+  }
   if (raw.origin !== "trash") {
     return {
       origin: raw.origin,

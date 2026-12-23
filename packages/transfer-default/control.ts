@@ -28,7 +28,7 @@ export interface ReportEntry {
   failure: EntryFailure | null;
   /** What the steps of the entry's runs did not take from the file, e.g. a workflow state they did not keep. */
   notes: TransferReportLine[];
-  problems: Pick<EntryCheck, "missing" | "broken" | "cycle" | "defer" | "path" | "hiddenBlocks">;
+  problems: Pick<EntryCheck, "missing" | "broken" | "cycle" | "defer" | "path" | "hiddenBlocks" | "incomplete">;
   /** After the check pass of an import: what an import with `conflictMode` `overwrite` does with the entry; `null` before it and for an export. */
   overwrite: OverwritePlan | null;
 }
@@ -66,7 +66,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       const removed = await db.deleteMany(ENTRIES, { jobId, area: { in: ["details", "flag"] } });
       if (isErr(removed)) return removed;
       const at = now();
-      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: job.value.phase }, { phase: "checking", mode, nonce: randomUUID(), generation: job.value.generation + 1, summary: null, hiddenBlocks: null, overwrite: null, broken: null, planned: false, wave: null, waves: null, conflictMode: null, removeHiddenBlocks: false, omitHiddenBlockFields: chosen === null ? null : Object.fromEntries(chosen), busyAt: 0, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS });
+      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: job.value.phase }, { phase: "checking", mode, nonce: randomUUID(), generation: job.value.generation + 1, summary: null, hiddenBlocks: null, overwrite: null, broken: null, incomplete: null, planned: false, wave: null, waves: null, conflictMode: null, removeHiddenBlocks: false, omitHiddenBlockFields: chosen === null ? null : Object.fromEntries(chosen), busyAt: 0, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS });
       if (isErr(updated)) return updated;
       if (updated.value !== 1) return err(failure("CONFLICT", "transfer/default: the job changed meanwhile", { details: { reason: "phase" } }));
       const after = await db.findOne<JobRow>(JOBS, { id: jobId });
@@ -155,6 +155,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
         if (row.defer) problems.defer = row.defer;
         if (check?.path) problems.path = check.path;
         if (check?.hiddenBlocks) problems.hiddenBlocks = check.hiddenBlocks;
+        if (check?.incomplete) problems.incomplete = check.incomplete;
         return { entry: row.n, area: row.area, collection: row.collection, locale: row.locale, sourceId: row.sourceId, targetId: row.targetId ?? check?.existingId ?? null, label: labelOf(row), check: check?.status ?? null, outcome: row.outcome, reason: row.reason ?? check?.reason ?? null, passes: row.passes, attempts: row.attempts, failure: row.failure ?? check?.failure ?? null, notes: row.notes ?? [], problems, overwrite: row.overwrite ?? null };
       });
       return ok({ items, total: page.value.total });

@@ -12,6 +12,7 @@ interface Placed {
   name: string;
   type: string;
   raw: Readonly<Record<string, string>>;
+  loadsEntry: boolean;
 }
 
 interface Declared {
@@ -28,18 +29,19 @@ const WRITES_OF: ReadonlyMap<string | undefined, readonly string[]> = new Map([
   ["revision", NO_ORIGIN],
   ["new", ["content.create"]],
   ["trash", ["content.createWithId", "content.update"]],
+  ["import", ["content.createWithId", ...NO_ORIGIN]],
 ]);
 const NEEDED: ReadonlyMap<string, string> = new Map([
   ["content.create", "origin=new, or it takes params.id, which may name another document, for the one that is saved; add origin=new to its argument"],
-  ["content.createWithId", "origin=trash, or it leaves an id nothing is stored under unjudged; add origin=trash for an entry of the trash"],
+  ["content.createWithId", "origin=trash for an entry of the trash or origin=import for one of a transfer file, or it leaves an id nothing is stored under unjudged; add the one that fits"],
   ["content.set", "no origin; leave it out"],
   ["content.update", "no origin, or origin=revision behind the restore of a revision; leave it out"],
 ]);
 
 function placedOf(pipeline: Pipeline): Placed[] {
-  return pipeline.steps.map(({ spec, name }) => {
+  return pipeline.steps.map(({ spec, name, description }) => {
     const { target, raw } = parseStepArgument(spec.includes(":") ? spec.slice(spec.indexOf(":") + 1) : "");
-    return { spec, name, type: target, raw };
+    return { spec, name, type: target, raw, loadsEntry: description.writes.includes("transferJob") };
   });
 }
 
@@ -52,7 +54,12 @@ function placeProblems(steps: readonly Placed[], index: number, step: Placed): s
   if (late !== undefined) return [`after ${late.spec}, which has stored the document unjudged; put it before ${late.spec}`];
   const foreign = write === undefined ? after.find((other) => WRITES.has(other.name)) : undefined;
   if (foreign !== undefined) return [`, but ${foreign.spec} behind it writes ${foreign.type}, which nothing judges; name the type that is written`];
-  if (write !== undefined && WRITES_OF.get(step.raw.origin)?.includes(write.name) !== true) return [`before ${write.spec} and needs ${NEEDED.get(write.name) ?? ""}`];
+  const imports = before.some((other) => other.loadsEntry);
+  if (write !== undefined && WRITES_OF.get(step.raw.origin)?.includes(write.name) !== true) {
+    const needed = write.name === "content.createWithId" && imports ? "origin=import, or it leaves an id nothing is stored under unjudged; add origin=import" : NEEDED.get(write.name);
+    return [`before ${write.spec} and needs ${needed ?? ""}`];
+  }
+  if (step.raw.origin === "import" && !imports) return ["without a step before it that loads the entry of a transfer job, such as transfer.loadEntry, so a document with a gap would be stored offline and nobody told; leave origin=import out in a save"];
   if (step.raw.origin !== "trash") return [];
   const missing = [
     ...(before.some((other) => other.name === "content.loadTrash" && other.type === step.type) ? [] : [`content.loadTrash:${step.type} before it`]),

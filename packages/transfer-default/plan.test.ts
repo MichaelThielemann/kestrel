@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { TransferRoute } from "./derive.ts";
+import { holdSharedOffline, refusedGaps } from "./incomplete.ts";
 import { completeChecks, outsideRefs, planImport, planOverwrite, type OverwriteOption, type PlanRow } from "./plan.ts";
 import type { EntryCheck } from "./store.ts";
 
@@ -238,5 +239,47 @@ describe("planOverwrite", () => {
       const { decisions } = planImport(rows, ROUTES, { conflictMode, includeBroken: false });
       expect([...decisions.values()].filter((decision) => !decision.run && decision.reason === "broken-reference")).toHaveLength(counted.total);
     }
+  });
+});
+
+describe("entries with empty required fields", () => {
+  const gaps = (locale: string, action: "offline" | "skip" = "offline") => ({ action, gaps: [{ locale, paths: ["/title"], total: 1 }], total: 1 });
+  const both = { conflictMode: "overwrite" as const, includeBroken: true, removeHiddenBlocks: true };
+
+  it("leaves an entry out that would put a gap into live content, before any other reason and whatever the choices", () => {
+    const broken = [{ field: "body", target: "media", id: id(90), via: "body" as const }];
+    const rows = [page(0, 1, [], { status: "changed", existingId: id(1), broken, incomplete: gaps("de", "skip") }), page(1, 1, [], { incomplete: gaps("en") }, "en"), page(2, 2, [], { incomplete: gaps("de") })];
+    const { decisions } = planImport(rows, ROUTES, both);
+    expect(decisions.get(0)).toEqual({ run: false, outcome: "skipped", reason: "incomplete" });
+    expect(decisions.get(2)).toMatchObject({ run: true });
+    expect(planImport(rows, ROUTES, { ...both, includeBroken: false }).decisions.get(0)).toMatchObject({ reason: "incomplete" });
+  });
+
+  it("counts what is left out and what arrives offline, per area and by conflict mode", () => {
+    const rows = [
+      page(0, 1, [], { status: "changed", existingId: id(1), incomplete: gaps("de", "skip") }),
+      page(1, 2, [], { incomplete: gaps("de") }),
+      page(2, 3, [], { status: "changed", existingId: id(3), incomplete: gaps("de") }),
+      page(3, 4, [], { status: "invalid", reason: "missing-target", incomplete: gaps("de") }),
+      page(4, 5),
+    ];
+    const counts = { skipped: 1, offline: 1, offlineOverwrite: 2 };
+    expect(planOverwrite(rows, ROUTES).incomplete).toEqual({ total: counts, areas: { "content.pages": counts } });
+    expect(planOverwrite([page(0, 1)], ROUTES).incomplete).toEqual({ total: { skipped: 0, offline: 0, offlineOverwrite: 0 }, areas: {} });
+  });
+
+  it("holds every language of a document offline when they share the state and one has a gap", () => {
+    const shared = { ...gaps("en"), shared: true as const };
+    const rows = [page(0, 1), page(1, 1, [], { incomplete: shared }, "en"), page(2, 2, [], { incomplete: gaps("de") }), page(3, 2, [], {}, "en"), page(4, 3, [], { status: "invalid", reason: "path" }), page(5, 3, [], { incomplete: shared }, "en")];
+    const changed = holdSharedOffline(rows);
+    expect(changed.get(0)?.incomplete).toEqual(shared);
+    expect(changed.get(1)?.incomplete).toEqual(shared);
+    expect([...changed.keys()]).toEqual([0, 1, 5]);
+  });
+
+  it("reads the gaps of a refused run, and none from another refusal", () => {
+    expect(refusedGaps({ reason: "incomplete", locale: "de", gaps: [{ locale: "de", paths: ["/title"], total: 1 }], total: 1 })).toEqual(gaps("de", "skip"));
+    expect(refusedGaps({ reason: "stale", gaps: [], total: 0 })).toBeNull();
+    expect(refusedGaps(undefined)).toBeNull();
   });
 });

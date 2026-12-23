@@ -9,7 +9,7 @@ import type { ExportRoute, NotChecked } from "./derive.ts";
 import { createControl, stopBlocking, type Control } from "./control.ts";
 import { createExporter, type Exporter } from "./exports.ts";
 import { createScheduler, type Scheduler, type SchedulerDeps } from "./jobs.ts";
-import type { BrokenSummary, OverwriteSummary } from "./plan.ts";
+import type { BrokenSummary, IncompleteSummary, OverwriteSummary } from "./plan.ts";
 import { chosenBlockFields } from "./hidden-blocks.ts";
 import type { Manifest } from "./format.ts";
 import { partSource, type Part } from "./source.ts";
@@ -56,6 +56,8 @@ export interface JobView {
   overwrite: OverwriteSummary | null;
   /** After the check pass of an import: how many entries an import without `includeBroken` skips with reason `broken-reference` (references to nothing), in total and per area; `null` before it and for an export. */
   broken: BrokenSummary | null;
+  /** After the check pass of an import: how many entries it leaves out or writes offline because a required field is empty, in total and per area; `null` before it and for an export. */
+  incomplete: IncompleteSummary | null;
   /** In phase `checked`: how many entries the check pass found conflicting, changed or invalid; `null` in every other phase and for an export. */
   blocking: number | null;
   /** In phase `checked`: whether `transfer.confirm` with `conflictMode` `stop` refuses to start (`blocking` above 0); `null` in every other phase and for an export. */
@@ -174,6 +176,7 @@ function viewOf(row: JobRow, exports: readonly ExportRoute[], notChecked: NotChe
     summary: row.summary,
     overwrite: row.overwrite ?? null,
     broken: row.broken ?? null,
+    incomplete: row.incomplete ?? null,
     blocking: isCheckedImport(row) ? stopBlocking(row.summary) : null,
     stopBlocked: isCheckedImport(row) ? stopBlocking(row.summary) > 0 : null,
     finishedAt: row.finishedAt,

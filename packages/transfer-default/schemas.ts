@@ -44,6 +44,33 @@ const BROKEN_SUMMARY: JsonSchema = {
   required: ["total", "areas"],
 };
 
+const INCOMPLETE_COUNTS: JsonSchema = {
+  type: "object",
+  properties: {
+    skipped: { type: "integer", description: "entries left out with reason incomplete, whatever the choices" },
+    offline: { type: "integer", description: "entries an import with conflictMode skip or stop writes in the initial state" },
+    offlineOverwrite: { type: "integer", description: "the same with conflictMode overwrite" },
+  },
+  required: ["skipped", "offline", "offlineOverwrite"],
+};
+const INCOMPLETE_SUMMARY: JsonSchema = {
+  type: ["object", "null"],
+  description: "After the check pass of an import: how many entries would put an empty required field into live content, in total and per area of summary, counted with includeBroken and removeHiddenBlocks on; null before it and for an export. The entry's problems.incomplete names the fields",
+  properties: { total: INCOMPLETE_COUNTS, areas: { type: "object", additionalProperties: INCOMPLETE_COUNTS } },
+  required: ["total", "areas"],
+};
+const INCOMPLETE: JsonSchema = {
+  type: "object",
+  description: "The empty required fields the entry would bring into live content. action offline: it is written in the initial state; skip: it is not written, since a live document would get the gaps or the type has no state that is not live. shared: the languages of the document share the state, so the whole document stays offline",
+  properties: {
+    action: { type: "string", enum: ["offline", "skip"] },
+    shared: { type: "boolean" },
+    gaps: { type: "array", items: { type: "object", properties: { locale: { type: "string" }, paths: { type: "array", items: { type: "string" } }, total: { type: "integer" } }, required: ["paths", "total"] } },
+    total: { type: "integer" },
+  },
+  required: ["action", "gaps", "total"],
+};
+
 /** The body `transfer.startExport` and `transfer.describeExport` take. */
 export const EXPORT_REQUEST: JsonSchema = { type: "object", properties: { content: { type: "array", items: { type: "string" } }, media: { type: "boolean" }, users: { type: "boolean" }, locales: { type: "array", items: { type: "string" } }, omitHiddenBlocks: { type: "boolean" } }, additionalProperties: false };
 
@@ -92,6 +119,7 @@ export const JOB: JsonSchema = {
     summary: SUMMARY,
     overwrite: OVERWRITE_SUMMARY,
     broken: BROKEN_SUMMARY,
+    incomplete: INCOMPLETE_SUMMARY,
     blocking: { type: ["integer", "null"], description: "In phase checked: how many entries the check pass found conflicting, changed or invalid; null in every other phase and for an export" },
     stopBlocked: { type: ["boolean", "null"], description: "In phase checked: whether transfer.confirm with conflictMode stop refuses to start, because blocking is above 0; null in every other phase and for an export" },
     finishedAt: { type: ["integer", "null"] },
@@ -99,7 +127,7 @@ export const JOB: JsonSchema = {
     progress: { type: "object", properties: { total: { type: "integer" }, settled: { type: "integer" } }, required: ["total", "settled"] },
     notChecked: { type: "array", items: { type: "object", properties: { pipeline: { type: "string" }, step: { type: "string" } }, required: ["pipeline", "step"] } },
   },
-  required: ["id", "kind", "phase", "size", "received", "parts", "createdAt", "expiresAt", "failure", "manifest", "counts", "mode", "conflictMode", "includeBroken", "removeHiddenBlocks", "omitHiddenBlocks", "omittableBlockFields", "hiddenBlocks", "wave", "step", "summary", "overwrite", "broken", "blocking", "stopBlocked", "finishedAt", "notChecked"],
+  required: ["id", "kind", "phase", "size", "received", "parts", "createdAt", "expiresAt", "failure", "manifest", "counts", "mode", "conflictMode", "includeBroken", "removeHiddenBlocks", "omitHiddenBlocks", "omittableBlockFields", "hiddenBlocks", "wave", "step", "summary", "overwrite", "broken", "incomplete", "blocking", "stopBlocked", "finishedAt", "notChecked"],
 };
 
 /** The jobs that have not ended yet, as `transfer.running` answers them. */
@@ -152,7 +180,7 @@ export const REPORT: JsonSchema = {
           attempts: { type: "integer" },
           failure: { type: ["object", "null"], properties: { code: { type: "string" }, reason: { type: "string" }, step: { type: "string" }, message: { type: "string" }, fields: {} }, required: ["code"] },
           notes: { type: "array", items: { type: "object", properties: { reason: { type: "string" }, document: { type: "string" }, locale: { type: "string" }, field: { type: "string" }, value: { type: "string" }, written: { type: "string" } }, required: ["reason", "document"] } },
-          problems: { type: "object", properties: { missing: MISSING, broken: MISSING, cycle: { type: "array", items: { type: "string" } }, defer: { type: "array", items: { type: "string" } }, path: { type: "object" }, hiddenBlocks: HIDDEN_BLOCKS }, required: [] },
+          problems: { type: "object", properties: { missing: MISSING, broken: MISSING, cycle: { type: "array", items: { type: "string" } }, defer: { type: "array", items: { type: "string" } }, path: { type: "object" }, hiddenBlocks: HIDDEN_BLOCKS, incomplete: INCOMPLETE }, required: [] },
           overwrite: OVERWRITE_PLAN,
         },
         required: ["entry", "area", "collection", "locale", "sourceId", "targetId", "label", "check", "outcome", "reason", "passes", "attempts", "failure", "notes", "problems", "overwrite"],

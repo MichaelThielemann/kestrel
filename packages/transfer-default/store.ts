@@ -1,6 +1,7 @@
 import type { Document, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { FoundRef, ImportCheckStatus, ImportPathCheck, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
-import type { BrokenSummary, OverwritePlan, OverwriteSummary } from "./plan.ts";
+import type { ImportGaps } from "@michaelthielemann/kestrel-contracts/importGaps";
+import type { BrokenSummary, IncompleteSummary, OverwritePlan, OverwriteSummary } from "./plan.ts";
 import type { Part } from "./source.ts";
 
 export const JOBS = "transfer_jobs";
@@ -38,6 +39,7 @@ export const JOBS_SCHEMA: Schema = {
   summary: "json",
   overwrite: "json",
   broken: "json",
+  incomplete: "json",
   finishedAt: "number",
   kind: "string",
   plan: "json",
@@ -166,6 +168,8 @@ export interface EntryCheck {
   defer?: string[];
   /** For an entry of a collection the file marks as lacking hidden blocks: the marked fields of the stored document that hold hidden blocks, with how many, or `null` for each marked field when the document could not be read. */
   hiddenBlocks?: Array<{ field: string; count: number | null }>;
+  /** The empty required places the entry would bring into live content, and what the import does with the entry instead. */
+  incomplete?: ImportGaps;
 }
 
 /** Per area, how many entries the check pass or the import counted per status or outcome. */
@@ -222,6 +226,8 @@ export interface JobRow extends Document {
   overwrite?: OverwriteSummary | null;
   /** After the check pass of an import: how many entries an import without `includeBroken` skips with reason `broken-reference`; `null` before it. */
   broken?: BrokenSummary | null;
+  /** After the check pass of an import: how many entries it leaves out or writes offline because a required field is empty; `null` before it. */
+  incomplete?: IncompleteSummary | null;
   finishedAt: number | null;
   kind: JobKind;
   plan: ExportPlan | null;
@@ -297,4 +303,4 @@ export const UNSCHEDULED = {
 } as const satisfies Partial<EntryRow>;
 
 /** The members of a new job that only the check pass and the import set. */
-export const UNCHECKED = { mode: null, conflictMode: null, includeBroken: false, removeHiddenBlocks: false, omitHiddenBlockFields: null, hiddenBlocks: null, overwrite: null, broken: null, nonce: null, generation: 0, wave: null, waves: null, planned: false, busyAt: 0, summary: null, finishedAt: null, kind: "import", plan: null, runId: null, claimedAt: null, attempts: 0, exportLock: null } as const satisfies Partial<JobRow>;
+export const UNCHECKED = { mode: null, conflictMode: null, includeBroken: false, removeHiddenBlocks: false, omitHiddenBlockFields: null, hiddenBlocks: null, overwrite: null, broken: null, incomplete: null, nonce: null, generation: 0, wave: null, waves: null, planned: false, busyAt: 0, summary: null, finishedAt: null, kind: "import", plan: null, runId: null, claimedAt: null, attempts: 0, exportLock: null } as const satisfies Partial<JobRow>;

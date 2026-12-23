@@ -5,6 +5,9 @@ import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
+import type { Context } from "@michaelthielemann/kestrel/context";
+import { ok } from "@michaelthielemann/kestrel/result";
+import "@michaelthielemann/kestrel-contracts/transferContext";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import module from "./module.ts";
 
@@ -16,13 +19,22 @@ const TYPES = {
   settings: { kind: "single", fields: { title: { type: "text", required: true } } },
 };
 const PAGES = "content.complete:pages?status=published&initial=draft";
+const entries = defineModule({
+  name: "test/entries",
+  provides: [],
+  requires: [],
+  configSchema: z.object({}).strict(),
+  setup: async () => ({}),
+  steps: () => ({ load: async (ctx: Context) => ok({ ...ctx, params: { id: "1" }, transferJob: { mode: "import" as const, report: () => undefined } }) }),
+  describe: () => ({ load: { summary: "an entry of a transfer job", reads: [], writes: ["params.id", "transferJob"] } }),
+});
 const persistence = defineModule({ name: "persistence/fake", provides: [PERSISTENCE], requires: [], configSchema: z.object({}).strict(), setup: async () => createFakePersistence() });
 
 async function problemsOf(pipelines: Record<string, string[]>, config: Record<string, unknown> = {}): Promise<string> {
   const result = await checkBoot(
     {
-      config: { modules: [{ use: "./persistence" }, { use: "./content", config: { locales: ["de", "en"], defaultLocale: "de", types: TYPES, trashRetentionDays: 30, ...config } }], triggers: [], http: null },
-      modules: { "./persistence": persistence, "./content": module },
+      config: { modules: [{ use: "./persistence" }, { use: "./content", config: { locales: ["de", "en"], defaultLocale: "de", types: TYPES, trashRetentionDays: 30, ...config } }, { use: "./entries" }], triggers: [], http: null },
+      modules: { "./persistence": persistence, "./content": module, "./entries": entries },
       pipelines: Object.entries(pipelines).map(([name, steps]) => definePipeline({ name, steps })),
       logger: silentLogger,
     },
@@ -42,6 +54,9 @@ describe("content.complete: where boot lets it stand", () => {
         restorePage: ["content.loadTrash:pages", `${PAGES}&origin=trash`, "content.createWithId:pages", "content.dropTrash:pages"],
         restoreTranslation: ["content.loadTrash:news", "content.complete:news?status=published&initial=draft&origin=trash", "content.update:news", "content.dropTrash:news"],
         setSettings: ["content.complete:settings", "content.set:settings"],
+        importCreatePage: ["test.load", `${PAGES}&origin=import`, "content.createWithId:pages"],
+        importUpdatePage: ["test.load", `${PAGES}&origin=import`, "content.update:pages"],
+        importSetSettings: ["test.load", "content.complete:settings?origin=import", "content.set:settings"],
       }, { liveWhen: { pages: { status: "published" }, notes: { title: { ne: "x" } } } }),
     ).toBe("");
   });
@@ -66,6 +81,13 @@ describe("content.complete: where boot lets it stand", () => {
     expect(await restore("content.requireRestorable:pages")).toBe("");
     expect(await restore(`${question}&initial=published`)).toContain('initial must be another state than "published"');
     expect(await restore("content.requireRestorable:pages?initial=draft")).toContain("initial needs liveField and live");
+  });
+
+  it("refuses origin=import where no transfer job is told, and asks for it where one is", async () => {
+    expect(await problemsOf({ savePage: [`${PAGES}&origin=import`, "content.update:pages"] })).toContain(`pipeline "savePage" runs ${PAGES}&origin=import without a step before it that loads the entry of a transfer job`);
+    const without = await problemsOf({ importPage: ["test.load", PAGES, "content.createWithId:pages"] });
+    expect(without).toContain("before content.createWithId:pages and needs origin=import");
+    expect(without).not.toContain("origin=trash");
   });
 
   it("refuses the step behind the write", async () => {

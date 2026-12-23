@@ -2421,6 +2421,7 @@
         "content.purgeTrash",
         "content.expect",
         "content.complete",
+        "content.planComplete",
         "content.translationRefusals",
         "content.removeTranslation"
       ],
@@ -16138,6 +16139,37 @@
         },
         "errors": {
           "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "content.planComplete",
+      "module": "content/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "Judge a <arg> to import as content.complete with origin=import will, over the document importCheck names, and write the empty required fields of what would stand live to importGaps, with what becomes of the entry: it is written in the initial state, or not at all",
+        "reads": [
+          "params.locale?",
+          "payload",
+          "importCheck",
+          "importedDocument?"
+        ],
+        "writes": [
+          "importGaps?"
+        ],
+        "query": {
+          "locale": {
+            "type": "string",
+            "enum": [
+              "de",
+              "en"
+            ]
+          }
+        },
+        "errors": {
+          "400": "unknown locale"
         },
         "atomicSafe": true
       }

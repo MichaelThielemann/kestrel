@@ -117,7 +117,7 @@ function unlimitedPages(manifest: Manifest, pipelines: readonly string[], chunks
     .map((pipeline) => pipeline.name);
 }
 
-const ROUTE_WRITES = ["actor", "transferJob", "params", "body", "payload", "query", "files", "remap", "result?"];
+const ROUTE_WRITES = ["actor", "transferJob", "params", "body", "payload", "query", "files", "remap", "importedDocument?", "result?"];
 
 export default defineModule({
   name: "transfer/default",
@@ -323,7 +323,7 @@ export default defineModule({
     }),
 
     recordCheck: async (ctx: Context) => {
-      const recorded = await transfer.scheduler.recordCheck(ctx.runId, ctx.importCheck, ctx.foundRefs);
+      const recorded = await transfer.scheduler.recordCheck(ctx.runId, { check: ctx.importCheck, refs: ctx.foundRefs, gaps: ctx.importGaps });
       if (isErr(recorded)) return ctx.fail(recorded.error);
       return ok(ctx);
     },
@@ -515,8 +515,8 @@ export default defineModule({
     },
     recordCheck: {
       effect: "write",
-      summary: "Record the verdict of the check steps (importCheck) and the references found (foundRefs) on the entry this check run holds",
-      reads: ["importCheck?", "foundRefs?"],
+      summary: "Record the verdict of the check steps (importCheck), the references found (foundRefs) and the empty required fields (importGaps) on the entry this check run holds",
+      reads: ["importCheck?", "foundRefs?", "importGaps?"],
       writes: [],
       errors: { 409: "the run holds no entry of a check pass" },
     },

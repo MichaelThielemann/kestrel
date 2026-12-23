@@ -134,6 +134,7 @@ prefix).
 | `content.purgeTrash` | none |
 | `content.expect` | none |
 | `content.complete` | none |
+| `content.planComplete` | none |
 | `content.translationRefusals` | none |
 | `content.removeTranslation` | none |
 | `site.resolve` | none |

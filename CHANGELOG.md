@@ -752,6 +752,13 @@ section and later are checked against the rule reference.
   in the answer as `_incomplete`; `content.requireRestorable` takes the same `initial` and names both in its question.
   With `&origin=revision` the message says that the revision stays in the history. Boot refuses a pipeline in which the
   step does not judge what is stored. A pipeline without the step saves as before.
+- `transfer-default`, `content-default`: where the save pipelines run `content.complete`, an import puts no empty required
+  field into live content. An entry that would go live with a gap is written in the initial state, with the note
+  `incomplete` in its report; one that would replace live content, or whose type has no state that is not live, is
+  `skipped` with reason `incomplete`. The check pass names both before anything is written, per entry in
+  `problems.incomplete` and as counts in the job's `incomplete: { total, areas }`. The derived pipelines run
+  `content.complete` with `origin=import` and the new step `content.planComplete`; `contracts` declares what they pass on
+  as `importGaps` and `importedDocument` (`@michaelthielemann/kestrel-contracts/importGaps`).
 - `replication-sqlite`, `backup-blobstore`: with both on one database file and both restoring on start,
   `backup-blobstore` set up first now raises the boot warning `restore-order`, since after a lost disk the server would
   start from the backup and not from the replica. When that happens while the replica holds data, the start logs an
@@ -1442,6 +1449,9 @@ section and later are checked against the rule reference.
 - `workflow-default`: a missed schedule has the `details` of the condition that refused it where `workflow.status` has them,
   `blocked.details.locale`; they stood one level too deep, in `blocked.details.details.locale`. A schedule missed before the
   update keeps the old form until it is planned again or removed.
+- `transfer-default`: an import with `conflictMode` `overwrite` writes the translations of a stored document whose own entry
+  it leaves out, for broken references or hidden blocks, as the report of the check announced. They were skipped as
+  `parent-not-imported`.
 - `blobstore-filesystem`: calls that run at the same time no longer fail each other. `list` leaves out a file another call
   removes while it reads, and `put` and `move` create a folder again that another `remove` took away as empty, where each
   could end in an error.

@@ -476,7 +476,7 @@ describe("content.complete: its argument and its place", () => {
       ["pages?status=published&initial=published", /initial must be another state than "published"/],
       ["pages?status=published&category=x", /one status field/],
       ["pages?initial=draft", /initial needs the status field/],
-      ["pages?origin=elsewhere", /origin must be new, trash or revision/],
+      ["pages?origin=elsewhere", /origin must be new, trash, revision or import/],
       ["pages?status=published&origin=trash", /origin=trash needs initial/],
     ];
     for (const [argument, cause] of refused) expect(() => step(argument), argument).toThrow(cause);

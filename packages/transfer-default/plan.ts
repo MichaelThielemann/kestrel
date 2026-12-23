@@ -271,13 +271,31 @@ export interface BrokenSummary {
   areas: Record<string, number>;
 }
 
+/** Entries whose empty required fields keep them out of live content. */
+export interface IncompleteCounts {
+  /** Left out with reason `incomplete`, whatever the choices of the creator. */
+  skipped: number;
+  /** Written in the initial state by an import with `conflictMode` `skip` or `stop`. */
+  offline: number;
+  /** Written in the initial state by an import with `conflictMode` `overwrite`. */
+  offlineOverwrite: number;
+}
+
+/** {@link IncompleteCounts} for a whole job and per area, the areas named as in {@link summarize}. */
+export interface IncompleteSummary {
+  total: IncompleteCounts;
+  areas: Record<string, IncompleteCounts>;
+}
+
 /**
  * What an import with `conflictMode` `overwrite` does with every entry, decided by {@link planImport} itself under
  * each choice of `includeBroken` and `removeHiddenBlocks`, so the plan of a confirmed import and this answer cannot
  * differ; `broken` counts the entries skipped with reason `broken-reference` without `includeBroken`, which
- * {@link planImport} decides before the conflict mode, so the count holds for every conflict mode.
+ * {@link planImport} decides before the conflict mode, so the count holds for every conflict mode. `incomplete` counts
+ * the entries with empty required fields the same way, those written offline with `includeBroken` and
+ * `removeHiddenBlocks` on, without which the import writes fewer.
  */
-export function planOverwrite(rows: readonly PlanRow[], routes: readonly TransferRoute[]): { entries: Map<number, OverwritePlan>; summary: OverwriteSummary; broken: BrokenSummary } {
+export function planOverwrite(rows: readonly PlanRow[], routes: readonly TransferRoute[]): { entries: Map<number, OverwritePlan>; summary: OverwriteSummary; broken: BrokenSummary; incomplete: IncompleteSummary } {
   const under = (includeBroken: boolean, removeHiddenBlocks: boolean) => planImport(rows, routes, { conflictMode: "overwrite", includeBroken, removeHiddenBlocks }).decisions;
   const both = under(true, true);
   const plans = { neither: under(false, false), includeBroken: under(true, false), removeHiddenBlocks: under(false, true), both };
@@ -290,6 +308,23 @@ export function planOverwrite(rows: readonly PlanRow[], routes: readonly Transfe
   const empty = (): OverwriteCounts => ({ neither: 0, includeBroken: 0, removeHiddenBlocks: 0, both: 0 });
   const summary: OverwriteSummary = { total: empty(), areas: {} };
   const broken: BrokenSummary = { total: 0, areas: {} };
+  const none = (): IncompleteCounts => ({ skipped: 0, offline: 0, offlineOverwrite: 0 });
+  const incomplete: IncompleteSummary = { total: none(), areas: {} };
+  const kept = planImport(rows, routes, { conflictMode: "skip", includeBroken: true, removeHiddenBlocks: false }).decisions;
+  const countIncomplete = (row: PlanRow, area: string): void => {
+    const decision = both.get(row.n);
+    const offline = row.check?.incomplete?.action === "offline";
+    const found: IncompleteCounts = {
+      skipped: decision?.run === false && decision.reason === "incomplete" ? 1 : 0,
+      offline: offline && runs(kept, row.n) ? 1 : 0,
+      offlineOverwrite: offline && runs(both, row.n) ? 1 : 0,
+    };
+    for (const name of ["skipped", "offline", "offlineOverwrite"] as const) {
+      if (found[name] === 0) continue;
+      (incomplete.areas[area] ??= none())[name] += 1;
+      incomplete.total[name] += 1;
+    }
+  };
   for (const row of rows) {
     const area = row.area === "content" ? `content.${row.collection ?? ""}` : row.area;
     const without = plans.neither.get(row.n);
@@ -297,6 +332,7 @@ export function planOverwrite(rows: readonly PlanRow[], routes: readonly Transfe
       broken.areas[area] = (broken.areas[area] ?? 0) + 1;
       broken.total += 1;
     }
+    countIncomplete(row, area);
     const decision = both.get(row.n);
     if (decision === undefined) continue;
     const requires: OverwriteOption[] = [];
@@ -311,7 +347,7 @@ export function planOverwrite(rows: readonly PlanRow[], routes: readonly Transfe
     }
     summary.areas[area] = counts;
   }
-  return { entries, summary, broken };
+  return { entries, summary, broken, incomplete };
 }
 
 /**
@@ -334,6 +370,7 @@ export function planImport(rows: readonly PlanRow[], routes: readonly TransferRo
     const check = row.check;
     if (check === null) return skip("not-checked");
     if (check.status === "invalid") return skip(check.reason ?? "invalid");
+    if (check.incomplete?.action === "skip") return skip("incomplete");
     if ((check.broken ?? []).length > 0 && !choices.includeBroken) return skip("broken-reference");
     if (check.status === "unchanged") return { run: false, outcome: "unchanged" };
     if (check.status === "new") return own((route) => ({ run: true, route, wave, ...(check.defer && check.defer.length > 0 ? { defer: check.defer } : {}) }), write, row.collection ?? undefined);

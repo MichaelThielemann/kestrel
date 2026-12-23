@@ -97,6 +97,18 @@ function withOriginImport(spec: string): string {
   return /[?&]origin=/.test(spec) ? spec : `${spec}&origin=import`;
 }
 
+function withoutOrigin(spec: string): string {
+  const query = spec.indexOf("?");
+  if (query < 0) return spec;
+  const kept = spec.slice(query + 1).split("&").filter((part) => !part.startsWith("origin="));
+  return kept.length === 0 ? spec.slice(0, query) : `${spec.slice(0, query)}?${kept.join("&")}`;
+}
+
+function planComplete(spec: string, guarded: boolean): string {
+  const step = withoutOrigin(`content.planComplete${spec.slice(nameOf(spec).length)}`);
+  return guarded && step.includes("?") ? `${step}&guarded=true` : step;
+}
+
 const GUARDED_WRITES = new Set(["content.update", "content.set", "content.removeTranslation"]);
 
 function withoutPrecondition(spec: string): string {
@@ -117,6 +129,7 @@ function substitute(spec: string): string | null {
   if (name === "media.upload") return `media.uploadWithId${spec.slice(name.length)}`;
   if (name === "authn.createUser") return `authn.importUser${spec.slice(name.length)}`;
   if (name === "workflow.guard" || name === "revisions.keepLive") return withOriginImport(spec);
+  if (name === "content.complete") return withOriginImport(withoutOrigin(spec));
   return spec;
 }
 
@@ -141,17 +154,19 @@ function flat(entries: readonly PipelineEntry[]): string[] {
 function planSteps(save: readonly PipelineEntry[]): string[] {
   const steps = flat(save);
   const plans: string[] = [];
+  const judged: string[] = [];
   for (const spec of steps) {
     const name = nameOf(spec);
     const arg = argOf(spec);
     if ((name === "content.create" || name === "content.update" || name === "content.set") && arg !== undefined) plans.push(`content.planImport:${arg}`);
+    if (name === "content.complete" && arg !== undefined) judged.push(planComplete(spec, steps.some((other) => nameOf(other) === "workflow.guard" && argOf(other) === arg)));
     if (name === "media.upload") plans.push("media.planImport");
     if (name === "authn.createUser") plans.push("authn.planImport");
   }
   const routed = steps.find((spec) => nameOf(spec) === "site.indexPath");
   const routedArg = routed === undefined ? undefined : argOf(routed);
   if (routedArg !== undefined) plans.push(`site.planImport:${routedArg}`);
-  return [...new Set(plans)];
+  return [...new Set([...plans.filter((spec) => !spec.startsWith("site.")), ...judged, ...plans.filter((spec) => spec.startsWith("site."))])];
 }
 
 function remapStep(route: TransferRoute, save: readonly PipelineEntry[]): string | null {
@@ -181,12 +196,13 @@ function refuseRequestBound(derived: DerivedTransfer, source: string, steps: rea
  * export pipeline per export route, and the event trigger that runs each. An import pipeline is its save pipeline with the entry's origin changed: it starts with
  * `transfer.loadEntry:<pipeline>`, identifies the job's user with `authn.identifyActor` in place of `authn.requireUser`
  * and `authn.identifyUser`, drops `authn.requireRecentAuth` and `revisions.dropCopy`, so that an import never deletes a working copy, writes under the fixed id with `content.createWithId`,
- * `media.uploadWithId` and `authn.importUser`, runs `workflow.guard` and `revisions.keepLive` with `origin=import`, drops the argument
+ * `media.uploadWithId` and `authn.importUser`, runs `workflow.guard`, `revisions.keepLive` and `content.complete` with `origin=import`, drops the argument
  * `expectedUpdatedAt=required` of `content.update`, `content.set` and `content.removeTranslation`, since an import run
  * has read no document, and, for content whose save
  * pipeline checks references, rewrites ids with `references.remap`. A check pipeline runs the same prefix, the steps
  * before the first atomic group whose module `moduleOf` names as one that writes nothing (`authz/roles`,
- * `validate/jsonschema`, `sanitize/svg`), the owning module's `planImport` steps and `transfer.recordCheck`; without
+ * `validate/jsonschema`, `sanitize/svg`), the owning module's `planImport` steps, `content.planComplete` for a save pipeline
+ * with `content.complete`, and `transfer.recordCheck`; without
  * `moduleOf` no such step is checked. With `describe`, a save pipeline whose mirrored steps read the request (`token`,
  * `headers`, `ip`) is refused. An export pipeline is its read pipeline by the same rule: it starts with
  * `transfer.loadExportChunk:<pipeline>`, identifies the job's user with `authn.identifyActor`, drops
@@ -212,7 +228,7 @@ export function deriveTransferPipelines(saved: readonly PipelineDefinition[], ro
       const name = nameOf(spec);
       if (spec === load || name === "authn.identifyActor" || name === "references.remap" || CHECK_MODULES.has(moduleOf?.(name) ?? "")) {
         if (!check.includes(spec)) check.push(spec);
-      } else if (name !== "authn.importUser" && name !== "media.uploadWithId" && name !== "content.createWithId") {
+      } else if (name !== "authn.importUser" && name !== "media.uploadWithId" && name !== "content.createWithId" && name !== "content.complete") {
         derived.notChecked.push({ pipeline: checkPipelineOf(route.pipeline), step: spec });
       }
     }

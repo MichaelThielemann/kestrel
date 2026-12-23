@@ -75,6 +75,10 @@ export interface Save {
   /** What is stored before the write; `null` when the write stores the document first. */
   stored: StoredDocument | null;
   given: Readonly<Record<string, unknown>>;
+  /** Languages other writes bring the document in, so that this one does not answer for them. */
+  elsewhere?: readonly string[];
+  /** Whether another write stores the document first, so that a shared field this one leaves out may be filled by then. */
+  follows?: boolean;
 }
 
 /** What a write leaves empty in live content, and the languages whose gaps only a value closes, since removing them is not possible. */
@@ -109,7 +113,7 @@ export function createJudge(content: JudgingInstance, { type, status }: Pick<Com
 
   const isLive: Judge["isLive"] = (document) => document !== null && (status === undefined || document[status.field] === status.live);
 
-  const standingLive = ({ saved, stored, given }: Save): JudgedDocument[] => {
+  const standingLive = ({ saved, stored, given, elsewhere = [], follows = false }: Save): JudgedDocument[] => {
     const before = stored?.(saved) ?? null;
     const replaces = single || before === null;
     const patch = new Map(names.flatMap((name) => {
@@ -125,10 +129,10 @@ export function createJudge(content: JudgingInstance, { type, status }: Pick<Com
     const goesLive = status !== undefined && !perLocale && isLive(after) && !isLive(before);
 
     const judged: JudgedDocument[] = [];
-    if (isLive(after) && (before === null || perLocale || saved === undefined || inUse(saved) || translates)) judged.push({ ...(saved === undefined ? {} : { locale: saved }), document: after });
+    if (isLive(after) && (before === null || perLocale || saved === undefined || inUse(saved) || translates)) judged.push({ ...(saved === undefined ? {} : { locale: saved }), document: after, ...(follows ? { only: names.filter((name) => !shared.has(name) || Object.hasOwn(given, name)) } : {}) });
     if (decisive.length === 0 || (!goesLive && changed.length === 0) || (!perLocale && !isLive(after))) return judged;
     for (const locale of model.locales ?? []) {
-      if (locale === saved || (!perLocale && !inUse(locale))) continue;
+      if (locale === saved || (!perLocale && !inUse(locale)) || (goesLive && elsewhere.includes(locale))) continue;
       const other = stored?.(locale) ?? null;
       if (perLocale && !isLive(other)) continue;
       judged.push({ locale, document: { ...other, ...Object.fromEntries(sharedPatch) }, ...(goesLive ? {} : { only: changed }) });
