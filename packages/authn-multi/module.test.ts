@@ -13,7 +13,7 @@ import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { createAuthnMulti, hashPassword, type AuthnMulti } from "./impl.ts";
-import { BACKGROUND_HEADER } from "@michaelthielemann/kestrel-contracts/helpers/session";
+import { ACCOUNT_HEADER, BACKGROUND_HEADER, OTHER_ACCOUNT_REASON } from "@michaelthielemann/kestrel-contracts/helpers/session";
 import module, { configSchema } from "./module.ts";
 import { provesObjectBinding } from "../../scripts/objectBinding.globalSetup.ts";
 
@@ -433,6 +433,18 @@ describe("authn/multi idle limit through the steps", () => {
     expect(bare.status).toBe(401);
   });
 
+  it("leaves the idle clock running for a request refused for another account, and moves it on for the right one", async () => {
+    const { instance, token, clock } = await signedIn(900);
+    const run = (account: string) => runPipeline(loadSessionPipeline, { headers: { authorization: `Bearer ${token}`, [ACCOUNT_HEADER]: account } }, { modules: [{ module, instance }] });
+    const me = await runPipeline(loadIdentityPipeline, { headers: { authorization: `Bearer ${token}`, [BACKGROUND_HEADER]: "1" } }, { modules: [{ module, instance }] });
+    const id = boundaryCast<{ id: string }>(me.result, "json").id;
+    clock.t += 600_000;
+    expect((await run("someone-else")).status).toBe(409);
+    const quiet = await runPipeline(loadSessionPipeline, { headers: { authorization: `Bearer ${token}`, [BACKGROUND_HEADER]: "1" } }, { modules: [{ module, instance }] });
+    expect(quiet.result).toMatchObject({ idleRemainingSeconds: 300 });
+    expect((await run(id)).result).toMatchObject({ idleRemainingSeconds: 900 });
+  });
+
   it("takes idleTimeoutSeconds only as a whole number of at least 120 and adds no default", () => {
     expect(configSchema.parse({}).idleTimeoutSeconds).toBeUndefined();
     expect(configSchema.parse({ idleTimeoutSeconds: 900 }).idleTimeoutSeconds).toBe(900);
@@ -476,5 +488,32 @@ describe("authn/multi declared claims", () => {
     expect(loaded.status).toBe(200);
     expectDeclared(boundaryCast<{ claims: Record<string, unknown> }>(loaded.result, "json").claims, declaredClaims(instance, "loadIdentity"));
     expect(declaredClaims(instance, "loadIdentity")).toEqual(declaredClaims(instance, "login"));
+  });
+});
+
+describe("authn/multi account named by the request", () => {
+  it("refuses a read and a write once the session is another account's, without naming either in the answer or the log", async () => {
+    const { instance } = await boot();
+    const signIn = async (username: string) => {
+      await runPipeline(createUserPipeline, { body: { username, password: "long-enough" } }, { modules: [{ module, instance }] });
+      const loggedIn = await runPipeline(loginPipeline, { body: { username, password: "long-enough" } }, { modules: [{ module, instance }] });
+      return boundaryCast<{ token: string; identity: { id: string } }>(loggedIn.result, "json");
+    };
+    const alice = await signIn("alice");
+    const bob = await signIn("robert");
+    const lines: string[] = [];
+    const record = (message: string, data?: Record<string, unknown>): void => void lines.push(`${message} ${JSON.stringify(data)}`);
+    const logger = { step: (entry: unknown): void => void lines.push(JSON.stringify(entry)), info: record, warn: record, error: record };
+    for (const [pipeline, name] of [[identifyPipeline, "GET /me"], [requirePipeline, "PUT /me"]] as const) {
+      const run = (token: string) => runPipeline(pipeline, { trigger: { kind: "http", name }, headers: { authorization: `Bearer ${token}`, [ACCOUNT_HEADER]: alice.identity.id } }, { modules: [{ module, instance }], logger });
+      expect((await run(alice.token)).status).toBe(200);
+      const refused = await run(bob.token);
+      expect(refused).toMatchObject({ status: 409, code: "CONFLICT", details: { reason: OTHER_ACCOUNT_REASON } });
+      expect(lines.length).toBeGreaterThan(0);
+      const seen = JSON.stringify(refused) + lines.join("\n");
+      for (const secret of [alice.identity.id, bob.identity.id, "alice", "robert"]) expect(seen).not.toContain(secret);
+    }
+    const signedOut = await runPipeline(identifyPipeline, { headers: { [ACCOUNT_HEADER]: alice.identity.id } }, { modules: [{ module, instance }] });
+    expect(signedOut.status).toBe(401);
   });
 });

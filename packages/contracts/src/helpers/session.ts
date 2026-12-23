@@ -1,8 +1,8 @@
 import type { Context, Step, Trigger } from "@michaelthielemann/kestrel/context";
 import type { StepDescription } from "@michaelthielemann/kestrel/defineModule";
-import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import { err, isErr, ok } from "@michaelthielemann/kestrel/result";
 import type { Authn, AuthnError, Identity } from "../authn.ts";
-import type { Result } from "../errors.ts";
+import { failure, type KestrelError, type Result } from "../errors.ts";
 
 /** The name of the session cookie when it is not marked `Secure` (plain-HTTP development only). */
 export const SESSION_COOKIE = "kestrel_token";
@@ -103,6 +103,22 @@ export function isBackgroundRequest(headers: Record<string, string>): boolean {
   return value !== undefined && value.trim() !== "";
 }
 
+/**
+ * The optional request header naming the id of the account the caller expects to act as, as `loadIdentity` answered
+ * it. `identifyUser` and `requireUser` then answer `CONFLICT` with `OTHER_ACCOUNT_REASON` when the session belongs to
+ * another account, and `UNAUTHENTICATED` when there is no session. An empty value counts as no header. The header
+ * only ever refuses a request.
+ */
+export const ACCOUNT_HEADER = "x-kestrel-account";
+
+/** The `details.reason` of the `CONFLICT` answered when the session belongs to another account than `ACCOUNT_HEADER` names. */
+export const OTHER_ACCOUNT_REASON = "otherAccount";
+
+function expectedAccount(headers: Record<string, string>): string | undefined {
+  const value = headers[ACCOUNT_HEADER];
+  return value === undefined || value.trim() === "" ? undefined : value;
+}
+
 /** The message of an `UNAUTHENTICATED` answer of a step that finds no valid session. */
 export const NOT_AUTHENTICATED = "authn: not authenticated, no valid session; sign in again";
 
@@ -125,7 +141,8 @@ export interface SessionSteps {
  * cookie is written with, called only while a step runs, so the steps can be listed before the module is set up:
  * `identifyUser` and `requireUser` read the token from a bearer header or the session cookie, refuse a
  * cross-origin state-changing request authenticated by the cookie and resolve a request with `BACKGROUND_HEADER`
- * through `resolveWithoutActivity` when the module has it, `loadIdentity` answers the identity, and
+ * through `resolveWithoutActivity` when the module has it, and check `ACCOUNT_HEADER` after the origin and the
+ * session, a refused request being no activity of the session; `loadIdentity` answers the identity, and
  * `logout` ends the session and removes the cookie. The module keeps its own `login`.
  */
 export function sessionSteps(authn: SessionAuthn, cookie: () => SessionCookieOptions): SessionSteps {
@@ -135,14 +152,29 @@ export function sessionSteps(authn: SessionAuthn, cookie: () => SessionCookieOpt
     const refused = found.source === "cookie" ? crossOriginRefusal(ctx.trigger, ctx.headers) : undefined;
     return refused === undefined ? { token: found.token } : { token: found.token, refused };
   };
-  const resolve = (ctx: Context, token: string): Promise<Result<Identity | null, AuthnError>> =>
-    authn.resolveWithoutActivity !== undefined && isBackgroundRequest(ctx.headers) ? authn.resolveWithoutActivity(token) : authn.resolve(token);
+  const resolve = (token: string, quiet: boolean): Promise<Result<Identity | null, AuthnError>> =>
+    quiet && authn.resolveWithoutActivity !== undefined ? authn.resolveWithoutActivity(token) : authn.resolve(token);
+  const unauthenticated = () => err(failure("UNAUTHENTICATED", NOT_AUTHENTICATED));
+  const sessionOf = async (ctx: Context, token: string): Promise<Result<Identity | null, KestrelError>> => {
+    const background = isBackgroundRequest(ctx.headers);
+    const account = expectedAccount(ctx.headers);
+    if (account === undefined) return resolve(token, background);
+    const found = await resolve(token, true);
+    if (isErr(found)) return found;
+    if (!found.value) return unauthenticated();
+    if (found.value.id !== account) {
+      return err(failure("CONFLICT", "authn: request refused, the session belongs to another account than the one the page was loaded for", { details: { reason: OTHER_ACCOUNT_REASON }, hint: "reload the page" }));
+    }
+    if (background || authn.resolveWithoutActivity === undefined) return found;
+    const counted = await authn.resolve(token);
+    return isErr(counted) || counted.value ? counted : unauthenticated();
+  };
   return {
     identifyUser: async (ctx: Context) => {
       const found = tokenOf(ctx);
-      if (!found) return ok(ctx);
+      if (!found) return expectedAccount(ctx.headers) === undefined ? ok(ctx) : ctx.fail("UNAUTHENTICATED", NOT_AUTHENTICATED);
       if (found.refused !== undefined) return ctx.fail("FORBIDDEN", found.refused);
-      const identity = await resolve(ctx, found.token);
+      const identity = await sessionOf(ctx, found.token);
       if (isErr(identity)) return ctx.fail(identity.error);
       return ok(identity.value ? { ...ctx, token: found.token, identity: identity.value } : ctx);
     },
@@ -150,7 +182,7 @@ export function sessionSteps(authn: SessionAuthn, cookie: () => SessionCookieOpt
       const found = tokenOf(ctx);
       if (!found) return ctx.fail("UNAUTHENTICATED", NOT_AUTHENTICATED);
       if (found.refused !== undefined) return ctx.fail("FORBIDDEN", found.refused);
-      const identity = await resolve(ctx, found.token);
+      const identity = await sessionOf(ctx, found.token);
       if (isErr(identity)) return ctx.fail(identity.error);
       if (!identity.value) return ctx.fail("UNAUTHENTICATED", NOT_AUTHENTICATED);
       return ok({ ...ctx, token: found.token, identity: identity.value });
@@ -170,11 +202,12 @@ export function sessionSteps(authn: SessionAuthn, cookie: () => SessionCookieOpt
 
 const IDENTITY_SCHEMA = { type: "object", properties: { id: { type: "string" }, claims: { type: "object", additionalProperties: true } }, required: ["id", "claims"] };
 const CROSS_ORIGIN = "a state-changing request authenticated by the session cookie is not from the same origin";
+const OTHER_ACCOUNT = "the session belongs to another account than the one the request names";
 
 /** The `describe` entries of the steps `sessionSteps` builds. */
 export const sessionStepDescriptions: Readonly<Record<keyof SessionSteps, StepDescription>> = {
-  identifyUser: { effect: "read", summary: "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin", reads: [], writes: ["token?", "identity?"], security: "optional", errors: { 403: CROSS_ORIGIN } },
-  requireUser: { effect: "read", summary: "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin", reads: [], writes: ["token", "identity"], security: "required", errors: { 401: "not authenticated", 403: CROSS_ORIGIN } },
+  identifyUser: { effect: "read", summary: `Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin, and with ${ACCOUNT_HEADER} a session of that account`, reads: [], writes: ["token?", "identity?"], security: "optional", errors: { 401: `no valid session, although the request names an account with ${ACCOUNT_HEADER}`, 403: CROSS_ORIGIN, 409: OTHER_ACCOUNT } },
+  requireUser: { effect: "read", summary: `Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with ${ACCOUNT_HEADER} a session of that account`, reads: [], writes: ["token", "identity"], security: "required", errors: { 401: "not authenticated", 403: CROSS_ORIGIN, 409: OTHER_ACCOUNT } },
   loadIdentity: { effect: "none", summary: "Current identity", reads: ["identity"], writes: ["result"], output: IDENTITY_SCHEMA, errors: { 401: "not authenticated" } },
   logout: { effect: "write", summary: "End the current session and remove the session cookie", reads: ["token"], writes: ["responseHeaders", "result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 401: "not authenticated" } },
 };

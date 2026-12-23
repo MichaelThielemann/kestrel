@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createContext } from "@michaelthielemann/kestrel/context";
 import { expectErr, expectOk } from "../testing/result.ts";
 import { createAuthnFake } from "../testing/fakeAuthn.ts";
-import { BACKGROUND_HEADER, clearedSessionCookie, isBackgroundRequest, NOT_AUTHENTICATED, requestToken, sessionCookie, sessionCookieName, sessionStepDescriptions, sessionSteps } from "./session.ts";
+import { ACCOUNT_HEADER, BACKGROUND_HEADER, clearedSessionCookie, isBackgroundRequest, NOT_AUTHENTICATED, OTHER_ACCOUNT_REASON, requestToken, sessionCookie, sessionCookieName, sessionStepDescriptions, sessionSteps } from "./session.ts";
 
 describe("session cookie names", () => {
   it("uses the __Host- prefix whenever the cookie is Secure, and the plain name only without Secure", () => {
@@ -107,5 +107,115 @@ describe("session steps without a session", () => {
       expect(result.ok ? null : result.error.message).toBe("authn: not authenticated, no valid session; sign in again");
     }
     expect(NOT_AUTHENTICATED).toBe("authn: not authenticated, no valid session; sign in again");
+  });
+});
+
+describe("session steps with the account the page was loaded for", () => {
+  const cookie = { maxAgeSeconds: 60, secure: false };
+  const ctx = (name: string, headers: Record<string, string>) => createContext({ trigger: { kind: "http", name }, payload: {}, params: {}, headers });
+  const both = ["identifyUser", "requireUser"] as const;
+
+  async function signedIn(tracks: boolean) {
+    const fake = createAuthnFake("alice", "long-enough");
+    const session = expectOk(await fake.login({ username: "alice", password: "long-enough" }));
+    const calls: string[] = [];
+    const resolve = (token: string) => (calls.push("activity"), fake.resolve(token));
+    const logout = (token: string) => fake.logout(token);
+    const quiet = (token: string) => (calls.push("quiet"), fake.resolve(token));
+    const authn = tracks ? { resolve, logout, resolveWithoutActivity: quiet } : { resolve, logout };
+    return { steps: sessionSteps(authn, () => cookie), calls, token: session?.token ?? "", bearer: { authorization: `Bearer ${session?.token ?? ""}` } };
+  }
+
+  it("is named x-kestrel-account", () => {
+    expect(ACCOUNT_HEADER).toBe("x-kestrel-account");
+    expect(OTHER_ACCOUNT_REASON).toBe("otherAccount");
+  });
+
+  it("passes a read and a write of the account the session belongs to", async () => {
+    const { steps, token, bearer } = await signedIn(true);
+    for (const step of both) {
+      for (const [name, headers] of [["GET /pages", bearer], ["PUT /pages", { cookie: `kestrel_token=${token}`, "sec-fetch-site": "same-origin" }]] as const) {
+        expect(expectOk(await steps[step](ctx(name, { ...headers, [ACCOUNT_HEADER]: "alice" }))).identity?.id).toBe("alice");
+      }
+    }
+  });
+
+  it("refuses a read and a write of another account as a conflict that names no account", async () => {
+    const { steps, token, bearer } = await signedIn(true);
+    for (const step of both) {
+      for (const [name, headers] of [["GET /pages", bearer], ["PUT /pages", { cookie: `kestrel_token=${token}`, "sec-fetch-site": "same-origin" }]] as const) {
+        const error = expectErr(await steps[step](ctx(name, { ...headers, [ACCOUNT_HEADER]: "mallory-9" })), "CONFLICT");
+        expect(error).toEqual({ code: "CONFLICT", status: 409, retryable: false, message: "authn: request refused, the session belongs to another account than the one the page was loaded for", hint: "reload the page", details: { reason: OTHER_ACCOUNT_REASON } });
+        expect(JSON.stringify(error)).not.toMatch(/alice|mallory/);
+      }
+    }
+  });
+
+  it("refuses a header sent twice or very long, even when it starts with the right account", async () => {
+    const { steps, bearer } = await signedIn(true);
+    for (const value of ["alice, alice", "alice, mallory-9", `alice${"x".repeat(100_000)}`]) {
+      for (const step of both) {
+        const error = expectErr(await steps[step](ctx("GET /pages", { ...bearer, [ACCOUNT_HEADER]: value })), "CONFLICT");
+        expect(JSON.stringify(error).length).toBeLessThan(300);
+      }
+    }
+  });
+
+  it("answers 401 from both steps when a request with the header has no session", async () => {
+    const { steps } = await signedIn(true);
+    for (const step of both) {
+      for (const headers of [{}, { authorization: "Bearer ended" }, { cookie: "kestrel_token=ended" }]) {
+        const error = expectErr(await steps[step](ctx("GET /pages", { ...headers, [ACCOUNT_HEADER]: "alice" })), "UNAUTHENTICATED");
+        expect(error.message).toBe(NOT_AUTHENTICATED);
+      }
+    }
+  });
+
+  it("changes nothing without the header or with an empty one", async () => {
+    for (const headers of [{}, { [ACCOUNT_HEADER]: "" }, { [ACCOUNT_HEADER]: "  " }]) {
+      const { steps, bearer, calls } = await signedIn(true);
+      expect(expectOk(await steps.identifyUser(ctx("GET /pages", headers))).identity).toBeUndefined();
+      expect(expectOk(await steps.identifyUser(ctx("GET /pages", { ...headers, authorization: "Bearer ended" }))).identity).toBeUndefined();
+      expectErr(await steps.requireUser(ctx("GET /pages", headers)), "UNAUTHENTICATED");
+      calls.length = 0;
+      expect(expectOk(await steps.requireUser(ctx("GET /pages", { ...bearer, ...headers }))).identity?.id).toBe("alice");
+      expect(calls).toEqual(["activity"]);
+    }
+  });
+
+  it("checks the origin before the account", async () => {
+    const { steps, token, calls } = await signedIn(true);
+    for (const step of both) {
+      expectErr(await steps[step](ctx("PUT /pages", { cookie: `kestrel_token=${token}`, "sec-fetch-site": "cross-site", [ACCOUNT_HEADER]: "mallory-9" })), "FORBIDDEN");
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("counts activity only for a request it lets pass that is not a background one", async () => {
+    const { steps, bearer, calls } = await signedIn(true);
+    expectErr(await steps.requireUser(ctx("GET /pages", { ...bearer, [ACCOUNT_HEADER]: "mallory-9" })), "CONFLICT");
+    expect(calls).toEqual(["quiet"]);
+    calls.length = 0;
+    expectOk(await steps.requireUser(ctx("GET /pages", { ...bearer, [ACCOUNT_HEADER]: "alice" })));
+    expect(calls).toEqual(["quiet", "activity"]);
+    calls.length = 0;
+    expectOk(await steps.requireUser(ctx("GET /pages", { ...bearer, [ACCOUNT_HEADER]: "alice", [BACKGROUND_HEADER]: "1" })));
+    expect(calls).toEqual(["quiet"]);
+  });
+
+  it("works with a module that does not track activity", async () => {
+    const { steps, bearer, calls } = await signedIn(false);
+    expectErr(await steps.requireUser(ctx("GET /pages", { ...bearer, [ACCOUNT_HEADER]: "mallory-9" })), "CONFLICT");
+    calls.length = 0;
+    expectOk(await steps.requireUser(ctx("GET /pages", { ...bearer, [ACCOUNT_HEADER]: "alice" })));
+    expect(calls).toEqual(["activity"]);
+  });
+
+  it("names the new answers in the description of both steps", () => {
+    for (const step of both) {
+      expect(sessionStepDescriptions[step].summary).toContain(ACCOUNT_HEADER);
+      expect(sessionStepDescriptions[step].errors?.[409]).toBe("the session belongs to another account than the one the request names");
+      expect(sessionStepDescriptions[step].errors?.[401]).toBeDefined();
+    }
   });
 });

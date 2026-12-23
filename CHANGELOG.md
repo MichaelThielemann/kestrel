@@ -666,6 +666,11 @@ section and later are checked against the rule reference.
 - `replication-sqlite`: after a snapshot the store refused at the only attempt, before it took a byte, the next sync ships
   frames without removing anything, so a key without the right to delete is enough. After any other failure, a thrown one
   and one after several attempts included, the snapshot is remembered and removed first.
+- `authn-single`, `authn-multi`: a request may name the account it expects to act as, in the optional header
+  `x-kestrel-account` (the `id` of `GET /me`). `authn.identifyUser` and `authn.requireUser` then answer `409 CONFLICT`
+  with `details.reason` `otherAccount` when the session belongs to another account, without counting the request as
+  activity, and `401` when there is no session. Without the header nothing changes. `contracts`: `helpers/session`
+  exports `ACCOUNT_HEADER` and `OTHER_ACCOUNT_REASON`.
 - `core`: a `KestrelError` may carry a `hint`, what the operator can do about the cause, given to `failure()` and
   `customFailure()`. It is written to the log line only; no answer, run result or observer event carries it.
 - `core`: every line of a run carries `requestId` beside `runId` when it goes back to a request. A run an event starts

@@ -179,7 +179,7 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses for 
 
   it("runs no refusing step in the shipped translation delete that the answer does not cover", () => {
     const refusing = kestrel?.describe().pipelines.find((pipeline) => pipeline.name === "deletePageTranslation")?.steps.filter((step) => step.description.errors?.[409] !== undefined).map((step) => step.spec);
-    expect(refusing).toEqual([...(variant.workflow ? ["workflow.guard:pages?write=removeTranslation"] : []), "content.removeTranslation:pages", "site.indexPath:pages"]);
+    expect(refusing).toEqual(["authn.requireUser", ...(variant.workflow ? ["workflow.guard:pages?write=removeTranslation"] : []), "content.removeTranslation:pages", "site.indexPath:pages"]);
   });
 
   it("refuses nothing for a draft translation nothing depends on", async () => {

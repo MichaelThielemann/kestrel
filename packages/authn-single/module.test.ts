@@ -9,6 +9,7 @@ import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { hashPassword } from "./impl.ts";
+import { ACCOUNT_HEADER, OTHER_ACCOUNT_REASON } from "@michaelthielemann/kestrel-contracts/helpers/session";
 import module, { configSchema } from "./module.ts";
 
 authnStepsContractTests(async () => {
@@ -174,5 +175,19 @@ describe("authn/single declared claims", () => {
     expect(loaded.status).toBe(200);
     expectDeclared(boundaryCast<{ claims: Record<string, unknown> }>(loaded.result, "json").claims, declaredClaims(instance, "loadIdentity"));
     expect(declaredClaims(instance, "loadIdentity")).toEqual(declaredClaims(instance, "login"));
+  });
+});
+
+describe("authn/single account named by the request", () => {
+  it("passes the configured user, refuses any other account, and answers 401 without a session", async () => {
+    const instance = await boot();
+    const loggedIn = await runPipeline(loginPipeline, { body: { username: "admin", password: "secret" } }, { modules: [{ module, instance }] });
+    const authorization = `Bearer ${boundaryCast<{ token: string }>(loggedIn.result, "json").token}`;
+    for (const pipeline of [identifyPipeline, requirePipeline]) {
+      const run = (headers: Record<string, string>) => runPipeline(pipeline, { headers }, { modules: [{ module, instance }] });
+      expect((await run({ authorization, [ACCOUNT_HEADER]: "admin" })).status).toBe(200);
+      expect(await run({ authorization, [ACCOUNT_HEADER]: "someone-else" })).toMatchObject({ status: 409, code: "CONFLICT", details: { reason: OTHER_ACCOUNT_REASON } });
+      expect((await run({ [ACCOUNT_HEADER]: "admin" })).status).toBe(401);
+    }
   });
 });

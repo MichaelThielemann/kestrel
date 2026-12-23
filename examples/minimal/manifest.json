@@ -13033,7 +13033,7 @@
       "factory": false,
       "description": {
         "effect": "read",
-        "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin",
+        "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
         "reads": [],
         "writes": [
           "token?",
@@ -13041,7 +13041,9 @@
         ],
         "security": "optional",
         "errors": {
-          "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+          "401": "no valid session, although the request names an account with x-kestrel-account",
+          "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+          "409": "the session belongs to another account than the one the request names"
         }
       }
     },
@@ -13051,7 +13053,7 @@
       "factory": false,
       "description": {
         "effect": "read",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
         "reads": [],
         "writes": [
           "token",
@@ -13060,7 +13062,8 @@
         "security": "required",
         "errors": {
           "401": "not authenticated",
-          "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+          "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+          "409": "the session belongs to another account than the one the request names"
         }
       }
     },
@@ -22880,7 +22883,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -22889,7 +22892,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -23024,7 +23028,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -23033,7 +23037,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -23221,7 +23226,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -23230,7 +23235,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -23360,7 +23366,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -23369,7 +23375,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -23494,7 +23501,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -23503,7 +23510,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -23683,7 +23691,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -23692,7 +23700,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -23797,7 +23806,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -23806,7 +23815,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -23943,7 +23953,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -23952,7 +23962,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -24045,7 +24056,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -24054,7 +24065,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -24387,7 +24399,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -24396,7 +24408,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -24917,7 +24930,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -24926,7 +24939,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -25180,7 +25194,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -25189,7 +25203,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -25388,7 +25403,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -25397,7 +25412,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -25608,7 +25624,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -25617,7 +25633,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -25879,7 +25896,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -25888,7 +25905,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -26109,7 +26127,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -26118,7 +26136,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -26444,7 +26463,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -26453,7 +26472,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -26744,7 +26764,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -26753,7 +26773,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -27136,7 +27157,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -27145,7 +27166,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -27380,7 +27402,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token?",
@@ -27388,7 +27410,9 @@
             ],
             "security": "optional",
             "errors": {
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "401": "no valid session, although the request names an account with x-kestrel-account",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -27522,7 +27546,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -27531,7 +27555,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -27858,7 +27883,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -27867,7 +27892,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -27964,7 +27990,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -27973,7 +27999,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -28427,7 +28454,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token?",
@@ -28435,7 +28462,9 @@
             ],
             "security": "optional",
             "errors": {
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "401": "no valid session, although the request names an account with x-kestrel-account",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -29096,7 +29125,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token?",
@@ -29104,7 +29133,9 @@
             ],
             "security": "optional",
             "errors": {
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "401": "no valid session, although the request names an account with x-kestrel-account",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -29203,7 +29234,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token?",
@@ -29211,7 +29242,9 @@
             ],
             "security": "optional",
             "errors": {
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "401": "no valid session, although the request names an account with x-kestrel-account",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -29362,7 +29395,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -29371,7 +29404,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -29469,7 +29503,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -29478,7 +29512,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -29840,7 +29875,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -29849,7 +29884,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -29965,7 +30001,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -29974,7 +30010,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -30036,7 +30073,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -30045,7 +30082,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -30647,7 +30685,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -30656,7 +30694,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -30969,7 +31008,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -30978,7 +31017,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -31155,7 +31195,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -31164,7 +31204,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -31245,7 +31286,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -31254,7 +31295,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -31498,7 +31540,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -31507,7 +31549,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -31664,7 +31707,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -31673,7 +31716,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -31770,7 +31814,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -31779,7 +31823,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -31899,7 +31944,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token?",
@@ -31907,7 +31952,9 @@
             ],
             "security": "optional",
             "errors": {
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "401": "no valid session, although the request names an account with x-kestrel-account",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -32629,7 +32676,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -32638,7 +32685,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -32725,7 +32773,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -32734,7 +32782,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -33071,7 +33120,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -33080,7 +33129,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -33196,7 +33246,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -33205,7 +33255,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -33376,7 +33427,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token?",
@@ -33384,7 +33435,9 @@
             ],
             "security": "optional",
             "errors": {
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "401": "no valid session, although the request names an account with x-kestrel-account",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -33679,7 +33732,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -33688,7 +33741,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -33765,7 +33819,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -33774,7 +33828,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -34092,7 +34147,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -34101,7 +34156,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -34257,7 +34313,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -34266,7 +34322,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -34354,7 +34411,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -34363,7 +34420,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -34473,7 +34531,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -34482,7 +34540,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -34650,7 +34709,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -34659,7 +34718,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -34882,7 +34942,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -34891,7 +34951,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -35117,7 +35178,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -35126,7 +35187,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -35363,7 +35425,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -35372,7 +35434,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -35579,7 +35642,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -35588,7 +35651,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -35901,7 +35965,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -35910,7 +35974,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -36113,7 +36178,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -36122,7 +36187,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -36315,7 +36381,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -36324,7 +36390,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -36519,7 +36586,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -36528,7 +36595,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -36908,7 +36976,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -36917,7 +36985,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -37180,7 +37249,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -37189,7 +37258,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -37348,7 +37418,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -37357,7 +37427,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -37939,7 +38010,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -37948,7 +38019,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -38295,7 +38367,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -38304,7 +38376,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -38523,7 +38596,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -38532,7 +38605,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -38678,7 +38752,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token?",
@@ -38686,7 +38760,9 @@
             ],
             "security": "optional",
             "errors": {
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "401": "no valid session, although the request names an account with x-kestrel-account",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -39252,7 +39328,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -39261,7 +39337,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -39339,7 +39416,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -39348,7 +39425,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -39643,7 +39721,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -39652,7 +39730,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -39730,7 +39809,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -39739,7 +39818,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -40050,7 +40130,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -40059,7 +40139,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -40220,7 +40301,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -40229,7 +40310,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -40355,7 +40437,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -40364,7 +40446,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -40541,7 +40624,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -40550,7 +40633,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -40729,7 +40813,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -40738,7 +40822,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -40831,7 +40916,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -40840,7 +40925,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -40967,7 +41053,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -40976,7 +41062,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -41054,7 +41141,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -41063,7 +41150,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -41227,7 +41315,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token?",
@@ -41235,7 +41323,9 @@
             ],
             "security": "optional",
             "errors": {
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "401": "no valid session, although the request names an account with x-kestrel-account",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -41576,7 +41666,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -41585,7 +41675,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -41894,7 +41985,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -41903,7 +41994,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -42741,7 +42833,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -42750,7 +42842,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -42967,7 +43060,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -42976,7 +43069,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -43141,7 +43235,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -43150,7 +43244,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -43419,7 +43514,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -43428,7 +43523,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -43824,7 +43920,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -43833,7 +43929,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -44006,7 +44103,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -44015,7 +44112,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -44242,7 +44340,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token?",
@@ -44250,7 +44348,9 @@
             ],
             "security": "optional",
             "errors": {
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "401": "no valid session, although the request names an account with x-kestrel-account",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -44334,7 +44434,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token?",
@@ -44342,7 +44442,9 @@
             ],
             "security": "optional",
             "errors": {
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "401": "no valid session, although the request names an account with x-kestrel-account",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -44478,7 +44580,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -44487,7 +44589,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -45688,7 +45791,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -45697,7 +45800,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -45807,7 +45911,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -45816,7 +45920,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -46112,7 +46217,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -46121,7 +46226,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -46478,7 +46584,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -46487,7 +46593,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -46818,7 +46925,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -46827,7 +46934,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -47048,7 +47156,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -47057,7 +47165,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -47141,7 +47250,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -47150,7 +47259,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -47468,7 +47578,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -47477,7 +47587,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -47795,7 +47906,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -47804,7 +47915,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -48089,7 +48201,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -48098,7 +48210,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -48391,7 +48504,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -48400,7 +48513,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -48485,7 +48599,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -48494,7 +48608,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -48579,7 +48694,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -48588,7 +48703,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -49161,7 +49277,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -49170,7 +49286,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -49521,7 +49638,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -49530,7 +49647,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -50075,7 +50193,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -50084,7 +50202,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },
@@ -50336,7 +50455,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account",
             "reads": [],
             "writes": [
               "token",
@@ -50345,7 +50464,8 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin",
+              "409": "the session belongs to another account than the one the request names"
             }
           }
         },

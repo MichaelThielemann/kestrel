@@ -180,8 +180,8 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses, $na
   if (variant.guarded && !variant.trash) {
     it("runs no refusing step in the shipped delete pipelines that the answer does not cover", () => {
       const refusing = (name: string) => kestrel?.describe().pipelines.find((pipeline) => pipeline.name === name)?.steps.filter((step) => step.description.errors?.[409] !== undefined).map((step) => step.spec);
-      expect(refusing("deletePage")).toEqual(["references.guard:pages", "site.indexPath:pages"]);
-      expect(refusing("deleteMedia")).toEqual(["references.guard:media"]);
+      expect(refusing("deletePage")).toEqual(["authn.requireUser", "references.guard:pages", "site.indexPath:pages"]);
+      expect(refusing("deleteMedia")).toEqual(["authn.requireUser", "references.guard:media"]);
     });
   }
 
