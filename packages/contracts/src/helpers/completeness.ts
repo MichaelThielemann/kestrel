@@ -50,3 +50,49 @@ export function documentGaps(rules: GapRules, document: Readonly<Record<string, 
   }
   return { paths, total };
 }
+
+/** The empty required places of a document in one language. */
+export interface LocaleGaps extends Gaps {
+  /** Missing where the content model has no languages. */
+  locale?: string;
+}
+
+/** What is empty in a document that is to stand live, as the `details` of the refusal say it. */
+export interface Incomplete {
+  /** The first language with gaps. Missing where the content model has no languages. */
+  locale?: string;
+  /** One entry per language with gaps. The limit holds for the paths of all entries together, each `total` is whole. */
+  gaps: LocaleGaps[];
+  /** The totals of all languages added up; a field the languages share counts in each of them. */
+  total: number;
+}
+
+/** What to do about an {@link Incomplete}, for the `hint` of a failure that carries it. */
+export const INCOMPLETE_HINT = "fill the fields named under gaps, remove the row or hide the block";
+
+/**
+ * Judges a document in every given language with {@link documentGaps}, or answers `null` when none of them has a gap.
+ * Each language is the document as it stands in it, read without a fallback to another one.
+ */
+export function incompleteIn(rules: GapRules, documents: readonly { locale?: string; document: Readonly<Record<string, unknown>> }[], limit: number = GAP_LIMIT): Incomplete | null {
+  const gaps: LocaleGaps[] = [];
+  let total = 0;
+  let left = limit;
+  for (const { locale, document } of documents) {
+    const found = documentGaps(rules, document, left);
+    if (found.total === 0) continue;
+    gaps.push({ ...(locale === undefined ? {} : { locale }), ...found });
+    total += found.total;
+    left -= found.paths.length;
+  }
+  const first = gaps[0];
+  if (first === undefined) return null;
+  return { ...(first.locale === undefined ? {} : { locale: first.locale }), gaps, total };
+}
+
+/** An {@link Incomplete} in words, for the message of a failure: `required fields are empty in de (3) and en (1)`. */
+export function incompleteCause({ locale: first, gaps }: Incomplete): string {
+  const counted = gaps.map(({ locale, total }) => (locale === undefined ? `(${total})` : `${locale} (${total})`));
+  const listed = counted.length > 1 ? `${counted.slice(0, -1).join(", ")} and ${counted.slice(-1).join("")}` : counted.join("");
+  return `required fields are empty ${first === undefined ? "" : "in "}${listed}`;
+}

@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
+import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { INCOMPLETE_HINT, incompleteCause, incompleteIn } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { HistoryEntry, TransitionBlock, TransitionOption, Workflow, WorkflowActor, WorkflowDefinition, WorkflowError, WorkflowSchedule, WorkflowStatus, WorkflowTarget } from "@michaelthielemann/kestrel-contracts/workflow";
 import type { ExpandedWorkflow, WorkflowConfig } from "./definitions.ts";
@@ -106,6 +109,8 @@ export interface WorkflowDefault extends Workflow {
 export interface WorkflowDeps {
   db: Persistence;
   content: Content;
+  /** Looks inside the fields of a document that is to go live; without it only the fields themselves are judged. */
+  completeness?: Completeness;
   now?: () => number;
 }
 
@@ -120,16 +125,16 @@ function contentError(error: KestrelError): WorkflowError {
   return failure(code, error.message, { ...(error.details === undefined ? {} : { details: error.details }), cause: error });
 }
 
-function blockCause({ code, details }: TransitionBlock): string {
-  const listed = (value: unknown): string => (Array.isArray(value) ? value.join(" or ") : String(value));
-  if (code === "incomplete") return `required fields of the ${String(details?.locale)} locale are empty`;
-  if (code === "defaultLocale") return `the ${String(details?.locale)} version is not in ${listed(details?.states)}`;
-  if (code === "unknownActor") return `who ran ${listed(details?.transitions)} is not recorded`;
-  if (code === "sameActor") return `the person who ran ${listed(details?.transitions)} cannot run this one as well`;
-  return `code ${code}`;
+interface Refusal {
+  block: TransitionBlock;
+  cause: string;
+  hint?: string;
 }
 
-const blocked = (block: TransitionBlock): WorkflowError => failure("CONFLICT", `workflow/default: transition blocked: ${blockCause(block)}`, { details: { reason: "blocked" satisfies WorkflowReason, ...block } });
+const blocked = ({ block, cause, hint }: Refusal): WorkflowError =>
+  failure("CONFLICT", `workflow/default: transition blocked: ${cause}`, { details: { reason: "blocked" satisfies WorkflowReason, ...block }, ...(hint === undefined ? {} : { hint }) });
+
+const isLive = ({ definition }: ExpandedWorkflow, state: string | undefined): boolean => state !== undefined && definition.states[state]?.live === true;
 
 function entryOf(row: HistoryRow): HistoryEntry {
   return {
@@ -165,7 +170,7 @@ function scheduleOf(row: ScheduleRow): WorkflowSchedule {
 const targetFilter = (target: WorkflowTarget): Record<string, string> => ({ collection: target.collection, documentId: target.documentId, locale: target.locale });
 
 export async function createWorkflowDefault(config: WorkflowConfig, workflows: Readonly<Record<string, ExpandedWorkflow>>, deps: WorkflowDeps): Promise<WorkflowDefault> {
-  const { db, content } = deps;
+  const { db, content, completeness } = deps;
   const clock = deps.now ?? (() => Date.now());
   const model = content.model();
   const locales = model.locales !== undefined && model.locales.length > 0 ? model.locales : null;
@@ -239,30 +244,42 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     return ok(page.value.items[0] ?? null);
   };
 
-  const complete = (document: ContentDocument, collection: string): boolean => {
-    const fields = model.types[collection]?.fields ?? {};
-    return Object.entries(fields).every(([field, raw]) => typeof raw === "string" || raw.required !== true || (document[field] !== null && document[field] !== undefined));
+  const incomplete = async (located: Located, document: ContentDocument): Promise<Result<Refusal | null, WorkflowError>> => {
+    const { target, workflow } = located;
+    const documents = [{ ...(locales === null ? {} : { locale: target.locale }), document }];
+    for (const locale of workflow.localized ? [] : (locales ?? [])) {
+      if (locale === target.locale || document._translations?.[locale] !== true) continue;
+      const translation = await read(located, locale);
+      if (isErr(translation)) return translation;
+      if (translation.value !== null) documents.push({ locale, document: translation.value });
+    }
+    const fields = model.types[target.collection]?.fields ?? {};
+    const found = incompleteIn({ type: target.collection, fields, ...(completeness === undefined ? {} : { completeness }) }, documents);
+    return ok(found === null ? null : { block: { code: "incomplete", details: { ...found } }, cause: incompleteCause(found), hint: INCOMPLETE_HINT });
   };
 
-  const blockOf = async (located: Located, document: ContentDocument, name: string, judged: WorkflowActor): Promise<Result<TransitionBlock | null, WorkflowError>> => {
+  const refusalOf = async (located: Located, document: ContentDocument, from: string, name: string, judged: WorkflowActor): Promise<Result<Refusal | null, WorkflowError>> => {
     const { target, workflow } = located;
-    for (const condition of workflow.when[name] ?? []) {
-      if (condition === "complete") {
-        if (!complete(document, target.collection)) return ok({ code: "incomplete", details: { locale: target.locale } });
-      } else if ("defaultLocaleIn" in condition) {
+    const conditions = workflow.when[name] ?? [];
+    for (const condition of conditions) {
+      if (condition === "complete") continue;
+      if ("defaultLocaleIn" in condition) {
         if (target.locale === defaultLocale) continue;
         const master = await read(located, defaultLocale);
         if (isErr(master)) return master;
+        const states = condition.defaultLocaleIn;
         const state = master.value === null ? null : stateIn(master.value, workflow.definition);
-        if (state === null || !condition.defaultLocaleIn.includes(state)) return ok({ code: "defaultLocale", details: { locale: defaultLocale, states: condition.defaultLocaleIn } });
+        if (state === null || !states.includes(state)) return ok({ block: { code: "defaultLocale", details: { locale: defaultLocale, states } }, cause: `the ${defaultLocale} version is not in ${states.join(" or ")}` });
       } else {
-        const latest = await latestBy(target, condition.notBy);
+        const transitions = condition.notBy;
+        const latest = await latestBy(target, transitions);
         if (isErr(latest)) return latest;
-        if (latest.value === null) return ok({ code: "unknownActor", details: { transitions: condition.notBy } });
-        if (judged.id !== null && latest.value.actorId === judged.id) return ok({ code: "sameActor", details: { transitions: condition.notBy } });
+        if (latest.value === null) return ok({ block: { code: "unknownActor", details: { transitions } }, cause: `who ran ${transitions.join(" or ")} is not recorded` });
+        if (judged.id !== null && latest.value.actorId === judged.id) return ok({ block: { code: "sameActor", details: { transitions } }, cause: `the person who ran ${transitions.join(" or ")} cannot run this one as well` });
       }
     }
-    return ok(null);
+    const asksForFields = conditions.includes("complete") || isLive(workflow, workflow.definition.transitions[name]?.to);
+    return asksForFields && !isLive(workflow, from) ? incomplete(located, document) : ok(null);
   };
 
   const run = async (request: TransitionRequest): Promise<Result<TransitionDone, WorkflowError>> => {
@@ -282,9 +299,9 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     }
     const from = stateIn(document, workflow.definition);
     if (from === null || !transition.from.includes(from)) return err(failure("CONFLICT", `workflow/default: "${request.transition}" does not start from "${String(from)}"`, { details: { reason: "state" satisfies WorkflowReason, state: from } }));
-    const block = await blockOf(located, document, request.transition, request.scheduledBy ?? request.actor);
-    if (isErr(block)) return block;
-    if (block.value !== null) return err(blocked(block.value));
+    const refusal = await refusalOf(located, document, from, request.transition, request.scheduledBy ?? request.actor);
+    if (isErr(refusal)) return refusal;
+    if (refusal.value !== null) return err(blocked(refusal.value));
     const written = await content.update(target.collection, target.documentId, { [workflow.definition.field]: transition.to }, locales === null ? {} : { locale: target.locale });
     if (isErr(written)) return err(contentError(written.error));
     const scheduledBy = request.scheduledBy ?? null;
@@ -321,18 +338,13 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     if (error.code === "NOT_FOUND") return { code: "gone" };
     if (error.code !== "CONFLICT" && error.code !== "VALIDATION") return null;
     const details = error.details ?? {};
-    if (details.reason === "blocked" && typeof details.code === "string") {
-      const { reason: _reason, code, ...rest } = details;
-      void _reason;
-      return { code, details: rest };
-    }
+    if (details.reason === "blocked" && typeof details.code === "string") return { code: details.code, ...(isRecord(details.details) ? { details: details.details } : {}) };
     return { code: details.reason === "state" ? "state" : "invalid", details: { message: error.message } };
   };
 
   const lateBlock = (row: ScheduleRow, now: number): TransitionBlock | null => {
     const workflow = Object.hasOwn(workflows, row.collection) ? workflows[row.collection] : undefined;
-    const to = workflow?.definition.transitions[row.transition]?.to;
-    const intoLive = to !== undefined && workflow?.definition.states[to]?.live === true;
+    const intoLive = workflow !== undefined && isLive(workflow, workflow.definition.transitions[row.transition]?.to);
     return intoLive && now - row.at > config.latenessSeconds * 1000 ? { code: "late", details: { at: row.at, latenessSeconds: config.latenessSeconds } } : null;
   };
 
@@ -363,9 +375,9 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
       const options: TransitionOption[] = [];
       for (const [name, transition] of Object.entries(located.workflow.definition.transitions)) {
         if (state === null || !transition.from.includes(state)) continue;
-        const block = await blockOf(located, current.value, name, actor);
-        if (isErr(block)) return block;
-        options.push({ transition: name, to: transition.to, blocked: block.value });
+        const refusal = await refusalOf(located, current.value, state, name, actor);
+        if (isErr(refusal)) return refusal;
+        options.push({ transition: name, to: transition.to, blocked: refusal.value?.block ?? null });
       }
       const planned = await schedulesOf(located.target);
       if (isErr(planned)) return planned;

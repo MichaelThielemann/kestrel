@@ -5253,7 +5253,8 @@
       ],
       "optional": [
         "events@1",
-        "authz@1"
+        "authz@1",
+        "completeness@1"
       ],
       "config": {
         "schema": {

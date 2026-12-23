@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createFakeCompleteness } from "@michaelthielemann/kestrel-contracts/testing/fakeCompleteness";
-import { documentGaps, GAP_LIMIT, isEmptyValue, type GapRules } from "./completeness.ts";
+import { documentGaps, GAP_LIMIT, incompleteCause, incompleteIn, isEmptyValue, type GapRules } from "./completeness.ts";
 
 const RULES: GapRules = {
   type: "notes",
@@ -42,5 +42,41 @@ describe("documentGaps", () => {
     expect(documentGaps(RULES, document, 3)).toEqual({ paths: ["/title", "/body/0/text", "/body/1/text"], total: 5 });
     expect(documentGaps(RULES, document, 0)).toEqual({ paths: [], total: 5 });
     expect(documentGaps(RULES, { ...FULL, body: Array.from({ length: 80 }, () => ({})) })).toMatchObject({ paths: { length: GAP_LIMIT }, total: 80 });
+  });
+});
+
+describe("incompleteIn", () => {
+  it("answers null when no language has a gap", () => {
+    expect(incompleteIn(RULES, [{ locale: "de", document: FULL }, { locale: "en", document: FULL }])).toBeNull();
+    expect(incompleteIn(RULES, [])).toBeNull();
+  });
+
+  it("names every language with a gap, the first one as the language of the answer", () => {
+    const documents = [{ locale: "de", document: FULL }, { locale: "en", document: { ...FULL, title: "" } }, { locale: "fr", document: { ...FULL, tags: [], title: null } }];
+    expect(incompleteIn(RULES, documents)).toEqual({ locale: "en", gaps: [{ locale: "en", paths: ["/title"], total: 1 }, { locale: "fr", paths: ["/title", "/tags"], total: 2 }], total: 3 });
+  });
+
+  it("names no language for a document that has none", () => {
+    expect(incompleteIn(RULES, [{ document: { ...FULL, title: "" } }])).toEqual({ gaps: [{ paths: ["/title"], total: 1 }], total: 1 });
+  });
+
+  it("holds the limit over all languages, and still names each language and counts its places", () => {
+    const empty = { title: "", tags: [], "a/b": null };
+    const documents = ["de", "en", "fr"].map((locale) => ({ locale, document: empty }));
+    expect(incompleteIn(RULES, documents, 4)).toEqual({
+      locale: "de",
+      gaps: [{ locale: "de", paths: ["/title", "/tags", "/a~1b"], total: 3 }, { locale: "en", paths: ["/title"], total: 3 }, { locale: "fr", paths: [], total: 3 }],
+      total: 9,
+    });
+  });
+});
+
+describe("incompleteCause", () => {
+  it("names the languages with the number of places in each", () => {
+    const gap = (locale: string, total: number) => ({ locale, paths: [], total });
+    expect(incompleteCause({ gaps: [{ paths: [], total: 2 }], total: 2 })).toBe("required fields are empty (2)");
+    expect(incompleteCause({ locale: "de", gaps: [gap("de", 2)], total: 2 })).toBe("required fields are empty in de (2)");
+    expect(incompleteCause({ locale: "de", gaps: [gap("de", 2), gap("en", 1)], total: 3 })).toBe("required fields are empty in de (2) and en (1)");
+    expect(incompleteCause({ locale: "de", gaps: [gap("de", 2), gap("en", 1), gap("fr", 7)], total: 10 })).toBe("required fields are empty in de (2), en (1) and fr (7)");
   });
 });

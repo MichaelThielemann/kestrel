@@ -146,7 +146,11 @@ a missing value, `null`, `""` and `[]`, never for `false`, `0` or blank text. `d
 document, limit?)` answers the required fields of a document that hold nothing and the empty places a `completeness@1`
 provider finds inside the others, as `{ paths, total }` with JSON Pointers from the document down, at most `limit`
 (`GAP_LIMIT`, 50) by path. It asks the provider only for fields the provider lists, and judges the document as it is
-given: read it without a fallback to another language. The file has no runtime imports.
+given: read it without a fallback to another language. `incompleteIn(rules, documents, limit?)` judges a document in
+several languages, `{ locale?, document }` each, and answers `null` or the `details` of the refusal:
+`{ locale?, gaps: [{ locale?, paths, total }], total }` with one entry per language that has gaps and the limit over all
+of them. `incompleteCause` says that in words for the message of a failure, `INCOMPLETE_HINT` what to do. The file has
+no runtime imports.
 `helpers/blocks` is not a contract either: `HIDDEN_BLOCK_KEY` names the node key `hidden` of the page builder's block
 tree and `HIDDEN_BLOCK_SCHEMA` its schema `{ "const": true }`; `isHiddenBlock` holds only for an own `hidden` that is
 exactly `true`; `omitHiddenBlocks` answers a tree without its hidden nodes and their subtrees, at any depth of `slots`,
@@ -270,8 +274,8 @@ first `id` and an early end when the visitor answers `"stop"`; a page's error an
 `helpers/mediaType` (`parseMediaType`, `mediaTypeEssence`, `canonicalMediaType`, `publicFormOf`,
 `mediaTypeMatches`, `mediaTypeAllowed`, `isMediaTypePattern`, `sniffMediaType`, `verifiedMediaType`, `contentMatchesMediaType`,
 `EXTENSION_BY_TYPE`, `NEUTRAL_TYPE`, `NEUTRAL_EXTENSION`),
-`helpers/completeness` (`isEmptyValue`, `documentGaps`, `GAP_LIMIT`, `GapRules` — the empty required places of a document,
-with no runtime imports),
+`helpers/completeness` (`isEmptyValue`, `documentGaps`, `incompleteIn`, `incompleteCause`, `INCOMPLETE_HINT`, `GAP_LIMIT`,
+`GapRules`, `LocaleGaps`, `Incomplete` — the empty required places of a document, with no runtime imports),
 `helpers/blocks` (`HIDDEN_BLOCK_KEY`, `HIDDEN_BLOCK_SCHEMA`, `isHiddenBlock`, `omitHiddenBlocks`, `omitHiddenBlocksIn`, `countHiddenBlocks`, `hiddenBlockCounts`, `blockFieldProblem`, `OMIT_HIDDEN_BLOCKS_STEP`, `hiddenBlockArgument` —
 the rule for block-tree nodes marked `hidden: true`, with no runtime imports),
 `helpers/persistence` (`fieldDefinition`), `helpers/renderer` (`renderFailed`),

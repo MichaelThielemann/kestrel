@@ -9,6 +9,15 @@ section and later are checked against the rule reference.
 
 ### Breaking
 
+- `workflow-default`: every transition into the live state is refused with `409` and the code `incomplete` while a
+  required place of the document is empty, also `approve` of the template `review` and a transition whose `when` does not
+  name `"complete"`. `""` and `[]` count as empty, where only a missing value and `null` did. With a `completeness@1`
+  provider the places inside a field count too. When the status field is not localized, every locale with a translation is
+  judged beside the default locale. `"complete"` is judged after the other conditions, and never on a document that is
+  live, so taking one offline is never refused. The `details` of the block are `{ locale, gaps: [{ locale, paths, total }],
+  total }`, where they were `{ locale }`; without locales in the content model `locale` is missing, where it was `*`. See
+  `docs/upgrading.md` § Required fields when a document goes live.
+  Upgrade rule: none, by hand
 - `blobstore-filesystem`, `blobstore-s3`: a permanent error of the storage, such as a full disk, a folder without write
   permission, a refused key or a missing bucket, is answered as `TRANSIENT` with `retryable: false`, so a request gets 503
   with the cause in `details.reason` and without `Retry-After`, where the store threw and the request got 500 `INTERNAL`.
@@ -727,8 +736,8 @@ section and later are checked against the rule reference.
   stored value hold nothing: `gaps(target, value, limit)` answers their JSON Pointers in the order of the value and how
   many there are, `targets()` the fields it looks into. A missing member, `null`, `""` and `[]` hold nothing; `false`, `0`
   and blank text are values. The shared suite is `@michaelthielemann/kestrel-contracts/completeness.contract.test`,
-  `testing/fakeCompleteness` an in-memory provider. `helpers/completeness` has the rule itself, `isEmptyValue`, and
-  `documentGaps` for a whole document; it runs in a browser too.
+  `testing/fakeCompleteness` an in-memory provider. `helpers/completeness` has the rule itself, `isEmptyValue`,
+  `documentGaps` for a whole document and `incompleteIn` for one in several languages; it runs in a browser too.
 - `validate-jsonschema`: provides `completeness@1` beside `validate@1`, from two keywords of its schemas:
   `x-kestrel-filled` names the members of an object that must be filled before content goes live,
   `x-kestrel-filled-unless` exempts an object and everything below it. The check of a write ignores both, so a schema
@@ -1418,6 +1427,11 @@ section and later are checked against the rule reference.
   the same section says how to go back when it restarted from a wrong replica.
 - `replication-sqlite`: a disk that refuses to take the write-ahead log back, such as a full one, no longer ends the
   server between two syncs.
+- `workflow-default`: `approve` of the template `review` no longer puts a document online whose required field was emptied
+  during the review. Only `submit` asked for the fields.
+- `workflow-default`: a missed schedule has the `details` of the condition that refused it where `workflow.status` has them,
+  `blocked.details.locale`; they stood one level too deep, in `blocked.details.details.locale`. A schedule missed before the
+  update keeps the old form until it is planned again or removed.
 - `blobstore-filesystem`: calls that run at the same time no longer fail each other. `list` leaves out a file another call
   removes while it reads, and `put` and `move` create a folder again that another `remove` took away as empty, where each
   could end in an error.

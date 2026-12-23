@@ -579,6 +579,23 @@ on the slug field. This also hits a save in the default locale when the status i
 locale holds only a slug. Fill the field, remove the slug in that locale, or set `requireTranslatedFields: false` on
 the route to keep the 6.x behaviour. Rows stored in that state before stay as they are.
 
+### Required fields when a document goes live
+
+`workflow-default` refuses every transition into the live state while a required field is empty, with `409` and the code
+`incomplete`. Before, only a transition whose `when` names `"complete"` was refused, and only for a field that was
+missing or `null`. New are:
+
+- An empty text and an empty list count as empty.
+- `approve` of the template `review`, and a transition of your own without `"complete"`, is refused too.
+- With `validate-jsonschema`, a place its schema names in `x-kestrel-filled` counts, at any depth of a field. A schema
+  without that keyword is judged as before, by the field alone.
+- When the status field is not localized, each locale with a translation is judged beside the default locale.
+
+What is live stays live, and a live document can always be taken offline. A publish planned before the update is judged
+when it is due: if a field is empty then, the schedule is `missed` with `incomplete` and the document stays as it is.
+Look at the planned ones before the update; `workflow.status` of a document shows after it what would be refused. A
+client reads the empty places from `details.details.gaps` of the `409`.
+
 ### Page tree rules
 
 `site.indexPath` additionally refuses a save that gives a page with subpages or a mounted collection the home slug,

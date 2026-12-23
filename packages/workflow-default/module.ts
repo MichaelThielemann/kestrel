@@ -3,6 +3,7 @@ import { AUTHZ, type AuthzError } from "@michaelthielemann/kestrel-contracts/aut
 import "@michaelthielemann/kestrel-contracts/revisions";
 import "@michaelthielemann/kestrel-contracts/transferContext";
 import "@michaelthielemann/kestrel-contracts/verifiedUser";
+import { COMPLETENESS } from "@michaelthielemann/kestrel-contracts/completeness";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS, type Events } from "@michaelthielemann/kestrel-contracts/events";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -166,14 +167,15 @@ export default defineModule({
   name: "workflow/default",
   provides: [WORKFLOW],
   requires: [PERSISTENCE, CONTENT],
-  optional: [EVENTS, AUTHZ],
+  optional: [EVENTS, AUTHZ, COMPLETENESS],
   emits: [DUE_EVENT],
   configSchema,
 
   async setup(config, deps): Promise<Instance> {
     const content = deps.get(CONTENT);
     const workflows = expandWorkflows(config, content.model());
-    const workflow = await createWorkflowDefault(config, workflows, { db: deps.get(PERSISTENCE), content });
+    const completeness = deps.find(COMPLETENESS);
+    const workflow = await createWorkflowDefault(config, workflows, { db: deps.get(PERSISTENCE), content, ...(completeness === undefined ? {} : { completeness }) });
     const authz = deps.find(AUTHZ);
     const can: Can | undefined = authz === undefined ? undefined : (identity, permission) => authz.can(identity, permission);
     return Object.assign(workflow, { events: deps.find(EVENTS), can });

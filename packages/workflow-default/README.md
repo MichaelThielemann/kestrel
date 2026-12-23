@@ -60,7 +60,7 @@ pipeline composer that runs before boot.
 
 A transition that is schedulable and requires a comment is refused at boot: a scheduled run carries no comment.
 
-**Conditions.** `"complete"`: every required field has a value in the locale. `{ defaultLocaleIn: [...] }`:
+**Conditions.** `"complete"`: no required place of the document is empty in the locale, see below. `{ defaultLocaleIn: [...] }`:
 a locale other than the default one may take the transition only while the default locale is in one of
 these states; it needs a localized status field. `{ notBy: [...] }`: the caller is not the person who ran
 the latest of these transitions on the document and locale. When no such transition is on record — the
@@ -69,6 +69,35 @@ person and the condition blocks with `unknownActor`; the transitions back stay a
 transition answers `409` with `details: { reason: "blocked", code }`; `status` lists it with the same
 code. Codes: `incomplete`, `defaultLocale`, `sameActor`, `unknownActor`, and for schedules `state`,
 `gone`, `late`.
+
+**Required fields.** Every transition into the live state is refused with `incomplete` while a required place is empty,
+whether its `when` names `"complete"` or not. Naming it asks for the same on the way to another state, as `submit` of
+the template `review` does. A document that is live is never judged: the state it is in when the transition runs
+decides, so a transition whose `from` holds the live state and others takes an incomplete live document offline and
+refuses an incomplete draft. It is the last condition to be judged; an answer that names another one says nothing about
+the fields.
+
+A place is empty when it is missing or holds `null`, `""` or `[]`. The content model says which fields are required.
+With a `completeness@1` provider, such as `validate-jsonschema`, the places inside a field it knows count too; without
+one the fields alone are judged. The stored document is judged without the fallback to the default locale. When the
+status field is not localized the transition publishes every language, so the default locale and each locale with a
+translation (`_translations`) are judged. The block's `details` are:
+
+```json
+{
+  "locale": "de",
+  "gaps": [
+    { "locale": "de", "paths": ["/title", "/body/2/props/title"], "total": 2 },
+    { "locale": "en", "paths": ["/title"], "total": 1 }
+  ],
+  "total": 3
+}
+```
+
+`gaps` has one entry per locale with empty places, `paths` JSON Pointers from the document down, at most 50 over all
+locales, and `total` the number of places, also of those no path names. `locale` is the first locale with a gap. Without
+locales in the content model no `locale` is given. A `409` carries this object under `details.details`; an option of
+`workflow.status` and a missed schedule have it under `blocked.details`.
 
 **Live documents and a second person.** No template locks the live state. Saving a published document
 therefore puts the change online at once, without a second person, also with `review`. The strict
@@ -151,10 +180,11 @@ definePipeline({
 });
 ```
 
-The run checks state and conditions again, with the person who planned it as `scheduledBy` (so `notBy` judges that
-person), and records the actor `{ id: null, name: "schedule" }` (`scheduleMarker`). It does not check the planner's
+Planning does not judge the conditions, so a publish can be planned before the document is complete; `workflow.status`
+shows what would refuse it now. The run checks state and conditions again, with the person who planned it as
+`scheduledBy` (so `notBy` judges that person), and records the actor `{ id: null, name: "schedule" }` (`scheduleMarker`). It does not check the planner's
 permission again. A schedule that cannot run is kept as `missed` with its reason (`gone`, `state`, or the condition's
-code) and ends the run with `{ skipped: "missed" }`; a schedule of another collection or one that is gone ends it with
+code, with the `details` an option of `workflow.status` has) and ends the run with `{ skipped: "missed" }`; a schedule of another collection or one that is gone ends it with
 `{ skipped }` and writes nothing. A schedule of a transition into the live state more than `latenessSeconds` overdue
 is marked `missed` with `late` instead of running, both when it is claimed and when its event arrives, so nothing goes
 online unexpectedly after a long outage or a slow delivery; a
@@ -173,7 +203,7 @@ and records it under the default locale.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-workflow-default` – module `workflow/default`: provides `workflow@1`; requires `persistence@2`, `content@1`; optional `events@1`, `authz@1`.
+`@michaelthielemann/kestrel-workflow-default` – module `workflow/default`: provides `workflow@1`; requires `persistence@2`, `content@1`; optional `events@1`, `authz@1`, `completeness@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

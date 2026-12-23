@@ -16,7 +16,9 @@ import revisionsModule from "@michaelthielemann/kestrel-revisions-default";
 import { WORKFLOW_STEP_ACCESS, type WorkflowStepAccess, type WorkflowStepName } from "@michaelthielemann/kestrel-contracts/workflow.steps";
 import "@michaelthielemann/kestrel-contracts/revisions";
 import type { TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
+import { COMPLETENESS } from "@michaelthielemann/kestrel-contracts/completeness";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
+import { createFakeCompleteness } from "@michaelthielemann/kestrel-contracts/testing/fakeCompleteness";
 import module from "./module.ts";
 
 const ROLES = { editor: ["pages.write", "pages.manage"], publisher: ["pages.*"] };
@@ -77,9 +79,19 @@ const testJob = defineModule({
   describe: () => ({ migration: { effect: "none", summary: "marks the run as one of a migration job, acting for the x-user header when it is set and putting the x-status header into the payload past the input schema", reads: [], writes: ["transferJob", "identity?", "payload?"] } }),
 });
 
+const testCompleteness = defineModule({
+  name: "completeness/test",
+  provides: [COMPLETENESS],
+  requires: [],
+  configSchema: z.object({}).strict(),
+  async setup() {
+    return createFakeCompleteness({ "pages.body": { entries: { required: ["text"] } } });
+  },
+});
+
 const PAGES = {
   kind: "multi" as const,
-  fields: { title: { type: "text" as const, required: true, localized: true }, status: { type: "enum" as const, options: ["draft", "published"], localized: true } },
+  fields: { title: { type: "text" as const, required: true, localized: true }, body: { type: "json" as const, localized: true }, status: { type: "enum" as const, options: ["draft", "published"], localized: true } },
 };
 
 const SIGNED = ["authn.requireUser", "authz.requireRole"];
@@ -106,12 +118,14 @@ const MIGRATION: PipelineDefinition[] = [
 interface Extras {
   authz?: boolean;
   events?: boolean;
+  completeness?: boolean;
   triggers?: ({ event: string; pipeline: string } | { http: string; pipeline: string })[];
 }
 
 async function boot(pipelines: PipelineDefinition[] = PIPELINES, collections: Record<string, unknown> = { pages: "default" }, extras: Extras = {}): Promise<Kestrel> {
   const events = extras.events === true;
   const authz = extras.authz !== false;
+  const completeness = extras.completeness === true;
   return bootKestrel({
     config: {
       modules: [
@@ -122,6 +136,7 @@ async function boot(pipelines: PipelineDefinition[] = PIPELINES, collections: Re
         { use: "./restore.ts", config: {} },
         { use: "./job.ts", config: {} },
         { use: "@michaelthielemann/kestrel-workflow-default", config: { collections } },
+        ...(completeness ? [{ use: "./completeness.ts", config: {} }] : []),
         ...(events ? [{ use: "@michaelthielemann/kestrel-events-inmemory", config: {} }, { use: "@michaelthielemann/kestrel-events-direct", config: {} }, { use: "@michaelthielemann/kestrel-revisions-default", config: {} }] : []),
       ],
       triggers: extras.triggers ?? [],
@@ -135,6 +150,7 @@ async function boot(pipelines: PipelineDefinition[] = PIPELINES, collections: Re
       "./restore.ts": testRestore,
       "./job.ts": testJob,
       "@michaelthielemann/kestrel-workflow-default": module,
+      ...(completeness ? { "./completeness.ts": testCompleteness } : {}),
       ...(events ? { "@michaelthielemann/kestrel-events-inmemory": eventsModule, "@michaelthielemann/kestrel-events-direct": eventsDirect, "@michaelthielemann/kestrel-revisions-default": revisionsModule } : {}),
     },
     pipelines,
@@ -196,6 +212,20 @@ describe("workflow/default in a booted instance", () => {
     const page = await createDraft(kestrel);
     const stale = await kestrel.run("transitionPagePublish", { trigger, headers: as("publisher"), params: { id: page.id }, query: { expectedUpdatedAt: String(page.updatedAt - 1) } });
     expect(stale.status).toBe(409);
+  });
+
+  it("answers 409 with the empty places a completeness@1 provider listed after it finds, and takes the page offline with them", async () => {
+    const kestrel = await boot(PIPELINES, { pages: "default" }, { completeness: true });
+    const page = await createDraft(kestrel);
+    const transition = (name: string) => kestrel.run(name, { trigger, headers: as("publisher"), params: { id: page.id } });
+    const save = (body: unknown) => kestrel.run("updatePage", { trigger, headers: as("editor"), params: { id: page.id }, body: { body } });
+    expect((await save([{ text: "a" }, { text: "" }])).status).toBe(200);
+    const refused = await transition("transitionPagePublish");
+    expect(refused).toMatchObject({ status: 409, details: { reason: "blocked", code: "incomplete", details: { locale: "de", gaps: [{ locale: "de", paths: ["/body/1/text"], total: 1 }], total: 1 } } });
+    expect((await save([{ text: "a" }])).status).toBe(200);
+    expect((await transition("transitionPagePublish")).status).toBe(200);
+    expect((await save([{ text: "" }])).status).toBe(200);
+    expect((await transition("transitionPageUnpublish")).status).toBe(200);
   });
 
   it("starts an imported document in the initial state and keeps the stored state on an imported update", async () => {
@@ -451,6 +481,21 @@ describe("workflow/default schedules in a booted instance", () => {
     expect(boundaryCast<{ items: { author: unknown }[] }>(revisions.result, "json").items[0]?.author).toEqual({ id: null, name: "schedule" });
     expect((await kestrel.run("emitDueTransitions", { trigger: cron })).result).toEqual({ emitted: 0, late: 0, failed: [] });
     await kestrel.stop();
+  });
+
+  it("answers a missed publish with the empty places, in the run and in the status", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(1_000_000);
+    const kestrel = await boot(SCHEDULING, { pages: "default" }, { events: true });
+    const page = await createDraft(kestrel);
+    const planned = await kestrel.run("schedulePagePublish", { trigger, headers: as("publisher"), params: { id: page.id }, body: { at: Date.now() + MINUTE } });
+    expect((await kestrel.run("updatePage", { trigger, headers: as("editor"), params: { id: page.id }, body: { title: "" } })).status).toBe(200);
+    vi.setSystemTime(Date.now() + 2 * MINUTE);
+    const run = await kestrel.run("runScheduledPagesTransition", { trigger: { kind: "event", name: "workflow.due" }, payload: { collection: "pages", scheduleId: doc(planned.result).id } });
+    const blocked = { code: "incomplete", details: { locale: "de", gaps: [{ locale: "de", paths: ["/title"], total: 1 }], total: 1 } };
+    expect(run).toMatchObject({ status: 200, result: { skipped: "missed", blocked } });
+    const status = await kestrel.run("pageWorkflow", { trigger, headers: as("editor"), params: { id: page.id } });
+    expect(status.result).toMatchObject({ state: "draft", options: [{ transition: "publish", blocked }], schedules: [{ state: "missed", blocked }] });
   });
 
   it("raises workflow.due for every won schedule when one emit fails, and lists the failure", async () => {
