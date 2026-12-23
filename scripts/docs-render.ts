@@ -23,11 +23,14 @@ export function cell(text: string): string {
 
 export function brief(schema: JsonSchema | undefined, depth = 0): string {
   if (schema === undefined) return "–";
-  if (Array.isArray(schema.oneOf) || Array.isArray(schema.anyOf)) return ((schema.oneOf ?? schema.anyOf) as JsonSchema[]).map((s) => brief(s, depth + 1)).join(" | ");
+  if (Array.isArray(schema.oneOf) || Array.isArray(schema.anyOf)) return [...new Set(((schema.oneOf ?? schema.anyOf) as JsonSchema[]).map((s) => brief(s, depth + 1)))].join(" | ");
   if (schema.const !== undefined) return JSON.stringify(schema.const);
   if (Array.isArray(schema.enum)) return (schema.enum as unknown[]).map((v) => JSON.stringify(v)).join(" | ");
   const type = Array.isArray(schema.type) ? (schema.type as string[]).join(" | ") : (schema.type as string | undefined);
-  if (type === "array") return `${brief(schema.items as JsonSchema | undefined, depth + 1)}[]`;
+  if (type === "array") {
+    const items = brief(schema.items as JsonSchema | undefined, depth + 1);
+    return items.includes(" | ") ? `(${items})[]` : `${items}[]`;
+  }
   if (type === "object" || (type === undefined && schema.properties !== undefined)) {
     const properties = schema.properties as Record<string, JsonSchema> | undefined;
     if (!properties || depth > 0) return "object";

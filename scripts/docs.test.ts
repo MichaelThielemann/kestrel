@@ -43,6 +43,11 @@ describe("brief", () => {
     expect(brief(schema, 1)).toBe("object");
   });
 
+  it("names a type that several branches share once, and puts the branches of a list in parentheses", () => {
+    expect(brief({ type: "array", items: { oneOf: [{ type: "object" }, { type: "object" }] } })).toBe("object[]");
+    expect(brief({ type: "array", items: { oneOf: [{ type: "string" }, { type: "number" }] } })).toBe("(string | number)[]");
+  });
+
   it("joins oneOf branches with a pipe", () => {
     const schema = { oneOf: [{ type: "string" }, { type: "number" }] };
     expect(brief(schema)).toBe("string | number");
