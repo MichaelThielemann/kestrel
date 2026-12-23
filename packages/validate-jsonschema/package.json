@@ -1,7 +1,7 @@
 {
   "name": "@michaelthielemann/kestrel-validate-jsonschema",
   "version": "6.1.0",
-  "description": "Step validate.check:<type>.<field>: validates a payload field against a JSON Schema file (ajv).",
+  "description": "Step validate.check:<type>.<field>: validates a payload field against a JSON Schema file (ajv); provides validate@1 and completeness@1, which finds empty required places inside a value.",
   "type": "module",
   "license": "Apache-2.0",
   "author": "Michael Thielemann",

@@ -15,6 +15,7 @@
     "src/authn.steps.contract.test.ts",
     "src/authz.contract.test.ts",
     "src/blobstore.contract.test.ts",
+    "src/completeness.contract.test.ts",
     "src/content.contract.test.ts",
     "src/events.contract.test.ts",
     "src/events.steps.contract.test.ts",

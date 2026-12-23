@@ -3,9 +3,11 @@ import { readFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { Ajv2020, type ErrorObject, type ValidateFunction } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
+import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { Problem, Validate, Validation } from "@michaelthielemann/kestrel-contracts/validate";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
+import { compileGaps, type GapFinder } from "./gaps.ts";
 import { sanitize, sanitizeBySchema } from "./sanitize.ts";
 
 export type { Problem, Validation };
@@ -27,7 +29,7 @@ export interface Inspection extends Validation {
   unknownProperties: UnknownProperty[];
 }
 
-export interface Validator extends Validate {
+export interface Validator extends Validate, Completeness {
   inspect(target: string, value: unknown): Inspection;
   sanitize(target: string, value: unknown): unknown;
   sanitizeHtml(html: string): string;
@@ -214,11 +216,18 @@ function newAjv(): Ajv2020 {
   return ajv;
 }
 
-function compileSchema(schema: Record<string, unknown>): { schema: Record<string, unknown>; fn: ValidateFunction } {
-  return { schema, fn: newAjv().compile(boundaryCast<object>(withDiscriminators(schema), "json")) };
+interface Compiled {
+  schema: Record<string, unknown>;
+  fn: ValidateFunction;
+  findGaps: GapFinder | undefined;
 }
 
-async function loadSchema(path: string): Promise<{ schema: Record<string, unknown>; fn: ValidateFunction }> {
+function compileSchema(schema: Record<string, unknown>): Compiled {
+  const tagged = boundaryCast<object>(withDiscriminators(schema), "json");
+  return { schema, fn: newAjv().compile(tagged), findGaps: compileGaps(newAjv(), tagged) };
+}
+
+async function loadSchema(path: string): Promise<Compiled> {
   return compileSchema(boundaryCast<Record<string, unknown>>(JSON.parse(await readFile(path, "utf8")), "json"));
 }
 
@@ -226,17 +235,14 @@ const WATCH_DEBOUNCE_MS = 100;
 const RELOAD_RETRY_DELAY_MS = 250;
 
 export async function createValidator(config: Config, root: string, logger: Logger): Promise<Validator> {
-  const compiled = new Map<string, ValidateFunction>();
-  const raw = new Map<string, Record<string, unknown>>();
+  const compiled = new Map<string, Compiled>();
   const paths = new Map<string, string>();
 
   for (const [target, source] of Object.entries(config.schemas)) {
     if (!/^[a-z][a-z0-9_]*\.[a-z][A-Za-z0-9_]*$/.test(target)) throw new SchemaLoadError(`validate/jsonschema: target "${target}" must look like "<type>.<field>"`);
     if (typeof source !== "string") {
       try {
-        const inline = compileSchema(structuredClone(source));
-        raw.set(target, inline.schema);
-        compiled.set(target, inline.fn);
+        compiled.set(target, compileSchema(structuredClone(source)));
       } catch (err) {
         throw new SchemaLoadError(`validate/jsonschema: invalid inline schema for ${target}: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -244,35 +250,28 @@ export async function createValidator(config: Config, root: string, logger: Logg
     }
     const path = resolve(root, source);
     paths.set(target, path);
-    let loaded: { schema: Record<string, unknown>; fn: ValidateFunction };
     try {
-      loaded = await loadSchema(path);
+      compiled.set(target, await loadSchema(path));
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const isReadOrParseError = err instanceof SyntaxError || boundaryCast<NodeJS.ErrnoException>(err, "host").code !== undefined;
       if (isReadOrParseError) throw new SchemaLoadError(`validate/jsonschema: cannot read schema for ${target} at ${path}: ${message}`);
       throw new SchemaLoadError(`validate/jsonschema: invalid schema for ${target} at ${path}: ${message}`);
     }
-    raw.set(target, loaded.schema);
-    compiled.set(target, loaded.fn);
   }
 
   async function reloadTarget(target: string): Promise<void> {
     const path = paths.get(target);
     if (!path) return;
     try {
-      const loaded = await loadSchema(path);
-      raw.set(target, loaded.schema);
-      compiled.set(target, loaded.fn);
+      compiled.set(target, await loadSchema(path));
       return;
       // eslint-disable-next-line no-empty -- a failed first read is retried below
     } catch {
     }
     await new Promise((r) => setTimeout(r, RELOAD_RETRY_DELAY_MS));
     try {
-      const loaded = await loadSchema(path);
-      raw.set(target, loaded.schema);
-      compiled.set(target, loaded.fn);
+      compiled.set(target, await loadSchema(path));
     } catch (err) {
       logger.error(`validate/jsonschema: failed to reload schema for ${target}, keeping previous schema`, { target, path, error: err instanceof Error ? err.message : String(err) });
     }
@@ -322,9 +321,14 @@ export async function createValidator(config: Config, root: string, logger: Logg
     }
   }
 
+  function compiledFor(target: string): Compiled {
+    const found = compiled.get(target);
+    if (found === undefined) throw new Error(`validate/jsonschema: no schema for "${target}"`);
+    return found;
+  }
+
   function inspect(target: string, value: unknown): Inspection {
-    const fn = compiled.get(target);
-    if (!fn) throw new Error(`validate/jsonschema: no schema for "${target}"`);
+    const { fn } = compiledFor(target);
     const size = measure(value);
     if (size.depth > config.maxDepth) return { ok: false, problems: [{ path: "/", message: `nesting deeper than ${config.maxDepth}` }], unknownProperties: [] };
     if (size.nodes > config.maxNodes) return { ok: false, problems: [{ path: "/", message: `more than ${config.maxNodes} nodes` }], unknownProperties: [] };
@@ -335,8 +339,7 @@ export async function createValidator(config: Config, root: string, logger: Logg
   return {
     targets: () => [...compiled.keys()],
     sanitize(target, value) {
-      const schema = raw.get(target);
-      if (!schema) throw new Error(`validate/jsonschema: no schema for "${target}"`);
+      const { schema } = compiledFor(target);
       return sanitizeBySchema(schema, schema, value);
     },
     sanitizeHtml: sanitize,
@@ -344,6 +347,14 @@ export async function createValidator(config: Config, root: string, logger: Logg
     check(target, value) {
       const { ok, problems } = inspect(target, value);
       return { ok, problems };
+    },
+    gaps(target, value, limit) {
+      const { findGaps } = compiledFor(target);
+      if (!Number.isInteger(limit) || limit < 0) throw new Error(`validate/jsonschema: the limit of paths must be a whole number from 0, not ${limit}`);
+      if (findGaps === undefined || value === null || value === undefined) return { paths: [], total: 0 };
+      const { depth, nodes } = measure(value);
+      const paths = depth > config.maxDepth || nodes > config.maxNodes ? [""] : findGaps(value);
+      return { paths: paths.slice(0, limit), total: paths.length };
     },
     close() {
       for (const watcher of dirWatchers.values()) watcher.close();

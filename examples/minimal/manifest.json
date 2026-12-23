@@ -15,6 +15,7 @@
     "site@1",
     "revisions@1",
     "validate@1",
+    "completeness@1",
     "migrations@1",
     "renderer@2",
     "insights@2",
@@ -3206,7 +3207,8 @@
       "use": "@michaelthielemann/kestrel-validate-jsonschema",
       "version": "6.1.0",
       "provides": [
-        "validate@1"
+        "validate@1",
+        "completeness@1"
       ],
       "requires": [],
       "optional": [],

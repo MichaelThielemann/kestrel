@@ -723,6 +723,16 @@ section and later are checked against the rule reference.
   picture that cannot be read has no sizes and is left out. `images-default` provides it, where it provided no
   contract before; `images.attach` now lists the sizes by name, where their order differed from picture to picture.
   The shared suite is `@michaelthielemann/kestrel-contracts/images.contract.test`.
+- `contracts`: `completeness@1` (`@michaelthielemann/kestrel-contracts/completeness`), which required places inside a
+  stored value hold nothing: `gaps(target, value, limit)` answers their JSON Pointers in the order of the value and how
+  many there are, `targets()` the fields it looks into. A missing member, `null`, `""` and `[]` hold nothing; `false`, `0`
+  and blank text are values. The shared suite is `@michaelthielemann/kestrel-contracts/completeness.contract.test`,
+  `testing/fakeCompleteness` an in-memory provider. `helpers/completeness` has the rule itself, `isEmptyValue`, and
+  `documentGaps` for a whole document; it runs in a browser too.
+- `validate-jsonschema`: provides `completeness@1` beside `validate@1`, from two keywords of its schemas:
+  `x-kestrel-filled` names the members of an object that must be filled before content goes live,
+  `x-kestrel-filled-unless` exempts an object and everything below it. The check of a write ignores both, so a schema
+  that has neither, and every write, behaves as before.
 - `replication-sqlite`, `backup-blobstore`: with both on one database file and both restoring on start,
   `backup-blobstore` set up first now raises the boot warning `restore-order`, since after a lost disk the server would
   start from the backup and not from the replica. When that happens while the replica holds data, the start logs an

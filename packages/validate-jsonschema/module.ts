@@ -1,5 +1,6 @@
 import { z } from "zod";
 import "@michaelthielemann/kestrel-contracts/authn";
+import { COMPLETENESS } from "@michaelthielemann/kestrel-contracts/completeness";
 import { VALIDATE } from "@michaelthielemann/kestrel-contracts/validate";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
@@ -17,7 +18,7 @@ export const configSchema = z
 
 export default defineModule({
   name: "validate/jsonschema",
-  provides: [VALIDATE],
+  provides: [VALIDATE, COMPLETENESS],
   requires: [],
   configSchema,
 

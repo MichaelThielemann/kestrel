@@ -1,6 +1,6 @@
 # @michaelthielemann/kestrel-contracts
 The standard contracts: `persistence@2`, `authn@1`, `authz@1`, `blobstore@1`, `events@1`, `content@1`,
-`site@1`, `renderer@2`, `validate@1`, `revisions@1`, `migrations@1`, `insights@2`, `media@1`,
+`site@1`, `renderer@2`, `validate@1`, `completeness@1`, `revisions@1`, `migrations@1`, `insights@2`, `media@1`,
 `media-view@1`, `images@1`, `workflow@1`.
 Each contract is one file plus one `*.contract.test.ts` suite every implementation must pass,
 imported as `@michaelthielemann/kestrel-contracts/<name>.contract.test`. The package's own unit tests
@@ -31,6 +31,9 @@ file of a withdrawn page would stay online without a trace.
 `testing/fakeWorkflow` is an in-memory `workflow@1` over a given `content@1` and set of definitions, without
 conditions: `createFakeWorkflow()` returns the contract plus the `transition` and `runDue` drivers
 `workflowContractTests` uses in place of a provider's steps, and it passes that suite.
+`testing/fakeCompleteness` is an in-memory `completeness@1`: `createFakeCompleteness(fields, { maxNodes? })` looks into
+exactly the given fields, each described as `RequiredPlaces` (`required` members, `members` and `entries` below them),
+and it passes `completenessContractTests`. A value of more than `maxNodes` values counts as too large to look into.
 `helpers/persistence.owned` is not a contract: `ownedPersistence(db, owner, collections)` is a
 `persistence@2` view that reaches only the named collections and throws a wiring error naming
 `owner` for any other, before the store is asked — for a module whose storage must stay its own.
@@ -138,6 +141,12 @@ TIFF, BMP, ICO, JPEG XL, PDF, SVG, other XML, HTML) or `null`; `verifiedMediaTyp
 upload is treated as — the identified type when a declared image type or PDF has bytes of another
 type, the declared value otherwise — and `contentMatchesMediaType` whether the bytes are the declared
 type.
+`helpers/completeness` says what an empty required place is, for a server and a browser alike: `isEmptyValue` holds for
+a missing value, `null`, `""` and `[]`, never for `false`, `0` or blank text. `documentGaps({ type, fields, completeness? },
+document, limit?)` answers the required fields of a document that hold nothing and the empty places a `completeness@1`
+provider finds inside the others, as `{ paths, total }` with JSON Pointers from the document down, at most `limit`
+(`GAP_LIMIT`, 50) by path. It asks the provider only for fields the provider lists, and judges the document as it is
+given: read it without a fallback to another language. The file has no runtime imports.
 `helpers/blocks` is not a contract either: `HIDDEN_BLOCK_KEY` names the node key `hidden` of the page builder's block
 tree and `HIDDEN_BLOCK_SCHEMA` its schema `{ "const": true }`; `isHiddenBlock` holds only for an own `hidden` that is
 exactly `true`; `omitHiddenBlocks` answers a tree without its hidden nodes and their subtrees, at any depth of `slots`,
@@ -261,6 +270,8 @@ first `id` and an early end when the visitor answers `"stop"`; a page's error an
 `helpers/mediaType` (`parseMediaType`, `mediaTypeEssence`, `canonicalMediaType`, `publicFormOf`,
 `mediaTypeMatches`, `mediaTypeAllowed`, `isMediaTypePattern`, `sniffMediaType`, `verifiedMediaType`, `contentMatchesMediaType`,
 `EXTENSION_BY_TYPE`, `NEUTRAL_TYPE`, `NEUTRAL_EXTENSION`),
+`helpers/completeness` (`isEmptyValue`, `documentGaps`, `GAP_LIMIT`, `GapRules` — the empty required places of a document,
+with no runtime imports),
 `helpers/blocks` (`HIDDEN_BLOCK_KEY`, `HIDDEN_BLOCK_SCHEMA`, `isHiddenBlock`, `omitHiddenBlocks`, `omitHiddenBlocksIn`, `countHiddenBlocks`, `hiddenBlockCounts`, `blockFieldProblem`, `OMIT_HIDDEN_BLOCKS_STEP`, `hiddenBlockArgument` —
 the rule for block-tree nodes marked `hidden: true`, with no runtime imports),
 `helpers/persistence` (`fieldDefinition`), `helpers/renderer` (`renderFailed`),

@@ -15,6 +15,7 @@
     "./authn.steps.contract.test": "./src/authn.steps.contract.test.ts",
     "./authz.contract.test": "./src/authz.contract.test.ts",
     "./blobstore.contract.test": "./src/blobstore.contract.test.ts",
+    "./completeness.contract.test": "./src/completeness.contract.test.ts",
     "./content.contract.test": "./src/content.contract.test.ts",
     "./events.contract.test": "./src/events.contract.test.ts",
     "./events.steps.contract.test": "./src/events.steps.contract.test.ts",
@@ -53,6 +54,10 @@
       "./blobstore.contract.test": {
         "types": "./dist/blobstore.contract.test.d.ts",
         "default": "./dist/blobstore.contract.test.js"
+      },
+      "./completeness.contract.test": {
+        "types": "./dist/completeness.contract.test.d.ts",
+        "default": "./dist/completeness.contract.test.js"
       },
       "./content.contract.test": {
         "types": "./dist/content.contract.test.d.ts",

@@ -38,6 +38,14 @@
       "hash": "49205aadf529b0c747a546733a338fb1769f9c7ab024373fa3b91c6d70ce7de5",
       "addedIn": "6.0.1"
     },
+    "completeness.contract.test.ts": {
+      "hash": "5c775a950c6fb4cf6b7230e583fb589c043adce1aaddd72b4b15631f2287f6d5",
+      "addedIn": "Unreleased"
+    },
+    "completeness.ts": {
+      "hash": "2b433f2f58e06a65bd91fb1e0ef4c214646b584b2f9a86d0a74a4c8f6cf4874d",
+      "addedIn": "Unreleased"
+    },
     "content.contract.test.ts": {
       "hash": "7ddc55f88bbca44965fab11cf95ae865bf8adacf265628cfbe438170ba093c72",
       "addedIn": "6.0.1"

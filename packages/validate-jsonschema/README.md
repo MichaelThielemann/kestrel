@@ -1,5 +1,6 @@
 # validate/jsonschema
-Provides `validate@1`. Validates one payload field against a JSON Schema (draft 2020-12, `ajv` + `ajv-formats`).
+Provides `validate@1` and `completeness@1`. Validates one payload field against a JSON Schema (draft 2020-12, `ajv` +
+`ajv-formats`) and finds the required places inside a value that hold nothing.
 Config: `schemas: { "pages.body": "./schemas/blocks.json", "settings.navigation": { type: "array", … } }` —
 a string is a path resolved against `deps.root` (the directory of the loaded `kestrel.config`; an
 absolute path also works), an object is the JSON Schema itself (for bundled builds that carry no
@@ -52,9 +53,40 @@ A missing or `null` value, or values of different types, are not compared; `type
 The problem has the path of the later property (`/to`) and the message `must not be smaller than "from"`. The list
 needs at least two property names, all strings, or the schema fails to compile.
 
+### Places that must be filled before content goes live
+
+JSON Schema's `required` asks for a member at every write, and an empty text passes it. Two keywords say what must be
+filled when content goes live. `check()` and the steps `validate.check` and `validate.sanitize` ignore them, so a draft
+with such a gap is stored; `gaps()` of `completeness@1` reads nothing else of the schema.
+
+- `"x-kestrel-filled": ["title", "from"]` on an object schema: each named member must hold a value. A missing member,
+  `null`, `""` and `[]` hold none; `false`, `0` and blank text do. The keyword applies wherever the schema does: in
+  the entries of a list, behind a `$ref`, in the matching branch of a union by `type`, and in the `then` or `else` of
+  a condition. The list names at least one member, each once. Do not use it inside `if` or `not`.
+- `"x-kestrel-filled-unless": { … }` on an object schema: an object that matches the given schema has no gaps, and
+  nothing below it has, at any depth. `{ "properties": { "archived": { "const": true } }, "required": ["archived"] }`
+  exempts every object marked `archived: true`. Without `required` an object lacking the member matches as well.
+
+```json
+{
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": { "title": { "type": "string" }, "rows": { "type": "array", "items": { "x-kestrel-filled": ["label"] } } },
+    "x-kestrel-filled": ["title"]
+  }
+}
+```
+
+`gaps("notes.body", [{ "title": "", "rows": [{ "label": "a" }, {}] }], 50)` answers
+`{ paths: ["/0/title", "/0/rows/1/label"], total: 2 }`. In an `anyOf`, or a `oneOf` that is no union by `type`, a value
+that fills one alternative has no gap; a value that fills none is answered with the gaps of every alternative. A field
+whose schema has neither keyword never has a gap. A value over `maxDepth` or `maxNodes` is one gap with the path `""`.
+A keyword of the wrong form stops the boot like any invalid schema.
+
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-validate-jsonschema` – module `validate/jsonschema`: provides `validate@1`.
+`@michaelthielemann/kestrel-validate-jsonschema` – module `validate/jsonschema`: provides `validate@1`, `completeness@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

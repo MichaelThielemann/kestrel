@@ -62,7 +62,7 @@ running instance with a login, a content type and a step of your own.
 | `@michaelthielemann/kestrel-target-cloudfoundry` | A Cloud Foundry target for kestrel-ops: stops, starts and describes one app through the cf CLI. |
 | `@michaelthielemann/kestrel-transfer-default` | Moves content, media and users between Kestrel sites: the transfer file format, uploads in parts, archive safety and staging. |
 | `@michaelthielemann/kestrel-upgrade` | The upgrade engine behind `kestrel upgrade`, from one major to the next: check, fix, data and the offline storage migration of a database and blob copy (migrate), an exported sandbox helper and the plugin API host packages register their rules and project loader through. |
-| `@michaelthielemann/kestrel-validate-jsonschema` | Step validate.check:<type>.<field>: validates a payload field against a JSON Schema file (ajv). |
+| `@michaelthielemann/kestrel-validate-jsonschema` | Step validate.check:<type>.<field>: validates a payload field against a JSON Schema file (ajv); provides validate@1 and completeness@1, which finds empty required places inside a value. |
 | `@michaelthielemann/kestrel-workflow-default` | workflow@1: a declarative state machine per collection over a status field, a permission per transition, history and schedules. |
 <!-- kestrel-docs:end -->
 
