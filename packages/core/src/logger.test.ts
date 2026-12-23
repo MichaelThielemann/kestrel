@@ -2,7 +2,7 @@ import { inspect } from "node:util";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { boundaryCast } from "./cast.ts";
 import { failure } from "./errors.ts";
-import { consoleLogger, localIso } from "./logger.ts";
+import { consoleLogger, errorData, localIso } from "./logger.ts";
 
 function logLine(calls: unknown[][], index: number): Record<string, unknown> {
   return boundaryCast<Record<string, unknown>>(JSON.parse(String(calls[index]?.[0])), "json");
@@ -153,6 +153,30 @@ describe("consoleLogger", () => {
     expect(logLine(errorSpy.mock.calls, 0)).toEqual({ time: expect.any(String) as unknown, level: "error", message: "item could not be saved", error: data, list: [{ refused: data }], runId: "r1" });
   });
 
+  it("prints a failure passed as the data itself as its log data, beside the ids it stands with", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const refused = failure("TRANSIENT", "store busy", { cause: { message: "no", code: "E_NO", token: "s3cret" }, details: { reason: "storage-busy", path: "/srv" }, hint: "wait" });
+    consoleLogger.error("item could not be saved", { runId: "r1", ...refused, requestId: "req-7" });
+    expect(logLine(errorSpy.mock.calls, 0)).toEqual({ time: expect.any(String) as unknown, level: "error", message: "item could not be saved", runId: "r1", requestId: "req-7", error: "store busy", cause: "Object: no (E_NO)", code: "TRANSIENT", reason: "storage-busy", hint: "wait" });
+  });
+
+  it("keeps the ids and the failure whole when members of any size stand before or between them, in the order given", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const rows = Array.from({ length: 20_000 }, (_, index) => ({ id: index }));
+    const failed = failure("TRANSIENT", "store busy", { cause: new Error("disk full"), details: { reason: "storage-full" }, hint: "free space" });
+    consoleLogger.error("items could not be saved", { rows, runId: "r1", note: "x", requestId: "req-7", ...errorData(failed), more: 1 });
+    const line = logLine(errorSpy.mock.calls, 0);
+    expect(line).toMatchObject({ runId: "r1", requestId: "req-7", ...errorData(failed), "[cut]": 2 });
+    expect(Object.keys(line)).toEqual(["time", "level", "message", "rows", "runId", "[cut]", "requestId", "error", "cause", "code", "reason", "hint", "stack"]);
+    expect(String(errorSpy.mock.calls[0]?.[0]).length).toBeLessThan(66_000);
+  });
+
+  it("prints bytes as their number", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    consoleLogger.error("x", { file: Buffer.from("s3cret"), part: { data: new Uint8Array(3), view: new DataView(new ArrayBuffer(8)) } });
+    expect(logLine(errorSpy.mock.calls, 0)).toMatchObject({ file: "6 bytes", part: { data: "3 bytes", view: "8 bytes" } });
+  });
+
   it("writes the line for data that is null, no object or refuses to be read, and for a message that is no text", () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const thrower = () => {
@@ -178,6 +202,10 @@ describe("consoleLogger", () => {
       "many members": Object.fromEntries(Array.from({ length: 200_000 }, (_, index) => [`k${index}`, index])),
       "a long text": "x".repeat(5_000_000),
       "a text that JSON writes longer": "\u0001".repeat(5_000_000),
+      "a text whose beginning JSON writes longer": "\u0001".repeat(32_000) + "x".repeat(5_000_000),
+      "short texts that JSON writes longer": Array.from({ length: 5000 }, () => "\u0001".repeat(150)),
+      "members with long names": Object.fromEntries(Array.from({ length: 500 }, (_, index) => [`${index}${"\u0001".repeat(5000)}`, index])),
+      "long numbers": Array.from({ length: 50_000 }, (_, index) => -(index + 0.1) * 1e-100),
       "many errors": Array.from({ length: 1000 }, () => new Error("y".repeat(50_000))),
     };
     it.each(Object.entries(cases))("for %s", (_name, value) => {
@@ -185,7 +213,7 @@ describe("consoleLogger", () => {
       const started = performance.now();
       consoleLogger.error("item could not be saved", { runId: "r1", value, after: "not reached" });
       expect(performance.now() - started).toBeLessThan(250);
-      expect(String(errorSpy.mock.calls[0]?.[0]).length).toBeLessThan(80_000);
+      expect(String(errorSpy.mock.calls[0]?.[0]).length).toBeLessThan(66_000);
       const line = logLine(errorSpy.mock.calls, 0);
       expect(line).toMatchObject({ level: "error", message: "item could not be saved", runId: "r1" });
       expect(JSON.stringify(line)).toMatch(/\[cut\]|more characters/);
@@ -195,7 +223,7 @@ describe("consoleLogger", () => {
     it("for a message of any length", () => {
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
       consoleLogger.error("x".repeat(5_000_000), { runId: "r1" });
-      expect(String(errorSpy.mock.calls[0]?.[0]).length).toBeLessThan(80_000);
+      expect(String(errorSpy.mock.calls[0]?.[0]).length).toBeLessThan(66_000);
     });
   });
 
@@ -208,7 +236,7 @@ describe("consoleLogger", () => {
   it("prints data as JSON.stringify does where nothing stands in the way", () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const shared = { n: 1 };
-    const data = { at: new Date(0), url: new URL("https://example.com/a"), list: [1, undefined, () => 1, null, shared], nested: { shared, gone: undefined, run: () => 1, "": false }, bytes: Buffer.from("ab"), map: new Map([["a", 1]]) };
+    const data = { at: new Date(0), url: new URL("https://example.com/a"), list: [1, undefined, () => 1, null, shared], nested: { shared, gone: undefined, run: () => 1, "": false }, map: new Map([["a", 1]]) };
     consoleLogger.error("x", data);
     const { time, level, message, ...rest } = logLine(errorSpy.mock.calls, 0);
     expect([typeof time, level, message]).toEqual(["string", "error", "x"]);

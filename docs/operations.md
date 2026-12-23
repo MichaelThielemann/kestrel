@@ -43,7 +43,7 @@ fixed keys, so a person reads the line and a collector filters it:
 | `stack` | The stacks, joined with `caused by:` | when an `Error` was caught |
 
 A line holds about 64 000 characters. `… (<n> more characters)` ends a text that was cut, and `[cut]` stands where
-further members were left out.
+further members were left out. The ids of the run, `id`, `event` and the keys of the failure are kept before the rest.
 
 A failure in a run leaves one line, an `error` from status 500. Below, the caller has the answer, so there is a `warn`
 line only when the failure has a cause or a hint or rolls an atomic group back, and it leaves `error` out, since that

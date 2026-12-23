@@ -44,9 +44,13 @@ const ERRORS_PER_LINE = 20;
 const DEPTH_LIMIT = 50;
 const LINE_LIMIT = 64_000;
 const MESSAGE_LIMIT = 16_000;
-const SHORT_TEXT = 200;
+const KEY_LIMIT = 200;
 const VALUE_LENGTH = 6;
+const NOTE_LENGTH = 30;
 const CUT = "[cut]";
+const UNESCAPED = /^[\x20\x21\x23-\x5b\x5d-\ud7ff\ue000-\uffff]*$/;
+const ID_KEYS = ["runId", "parentRunId", "requestId", "pipeline", "step", "trigger", "module"] as const;
+const FIRST_KEYS = [...ID_KEYS, "code", "reason", "hint", "error", "id", "event", "cause", "stack"] as const;
 
 interface LineState {
   open: Set<object>;
@@ -92,11 +96,18 @@ function readMember(holder: object, key: string | number): unknown {
   }
 }
 
-function plainText(text: string, line: LineState): string {
-  const head = text.length > line.left ? text.slice(0, Math.max(0, line.left)) : text;
-  const length = head.length > SHORT_TEXT ? JSON.stringify(head).length : head.length;
-  const kept = length > line.left ? Math.floor((line.left * head.length) / length) : head.length;
-  line.left -= length;
+function printedLength(text: string): number {
+  return UNESCAPED.test(text) ? text.length + 2 : JSON.stringify(text).length;
+}
+
+function plainText(text: string, line: LineState, limit = line.left): string {
+  let kept = Math.min(text.length, Math.max(0, limit));
+  let length = printedLength(text.slice(0, kept));
+  while (kept > 0 && length > limit + 2) {
+    kept = Math.floor((kept * limit) / length);
+    length = printedLength(text.slice(0, kept));
+  }
+  line.left -= kept < text.length ? length + NOTE_LENGTH : length;
   return limited(text, kept);
 }
 
@@ -109,17 +120,24 @@ function plainList(list: readonly unknown[], line: LineState): unknown[] {
   return copy;
 }
 
-function plainMembers(value: object, line: LineState, reserved?: ReadonlySet<string>): Record<string, unknown> {
+function firstMembers(data: object, line: LineState): ReadonlyMap<string, unknown> {
+  const first = new Map<string, unknown>();
+  for (const key of FIRST_KEYS) if (Object.prototype.propertyIsEnumerable.call(data, key)) first.set(key, plain(readMember(data, key), line));
+  return first;
+}
+
+function plainMembers(value: object, line: LineState, reserved?: ReadonlySet<string>, first?: ReadonlyMap<string, unknown>): Record<string, unknown> {
   const copy: Record<string, unknown> = {};
-  const keys = Object.keys(value);
-  for (let index = 0; index < keys.length; index += 1) {
-    if (line.left <= 0) {
-      copy[CUT] = keys.length - index;
-      break;
+  let missing = 0;
+  for (const key of Object.keys(value)) {
+    if (first?.has(key) === true) copy[key] = first.get(key);
+    else if (line.left > 0) {
+      const name = plainText(key, line, KEY_LIMIT);
+      copy[name === "__proto__" || reserved?.has(name) === true ? `data.${name}` : name] = plain(readMember(value, key), line);
+    } else {
+      missing += 1;
+      copy[CUT] = missing;
     }
-    const key = keys[index] ?? "";
-    line.left -= key.length + 3;
-    copy[key === "__proto__" || reserved?.has(key) === true ? `data.${key}` : key] = plain(readMember(value, key), line);
   }
   return copy;
 }
@@ -134,6 +152,7 @@ function plainObject(value: object, line: LineState): unknown {
     return line.errorsLeft < 0 ? plainText(textOf(value), line) : plainCopy(errorFields(value), line);
   }
   if (isKestrelError(value)) return plainCopy(errorData(value), line);
+  if (ArrayBuffer.isView(value)) return `${value.byteLength} bytes`;
   const toJson: unknown = Reflect.get(value, "toJSON");
   if (typeof toJson !== "function") return plainCopy(value, line);
   const json: unknown = Reflect.apply(toJson, value, [""]);
@@ -144,6 +163,7 @@ function plain(value: unknown, line: LineState): unknown {
   line.left -= VALUE_LENGTH;
   if (typeof value === "string") return plainText(value, line);
   if (typeof value === "bigint") return plainText(String(value), line);
+  if (typeof value === "number") line.left -= String(value).length;
   if (typeof value === "function") return undefined;
   if (typeof value !== "object" || value === null) return value;
   if (line.open.has(value)) return "[circular]";
@@ -158,12 +178,25 @@ function plain(value: unknown, line: LineState): unknown {
   }
 }
 
+function failureFields(data: object): Record<string, unknown> | undefined {
+  if (isError(data)) return errorFields(data);
+  if (!isKestrelError(data)) return undefined;
+  const ids: Record<string, unknown> = {};
+  for (const key of ID_KEYS) if (Object.hasOwn(data, key)) ids[key] = readMember(data, key);
+  return { ...ids, ...errorData(data) };
+}
+
 function lineFields(data: unknown, line: LineState): Record<string, unknown> {
   if (data === null) return {};
   if (typeof data !== "object") return { data: plain(data, line) };
   line.open.add(data);
   try {
-    return plainMembers(isError(data) ? errorFields(data) : data, line, RESERVED);
+    const fields = failureFields(data) ?? data;
+    const { left, errorsLeft } = line;
+    const members = plainMembers(fields, line, RESERVED);
+    if (line.left > 0) return members;
+    Object.assign(line, { left, errorsLeft });
+    return plainMembers(fields, line, RESERVED, firstMembers(fields, line));
   } catch {
     return { data: UNREADABLE };
   }
@@ -179,10 +212,11 @@ function lineOf(level: string, message: unknown, data: unknown): string {
  * Writes one JSON line per call, `warn` and `error` to stderr and the rest to stdout. An `Error` in the data prints
  * with its name, message, stack and causes, and of its other members only `code`, `errno`, `syscall`, `path`,
  * `$metadata.httpStatusCode` and `$metadata.requestId`, wherever it stands and whatever its own `toJSON` answers. A
- * `KestrelError` prints as its {@link errorData}, a `BigInt` as its digits, a circle as `[circular]`, data nested deeper
- * than 50 levels as `[object]` and a member that cannot be read as `unreadable value`. A line holds about 64 000
- * characters: a longer text says how many are missing, and `[cut]` stands where members were left out, with their
- * number in an object. Data under `time`, `level` or `message` stands under `data.time`,
+ * `KestrelError` prints as its {@link errorData}, also as the data itself, a `BigInt` as its digits, a `Buffer` and
+ * every other view of bytes as `<n> bytes`, a circle as `[circular]`, data nested deeper than 50 levels as `[object]` and
+ * a member that cannot be read as `unreadable value`. A line holds about 64 000 characters: a longer text says how many
+ * are missing, and `[cut]` stands where members were left out, with their number in an object. The ids of the run and
+ * the keys of {@link ErrorData} in the data come out of that length first, wherever they stand. Data under `time`, `level` or `message` stands under `data.time`,
  * `data.level` or `data.message`, so it never replaces what the line itself says.
  */
 export const consoleLogger: Logger = {
