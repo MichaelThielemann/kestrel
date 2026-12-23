@@ -12,7 +12,8 @@
     ".": "./module.ts",
     "./impl": "./impl.ts",
     "./site-url": "./site-url.ts",
-    "./data-format": "./data-format.ts"
+    "./data-format": "./data-format.ts",
+    "./search-format": "./search-format.ts"
   },
   "publishConfig": {
     "exports": {
@@ -31,6 +32,10 @@
       "./data-format": {
         "types": "./dist/data-format.d.ts",
         "default": "./dist/data-format.js"
+      },
+      "./search-format": {
+        "types": "./dist/search-format.d.ts",
+        "default": "./dist/search-format.js"
       }
     }
   },

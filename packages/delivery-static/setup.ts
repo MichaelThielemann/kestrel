@@ -4,6 +4,7 @@ import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { DATA_DIRECTORY } from "./data-format.ts";
 import { checkMediaProviders } from "./datamedia.ts";
 import { planData } from "./dataplan.ts";
+import { planSearch } from "./searchplan.ts";
 import { validateLlmsConfig } from "./llms.ts";
 import { normalizeSiteUrl } from "./site-url.ts";
 import { createState, type Env } from "./runtime.ts";
@@ -25,6 +26,7 @@ export async function prepareEnv(config: Config, deps: DeliveryDeps, now: () => 
   for (const f of config.formats) if (!supported.has(f)) throw new Error(`delivery/static: renderer does not support format "${f}" (has ${[...supported].join(", ") || "none"})`);
   validateLlmsConfig(config.llms, model, config.formats);
   const data = planData(config, model);
+  const searchCollections = planSearch(config, model, data);
   const providers = { media: deps.media, mediaView: deps.mediaView, images: deps.images };
   await checkMediaProviders(data, providers, locales.length > 0 ? locales : [""]);
   if (config.search.enabled && !config.formats.includes("html")) throw new Error('delivery/static: search.enabled needs "html" in formats');
@@ -109,6 +111,7 @@ export async function prepareEnv(config: Config, deps: DeliveryDeps, now: () => 
     deliveredTypes: Object.keys(config.types),
     deliveredLocales: locales.length > 0 ? [...locales] : [""],
     data,
+    searchCollections,
     uploadedAssets: new Set<string>(),
     warnedUnread: new Set<string>(),
     state: createState(),

@@ -1,15 +1,17 @@
 import TurndownService from "turndown";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { REMOVED } from "./llms.ts";
+import { SEARCH_INDEX_VERSION, type SearchCollection, type SearchIndexEntry } from "./search-format.ts";
 
-/** One page of a search index file, as `<prefix>_search/<locale>.json` lists it. */
-export interface SearchIndexEntry {
-  /** The path of the page from the root of the site, without `siteUrl`. */
-  url: string;
-  title: string;
-  description?: string;
-  headings: string[];
-  text: string;
+export { SEARCH_DIRECTORY, searchFileName, type SearchIndexEntry } from "./search-format.ts";
+
+/** What a search reads of the HTML of a delivered page. */
+export interface SearchPage {
+  /** `null` for a page whose own robots meta keeps it out. */
+  content: SearchText | null;
+  /** By anchor what stands for its `{id}` in the ids of the elements of the page, sorted. */
+  anchored: ReadonlyMap<string, readonly string[]>;
 }
 
 /** What a search reads of one delivered page: its headings in order and the rest of its text, each on one line. */
@@ -18,15 +20,7 @@ export interface SearchText {
   text: string;
 }
 
-/** Rises only when an existing field changes its meaning or goes; a reader ignores fields it does not know. */
-export const SEARCH_INDEX_VERSION = 1;
-export const SEARCH_DIRECTORY = "_search/";
 export const SEARCH_CONTENT_TYPE = "application/json; charset=utf-8";
-
-/** The file of a locale under `_search/`; `""` is a site without locales. */
-export function searchFileName(locale: string): string {
-  return `${locale === "" ? "und" : locale}.json`;
-}
 
 interface SearchNode {
   nodeType: number;
@@ -106,13 +100,7 @@ function keepsOut(meta: SearchElement): boolean {
   return directives.includes("noindex") || directives.includes("none");
 }
 
-/**
- * The headings and the text of the `<main>` of a delivered page, or of its `<body>` without one. Elements that are
- * hidden, navigation, forms, scripts or marked `data-kestrel-search="off"`, and everything inside one, are left out.
- * `null` for a page whose `<head>` has a robots meta with `noindex` or `none`.
- */
-export function searchTextOf(html: string): SearchText | null {
-  const root = parsed(html, "html");
+function textIn(root: SearchElement, html: string): SearchText | null {
   if (Array.from(root.getElementsByTagName("meta")).some(keepsOut)) return null;
   const hasMain = root.getElementsByTagName("main").length > 0;
   const text: string[] = [];
@@ -144,6 +132,29 @@ export function searchTextOf(html: string): SearchText | null {
   return { headings: headings.map((parts) => plain(parts.join(""))).filter((heading) => heading !== ""), text: plain(text.join("")) };
 }
 
+function anchoredIn(root: SearchElement, anchors: readonly string[]): SearchPage["anchored"] {
+  if (anchors.length === 0) return new Map();
+  const ids = Array.from(root.getElementsByTagName("*")).flatMap((element) => element.getAttribute("id") ?? []);
+  return new Map(
+    [...new Set(anchors)].map((anchor) => {
+      const [before = "", after = ""] = anchor.split("{id}");
+      const matching = ids.filter((id) => id.length > before.length + after.length && id.startsWith(before) && id.endsWith(after));
+      return [anchor, [...new Set(matching.map((id) => id.slice(before.length, id.length - after.length)))].sort()];
+    }),
+  );
+}
+
+/**
+ * Parses the HTML of a delivered page once, for its text and for the entries that `anchors` find on it. The text is that
+ * of its `<main>`, or of its `<body>` without one. Elements that are hidden, navigation, forms, scripts or marked
+ * `data-kestrel-search="off"`, and everything inside one, are left out of it. A robots meta with `noindex` or `none` in
+ * the `<head>` keeps the page out.
+ */
+export function searchPageOf(html: string, anchors: readonly string[]): SearchPage {
+  const root = parsed(html, "html");
+  return { content: textIn(root, html), anchored: anchoredIn(root, anchors) };
+}
+
 /** `text` with at most `max` code units, cut at the end of a word; the first word alone is cut inside when it is longer. */
 export function cutAtWord(text: string, max: number | null): string {
   if (max === null || text.length <= max) return text;
@@ -155,13 +166,14 @@ export function cutAtWord(text: string, max: number | null): string {
 }
 
 /** The entry of a page: an empty description is left out, and so is a heading that repeats the title. */
-export function searchEntryOf(page: { url: string; title: string; description?: string | undefined }, content: SearchText): SearchIndexEntry {
+export function searchEntryOf(page: { url: string; title: string; description?: string | undefined; collection?: string | undefined }, content: SearchText): SearchIndexEntry {
   const title = plain(page.title);
   const description = plain(page.description ?? "");
-  return { url: page.url, title, ...(description === "" ? {} : { description }), headings: content.headings.filter((heading) => heading !== title), text: content.text };
+  return { url: page.url, title, ...(description === "" ? {} : { description }), ...(page.collection === undefined ? {} : { collection: page.collection }), headings: content.headings.filter((heading) => heading !== title), text: content.text };
 }
 
-const headOf = (locale: string): string => `{"version":${SEARCH_INDEX_VERSION},"locale":${JSON.stringify(locale === "" ? "und" : locale)},"entries":[`;
+const ENTRIES = '"entries":[';
+const headOf = (locale: string, collections: readonly SearchCollection[] = []): string => `{"version":${SEARCH_INDEX_VERSION},"locale":${JSON.stringify(locale === "" ? "und" : locale)},${collections.length === 0 ? "" : `"collections":${JSON.stringify(collections)},`}${ENTRIES}`;
 const FILE_END = "]}";
 const LINE_URL = /^\{"url":("(?:[^"\\]|\\.)*")/;
 
@@ -170,19 +182,43 @@ export function* searchIndexPieces(locale: string, entries: readonly SearchIndex
   yield* searchLinePieces(locale, entries.map((entry) => JSON.stringify(entry)));
 }
 
-/** The same file from the lines of its entries, as `searchLinesOf` reads them back. */
-export function* searchLinePieces(locale: string, lines: readonly string[]): Generator<string> {
-  yield headOf(locale);
+/** The same file from the lines of its entries, as `searchContentOf` reads them back. */
+export function* searchLinePieces(locale: string, lines: readonly string[], collections: readonly SearchCollection[] = []): Generator<string> {
+  yield headOf(locale, collections);
   for (const [index, line] of lines.entries()) yield `${index === 0 ? "\n" : ",\n"}${line}`;
   yield `${lines.length === 0 ? "" : "\n"}${FILE_END}\n`;
 }
 
-/** The entry lines of a search index file `searchIndexPieces` wrote for this locale, each with its `url`; `null` for any other content. */
-export function searchLinesOf(file: string, locale: string): Array<{ url: string; line: string }> | null {
-  const [head, ...rest] = file.split("\n");
-  if (head === `${headOf(locale)}${FILE_END}` && rest.length === 1 && rest[0] === "") return [];
-  if (head !== headOf(locale) || rest.pop() !== "" || rest.pop() !== FILE_END) return null;
-  const lines: Array<{ url: string; line: string }> = [];
+/** What a stored search index file holds: its collections, and the line of each entry with its `url`. */
+export interface SearchContent {
+  collections: SearchCollection[];
+  lines: Array<{ url: string; line: string }>;
+}
+
+function isCollection(value: unknown): value is SearchCollection {
+  return isRecord(value) && typeof value.name === "string" && typeof value.label === "string" && (value.source === undefined || isRecord(value.source));
+}
+
+function collectionsIn(head: string, locale: string): SearchCollection[] | null {
+  if (head === headOf(locale)) return [];
+  const before = `${headOf(locale).slice(0, -ENTRIES.length)}"collections":`;
+  const after = `,${ENTRIES}`;
+  if (!head.startsWith(before) || !head.endsWith(after)) return null;
+  try {
+    const listed: unknown = JSON.parse(head.slice(before.length, -after.length));
+    return Array.isArray(listed) && listed.every(isCollection) ? listed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The content of a file `searchLinePieces` wrote for this locale; `null` for any other. */
+export function searchContentOf(file: string, locale: string): SearchContent | null {
+  const [first = "", ...rest] = file.split("\n");
+  const empty = rest.length === 1 && first.endsWith(FILE_END);
+  const collections = collectionsIn(empty ? first.slice(0, -FILE_END.length) : first, locale);
+  if (collections === null || rest.pop() !== "" || (!empty && rest.pop() !== FILE_END)) return null;
+  const lines: SearchContent["lines"] = [];
   for (const [index, raw] of rest.entries()) {
     const line = index < rest.length - 1 && raw.endsWith(",") ? raw.slice(0, -1) : raw;
     const quoted = LINE_URL.exec(line)?.[1];
@@ -191,5 +227,5 @@ export function searchLinesOf(file: string, locale: string): Array<{ url: string
     if (typeof url !== "string") return null;
     lines.push({ url, line });
   }
-  return lines;
+  return { collections, lines };
 }

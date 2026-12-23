@@ -18,6 +18,7 @@ import { planData } from "./dataplan.ts";
 import { transient, unlistedPathProblem } from "./helpers.ts";
 import { createDeliveryStatic, DATA_STALE, INDEX_FILE_NAMES, INDEXES_STALE, isIndexFileName, LLMS_STALE, normalizeSiteUrl, OUTPUT_STALE, SEARCH_STALE, type Delivery, type MovedPath, type SearchIndexFile, type WithheldReason } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { searchCollectionsSchema } from "./searchplan.ts";
 import { checkDataWiring, checkEventsWiring, type Wired } from "./wiring.ts";
 
 const dependenciesSchema = z
@@ -101,6 +102,7 @@ export const configSchema = z
         enabled: z.boolean().default(false).describe("Writes one search index file per locale, <prefix>_search/<locale>.json, from every delivered page that is not noindex, one that only the web server protects included unless unlistedPaths names it"),
         maxTextChars: z.number().int().nonnegative().nullable().default(null).describe("The most characters of text a page puts into the search index, cut at a word end; null keeps all of it"),
         warnBytes: z.number().int().positive().default(4_194_304).describe("The uncompressed size of a search index file above which an export logs a warning"),
+        collections: searchCollectionsSchema,
       })
       .strict()
       .prefault({}),

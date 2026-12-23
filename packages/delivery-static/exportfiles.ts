@@ -45,7 +45,7 @@ interface OwnExport {
 }
 
 export function createExportfiles(rt: Runtime) {
-  const { config, content, blobs, db, logger, now, model, locales, siteUrl, robots, deliveredTypes, deliveredLocales, claimTtlMs, state } = rt.env;
+  const { config, content, blobs, db, logger, now, model, locales, siteUrl, robots, deliveredTypes, deliveredLocales, claimTtlMs, searchCollections, state } = rt.env;
   const { typeConfig, dbFailure, pagedRows, logged, recordingThrow, writeState, fileRecords, indexFileRecords } = rt.base;
 
   const filterFor = (type: string): Filter => {
@@ -79,7 +79,7 @@ export function createExportfiles(rt: Runtime) {
   });
 
   const indexFiles = createIndexFiles(
-    { siteUrl, sitemap: config.sitemap, robots, llms: config.llms, search: config.search, unlistedPaths: config.unlistedPaths, prefix: config.prefix, precompress: config.precompress, claimTtlMs },
+    { siteUrl, sitemap: config.sitemap, robots, llms: config.llms, search: { ...config.search, collections: searchCollections }, unlistedPaths: config.unlistedPaths, prefix: config.prefix, precompress: config.precompress, claimTtlMs },
     {
       content,
       blobs,
@@ -144,7 +144,7 @@ export function createExportfiles(rt: Runtime) {
   const turnedOff = (entry: OwnExport): OwnExport => (entry.on ? entry : { ...entry, options: "", unrecorded: "" });
   const indexesExport: OwnExport = { id: INDEXES_OUTCOME, writes: "indexes", sees: "list", on: true, options: JSON.stringify({ unlisted }), unrecorded: JSON.stringify({ unlisted: [] }) };
   const llmsFullExport = turnedOff({ ...indexesExport, id: LLMS_FULL_OUTCOME, writes: "llmsFull", sees: "html", on: config.llms.full });
-  const searchExport = turnedOff({ id: SEARCH_OUTCOME, writes: "search", sees: "html", on: config.search.enabled, options: JSON.stringify({ unlisted, maxTextChars: config.search.maxTextChars }), unrecorded: "" });
+  const searchExport = turnedOff({ id: SEARCH_OUTCOME, writes: "search", sees: "html", on: config.search.enabled, options: JSON.stringify({ unlisted, maxTextChars: config.search.maxTextChars, ...(searchCollections.length === 0 ? {} : { collections: searchCollections }) }), unrecorded: "" });
   const ownExports = [indexesExport, llmsFullExport, searchExport];
 
   const isApplied = async ({ id, options, unrecorded }: OwnExport): Promise<Result<boolean, DeliveryError>> => {

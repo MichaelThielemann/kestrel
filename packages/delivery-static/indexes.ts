@@ -6,6 +6,7 @@ import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielema
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { createFileComparison, type FileComparison } from "./comparefiles.ts";
+import { ROBOTS_KEY, SITEMAP_KEY } from "./constants.ts";
 import { nextTurn, sha256InSlices } from "./encoding.ts";
 import { createLlmsFull } from "./llmsfull.ts";
 import { createOwnedFiles, filesDigest, leftAsTheyAre, recordedDigest, stoppedFailure, WRITE_ROUNDS, type OwnedFileRecord, type OwnedFileRecords, type OwnedFilesConfig, type OwnedFilesDeps } from "./ownedfiles.ts";
@@ -16,11 +17,10 @@ import { SEARCH_CONTENT_TYPE, SEARCH_DIRECTORY } from "./search.ts";
 import { dedupeEntries, type IndexCandidate, type IndexEntry } from "./entries.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
+export { ROBOTS_KEY, SITEMAP_KEY } from "./constants.ts";
 export { normalizeSiteUrl, pageUrl } from "./site-url.ts";
 export { dedupeEntries, type IndexCandidate, type IndexEntry, type StoredHtml } from "./entries.ts";
 
-export const SITEMAP_KEY = "sitemap.xml";
-export const ROBOTS_KEY = "robots.txt";
 export const SITEMAP_CONTENT_TYPE = "application/xml; charset=utf-8";
 export const ROBOTS_CONTENT_TYPE = "text/plain; charset=utf-8";
 
@@ -135,7 +135,7 @@ export interface IndexFilesConfig {
   unlistedPaths: readonly string[];
   /** Writes a gzip copy `<name>.gz` next to every text index file. */
   precompress?: boolean;
-  search: Pick<SearchFilesConfig, "enabled" | "maxTextChars" | "warnBytes">;
+  search: Pick<SearchFilesConfig, "enabled" | "maxTextChars" | "warnBytes" | "collections">;
   /** How long a write that another process has begun counts as one that may still store its bytes. */
   claimTtlMs: number;
 }
@@ -186,6 +186,8 @@ export interface SeenPages {
 export interface IndexCollection {
   candidates: number;
   entries: IndexEntry[];
+  /** Every page with a file, also one the index files leave out; absent unless a collection of the search names a page. */
+  delivered?: Array<Pick<IndexCandidate, "type" | "docId" | "locale" | "path">>;
   seen: SeenPages;
 }
 
@@ -354,8 +356,11 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     return ok(watched.seen());
   };
 
+  const namesPages = (config.search.collections ?? []).some(({ source }) => typeof source?.page === "string");
+
   const collect = async (): Promise<Result<IndexCollection, KestrelError>> => {
     let candidates = 0;
+    const delivered: NonNullable<IndexCollection["delivered"]> = [];
     const watched = watchPages();
     const entries: IndexEntry[] = [];
     for (const type of deps.types) {
@@ -364,6 +369,7 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
         if (deps.stopping()) return err(stoppedFailure());
         candidates += page.length;
         watched.add(type, page);
+        if (namesPages) for (const { docId, locale, path } of page) delivered.push({ type, docId, locale, path });
         const listed = page.filter((candidate) => {
           const covering = config.unlistedPaths.filter((path) => candidate.path === path || candidate.path.startsWith(`${path}/`));
           for (const path of covering) unmatched.delete(path);
@@ -373,7 +379,7 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
       });
       if (isErr(visited)) return visited;
     }
-    return ok({ candidates, entries: dedupeEntries(entries), seen: watched.seen() });
+    return ok({ candidates, entries: dedupeEntries(entries), ...(namesPages ? { delivered } : {}), seen: watched.seen() });
   };
 
   const waitsForRender = async (writes: "indexes" | "llmsFull" | "search"): Promise<Result<boolean, KestrelError>> => {
@@ -383,13 +389,14 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
   };
 
   const searchFiles = createSearchFiles(
-    { ...config.search, prefix: config.prefix, precompress: config.precompress === true, claimTtlMs: config.claimTtlMs },
+    { ...config.search, unlistedPaths: config.unlistedPaths, prefix: config.prefix, precompress: config.precompress === true, claimTtlMs: config.claimTtlMs },
     {
       blobs,
       logger,
       now: () => deps.now(),
       copiesReady: deps.copiesReady,
       locales: deps.locales,
+      defaultLocale: deps.defaultLocale,
       collect,
       waitsForRender: () => waitsForRender("search"),
       records: deps.searchRecords,

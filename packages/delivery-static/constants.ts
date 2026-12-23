@@ -1,6 +1,8 @@
-import { ROBOTS_KEY, SITEMAP_KEY } from "./indexes.ts";
 import { LLMS_FULL_KEY, LLMS_KEY } from "./llms.ts";
 import type { RowState } from "./types.ts";
+
+export const SITEMAP_KEY = "sitemap.xml";
+export const ROBOTS_KEY = "robots.txt";
 
 export const STATUS = "delivery_publish_status";
 export const DEPENDENCIES = "delivery_dependencies";

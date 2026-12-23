@@ -739,6 +739,16 @@ section and later are checked against the rule reference.
   of the page stay in the file. A page that only the web server protects is in the files like any other unless
   `unlistedPaths` names it.
   `examples/minimal` turns the option on and serves the files.
+- `delivery-static`: the option `search.collections` (default `{}`) names collections in the search index files, with a
+  label per language, so that a search can say what a hit is and narrow the results to one collection. A collection in
+  `data.collections` that has no pages can be searched as well: `title` and `text` name fields its data file holds, and
+  `page`, `pageField` and `anchor` say where a hit leads. The search index file then says where the data file is; of the
+  entries it holds only the ids that the delivered page has an element for. A hit leads only to a page of the same file:
+  when the page is withdrawn or set to `noindex`, `delivery.exportIndexes` takes it out about a second after the save and
+  logs a warning that names the collection.
+  Without the option the files are the same bytes as before, and `version` stays 1.
+  `@michaelthielemann/kestrel-delivery-static/search-format` exports the types of the files, `searchTargetsOf` and
+  `searchValueOf`; it imports nothing, so code in the browser can use it.
 - `delivery-static`: the option `data: { warnBytes, collections }` (no collection by default) writes the public entries of
   the listed collections as JSON, `<prefix>_data/<collection>/<locale>.json`, for pages that show, filter or search them
   without a server. A collection names the values an entry has while it is public (`liveWhen`) and every field to publish;

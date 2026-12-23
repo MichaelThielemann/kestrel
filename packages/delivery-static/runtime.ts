@@ -24,6 +24,7 @@ import { createOrphans } from "./orphans.ts";
 import { createRemoval } from "./removal.ts";
 import { createRender } from "./render.ts";
 import { createScheduler } from "./scheduler.ts";
+import type { SearchCollectionPlan } from "./searchplan.ts";
 import { createUndelivered } from "./undelivered.ts";
 
 /** An export that reads the stored HTML and runs in the background loop once no render is due. */
@@ -109,6 +110,7 @@ export interface Env extends MediaProviders {
   deliveredLocales: string[];
   /** What the data files of each collection are built from, by collection. */
   data: ReadonlyMap<string, DataSource>;
+  searchCollections: readonly SearchCollectionPlan[];
   uploadedAssets: Set<string>;
   warnedUnread: Set<string>;
   state: RuntimeState;

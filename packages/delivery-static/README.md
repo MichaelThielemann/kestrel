@@ -211,7 +211,7 @@ when `precompress` was turned off. When that export runs:
 
 With `"events"`, boot warns (`index-exports`) when no pipeline runs `delivery.requestIndexes` or `delivery.resumeStale`,
 nor `delivery.exportIndexes` on any trigger but `delivery.indexesStale`.
-A turned on `search` and a changed `search.maxTextChars` take effect the same way.
+A turned on `search`, a changed `search.maxTextChars` and changed `search.collections` take effect the same way.
 
 **Reads.** The documents are read in batches of up to 50 per type, with one `content.list` per locale and
 batch; the default locale's published values, which fill an empty field of another locale, come from the
@@ -342,8 +342,12 @@ charset=utf-8`, with a `.gz` copy under `precompress`:
 - `headings` are the h1 to h6 of `<main>` in order, without one that equals `title`.
 - `text` is the rest of `<main>` as plain text: entities resolved, whitespace collapsed, soft hyphens removed. It can
   contain `<` and `&` as characters, so insert it as text, never as HTML.
+- `collections` and `collection` are there only with `search.collections`, see "Collections in the search" below.
 - `version` rises only when an existing field changes its meaning or goes. A reader ignores fields it does not know and
-  treats another `version` as no index.
+  treats another `version` as no index. It skips a searched field (`title`, `text`) of a `kind` it does not know, so
+  another kind needs no new `version`; `searchValueOf` answers `null` for such a field.
+- `SearchIndex`, `SearchIndexEntry`, `SearchCollection`, `SearchSource` and `searchFileName` of
+  `@michaelthielemann/kestrel-delivery-static/search-format` describe the format; that subpath imports nothing.
 
 The file has no timestamp, so the same content gives the same bytes.
 
@@ -373,10 +377,70 @@ like any failed index export. An export that was already reading pages reads the
 leaves out what went meanwhile. The changed text of a page that stays online, and a robots meta that only the rendered
 page has, follow with the next `delivery.exportSearchIndex`.
 
+**Collections in the search.** `search.collections` (default `{}`) names collections, so that a search can say what a hit
+is, narrow the results to one collection, and find entries that have no pages:
+
+```ts
+search: {
+  enabled: true,
+  collections: {
+    pages: { label: { de: "Seiten", en: "Pages" } },
+    blog: { label: { de: "Blog", en: "Blog" } },
+    team: { label: { de: "Team", en: "Team" }, title: "name", text: ["role", "bio", "department.name"], page: "/team", pageField: "profile", anchor: "team-{id}" },
+  },
+}
+```
+
+A collection with pages takes a label only: its pages are the hits, and each names it as `collection`. A page of a type
+that is not listed has no `collection`. A collection without pages has to be in `data.collections` (see "Data files"
+below); the search index file then says where its data file is and what to do with it. Of the entries it holds nothing but
+the ids under `anchored`:
+
+```json
+{ "version": 1, "locale": "de", "collections": [
+  { "name": "pages", "label": "Seiten" },
+  { "name": "team", "label": "Team", "source": {
+    "data": "/_data/team/de.json", "title": { "path": "name", "kind": "text" }, "text": [{ "path": "bio", "kind": "richtext" }],
+    "page": "/team", "pageField": "profile", "anchor": "team-{id}", "anchored": ["…"] } }
+], "entries": [{ "url": "/team", "title": "…", "collection": "pages", "headings": [], "text": "…" }] }
+```
+
+| Option | |
+|---|---|
+| `label` | Required. The name visitors read, in every delivered locale; `{ und: "Team" }` on a site without locales |
+| `title`, `text` | The `text` and `richtext` fields to search, each one that `data.collections` publishes, also one of a referenced entry. `kind` tells a reader which of them hold HTML: `richtext` does, `text` does not, and a reader skips a field of any other kind. An entry without a title is no hit; a single may leave `title` out and goes by its label |
+| `page` | The page that shows the entries, by its path in the default locale as it is delivered. The other locales follow the same page to its path there |
+| `pageField` | The field that refers to the page an entry has of its own; it comes before `page`. One of the two is required |
+| `anchor` | The id of an entry's element on `page`. The export looks for these ids in the HTML it reads for the text of the page, once for all collections that name the page, and lists the entries it found as `anchored`; the others lead to the page alone. The list is never longer than that page |
+
+**A hit leads only to a page that is in the same file.** `page` is therefore left out of the file while no published
+page is delivered there, or the page is `noindex`, lies below `unlistedPaths` or has no HTML file, and with it the whole
+`source` of a collection without a `pageField`. It goes with the page itself, in the `delivery.exportIndexes` about a
+second after the save, and a warning names the collection, the page and the reason. The data file stays, and the hits
+are back once the page is. A page that moves needs its new path in `page`. While it is not published in the default
+locale, the entries are no hits in any other locale either, there from the next search index export on. For a
+`pageField` a reader looks at the pages of the file: an entry whose own page is `noindex` is no hit, although the data
+file names its path. An entry whose own page is not delivered has none in the data file, like one that refers to none,
+and leads to `page`.
+
+`searchTargetsOf(source, entries)` and `searchValueOf(item, field)` of the subpath `search-format` answer where the hit of
+an entry leads and what text one of its fields has. The page that shows the entries is a hit of its own when its text
+matches; whether to show both is up to the reader.
+
+**What boot refuses**, naming the collection: one that the content model does not have, or that has neither pages nor an
+entry in `data.collections`; a locale without a label; more than a label for a collection with pages; a missing `title`;
+a `page` that is not written as a page is delivered; a field that the data file does not hold or that is neither `text` nor `richtext`; entries that lead nowhere; a
+`pageField` that refers to no page; an `anchor` without `page` or without `{id}`; and collections while `search.enabled`
+is `false`. One message names all of them, each with what to change. A page that is missing stops nothing, it only logs
+the warning above.
+
+A changed label, field or page takes effect like a changed `search.maxTextChars`, see "Pages behind a password" above.
+
 `delivery_state` keeps, per file, the sha256 of what was written and which page each entry belongs to, eight characters
 per entry. After a restart the first index export reads each file once and compares. Entries it cannot attribute to a
 page that is still listed, for example because the file is newer than a restored database, are taken out, and a full
-export is asked for. After `precompress` was turned on, the first index export writes the missing copies.
+export is asked for; what such a file says about collections goes as well. After `precompress` was turned on, the first
+index export writes the missing copies.
 
 **Two processes at once.** This holds for the search index, for `sitemap.xml`, `robots.txt`, `llms.txt` and
 `llms-full.txt`, and for the data files. During a rolling deploy the old process may still run an export with its own
@@ -455,7 +519,8 @@ answers it, so no page is delivered below it.
 
 With a collection in `data.collections` (none by default) `delivery.exportData` writes its public entries as JSON,
 `<prefix>_data/<collection>/<locale>.json`, so any page can list, filter or search them without a server. It needs neither
-pages for the entries nor the search index, and it never puts a collection into the search index.
+pages for the entries nor the search index. The site search finds these entries only when `search.collections` names the
+collection as well, see "Collections in the search" above.
 
 ```ts
 data: {
@@ -1049,6 +1114,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `search.enabled` | boolean | no | `false` |
 | `search.maxTextChars` | integer | no | `null` |
 | `search.warnBytes` | integer | no | `4194304` |
+| `search.collections` | record | no | `{}` |
 | `data` | object | no | `{}` |
 | `data.warnBytes` | integer | no | `4194304` |
 | `data.collections` | record | no | `{}` |

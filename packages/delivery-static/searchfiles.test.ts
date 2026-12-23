@@ -21,6 +21,7 @@ import type { IndexEntry, StoredHtml } from "./indexes.ts";
 import { processOn, type Interruption } from "./process.fixture.ts";
 import type { OwnedFileRows } from "./ownedfiles.ts";
 import { createSearchFiles, SearchTextCache, type SearchFileRecord } from "./searchfiles.ts";
+import type { SearchCollectionPlan } from "./searchplan.ts";
 
 const model: ContentModel = {
   locales: ["de", "en"],
@@ -663,7 +664,7 @@ describe("the text kept in memory", () => {
   const html = (text: string): StoredHtml => ({ text: `<main><p>${text}</p></main>`, hash: text });
   const page = (id: string, text: string): IndexEntry => ({ rowId: id, type: "pages", docId: id, locale: "de", path: `/${id}`, url: `/${id}`, title: id, state: "live", updatedAt: 0, htmlKey: `${id}/index.html`, revision: "1", version: "1", source: "1", html: async () => ok(html(text)) });
 
-  function setUp(pages: IndexEntry[], limit?: number, maxTextChars: number | null = null) {
+  function setUp(pages: IndexEntry[], limit?: number, maxTextChars: number | null = null, collections: SearchCollectionPlan[] = []) {
     const cache = new SearchTextCache(limit);
     const rows = (): OwnedFileRows => {
       const stored = new Map<string, SearchFileRecord>();
@@ -680,12 +681,13 @@ describe("the text kept in memory", () => {
     const state = { pages, collects: 0, failCollectAt: 0 };
     const blobs = memoryBlobs();
     const files = createSearchFiles(
-      { enabled: true, maxTextChars, warnBytes: 1_000_000, prefix: "", precompress: false, claimTtlMs: 300_000 },
+      { enabled: true, maxTextChars, warnBytes: 1_000_000, collections, prefix: "", precompress: false, claimTtlMs: 300_000 },
       {
         blobs,
         now: Date.now,
         logger: { step() {}, info() {}, error() {} },
         locales: ["de"],
+        defaultLocale: "de",
         async collect() {
           state.collects += 1;
           if (state.collects === state.failCollectAt) return err(failure("TRANSIENT", "database gone"));
@@ -778,6 +780,27 @@ describe("the text kept in memory", () => {
     expect(expectOk(await s.files.exportAll())).toEqual({ entries: 2, seen: "seen", files: expect.any(String) as unknown });
     expect(s.cache.chars).toBe(8);
     expect(new TextDecoder().decode(s.blobs.files.get("_search/de.json"))).toContain("yyyyyyyy");
+  });
+
+  it("is not enough for a page whose elements have to be looked through as well, and counts with the ids found there", async () => {
+    const team: SearchCollectionPlan = { name: "team", labels: { de: "Team" }, source: { title: null, text: [], page: "/team", pageField: null, anchor: "team-{id}" } };
+    const text = '<main><p id="team-1234567">Anna</p></main>';
+    let reads = 0;
+    const shown: IndexEntry = {
+      ...page("a", ""),
+      html: async () => {
+        reads += 1;
+        return ok({ text, hash: "a" });
+      },
+    };
+    const s = setUp([shown], undefined, null, [team]);
+    s.blobs.files.set("a/index.html", new TextEncoder().encode(text));
+    for (const [path, wanted, chars] of [["/a", 1, 4], ["/a", 1, 4], ["/team", 2, 11], ["/team", 2, 11]] as const) {
+      s.state.pages = [{ ...shown, path }];
+      expectOk(await s.files.exportAll());
+      expect([reads, s.cache.chars]).toEqual([wanted, chars]);
+    }
+    expect(new TextDecoder().decode(s.blobs.files.get("_search/de.json"))).toContain('"anchored":["1234567"]');
   });
 
   it("keeps a page that was listed only after the index export read its own list", async () => {

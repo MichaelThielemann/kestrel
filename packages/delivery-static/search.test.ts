@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { cutAtWord, searchEntryOf, searchFileName, searchIndexPieces, searchTextOf as readPage, type SearchText } from "./search.ts";
+import { cutAtWord, searchContentOf, searchEntryOf, searchFileName, searchIndexPieces, searchLinePieces, searchPageOf, type SearchText } from "./search.ts";
+import type { SearchCollection } from "./search-format.ts";
 
 const fixture = readFileSync(new URL("./__fixtures__/search/de.json", import.meta.url), "utf8");
+
+const readPage = (html: string): SearchText | null => searchPageOf(html, []).content;
 
 function searchTextOf(html: string): SearchText {
   const read = readPage(html);
@@ -62,6 +65,46 @@ describe("the search index file format", () => {
   it("leaves an empty description out and a heading that repeats the title", () => {
     const text = searchTextOf(page("<h1>Kontakt</h1><h2>Anfahrt</h2>"));
     expect(searchEntryOf({ url: "/kontakt", title: " Kon&shy;takt ".replace("&shy;", "\u00AD"), description: " \n " }, text)).toEqual({ url: "/kontakt", title: "Kontakt", headings: ["Anfahrt"], text: "" });
+  });
+});
+
+describe("a stored search index file", () => {
+  const collections: SearchCollection[] = [
+    { name: "blog", label: 'Neues "],"entries":[ aus dem Amt' },
+    { name: "team", label: "Team", source: { data: "/_data/team/de.json", title: { path: "name", kind: "text" }, text: [], page: "/team", anchor: "team-{id}", anchored: ["a"] } },
+  ];
+  const lines = ["/", '/a"b'].map((url) => ({ url, line: JSON.stringify({ url, title: "x", headings: [], text: "]}" }) }));
+  const fileOf = (kept: typeof lines, named: SearchCollection[], locale = "de"): string => [...searchLinePieces(locale, kept.map(({ line }) => line), named)].join("");
+
+  it("is read back as it was written, with and without collections and entries", () => {
+    for (const named of [[], collections]) for (const kept of [[], lines.slice(1), lines]) expect(searchContentOf(fileOf(kept, named), "de")).toEqual({ collections: named, lines: kept });
+    expect(searchContentOf(fileOf(lines, collections, ""), "")).toEqual({ collections, lines });
+  });
+
+  it("is not taken for one in another language or form", () => {
+    const file = fileOf(lines, collections);
+    expect(searchContentOf(file, "en")).toBeNull();
+    const others = ["", "{}", file.trimEnd(), file.replace('"version":1', '"version":2'), file.replace('"collections":[', '"collections":['.concat("{")), file.replace('"name":"blog",', ""), file.replace('"collections":[', '"groups":['), file.replace(',"entries":[', ',"records":['), JSON.stringify(JSON.parse(file)), `${JSON.stringify(JSON.parse(file), null, 2)}\n`];
+    for (const other of others) expect(searchContentOf(other, "de"), other.slice(0, 80)).toBeNull();
+  });
+});
+
+describe("the entries a delivered page has an element for", () => {
+  const anchoredIn = (html: string, ...anchors: string[]): Array<readonly string[] | undefined> => {
+    const { anchored } = searchPageOf(html, anchors);
+    return anchors.map((anchor) => anchored.get(anchor));
+  };
+
+  it("are found by the ids of its elements, each once and sorted, for every anchor", () => {
+    const html = page('<p id="team-b">x</p><div><span id="team-a"></span><i id="team-a"></i></div><p id="other-c"></p><p id="team-"></p><p data-id="team-d">id="team-e"</p><!-- <p id="team-f"></p> --><script>const x = \'<p id="team-g">\'</script>');
+    expect(anchoredIn(html, "team-{id}", "other-{id}", "none-{id}")).toEqual([["a", "b"], ["c"], []]);
+    expect(anchoredIn(page('<p id="x-1-y"></p><p id="x-y"></p><p id="x-2"></p>'), "x-{id}-y")).toEqual([["1"]]);
+    expect(anchoredIn(page('<p id="x-y"></p>'), "x-{id}-y")).toEqual([[]]);
+  });
+
+  it("come with the text of the page, and leave it as it is", () => {
+    expect(searchPageOf(page('<h1>Team</h1><p id="team-a">Anna</p>'), ["team-{id}"]).content).toEqual({ headings: ["Team"], text: "Anna" });
+    expect(searchPageOf('<html><head><meta name="robots" content="noindex"></head><body><p id="team-a">Anna</p></body></html>', ["team-{id}"]).content).toBeNull();
   });
 });
 

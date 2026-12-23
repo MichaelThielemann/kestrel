@@ -3705,6 +3705,55 @@
                   "exclusiveMinimum": 0,
                   "default": 4194304,
                   "description": "The uncompressed size of a search index file above which an export logs a warning"
+                },
+                "collections": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string",
+                          "pattern": "\\S"
+                        },
+                        "description": "The name visitors read, per locale, under und on a site without locales"
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The text or richtext field of the data file that titles a hit; a single without one goes by its label"
+                      },
+                      "text": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "minItems": 1,
+                        "description": "The text and richtext fields of the data file that are searched besides the title, department.name for one of a referenced entry"
+                      },
+                      "page": {
+                        "type": "string",
+                        "description": "The page that shows the entries, by its path in the default locale as it is delivered; the other locales follow the same page"
+                      },
+                      "pageField": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The field of the data file that refers to the page an entry has of its own, which comes before page"
+                      },
+                      "anchor": {
+                        "type": "string",
+                        "description": "The id of an entry's element on page, such as team-{id}"
+                      }
+                    },
+                    "required": [
+                      "label"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "default": {},
+                  "description": "The collections a search tells hits by: one of types by its label alone, one of data.collections also with the fields to search and the page a hit leads to"
                 }
               },
               "additionalProperties": false,
@@ -4172,7 +4221,8 @@
             "value": {
               "enabled": true,
               "maxTextChars": null,
-              "warnBytes": 4194304
+              "warnBytes": 4194304,
+              "collections": {}
             },
             "redacted": false,
             "default": {}
@@ -4209,6 +4259,17 @@
             "value": 4194304,
             "redacted": false,
             "default": 4194304
+          },
+          {
+            "path": "search.collections",
+            "type": "record",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": {},
+            "redacted": false,
+            "default": {}
           },
           {
             "path": "data",
