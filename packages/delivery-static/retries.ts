@@ -1,6 +1,6 @@
 import { errorData } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { ROW_PAGE, STATUS, UNPUBLISH_TRIES } from "./constants.ts";
+import { COPY_SUFFIX, ROW_PAGE, STATUS, UNPUBLISH_TRIES } from "./constants.ts";
 import { chunks, hashesKnown } from "./helpers.ts";
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import { isRemovalMark, isWithdrawn, pendingOf, refusedText, removalMark, UNMARKED } from "./leftfiles.ts";
@@ -11,8 +11,10 @@ import type { DeliveryError, PendingRemoval, RenderUpload, StatusRow } from "./t
 /** A row stored for an output that has none any more, so that a render still under way loses against it. */
 export function tombstoneOf(output: OutputRef, at: number): Omit<StatusRow, "createdAt"> {
   const { type, docId, locale } = output;
-  return { id: statusIdOf(type, docId, locale), type, docId, locale, state: "deleted", path: null, writtenKeys: {}, error: null, withheld: null, publishedAt: null, updatedAt: at, version: 1, depSet: null, depCount: null, ...UNMARKED, claimedBy: null, claimedAt: null, pendingRemoval: null };
+  return { id: statusIdOf(type, docId, locale), type, docId, locale, state: "deleted", ...FILELESS, publishedAt: null, updatedAt: at, version: 1, depSet: null, depCount: null, ...UNMARKED, claimedBy: null, claimedAt: null, pendingRemoval: null };
 }
+
+const FILELESS = { path: null, writtenKeys: {}, writtenHashes: null, error: null, withheld: null } as const;
 
 /** What a removal left over: the first failure and the files, or `null` when nothing is left. */
 export type Settled = { error: DeliveryError; left: PendingRemoval[] } | null;
@@ -27,7 +29,15 @@ export function createRetries(rt: Runtime) {
   const noted = (row: Pick<StatusRow, "state">, refused: readonly RefusedRemoval[]): Settled => {
     const [first] = refused;
     if (first === undefined) return null;
-    return { error: first.error, left: refused.map(({ entry, error }) => ({ ...entry, since: entry.since ?? now(), error: refusedText(isWithdrawn(row), error) })) };
+    const what = (keys: readonly string[]) => (isWithdrawn(row) ? "withdrawn" : keys.every((key) => key.endsWith(COPY_SUFFIX)) ? "copy" : "moved");
+    return { error: first.error, left: refused.map(({ entry, error }) => ({ ...entry, since: entry.since ?? now(), error: refusedText(what(entry.keys), error) })) };
+  };
+
+  const withdrawn = (row: StatusRow) => {
+    const keys = Object.values(rt.removal.recordedKeys(row));
+    const own = row.path === null ? [] : rt.removal.leftBehind(row.path, keys, { own: false, ...(hashesKnown(row, keys) ? { hashed: true } : {}) });
+    const left = [...(pendingOf(row) ?? []), ...own];
+    return { state: "deleted" as const, ...FILELESS, version: (row.version ?? 0) + 1, updatedAt: now(), depSet: null, depCount: null, ...UNMARKED, claimedBy: null, claimedAt: null, pendingRemoval: left.length === 0 ? null : left };
   };
 
   const shownError = (left: readonly PendingRemoval[]): string | null => left.at(-1)?.error ?? null;
@@ -49,7 +59,7 @@ export function createRetries(rt: Runtime) {
     const own = gone && row.path !== null ? rt.removal.leftBehind(row.path, ownKeys, { own: false }) : [];
     const refused = await rt.removal.removePending({ id: row.id, state: row.state, path: gone ? null : row.path }, [...(pendingOf(row) ?? []), ...own], gone ? null : row.writtenKeys, hashesKnown(row, ownKeys) ? own : []);
     const settled = noted(row, refused);
-    const saved = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version, state: row.state }, { ...(gone ? { path: null, writtenKeys: {}, writtenHashes: null } : {}), pendingRemoval: settled === null ? null : settled.left });
+    const saved = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version, state: row.state }, { ...(gone ? FILELESS : {}), pendingRemoval: settled === null ? null : settled.left });
     if (isErr(saved)) return err(dbFailure(saved.error));
     if (saved.value === 0) return ok(null);
     const token = row.staleToken;
@@ -71,9 +81,12 @@ export function createRetries(rt: Runtime) {
 
   const resumeRowRemovals = async (at: number): Promise<Result<void, DeliveryError>> => {
     const givenUp: string[] = [];
+    let untried = 0;
     let last: DeliveryError | undefined;
     const walked = await pagedRows({ pendingRemoval: { ne: null }, claimedBy: null, updatedAt: { lte: abandonedBefore(at) } }, async (rows) => {
       for (const row of rows) {
+        if (row.staleToken === null) untried += 1;
+        if (state.stopping || (row.staleToken === null && untried > ROW_PAGE)) continue;
         const due = row.staleToken === null || (isRemovalMark(row.staleToken) && attemptsOf(row) < dependencies.maxAttempts && (row.staleRetryAt ?? 0) <= at);
         const settled = due ? await retry(row) : await settle(row, false);
         if (isErr(settled)) logger.error("delivery/static: could not record what became of the files an output left, the next recovery pass tries again", { id: row.id, ...errorData(settled.error) });
@@ -137,17 +150,20 @@ export function createRetries(rt: Runtime) {
 
   const noteLate = async ({ output, path, keys, hashes }: RenderUpload, error: DeliveryError): Promise<void> => {
     const failed = (cause: DeliveryError): void => logger.error("delivery/static: could not record on its status that the files of a render that lost are still stored", { ...output, path, ...errorData(cause) });
+    const late: PendingRemoval = { path, keys, own: false, expected: hashes };
     for (let tries = 0; tries < UNPUBLISH_TRIES; tries++) {
       const found = await readRow(output.type, output.docId, output.locale);
       if (isErr(found)) return failed(found.error);
       if (found.value === null) {
-        const created = await db.createOne<StatusRow>(STATUS, tombstoneOf(output, now()));
-        if (isErr(created) && created.error.code !== "CONFLICT") return failed(dbFailure(created.error));
+        const gone = { state: "deleted" as const };
+        const left = noted(gone, [{ entry: late, error }])?.left ?? [];
+        const created = await db.createOne<StatusRow>(STATUS, { ...tombstoneOf(output, now()), pendingRemoval: left, ...firstFailure(gone, left) });
+        if (!isErr(created)) return;
+        if (created.error.code !== "CONFLICT") return failed(dbFailure(created.error));
         continue;
       }
       const row = found.value;
       const known = pendingOf(row) ?? [];
-      const late: PendingRemoval = { path, keys, own: false, expected: hashes };
       const left = noted(row, [{ entry: late, error }])?.left ?? [];
       if (known.some((entry) => entry.expected !== undefined && entry.path === path)) return;
       const added = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, { pendingRemoval: [...known, ...left] });
@@ -160,5 +176,5 @@ export function createRetries(rt: Runtime) {
     }
   };
 
-  return { abandonedBefore, noted, shownError, firstFailure, logRefused, settle, retry, resumePending, sweepTombstones, rearm, retryRearmed, noteLate };
+  return { abandonedBefore, noted, withdrawn, shownError, firstFailure, logRefused, settle, retry, resumePending, sweepTombstones, rearm, retryRearmed, noteLate };
 }

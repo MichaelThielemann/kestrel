@@ -695,7 +695,7 @@ describe("delivery/static dependencies: a render that fails on save", () => {
     h.emitted.length = 0;
     const saved = Date.now();
     const [de] = expectOk(await h.delivery.publish("pages", ids.kontakt));
-    const denied = "EACCES: permission denied, open 'site/kontakt/index.html'";
+    const denied = "could not write a file of the page: EACCES. Let the server reach the storage, and write and delete files there; the render is repeated";
     expect(de).toMatchObject({ state: "error", error: denied, path: "/kontakt", stale: true, staleFailed: false, staleError: denied });
     const row = (await h.row(ids.kontakt))!;
     expect(row.staleAttempts).toBe(1);
@@ -1786,7 +1786,7 @@ describe("delivery/static: outputs of types and locales that are no longer deliv
     const earlier = boundaryCast<Record<string, unknown>>(JSON.parse(recorded?.value ?? "{}"), "json");
     delete earlier.sweep;
     expectOk(await db.updateMany(STATE, { id: "delivered-config" }, { value: JSON.stringify({ ...earlier, struckTypes: [], outputs: [] }) }));
-    expectOk(await db.updateMany<StatusRow>(STATUS, { id: "posts/p1/de" }, { state: "live", version: 9 }));
+    expectOk(await db.updateMany<StatusRow>(STATUS, { id: "posts/p1/de" }, { ...liveRow("posts", "p1", "de", "/posts/eins"), version: 9 }));
     expect(await recordedSet(before)).not.toHaveProperty("sweep");
 
     const h = await harness({ db, blobs });
@@ -1897,11 +1897,13 @@ describe("delivery/static: outputs of types and locales that are no longer deliv
     expect(reported?.outputs).toEqual([{ type: "pages", locale: "en", count: served }]);
     expect(reported?.at).toBeGreaterThan(0);
     expect((await h.row(ids.programm, "en"))?.state).toBe("deleted");
-    expect(expectOk(await h.delivery.status("pages", ids.programm)).map((s) => s.locale)).toEqual(["de"]);
+    expect(expectOk(await h.delivery.status("pages", ids.programm))).toMatchObject([{ locale: "de", state: "live", stale: false }, { locale: "en", state: "live", path: "/en/program", stale: true }]);
+    expect(h.html("/en/program")).not.toBeNull();
 
     h.advance(CLAIM_TTL_MS);
     expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([]);
     expect(h.html("/en/program")).toBeNull();
+    expect(expectOk(await h.delivery.status("pages", ids.programm)).map((s) => s.locale)).toEqual(["de"]);
     expect(await h.row(ids.programm, "en")).toBeNull();
     expect(h.html("/programm")).not.toBeNull();
     expect(h.html("/kontakt")).not.toBeNull();
@@ -1991,7 +1993,7 @@ describe("delivery/static: outputs of types and locales that are no longer deliv
     const h = await postsStruckLater();
     expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "posts", locale: "de", count: 1 }]);
     const struck = expectOk(await h.db.findOne<StatusRow>(STATUS, { id: "posts/p1/de" }))!;
-    expectOk(await h.db.updateMany<StatusRow>(STATUS, { id: struck.id }, { state: "live", version: (struck.version ?? 0) + 1 }));
+    expectOk(await h.db.updateMany<StatusRow>(STATUS, { id: struck.id }, { ...liveRow("posts", "p1", "de", "/posts/eins"), version: (struck.version ?? 0) + 1 }));
     expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "posts", locale: "de", count: 1 }]);
     expect(expectOk(await h.db.findOne<StatusRow>(STATUS, { id: "posts/p1/de" }))?.state).toBe("deleted");
     expect(expectOk(await h.delivery.readStaleStatus()).undelivered?.outputs).toEqual([{ type: "posts", locale: "de", count: 2 }]);
@@ -2582,13 +2584,13 @@ describe("delivery/static dependencies: keys recorded before this version", () =
     const brokenBlobs: typeof refusing = {
       ...refusing,
       async remove(key) {
-        recorded.push(expectOk(await fake.findOne<StatusRow>(STATUS, { id: row.id }))?.writtenKeys);
+        recorded.push(expectOk(await fake.findOne<StatusRow>(STATUS, { id: row.id }))?.pendingRemoval);
         return refusing.remove(key);
       },
     };
     const h2 = await harness({ db: fake, content, blobs: brokenBlobs, renderer, formats: ["html", "json"] });
     expectOk(await h2.delivery.unpublish("pages", page));
-    expect(recorded[0]).toEqual({ html: "site/seite/index.html", json: "site/seite/index.json" });
+    expect(recorded[0]).toEqual([{ path: "/seite", keys: ["site/seite/index.html", "site/seite/index.json"], own: false, hashed: true }]);
     expect(expectOk(await fake.findOne<StatusRow>(STATUS, { id: row.id }))?.pendingRemoval).toMatchObject([{ path: "/seite", keys: ["site/seite/index.html", "site/seite/index.json"], own: false }]);
     expect([h1.blobs.files.has("site/seite/index.html"), h1.blobs.files.has("site/seite/index.json")]).toEqual([false, true]);
 

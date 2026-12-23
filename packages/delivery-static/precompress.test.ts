@@ -162,7 +162,8 @@ describe("delivery/static: precompress", () => {
     h.blobs.failPut.add("site/seite/index.html.gz");
     expectOk(await h.content.update("pages", id, { title: "Neu" }));
     const status = expectOk(await h.delivery.publish("pages", id));
-    expect(status[0]).toMatchObject({ state: "error", path: "/seite", error: "cannot write site/seite/index.html.gz" });
+    expect(status[0]).toMatchObject({ state: "error", path: "/seite" });
+    expect(status[0]?.error).toMatch(/^could not write the compressed copy of the page: /);
     expect(h.blobs.files.has("site/seite/index.html.gz")).toBe(false);
   });
 

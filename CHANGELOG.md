@@ -641,6 +641,13 @@ section and later are checked against the rule reference.
   address are kept, so without the new setting `redirectedFiles: "remove"` nothing changes at the address on a static
   host.
   Upgrade rule: none, by hand
+- `delivery-static`: the publish status of a page that is offline can carry an `error` and the address that is still
+  online in `path`, with the state `error` or, before the blob store has answered, `live`; a `live` page can carry an
+  `error` about a file that should be gone. Code that reads `error` only for the state `error`, or takes every page that
+  is not published for `draft`, needs the new cases. `delivery.readStaleStatus` has the new member `failures`, which
+  names entries and addresses of every type. `delivery.unpublish` no longer fails when the blob store refuses a
+  deletion, so a pipeline that relied on the failure reads the status instead.
+  Upgrade rule: none, by hand
 - `references-default`: `references.referrers:<target>` answers `{ referrers }` instead of the list, and
   `references.referrersMany:<target>` `{ referrers: { [id]: Referrer[] } }` instead of the map; with `?deletedBy=`
   both add `refusals`. In every `Referrer` `fields`, a list, replaces `field`, in these answers, in
@@ -1475,8 +1482,12 @@ section and later are checked against the rule reference.
   page that moved stays `live` at its new address with that `error`. The deletion is repeated after
   `dependencies.backoffSeconds`, up to `maxAttempts` times, and by every recovery pass after that.
   A store that throws, as `blobstore-s3` does on `AccessDenied`, no longer fails the publish or ends the recovery pass, the
-  other files are deleted all the same, and `delivery.unpublish` succeeds and runs the rest of its pipeline; it still
+  other files are deleted all the same, a file that is already gone counts as deleted, and `delivery.unpublish` succeeds and runs the rest of its pipeline; it still
   answers `503` when the database fails. See "A file the blob store does not delete" in the README.
+- `delivery-static`: with `precompress`, a refused deletion of the old compressed copy no longer fails the render. The
+  copy is overwritten with the new content before the page is written.
+- `delivery-static`: the publish status of a page whose files the blob store refuses to write names the cause and what to
+  do. It showed the message of the store, which can name a bucket and a key; that message is in the log.
 - `delivery-static`: a page published again while a render of its withdrawn state was still running is delivered. When
   that render ended first, the page stayed offline until the next save.
 - `blobstore-s3`: `remove` answers `Ok` when the store says the key does not exist, as the contract asks; it threw for a

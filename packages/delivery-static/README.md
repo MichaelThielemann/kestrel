@@ -40,7 +40,10 @@ other binary content get none. A server that serves the export from the file sys
 (nginx `gzip_static on;`) instead of compressing the file on every request; with a store behind another service, such
 as S3, the copies are written but nothing serves them, so leave the option off there. Set `gzip_static` only together
 with this option. With the option on, every write of a text file first removes the file's existing copy and then, after the
-source, writes the new one, so a copy is never older than the file it belongs to. The module records in `delivery_state` (row `precompress`, refreshed with the time on every recovery pass of an
+source, writes the new one, so a copy is never older than the file it belongs to. When the store refuses to delete the
+existing copy, the copy is overwritten with the new content before the source is written, and one warning with the key
+goes to the log; when it refuses that too, the source is not written either, the page stays as it was and its status is
+`error`. The module records in `delivery_state` (row `precompress`, refreshed with the time on every recovery pass of an
 instance that has the option on and before its first copy is written; a copy is not written while the record cannot
 be written). An instance with the option off removes, in each recovery pass while that record exists, every `.gz`
 file under `prefix` that sits next to a source it compresses (`.html`, `.css`, `.js`, `.json`, `.xml`, `.svg`, `.txt`,
@@ -49,7 +52,9 @@ refreshed for `dependencies.claimTtlSeconds`, so a rolling deploy to the option 
 instance with it on has stopped. Without such a record, no copy is looked for or removed, except those a page's
 `writtenKeys` names. The
 copies of a page are recorded in `writtenKeys` as `<format>.gz`, so unpublishing the page, moving it to another path or
-rendering it with the option off removes them with it. A copy that cannot be written fails the render: the status
+rendering it with the option off removes them with it. While the store refuses to delete a copy after the option was
+turned off, every render of the page overwrites it with the new content, the page stays `live`, and `error` says that the
+compressed copy is still online. A copy that cannot be written fails the render: the status
 becomes `error` and the copy is removed, but the source written just before stays live, so the page is served without
 its copy, not as it was before the render. The one-time orphan removal treats `index.<ext>.gz` like `index.<ext>`.
 
@@ -100,10 +105,12 @@ A page is offline only when its files are gone. While the blob store has not del
 | withdrawn, expired, trashed, deleted, or its translation removed, and the deletion was refused | `error` | the address still online | the refused deletion |
 | the same, and the store has not answered yet | `live` | the address still online | `null` |
 | moved, and a file at the earlier address stays | `live` | the new address | the refused deletion |
+| rendered with `precompress` turned off, and the compressed copy stays | `live` | the address | the refused deletion, naming the compressed copy |
 | withheld with `redirectedFiles: "remove"` or as `gone`, and a file stays | `withheld`, with `filesKept: true` | the address | the refused deletion |
 
-`stale` is `true` in all four. The `error` names what failed, the code or name of the cause, such as `AccessDenied`, and
-what to do; the keys and the message of the store are in the log. A failed render of the same output is shown first.
+`stale` is `true` in all five. The `error` names what failed, the code or name of the cause, such as `AccessDenied`, and
+what to do; the keys and the message of the store are in the log. The same holds for a render whose files the store does
+not accept. A failed render of the same output is shown first; that of a deleted entry is not shown any more.
 
 `sourceUpdatedAt` names the version of the document behind a status: the `updatedAt` `content@1` answered when the
 render of the stored files, or of the `withheld` answer, read the document, before it called the renderer. It is not
@@ -944,11 +951,13 @@ they are about to remove on the status row, in the same write that changes the r
 every removal succeeded. A `deleted` row stays until its recorded keys are removed.
 
 **A file the blob store does not delete.** An answer other than success or `NOT_FOUND`, and a store that throws, is a
-failed deletion. The other files are still deleted, the save, the trash or the delete itself succeeds, and one line per
+failed deletion, unless reading the key then shows that the file is gone, for example because someone removed it by
+hand. When that read fails too, the file counts as still stored. The other files are still deleted, the save, the trash or the delete itself succeeds, and one line per
 output goes to the log. The output is marked and the deletion is repeated like a failed render: after
 `dependencies.backoffSeconds`, up to `dependencies.maxAttempts` times, by the background loop or with `"events"` by the
 job `delivery.resumeStale` raises. Such a repetition renders nothing. For an entry that was trashed or deleted, the
-repetitions are those of the recovery pass. After the last attempt `staleFailed` is `true`, and every recovery pass at
+repetitions are those of the recovery pass, because a 6.x process on the same database would take a deleted row that is
+due again for ever. After the last attempt `staleFailed` is `true`, and every recovery pass at
 least `claimTtlSeconds` after the withdrawal still tries once, so the page goes offline after the store accepts
 deletions again; `delivery.retryStale` asks for it at once. A restart changes nothing about this, since the files are recorded on
 the status row. Each repetition checks again: it deletes nothing at a path another output serves by then and nothing the
@@ -1047,8 +1056,8 @@ upgrade, `kestrel upgrade data` lists what it will take offline (rule `data/unde
 `SELECT type, locale, COUNT(*) FROM delivery_publish_status WHERE state <> 'deleted' GROUP BY type, locale`
 on a `persistence-sqlite` database shows the same rows to compare with `types` and the locales of the content model.
 Add a type or locale back to keep its outputs online. When a type leaves `types` or a locale leaves `locales` after the set was recorded, the recovery
-pass turns every status row of that type or locale that is not `deleted` into a `deleted` row, and the tombstone sweep
-of a pass at least `claimTtlSeconds` later removes its files, except at a path a delivered output serves by then. Each
+pass turns every status row of that type or locale that is not `deleted` into a `deleted` row that records its files, and
+a pass at least `claimTtlSeconds` later, or the first one after a restart, removes them, 500 rows at a time, except at a path a delivered output serves by then. Each
 pass counts the rows of the removed types and locales that are not `deleted` and reads them only when there are any,
 so a row that a process still running an older configuration renders back during a rolling deploy is unpublished
 again. The pass waits while a delivered output is marked or rendering, and while a published document of a delivered

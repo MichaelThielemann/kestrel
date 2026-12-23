@@ -1053,8 +1053,34 @@ column, `withheld`. After going back to 6.x, run `delivery.publishAll:<type>` fo
 withheld page. A "publish all" wired to `delivery.markAll` does not bring them back: 6.x marks no withheld row and
 creates none for a document that has one.
 
+### delivery-static: files the blob store does not delete
+
+A page counts as offline only when its files are gone. Until then its publish status names the address that is still
+online:
+
+- **`error` on a withdrawn page.** After a withdrawal, an expired publication, a removed translation, a trash or a delete
+  the state is `error` instead of `draft`, with the address in `path`, `stale: true` and the cause in `error`. Before the
+  store has answered, the state is `live` and `error` is `null`.
+- **`error` on a `live` page.** A page that moved, or whose compressed copy has to go, stays `live` and carries `error`
+  while the old file is online. Show `error` whatever the state is.
+- **`failures` in `delivery.readStaleStatus`.** `{ total, retrying, outputs }` lists the newest failed renders and refused
+  deletions, also of entries that no longer exist. It names the type, the id, the address and the error of entries of
+  every type, so protect the route like the publish status of all types.
+- **`delivery.unpublish` succeeds** when the store refuses a deletion, and the steps after it run. It failed before, with
+  503 or, when the store threw, with 500. It still answers 503 when the database fails. A pipeline that has to know reads
+  the publish status.
+
+The deletions are repeated on their own, and `delivery.retryStale` repeats them at once.
+
 ### delivery-static: going back to 6.x
 
+- **Check for files that still wait to be deleted.** 6.1.0 deletes them in its recovery pass and reports the page as
+  `draft` until then. 6.0.x does not know them and removes the row of a deleted entry with its record, so the file stays
+  online. Go back to 6.0.x only when `delivery.readStaleStatus` lists no `"removal"` in `failures`, or delete the listed
+  files by hand.
+- **A 6.x process beside a 7.0 process**, as in a rolling deploy, takes every row whose next attempt is due and leaves the
+  due time of a deleted entry as it is, so it would take that row again for ever. 7.0 therefore gives a deleted entry no
+  due time: its deletion is repeated by the recovery pass alone, not after `dependencies.backoffSeconds`.
 - **Do not turn off `sitemap`, `llms.full` or `siteUrl` in the same step.** 6.x cannot read what 7.0 recorded about
   `sitemap.xml` and `llms-full.txt`, so it takes them for files of the site's own and leaves them online as they are. Go
   back with the options on, let one export run, then turn them off; or delete the two files and their `.gz` copies by hand.

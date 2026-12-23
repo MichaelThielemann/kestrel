@@ -6,7 +6,7 @@ import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { DeliveredSet, DeliveryError, StateRow, StatusRow, UndeliveredCount } from "./types.ts";
 import { DELIVERED_CONFIG, DELIVERED_SWEEP, STATE, STATUS, UNPUBLISH_TRIES } from "./constants.ts";
 import { transient, withheldWithoutFiles } from "./helpers.ts";
-import { isStoreFailure, pendingOf, UNMARKED } from "./leftfiles.ts";
+import { isStoreFailure, pendingOf } from "./leftfiles.ts";
 import { tombstoneOf } from "./retries.ts";
 import type { Runtime } from "./runtime.ts";
 
@@ -117,7 +117,7 @@ export function createUndelivered(rt: Runtime) {
           if (!deliveredLocales.includes(row.locale)) strayLocales.add(row.locale);
         }
         const output: OutputRef = { type: row.type, docId: row.docId, locale: row.locale };
-        const swapped = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, { state: "deleted", version: (row.version ?? 0) + 1, updatedAt: now(), depSet: null, depCount: null, ...UNMARKED, claimedBy: null, claimedAt: null });
+        const swapped = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, rt.retries.withdrawn(row));
         if (isErr(swapped) || swapped.value === 0) {
           if (isErr(swapped)) logger.error("delivery/static: could not unpublish an output that is no longer delivered, the next recovery pass tries again", { ...output, error: swapped.error.message });
           continue;
@@ -141,6 +141,21 @@ export function createUndelivered(rt: Runtime) {
     return ok(thisPass);
   };
 
+  const withdraw = async (row: StatusRow): Promise<Result<{ before: StatusRow | null; row: StatusRow } | null, DeliveryError>> => {
+    let current: StatusRow | null = row;
+    for (let tries = 0; current !== null && current.state !== "deleted"; tries++) {
+      if (tries >= UNPUBLISH_TRIES) return err(transient(`delivery/static: ${row.type}/${row.docId}/${row.locale} kept changing while it was being unpublished – try again`));
+      const tombstone = rt.retries.withdrawn(current);
+      const swapped: Result<number, KestrelError> = await db.updateMany<StatusRow>(STATUS, { id: current.id, version: current.version }, tombstone);
+      if (isErr(swapped)) return err(dbFailure(swapped.error));
+      if (swapped.value === 1) return ok({ before: current, row: { ...current, ...tombstone } });
+      const reread: Result<StatusRow | null, KestrelError> = await db.findOne<StatusRow>(STATUS, { id: current.id });
+      if (isErr(reread)) return err(dbFailure(reread.error));
+      current = reread.value;
+    }
+    return ok(current === null ? null : { before: null, row: current });
+  };
+
   const unpublishOutputs = async (type: string, id: string): Promise<Result<number, DeliveryError>> => {
     const rows = await db.findMany<StatusRow>(STATUS, { type, docId: id }, { sort: { locale: "asc" } });
     if (isErr(rows)) return err(dbFailure(rows.error));
@@ -155,38 +170,24 @@ export function createUndelivered(rt: Runtime) {
       if (isErr(raced)) return raced;
       if (raced.value) pending.push(raced.value);
     }
-    let count = 0;
-    let unread: DeliveryError | null = null;
+    const gone: Array<{ before: StatusRow | null; row: StatusRow }> = [];
+    let failed: DeliveryError | null = null;
     for (const row of pending) {
-      const output: OutputRef = { type: row.type, docId: row.docId, locale: row.locale };
-      let current: StatusRow | null = row;
-      let tombstoned = false;
-      let stored: StatusRow | null = null;
-      for (let tries = 0; current !== null && current.state !== "deleted"; tries++) {
-        if (tries >= UNPUBLISH_TRIES) return err(transient(`delivery/static: ${type}/${id}/${row.locale} kept changing while it was being unpublished – try again`));
-        const tombstone = { state: "deleted" as const, version: (current.version ?? 0) + 1, updatedAt: now(), depSet: null, depCount: null, ...UNMARKED, claimedBy: null, claimedAt: null };
-        const swapped: Result<number, KestrelError> = await db.updateMany<StatusRow>(STATUS, { id: current.id, version: current.version }, tombstone);
-        if (isErr(swapped)) return err(dbFailure(swapped.error));
-        if (swapped.value === 1) {
-          tombstoned = true;
-          stored = { ...current, ...tombstone };
-          break;
-        }
-        const reread: Result<StatusRow | null, KestrelError> = await db.findOne<StatusRow>(STATUS, { id: current.id });
-        if (isErr(reread)) return err(dbFailure(reread.error));
-        current = reread.value;
-      }
-      if (current === null) continue;
-      if (tombstoned) count += 1;
-      if (current.path !== null || pendingOf(current) !== null) {
-        const settled = await rt.retries.retry(stored ?? current);
-        if (isErr(settled)) return settled;
-        if (settled.value !== null && !isStoreFailure(settled.value.error)) unread ??= settled.value.error;
-      }
-      if (tombstoned) await rt.datafiles.pageChanged(type, id, rt.datafiles.servedAt(current), null);
-      if (tombstoned && current.depSet !== null) logged("could not remove the dependency set of an unpublished output, the sweep removes it", output)(await rt.depsets.retireSet(current.depSet, false));
+      const swapped = await withdraw(row);
+      if (isErr(swapped)) failed ??= swapped.error;
+      else if (swapped.value !== null) gone.push(swapped.value);
     }
-    return unread === null ? ok(count) : err(unread);
+    for (const { before, row } of gone) {
+      if (row.path !== null || pendingOf(row) !== null) {
+        const settled = await rt.retries.retry(row);
+        if (isErr(settled)) return settled;
+        if (settled.value !== null && !isStoreFailure(settled.value.error)) failed ??= settled.value.error;
+      }
+      if (before === null) continue;
+      await rt.datafiles.pageChanged(type, id, rt.datafiles.servedAt(before), null);
+      if (before.depSet !== null) logged("could not remove the dependency set of an unpublished output, the sweep removes it", { type, docId: id, locale: row.locale })(await rt.depsets.retireSet(before.depSet, false));
+    }
+    return failed === null ? ok(gone.filter(({ before }) => before !== null).length) : err(failed);
   };
 
   return { isCount, isStringList, readDelivered, deliveredOutputsWait, sameList, struckSince, countKey, addCounts, sortedCounts, retireUndelivered, unpublishOutputs };

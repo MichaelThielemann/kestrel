@@ -3,6 +3,7 @@ import { failure, type KestrelError } from "@michaelthielemann/kestrel-contracts
 import type { DeliveryError, PendingRemoval, StatusRow } from "./types.ts";
 
 const REMOVAL_MARK = "removal:";
+const MODULE = "delivery/static: ";
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_]{2,40}$/;
 const CAUSE_DEPTH = 10;
 const UNTOLD = new Set(["Error", "TRANSIENT"]);
@@ -40,9 +41,9 @@ function causeName(error: unknown): string {
   return found;
 }
 
-/** The failure of a call to the blob store while files are removed; `what` names the key and stays in the log. */
-export function storeFailure(what: string, cause: unknown): DeliveryError {
-  return failure("TRANSIENT", what, { cause, details: { store: true }, hint: "Check that the blob store answers and that the server may read and delete files in it." });
+/** The failure of a call to the blob store. `what` reaches the status, so it names no key; `call` names it and reaches the log alone, as the first link of the `cause` chain. */
+export function storeFailure(what: string, call: string, cause: unknown): DeliveryError {
+  return failure("TRANSIENT", `${MODULE}${what}: ${causeName(cause)}`, { cause: new Error(call, { cause }), details: { store: true }, hint: "Check that the blob store answers and that the server may read, write and delete files in it." });
 }
 
 /** Whether the blob store refused, as opposed to the database that is asked who owns a file. */
@@ -50,9 +51,16 @@ export function isStoreFailure(error: KestrelError): boolean {
   return error.details?.store === true;
 }
 
+/** What a status says about a render that failed: for a failure of the store the cause and the fix, for an editor; any other message as it is. */
+export function failureText(error: KestrelError): string {
+  return isStoreFailure(error) ? `${error.message.slice(MODULE.length)}. Let the server reach the storage, and write and delete files there; the render is repeated` : error.message;
+}
+
+const LEFT = { withdrawn: "the withdrawn page", moved: "an earlier file of the page", copy: "the compressed copy of the page" } as const;
+
 /** What a status says about a file that could not be deleted: what failed, the cause and the fix, for an editor. The cause is the code or name of the innermost error that has one, such as `AccessDenied`; an error message can name a key, a path or a bucket and stays in the log. */
-export function refusedText(withdrawn: boolean, error: DeliveryError): string {
-  const what = withdrawn ? "the withdrawn page could not be deleted from the storage and is still online" : "an earlier file of the page could not be deleted from the storage and is still online";
+export function refusedText(left: keyof typeof LEFT, error: DeliveryError): string {
+  const what = `${LEFT[left]} could not be deleted from the storage and is still online`;
   const fix = isStoreFailure(error) ? "Let the server reach the storage and delete files there" : "Let the server reach its database";
   return `${what}: ${causeName(error)}. ${fix}; the deletion is repeated`;
 }

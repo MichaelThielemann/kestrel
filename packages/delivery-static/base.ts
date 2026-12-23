@@ -43,7 +43,7 @@ export function createBase(rt: Runtime) {
       locale: row.locale,
       state: shown,
       path: withdrawn ? (left.at(-1)?.path ?? null) : row.path,
-      error: row.error ?? refused?.error ?? null,
+      error: (row.state === "deleted" ? null : row.error) ?? refused?.error ?? null,
       withheld: publicWithheld(row, left),
       publishedAt: row.publishedAt,
       updatedAt: row.updatedAt,

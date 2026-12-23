@@ -5,7 +5,7 @@ import { createBackgroundLoop, type PassOutcome } from "./loop.ts";
 import type { Delivery, DeliveryError, RenderOutcome, StatusRow } from "./types.ts";
 import { DATA_STALE, INDEXES_COALESCE_KEY, INDEXES_STALE, LLMS_COALESCE_KEY, LLMS_STALE, LOOP_BATCH, SEARCH_COALESCE_KEY, SEARCH_STALE, STATUS } from "./constants.ts";
 import { errorText, transient } from "./helpers.ts";
-import { isRemovalMark } from "./leftfiles.ts";
+import { failureText, isRemovalMark } from "./leftfiles.ts";
 import type { DeferredExport, Runtime } from "./runtime.ts";
 
 export function createScheduler(rt: Runtime) {
@@ -42,7 +42,7 @@ export function createScheduler(rt: Runtime) {
     } catch (error) {
       outcome = err(transient(`delivery/static: rendering ${row.type}/${row.docId}/${row.locale} threw: ${errorText(error)}`));
     }
-    if (isErr(outcome)) await recordFailure(row, outcome.error.message, outcome.error);
+    if (isErr(outcome)) await recordFailure(row, failureText(outcome.error), outcome.error);
     else if (outcome.value.failure !== null) await recordFailure(row, outcome.value.failure, outcome.value.cause);
     return outcome;
   };

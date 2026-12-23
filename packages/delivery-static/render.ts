@@ -3,6 +3,7 @@ import { publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/co
 import { omitHiddenBlocksIn } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { RenderInput, RenderOutcome as RendererOutcome, RenderOutput, RendererError } from "@michaelthielemann/kestrel-contracts/renderer2";
+import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import { observeReads, type ObservedRead } from "@michaelthielemann/kestrel/reads";
 import { copyKeyOf, gzipBytes, isCompressible } from "./compress.ts";
 import { sha256 } from "./encoding.ts";
@@ -10,10 +11,11 @@ import { statusIdOf, type OutputRef } from "./keys.ts";
 import { KEPT_HASHES, STATUS } from "./constants.ts";
 import type { Delivery, DeliveryError, Flight, PublishStatus, RenderOutcome, RenderUpload, StatusRow, Withheld, Work } from "./types.ts";
 import { bytes, errorText, filesKept, hashesOf, keyFor, reservedMatch, transientOnly } from "./helpers.ts";
+import { failureText, pendingOf, storeFailure } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createRender(rt: Runtime) {
-  const { config, content, site, renderer, blobs, db, dependencies, locales, uploadedAssets, state } = rt.env;
+  const { config, content, site, renderer, blobs, db, logger, dependencies, locales, uploadedAssets, state } = rt.env;
   const { typeConfig, readRow } = rt.base;
 
   const renderWithTimeout = async (input: RenderInput): Promise<Result<RendererOutcome, RendererError> | "timeout"> => {
@@ -77,6 +79,15 @@ export function createRender(rt: Runtime) {
     }
   };
 
+  const putBlob = async (what: string, key: string, data: Uint8Array, contentType: string): Promise<Result<void, DeliveryError>> => {
+    try {
+      const stored = await blobs.put(key, data, { contentType });
+      return isErr(stored) ? err(storeFailure(what, `write ${JSON.stringify(key)}`, stored.error)) : ok();
+    } catch (error) {
+      return err(storeFailure(what, `write ${JSON.stringify(key)}`, error));
+    }
+  };
+
   const putFile = async (key: string, data: Uint8Array, contentType: string, rowId: string | null, copyOnRecord: boolean, noteCopy: (copyKey: string) => void = () => {}, skip?: () => Promise<Result<boolean, KestrelError>>): Promise<Result<"stored" | "skipped", KestrelError>> => {
     const compress = config.precompress && isCompressible(contentType);
     const copyKey = copyKeyOf(key);
@@ -90,9 +101,12 @@ export function createRender(rt: Runtime) {
       if (isErr(skipped)) return skipped;
       if (skipped.value) return ok("skipped");
     }
-    if (compress || copyOnRecord) {
-      const gone = await blobs.remove(copyKey);
-      if (isErr(gone)) return gone;
+    const gone = compress || copyOnRecord ? await rt.removal.removeKeys([copyKey]) : ok();
+    if (isErr(gone)) {
+      if (packed !== null) noteCopy(copyKey);
+      const replaced = await putBlob("could not replace the compressed copy of the page, so the page stays as it was", copyKey, packed ?? (await gzipBytes(data)), "application/gzip");
+      if (isErr(replaced)) return replaced;
+      logWarn(logger, "delivery/static: could not delete the compressed copy of a file before the file is written, so the copy was replaced", { key: copyKey, ...errorData(gone.error) });
     }
     const noteWrite = (done: boolean): void => {
       if (rowId === null) return;
@@ -100,14 +114,14 @@ export function createRender(rt: Runtime) {
       state.outputWrites.set(key, { count: (last?.count ?? 0) + 1, rowId: done || last === undefined || last.rowId === rowId ? rowId : null });
     };
     noteWrite(false);
-    const stored = await blobs.put(key, data, { contentType });
+    const stored = await putBlob("could not write a file of the page", key, data, contentType);
     noteWrite(!isErr(stored));
     if (isErr(stored)) return stored;
-    if (packed === null) return ok("stored");
+    if (packed === null || isErr(gone)) return ok("stored");
     noteCopy(copyKey);
-    const copied = await blobs.put(copyKey, packed, { contentType: "application/gzip" });
+    const copied = await putBlob("could not write the compressed copy of the page", copyKey, packed, "application/gzip");
     if (isErr(copied)) {
-      await blobs.remove(copyKey);
+      await rt.removal.removeKeys([copyKey]);
       return copied;
     }
     return ok("stored");
@@ -153,7 +167,10 @@ export function createRender(rt: Runtime) {
     if ("withheld" in rendered) return rt.commit.commit(flight, output, before, renderId, { state: "withheld", path, error: null, withheld: rendered.withheld, sourceUpdatedAt: view.updatedAt }, { renderPath: null, written: {}, set: { kind: "none" }, failure: null });
 
     const written: Record<string, string> = {};
-    const recorded = new Set(Object.values(before?.writtenKeys ?? {}));
+    const recorded = new Set([...Object.values(before?.writtenKeys ?? {}), ...(before === null ? [] : (pendingOf(before) ?? []).flatMap(({ keys }) => keys))]);
+    const copiesLeft = config.precompress ? ok(false) : await rt.copies.copiesLeft();
+    if (isErr(copiesLeft)) return copiesLeft;
+    const mayHaveCopy = (key: string): boolean => copiesLeft.value || recorded.has(copyKeyOf(key));
     const rowId = before?.id ?? statusIdOf(type, id, output.locale);
     const leftPath = async (): Promise<Result<boolean, KestrelError>> => {
       const current = await db.findOne<StatusRow>(STATUS, { id: rowId });
@@ -176,7 +193,7 @@ export function createRender(rt: Runtime) {
     for (const { output: out } of rendered.outputs) {
       const key = keyFor(config.prefix, path, out.extension);
       const hash = sha256(bytes(out.data));
-      for (const stored of config.precompress && isCompressible(out.contentType) ? [key, copyKeyOf(key)] : [key]) {
+      for (const stored of (config.precompress && isCompressible(out.contentType)) || mayHaveCopy(key) ? [key, copyKeyOf(key)] : [key]) {
         upload.keys.push(stored);
         upload.hashes[stored] = hash;
       }
@@ -187,7 +204,7 @@ export function createRender(rt: Runtime) {
           const assetKey = `${config.prefix}${asset.path.replace(/^\/+/, "")}`;
           if (uploadedAssets.has(assetKey)) continue;
           const put = await putFile(assetKey, bytes(asset.data), asset.contentType, null, false);
-          if (isErr(put)) return failed(put.error.message, { renderPath: path, written }, reads, put.error);
+          if (isErr(put)) return failed(failureText(put.error), { renderPath: path, written }, reads, put.error);
           uploadedAssets.add(assetKey);
         }
       }
@@ -196,11 +213,11 @@ export function createRender(rt: Runtime) {
       for (const { format, output: out } of rendered.outputs) {
         const key = keyFor(config.prefix, path, out.extension);
         written[format] = key;
-        const stored = await putFile(key, bytes(out.data), out.contentType, rowId, recorded.has(copyKeyOf(key)), (copy) => {
+        const stored = await putFile(key, bytes(out.data), out.contentType, rowId, mayHaveCopy(key), (copy) => {
           written[copyKeyOf(format)] = copy;
         }, leftPath);
         if (isErr(stored) || stored.value === "stored") noteHashes(key, !isErr(stored));
-        if (isErr(stored)) return failed(stored.error.message, { renderPath: path, written, upload, hashes }, reads, stored.error);
+        if (isErr(stored)) return failed(failureText(stored.error), { renderPath: path, written, upload, hashes }, reads, stored.error);
         if (stored.value === "skipped") {
           delete written[format];
           return await rt.commit.commit(flight, output, before, renderId, { state: "live", path, error: null, sourceUpdatedAt: view.updatedAt }, { renderPath: path, written, upload, hashes, set: { kind: "none" }, failure: null });
@@ -218,6 +235,8 @@ export function createRender(rt: Runtime) {
     for (const locale of locales.length > 0 ? locales : [undefined]) {
       const outcome = await publishLocale(type, id, locale);
       if (isErr(outcome)) return outcome;
+      const { cause } = outcome.value;
+      if (cause !== undefined) logger.error("delivery/static: could not store the files of a page, its status shows the error", { type, docId: id, locale: locale ?? "", ...errorData(cause) });
       if (outcome.value.status) out.push(outcome.value.status);
     }
     return ok(out);

@@ -26,7 +26,7 @@ export function createFailures(rt: Runtime) {
   const failedRender = (row: StatusRow): Omit<FailedOutput, "type" | "docId" | "locale"> | null => {
     const marked = row.staleToken !== null && !isRemovalMark(row.staleToken);
     const error = (marked ? row.staleError : null) ?? row.error;
-    if (error === null) return null;
+    if (error === null || row.state === "deleted") return null;
     return { path: row.path, what: "render", error: shortened(error), since: (marked ? row.staleAt : null) ?? row.updatedAt, attemptsLeft: marked ? attemptsLeft(row) : 0 };
   };
 

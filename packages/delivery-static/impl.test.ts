@@ -526,7 +526,8 @@ describe("delivery/static: reservedPaths", () => {
     build = 2;
     const failing = await createDeliveryStatic(config, { ...deps, blobs: failingPutOnce(blobs, (key) => key === "site/_app/build-2.js") });
     const status = expectOk(await failing.publish("pages", "p1"));
-    expect(status.find((s) => s.locale === "de")).toMatchObject({ state: "error", path: "/seite", error: "disk full" });
+    expect(status.find((s) => s.locale === "de")).toMatchObject({ state: "error", path: "/seite" });
+    expect(status.find((s) => s.locale === "de")?.error).toMatch(/^could not write a file of the page: /);
     expect(new TextDecoder().decode(blobs.blobs.get("site/seite/index.html")?.data)).toBe("<h1>build 1</h1>");
     expect(blobs.blobs.has("site/_app/build-2.js")).toBe(false);
   });

@@ -26,11 +26,20 @@ export function createRemoval(rt: Runtime) {
   const { config, blobs, db, logger, now, claimTtlMs } = rt.env;
   const { dbFailure } = rt.base;
 
+  const isMissing = async (key: string): Promise<boolean> => {
+    try {
+      const found = await blobs.get(key);
+      return isErr(found) ? found.error.code === "NOT_FOUND" : found.value === null;
+    } catch {
+      return false;
+    }
+  };
+
   const removeKey = async (key: string): Promise<Result<void, DeliveryError>> => {
-    const refused = (cause: unknown): Result<void, DeliveryError> => err(storeFailure(`delivery/static: could not delete ${JSON.stringify(key)}`, cause));
+    const refused = async (cause: unknown): Promise<Result<void, DeliveryError>> => ((await isMissing(key)) ? ok() : err(storeFailure("could not delete a stored file", `delete ${JSON.stringify(key)}`, cause)));
     try {
       const removed = await blobs.remove(key);
-      return isErr(removed) && removed.error.code !== "NOT_FOUND" ? refused(removed.error) : ok();
+      return isErr(removed) && removed.error.code !== "NOT_FOUND" ? await refused(removed.error) : ok();
     } catch (error) {
       return refused(error);
     }
@@ -91,9 +100,9 @@ export function createRemoval(rt: Runtime) {
   const storedHash = async (key: string): Promise<Result<string | null, DeliveryError>> => {
     try {
       const stored = await hashOfStored(blobs, key, key.endsWith(COPY_SUFFIX));
-      return isErr(stored) ? err(storeFailure(`delivery/static: could not read ${JSON.stringify(key)}`, stored.error)) : stored;
+      return isErr(stored) ? err(storeFailure("could not read a stored file", `read ${JSON.stringify(key)}`, stored.error)) : stored;
     } catch (error) {
-      return err(storeFailure(`delivery/static: could not read ${JSON.stringify(key)}`, error));
+      return err(storeFailure("could not read a stored file", `read ${JSON.stringify(key)}`, error));
     }
   };
 

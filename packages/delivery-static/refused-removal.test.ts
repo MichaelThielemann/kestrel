@@ -1,3 +1,4 @@
+import { gunzipSync, gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
@@ -55,16 +56,21 @@ async function setUp(config: Record<string, unknown> = {}) {
   const files = new Map<string, string>();
   const refused = new Map<string, Refusal>();
   const tried: string[] = [];
+  const unwritable = new Set<string>();
+  const unreadable = new Set<string>();
   const hooks: { put?: (key: string) => Promise<void>; remove?: (key: string) => Promise<void> } = {};
   const blobs: Blobstore = {
     async put(key, data) {
-      files.set(key, key.endsWith(".gz") ? "packed" : new TextDecoder().decode(data));
+      if (unwritable.has(key)) throw accessDenied(key);
+      files.set(key, new TextDecoder().decode(key.endsWith(".gz") ? gunzipSync(data) : data));
       await hooks.put?.(key);
       return ok();
     },
     async get(key) {
+      if (unreadable.has(key)) throw accessDenied(key);
       const found = files.get(key);
-      return ok(found === undefined || key.endsWith(".gz") ? null : new TextEncoder().encode(found));
+      if (found === undefined) return ok(null);
+      return ok(key.endsWith(".gz") ? gzipSync(found) : new TextEncoder().encode(found));
     },
     async remove(key) {
       tried.push(key);
@@ -96,7 +102,8 @@ async function setUp(config: Record<string, unknown> = {}) {
     on: () => () => {},
   };
   const errors: Array<{ message: string; data: unknown }> = [];
-  const logger: Logger = { step() {}, info() {}, warn() {}, error: (message, data) => void errors.push({ message, data }) };
+  const warnings: Array<{ message: string; data: unknown }> = [];
+  const logger: Logger = { step() {}, info() {}, warn: (message, data) => void warnings.push({ message, data }), error: (message, data) => void errors.push({ message, data }) };
   const start = async (more: Record<string, unknown> = {}): Promise<Delivery> => {
     const parsed = configSchema.parse({ types: { pages: {} }, prefix: "site/", robots: { policy: "allow" }, dependencies: { render: "events" }, orphanScanSeconds: null, ...config, ...more });
     const delivery = await createDeliveryStatic(parsed, { content, site: createSiteDefault(content), renderer, blobs, db, logger, events }, () => clock.at);
@@ -129,7 +136,7 @@ async function setUp(config: Record<string, unknown> = {}) {
     clock.at += 1000;
     delivery = await start(more);
   };
-  return { db, content, files, refused, tried, hooks, answers, kept, renders, jobs, errors, clock, create, publish, status, row, recover, restart, now: () => delivery };
+  return { db, content, files, refused, unwritable, unreadable, tried, hooks, answers, kept, renders, jobs, errors, warnings, clock, create, publish, status, row, recover, restart, now: () => delivery };
 }
 
 type Site = Awaited<ReturnType<typeof setUp>>;
@@ -548,7 +555,7 @@ describe("a refused deletion beside another state of the page", () => {
   });
 
   it("shows when the file is that of a render that ended after the page was withdrawn", async () => {
-    for (const how of ["is withdrawn", "is deleted"]) {
+    for (const how of ["is withdrawn", "is deleted", "is deleted and its row swept"]) {
       const s = await setUp();
       const id = await s.create("a");
       await s.publish(id);
@@ -563,7 +570,11 @@ describe("a refused deletion beside another state of the page", () => {
       };
       const late = s.now().publish("pages", id);
       await stored.opened;
-      await WITHDRAWALS[how]!(s, id);
+      await WITHDRAWALS[how.replace(" and its row swept", "")]!(s, id);
+      if (how.endsWith("swept")) {
+        await s.recover(10 * MINUTE);
+        expect(await s.row(id)).toBeNull();
+      }
       s.refused.set(FILE, denied);
       goOn.open();
       expectOk(await late);
@@ -591,6 +602,261 @@ describe("a refused deletion beside another state of the page", () => {
     expect((await s.status(id))?.error).toMatch(/reach its database/);
     expectOk(await s.now().unpublish("pages", id));
     expect(s.files.has(FILE)).toBe(false);
+  });
+});
+
+describe("a withdrawal whose deletion has no answer yet", () => {
+  const withdrawals: Record<string, { file: string; locale?: string; act: (s: Site, id: string) => Promise<unknown> }> = {
+    "is withdrawn": { file: FILE, act: (s, id) => WITHDRAWALS["is withdrawn"]!(s, id) },
+    "goes to the trash": { file: FILE, act: (s, id) => WITHDRAWALS["goes to the trash"]!(s, id) },
+    "is deleted": { file: FILE, act: (s, id) => WITHDRAWALS["is deleted"]!(s, id) },
+    "loses one language": {
+      file: "site/en/a/index.html",
+      locale: "en",
+      act: async (s, id) => {
+        expectOk(await s.content.removeTranslation("pages", id, "en"));
+        await s.publish(id);
+      },
+    },
+  };
+
+  for (const [how, { file, locale = "de", act }] of Object.entries(withdrawals)) {
+    it(`shows the page as online while the store is silent and after the process ended, when it ${how}`, async () => {
+      const s = await setUp();
+      const id = await s.create("a");
+      expectOk(await s.content.update("pages", id, { slug: "a", title: "English", status: "published" }, { locale: "en" }));
+      await s.publish(id);
+      const asked = gate();
+      s.hooks.remove = async (key) => {
+        if (key !== file) return;
+        asked.open();
+        await new Promise(() => {});
+      };
+      void act(s, id);
+      await asked.opened;
+      const online = { state: "live", path: `/${file.slice("site/".length, -"/index.html".length)}`, error: null, stale: true, staleFailed: false };
+      expect(await s.status(id, locale)).toMatchObject(online);
+      expect((await s.row(id, locale))?.pendingRemoval).toMatchObject([{ keys: [file] }]);
+
+      delete s.hooks.remove;
+      await s.restart();
+      expect(await s.status(id, locale)).toMatchObject(online);
+      await s.recover();
+      expect(s.files.has(file)).toBe(false);
+      expect(await s.status(id, locale)).not.toMatchObject({ state: "live" });
+    });
+  }
+
+  it("shows every language of a deleted page as online while the store is silent about the first", async () => {
+    const s = await setUp();
+    const id = await s.create("a");
+    expectOk(await s.content.update("pages", id, { slug: "a", title: "English", status: "published" }, { locale: "en" }));
+    await s.publish(id);
+    const asked = gate();
+    s.hooks.remove = async (key) => {
+      if (key !== FILE) return;
+      asked.open();
+      await new Promise(() => {});
+    };
+    expectOk(await s.content.remove("pages", id));
+    void s.now().unpublish("pages", id);
+    await asked.opened;
+    for (const locale of ["de", "en"]) expect(await s.row(id, locale), locale).toMatchObject({ state: "deleted", pendingRemoval: [{ own: false }] });
+    delete s.hooks.remove;
+    await s.restart();
+    await s.recover();
+    expect([...s.files.keys()].filter((key) => key.endsWith("index.html"))).toEqual([]);
+  });
+
+  it.each([
+    ["type", { type: "old", locale: "de", path: "/old/x", file: "site/old/x/index.html" }],
+    ["language", { type: "pages", locale: "fr", path: "/fr/a", file: "site/fr/a/index.html" }],
+  ])("names the files of a %s that is no longer delivered with the row that takes it offline", async (_what, { type, locale, path, file }) => {
+    const s = await setUp();
+    const id = await s.create("a");
+    await s.publish(id);
+    const left = `${type}/${id}/${locale}`;
+    expectOk(await s.db.createOne<StatusRow>(STATUS, { ...(await s.row(id))!, id: left, type, locale, path, writtenKeys: { html: file }, writtenHashes: null, depSet: null }));
+    s.files.set(file, "<main>old</main>");
+    s.refused.set(file, denied);
+    const stored = async () => expectOk(await s.db.findOne<StatusRow>(STATUS, { id: left }));
+    await s.recover();
+    expect(await stored()).toMatchObject({ state: "deleted", path: null, pendingRemoval: [{ path, keys: [file], own: false }] });
+    if (type === "pages") expect(await s.status(id, locale)).toMatchObject({ state: "live", path, stale: true, error: null });
+    await s.recover(10 * MINUTE);
+    expect(expectOk(await s.now().readStaleStatus()).failures).toMatchObject({ total: 1, outputs: [{ type, docId: id, locale, path, what: "removal" }] });
+    s.refused.clear();
+    await s.recover(10 * MINUTE);
+    expect(s.files.has(file)).toBe(false);
+    expect(await stored()).toBeNull();
+  });
+});
+
+describe("a language with more files to delete than one recovery pass takes", () => {
+  it("is taken offline 500 outputs at a time", async () => {
+    const s = await setUp();
+    const at = s.clock.at;
+    for (let n = 0; n < 501; n++) {
+      const file = `site/fr/${n}/index.html`;
+      s.files.set(file, "<main>old</main>");
+      const pendingRemoval = [{ path: `/fr/${n}`, keys: [file], own: false }];
+      expectOk(await s.db.createOne<StatusRow>(STATUS, { id: `pages/${n}/fr`, type: "pages", docId: String(n), locale: "fr", state: "deleted", path: null, writtenKeys: {}, error: null, withheld: null, publishedAt: at, updatedAt: at, version: 1, depSet: null, depCount: null, staleAt: null, staleToken: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null, pendingRemoval }));
+    }
+    await s.recover(10 * MINUTE);
+    expect(s.files.size).toBe(1);
+    await s.recover();
+    expect(s.files.size).toBe(0);
+  });
+});
+
+describe("a deleted page whose last render had failed", () => {
+  it("shows the refused deletion, not the old error, and is one failure", async () => {
+    for (const refuse of [true, false]) {
+      const s = await setUp();
+      const id = await s.create("a");
+      await s.publish(id);
+      s.answers.broken = true;
+      await s.publish(id);
+      expect(await s.status(id)).toMatchObject({ state: "error", error: "a block failed" });
+      if (refuse) s.refused.set(FILE, denied);
+      await WITHDRAWALS["is deleted"]!(s, id);
+      expect((await s.row(id))?.error).toBeNull();
+      const { failures } = expectOk(await s.now().readStaleStatus());
+      if (!refuse) {
+        expect(failures).toEqual({ total: 0, retrying: 0, outputs: [] });
+        continue;
+      }
+      expectReadable((await s.status(id))?.error);
+      expect(failures).toMatchObject({ total: 1, outputs: [{ what: "removal", path: "/a" }] });
+    }
+  });
+
+  it("does not bring back the error a row of an earlier release still holds", async () => {
+    const s = await setUp();
+    const id = await s.create("a");
+    await s.publish(id);
+    s.refused.set(FILE, denied);
+    await WITHDRAWALS["is deleted"]!(s, id);
+    expectOk(await s.db.updateMany<StatusRow>(STATUS, { docId: id }, { error: "a block failed" }));
+    expectReadable((await s.status(id))?.error);
+    expect(expectOk(await s.now().readStaleStatus()).failures).toMatchObject({ total: 1, outputs: [{ what: "removal" }] });
+  });
+});
+
+describe("a file that was removed by hand while the store refuses deletions", () => {
+  for (const how of ["is withdrawn", "is deleted"]) {
+    it(`counts as deleted when the page ${how}, unless the store refuses to say so`, async () => {
+      const s = await setUp();
+      const id = await s.create("a");
+      await s.publish(id);
+      s.refused.set(FILE, denied);
+      await WITHDRAWALS[how]!(s, id);
+      s.files.delete(FILE);
+      s.unreadable.add(FILE);
+      await s.recover(10 * MINUTE);
+      expect(await s.status(id)).toMatchObject(failing);
+      s.unreadable.clear();
+      await s.recover(30 * MINUTE);
+      expect(expectOk(await s.now().readStaleStatus())).toMatchObject({ stale: 0, failed: 0, failures: { total: 0 } });
+      if (how === "is deleted") expect(await s.row(id)).toBeNull();
+      else expect(await s.status(id)).toMatchObject({ state: "draft", path: null, error: null, stale: false });
+    });
+  }
+});
+
+describe("the compressed copy of a page the store refuses to delete", () => {
+  const FRESH = "Neuer Titel";
+  const rename = async (s: Site, id: string, title: string) => {
+    expectOk(await s.content.update("pages", id, { title }));
+    await s.publish(id);
+  };
+  const watchPairs = (s: Site) => {
+    const pairs: Array<[string | undefined, string | undefined]> = [];
+    s.hooks.put = async () => void pairs.push([s.files.get(FILE), s.files.get(COPY)]);
+    return pairs;
+  };
+
+  it("is replaced before the page is, so the new page is live and no old copy stands beside it", async () => {
+    const s = await setUp({ precompress: true });
+    const id = await s.create("a");
+    await s.publish(id);
+    s.refused.set(COPY, denied);
+    const pairs = watchPairs(s);
+    await rename(s, id, FRESH);
+    expect(pairs.length).toBeGreaterThan(0);
+    for (const [page, copy] of pairs) if (page?.includes(FRESH)) expect(copy).toContain(FRESH);
+    expect([s.files.get(FILE), s.files.get(COPY)]).toEqual([expect.stringContaining(FRESH), expect.stringContaining(FRESH)]);
+    expect(await s.status(id)).toMatchObject({ state: "live", error: null, stale: false });
+    expect(s.errors).toEqual([]);
+    expect(s.warnings.filter(({ data }) => JSON.stringify(data ?? null).includes(COPY))).toHaveLength(1);
+  });
+
+  it("is replaced too when copies are turned off, and stays a refused deletion of its own", async () => {
+    const s = await setUp({ precompress: true });
+    const id = await s.create("a");
+    await s.publish(id);
+    await s.restart({ precompress: false });
+    s.refused.set(COPY, denied);
+    for (const title of [FRESH, "Noch neuer"]) {
+      const pairs = watchPairs(s);
+      await rename(s, id, title);
+      for (const [page, copy] of pairs) if (page?.includes(title)) expect(copy).toContain(title);
+      expect([s.files.get(FILE), s.files.get(COPY)]).toEqual([expect.stringContaining(title), expect.stringContaining(title)]);
+      const seen = await s.status(id);
+      expect(seen).toMatchObject({ state: "live", path: "/a", stale: true });
+      expect(seen?.error).toMatch(/^the compressed copy of the page could not be deleted.*AccessDenied/);
+      expectReadable(seen?.error);
+    }
+    s.refused.clear();
+    await s.recover(10 * MINUTE);
+    expect([s.files.has(FILE), s.files.has(COPY)]).toEqual([true, false]);
+    expect(await s.status(id)).toMatchObject({ state: "live", error: null, stale: false });
+  });
+
+  it("of a page that is gone does not stand beside the page that took its address over", async () => {
+    const s = await setUp({ precompress: true });
+    const id = await s.create("a");
+    await s.publish(id);
+    await s.restart({ precompress: false });
+    s.refused.set(COPY, denied);
+    await WITHDRAWALS["is deleted"]!(s, id);
+    const successor = await s.create("a");
+    await rename(s, successor, FRESH);
+    expect(s.files.get(FILE)).toContain(FRESH);
+    expect(s.files.get(COPY)).toContain(FRESH);
+  });
+
+  it("keeps the earlier page when it cannot be replaced either, and the status says why", async () => {
+    const s = await setUp({ precompress: true });
+    const id = await s.create("a");
+    await s.publish(id);
+    s.refused.set(COPY, denied);
+    s.unwritable.add(COPY);
+    await rename(s, id, FRESH);
+    expect([s.files.get(FILE), s.files.get(COPY)]).toEqual([expect.stringContaining("Titel a"), expect.stringContaining("Titel a")]);
+    const seen = await s.status(id);
+    expect(seen).toMatchObject({ state: "error", path: "/a", stale: true });
+    expect(seen?.error).toMatch(/^could not replace the compressed copy of the page.*AccessDenied/);
+  });
+
+  it.each([["the page", FILE], ["its copy", COPY]])("and a refused write of %s name no key and no bucket in the status or the overview, only in the log", async (_what, key) => {
+    const s = await setUp({ precompress: true });
+    const id = await s.create("a");
+    s.unwritable.add(key);
+    await s.publish(id);
+    const seen = await s.status(id);
+    const listed = expectOk(await s.now().readStaleStatus()).failures.outputs;
+    expect(listed).toMatchObject([{ what: "render", docId: id }]);
+    for (const text of [seen?.error, seen?.staleError, listed[0]?.error]) {
+      expect(text).toMatch(/AccessDenied/);
+      expect(text).not.toMatch(/site\/|index\.html|bucket|arn:/);
+    }
+    expect(s.errors).toHaveLength(1);
+    expect(JSON.stringify(s.errors[0]?.data)).toContain(key);
+    await s.recover(2 * MINUTE);
+    expect((await s.status(id))?.staleError).not.toMatch(/site\/|index\.html|bucket|arn:/);
+    expect(s.errors).toHaveLength(2);
+    expect(JSON.stringify(s.errors[1]?.data)).toContain(key);
   });
 });
 
