@@ -343,7 +343,8 @@ Used by 111 of 145 pipelines in `examples/minimal`.
 ## Reasons
 
 `AUTHN_REASONS` lists the values that stand in `details.reason`. A value is never renamed, a minor release may add some,
-and a client treats one it does not know as `unknown`.
+and a client treats one it does not know as `unknown`. A `TRANSIENT` failure of the storage behind the module carries the
+storage reason in `details.reason`, which is none of these.
 
 | Reason | Situation |
 |---|---|

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createContext } from "@michaelthielemann/kestrel/context";
 import { expectErr, expectOk } from "../testing/result.ts";
 import { createAuthnFake } from "../testing/fakeAuthn.ts";
-import { BACKGROUND_HEADER, clearedSessionCookie, isBackgroundRequest, requestToken, sessionCookie, sessionCookieName, sessionStepDescriptions, sessionSteps } from "./session.ts";
+import { BACKGROUND_HEADER, clearedSessionCookie, isBackgroundRequest, NOT_AUTHENTICATED, requestToken, sessionCookie, sessionCookieName, sessionStepDescriptions, sessionSteps } from "./session.ts";
 
 describe("session cookie names", () => {
   it("uses the __Host- prefix whenever the cookie is Secure, and the plain name only without Secure", () => {
@@ -95,5 +95,17 @@ describe("background requests", () => {
     const plain = sessionSteps({ resolve: tracking.resolve, logout: tracking.logout }, () => cookie);
     expectOk(await plain.requireUser(ctx({ ...headers, [BACKGROUND_HEADER]: "1" })));
     expect(calls).toEqual(["quiet", "quiet", "resolve", "resolve"]);
+  });
+});
+
+describe("session steps without a session", () => {
+  it("say that no valid session is present and what to do", async () => {
+    const steps = sessionSteps(createAuthnFake("alice", "long-enough"), () => ({ secure: false, sameSite: "lax", maxAgeSeconds: 60 }));
+    const bare = createContext({ trigger: { kind: "http", name: "t" } });
+    for (const step of [steps.requireUser, steps.loadIdentity, steps.logout]) {
+      const result = await step(bare);
+      expect(result.ok ? null : result.error.message).toBe("authn: not authenticated, no valid session; sign in again");
+    }
+    expect(NOT_AUTHENTICATED).toBe("authn: not authenticated, no valid session; sign in again");
   });
 });

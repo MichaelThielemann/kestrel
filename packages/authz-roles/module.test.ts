@@ -47,6 +47,7 @@ describe("authz/roles module steps via runPipeline", () => {
     const instance = await boot();
     const res = await runPipeline(requireWritePipeline, {}, { modules: [{ module, instance }], steps: { "identity.set": async (ctx: Context) => ok(ctx) }, writes: setsIdentity });
     expect(res.status).toBe(401);
+    expect(res.error).toBe("authn: not authenticated, no valid session; sign in again");
   });
 
   it("answers 403 FORBIDDEN when the identity lacks the permission", async () => {

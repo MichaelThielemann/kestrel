@@ -103,6 +103,9 @@ export function isBackgroundRequest(headers: Record<string, string>): boolean {
   return value !== undefined && value.trim() !== "";
 }
 
+/** The message of an `UNAUTHENTICATED` answer of a step that finds no valid session. */
+export const NOT_AUTHENTICATED = "authn: not authenticated, no valid session; sign in again";
+
 /** What `sessionSteps` needs of an authn module: `resolve` and `logout`, and `resolveWithoutActivity` from a module that tracks activity. */
 export interface SessionAuthn extends Pick<Authn, "resolve" | "logout"> {
   /** `resolve` for a request that is no activity: the session is checked alike, but nothing about it is extended or recorded. */
@@ -145,19 +148,19 @@ export function sessionSteps(authn: SessionAuthn, cookie: () => SessionCookieOpt
     },
     requireUser: async (ctx: Context) => {
       const found = tokenOf(ctx);
-      if (!found) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      if (!found) return ctx.fail("UNAUTHENTICATED", NOT_AUTHENTICATED);
       if (found.refused !== undefined) return ctx.fail("FORBIDDEN", found.refused);
       const identity = await resolve(ctx, found.token);
       if (isErr(identity)) return ctx.fail(identity.error);
-      if (!identity.value) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      if (!identity.value) return ctx.fail("UNAUTHENTICATED", NOT_AUTHENTICATED);
       return ok({ ...ctx, token: found.token, identity: identity.value });
     },
     loadIdentity: async (ctx: Context) => {
-      if (!ctx.identity) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      if (!ctx.identity) return ctx.fail("UNAUTHENTICATED", NOT_AUTHENTICATED);
       return ok({ ...ctx, result: ctx.identity });
     },
     logout: async (ctx: Context) => {
-      if (!ctx.token) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      if (!ctx.token) return ctx.fail("UNAUTHENTICATED", NOT_AUTHENTICATED);
       const result = await authn.logout(ctx.token);
       if (isErr(result)) return ctx.fail(result.error);
       return ok({ ...ctx, responseHeaders: { "set-cookie": clearedSessionCookie(cookie()) }, result: { ok: true } });

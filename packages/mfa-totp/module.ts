@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { NOT_AUTHENTICATED } from "@michaelthielemann/kestrel-contracts/helpers/session";
 import { AUTHN, type Authn } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHZ } from "@michaelthielemann/kestrel-contracts/authz";
 import "@michaelthielemann/kestrel-contracts/knownDevice";
@@ -133,7 +134,7 @@ export default defineModule({
 
   steps: (mfa) => ({
     check: async (ctx: Context) => {
-      if (!ctx.identity || !ctx.token) return ctx.fail("UNAUTHENTICATED", "authn: not authenticated, no valid session; sign in again");
+      if (!ctx.identity || !ctx.token) return ctx.fail("UNAUTHENTICATED", NOT_AUTHENTICATED);
       const code = typeof ctx.payload.code === "string" ? ctx.payload.code : undefined;
       const checked = await mfa.check(ctx.identity, code, { knownDevice: ctx.knownDevice !== undefined, deviceId: ctx.knownDevice?.id });
       if (isErr(checked)) return ctx.fail(checked.error);

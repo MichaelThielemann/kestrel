@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { NOT_AUTHENTICATED } from "@michaelthielemann/kestrel-contracts/helpers/session";
 import "@michaelthielemann/kestrel-contracts/authn";
 import "@michaelthielemann/kestrel-contracts/searchedFields";
 import { AUTHZ } from "@michaelthielemann/kestrel-contracts/authz";
@@ -69,7 +70,7 @@ export default defineModule({
 
   steps: (authz: AuthzRoles) => ({
     require: stepFactory((permission: string) => async (ctx: Context) => {
-      if (!ctx.identity) return authz.canAnonymous(permission) ? ok(ctx) : ctx.fail("UNAUTHENTICATED", "not authenticated");
+      if (!ctx.identity) return authz.canAnonymous(permission) ? ok(ctx) : ctx.fail("UNAUTHENTICATED", NOT_AUTHENTICATED);
       const allowed = await authz.can(ctx.identity, permission);
       if (isErr(allowed)) return ctx.fail(allowed.error);
       if (!allowed.value) return ctx.fail("FORBIDDEN", `missing permission ${permission}`);
@@ -77,7 +78,7 @@ export default defineModule({
     }),
 
     requireRole: async (ctx: Context) => {
-      if (!ctx.identity) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      if (!ctx.identity) return ctx.fail("UNAUTHENTICATED", NOT_AUTHENTICATED);
       if (!authz.hasRole(ctx.identity)) return ctx.fail("FORBIDDEN", "this account has no role");
       return ok(ctx);
     },
