@@ -2764,6 +2764,7 @@
         "references.dropReferenced",
         "references.scan",
         "references.report",
+        "references.reportScope",
         "references.rebuild"
       ],
       "eventHook": false,
@@ -2925,6 +2926,7 @@
         "links.unextract",
         "links.check",
         "links.report",
+        "links.reportScope",
         "links.rebuild"
       ],
       "eventHook": false,
@@ -16485,6 +16487,31 @@
       }
     },
     {
+      "name": "references.reportScope",
+      "module": "references/default",
+      "factory": false,
+      "description": {
+        "effect": "read",
+        "summary": "Whether references.report leaves rows out for the caller, as result.filtered",
+        "reads": [],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "filtered": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "filtered"
+          ]
+        },
+        "atomicSafe": true
+      }
+    },
+    {
       "name": "references.rebuild",
       "module": "references/default",
       "factory": false,
@@ -16655,6 +16682,31 @@
         },
         "errors": {
           "400": "unknown type"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "links.reportScope",
+      "module": "links/default",
+      "factory": false,
+      "description": {
+        "effect": "read",
+        "summary": "Whether links.report leaves rows out for the caller, as result.filtered",
+        "reads": [],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "filtered": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "filtered"
+          ]
         },
         "atomicSafe": true
       }

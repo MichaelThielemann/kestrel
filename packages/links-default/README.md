@@ -50,6 +50,7 @@ wiring bugs throw (unknown type).
 | `links.extract:<type>` | `result.id` | – | TRANSIENT |
 | `links.unextract:<type>` | `params.id` | – | VALIDATION (missing id), TRANSIENT |
 | `links.check` | – | `result` | TRANSIENT |
+| `links.reportScope` | `identity?` (with `reportVerb`) | `result` | TRANSIENT |
 | `links.report` | `identity?` (with `reportVerb`) | `result` | VALIDATION (unknown `?type=`), TRANSIENT |
 | `links.rebuild` | – | `result` | TRANSIENT |
 
@@ -58,6 +59,11 @@ only the rows whose collection the caller may `<fromType>.<reportVerb>`: it asks
 `authz@1` once for each collection in the report, keeps no row when the pipeline has no identity, and fails with
 the error `can` answers. With `reportVerb` set and no module providing `authz@1`, setup fails. The pipeline's own
 `authz.require` step still decides who may call the report at all; `links.rebuild` stays one global operation.
+
+`links.reportScope` answers `{ filtered }` for `ctx.identity`, by the rule `links.report` filters with:
+`filtered` is `true` when there is no identity or when the caller may not `<type>.<reportVerb>` one of the
+collections of the content model, whether or not that collection has a row to report at the moment. It is
+`false` without `reportVerb`. An error of `can` fails the step.
 
 Not included: link rewriting, retries before reporting, robots.txt.
 
@@ -82,6 +88,7 @@ Not included: link rewriting, retries before reporting, robots.txt.
 | `links.unextract:<arg>` | Drop indexed links of <arg> | `params.id` | – | – | – | 400 missing id | – | yes |
 | `links.check` | Check due links | – | `result` | – | { urls: number, checked: number, broken: number, skipped: number, … } | – | – | no |
 | `links.report` | Broken links; with reportVerb only those of collections the caller may <fromType>.<reportVerb> | – | `result` | ?type: string | object[] | 400 unknown type | – | yes |
+| `links.reportScope` | Whether links.report leaves rows out for the caller, as result.filtered | – | `result` | – | { filtered: boolean, … } | – | – | yes |
 | `links.rebuild` | Rebuild the link index | – | `result` | – | { documents: number, entries: number, … } | – | – | no |
 
 Pipelines in `examples/minimal` using these steps:

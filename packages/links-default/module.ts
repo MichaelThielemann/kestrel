@@ -27,19 +27,24 @@ export const configSchema = z
   })
   .strict();
 
-type Instance = Links & { reportAccess?: (identity: Identity, type: string) => Promise<Result<boolean, AuthzError>> };
+type Instance = Links & { reportAccess?: (identity: Identity, type: string) => Promise<Result<boolean, AuthzError>>; reportTypes?: () => string[] };
+
+async function hiddenTypes(links: Instance, identity: Identity | undefined, types: Iterable<string>): Promise<Result<Set<string>, AuthzError>> {
+  const hidden = new Set<string>();
+  const access = links.reportAccess;
+  if (access === undefined) return ok(hidden);
+  for (const type of new Set(types)) {
+    const decision = identity === undefined ? ok(false) : await access(identity, type);
+    if (isErr(decision)) return decision;
+    if (!decision.value) hidden.add(type);
+  }
+  return ok(hidden);
+}
 
 async function visibleRows(links: Instance, identity: Identity | undefined, rows: LinkEntry[]): Promise<Result<LinkEntry[], AuthzError>> {
-  const access = links.reportAccess;
-  if (access === undefined) return ok(rows);
-  if (identity === undefined) return ok([]);
-  const allowed = new Set<string>();
-  for (const type of new Set(rows.map((row) => row.fromType))) {
-    const decision = await access(identity, type);
-    if (isErr(decision)) return decision;
-    if (decision.value) allowed.add(type);
-  }
-  return ok(rows.filter((row) => allowed.has(row.fromType)));
+  const hidden = await hiddenTypes(links, identity, rows.map((row) => row.fromType));
+  if (isErr(hidden)) return hidden;
+  return ok(rows.filter((row) => !hidden.value.has(row.fromType)));
 }
 
 const ENTRY = {
@@ -62,9 +67,10 @@ export default defineModule({
     const authz = deps.find(AUTHZ);
     const verb = config.reportVerb;
     if (verb !== undefined && authz === undefined) throw new Error("links/default: reportVerb needs a module that provides authz@1");
-    const links = await createLinksDefault(config, deps.get(CONTENT), deps.get(PERSISTENCE));
+    const content = deps.get(CONTENT);
+    const links = await createLinksDefault(config, content, deps.get(PERSISTENCE));
     if (verb === undefined || authz === undefined) return links;
-    return Object.assign(links, { reportAccess: (identity: Identity, type: string) => authz.can(identity, `${type}.${verb}`) });
+    return Object.assign(links, { reportAccess: (identity: Identity, type: string) => authz.can(identity, `${type}.${verb}`), reportTypes: () => Object.keys(content.model().types) });
   },
 
   attach(_links, kestrel) {
@@ -103,6 +109,12 @@ export default defineModule({
       if (isErr(visible)) return ctx.fail(visible.error);
       return ok({ ...ctx, result: visible.value });
     },
+    reportScope: async (ctx: Context) => {
+      const hidden = await hiddenTypes(links, ctx.identity, links.reportTypes?.() ?? []);
+      if (isErr(hidden)) return ctx.fail(hidden.error);
+      const filtered = links.reportAccess !== undefined && (ctx.identity === undefined || hidden.value.size > 0);
+      return ok({ ...ctx, result: { filtered } });
+    },
     rebuild: async (ctx: Context) => {
       const result = await links.rebuild();
       if (isErr(result)) return ctx.fail(result.error);
@@ -115,6 +127,7 @@ export default defineModule({
     unextract: (type: string) => ({ effect: "write" as const, summary: `Drop indexed links of ${type}`, reads: ["params.id"], writes: [], errors: { 400: "missing id" }, atomicSafe: true }),
     check: { effect: "write", summary: "Check due links", reads: [], writes: ["result"], output: { type: "object", properties: { urls: { type: "number" }, checked: { type: "number" }, broken: { type: "number" }, skipped: { type: "number" } }, required: ["urls", "checked", "broken", "skipped"] } },
     report: { effect: "read", summary: "Broken links; with reportVerb only those of collections the caller may <fromType>.<reportVerb>", reads: links.reportAccess === undefined ? [] : ["identity?"], writes: ["result"], query: { type: { type: "string" } }, output: { type: "array", items: ENTRY }, errors: { 400: "unknown type" }, atomicSafe: true },
+    reportScope: { effect: "read", summary: "Whether links.report leaves rows out for the caller, as result.filtered", reads: links.reportAccess === undefined ? [] : ["identity?"], writes: ["result"], output: { type: "object", properties: { filtered: { type: "boolean" } }, required: ["filtered"] }, atomicSafe: true },
     rebuild: { effect: "write", summary: "Rebuild the link index", reads: [], writes: ["result"], output: { type: "object", properties: { documents: { type: "number" }, entries: { type: "number" } }, required: ["documents", "entries"] } },
   }),
 });

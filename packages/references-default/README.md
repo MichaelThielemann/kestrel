@@ -82,6 +82,7 @@ wiring bugs throw (unknown type, unknown target).
 | `references.guardAll:<target>` | `result.ids` | – | CONFLICT (`details.referenced`), TRANSIENT |
 | `references.dropReferenced:<target>` | `result.ids`, `result.skipped?` | `result.ids`, `result.skipped` | TRANSIENT |
 | `references.scan` | – | `result` | TRANSIENT |
+| `references.reportScope` | `identity?` (with `reportVerb`) | `result` | TRANSIENT |
 | `references.report` | `identity?` (with `reportVerb`) | `result` | VALIDATION (unknown `?target=`), TRANSIENT |
 | `references.rebuild` | – | `result` | TRANSIENT |
 
@@ -141,6 +142,11 @@ the error `can` answers. With `reportVerb` set and no module providing `authz@1`
 `references.referrersMany` are not filtered, since a delete dialog has to see every referrer, and
 `references.rebuild` stays one global operation.
 
+`references.reportScope` answers `{ filtered }` for `ctx.identity`, by the rule `references.report` filters with:
+`filtered` is `true` when there is no identity or when the caller may not `<type>.<reportVerb>` one of the
+collections of the content model, whether or not that collection has a row to report at the moment. It is
+`false` without `reportVerb`. An error of `can` fails the step.
+
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
 `@michaelthielemann/kestrel-references-default` – module `references/default`: provides no contract; requires `content@1`, `persistence@2`; optional `media@1`, `authz@1`.
@@ -167,6 +173,7 @@ the error `can` answers. With `reportVerb` set and no module providing `authz@1`
 | `references.dropReferenced:<arg>` | Keep only the <arg> ids in result.ids that nothing references and add each referenced one to result.skipped as { id, reason: "referenced" }, so a following delete leaves it alone | `result.ids`, `result.skipped?` | `result.ids`, `result.skipped` | – | { ids: string[], skipped: object[], … } | – | – | no |
 | `references.scan` | Re-check every reference | – | `result` | – | { checked: number, broken: number, … } | – | – | no |
 | `references.report` | Broken references; with reportVerb only those of collections the caller may <fromType>.<reportVerb> | – | `result` | ?target: string | object[] | 400 unknown target | – | yes |
+| `references.reportScope` | Whether references.report leaves rows out for the caller, as result.filtered | – | `result` | – | { filtered: boolean, … } | – | – | yes |
 | `references.rebuild` | Rebuild the reference index | – | `result` | – | { documents: number, entries: number, … } | – | – | no |
 
 Used by 18 of 142 pipelines in `examples/minimal`.

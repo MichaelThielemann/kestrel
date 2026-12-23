@@ -316,6 +316,58 @@ describe("references/default: reportVerb", () => {
   });
 });
 
+function scopeAs(identity: Identity | undefined, instance: unknown): Promise<RunResult> {
+  const signIn: Step = async (ctx: Context) => ok(identity === undefined ? ctx : { ...ctx, identity });
+  return runPipeline(definePipeline({ name: "test", steps: ["test.signIn", "references.reportScope"] }), {}, { modules: [{ module, instance }], steps: { "test.signIn": signIn }, writes: { "test.signIn": ["identity?"] } });
+}
+
+describe("references/default: reportScope", () => {
+  const verb = { reportVerb: "manage" };
+
+  it("answers filtered when the caller may not <reportVerb> one of the collections, even with no row indexed", async () => {
+    const asked: string[] = [];
+    const { instance } = await boot({ config: verb, authz: grantingAuthz({}, asked) });
+    const res = await scopeAs(editor, instance);
+    expect(res.status).toBe(200);
+    expect(res.result).toEqual({ filtered: true });
+    expect(asked).toEqual(["pages.manage"]);
+  });
+
+  it("answers unfiltered when the caller may <reportVerb> every collection", async () => {
+    const { instance } = await boot({ config: verb, authz: grantingAuthz({ admin: ["pages.manage"] }) });
+    expect((await scopeAs(admin, instance)).result).toEqual({ filtered: false });
+  });
+
+  it("answers filtered without an identity", async () => {
+    const { instance } = await boot({ config: verb, authz: grantingAuthz({}) });
+    expect((await scopeAs(undefined, instance)).result).toEqual({ filtered: true });
+  });
+
+  it("answers unfiltered without reportVerb and asks nothing", async () => {
+    const asked: string[] = [];
+    const { instance } = await boot({ authz: grantingAuthz({}, asked) });
+    expect((await scopeAs(editor, instance)).result).toEqual({ filtered: false });
+    expect(asked).toEqual([]);
+  });
+
+  it("fails the step with the error of authz.can", async () => {
+    const authz: Authz = { can: async () => err(failure("TRANSIENT", "authz store busy")) };
+    const { instance } = await boot({ config: verb, authz });
+    const res = await scopeAs(editor, instance);
+    expect(res.code).toBe("TRANSIENT");
+    expect(res.error).toContain("authz store busy");
+  });
+
+  it("describes the step as a read that takes the identity only with reportVerb", async () => {
+    const scope = async (options: Parameters<typeof boot>[0]) => {
+      const { instance } = await boot(options);
+      return boundaryCast<Record<string, StepDescription>>(module.describe!(instance), "host").reportScope;
+    };
+    expect(await scope({ config: verb, authz: grantingAuthz({}) })).toMatchObject({ effect: "read", reads: ["identity?"], writes: ["result"], atomicSafe: true });
+    expect((await scope({}))?.reads).toEqual([]);
+  });
+});
+
 describe("references/default: atomicSafe is pinned", () => {
   it("matches the shipped table", async () => {
     const { instance } = await boot();
@@ -328,6 +380,7 @@ describe("references/default: atomicSafe is pinned", () => {
       referrers: true,
       referrersMany: true,
       report: true,
+      reportScope: true,
       guardAll: false,
       dropReferenced: false,
       scan: false,

@@ -499,6 +499,9 @@ section and later are checked against the rule reference.
   or `locale`. Boot
   warns when a step the answer needs is missing.
 - `content-default`: the `CONFLICT` for removing the last translation carries `details.reason: "lastTranslation"`.
+- `links-default`, `references-default`: the steps `links.reportScope` and `references.reportScope` answer
+  `{ filtered }`: whether the report of the module leaves rows out for `ctx.identity` under `reportVerb`. A host that
+  asked `authz@1` itself for every collection can run these steps.
 - `references-default`: `references.referrers` and `referrersMany` take `?deletedBy=<pipeline>` and then answer
   `refusals`, one per referring document when that delete pipeline runs `references.guard` for the target.
 - `site-default`: the step `site.refusals:<type>?deletedBy=<pipeline>` adds to those `refusals` the child pages and

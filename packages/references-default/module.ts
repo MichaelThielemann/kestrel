@@ -40,7 +40,7 @@ function refusalReason(refused: Refused): string {
   return `${refused.path.length === 0 ? "" : `${refused.path.join(".")} `}accepts only ${refused.accept.join(", ")}; the chosen file is ${refused.contentType}`;
 }
 
-type Instance = References & { reportAccess?: (identity: Identity, type: string) => Promise<Result<boolean, AuthzError>>; deletePipelineRuns?: DeletePipelineRuns };
+type Instance = References & { reportAccess?: (identity: Identity, type: string) => Promise<Result<boolean, AuthzError>>; reportTypes?: () => string[]; deletePipelineRuns?: DeletePipelineRuns };
 
 const guardSpec = (target: string): string => `references.guard:${target}`;
 
@@ -74,17 +74,22 @@ function answerSchema(referrers: Record<string, unknown>, refusals: Record<strin
   return { type: "object", properties: { referrers, ...(asksRefusals ? { refusals } : {}) }, required: asksRefusals ? ["referrers", "refusals"] : ["referrers"] };
 }
 
-async function visibleRows(refs: Instance, identity: Identity | undefined, rows: IndexEntry[]): Promise<Result<IndexEntry[], AuthzError>> {
+async function hiddenTypes(refs: Instance, identity: Identity | undefined, types: Iterable<string>): Promise<Result<Set<string>, AuthzError>> {
+  const hidden = new Set<string>();
   const access = refs.reportAccess;
-  if (access === undefined) return ok(rows);
-  if (identity === undefined) return ok([]);
-  const allowed = new Set<string>();
-  for (const type of new Set(rows.map((row) => row.fromType))) {
-    const decision = await access(identity, type);
+  if (access === undefined) return ok(hidden);
+  for (const type of new Set(types)) {
+    const decision = identity === undefined ? ok(false) : await access(identity, type);
     if (isErr(decision)) return decision;
-    if (decision.value) allowed.add(type);
+    if (!decision.value) hidden.add(type);
   }
-  return ok(rows.filter((row) => allowed.has(row.fromType)));
+  return ok(hidden);
+}
+
+async function visibleRows(refs: Instance, identity: Identity | undefined, rows: IndexEntry[]): Promise<Result<IndexEntry[], AuthzError>> {
+  const hidden = await hiddenTypes(refs, identity, rows.map((row) => row.fromType));
+  if (isErr(hidden)) return hidden;
+  return ok(rows.filter((row) => !hidden.value.has(row.fromType)));
 }
 
 export default defineModule({
@@ -102,9 +107,10 @@ export default defineModule({
     for (const [key, source] of Object.entries(config.schemas ?? {})) {
       schemas[key] = typeof source === "string" ? await readSchemaFile(key, resolve(deps.root, source)) : { schema: source };
     }
+    const content = deps.get(CONTENT);
     const refs = createReferencesDefault(
       { targets: config.targets, schemas, watch: config.watch, richtextLinks: config.richtextLinks, ...(config.accept === undefined ? {} : { accept: config.accept }) },
-      deps.get(CONTENT),
+      content,
       deps.get(PERSISTENCE),
       Date.now,
       deps.find(MEDIA),
@@ -114,7 +120,7 @@ export default defineModule({
     if (isErr(reconciled)) throw new Error(`references/default: the reference index could not be rebuilt: ${reconciled.error.message}`);
     if (reconciled.value.rebuilt) deps.logger.info("references/default: index rebuilt", { documents: reconciled.value.documents, entries: reconciled.value.entries });
     if (verb === undefined || authz === undefined) return refs;
-    return Object.assign(refs, { reportAccess: (identity: Identity, type: string) => authz.can(identity, `${type}.${verb}`) });
+    return Object.assign(refs, { reportAccess: (identity: Identity, type: string) => authz.can(identity, `${type}.${verb}`), reportTypes: () => Object.keys(content.model().types) });
   },
 
   attach(refs, kestrel) {
@@ -248,6 +254,12 @@ export default defineModule({
       if (isErr(visible)) return ctx.fail(visible.error);
       return ok({ ...ctx, result: visible.value });
     },
+    reportScope: async (ctx: Context) => {
+      const hidden = await hiddenTypes(refs, ctx.identity, refs.reportTypes?.() ?? []);
+      if (isErr(hidden)) return ctx.fail(hidden.error);
+      const filtered = refs.reportAccess !== undefined && (ctx.identity === undefined || hidden.value.size > 0);
+      return ok({ ...ctx, result: { filtered } });
+    },
     rebuild: async (ctx: Context) => {
       const result = await refs.rebuild();
       if (isErr(result)) return ctx.fail(result.error);
@@ -328,6 +340,7 @@ export default defineModule({
       },
       atomicSafe: true,
     },
+    reportScope: { effect: "read", summary: "Whether references.report leaves rows out for the caller, as result.filtered", reads: refs.reportAccess === undefined ? [] : ["identity?"], writes: ["result"], output: { type: "object", properties: { filtered: { type: "boolean" } }, required: ["filtered"] }, atomicSafe: true },
     rebuild: { effect: "write", summary: "Rebuild the reference index", reads: [], writes: ["result"], output: { type: "object", properties: { documents: { type: "number" }, entries: { type: "number" } }, required: ["documents", "entries"] } },
   }),
 });
