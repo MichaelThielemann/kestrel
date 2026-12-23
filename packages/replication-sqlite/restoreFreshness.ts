@@ -2,9 +2,12 @@ import { DatabaseSync } from "node:sqlite";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { fileBirthMs, freshnessOf, readRestoreSidecar, restoredThisBoot } from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { isKestrelError, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr } from "@michaelthielemann/kestrel/result";
+import { asFailure } from "./causes.ts";
 import type { Config, PlacedRestore } from "./impl.ts";
+import type { ReplicaUncheckedNote, ReplicaUnusedNote } from "./noteCodes.ts";
 
 function holdsNoRows(file: string): boolean {
   const db = new DatabaseSync(file);
@@ -85,17 +88,24 @@ export async function checkSkippedRestore(config: Config, blobs: Blobstore, logg
 }
 
 /**
- * What the start at `now` says when `backup-blobstore`, set up before, filled the missing file from a
+ * What the start at `now` notes when `backup-blobstore`, set up before, filled the missing file from a
  * backup of the time `backedUpAt` while the replica holds data; null when the replica holds none.
+ * `failed` is why the replica could not be checked, for the log.
  */
-export async function unusedReplicaNote(config: Config, blobs: Blobstore, backedUpAt: string | null, now: number): Promise<string | null> {
-  let replica: string;
+export async function unusedReplicaNote(config: Config, blobs: Blobstore, backedUpAt: string | null, now: number): Promise<{ note: ReplicaUnusedNote | ReplicaUncheckedNote; failed?: KestrelError } | null> {
+  const time = Date.parse(backedUpAt ?? "");
+  const facts = { code: "replica-unused", dataAt: Number.isNaN(time) ? null : time } as const;
+  const text = (replica: string): string =>
+    `replication/sqlite: the database file ${config.file} was missing and was restored from the backup, which holds the data of ${backedUpAt ?? "a time the store does not record"}; ${replica}. List replication-sqlite before backup-blobstore in kestrel.config.modules. This note goes away with the next start`;
+  let generation: string | null;
   try {
-    const generation = await newestGeneration(blobs, config.prefix);
-    if (generation === null) return null;
-    replica = `the replica holds data and the replica was not used, because backup-blobstore is set up before this module. To get that data back, run kestrel restore --generation ${generation} of kestrel-ops, or call replication.prepareRestore with that generation and restart on this disk; retention keeps it at least until ${new Date(now + config.retentionSeconds * 1000).toISOString()}`;
-  } catch (err) {
-    replica = `the replica could not be checked (${err instanceof Error ? err.message : String(err)}) and the replica was not used, because backup-blobstore is set up before this module`;
+    generation = await newestGeneration(blobs, config.prefix);
+  } catch (cause) {
+    const failed = asFailure("the replica could not be listed", cause instanceof Error && isKestrelError(cause.cause) ? cause.cause : cause);
+    return { note: { ...facts, replicaChecked: false, text: text(`the replica could not be checked (${failed.message}) and the replica was not used, because backup-blobstore is set up before this module`) }, failed };
   }
-  return `replication/sqlite: the database file ${config.file} was missing and was restored from the backup, which holds the data of ${backedUpAt ?? "a time the store does not record"}; ${replica}. List replication-sqlite before backup-blobstore in kestrel.config.modules. This note goes away with the next start`;
+  if (generation === null) return null;
+  const keptUntil = now + config.retentionSeconds * 1000;
+  const replica = `the replica holds data and the replica was not used, because backup-blobstore is set up before this module. To get that data back, run kestrel restore --generation ${generation} of kestrel-ops, or call replication.prepareRestore with that generation and restart on this disk; retention keeps it at least until ${new Date(keptUntil).toISOString()}`;
+  return { note: { ...facts, replicaChecked: true, generation, keptUntil, text: text(replica) } };
 }

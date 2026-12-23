@@ -337,11 +337,60 @@ export async function applyPreparedRestores(file: string, module: RestoreModule,
   return done;
 }
 
-/** One line a module logs about a restore it dealt with; `code` marks one that its health notes too. */
+/** A restore of the other module was applied in place of a database that is kept. */
+export interface RestoreReplacedDatabase {
+  code: "restore-applied";
+  replacedDatabase: true;
+  /** The database file, which now holds the restored data. */
+  file: string;
+  /** Where the database that was there is kept. */
+  previousFile: string;
+}
+
+/** A restore of the other module was applied where no database was. */
+export interface RestoreFilledMissing {
+  code: "restore-applied";
+  replacedDatabase: false;
+  /** The database file, which now holds the restored data. */
+  file: string;
+}
+
+/** A restore of `backup` was not applied, because one of `replication` was prepared too. */
+export interface RestoreSuperseded {
+  code: "restore-superseded";
+  /** Where the file that was not applied is kept. */
+  setAsideFile: string;
+}
+
+/** A prepared file failed its check, so the start goes on with the database that was there. */
+export interface RestoreRejected {
+  code: "restore-rejected";
+  /** The module that prepared the file. */
+  preparedBy: RestoreModule;
+  /** Where the rejected file is kept. */
+  setAsideFile: string;
+}
+
+/** A prepared restore was put off at the start, because something else in the process had the database open. */
+export interface RestoreDeferred {
+  code: "restore-prepared";
+  deferred: true;
+  /** The module that prepared the restore. */
+  preparedBy: RestoreModule;
+  /** The prepared file, which a later start applies. */
+  preparedFile: string;
+  /** The file that says the prepared file belongs to this database; deleting both discards the restore. */
+  markerFile: string;
+}
+
+/** The facts of a {@link RestoreReport} that the health of a module notes too, told apart by `code`. */
+export type RestoreFacts = RestoreReplacedDatabase | RestoreFilledMissing | RestoreSuperseded | RestoreRejected | RestoreDeferred;
+
+/** One line a module logs about a restore it dealt with; `facts` marks one that its health notes too. */
 export interface RestoreReport {
   level: "info" | "warn" | "error";
   message: string;
-  code?: "restore-applied" | "restore-prepared" | "restore-rejected" | "restore-superseded";
+  facts?: RestoreFacts;
 }
 
 /** What the module `applier` that dealt with the restore `source` prepared for `file` says about `outcome`; null when there is nothing to say. */
@@ -356,14 +405,15 @@ export function describeRestore(file: string, applier: RestoreModule, source: Re
       const what = source === "replication" ? "applied the prepared restore" : "applied pending restore";
       if (source === applier) return { level: "info", message: `${what} of ${name}` };
       const replaced = outcome.previous === null ? "there was no database before" : `the database that was there is kept as ${outcome.previous}`;
-      return { level: "warn", code: "restore-applied", message: `${what} of ${name}, which this module did not stage itself: it replaced ${outcome.file}, and ${replaced}. ${until}` };
+      const facts: RestoreFacts = outcome.previous === null ? { code: "restore-applied", replacedDatabase: false, file: outcome.file } : { code: "restore-applied", replacedDatabase: true, file: outcome.file, previousFile: outcome.previous };
+      return { level: "warn", facts, message: `${what} of ${name}, which this module did not stage itself: it replaced ${outcome.file}, and ${replaced}. ${until}` };
     }
     case "rejected":
-      return { level: "error", code: "restore-rejected", message: `the prepared restore ${prepared} of ${name} failed its check (${outcome.reason}) and was not applied; this start uses ${file}, and the rejected file is ${outcome.setAside}. ${until}` };
+      return { level: "error", facts: { code: "restore-rejected", preparedBy: source, setAsideFile: outcome.setAside }, message: `the prepared restore ${prepared} of ${name} failed its check (${outcome.reason}) and was not applied; this start uses ${file}, and the rejected file is ${outcome.setAside}. ${until}` };
     case "superseded":
-      return { level: "warn", code: "restore-superseded", message: `a restore of replication-sqlite and one of ${name} were both prepared for ${file}; the one of replication-sqlite was applied, and the one of ${name} was not, it is kept at ${outcome.setAside}. ${until}` };
+      return { level: "warn", facts: { code: "restore-superseded", setAsideFile: outcome.setAside }, message: `a restore of replication-sqlite and one of ${name} were both prepared for ${file}; the one of replication-sqlite was applied, and the one of ${name} was not, it is kept at ${outcome.setAside}. ${until}` };
     case "deferred":
-      return { level: "warn", code: "restore-prepared", message: `the prepared restore ${prepared} of ${name} is waiting and was not applied, because something else in this process already has ${file} open. Everything written until it is applied will be replaced by it; the replaced database is then kept as ${file}.previous-<time>. To discard the restore, delete ${prepared} and ${marker}. If replication-sqlite and backup-blobstore name the database by different paths, such as a symbolic link and its target, use the same path in both` };
+      return { level: "warn", facts: { code: "restore-prepared", deferred: true, preparedBy: source, preparedFile: prepared, markerFile: marker }, message: `the prepared restore ${prepared} of ${name} is waiting and was not applied, because something else in this process already has ${file} open. Everything written until it is applied will be replaced by it; the replaced database is then kept as ${file}.previous-<time>. To discard the restore, delete ${prepared} and ${marker}. If replication-sqlite and backup-blobstore name the database by different paths, such as a symbolic link and its target, use the same path in both` };
   }
 }
 

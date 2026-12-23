@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyPreparedRestore, type PreparedRestoreOptions } from "./prepared-restore.ts";
+import { applyPreparedRestore, describeRestore, type PreparedRestoreOptions } from "./prepared-restore.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -226,5 +226,19 @@ describe("applyPreparedRestore", () => {
       expect(existsSync(`${file}-wal`)).toBe(false);
       expect(rows(file)).toBe(2);
     });
+  });
+});
+
+describe("describeRestore", () => {
+  const FILE = "/data/site.db";
+
+  it("names the files of a deferred restore by the module that prepared it", () => {
+    expect(describeRestore(FILE, "backup", "backup", { outcome: "deferred" })?.facts).toEqual({ code: "restore-prepared", deferred: true, preparedBy: "backup", preparedFile: `${FILE}.restore-pending`, markerFile: `${FILE}.restore-marker` });
+    expect(describeRestore(FILE, "replication", "replication", { outcome: "deferred" })?.facts).toEqual({ code: "restore-prepared", deferred: true, preparedBy: "replication", preparedFile: `${FILE}.restore`, markerFile: `${FILE}.restore-staged` });
+  });
+
+  it("has no facts for the restore a module prepared and applied itself", () => {
+    expect(describeRestore(FILE, "backup", "backup", { outcome: "applied", file: FILE, previous: null })).toEqual({ level: "info", message: "applied pending restore of backup-blobstore" });
+    expect(describeRestore(FILE, "backup", "replication", { outcome: "none" })).toBeNull();
   });
 });

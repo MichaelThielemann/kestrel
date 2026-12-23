@@ -1427,7 +1427,7 @@ describe("replication/sqlite readStatus notes", () => {
     await runPipeline(definePipeline({ name: "snapshot", steps: ["replication.snapshot"] }), {}, { modules: [{ module, instance }] });
     await runPipeline(definePipeline({ name: "prepareRestore", steps: ["replication.prepareRestore"] }), { body: {} }, { modules: [{ module, instance }] });
     const status = await statusOf(instance);
-    expect(status.notes).toEqual([{ code: "restore-prepared", text: expect.stringContaining("a restore is prepared") as unknown }]);
+    expect(status.notes).toEqual([expect.objectContaining({ code: "restore-prepared", text: expect.stringContaining("a restore is prepared") as unknown })]);
     expect(status.note).toBe(status.notes.map((note) => note.text).join("; "));
   });
 

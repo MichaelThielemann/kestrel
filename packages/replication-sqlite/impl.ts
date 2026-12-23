@@ -6,7 +6,7 @@ import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { isDatabaseSaved } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
-import { markPreparedRestore } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
+import { markPreparedRestore, preparedRestoreFiles } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import { storageFailure, storageReasonOf, wroteNothing } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
@@ -94,7 +94,7 @@ export interface Point {
   key: string;
 }
 
-export { REPLICATION_NOTE_CODES, REPLICATION_NOTE_SCHEMA, type PlainNote, type ReplicationNote, type ReplicationNoteCode, type WriteBackFailedNote } from "./noteCodes.ts";
+export { REPLICATION_NOTE_CODES, REPLICATION_NOTE_SCHEMA, type PlainNote, type ReplicaUncheckedNote, type ReplicaUnusedNote, type ReplicationNote, type ReplicationNoteCode, type RestorePreparedNote, type RestoreStartNote, type WriteBackFailedNote } from "./noteCodes.ts";
 
 export interface Status {
   generation: string | null;
@@ -544,6 +544,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   const file = databasePath(config.file);
   const walFile = `${file}-wal`;
   const staged = restoreMarker(resolve(config.file));
+  const stagedMarker = preparedRestoreFiles(resolve(config.file), "replication").marker;
   const conn = new DatabaseSync(file);
   conn.exec("PRAGMA journal_mode = WAL");
   let holding = false;
@@ -572,7 +573,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   const syncCalls: number[] = [];
   let lastSnapshotAt: number | null = null;
   let lastCheckpointAt: number | null = null;
-  let restorePrepared = false;
+  let restorePrepared: { generation: string; at: number } | null = null;
   let closed = false;
   let stopping = false;
   let reading = false;
@@ -1138,7 +1139,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     file: resolve(config.file),
     retryMs: options.checkIntervalMs ?? 1000,
     unshippable: () => generation === null,
-    prepared: () => restorePrepared,
+    prepared: () => restorePrepared !== null,
     seal: async () => {
       if (!guard.own.saved) sealedAs = null;
       return sealNow();
@@ -1200,7 +1201,10 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     if (lost !== null) found.push({ code: "wal-lost", text: lost });
     const unchecked = guard.checkFailure();
     if (unchecked !== null) found.push({ code: "files-check-failed", text: unchecked });
-    if (restorePrepared) found.push({ code: "restore-prepared", text: "replication/sqlite: a restore is prepared; restart the process on this disk to apply it (a new instance on an empty disk never sees it)" });
+    if (restorePrepared !== null) {
+      const text = "replication/sqlite: a restore is prepared; restart the process on this disk to apply it (a new instance on an empty disk never sees it)";
+      found.push({ code: "restore-prepared", text, deferred: false, preparedBy: "replication", preparedFile: staged, markerFile: stagedMarker, generation: restorePrepared.generation, restoreTo: restorePrepared.at });
+    }
     found.push(...(options.restoreNotes ?? []));
     if (options.startNote !== undefined) found.push({ code: "empty-start", text: options.startNote });
     if (options.lossNote !== undefined) found.push({ code: "earlier-loss", text: options.lossNote });
@@ -1239,7 +1243,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
         if (!isErr(result) && result.value.unsigned.length > 0) logWarn(logger, UNSIGNED_RESTORE, { generation: result.value.generation, unsigned: result.value.unsigned.length });
         if (isErr(result)) return result;
         markPreparedRestore(resolve(config.file));
-        restorePrepared = true;
+        restorePrepared = { generation: result.value.generation, at: result.value.at };
         return ok({ generation: result.value.generation, at: result.value.at, file: out, restartRequired: true as const });
       }),
     async status() {

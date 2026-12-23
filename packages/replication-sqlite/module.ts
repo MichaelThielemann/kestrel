@@ -13,7 +13,7 @@ import { defineModule, type Deps } from "@michaelthielemann/kestrel/defineModule
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { errorData, logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, signingOf, UNSIGNED_RESTORE, unplacedNewerGenerations, REPLICATION_NOTE_CODES, REPLICATION_NOTE_SCHEMA, type Config, type GenerationMarker, type PlainNote, type ReplicationNoteCode, type ReplicationNote, type WriteBackFailedNote, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
+import { createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, signingOf, UNSIGNED_RESTORE, unplacedNewerGenerations, REPLICATION_NOTE_SCHEMA, type Config, type GenerationMarker, type ReplicationNote, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
 import { checkSkippedRestore, unacknowledgedRestore, unusedReplicaNote } from "./restoreFreshness.ts";
 import { segmentGapError } from "./segmentGap.ts";
 import { databasePath, lossWarning, moveInto, removeLossNote } from "./lossNote.ts";
@@ -39,7 +39,8 @@ export const configSchema = z
 
 const POINT = { type: "object", properties: { generation: { type: "string" }, at: { type: "number" }, kind: { type: "string", enum: ["snapshot", "wal"] }, key: { type: "string" } }, required: ["generation", "at", "kind", "key"] };
 
-export { REPLICATION_NOTE_CODES, type PlainNote, type ReplicationNote, type ReplicationNoteCode, type WriteBackFailedNote };
+export { REPLICATION_NOTE_CODES } from "./noteCodes.ts";
+export type { PlainNote, ReplicaUncheckedNote, ReplicaUnusedNote, ReplicationNote, ReplicationNoteCode, RestorePreparedNote, RestoreStartNote, WriteBackFailedNote } from "./noteCodes.ts";
 
 type ReplicationInstance = Replication & { loss: DatabaseLossState; logger: Logger; lock: ProcessLock; reportedRestoreAt: () => number | null; reportRuns: Set<string> | null; useKestrelVersion: (version: string) => void; behindBackup: boolean };
 
@@ -206,15 +207,15 @@ async function start(config: Config & { siteId: string }, deps: Deps, lock: Proc
     const details = outcome.outcome === "applied" ? { file: outcome.file, previous: outcome.previous, key: outcome.key, size: outcome.size } : { file: config.file };
     if (report.level === "warn") logWarn(deps.logger, text, details);
     else deps.logger[report.level](text, details);
-    if (report.code !== undefined) notes.push({ code: report.code, text });
+    if (report.facts !== undefined) notes.push({ ...report.facts, text });
   }
   const restoredFromMarker = restores.replication.outcome === "applied";
   const backup = config.restoreOnStart ? takeBackupStart(config.file, deps.bootStartedAt) : undefined;
   if (backup?.restoredFrom !== undefined && !restoredFromMarker) {
-    const text = await unusedReplicaNote(config, blobs, await backup.restoredFrom(), Date.now());
-    if (text !== null) {
-      notes.push({ code: "replica-unused", text });
-      deps.logger.error(text, { file: config.file });
+    const unused = await unusedReplicaNote(config, blobs, await backup.restoredFrom(), Date.now());
+    if (unused !== null) {
+      notes.push(unused.note);
+      deps.logger.error(unused.note.text, { file: config.file, ...(unused.failed === undefined ? {} : errorData(unused.failed)) });
     }
   }
   let restore: MissingFileRestore | undefined;

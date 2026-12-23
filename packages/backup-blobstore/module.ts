@@ -40,7 +40,7 @@ function restoreReport(file: string, restores: Record<RestoreModule, ModuleResto
     const details = outcome.outcome === "applied" ? { file: outcome.file, previous: outcome.previous, key: outcome.key, size: outcome.size } : { file };
     if (report.level === "warn") logWarn(logger, text, details);
     else logger[report.level](text, details);
-    if (report.code !== undefined) notes.push(text);
+    if (report.facts !== undefined) notes.push(text);
   }
   return notes.length === 0 ? undefined : notes.join("; ");
 }

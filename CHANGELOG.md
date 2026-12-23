@@ -1035,10 +1035,11 @@ section and later are checked against the rule reference.
   the locales under which the document references the target, sorted and unique. It is empty when any of the
   document's references sits in a field that is not localized, because the use then holds in every language.
 - `replication-sqlite`: `replication.readStatus` and `GET /admin/replication/status` return `notes`, a list of
-  `{ code, text }` with one entry per hint of the module's health, next to the unchanged `note`. The codes
-  `restore-prepared`, `empty-start`, `sync-behind`, `other-writer`, `database-size`, `lock-heartbeat-failed` and
-  `lock-lost` are exported as `REPLICATION_NOTE_CODES`, with the type `ReplicationNoteCode`, from
-  `@michaelthielemann/kestrel-replication-sqlite`.
+  `{ code, text }` with one entry per hint of the module's health, next to the unchanged `note`.
+  `@michaelthielemann/kestrel-replication-sqlite` exports the codes as `REPLICATION_NOTE_CODES`, with the types
+  `ReplicationNoteCode` and `ReplicationNote`. The notes about a prepared, applied, superseded or rejected restore, an
+  unused replica and a log that cannot be written back have the files, times and generations of their text as fields
+  too; `docs/api.md` lists them per code.
 - `presence-memory` (new package `@michaelthielemann/kestrel-presence-memory`, module `presence/memory`, no
   contract): shows who else has a record open. `presence.touch:<type>` marks the signed-in caller as present on
   `params.id` (the single document of a single type without one) and answers `{ present }`, the names of the others

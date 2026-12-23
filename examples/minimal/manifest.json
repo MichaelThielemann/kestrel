@@ -5725,11 +5725,6 @@
                           "wal-lost",
                           "earlier-loss",
                           "files-check-failed",
-                          "restore-prepared",
-                          "replica-unused",
-                          "restore-superseded",
-                          "restore-applied",
-                          "restore-rejected",
                           "empty-start",
                           "sync-behind",
                           "other-writer",
@@ -5797,6 +5792,282 @@
                       "reason",
                       "walBytes",
                       "shippedUntil"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "restore-prepared"
+                        ]
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "deferred": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "preparedBy": {
+                        "type": "string",
+                        "enum": [
+                          "replication",
+                          "backup"
+                        ]
+                      },
+                      "preparedFile": {
+                        "type": "string"
+                      },
+                      "markerFile": {
+                        "type": "string"
+                      },
+                      "generation": {
+                        "type": "string"
+                      },
+                      "restoreTo": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "text",
+                      "deferred",
+                      "preparedBy",
+                      "preparedFile",
+                      "markerFile",
+                      "generation",
+                      "restoreTo"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "restore-prepared"
+                        ]
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "deferred": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      },
+                      "preparedBy": {
+                        "type": "string",
+                        "enum": [
+                          "replication",
+                          "backup"
+                        ]
+                      },
+                      "preparedFile": {
+                        "type": "string"
+                      },
+                      "markerFile": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "text",
+                      "deferred",
+                      "preparedBy",
+                      "preparedFile",
+                      "markerFile"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "restore-applied"
+                        ]
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "replacedDatabase": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      },
+                      "file": {
+                        "type": "string"
+                      },
+                      "previousFile": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "text",
+                      "replacedDatabase",
+                      "file",
+                      "previousFile"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "restore-applied"
+                        ]
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "replacedDatabase": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "file": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "text",
+                      "replacedDatabase",
+                      "file"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "restore-superseded"
+                        ]
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "setAsideFile": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "text",
+                      "setAsideFile"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "restore-rejected"
+                        ]
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "preparedBy": {
+                        "type": "string",
+                        "enum": [
+                          "replication",
+                          "backup"
+                        ]
+                      },
+                      "setAsideFile": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "text",
+                      "preparedBy",
+                      "setAsideFile"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "replica-unused"
+                        ]
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "dataAt": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "replicaChecked": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      },
+                      "generation": {
+                        "type": "string"
+                      },
+                      "keptUntil": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "text",
+                      "dataAt",
+                      "replicaChecked",
+                      "generation",
+                      "keptUntil"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "replica-unused"
+                        ]
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "dataAt": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "replicaChecked": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "text",
+                      "dataAt",
+                      "replicaChecked"
                     ]
                   }
                 ]
@@ -42092,11 +42363,6 @@
                               "wal-lost",
                               "earlier-loss",
                               "files-check-failed",
-                              "restore-prepared",
-                              "replica-unused",
-                              "restore-superseded",
-                              "restore-applied",
-                              "restore-rejected",
                               "empty-start",
                               "sync-behind",
                               "other-writer",
@@ -42164,6 +42430,282 @@
                           "reason",
                           "walBytes",
                           "shippedUntil"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "restore-prepared"
+                            ]
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "deferred": {
+                            "type": "boolean",
+                            "enum": [
+                              false
+                            ]
+                          },
+                          "preparedBy": {
+                            "type": "string",
+                            "enum": [
+                              "replication",
+                              "backup"
+                            ]
+                          },
+                          "preparedFile": {
+                            "type": "string"
+                          },
+                          "markerFile": {
+                            "type": "string"
+                          },
+                          "generation": {
+                            "type": "string"
+                          },
+                          "restoreTo": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "text",
+                          "deferred",
+                          "preparedBy",
+                          "preparedFile",
+                          "markerFile",
+                          "generation",
+                          "restoreTo"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "restore-prepared"
+                            ]
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "deferred": {
+                            "type": "boolean",
+                            "enum": [
+                              true
+                            ]
+                          },
+                          "preparedBy": {
+                            "type": "string",
+                            "enum": [
+                              "replication",
+                              "backup"
+                            ]
+                          },
+                          "preparedFile": {
+                            "type": "string"
+                          },
+                          "markerFile": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "text",
+                          "deferred",
+                          "preparedBy",
+                          "preparedFile",
+                          "markerFile"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "restore-applied"
+                            ]
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "replacedDatabase": {
+                            "type": "boolean",
+                            "enum": [
+                              true
+                            ]
+                          },
+                          "file": {
+                            "type": "string"
+                          },
+                          "previousFile": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "text",
+                          "replacedDatabase",
+                          "file",
+                          "previousFile"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "restore-applied"
+                            ]
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "replacedDatabase": {
+                            "type": "boolean",
+                            "enum": [
+                              false
+                            ]
+                          },
+                          "file": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "text",
+                          "replacedDatabase",
+                          "file"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "restore-superseded"
+                            ]
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "setAsideFile": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "text",
+                          "setAsideFile"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "restore-rejected"
+                            ]
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "preparedBy": {
+                            "type": "string",
+                            "enum": [
+                              "replication",
+                              "backup"
+                            ]
+                          },
+                          "setAsideFile": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "text",
+                          "preparedBy",
+                          "setAsideFile"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "replica-unused"
+                            ]
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "dataAt": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "replicaChecked": {
+                            "type": "boolean",
+                            "enum": [
+                              true
+                            ]
+                          },
+                          "generation": {
+                            "type": "string"
+                          },
+                          "keptUntil": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "text",
+                          "dataAt",
+                          "replicaChecked",
+                          "generation",
+                          "keptUntil"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "replica-unused"
+                            ]
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "dataAt": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "replicaChecked": {
+                            "type": "boolean",
+                            "enum": [
+                              false
+                            ]
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "text",
+                          "dataAt",
+                          "replicaChecked"
                         ]
                       }
                     ]
