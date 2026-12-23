@@ -185,6 +185,12 @@ describe("blobstore/s3", () => {
     });
   });
 
+  it("remove treats NoSuchKey as done, and a missing bucket as a failure", async () => {
+    const answering = (name: string) => createBlobstoreS3({ bucket: "b", prefix: "p/" }, { send: async () => Promise.reject(Object.assign(new Error(name), { name, $metadata: { httpStatusCode: 404 } })) });
+    expectOk(await answering("NoSuchKey").remove("a"));
+    expect(expectErr(await answering("NoSuchBucket").remove("a"), "TRANSIENT").details).toEqual({ reason: "storage-missing" });
+  });
+
   it("get treats NoSuchKey as Ok(null) rather than TRANSIENT", async () => {
     const store = createBlobstoreS3({ bucket: "b", prefix: "" }, failingS3(Object.assign(new Error("NoSuchKey"), { name: "NoSuchKey" })));
     expect(expectOk(await store.get("missing"))).toBeNull();

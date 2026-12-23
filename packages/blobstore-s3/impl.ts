@@ -119,6 +119,7 @@ export function createBlobstoreS3(config: Config, client: S3Like = createClient(
         await client.send(command);
         return ok();
       } catch (cause) {
+        if (cause instanceof NoSuchKey || nameAndStatus(cause).name === "NoSuchKey") return ok();
         return failed("could not remove the file", `DeleteObject ${JSON.stringify(fullKey(key))}`, cause);
       }
     },
