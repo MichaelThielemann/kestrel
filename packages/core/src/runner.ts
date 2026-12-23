@@ -1,5 +1,5 @@
 import type { AtomicScope } from "./atomic.ts";
-import { createContext, DONE, type Context, type ContextInput } from "./context.ts";
+import { createContext, DONE, type Context, type ContextInput, type Trigger } from "./context.ts";
 import { errorData } from "./errorData.ts";
 import { logWarn, type Logger, type StepLog } from "./logger.ts";
 import type { RunEndEvent, RunObserver, RunStartEvent, StepStartEvent } from "./observer.ts";
@@ -252,7 +252,7 @@ interface RunIds {
 
 interface RunFrame {
   ids: RunIds;
-  trigger: string | undefined;
+  trigger: Trigger;
   logger: Logger;
   observer: RunObserver;
   validateOutput: boolean;
@@ -260,7 +260,8 @@ interface RunFrame {
 }
 
 function lineData(run: RunFrame, step: string, failed: Record<string, unknown>): Record<string, unknown> {
-  return { ...run.ids, step, ...(run.trigger === undefined ? {} : { trigger: run.trigger }), ...failed };
+  const { ids, trigger } = run;
+  return { ...ids, step, ...(trigger.kind === "http" ? {} : { trigger: `${trigger.kind} ${trigger.name}` }), ...failed };
 }
 
 function stepLine(run: RunFrame, step: ResolvedStep, what: string): string {
@@ -379,18 +380,19 @@ function errorResult(runId: string, step: string, error: KestrelError): RunResul
   };
 }
 
+function runIds(runId: string, requestId: string | undefined, parentRunId: string | undefined, pipeline: string): RunIds {
+  if (requestId === undefined && parentRunId === undefined) return { runId, pipeline };
+  return { runId, ...(requestId === undefined ? {} : { requestId }), ...(parentRunId === undefined ? {} : { parentRunId }), pipeline };
+}
+
 const requestOfRun = new Map<string, string>();
 
-export async function runPipeline(pipeline: ResolvedPipeline, input: ContextInput, logger: Logger, observer: RunObserver = {}, options: RunPipelineOptions = {}): Promise<RunResult> {
+export function runPipeline(pipeline: ResolvedPipeline, input: ContextInput, logger: Logger, observer: RunObserver = {}, options: RunPipelineOptions = {}): Promise<RunResult> {
   const inherited = input.requestId === undefined && input.parentRunId !== undefined ? requestOfRun.get(input.parentRunId) : undefined;
   const ctx = createContext(inherited === undefined ? input : { ...input, requestId: inherited });
   if (ctx.requestId === undefined) return execute(pipeline, input, ctx, logger, observer, options);
   requestOfRun.set(ctx.runId, ctx.requestId);
-  try {
-    return await execute(pipeline, input, ctx, logger, observer, options);
-  } finally {
-    requestOfRun.delete(ctx.runId);
-  }
+  return execute(pipeline, input, ctx, logger, observer, options).finally(() => requestOfRun.delete(ctx.runId));
 }
 
 async function execute(pipeline: ResolvedPipeline, input: ContextInput, initial: Context, logger: Logger, observer: RunObserver, options: RunPipelineOptions): Promise<RunResult> {
@@ -403,8 +405,8 @@ async function execute(pipeline: ResolvedPipeline, input: ContextInput, initial:
   if (input.parentRunId !== undefined) runEvent.parentRunId = input.parentRunId;
   if (requestId !== undefined) runEvent.requestId = requestId;
   const run: RunFrame = {
-    ids: { runId, ...(requestId === undefined ? {} : { requestId }), ...(input.parentRunId === undefined ? {} : { parentRunId: input.parentRunId }), pipeline: pipeline.name },
-    trigger: input.trigger.kind === "http" ? undefined : `${input.trigger.kind} ${input.trigger.name}`,
+    ids: runIds(runId, requestId, input.parentRunId, pipeline.name),
+    trigger: input.trigger,
     logger,
     observer,
     validateOutput: options.validateOutput === true,
