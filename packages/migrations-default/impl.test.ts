@@ -113,7 +113,7 @@ describe("migrations/default construction", () => {
     const db = createFakePersistence();
     const content = await createContentDefault(MIGRATIONS_TEST_MODEL, db);
     const migrations: Migration[] = [{ id: "bad id!", collection: "pages", up: () => null }];
-    await expect(createMigrations({ migrations, chunk: 50 }, { content, db, events: fakeEvents(), logger: noLogger })).rejects.toThrow(/invalid id "bad id!"/);
+    await expect(createMigrations({ migrations, chunk: 50 }, { content, db, events: fakeEvents(), logger: noLogger })).rejects.toThrow('invalid id "bad id!"; must match ^[A-Za-z0-9][A-Za-z0-9._-]*$');
   });
 
   it("fails construction when the ledger collection cannot be prepared", async () => {

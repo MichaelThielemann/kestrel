@@ -121,7 +121,7 @@ export async function createMigrations(
   const seen = new Set<string>();
   const types = content.model().types;
   for (const migration of config.migrations) {
-    if (!ID_RE.test(migration.id)) throw new Error(`migrations: invalid id "${migration.id}"`);
+    if (!ID_RE.test(migration.id)) throw new Error(`migrations: invalid id "${migration.id}"; must match ${ID_RE.source}`);
     if (seen.has(migration.id)) throw new Error(`migrations: duplicate id "${migration.id}"`);
     seen.add(migration.id);
     if (!types[migration.collection]) throw new Error(`migrations: migration "${migration.id}" names unknown collection "${migration.collection}"`);
