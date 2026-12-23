@@ -279,15 +279,18 @@ is listed until two listings agree.
 A running app writes a snapshot into a new replica generation at least once per `snapshotSeconds` of its
 replication (24 h by default). `status` and `backup create` without `--freeze` measure the age of the newest
 generation while the target is started; a stopped target is not checked, and a generation stamped after the clock is
-not stale. A newest generation that is much older has one of three causes. The object store alone does not tell them
-apart, so the message names each with its sign in the server's own status (`replication.readStatus`, the health route
-or the system page of an admin):
+not stale. A newest generation that is much older has a cause the object store alone does not show, so the message
+names the signs in the server's own status (`replication.readStatus`, the health route or the system page of an
+admin). More than one can stand there at a time:
 
 | Sign in the server's status | Cause | What it means | Fix |
 |---|---|---|---|
-| the note `sync-behind`, or the server does not answer | the sync stands still | uploads and publishes still work, but a restart on an empty disk loses what was written since, and every backup taken from the replica lacks it too | the last error the note names |
-| the note `write-back-failed` | the disk of the database takes no write, mostly because it is full, so snapshots pause while the sync still ships every change | nothing is lost, and a backup from the replica holds every change shipped so far | free space on that disk, or fix the reason the note names |
-| neither note | `snapshotSeconds` of the app is above the limit, or `app.replicaPrefix` is not the prefix the app writes to | with a wrong prefix, `backup create` backs up the wrong replica | raise `app.replicaMaxAgeHours`, or correct `app.replicaPrefix` |
+| the note `sync-behind`, a `lastSyncAt` that is old or null (also without a note, when no sync runs at all), or no answer from the server | the sync stands still | uploads and publishes still work, but a start on an empty disk loses what was written since, and every backup taken from the replica lacks it too | the last error that the note or the log of the app names |
+| the note `write-back-failed`, also beside `sync-behind` | the disk of the database takes no write, mostly because it is full, so snapshots pause | the replica is complete up to the time the note names, and a start on an empty disk loses the rest | free space on that disk, or fix the reason the note names |
+| the note `lock-lost`, or a server before 7.0 | neither of the two notes above shows there, whatever the state of the sync | open until `lastSyncAt` and the log of the app tell | as the log of the app says |
+| a `lastSyncAt` of the last minutes and none of these notes | `snapshotSeconds` of the app is above the limit, or `app.replicaPrefix` is not the prefix the app writes to | with a wrong prefix, `backup create` backs up the wrong replica | raise `app.replicaMaxAgeHours`, or correct `app.replicaPrefix` |
+
+Raise the limit only in the last case: in every other one it silences the finding while the replica falls behind.
 
 - With `app.replicaMaxAgeHours` set, an older generation is a problem: `status` ends with exit 1 and lists it,
   and `backup create` writes and verifies the backup as usual, then warns and ends with exit 1, with `ok: false`

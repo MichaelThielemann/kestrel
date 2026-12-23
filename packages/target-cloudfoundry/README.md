@@ -92,13 +92,21 @@ that begins like JSON (`{` or `[`) but does not parse, which is only counted. An
 is named by its fields, without the values.
 
 What cf wrote to standard error about a failed call stands on a line `output: …` of its own, on standard error of the
-command only: it is in no message, no `--json` document and no journal. It is one line of at most 300 characters in
-which tokens, private keys, the value of every `key=value` and of every key named like a credential, the user part of
-a URL, every e-mail address and any other word of 32 characters or more that is no guid are masked. It is shown for `cf target`, `cf app`,
-`cf create-package`, `cf download-droplet` and for `cf curl` without a request body, never for a read of the app's
-variables, `cf apply-manifest`, `cf stage-package` or `cf logs`, since what those print can hold values of the app; the
-message says so. The details the platform gives for an error of the API, and for a droplet that ended as `FAILED` or
-`EXPIRED`, are shown the same way.
+command only: it is in no message, no `--json` document and no journal. It is one line of at most 300 characters, and
+every secret the run has read, such as the storage credentials, is masked in it before anything is cut. After that only
+known forms are shown: plain words, numbers of up to five digits, guids, times, host names with a port, and URLs
+without user, query and fragment. Every other word reads `[redacted]`: a key, a base64 or URL-encoded value, an e-mail
+address, also a long number or a name such as `site2` that mixes letters and digits. After `key=`, a flag, JSON, or the
+name of a variable or a credential with a colon the rest of the line is left out, since a value can go on over several
+words. A password that is a plain word of its own, with no such sign before it and unknown to the run, would still
+stand there.
+
+It is shown only for calls that carry no value of the app: `cf target`, `cf app`, `cf create-package`,
+`cf download-droplet`, and `cf curl` without a request body of the app itself, its web process and instances, droplets,
+revisions, start and stop, of a droplet, of deployments and of audit events. For a read of the app's variables,
+`cf apply-manifest`, `cf stage-package`, `cf logs` and every other call it is dropped; the messages of
+`cf apply-manifest` and of a `cf curl` with a request body say so. The details the platform gives for an error of the API,
+and for a droplet that ended as `FAILED` or `EXPIRED`, are shown the same way.
 
 Colored and trace output are switched off, also when `CF_TRACE` is set in the caller's environment. A failing `cf app <app> --guid` is reported as a
 missing app or an expired cf session, which `cf target` does not reveal.

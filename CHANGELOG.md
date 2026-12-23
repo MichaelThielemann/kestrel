@@ -698,8 +698,9 @@ section and later are checked against the rule reference.
   Upgrade rule: none, by hand
 - `ops`, `target-cloudfoundry`, `cli`, `upgrade`: the texts of errors and warnings changed, so a pipeline that searches
   the terminal output, or the `message` of `kestrel-ops/error@1`, for a text needs a look. The fix stands on a line
-  `hint: …` below the message, on stderr only, where many messages ended in it. The exit codes, the schemas and the
-  fields of every `--json` document and of the journal are the same.
+  `hint: …` below the message, on stderr only, where many messages ended in it. A text in `problems` and `warnings` of
+  a `--json` document can hold line breaks. The exit codes, the schemas and the fields of every `--json` document and of
+  the journal are the same.
   Upgrade rule: none, by hand
 
 ### Added
@@ -1310,9 +1311,14 @@ section and later are checked against the rule reference.
 - `ops`: `OpsError` takes `hint`, `output` and `cause` beside `backupId` in a fourth argument, still also the backup id
   alone; the tool prints the first hint and the first output along the causes. `warn`, `error` and `info` of the output
   take the same two as notes. A target adapter hands on the fix of its own refusals this way.
+- `ops`: a target adapter gets `redact` in its `TargetDeps`, which masks the secrets the run has read in a text of
+  another program, to call before that text is shortened. The package also exports `StoreError`, the failure of a store
+  call that names the call and the cause, and `integrityProblem`, which tells a damaged database from a check that could
+  not run.
 - `target-cloudfoundry`: what `cf` wrote to standard error about a failed call is shown on a line `output: …` of the
-  terminal, masked and cut to 300 characters, for the calls whose output holds no value of the app; it was dropped. The
-  README lists the calls.
+  terminal, for the calls whose output holds no value of the app; it was dropped. The line has at most 300 characters,
+  and only plain words, short numbers, guids, times, host names and addresses without user and query stand in it;
+  everything else is masked. The README lists the calls and the forms. `cfRunner` takes `redact` as a second argument.
 
 ### Changed
 
@@ -1461,17 +1467,22 @@ section and later are checked against the rule reference.
   `access denied (AccessDenied, HTTP 403)` or `no space left`, where the text of the SDK stood alone; a failure no part
   of the tool described reads `<command> failed: cause unknown (…)`. A fix that can lose something names what: the way
   back to a pre-restore backup, a start by hand after an interrupted deploy, `--break-lock` over a run that still works.
-- `ops`: the finding of an old replica generation in `status` and `backup create` names its three causes, each with its
-  sign in the server's own status and its fix: the sync stands still, the disk of the database takes no write while every
-  change is still shipped (`write-back-failed`), or the limit or the prefix does not fit the app. It said that the sync
-  has stopped. The other text of `problems`, that the app's credentials can delete backups, names what that means.
+- `ops`: the finding of an old replica generation in `status` and `backup create` names the signs in the server's own
+  status, each with its cause, what a start on an empty disk loses and the fix: the sync stands still, the disk of the
+  database takes no write (`write-back-failed`), or, only with a recent `lastSyncAt` and no such note, the limit or the
+  prefix does not fit the app. It said that the sync has stopped. The other text of `problems`, that the app's
+  credentials can delete backups, names what that means.
 - `ops`: a live backup of a replica that cannot be rebuilt says that no backup was written, that a start on an empty disk
-  cannot take this generation either, and that a new snapshot of the running app may still save the state. A backup,
-  a restore and the plan of an update over an empty replica name the prefix to check.
+  cannot take this generation either, and that a new snapshot of the running app may still save the state. A replica
+  that is not signed with `app.replicaSigningKey` is a refusal of its own that names the key and calls nothing lost. For
+  a gap in the replica of a running app, `replication.snapshot`, which loses nothing, comes before the way back to an
+  earlier time. A backup, a restore and the plan of an update over an empty replica name the prefix to check.
+- `ops`: a database is called damaged only when SQLite finds damage; a check that could not run says so with its cause.
 - `target-cloudfoundry`: an answer of the platform in another shape than expected is named by its fields, without the
   values, and a manifest without the app by the applications it does hold.
 - `cli`: a failed request of `kestrel transfer` names the address without its credentials and why it was not reached;
-  one that ended without an answer says that the job may run all the same. `kestrel user` names the module that did not
+  one that ended without an answer says that the job may run all the same. An address with a user name or a password in
+  `--openapi` is refused with that cause. `kestrel user` names the module that did not
   shut down in time, and a command that finds no usable export of the project names the ones it looked for.
 - `upgrade`: a copy that fails `quick_check`, an answers file that cannot be read or holds an answer outside the choices,
   and a failed `git status` name the cause and the fix; the answers of the choices are listed. A command that fails

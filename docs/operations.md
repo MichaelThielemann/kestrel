@@ -191,10 +191,12 @@ A backup from the replica is only as current as the replica. When the sync of a 
 because a bucket policy refuses writes below the replica prefix, uploads and publishes keep working and every
 scheduled backup is verified, but it holds the state of the last successful sync, and a restart loses what came after.
 A running app writes a snapshot into a new generation at least every 24 hours by default. A newest generation older
-than that means one of three things, and the server's own status tells which: with the note `sync-behind`, or when the
-server does not answer, the sync stands still; with the note `write-back-failed` the disk of the database takes no
-write, mostly because it is full, snapshots pause while the sync still ships every change, and nothing is lost; with
-neither note, `snapshotSeconds` is longer or the environments file names another replica prefix.
+than that needs a look at the server's own status. With the note `sync-behind`, with a `lastSyncAt` that is old or
+null, or when the server does not answer, the sync stands still. With the note `write-back-failed` the disk of the
+database takes no write, mostly because it is full, and snapshots pause: the replica is complete up to the time the
+note names, and a start on an empty disk loses the rest. With the note `lock-lost`, and on a server before 7.0, neither
+of these notes shows, so only `lastSyncAt` and the log tell. Only with a `lastSyncAt` of the last minutes and none of
+these notes is `snapshotSeconds` longer, or does the environments file name another replica prefix.
 
 Set `app.replicaMaxAgeHours` in `kestrel.environments.json` to 26 (more when the app's `snapshotSeconds` is longer
 than 24 hours): `kestrel status` then ends with exit 1 and names the generation and its age, and `kestrel backup
