@@ -381,7 +381,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -550,7 +550,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -663,7 +663,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -767,7 +767,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -987,7 +987,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -1139,7 +1139,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -1293,7 +1293,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -1686,7 +1686,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -1851,7 +1851,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -2002,7 +2002,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -2105,7 +2105,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -2235,7 +2235,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -2351,7 +2351,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -2969,7 +2969,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -3298,7 +3298,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -3454,7 +3454,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -3558,7 +3558,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -3687,7 +3687,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -3828,7 +3828,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -4112,7 +4112,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -4267,7 +4267,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -4434,7 +4434,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -4662,7 +4662,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -5128,7 +5128,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -5313,7 +5313,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -6071,7 +6071,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -6278,7 +6278,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -6735,7 +6735,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -6942,7 +6942,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -7240,7 +7240,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -7506,7 +7506,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -7739,7 +7739,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -8003,7 +8003,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -8242,7 +8242,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -8479,7 +8479,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -8717,7 +8717,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -8921,7 +8921,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -10353,7 +10353,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -10466,7 +10466,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -10657,7 +10657,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -10808,7 +10808,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -10912,7 +10912,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -11115,7 +11115,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -11312,7 +11312,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -11895,7 +11895,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -12031,7 +12031,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -12158,7 +12158,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -12338,7 +12338,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -12523,7 +12523,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -12752,7 +12752,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -12924,7 +12924,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -13156,7 +13156,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -13344,7 +13344,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -13452,7 +13452,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -13570,7 +13570,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -13707,7 +13707,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -13925,7 +13925,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -15181,7 +15181,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -15392,7 +15392,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -15522,7 +15522,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -15935,7 +15935,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -16236,7 +16236,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -16347,7 +16347,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -16482,7 +16482,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -16699,7 +16699,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -16796,7 +16796,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -16898,7 +16898,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -17133,7 +17133,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -17265,7 +17265,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -17667,7 +17667,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -17909,7 +17909,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -18124,7 +18124,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -18391,7 +18391,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -18582,7 +18582,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -18874,7 +18874,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -19045,7 +19045,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -19741,7 +19741,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -20258,7 +20258,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -20368,7 +20368,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -20829,7 +20829,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -21067,7 +21067,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -21170,7 +21170,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -21258,7 +21258,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -21375,7 +21375,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -21621,7 +21621,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -21790,7 +21790,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -21902,7 +21902,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -22095,7 +22095,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -22341,7 +22341,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -22486,7 +22486,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -22698,7 +22698,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -22840,7 +22840,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -23034,7 +23034,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -23154,7 +23154,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",

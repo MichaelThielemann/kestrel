@@ -25,7 +25,7 @@ const ERROR_SCHEMA: JsonSchema = {
   },
   required: ["error", "code", "retryable", "runId"],
 };
-const DEFAULT_ERRORS: Record<number, string> = { 500: "internal error", 503: "could not be carried out for a reason outside the request; retryable says whether to repeat it, after Retry-After" };
+const DEFAULT_ERRORS: Record<number, string> = { 500: "internal error", 503: "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header" };
 const RETRY_AFTER_HEADER = {
   description: "seconds until the client may retry",
   schema: { type: "integer" },
