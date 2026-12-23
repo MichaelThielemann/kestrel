@@ -14,6 +14,7 @@ import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { errorData, logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, signingOf, UNSIGNED_RESTORE, unplacedNewerGenerations, REPLICATION_NOTE_SCHEMA, type Config, type GenerationMarker, type ReplicationNote, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
+import { bootError } from "./causes.ts";
 import { checkSkippedRestore, unacknowledgedRestore, unusedReplicaNote } from "./restoreFreshness.ts";
 import { segmentGapError } from "./segmentGap.ts";
 import { databasePath, lossWarning, moveInto, removeLossNote } from "./lossNote.ts";
@@ -56,10 +57,6 @@ function unlistedSegmentsError(file: string, prefix: string, generation: string,
   return `replication/sqlite: refusing to restore ${file} from generation ${generation}: its sealed.json names ${segments} WAL segments, but repeated listings of ${prefix}gen/${generation}/wal/ show only ${segments - missing}. The blobstore lists new keys late, or segments were removed. Start again once the listing shows them all; to restore from the listed segments alone, move ${prefix}gen/${generation}/sealed.json aside.`;
 }
 
-function withFix({ message, hint }: { message: string; hint?: string }): string {
-  return hint === undefined ? message : `${message}; ${hint}`;
-}
-
 function missingChecksumError(file: string, key: unknown, message: string): string {
   if (typeof key !== "string") return message;
   const lastSegment = key.endsWith(".wal") ? `; when ${key} is the last segment of its generation, move it out of the replica to start from the generation without it, which drops the transactions that segment committed; try kestrel restore --at of kestrel-ops first, which rebuilds the generation as far as its checksums allow` : "";
@@ -88,7 +85,7 @@ interface MissingFileRestore {
 async function checkSiteMarker(config: Config & { siteId: string }, blobs: Blobstore, logger: Logger): Promise<void> {
   const key = siteMarkerKey(config.prefix);
   const blob = await blobs.get(key);
-  if (isErr(blob)) throw new Error(blob.error.message, { cause: blob.error });
+  if (isErr(blob)) throw bootError(blob.error);
   if (blob.value !== null) {
     const found = readSiteId(blob.value);
     if (found === config.siteId) return;
@@ -96,9 +93,9 @@ async function checkSiteMarker(config: Config & { siteId: string }, blobs: Blobs
     throw new KestrelBootError("replication/sqlite", `${key} ${named}, but this process is configured with siteId ${JSON.stringify(config.siteId)}: the blobstore and prefix belong to another site, so the start restores nothing and writes nothing. Use the credentials and prefix of this site; after a deliberate move, such as a new domain, replace ${key} with ${JSON.stringify({ siteId: config.siteId })}.`, "invalid-module-config");
   }
   const listing = await listReplica(blobs, config.prefix);
-  if (isErr(listing)) throw new Error(listing.error.message, { cause: listing.error });
+  if (isErr(listing)) throw bootError(listing.error);
   const put = await blobs.put(key, new TextEncoder().encode(JSON.stringify({ siteId: config.siteId })), { contentType: "application/json" });
-  if (isErr(put)) throw new Error(put.error.message, { cause: put.error });
+  if (isErr(put)) throw bootError(put.error);
   const newest = listing.value.points.at(-1)?.generation;
   if (newest === undefined) logger.info(`replication/sqlite: wrote ${key} into the empty replica under ${config.prefix}gen/`, { siteId: config.siteId });
   else logger.info(`replication/sqlite: the replica under ${config.prefix}gen/ holds generations but no ${key}; wrote it with this process's siteId, taking the replica over`, { siteId: config.siteId, newestGeneration: newest });
@@ -113,7 +110,7 @@ function placedWithoutSnapshotError(file: string, prefix: string, generations: r
 
 async function readsBack(blobs: Blobstore, key: string): Promise<boolean> {
   const blob = await blobs.get(key);
-  if (isErr(blob)) throw new Error(blob.error.message, { cause: blob.error });
+  if (isErr(blob)) throw bootError(blob.error);
   return blob.value !== null;
 }
 
@@ -129,7 +126,7 @@ async function confirmedUnplaced(blobs: Blobstore, prefix: string, listing: Repl
 async function restoreMissingFile(config: Config, blobs: Blobstore, logger: Logger, bootStartedAt: number): Promise<MissingFileRestore> {
   const at = Date.now();
   const listed = await listSealedReplica(blobs, config.prefix);
-  if (isErr(listed)) throw new Error(listed.error.message, { cause: listed.error });
+  if (isErr(listed)) throw bootError(listed.error);
   const { listing, generation: newest, segments, missing, gaps, withoutSnapshot } = listed.value;
   const startListing = { listedBefore: { keys: listing.points.map((p) => p.key), at } };
   if (withoutSnapshot.length > 0) throw new Error(placedWithoutSnapshotError(config.file, config.prefix, withoutSnapshot));
@@ -146,7 +143,10 @@ async function restoreMissingFile(config: Config, blobs: Blobstore, logger: Logg
   const rebuilt = rebuildFile(config.file);
   const restoreStartedAt = performance.now();
   const restored = await restoreFromBlobs(blobs, config.prefix, {}, rebuilt, listing.points, listing.sizes, { signing: signingOf(config) });
-  if (isErr(restored)) throw new Error(restored.error.details?.missing === true ? missingChecksumError(config.file, restored.error.details.key, restored.error.message) : withFix(restored.error), { cause: restored.error });
+  if (isErr(restored)) {
+    if (restored.error.details?.missing !== true) throw bootError(restored.error);
+    throw new Error(missingChecksumError(config.file, restored.error.details.key, restored.error.message), { cause: restored.error });
+  }
   if (restored.value.unsigned.length > 0) logWarn(logger, UNSIGNED_RESTORE, { file: config.file, generation: restored.value.generation, unsigned: restored.value.unsigned.length });
   const { generation, at: restoredAt, segments: appliedSegments, bytes } = restored.value;
   const measured: RestoreMeasure = { durationMs: Math.round(performance.now() - restoreStartedAt), segments: appliedSegments, bytes };
@@ -298,7 +298,7 @@ export default defineModule({
       const result = await r.seal();
       if (isErr(result)) r.logger.error(TEARDOWN_FAILED, errorData(result.error));
     } catch (err) {
-      r.logger.error(TEARDOWN_FAILED, { error: err instanceof Error ? err.message : String(err) });
+      r.logger.error(TEARDOWN_FAILED, errorData(err));
     }
     try {
       r.close();
@@ -344,7 +344,7 @@ export default defineModule({
         const at = first(ctx.payload.at);
         if (at !== undefined) {
           const parsed = Date.parse(at);
-          if (!Number.isFinite(parsed)) return ctx.fail("VALIDATION", `invalid "at" value ${JSON.stringify(at)}`);
+          if (!Number.isFinite(parsed)) return ctx.fail("VALIDATION", `invalid "at" value ${JSON.stringify(at)}: neither a number of epoch milliseconds nor an ISO 8601 date and time such as 2026-01-31T12:00:00Z`);
           target.at = parsed;
         }
       }

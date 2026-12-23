@@ -47,11 +47,12 @@ const GROWTH = 1.25;
  * more, it moves once into a larger buffer, which later calls with the returned image grow into before they copy
  * it again, so a restore applying many segments to a growing database copies the image only a few times. The
  * returned image can be a view on a larger buffer: its `byteLength` is the database size, and its `buffer` can
- * hold bytes after that. To keep `image` as it is, pass a copy of it.
+ * hold bytes after that. To keep `image` as it is, pass a copy of it. `name` is what the error calls a segment without
+ * a header.
  */
-export function applySegment(image: Uint8Array, segment: Uint8Array): Uint8Array {
+export function applySegment(image: Uint8Array, segment: Uint8Array, name = "the segment"): Uint8Array {
   const header = parseWalHeader(segment);
-  if (!header) throw new Error("replication/sqlite: segment has no WAL header");
+  if (!header) throw new Error(`replication/sqlite: ${name} does not start with a write-ahead log header`);
   const size = frameSize(header.pageSize);
   let largest = 0;
   for (let offset = WAL_HEADER_SIZE; offset + size <= segment.byteLength; offset += size) {

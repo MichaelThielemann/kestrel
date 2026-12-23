@@ -374,7 +374,7 @@ export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target:
     segments,
     known,
     (point, data) => {
-      image = applySegment(image, data);
+      image = applySegment(image, data, point.key);
       at = point.at;
     },
     checks,
@@ -530,7 +530,7 @@ const CLOSED_DURING_SYNC = failure("TRANSIENT", "replication/sqlite: the replica
 const CLOSED_DURING_SEAL = failure("TRANSIENT", "replication/sqlite: the replication was closed while a seal was running");
 const STOPPING = failure("TRANSIENT", "replication/sqlite: the process is stopping, so the snapshot was not taken; the generation before it stays current");
 
-const READ_FAILED = "replication/sqlite: could not read the database files";
+const SYNC_ENDED = "replication/sqlite: the sync ended early";
 const COPY_BACK_ROUNDS = 4;
 const COPY_BACK_BYTES = 8 * 1024 * 1024;
 
@@ -1034,6 +1034,10 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     return ok();
   };
 
+  const refusedAfterLoss = async (): Promise<Result<never, BlobstoreError>> => {
+    await loss.save();
+    return err(loss.error());
+  };
   const skippedSnapshot = (cause: unknown): Result<null, BlobstoreError> => {
     if (cause instanceof WriteBackError) return guard.lost() ? err(loss.error()) : ok(null);
     throw cause;
@@ -1050,10 +1054,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
 
   const runSync = async (run: { started: boolean }): Promise<Result<{ generation: string; shippedBytes: number; frames: number; checkpointed: boolean; pruned: number }, BlobstoreError>> => {
     run.started = true;
-    if (guard.lost()) {
-      await loss.save();
-      return err(loss.error());
-    }
+    if (guard.lost()) return refusedAfterLoss();
     const acknowledging = placedRestore !== null && handled;
     const snapshotTaken = generation === null;
     if (generation === null) {
@@ -1128,6 +1129,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   };
 
   const snapshotNow = async (): Promise<Result<{ generation: string; bytes: number }, BlobstoreError>> => {
+    if (guard.lost()) return refusedAfterLoss();
     const shipped = await shipNewFrames();
     if (isErr(shipped)) return shipped;
     const snap = await takeSnapshot();
@@ -1150,7 +1152,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   let followUp: ReturnType<typeof runSync> | null = null;
   const startSync = (): ReturnType<typeof runSync> => {
     const run = { started: false };
-    const result = exclusive(() => answered(READ_FAILED, () => runSync(run)))
+    const result = exclusive(() => answered(SYNC_ENDED, () => runSync(run)))
       .then(
         (outcome) => {
           lastSyncError = isErr(outcome) ? outcome.error : null;
@@ -1158,7 +1160,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
           return outcome;
         },
         (cause: unknown) => {
-          lastSyncError = asFailure("replication/sqlite: the sync ended early", cause);
+          lastSyncError = asFailure(SYNC_ENDED, cause);
           watchSyncLag();
           throw cause;
         },
@@ -1231,8 +1233,8 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       followUp = next;
       return next;
     },
-    snapshot: () => exclusive(() => answered(READ_FAILED, snapshotNow)),
-    seal: () => exclusive(() => (guard.lost() ? loss.save() : answered(READ_FAILED, sealNow))),
+    snapshot: () => exclusive(() => answered("replication/sqlite: the snapshot ended early", snapshotNow)),
+    seal: () => exclusive(() => (guard.lost() ? loss.save() : answered("replication/sqlite: sealing the generation ended early", sealNow))),
     points: listing.points,
     prepareRestore: (target) =>
       exclusive(async () => {

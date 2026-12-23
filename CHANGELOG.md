@@ -1250,6 +1250,9 @@ section and later are checked against the rule reference.
   and one line once it works again. An alert on `lastSyncAt` alone does not notice a full disk any more: read `notes`.
 - `replication-sqlite`: `replication.snapshot`, and a sync that has no generation yet, answer `TRANSIENT` with the cause
   in `details.reason` when the database files cannot be read or written, where the step threw and the request got 500.
+- `replication-sqlite`: the note `sync-behind` names the reason the last sync failed for, where it could hold the text of
+  an exception; that text is in the log line under `cause`. A start that the store keeps from reading the replica names
+  the fix behind the reason in its boot error.
 - `images-default`: `images_variants` has an index over `size` and `state`, and `images.readStatus` reads through it,
   so the status no longer holds up the server on a large library: at 90,000 variants a few milliseconds while few of
   them failed, about 40 ms when all did, where it took about a second. The index is built once at the first start and

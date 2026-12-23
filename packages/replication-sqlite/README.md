@@ -239,7 +239,7 @@ from a cron trigger (`* * * * *` → RPO ≤ 60 s).
 `health()` stays `ok: true` and adds a note when no sync has succeeded for three times the longest gap
 between the last five calls of `replication.sync` (three minutes for a sync every minute): it names the last
 successful sync, or the start of the process when there was none, says whether a sync is still running and
-gives the error of the last failed one. A restart in that state on a fresh disk restores the replica as of the
+gives the reason the last one failed for, without the text of an exception, which is in the log. A restart in that state on a fresh disk restores the replica as of the
 last successful sync, so alert on the note or on failed runs of the sync pipeline. The note goes once a sync
 succeeds again. Before the second call there is no gap to compare with, and no note.
 
@@ -508,7 +508,8 @@ generation and writes `sealed.json`. Until that succeeded, `health()` is `ok: fa
 module and in the others on the file, since a restart would discard those writes; it tries again, waiting longer each
 time, up to a minute. With two instances on one file, the restart is asked for once each has done so. After it,
 `health()` asks for the restart. `replication.readStatus` carries the note `wal-lost`, and `sync` and `snapshot` fail
-with `TRANSIENT`.
+with `TRANSIENT`: the message says what a restart would lose, and `details.reason` is why the last attempt to ship
+failed, or `database-lost`. The answer names no file; the log line and the health do.
 
 No start replaces a database file because of this. When another file took the place of the database, the module
 renames its `-wal` and `-shm` to `<file>.detached-<time>-wal` and `-shm`, and the next start opens the file that was put

@@ -160,7 +160,7 @@ describe.skipIf(process.platform === "win32")("replication/sqlite after its data
     await until(() => run.errors.some((message) => message.includes("could not ship")));
     const health = run.repl.health();
     expect(health).toMatchObject({ ok: false, restartRequired: false });
-    expect(!health.ok && health.reason).toContain("do not restart it");
+    expect(!health.ok && health.reason).toContain("a restart before they are shipped can lose them");
     run.state.failing = false;
     await until(() => askedToRestart(run.repl));
     expect(await run.restored()).toEqual({ rows: run.acknowledged(), check: "ok" });

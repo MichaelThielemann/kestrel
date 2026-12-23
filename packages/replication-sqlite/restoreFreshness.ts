@@ -5,7 +5,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { isKestrelError, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr } from "@michaelthielemann/kestrel/result";
-import { asFailure } from "./causes.ts";
+import { asFailure, bootError } from "./causes.ts";
 import type { Config, PlacedRestore } from "./impl.ts";
 import type { ReplicaUncheckedNote, ReplicaUnusedNote } from "./noteCodes.ts";
 
@@ -21,7 +21,7 @@ function holdsNoRows(file: string): boolean {
 
 async function newestGeneration(blobs: Blobstore, prefix: string): Promise<string | null> {
   const list = await blobs.list(`${prefix}gen/`);
-  if (isErr(list)) throw new Error(list.error.message, { cause: list.error });
+  if (isErr(list)) throw bootError(list.error);
   return list.value.flatMap((info) => /gen\/(\d{8}T\d{6}Z(?:-[0-9a-f]+)?)\/snapshot\.db$/.exec(info.key)?.[1] ?? []).sort().at(-1) ?? null;
 }
 
