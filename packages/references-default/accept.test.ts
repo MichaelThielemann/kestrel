@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Content, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
@@ -18,6 +17,7 @@ import { ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { ACCEPT_KEYWORD, createReferencesDefault, MEDIA_TYPE_NOT_ACCEPTED, readSchemaFile, REF_KEYWORD, type Config, type References } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const model: ContentModel = {
   types: {
@@ -264,7 +264,7 @@ describe("references/default: setup checks the accepted types it is given", () =
     });
 
     it("keeps the last good schema when a changed file has an x-kestrel-accept setup would refuse", async () => {
-      const dir = mkdtempSync(join(tmpdir(), "references-accept-"));
+      const dir = tempDir("references-accept-");
       dirs.push(dir);
       const file = join(dir, "body.json");
       const rewrite = (schema: unknown): void => {
@@ -284,7 +284,7 @@ describe("references/default: setup checks the accepted types it is given", () =
     });
 
     it("warns once about a refused file and reads it again only after its modification time changes", async () => {
-      const dir = mkdtempSync(join(tmpdir(), "references-accept-"));
+      const dir = tempDir("references-accept-");
       dirs.push(dir);
       const file = join(dir, "body.json");
       const accepting = (accept: unknown) => ({ type: "object", properties: { clip: { type: "string", [REF_KEYWORD]: "media", [ACCEPT_KEYWORD]: accept } } });

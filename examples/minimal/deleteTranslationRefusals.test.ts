@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -8,6 +7,7 @@ import { sessionStepDescriptions } from "@michaelthielemann/kestrel-contracts/he
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { KestrelConfigInput } from "@michaelthielemann/kestrel/defineConfig";
 import { loadConfig, loadModules, loadPipelines } from "@michaelthielemann/kestrel/load";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const SESSION_STEPS = new Set(Object.keys(sessionStepDescriptions).map((name) => `authn.${name}`));
@@ -172,7 +172,7 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses for 
   const removalOfEnglish = (): string[] => [...liveRefused(), ...(variant.slugPerLocale || variant.requireTranslatedFields === false ? [] : ["translationIncomplete"])];
 
   beforeAll(async () => {
-    dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-translations-"));
+    dataDir = tempDir("kestrel-minimal-translations-");
     kestrel = await bootExample(variant, dataDir);
     const started = await kestrel.start();
     base = `http://127.0.0.1:${started.http?.port ?? 0}`;
@@ -240,7 +240,7 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses for 
 
 describe("examples/minimal: a translation of a page under a path reserved after it was saved", () => {
   it("names the reserved path the delete answers with", async () => {
-    const dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-translations-"));
+    const dataDir = tempDir("kestrel-minimal-translations-");
     const database = join(dataDir, "content.db");
     const call = async (kestrel: Kestrel, name: string, input: Record<string, unknown>) => kestrel.run(name, { trigger: { kind: "http", name: "test" }, ...input });
     const session = async (kestrel: Kestrel) => {
@@ -271,7 +271,7 @@ describe("examples/minimal: a translation of a page under a path reserved after 
 
 describe("examples/minimal: a translation of a page in a tree that already breaks the rules", () => {
   it("is removed below a page that has the home slug and below a parent chain deeper than maxDepth, as the answer says", async () => {
-    const dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-translations-"));
+    const dataDir = tempDir("kestrel-minimal-translations-");
     const database = join(dataDir, "content.db");
     const call = async (kestrel: Kestrel, name: string, input: Record<string, unknown>) => {
       const result = await kestrel.run(name, { trigger: { kind: "http", name: "test" }, ...input });
@@ -313,7 +313,7 @@ describe("examples/minimal: a translation of a page in a tree that already break
 describe("examples/minimal: a translation answer that is not wired completely", () => {
   let dataDir = "";
   beforeEach(() => {
-    dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-translations-"));
+    dataDir = tempDir("kestrel-minimal-translations-");
   });
   afterEach(() => {
     rmSync(dataDir, { recursive: true, force: true });

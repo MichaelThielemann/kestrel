@@ -1,5 +1,4 @@
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
@@ -19,6 +18,7 @@ import { DEFAULT_DECODE_ONCE_MAX_BYTES, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_REND
 import type { PixelCrop } from "./framing.ts";
 import { render, type Renderer } from "./generate.ts";
 import type { Size } from "./sizes.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 type MemoryBlobs = Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }> };
 
@@ -318,7 +318,7 @@ describe("images/default variants[].crop in images.attach", () => {
     const rendered = expectOk(await images.read("m1", "square.webp"))!.data;
     expect([...w.blobs.blobs.keys()].filter((key) => key.startsWith("site/"))).toEqual(["site/media/m1/variants/square.webp"]);
     expect(w.blobs.blobs.get("site/media/m1/variants/square.webp")!.data).toEqual(rendered);
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "images-crop-export-"));
+    const dir = tempDir("images-crop-export-");
     try {
       expect(expectOk(await images.exportTo(dir)).written).toBe(1);
       expect(await readdir(dir, { recursive: true })).toEqual(["photo.jpg.square.webp"]);

@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { gunzipSync } from "node:zlib";
@@ -11,6 +10,7 @@ import { createBlobstoreFilesystem } from "../packages/blobstore-filesystem/impl
 import { restoreFromBlobs } from "../packages/replication-sqlite/impl.ts";
 import { boundaryCast } from "../packages/core/src/cast.ts";
 import { isErr } from "../packages/core/src/result.ts";
+import { tempDir } from "../test-fixtures/tempDir.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const GENERATOR = join(ROOT, "scripts", "seed-upgrade-fixture.mjs");
@@ -189,7 +189,7 @@ describe("the upgrade fixture generator", () => {
   });
 
   it("removes its work directory when the run fails", () => {
-    const sandbox = mkdtempSync(join(tmpdir(), "kestrel-fixture-cleanup-"));
+    const sandbox = tempDir("kestrel-fixture-cleanup-");
     scratch.push(sandbox);
     const work = join(sandbox, "tmp");
     mkdirSync(work);
@@ -203,7 +203,7 @@ describe("the upgrade fixture generator", () => {
   }, 60_000);
 
   it("refuses a version it has no seed for before it creates a work directory", () => {
-    const sandbox = mkdtempSync(join(tmpdir(), "kestrel-fixture-version-"));
+    const sandbox = tempDir("kestrel-fixture-version-");
     scratch.push(sandbox);
     const run = spawnSync(process.execPath, [GENERATOR, "--version", "4.0.0", "--out", join(sandbox, "out")], { env: { ...process.env, TMPDIR: sandbox }, encoding: "utf8" });
     expect(run.status).toBe(1);
@@ -212,7 +212,7 @@ describe("the upgrade fixture generator", () => {
   });
 
   it("reports an unknown argument when started through a symlinked path", () => {
-    const sandbox = mkdtempSync(join(tmpdir(), "kestrel-fixture-link-"));
+    const sandbox = tempDir("kestrel-fixture-link-");
     scratch.push(sandbox);
     const link = join(sandbox, "scripts");
     symlinkSync(dirname(GENERATOR), link);
@@ -238,7 +238,7 @@ describe.each(VERSIONS)("the %s upgrade fixture", (version) => {
   const FIXTURE = join(FIXTURES, version);
   const BLOBS = join(FIXTURE, "blobs");
   const manifest = boundaryCast<Manifest>(JSON.parse(readFileSync(join(FIXTURE, "manifest.json"), "utf8")), "json");
-  const dir = mkdtempSync(join(tmpdir(), "kestrel-fixture-db-"));
+  const dir = tempDir("kestrel-fixture-db-");
   scratch.push(dir);
   copyFileSync(join(FIXTURE, "kestrel.db"), join(dir, "kestrel.db"));
   const db = new DatabaseSync(join(dir, "kestrel.db"), { readOnly: true });
@@ -385,7 +385,7 @@ describe.each(VERSIONS)("the %s upgrade fixture", (version) => {
     });
 
     it("restores to the database that was shipped", async () => {
-      const restoreDir = mkdtempSync(join(tmpdir(), "kestrel-fixture-restore-"));
+      const restoreDir = tempDir("kestrel-fixture-restore-");
       scratch.push(restoreDir);
       const out = join(restoreDir, "restored.db");
       const restored = await restoreFromBlobs(createBlobstoreFilesystem({ root: BLOBS }), "replica/", {}, out, undefined, undefined, { acceptMissingChecksums: version !== "6.1.0" });

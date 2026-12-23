@@ -1,11 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { boundaryCast } from "../packages/core/src/cast.ts";
 import { runUpgradeCli } from "../packages/upgrade/src/plugin.ts";
+import { tempDir } from "../test-fixtures/tempDir.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FIXTURE = join(ROOT, "fixtures", "upgrade", "5.8.1");
@@ -63,7 +63,7 @@ process.stdout.write(JSON.stringify({ version, login: login.status, getMedia: me
 `;
 
 function instanceOnCopy(project: string): { dir: string; db: string; blobs: string } {
-  const dir = mkdtempSync(join(tmpdir(), "kestrel-fixture-release-"));
+  const dir = tempDir("kestrel-fixture-release-");
   work.push(dir);
   for (const entry of readdirSync(project)) {
     if (entry === "node_modules" || entry === "data") continue;

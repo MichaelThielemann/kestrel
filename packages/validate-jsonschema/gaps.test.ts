@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { COMPLETENESS } from "@michaelthielemann/kestrel-contracts/completeness";
@@ -11,8 +10,9 @@ import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { z } from "zod";
 import { createValidator, SchemaLoadError, type Validator } from "./impl.ts";
 import module from "./module.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
-const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-gaps-"));
+const dir = tempDir("kestrel-gaps-");
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 type Schema = Record<string, unknown>;

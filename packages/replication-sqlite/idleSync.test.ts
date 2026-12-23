@@ -1,5 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,6 +7,7 @@ import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { createReplicationSqlite, listSealedReplica, restoreFromBlobs, type Replication } from "./impl.ts";
 import { parseWalHeader, WAL_HEADER_SIZE } from "./wal.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const PREFIX = "replica/";
 
@@ -46,7 +46,7 @@ afterEach(() => {
 });
 
 function database(): string {
-  const dir = mkdtempSync(join(tmpdir(), "kestrel-replication-idle-"));
+  const dir = tempDir("kestrel-replication-idle-");
   dirs.push(dir);
   const file = join(dir, "site.db");
   const db = new DatabaseSync(file);
@@ -126,14 +126,14 @@ describe("the first sync after the first snapshot of a process", () => {
     const { generation } = expectOk(await replication.sync());
     expectOk(await replication.sync());
     expect(segmentsOf(blobs, generation).map(([, data]) => data.byteLength)).toEqual([WAL_HEADER_SIZE]);
-    const dir = mkdtempSync(join(tmpdir(), "kestrel-replication-idle-restore-"));
+    const dir = tempDir("kestrel-replication-idle-restore-");
     dirs.push(dir);
     expect(Buffer.from(await restored(blobs, dir)).equals(Buffer.from(snapshotOf(blobs, generation)))).toBe(true);
 
     live.exec("INSERT INTO pages VALUES ('news', 'News')");
     expectOk(await replication.sync());
     expect(segmentsOf(blobs, generation)).toHaveLength(2);
-    const later = mkdtempSync(join(tmpdir(), "kestrel-replication-idle-later-"));
+    const later = tempDir("kestrel-replication-idle-later-");
     dirs.push(later);
     await restored(blobs, later);
     const copy = new DatabaseSync(join(later, "restored.db"), { readOnly: true });

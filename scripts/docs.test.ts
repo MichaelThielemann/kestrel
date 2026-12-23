@@ -1,5 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
@@ -10,9 +9,10 @@ import { STEP_SETS } from "../packages/contracts/src/helpers/steps.ts";
 import { ADMITTED_PACKAGES } from "./admittedPackages.ts";
 import { withDataIn } from "./exampleData.ts";
 import { brief, collectingLogger, errors, formatBootWarning, groupedArrowChain, inputCell, orderPackages, portabilityOf, rootTable, splice, stepTable, unexpectedBootWarnings, unexpectedLogEntries, ROOT_ORDER, type LogEntry, type PackageInfo } from "./docs-render.ts";
+import { tempDir } from "../test-fixtures/tempDir.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const data = mkdtempSync(join(tmpdir(), "kestrel-docs-test-"));
+const data = tempDir("kestrel-docs-test-");
 afterAll(() => rmSync(data, { recursive: true, force: true }));
 const example = join(root, "examples", "minimal");
 

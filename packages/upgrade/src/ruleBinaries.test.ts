@@ -1,19 +1,19 @@
 import { readFileSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { runCli } from "./cli-run.ts";
 import type { UpgradePlugin } from "./plugin.ts";
 import type { Finding, UpgradeReport } from "./report.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const CLI = "@michaelthielemann/kestrel-cli";
 const EMPTY_HOSTS = { loadable: [], outdated: [], refused: [] };
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-binaries-"));
+  dir = tempDir("kestrel-upgrade-binaries-");
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });

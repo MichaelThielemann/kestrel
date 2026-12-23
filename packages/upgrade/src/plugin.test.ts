@@ -1,7 +1,6 @@
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -10,12 +9,13 @@ import { isString } from "./guards.ts";
 import { runCli } from "./cli-run.ts";
 import type { LoadResult, Rule, UpgradePlugin } from "./plugin.ts";
 import type { UpgradeReport } from "./report.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const PROJECT_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-plugin-"));
+  dir = tempDir("kestrel-upgrade-plugin-");
   await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: {} }));
 });
 afterEach(async () => {
@@ -221,8 +221,8 @@ describe("a plugin hook that throws is reported, not silently swallowed", () => 
 
 describe("loader isolation across two projects in one process", () => {
   it("gives load() a fresh, unique scratch directory for every call, never reusing one across projects or rounds", async () => {
-    const dirA = await mkdtemp(join(tmpdir(), "kestrel-upgrade-plugin-a-"));
-    const dirB = await mkdtemp(join(tmpdir(), "kestrel-upgrade-plugin-b-"));
+    const dirA = tempDir("kestrel-upgrade-plugin-a-");
+    const dirB = tempDir("kestrel-upgrade-plugin-b-");
     try {
       await writeFile(join(dirA, "package.json"), JSON.stringify({ name: "app-a", dependencies: {} }));
       await writeFile(join(dirB, "package.json"), JSON.stringify({ name: "app-b", dependencies: {} }));
@@ -352,7 +352,7 @@ describe("--data-report alongside a plugin that stores its own project.data", ()
 describe("cli-run's remap: a path outside the scratch copy", () => {
   it("leaves a finding's node_modules path unchanged, instead of corrupting it, for a root that is not a sibling of the scratch dir at the same depth", async () => {
     const zodMain = createRequire(import.meta.url).resolve("zod");
-    const nestedBase = await mkdtemp(join(PROJECT_ROOT, "__fixtures__", ".tmp-remap-nested-"));
+    const nestedBase = tempDir(".tmp-remap-nested-", join(PROJECT_ROOT, "__fixtures__"));
     try {
       const deepRoot = join(nestedBase, "a", "b", "c", "project");
       await mkdir(deepRoot, { recursive: true });
@@ -380,7 +380,7 @@ describe("cli-run's remap: a path outside the scratch copy", () => {
   });
 
   it("keeps a plugin rule's edit of a project file auto and applies it, for a project root that is not a sibling of the scratch dir at the same depth", async () => {
-    const nestedBase = await mkdtemp(join(PROJECT_ROOT, "__fixtures__", ".tmp-remap-nested-"));
+    const nestedBase = tempDir(".tmp-remap-nested-", join(PROJECT_ROOT, "__fixtures__"));
     try {
       const deepRoot = join(nestedBase, "a", "b", "c", "project");
       await mkdir(deepRoot, { recursive: true });

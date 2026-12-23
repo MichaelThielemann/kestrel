@@ -1,5 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { describe, it, expect, vi } from "vitest";
@@ -13,6 +12,7 @@ import type { KestrelConfigInput } from "@michaelthielemann/kestrel/defineConfig
 import { pipelineSteps, type PipelineDefinition } from "@michaelthielemann/kestrel/definePipeline";
 import type { Result } from "@michaelthielemann/kestrel/result";
 import { validateSchema } from "@michaelthielemann/kestrel/schema";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const root = dirname(fileURLToPath(import.meta.url));
 
@@ -620,7 +620,7 @@ async function bootIsolated(
   capture?: { persistence?: Persistence },
 ): Promise<{ kestrel: Awaited<ReturnType<typeof boot>>; blobRoot: string; dispose: () => Promise<void> }> {
   const configInput = await loadConfig(join(root, "kestrel.config.ts"));
-  const dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-"));
+  const dataDir = tempDir("kestrel-minimal-");
   const isolated: KestrelConfigInput = {
     ...configInput,
     http: null,
@@ -707,7 +707,7 @@ async function bootWithQueue(mode: "queue" | "direct" = "queue"): Promise<{
   armStatusFailureOnce: () => void;
 }> {
   const configInput = await loadConfig(join(root, "kestrel.config.ts"));
-  const dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-queue-"));
+  const dataDir = tempDir("kestrel-minimal-queue-");
   const isolated: KestrelConfigInput = {
     ...configInput,
     http: null,

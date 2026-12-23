@@ -1,9 +1,9 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, readFileSync, readlinkSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, readlinkSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const DROPS_ITS_LOCKS = `
 const { closeSync, openSync } = await import("node:fs");
@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 async function lockless() {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-lock-loss-"));
+  const dir = tempDir("kestrel-lock-loss-");
   dirs.push(dir);
   const file = join(dir, "live.db");
   const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "--input-type=module", "-e", DROPS_ITS_LOCKS, file], { stdio: ["pipe", "pipe", "inherit"] });

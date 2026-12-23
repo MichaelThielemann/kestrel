@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { databaseLossState } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createPersistenceSqlite } from "./impl.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -14,7 +14,7 @@ afterEach(() => {
 
 describe("persistence/sqlite once the database files are lost", () => {
   it("refuses writes at once, without waiting for the write lock, and reads once the database file itself is gone", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-persistence-lost-"));
+    const dir = tempDir("kestrel-persistence-lost-");
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
     const file = join(dir, "live.db");
     const db = createPersistenceSqlite({ file });

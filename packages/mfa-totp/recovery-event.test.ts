@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -22,6 +21,7 @@ import inbox from "@michaelthielemann/kestrel-inbox-default";
 import persistence from "@michaelthielemann/kestrel-persistence-sqlite";
 import { FACTORS, RECOVERIES } from "./impl.ts";
 import mfaTotp, { configSchema } from "./module.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const NEW_PASSWORD = "a replacement password";
@@ -45,7 +45,7 @@ interface Entry extends Document {
 let directory = "";
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "kestrel-recovery-event-"));
+  directory = tempDir("kestrel-recovery-event-");
 });
 
 afterEach(() => {

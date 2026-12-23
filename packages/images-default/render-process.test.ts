@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +19,7 @@ import { configSchema } from "./module.ts";
 import { RENDER_ENVIRONMENT, startRenderProcesses } from "./renderProcess.ts";
 import { OVER_LIMIT_SIGNAL } from "./renderServer.ts";
 import type { Size } from "./sizes.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const FIXTURE = fileURLToPath(new URL("./renderChild.fixture.ts", import.meta.url));
 const PARENT = fileURLToPath(new URL("./renderParent.fixture.ts", import.meta.url));
@@ -442,7 +443,7 @@ describe("images/default isolation.process: reading a header", () => {
 
 describe.runIf(linux)("images/default isolation.process: what a process holds", () => {
   it("is no descriptor of the database, its -wal or its -shm, and only the listed environment variables", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "render-process-"));
+    const dir = tempDir("render-process-");
     vi.stubEnv("SESSION_SECRET", "not for the renderer");
     vi.stubEnv("NODE_OPTIONS", "--no-warnings");
     vi.stubEnv("MALLOC_ARENA_MAX", "2");

@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -8,6 +7,7 @@ import { base32Decode, createMfaTotp, totp, type MfaTotp } from "@michaelthielem
 import { createPersistenceSqlite, type PersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { deleteSessions, hasAccessChanges, lossReport } from "./sqlite.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const PASSWORD = "correct horse battery";
@@ -20,7 +20,7 @@ describe("the access tables of the login modules", () => {
   let mfa: MfaTotp;
 
   beforeEach(async () => {
-    dir = mkdtempSync(join(tmpdir(), "kestrel-ops-auth-"));
+    dir = tempDir("kestrel-ops-auth-");
     db = createPersistenceSqlite({ file: join(dir, "live.db") });
     authn = await createAuthnMulti({ identifier: "username", minPasswordLength: 8, sessionTtlSeconds: 3600, adminPermission: "users.manage" }, db, () => NOW);
     mfa = await createMfaTotp({ issuer: "Example", secretKey: KEY, enforce: "all", recoveryCodes: 4, maxFailures: 10, lockSeconds: 900, requireEnrollmentCode: false }, db, () => NOW);

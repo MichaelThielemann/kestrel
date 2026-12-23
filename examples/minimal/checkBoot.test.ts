@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { boot, checkBoot, definePipeline, silentLogger, type BootInput } from "@michaelthielemann/kestrel";
 import { loadConfig, loadModules, loadPipelines } from "@michaelthielemann/kestrel/load";
 import type { KestrelConfigInput } from "@michaelthielemann/kestrel/defineConfig";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const root = dirname(fileURLToPath(import.meta.url));
 
@@ -26,7 +26,7 @@ async function isolatedInput(dataDir: string): Promise<BootInput> {
 
 describe("examples/minimal boot check manifest", { timeout: 30_000 }, () => {
   it("checkBoot with every setup returns the manifest a real boot describes", async () => {
-    const dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-check-"));
+    const dataDir = tempDir("kestrel-minimal-check-");
     try {
       const check = await checkBoot(await isolatedInput(dataDir), { setup: "all" });
       expect(check.errors).toEqual([]);
@@ -45,7 +45,7 @@ describe("examples/minimal boot check manifest", { timeout: 30_000 }, () => {
 
 describe("examples/minimal boot check of the restore wiring", { timeout: 30_000 }, () => {
   async function errorsWith(steps: string[]): Promise<Array<{ code: string; reason: string }>> {
-    const dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-restore-"));
+    const dataDir = tempDir("kestrel-minimal-restore-");
     try {
       const input = await isolatedInput(dataDir);
       const check = await checkBoot({ ...input, pipelines: [...input.pipelines, definePipeline({ name: "deliveryBuildCheck", steps })] }, { setup: "all" });
@@ -74,7 +74,7 @@ describe("examples/minimal boot check of the restore wiring", { timeout: 30_000 
 
 describe("examples/minimal boot check of the data files wiring", { timeout: 30_000 }, () => {
   async function reasonsWith(collections: Record<string, unknown>, silent: readonly string[]): Promise<string[]> {
-    const dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-data-"));
+    const dataDir = tempDir("kestrel-minimal-data-");
     try {
       const input = await isolatedInput(dataDir);
       const modules = input.config.modules.map((m) => (m.use === "@michaelthielemann/kestrel-delivery-static" ? { ...m, config: { ...(m.config as object), data: { collections } } } : m));

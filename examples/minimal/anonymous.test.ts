@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -13,6 +12,7 @@ import { definePipeline, pipelineSteps } from "@michaelthielemann/kestrel/define
 import { loadConfig, loadModules, loadPipelines } from "@michaelthielemann/kestrel/load";
 import { isErr } from "@michaelthielemann/kestrel/result";
 import { resolveOutputSchema, validateSchema } from "@michaelthielemann/kestrel/schema";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const TEST_JPEG = Buffer.from(
@@ -162,7 +162,7 @@ function valueOf(schema: JsonSchema, g: Generator, depth = 0): unknown {
 
 async function bootExample(withPipelines?: (pipelines: Awaited<ReturnType<typeof loadPipelines>>) => Awaited<ReturnType<typeof loadPipelines>>): Promise<{ kestrel: Kestrel; config: KestrelConfigInput; base: string; dispose: () => Promise<void> }> {
   const loaded = await loadConfig(join(root, "kestrel.config.ts"));
-  const dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-anonymous-"));
+  const dataDir = tempDir("kestrel-minimal-anonymous-");
   const config: KestrelConfigInput = {
     ...loaded,
     http: { ...boundaryCast<Record<string, unknown>>(loaded.http, "host"), port: 0, host: "127.0.0.1" },

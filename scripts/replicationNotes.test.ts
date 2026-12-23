@@ -1,5 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -17,6 +16,7 @@ import backupBlobstore, { configSchema as backupConfigSchema } from "../packages
 import { createReplicationSqlite, REPLICATION_NOTE_CODES, siteMarkerKey, type ReplicationNote } from "../packages/replication-sqlite/impl.ts";
 import replicationSqlite, { configSchema as replicationConfigSchema } from "../packages/replication-sqlite/module.ts";
 import { createValidator } from "../packages/validate-jsonschema/impl.ts";
+import { tempDir } from "../test-fixtures/tempDir.ts";
 
 const HOUR = 3_600_000;
 const BACKED_UP_AT = Date.parse("2026-01-02T03:04:05.006Z");
@@ -28,7 +28,7 @@ afterEach(async () => {
 });
 
 function folder(): { dir: string; file: string } {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-notes-"));
+  const dir = tempDir("kestrel-notes-");
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   return { dir, file: join(dir, "site.db") };
 }

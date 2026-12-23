@@ -1,6 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -8,6 +7,7 @@ import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-
 import { runDataStep } from "./data.ts";
 import { usernameFoldFindings } from "./dataUsernameFold.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const PROJECT_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -15,7 +15,7 @@ let dir: string;
 let file: string;
 const projectRoots: string[] = [];
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-username-fold-"));
+  dir = tempDir("kestrel-upgrade-username-fold-");
   file = join(dir, "kestrel.db");
 });
 afterEach(async () => {
@@ -70,7 +70,7 @@ describe("data/username-fold", () => {
   });
 
   it("is part of the data command and sets its exit code to error", async () => {
-    const root = await mkdtemp(join(PROJECT_ROOT, "__fixtures__", ".tmp-username-fold-test-"));
+    const root = tempDir(".tmp-username-fold-test-", join(PROJECT_ROOT, "__fixtures__"));
     projectRoots.push(root);
     await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module" }));
     await writeFile(join(root, "kestrel.config.ts"), 'export default { modules: [{ use: "@michaelthielemann/kestrel-authn-multi", config: {} }], triggers: [] };\n');

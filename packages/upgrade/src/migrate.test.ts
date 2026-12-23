@@ -1,10 +1,9 @@
 import { createHash } from "node:crypto";
 import dns from "node:dns";
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
-import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -18,6 +17,7 @@ import { runCli } from "./cli-run.ts";
 import { importInstalled } from "./installed.ts";
 import { runMigrateStep, type MigrateReport } from "./migrate.ts";
 import type { LoadedProject, UpgradePlugin } from "./plugin.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "..", "..", "..");
@@ -46,7 +46,7 @@ interface Copy {
 }
 
 function fixtureCopy(): Copy {
-  const dir = mkdtempSync(join(tmpdir(), "kestrel-upgrade-migrate-"));
+  const dir = tempDir("kestrel-upgrade-migrate-");
   copies.push(dir);
   copyFileSync(join(FIXTURE, "kestrel.db"), join(dir, "kestrel.db"));
   cpSync(join(FIXTURE, "blobs"), join(dir, "blobs"), { recursive: true });
@@ -185,7 +185,7 @@ const FILES_PREFIX_MODULES = `[
 ]`;
 
 function projectWith(config: string): string {
-  const dir = mkdtempSync(join(tmpdir(), "kestrel-upgrade-migrate-project-"));
+  const dir = tempDir("kestrel-upgrade-migrate-project-");
   copies.push(dir);
   copyFileSync(join(PROJECT, "package.json"), join(dir, "package.json"));
   symlinkSync(join(PROJECT, "node_modules"), join(dir, "node_modules"), "dir");
@@ -194,7 +194,7 @@ function projectWith(config: string): string {
 }
 
 function projectWithoutConfig(): string {
-  const dir = mkdtempSync(join(tmpdir(), "kestrel-upgrade-migrate-project-"));
+  const dir = tempDir("kestrel-upgrade-migrate-project-");
   copies.push(dir);
   copyFileSync(join(PROJECT, "package.json"), join(dir, "package.json"));
   symlinkSync(join(PROJECT, "node_modules"), join(dir, "node_modules"), "dir");

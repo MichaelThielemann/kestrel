@@ -1,14 +1,14 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { describeUnsetEnv, mergeUnsetEnv, recordEnvReads, startEnvRecording } from "./envReads.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 let dir: string;
 let counter = 0;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-env-reads-"));
+  dir = tempDir("kestrel-env-reads-");
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
@@ -88,7 +88,7 @@ describe("recording the unset environment variables a project reads while it loa
   });
 
   it("ignores a read from a file outside the project root", async () => {
-    const outside = await mkdtemp(join(tmpdir(), "kestrel-env-reads-outside-"));
+    const outside = tempDir("kestrel-env-reads-outside-");
     try {
       const file = join(outside, "lib.mjs");
       await writeFile(file, "export const value = process.env.ENVREADS_OUTSIDE;");

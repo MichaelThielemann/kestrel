@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { hostname, tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -18,6 +18,7 @@ import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import type { PersistenceSqlite } from "./impl.ts";
 import module, { configSchema, type PersistenceSqliteInstance } from "./module.ts";
+import { tempDir as makeTempDir } from "../../test-fixtures/tempDir.ts";
 
 const deps: Deps = {
   get<T>(contract: Contract<T>): T {
@@ -112,7 +113,7 @@ describe("persistence/sqlite module via runPipeline", () => {
   });
 
   it("snapshot writes a copy of the database to the given file", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-sqlite-mod-"));
+    const dir = makeTempDir("kestrel-sqlite-mod-");
     dirs.push(dir);
     const instance = await boot();
     const file = join(dir, "copy.db");
@@ -214,7 +215,7 @@ function holdInChild(file: string, dir: string): Promise<number> {
 }
 
 function tempDir(): string {
-  const dir = realpathSync(mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-sqlite-lock-")));
+  const dir = realpathSync(makeTempDir("kestrel-sqlite-lock-"));
   dirs.push(dir);
   return dir;
 }

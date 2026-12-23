@@ -1,11 +1,11 @@
-import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { cp, readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { runCli } from "./cli-run.ts";
 import { FLAGS } from "./flags.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), "..", "__fixtures__", "minimal-6.0");
 
@@ -49,7 +49,7 @@ describe("flags a command does not act on", () => {
   });
 
   it("leave --write=no from writing anything", async () => {
-    const root = await mkdtemp(join(tmpdir(), "kestrel-upgrade-flags-"));
+    const root = tempDir("kestrel-upgrade-flags-");
     cleanup.push(root);
     await cp(FIXTURE, root, { recursive: true });
     const before = await readFile(join(root, "kestrel.config.ts"), "utf8");

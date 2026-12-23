@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { insertModuleListEntry } from "./edits.ts";
 import { runUpgradeCli, type Rule, type UpgradePlugin } from "./plugin.ts";
 import type { UpgradeReport } from "./report.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const CONFIG = `import { defineConfig } from "@michaelthielemann/kestrel/defineConfig";
 
@@ -37,7 +37,7 @@ const plugin: UpgradePlugin = {
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-hole-"));
+  dir = tempDir("kestrel-upgrade-hole-");
   await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: {} }));
   await writeFile(join(dir, "kestrel.config.ts"), CONFIG);
 });

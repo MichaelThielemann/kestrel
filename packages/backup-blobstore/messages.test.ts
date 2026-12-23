@@ -1,5 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
@@ -10,6 +9,7 @@ import { errorData, silentLogger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { createBackupBlobstore, type Config } from "./impl.ts";
 import { checkSkippedRestore } from "./restoreFreshness.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const KEY = "backups/db";
 const DENIED_FIX = "give the server's account or access key the right to read, write, list and delete there";
@@ -42,7 +42,7 @@ function memory() {
 }
 
 function setup(config: Partial<Config> = {}) {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-say-"));
+  const dir = tempDir("kestrel-backup-say-");
   dirs.push(dir);
   const data = join(dir, "data");
   mkdirSync(data);

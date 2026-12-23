@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cloudFoundryTarget, type CloudFoundryTarget } from "./index.ts";
 import { FakeCloudFoundry } from "./fakeCloudFoundry.fixture.ts";
 import { FakeDroplets } from "./fakeDroplets.fixture.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const API = { name: "site-api", guid: "6f0c2a8e-1b7d-4c3e-9a51-0d2e8f4b7a10" };
 const OTHER = { name: "site-web", guid: "0a9b8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d" };
@@ -19,7 +19,7 @@ beforeEach(async () => {
   fake = new FakeDroplets(cf);
   cf.addApp({ ...API });
   cf.addApp({ ...OTHER });
-  root = mkdtempSync(join(tmpdir(), "kestrel-cf-droplets-"));
+  root = tempDir("kestrel-cf-droplets-");
 });
 
 afterEach(async () => {

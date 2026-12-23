@@ -1,5 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -15,6 +14,7 @@ import { checksumDocument, createReplicationSqlite, type Replication } from "./i
 import module, { configSchema } from "./module.ts";
 import { checkSkippedRestore } from "./restoreFreshness.ts";
 import { applySegment } from "./wal.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const RAW = "EDQUOT: disk quota exceeded, write '/srv/objects/replica'";
 const quota = () => Object.assign(new Error(RAW), { code: "EDQUOT" });
@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 function folder(): string {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-say-"));
+  const dir = tempDir("kestrel-repl-say-");
   cleanups.push(() => {
     chmodSync(dir, 0o755);
     rmSync(dir, { recursive: true, force: true });

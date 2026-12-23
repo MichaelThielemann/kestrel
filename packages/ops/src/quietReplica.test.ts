@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { unstamp } from "./layout.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 import { copyFixtureDatabase, FiveEightApp, fixtureProject, loadFixtureBlobs, snapshotOnlyGeneration } from "./upgradeFixture.fixture.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const FIXTURE_GENERATION_AT = unstamp("20261114T145051Z");
 const DAY_LATER = 60_000;
@@ -39,7 +39,7 @@ describe("a 5.8.1 replica whose newest generations hold only a snapshot", () => 
     loadFixtureBlobs(bucket);
     app = new FiveEightApp(memoryStore(bucket));
     project = fixtureProject(bucket, () => app);
-    work = mkdtempSync(join(tmpdir(), "kestrel-ops-quiet-"));
+    work = tempDir("kestrel-ops-quiet-");
   });
   afterEach(() => {
     project.dispose();

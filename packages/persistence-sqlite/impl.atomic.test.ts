@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
@@ -12,9 +11,10 @@ import { ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { createPersistenceSqlite, resolveAcquireTimeoutMs } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 function tempFile(): { file: string; cleanup: () => void } {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-sqlite-atomic-"));
+  const dir = tempDir("kestrel-sqlite-atomic-");
   return { file: join(dir, "t.db"), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 

@@ -1,16 +1,16 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { runCli } from "./cli-run.ts";
 import type { LoadResult, SourceRule, UpgradePlugin } from "./plugin.ts";
 import type { UpgradeReport } from "./report.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-fixpoint-"));
+  dir = tempDir("kestrel-upgrade-fixpoint-");
   await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: {}, devDependencies: { "@michaelthielemann/kestrel-cli": "^6.0.0" } }));
   await writeFile(join(dir, "steps.txt"), "start\n");
 });

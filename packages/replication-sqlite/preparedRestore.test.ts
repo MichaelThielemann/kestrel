@@ -1,5 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
@@ -7,6 +6,7 @@ import { ok } from "@michaelthielemann/kestrel/result";
 import { afterEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import module from "./module.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -41,7 +41,7 @@ function rows(file: string): number {
 }
 
 function fresh(): { dir: string; file: string } {
-  const dir = mkdtempSync(join(tmpdir(), "kestrel-repl-prepared-"));
+  const dir = tempDir("kestrel-repl-prepared-");
   dirs.push(dir);
   return { dir, file: join(dir, "live.db") };
 }

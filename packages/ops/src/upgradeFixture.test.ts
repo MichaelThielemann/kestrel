@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -7,6 +6,7 @@ import { keys, parseJson } from "./layout.ts";
 import { MemoryBucket } from "./memoryStore.ts";
 import type { Target } from "./target.ts";
 import { allRows, copyFixtureDatabase, FIXTURE_LOCATION, FIXTURE_REPLICA, fixtureProject, loadFixtureBlobs, PREVIOUS_RELEASE, previousRelease } from "./upgradeFixture.fixture.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 function stoppedTarget(packages: Record<string, string>): () => Target {
   return () => ({
@@ -30,7 +30,7 @@ describe("a replica and blobs written by the published 6.0.1 packages", () => {
   beforeEach(() => {
     bucket = new MemoryBucket("fixture-6.0.1");
     loadFixtureBlobs(bucket, PREVIOUS_RELEASE);
-    work = mkdtempSync(join(tmpdir(), "kestrel-ops-fixture-rows-"));
+    work = tempDir("kestrel-ops-fixture-rows-");
   });
   afterEach(() => {
     rmSync(work, { recursive: true, force: true });

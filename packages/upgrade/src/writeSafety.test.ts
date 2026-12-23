@@ -1,7 +1,6 @@
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { rm, symlink, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
 import { execFile } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -9,12 +8,13 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { runUpgradeCli } from "./plugin.ts";
 import type { LoadedProject, Rule, UpgradePlugin } from "./plugin.ts";
 import type { UpgradeReport } from "./report.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const run = promisify(execFile);
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-write-safety-"));
+  dir = tempDir("kestrel-upgrade-write-safety-");
   await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: {} }));
 });
 afterEach(async () => {
@@ -362,7 +362,7 @@ describe("fix --write runs the dirty guard for every touched file before writing
 
 describe("fix never writes through a project-level file symlink to outside the project", () => {
   it("downgrades the finding to manual on check, and leaves the outside file untouched on fix --write", async () => {
-    const outsideDir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-outside-"));
+    const outsideDir = tempDir("kestrel-upgrade-outside-");
     try {
       const outsideFile = join(outsideDir, "shared.ts");
       const originalOutsideSource = "export const shared = 1;\n";

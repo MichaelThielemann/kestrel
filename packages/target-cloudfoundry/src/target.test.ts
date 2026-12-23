@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -8,6 +8,7 @@ import { OpsError, writeBundle } from "@michaelthielemann/kestrel-ops";
 import { CfApiError, cloudFoundryTarget, createTarget, type CloudFoundryOptions, type CloudFoundryTarget } from "./index.ts";
 import { FakeCloudFoundry, fakeJson } from "./fakeCloudFoundry.fixture.ts";
 import { splitHeaders } from "./session.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const API = { name: "site-api", guid: "6f0c2a8e-1b7d-4c3e-9a51-0d2e8f4b7a10" };
 const WEB = { name: "site-web", guid: "c5e9d1b4-73a2-4f08-b6de-91a7c0f2e3d5" };
@@ -38,7 +39,7 @@ beforeEach(async () => {
   await cf.listen();
   cf.addApp({ ...API, env: { STORAGE_SECRET: SECRET, NODE_ENV: "production" } });
   cf.addApp({ ...WEB });
-  root = mkdtempSync(join(tmpdir(), "kestrel-cf-target-"));
+  root = tempDir("kestrel-cf-target-");
 });
 
 afterEach(async () => {

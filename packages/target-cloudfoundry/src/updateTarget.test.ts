@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isUpdateTarget } from "@michaelthielemann/kestrel-ops";
 import { cfRunner, cloudFoundryTarget, type CloudFoundryTarget } from "./index.ts";
 import { FakeCloudFoundry, fakeJson } from "./fakeCloudFoundry.fixture.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const API = { name: "site-api", guid: "6f0c2a8e-1b7d-4c3e-9a51-0d2e8f4b7a10" };
 
@@ -15,7 +15,7 @@ beforeEach(async () => {
   cf = new FakeCloudFoundry();
   await cf.listen();
   cf.addApp({ ...API, env: { NODE_ENV: "production" } });
-  root = mkdtempSync(join(tmpdir(), "kestrel-cf-update-"));
+  root = tempDir("kestrel-cf-update-");
 });
 
 afterEach(async () => {

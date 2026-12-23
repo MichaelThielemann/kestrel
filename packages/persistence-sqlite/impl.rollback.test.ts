@@ -1,4 +1,4 @@
-import { mkdtempSync, openSync, closeSync, rmSync, writeSync } from "node:fs";
+import { openSync, closeSync, rmSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -12,6 +12,7 @@ import { ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
 import { createPersistenceSqlite, persistenceFailure } from "./impl.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 interface ExecFailure {
   sql: string;
@@ -157,7 +158,7 @@ describe("persistence/sqlite createMany outside a group: a failed COMMIT or ROLL
 
 describe("persistence/sqlite: calls queued before a ROLLBACK fails never run on the unusable connection", () => {
   it("behind a group whose ROLLBACK fails and leaves the transaction open, every queued call, group, checkpoint and snapshot answers TRANSIENT", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-sqlite-unusable-"));
+    const dir = tempDir("kestrel-sqlite-unusable-");
     const db = createPersistenceSqlite({ file: ":memory:" });
     expectOk(await db.ensureCollection("rows", { name: "string" }));
     expectOk(await db.createOne("rows", { id: "seed", name: "seed" }));
@@ -483,7 +484,7 @@ describe("persistence/sqlite: reportStorageFaults", () => {
   });
 
   it("a database file damaged underneath the store is reported as storage-damaged", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-sqlite-"));
+    const dir = tempDir("kestrel-sqlite-");
     const file = join(dir, "damaged.db");
     const seed = createPersistenceSqlite({ file });
     expectOk(await seed.ensureCollection("rows", { name: "string" }));

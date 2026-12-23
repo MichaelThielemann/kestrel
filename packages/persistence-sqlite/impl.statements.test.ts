@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createPersistenceSqlite, type PersistenceSqlite } from "./impl.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const STATEMENT_CACHE_LIMIT = 256;
 
@@ -139,7 +139,7 @@ describe("persistence/sqlite statement cache", () => {
   });
 
   it("keeps a statement usable after a busy failure", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-sqlite-"));
+    const dir = tempDir("kestrel-sqlite-");
     const file = join(dir, "busy.db");
     const db = createPersistenceSqlite({ file, busyTimeoutMs: 0 });
     expectOk(await db.ensureCollection("t", { a: "string" }));

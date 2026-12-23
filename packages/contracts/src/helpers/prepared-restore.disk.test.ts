@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, symlinkSync } from "node:fs";
 import type * as Fs from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyPreparedRestore } from "./prepared-restore.ts";
+import { tempDir } from "../../../../test-fixtures/tempDir.ts";
 
 vi.mock("node:fs", async (load) => {
   const actual = await load<typeof Fs>();
@@ -35,7 +35,7 @@ function database(file: string): void {
 
 describe.skipIf(process.platform === "win32")("applyPreparedRestore onto another file system without room", () => {
   it("names the file and the space it needs, and leaves no part of a copy", () => {
-    const dir = mkdtempSync(join(tmpdir(), "kestrel-prepared-disk-"));
+    const dir = tempDir("kestrel-prepared-disk-");
     dirs.push(dir);
     mkdirSync(join(dir, "volume"));
     const file = join(dir, "app.db");

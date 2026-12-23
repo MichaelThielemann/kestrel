@@ -1,11 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runStorageCheck, storageMigrations, workspace, workspaceVersion } from "./storageLock.ts";
 import { CONTENT_FIXTURE_COLLECTION } from "./storageContentModel.ts";
 import { owningPackage, recordStorageShapes } from "./storageRecord.ts";
 import { LOCK_FILE, parseLock, serializeLock, type MigrationRef, type Recording, type StorageLock } from "./storageShapes.ts";
+import { tempDir } from "../test-fixtures/tempDir.ts";
 
 const lockPath = join(workspace, LOCK_FILE);
 let recording: Recording;
@@ -15,7 +15,7 @@ let dir: string;
 beforeAll(async () => {
   recording = await recordStorageShapes();
   migrations = await storageMigrations();
-  dir = mkdtempSync(join(tmpdir(), "kestrel-storage-check-"));
+  dir = tempDir("kestrel-storage-check-");
 }, 60_000);
 
 afterAll(() => {

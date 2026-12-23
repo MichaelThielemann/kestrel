@@ -1,6 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import type * as FsPromisesModule from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +14,7 @@ import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { restoreFromBlobs } from "./impl.ts";
 import replication from "./module.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const io = vi.hoisted(() => ({ beforeRead: null as null | ((path: string) => Promise<void> | void) }));
 
@@ -84,7 +84,7 @@ afterEach(async () => {
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 async function started(config: Record<string, unknown> = {}) {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-stop-"));
+  const dir = tempDir("kestrel-repl-stop-");
   dirs.push(dir);
   const file = join(dir, "live.db");
   const app = new DatabaseSync(file);

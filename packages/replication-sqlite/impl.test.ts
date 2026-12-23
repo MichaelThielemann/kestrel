@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync, existsSync, readdirSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, it, expect } from "vitest";
@@ -15,6 +14,7 @@ import { err, ok } from "@michaelthielemann/kestrel/result";
 import { checksumDocument, checksumKey, createReplicationSqlite, listReplica, listSealedReplica, restoreFromBlobs, restoreMarker, type Replication } from "./impl.ts";
 import module from "./module.ts";
 import { applyModuleRestore } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 function fakeBlobs(): Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }>; failNext(code: "TRANSIENT"): void } {
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
@@ -92,7 +92,7 @@ function manualClock(start = Date.UTC(2026, 0, 1)): Clock {
 }
 
 function setup(overrides: Partial<Parameters<typeof createReplicationSqlite>[0]> = {}, shared: { blobs?: ReturnType<typeof fakeBlobs>; clock?: Clock; logger?: Logger } = {}) {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-"));
+  const dir = tempDir("kestrel-repl-");
   dirs.push(dir);
   const file = join(dir, "live.db");
   const app = new DatabaseSync(file);
@@ -378,8 +378,8 @@ describe("replication/sqlite", () => {
   });
 
   it("two boots keep their own logger; teardown on the first instance never touches a later boot's logger", async () => {
-    const dir1 = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-mod-"));
-    const dir2 = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-mod-"));
+    const dir1 = tempDir("kestrel-repl-mod-");
+    const dir2 = tempDir("kestrel-repl-mod-");
     dirs.push(dir1, dir2);
     const file1 = join(dir1, "live.db");
     const file2 = join(dir2, "live.db");
@@ -411,7 +411,7 @@ describe("replication/sqlite", () => {
   });
 
   it("a transient blobstore failure surfaces as a retryable 503 from replication.sync", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-mod-"));
+    const dir = tempDir("kestrel-repl-mod-");
     dirs.push(dir);
     const file = join(dir, "live.db");
     const blobs = fakeBlobs();
@@ -426,7 +426,7 @@ describe("replication/sqlite", () => {
   });
 
   it("prepareRestore step rejects an unparsable at parameter as VALIDATION", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-mod-"));
+    const dir = tempDir("kestrel-repl-mod-");
     dirs.push(dir);
     const file = join(dir, "live.db");
     const blobs = fakeBlobs();
@@ -439,7 +439,7 @@ describe("replication/sqlite", () => {
   });
 
   it("prepareRestore step answers NOT_FOUND when no snapshot exists yet", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-mod-"));
+    const dir = tempDir("kestrel-repl-mod-");
     dirs.push(dir);
     const file = join(dir, "live.db");
     const blobs = fakeBlobs();
@@ -457,7 +457,7 @@ describe("replication/sqlite generation order, seal and other writers", () => {
   const orderKey = (ms: number): string => ms.toString(16).padStart(12, "0");
 
   function image(rows: number): Uint8Array {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-image-"));
+    const dir = tempDir("kestrel-repl-image-");
     dirs.push(dir);
     const file = join(dir, "image.db");
     const db = new DatabaseSync(file);
@@ -592,7 +592,7 @@ describe("replication/sqlite generation order, seal and other writers", () => {
   });
 
   it("seal before any sync writes nothing when no frame was committed since the file was opened", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-"));
+    const dir = tempDir("kestrel-repl-");
     dirs.push(dir);
     const file = join(dir, "live.db");
     const app = new DatabaseSync(file);
@@ -668,7 +668,7 @@ describe("replication/sqlite generation order, seal and other writers", () => {
     const other = `${stampOf(clock.now())}-${orderKey(clock.now())}${orderKey(clock.now())}${"0".repeat(20)}`;
     place(blobs, other, image(1), false);
     const log = warningLogger();
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-"));
+    const dir = tempDir("kestrel-repl-");
     dirs.push(dir);
     const file = join(dir, "live.db");
     const app = new DatabaseSync(file);

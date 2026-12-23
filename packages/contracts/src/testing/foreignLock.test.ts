@@ -1,15 +1,15 @@
-import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { acquireInstanceLock } from "../helpers/instance-lock.ts";
 import { endForeignLocks, holdForeignLock } from "./foreignLock.ts";
+import { tempDir } from "../../../../test-fixtures/tempDir.ts";
 
 let dir: string;
 let file: string;
 
 beforeEach(() => {
-  dir = realpathSync(mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-foreign-lock-")));
+  dir = realpathSync(tempDir("kestrel-foreign-lock-"));
   file = join(dir, "app.db");
 });
 

@@ -1,5 +1,4 @@
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +9,7 @@ import { errorData } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { createReplicationSqlite, restoreMarker, type Replication } from "./impl.ts";
 import { applyModuleRestore } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const diskFull = vi.hoisted(() => ({ paths: new Set<string>(), code: "ENOSPC" }));
 
@@ -55,7 +55,7 @@ afterEach(() => {
 });
 
 function setup() {
-  const dir = fs.mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-write-"));
+  const dir = tempDir("kestrel-repl-write-");
   dirs.push(dir);
   const file = join(dir, "live.db");
   const app = new DatabaseSync(file);

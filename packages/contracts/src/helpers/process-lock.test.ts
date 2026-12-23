@@ -1,9 +1,9 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { instanceLockFile } from "@michaelthielemann/kestrel/instanceLock";
 import { lockDatabaseFile, withLockHealth } from "./process-lock.ts";
+import { tempDir } from "../../../../test-fixtures/tempDir.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 function databaseFile(): string {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-process-lock-"));
+  const dir = tempDir("kestrel-process-lock-");
   dirs.push(dir);
   return join(dir, "kestrel.db");
 }

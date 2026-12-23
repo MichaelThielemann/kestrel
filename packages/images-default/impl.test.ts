@@ -1,6 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rm } from "node:fs/promises";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import type { Blobstore, PutOptions } from "@michaelthielemann/kestrel-contracts/blobstore";
@@ -16,6 +14,7 @@ import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { DEFAULT_MAX_ATTEMPTS, DEFAULT_DECODE_ONCE_MAX_BYTES, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_CONCURRENCY, DEFAULT_RENDER_TIMEOUT_MS, JOBS, RETIRED, VARIANTS, createImages, whenIdle } from "./impl.ts";
 import type { Config, Images, Retired } from "./impl.ts";
 import { ELIGIBLE, type Renderer } from "./generate.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 function fakeBlobstore(): Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }> } {
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
@@ -373,7 +372,7 @@ describe("images/default reads media only through media@1", () => {
     addMedia(media, "leaving", await jpeg(400, 300));
     expect(expectOk(await images.generate("leaving")).map((row) => row.state)).toContain("done");
     media.remove("leaving");
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "images-export-"));
+    const dir = tempDir("images-export-");
     try {
       const exported = expectOk(await images.exportTo(dir));
       expect(exported.written).toBe(0);

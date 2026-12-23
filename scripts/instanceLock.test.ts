@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -24,6 +23,7 @@ import { checksumDocument, checksumKey as replicaChecksumKey } from "../packages
 import replicationSqlite from "../packages/replication-sqlite/module.ts";
 import { sandboxBootInput } from "../packages/upgrade/src/sandbox.ts";
 import { copyProject, FIXTURES, freePort, MINIMAL, runCli, startAndStop } from "../packages/cli/test/harness.ts";
+import { tempDir } from "../test-fixtures/tempDir.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FIXTURE = join(ROOT, "fixtures", "upgrade", "5.8.1");
@@ -37,7 +37,7 @@ afterEach(async () => {
 });
 
 function freshDir(): string {
-  const dir = realpathSync(mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-lock-boot-")));
+  const dir = realpathSync(tempDir("kestrel-lock-boot-"));
   dirs.push(dir);
   return dir;
 }

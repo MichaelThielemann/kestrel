@@ -1,12 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { scanExamplePipelines } from "./objectBinding.examplePipelines.ts";
+import { tempDir } from "../test-fixtures/tempDir.ts";
 
 describe("scanExamplePipelines", () => {
   it("flattens an atomic group into its bare step names, in order", () => {
-    const root = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-example-pipelines-"));
+    const root = tempDir("kestrel-example-pipelines-");
     try {
       const pipelinesDir = join(root, "demo", "pipelines");
       mkdirSync(pipelinesDir, { recursive: true });

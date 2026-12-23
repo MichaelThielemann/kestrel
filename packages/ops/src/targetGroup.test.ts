@@ -1,5 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -7,6 +6,7 @@ import { createHarness, LOCATION } from "./harness.fixture.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 import type { ObjectStore } from "./store.ts";
 import { localTarget, type Target } from "./target.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
@@ -27,7 +27,7 @@ const isGone = (pid: number): boolean => {
 describe("local target behind a wrapper that ends at once on SIGTERM", () => {
   let root: string;
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), "kestrel-ops-group-"));
+    root = tempDir("kestrel-ops-group-");
     mkdirSync(join(root, "app"));
     writeFileSync(join(root, "app", "child.mjs"), "import { writeFileSync } from 'node:fs';\nwriteFileSync('child.pid', String(process.pid));\nprocess.on('SIGTERM', () => setTimeout(() => { writeFileSync('sealed', 'yes'); process.exit(0); }, 1500));\nsetInterval(() => {}, 1000);\n");
   });

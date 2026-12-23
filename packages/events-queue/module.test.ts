@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -21,6 +20,7 @@ import { createEventsInmemory } from "@michaelthielemann/kestrel-events-inmemory
 import persistenceSqlite from "@michaelthielemann/kestrel-persistence-sqlite";
 import { createEventsQueue, QUEUE, type EventsQueue, type QueueRow } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 function jsonCopy(value: unknown): EventData {
   return boundaryCast<EventData>(JSON.parse(JSON.stringify(value)), "json");
@@ -748,7 +748,7 @@ describe("events/queue exclusiveStore on a persistence/sqlite file shared with o
   });
 
   async function bootWith(allowConcurrentProcesses: boolean, exclusiveStore: boolean) {
-    const dir = mkdtempSync(join(tmpdir(), "kestrel-queue-exclusive-"));
+    const dir = tempDir("kestrel-queue-exclusive-");
     try {
       const kestrel = await boot({
         config: {

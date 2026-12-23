@@ -1,5 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -10,10 +9,11 @@ import { findAll, isAstNode, objectProperty } from "./ast.ts";
 import type { LoadedProject, RuleContext } from "./plugin.ts";
 import { readFileOrUndefined } from "./rules.ts";
 import { pathEventsRule, routedSlugUniqueRule } from "./ruleSitePaths.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-site-paths-"));
+  dir = tempDir("kestrel-upgrade-site-paths-");
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });

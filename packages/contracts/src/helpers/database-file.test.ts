@@ -1,8 +1,8 @@
-import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { openDatabaseFile, type DatabaseFileReader } from "./database-file.ts";
+import { tempDir } from "../../../../test-fixtures/tempDir.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 function databaseFile(content: string): string {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-database-file-"));
+  const dir = tempDir("kestrel-database-file-");
   dirs.push(dir);
   const file = join(dir, "live.db");
   writeFileSync(file, content);

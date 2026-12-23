@@ -1,6 +1,5 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { z } from "zod";
@@ -13,6 +12,7 @@ import { installStaging, type FakeStaging } from "./fakeStaging.fixture.ts";
 import { parseConfig } from "./config.ts";
 import { probeReady } from "./staging.ts";
 import { cfTimestamp } from "./session.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const API = { name: "site-api", guid: "6f0c2a8e-1b7d-4c3e-9a51-0d2e8f4b7a10" };
 
@@ -25,7 +25,7 @@ beforeEach(async () => {
   await cf.listen();
   cf.addApp({ ...API, env: { NODE_ENV: "production" } });
   staging = installStaging(cf);
-  root = mkdtempSync(join(tmpdir(), "kestrel-cf-staging-"));
+  root = tempDir("kestrel-cf-staging-");
 });
 
 afterEach(async () => {

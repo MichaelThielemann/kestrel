@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,6 +9,7 @@ import { declaredIndexName, probePlans, type PlanProbe } from "../../test-fixtur
 import { createContentDefault } from "./impl.ts";
 import { collectionIndexes, indexConfigProblems } from "./indexes.ts";
 import { configSchema } from "./module.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const MODEL: ContentModel = {
   locales: ["de", "en"],
@@ -96,7 +96,7 @@ describe("content/default creates the configured indexes", () => {
 
 describe("content/default indexes of a stored database", () => {
   it("drops the indexes when a later start configures none", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "content-indexes-"));
+    const dir = tempDir("content-indexes-");
     const file = join(dir, "db.sqlite");
     const indexNames = (): string[] => {
       const raw = new DatabaseSync(file);

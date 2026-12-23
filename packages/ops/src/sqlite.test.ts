@@ -1,14 +1,14 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { messageOf, OpsError } from "./errors.ts";
 import { integrityCheck, integrityProblem, vacuumInto } from "./sqlite.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 let dir: string;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "kestrel-ops-sqlite-"));
+  dir = tempDir("kestrel-ops-sqlite-");
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });

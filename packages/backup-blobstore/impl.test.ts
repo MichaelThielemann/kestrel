@@ -1,5 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, describe, it, expect } from "vitest";
 import { BLOBSTORE, type Blobstore, type BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
@@ -14,6 +13,7 @@ import { errorData, silentLogger } from "@michaelthielemann/kestrel/logger";
 import { checksumDocument, checksumKey, createBackupBlobstore, exists, pendingRestoreFile, restoreMarker, versionKey } from "./impl.ts";
 import module from "./module.ts";
 import { applyModuleRestore } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 function fakeBlobstore(): Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }>; failNext(code: "TRANSIENT"): void } {
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
@@ -82,7 +82,7 @@ afterAll(async () => {
 
 describe("backup/blobstore", () => {
   it("backs up a file and restores it into a missing path", async () => {
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-"));
+    const dir = tempDir("kestrel-backup-");
     dirs.push(dir);
     const file = join(dir, "data", "kestrel.db");
     const blobs = fakeBlobstore();
@@ -97,7 +97,7 @@ describe("backup/blobstore", () => {
   });
 
   it("restoreWhenMissing leaves an existing file untouched", async () => {
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-"));
+    const dir = tempDir("kestrel-backup-");
     dirs.push(dir);
     const file = join(dir, "live.db");
     const blobs = fakeBlobstore();
@@ -110,7 +110,7 @@ describe("backup/blobstore", () => {
   });
 
   it("restore without a backup answers NOT_FOUND and does nothing", async () => {
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-"));
+    const dir = tempDir("kestrel-backup-");
     dirs.push(dir);
     const b = createBackupBlobstore({ file: join(dir, "x.db"), key: "none", restoreOnStart: true, versions: 0 }, fakeBlobstore());
     expect(await b.restoreWhenMissing()).toEqual({ restored: false, key: "none", size: 0 });
@@ -121,7 +121,7 @@ describe("backup/blobstore", () => {
   });
 
   it("prepareRestore stages the blob next to the live file and setup swaps it in on the next start", async () => {
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-"));
+    const dir = tempDir("kestrel-backup-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     const blobs = fakeBlobstore();
@@ -144,7 +144,7 @@ describe("backup/blobstore", () => {
   });
 
   it("a marker without a staged file is dropped instead of applied", async () => {
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-"));
+    const dir = tempDir("kestrel-backup-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     await writeFile(file, "live");
@@ -155,7 +155,7 @@ describe("backup/blobstore", () => {
   });
 
   it("the restore step reports a pending restore and setup applies it", async () => {
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-"));
+    const dir = tempDir("kestrel-backup-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     const blobs = fakeBlobstore();
@@ -174,7 +174,7 @@ describe("backup/blobstore", () => {
   });
 
   it("keeps timestamped versions, prunes old ones and restores a chosen version", async () => {
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-"));
+    const dir = tempDir("kestrel-backup-");
     dirs.push(dir);
     const file = join(dir, "db");
     const blobs = fakeBlobstore();
@@ -198,7 +198,7 @@ describe("backup/blobstore", () => {
   });
 
   it("two boots keep their own key; the first instance's restore step still accepts its own key after a second boot with a different key", async () => {
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-"));
+    const dir = tempDir("kestrel-backup-");
     dirs.push(dir);
     const blobsA = fakeBlobstore();
     const first = await module.setup(module.configSchema.parse({ file: join(dir, "a.db"), source: join(dir, "snapshot.db"), key: "backups/a", restoreOnStart: false, versions: 0 }), deps(blobsA, dir));
@@ -211,7 +211,7 @@ describe("backup/blobstore", () => {
   });
 
   it("an unknown backup version is a VALIDATION failure", async () => {
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-"));
+    const dir = tempDir("kestrel-backup-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     const blobs = fakeBlobstore();
@@ -222,7 +222,7 @@ describe("backup/blobstore", () => {
   });
 
   it("a transient blobstore failure surfaces as a retryable 503 from backup.run", async () => {
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-"));
+    const dir = tempDir("kestrel-backup-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     await writeFile(file, "hello");
@@ -239,7 +239,7 @@ describe("backup/blobstore", () => {
 
 describe("backup/blobstore without a snapshot source", () => {
   async function workspace(): Promise<{ dir: string; file: string; blobs: ReturnType<typeof fakeBlobstore> }> {
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-wal-"));
+    const dir = tempDir("kestrel-backup-wal-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     await writeFile(file, "main");

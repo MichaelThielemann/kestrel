@@ -1,5 +1,4 @@
-import { chmod, mkdtemp, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBlobstoreFilesystem } from "@michaelthielemann/kestrel-blobstore-filesystem/impl";
@@ -20,6 +19,7 @@ import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { createDeliveryStatic, type Delivery } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
 import type { DeliveryError, StaleStatus } from "./types.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const model: ContentModel = { types: { pages: { kind: "multi", fields: { slug: { type: "slug", required: true }, title: { type: "text", required: true }, status: { type: "enum", options: ["draft", "published"] } } } } };
 
@@ -91,7 +91,7 @@ async function setWritable(root: string, writable: boolean): Promise<void> {
 
 describe("an export while the store refuses the write", () => {
   it.skipIf(process.getuid?.() === 0).each(EXPORTS)("records %s as failed with the reason in a folder without write permission, and as done by the next run after the fix", async (name, _step, run) => {
-    const root = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-delivery-outage-"));
+    const root = tempDir("kestrel-delivery-outage-");
     roots.push(root);
     const h = await harness(createBlobstoreFilesystem({ root }));
     await h.publish("kontakt");

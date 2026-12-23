@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -7,6 +6,7 @@ import { boot, definePipeline, type Kestrel, type RunResult } from "@michaelthie
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { KestrelConfigInput } from "@michaelthielemann/kestrel/defineConfig";
 import { loadConfig, loadModules, loadPipelines } from "@michaelthielemann/kestrel/load";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const GUARD = ["authn.requireUser", "authz.requireRole"];
@@ -26,7 +26,7 @@ async function done<T>(pipeline: string, token: string | undefined, payload?: Re
 }
 
 beforeAll(async () => {
-  dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-delivery-status-"));
+  dataDir = tempDir("kestrel-minimal-delivery-status-");
   const loaded = await loadConfig(join(root, "kestrel.config.ts"));
   const config: KestrelConfigInput = {
     ...loaded,

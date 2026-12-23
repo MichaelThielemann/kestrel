@@ -1,12 +1,12 @@
 import { execFile } from "node:child_process";
 import { existsSync, lstatSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import type * as FsPromises from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createScratchCopy } from "./scratch.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const run = promisify(execFile);
 
@@ -31,7 +31,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 let dir: string;
 const cleanupDirs: string[] = [];
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-scratch-test-"));
+  dir = tempDir("kestrel-upgrade-scratch-test-");
   createdScratchDirs.length = 0;
   failCopyOf = undefined;
 });
@@ -119,7 +119,7 @@ describe("createScratchCopy, outside a git repository", () => {
 
 describe("createScratchCopy, with a git-tracked symlink", () => {
   it("recreates a tracked directory symlink as a symlink instead of crashing with EISDIR, and a tracked file symlink stays a symlink reading through to the same content", async () => {
-    const outsideDir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-scratch-outside-"));
+    const outsideDir = tempDir("kestrel-upgrade-scratch-outside-");
     try {
       await mkdir(join(outsideDir, "linked-dir"), { recursive: true });
       await writeFile(join(outsideDir, "linked-dir", "inside.ts"), "export const inside = 1;\n");

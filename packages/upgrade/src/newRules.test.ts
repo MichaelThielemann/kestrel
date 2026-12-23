@@ -1,5 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -22,6 +21,7 @@ import { insightsV2Rule } from "./ruleInsightsV2.ts";
 import { rendererV2Rule } from "./ruleRendererV2.ts";
 import { publicWriteRule } from "./rulePublicWrite.ts";
 import { identityReadOrderRule } from "./ruleIdentityReadOrder.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 function fakeModule(name: string, emits: readonly string[] = []): ModuleDefinition {
   return { name, provides: [], requires: [], emits, configSchema: z.object({}), async setup() { return {}; } };
@@ -29,7 +29,7 @@ function fakeModule(name: string, emits: readonly string[] = []): ModuleDefiniti
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-newrules-"));
+  dir = tempDir("kestrel-upgrade-newrules-");
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });

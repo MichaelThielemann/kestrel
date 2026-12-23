@@ -1,5 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +10,7 @@ import { serverClock } from "./serverTime.ts";
 import { sha256File, vacuumInto } from "./sqlite.ts";
 import type * as Sqlite from "./sqlite.ts";
 import type { Target, TargetStatus } from "./target.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const vacuums = vi.hoisted(() => ({ sources: [] as string[] }));
 vi.mock("./sqlite.ts", async (importOriginal) => {
@@ -43,7 +43,7 @@ describe("promote", () => {
   let dir: string;
   let database: string;
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "kestrel-ops-promote-test-"));
+    dir = tempDir("kestrel-ops-promote-test-");
     database = join(dir, "db.sqlite");
     const db = new DatabaseSync(database);
     db.exec("PRAGMA journal_mode = WAL");

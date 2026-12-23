@@ -1,5 +1,4 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -8,6 +7,7 @@ import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-
 import { runDataStep } from "./data.ts";
 import type { LoadedProject, LoadResult, UpgradePlugin } from "./plugin.ts";
 import type { Finding } from "./report.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -21,7 +21,7 @@ const MODULES = [
 let dir: string;
 const roots: string[] = [];
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-data-host-config-"));
+  dir = tempDir("kestrel-upgrade-data-host-config-");
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
@@ -29,7 +29,7 @@ afterEach(async () => {
 });
 
 async function aliasProject(): Promise<string> {
-  const root = await mkdtemp(join(PACKAGE_ROOT, "__fixtures__", ".tmp-data-host-config-"));
+  const root = tempDir(".tmp-data-host-config-", join(PACKAGE_ROOT, "__fixtures__"));
   roots.push(root);
   await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module" }));
   await writeFile(join(root, "kestrel.config.ts"), `import { modules } from "#kestrel/config";\nexport default { modules, triggers: [] };\n`);

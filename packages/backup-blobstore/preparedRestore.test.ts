@@ -1,5 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
@@ -9,6 +8,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createBackupBlobstore } from "./impl.ts";
 import module from "./module.ts";
 import { applyModuleRestore } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -49,7 +49,7 @@ function rows(file: string): number {
 }
 
 function prepare(content: (pending: string) => void, marker = "backups/db"): { dir: string; file: string } {
-  const dir = mkdtempSync(join(tmpdir(), "kestrel-backup-prepared-"));
+  const dir = tempDir("kestrel-backup-prepared-");
   dirs.push(dir);
   const file = join(dir, "app.db");
   content(`${file}.restore-pending`);
@@ -93,7 +93,7 @@ describe("backup/blobstore start with a prepared restore", () => {
     ["a database", true],
     ["a file of another kind", false],
   ])("records at prepareRestore that the content is %s and demands a database only then", async (_name, isDatabase) => {
-    const dir = mkdtempSync(join(tmpdir(), "kestrel-backup-prepared-"));
+    const dir = tempDir("kestrel-backup-prepared-");
     dirs.push(dir);
     const file = join(dir, "app.db");
     if (isDatabase) database(file, 2);

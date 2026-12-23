@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { closeSync, mkdirSync, mkdtempSync, openSync, readSync, rmSync, writeSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readSync, rmSync, writeSync } from "node:fs";
 import { endianness, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync, StatementSync } from "node:sqlite";
@@ -14,6 +14,7 @@ import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { createReplicationSqlite, restoreFromBlobs, type Replication, type ReplicationOptions } from "./impl.ts";
 import { walChecksum } from "./wal.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const INDEX_COPY_BYTES = 48;
 const DIVERGED = "REPLICA_DIVERGED";
@@ -79,7 +80,7 @@ function withoutLog(): void {
 
 function setup({ journalMode = "WAL" }: { journalMode?: "WAL" | "DELETE" } = {}) {
   if (journalMode === "DELETE") withoutLog();
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-failed-commit-"));
+  const dir = tempDir("kestrel-repl-failed-commit-");
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, "live.db");
   const app = new DatabaseSync(file);
@@ -526,7 +527,7 @@ describe.skipIf(!canMount)("replication/sqlite on a disk that is really full", (
     ["", "no", 1],
     [", also with a snapshot between the failed commit and the next write", "yes", 2],
   ])("ships what is committed and nothing else, and stays restorable once there is space again%s", (_name, snapshotBetween, generations) => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-full-disk-"));
+    const dir = tempDir("kestrel-repl-full-disk-");
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
     const [disk, out] = [join(dir, "disk"), join(dir, "out")];
     for (const folder of [disk, out]) mkdirSync(folder);

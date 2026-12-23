@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cloudFoundryTarget, type CloudFoundryTarget } from "./index.ts";
 import { FakeCloudFoundry } from "./fakeCloudFoundry.fixture.ts";
 import { FakeDroplets } from "./fakeDroplets.fixture.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const API = { name: "site-api", guid: "6f0c2a8e-1b7d-4c3e-9a51-0d2e8f4b7a10" };
 
@@ -24,7 +24,7 @@ beforeEach(async () => {
   const app = cf.addApp({ ...API, env: { NODE_ENV: "production", KESTREL_MIGRATIONS: "apply", API_TOKEN: SECRET, DEVICE_KEY: DEVICE } });
   fake.addDroplet(app, { current: true });
   Object.assign(fake.process(app), { command: "node .output/server/index.mjs", memoryMb: 1024, diskMb: 2048, healthCheck: { type: "http", endpoint: "/api/ready", timeout: 180, invocationTimeout: 5 } });
-  root = mkdtempSync(join(tmpdir(), "kestrel-cf-configuration-"));
+  root = tempDir("kestrel-cf-configuration-");
   writeFileSync(join(root, "manifest.yml"), "applications:\n- name: site-api\n  env:\n    KESTREL_MIGRATIONS: check\n    DEVICE_KEY: ((device-key))\n");
 });
 

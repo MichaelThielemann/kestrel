@@ -1,5 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -9,13 +8,14 @@ import { isErr } from "@michaelthielemann/kestrel/result";
 import blobstoreS3 from "@michaelthielemann/kestrel-blobstore-s3";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { blobstoreStandIn, providesBlobstore } from "./blobstoreStandIn.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const FAKE_DEPS = boundaryCast<Deps>({}, "host");
 const VALID_S3_CONFIG = { bucket: "prod", region: "eu-west-1", accessKeyId: "x", secretAccessKey: "y" };
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-blobstore-standin-"));
+  dir = tempDir("kestrel-upgrade-blobstore-standin-");
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });

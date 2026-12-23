@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const SRC = dirname(fileURLToPath(import.meta.url));
 
@@ -19,7 +19,7 @@ registerHooks({
 `;
 
 function loadedUrls(file: string): string[] {
-  const dir = mkdtempSync(join(tmpdir(), "kestrel-upgrade-light-"));
+  const dir = tempDir("kestrel-upgrade-light-");
   try {
     const hook = join(dir, "hook.mjs");
     const trace = join(dir, "trace.txt");

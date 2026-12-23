@@ -1,5 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
@@ -12,6 +11,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { KestrelConfigInput } from "@michaelthielemann/kestrel/defineConfig";
 import { loadConfig, loadModules, loadPipelines } from "@michaelthielemann/kestrel/load";
 import { err, ok } from "@michaelthielemann/kestrel/result";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const trigger = { kind: "http", name: "test" } as const;
@@ -126,7 +126,7 @@ interface Example {
 
 async function bootExample(options: Options): Promise<Example> {
   const configInput = await loadConfig(join(root, "kestrel.config.ts"));
-  const dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-dependents-"));
+  const dataDir = tempDir("kestrel-minimal-dependents-");
   const queue = options.mode === "queue";
   const modulesConfig = configInput.modules.map((m) => {
     const config = boundaryCast<Record<string, unknown>>(m.config, "host");

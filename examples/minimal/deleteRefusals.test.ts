@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -8,6 +7,7 @@ import { sessionStepDescriptions } from "@michaelthielemann/kestrel-contracts/he
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { KestrelConfigInput } from "@michaelthielemann/kestrel/defineConfig";
 import { loadConfig, loadModules, loadPipelines } from "@michaelthielemann/kestrel/load";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const SESSION_STEPS = new Set(Object.keys(sessionStepDescriptions).map((name) => `authn.${name}`));
@@ -166,7 +166,7 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses, $na
   const reasons = (refusals: Refusal[]): string[] => refusals.map((refusal) => refusal.reason).sort();
 
   beforeAll(async () => {
-    dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-refusals-"));
+    dataDir = tempDir("kestrel-minimal-refusals-");
     kestrel = await bootExample(variant, dataDir);
     const started = await kestrel.start();
     base = `http://127.0.0.1:${started.http?.port ?? 0}`;
@@ -272,7 +272,7 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses, $na
 describe("examples/minimal: a referrer pipeline that is not wired to the delete", () => {
   let dataDir = "";
   beforeEach(() => {
-    dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-refusals-"));
+    dataDir = tempDir("kestrel-minimal-refusals-");
   });
   afterEach(() => {
     rmSync(dataDir, { recursive: true, force: true });

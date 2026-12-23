@@ -1,16 +1,16 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { BootWarning } from "./bootWarning.ts";
 import { BOOT_REPORT_ENV, writeBootReport } from "./bootReport.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 const scratch = (): string => {
-  const dir = mkdtempSync(join(tmpdir(), "boot-report-"));
+  const dir = tempDir("boot-report-");
   dirs.push(dir);
   return dir;
 };

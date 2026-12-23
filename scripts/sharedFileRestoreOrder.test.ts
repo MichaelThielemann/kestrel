@@ -1,5 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -16,6 +15,7 @@ import { checksumKey as backupChecksumKey, createBackupBlobstore, type Backup } 
 import persistenceSqlite, { configSchema as persistenceConfigSchema, type PersistenceSqliteInstance } from "../packages/persistence-sqlite/module.ts";
 import replicationSqlite, { configSchema as replicationConfigSchema } from "../packages/replication-sqlite/module.ts";
 import { checksumDocument, checksumKey as replicaChecksumKey, createReplicationSqlite, type Replication } from "../packages/replication-sqlite/impl.ts";
+import { tempDir } from "../test-fixtures/tempDir.ts";
 
 type Order = "replication-first" | "backup-first";
 type Module = "replication" | "backup";
@@ -58,7 +58,7 @@ function rows(file: string): number {
 }
 
 function folder(): { dir: string; file: string } {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-order-"));
+  const dir = tempDir("kestrel-order-");
   dirs.push(dir);
   return { dir, file: join(dir, "kestrel.db") };
 }

@@ -1,14 +1,14 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { spawn, type ChildProcess } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { trackTempDir, untrackTempDir } from "./cleanup.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-cleanup-test-"));
+  dir = tempDir("kestrel-upgrade-cleanup-test-");
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
@@ -20,11 +20,8 @@ async function trackingChild(name: string): Promise<{ child: ChildProcess; targe
   await writeFile(
     scriptFile,
     `
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { trackTempDir } from ${JSON.stringify(cleanupModule)};
-const target = await mkdtemp(join(tmpdir(), "kestrel-upgrade-cleanup-target-"));
+const target = ${JSON.stringify(tempDir("kestrel-upgrade-cleanup-target-"))};
 trackTempDir(target);
 process.stdout.write(target + "\\n");
 setInterval(() => {}, 1000);
@@ -67,7 +64,7 @@ describe("trackTempDir", () => {
     process.on("SIGINT", hostHandler);
     try {
       const before = process.listenerCount("SIGINT");
-      const target = await mkdtemp(join(tmpdir(), "kestrel-upgrade-cleanup-lifecycle-"));
+      const target = tempDir("kestrel-upgrade-cleanup-lifecycle-");
       trackTempDir(target);
       const during = process.listenerCount("SIGINT");
       untrackTempDir(target);

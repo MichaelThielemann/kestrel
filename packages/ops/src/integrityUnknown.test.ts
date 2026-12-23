@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +7,7 @@ import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 import { promote } from "./replica.ts";
 import type * as Sqlite from "./sqlite.ts";
 import type { Target } from "./target.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const UNCHECKED = "could not be checked, so it is not known whether it is damaged: PRAGMA integrity_check failed: no space left (disk full)";
 
@@ -38,7 +38,7 @@ describe("an integrity check that could not run", () => {
   });
 
   it("refuses a promotion with the cause", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "kestrel-ops-unchecked-"));
+    const dir = tempDir("kestrel-ops-unchecked-");
     dirs.push(dir);
     const database = join(dir, "site.db");
     const db = new DatabaseSync(database);

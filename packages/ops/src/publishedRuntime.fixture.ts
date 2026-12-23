@@ -1,5 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
@@ -11,6 +10,7 @@ import { blobstoreOf, listGenerations } from "./replica.ts";
 import type { ObjectStore } from "./store.ts";
 import type { Target, TargetFacts, TargetStatus } from "./target.ts";
 import { FIXTURE_REPLICA, previousRelease } from "./upgradeFixture.fixture.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 /** The environment variable naming a directory whose `node_modules` holds the published replication package of the previous-release fixture's release. */
 export const PUBLISHED_RUNTIME_ENV = "KESTREL_OPS_PUBLISHED_RUNTIME";
@@ -82,7 +82,7 @@ export async function loadPublishedReplication(dir: string): Promise<PublishedRe
  */
 export class PublishedRuntimeApp implements Target {
   readonly transport = "promote" as const;
-  readonly dir = mkdtempSync(join(tmpdir(), "kestrel-ops-published-app-"));
+  readonly dir = tempDir("kestrel-ops-published-app-");
   readonly file = join(this.dir, "disk", "kestrel.db");
   restoredFrom: string | null = null;
   private db: DatabaseSync | null = null;

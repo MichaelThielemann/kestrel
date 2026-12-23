@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
@@ -11,6 +10,7 @@ import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { checksumKey, createBackupBlobstore, exists, type Config } from "./impl.ts";
 import { configSchema } from "./module.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const KEY = "a-signing-key-of-at-least-thirty-two-characters";
 const OTHER_KEY = "another-signing-key-of-at-least-thirty-two-characters";
@@ -50,7 +50,7 @@ const readJson = (data: Uint8Array | undefined): Record<string, unknown> => boun
 const sha256 = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
 
 async function backedUp(signingKey: string | undefined, versions = 2) {
-  const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-signature-"));
+  const dir = tempDir("kestrel-backup-signature-");
   dirs.push(dir);
   const blobs = store();
   const source = join(dir, "source.db");

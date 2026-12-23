@@ -1,7 +1,7 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { execFileSync, spawn } from "node:child_process";
 import { createRequire } from "node:module";
-import { tmpdir, uptime } from "node:os";
+import { uptime } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
@@ -16,6 +16,7 @@ import { probeProtection } from "./status.ts";
 import { localTarget } from "./target.ts";
 import { stateDir } from "./workspace.ts";
 import type { ObjectStore } from "./store.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 function lockFileOf(database: string): string {
   const file = instanceLockFile(database);
@@ -32,7 +33,7 @@ function lockSiblings(database: string): string[] {
 describe("local target", () => {
   let root: string;
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), "kestrel-ops-local-"));
+    root = tempDir("kestrel-ops-local-");
     mkdirSync(join(root, "app"));
     writeFileSync(join(root, "app", "server.mjs"), "process.on('SIGTERM', () => process.exit(0));\nsetInterval(() => {}, 1000);\n");
   });
@@ -379,7 +380,7 @@ describe("workspace", () => {
 
 describe("bundle", () => {
   it("runs from a directory whose path holds spaces and non-ASCII letters", () => {
-    const base = mkdtempSync(join(realpathSync(tmpdir()), "kestrel-ops-bundle-path-"));
+    const base = realpathSync(tempDir("kestrel-ops-bundle-path-"));
     const project = join(base, "Sites and Übungen");
     try {
       const self = join(project, "node_modules", "@michaelthielemann");
@@ -400,7 +401,7 @@ describe("bundle", () => {
   }, 60_000);
 
   it("carries the target adapter package each environment names, with its dependencies, so the bundle resolves it without the project", () => {
-    const base = mkdtempSync(join(realpathSync(tmpdir()), "kestrel-ops-bundle-adapter-"));
+    const base = realpathSync(tempDir("kestrel-ops-bundle-adapter-"));
     const project = join(base, "project");
     try {
       const modules = join(project, "node_modules");
@@ -429,7 +430,7 @@ describe("bundle", () => {
   }, 60_000);
 
   it("refuses with exit 2 to bundle an environment whose target adapter the project does not have installed", () => {
-    const project = mkdtempSync(join(tmpdir(), "kestrel-ops-bundle-missing-adapter-"));
+    const project = tempDir("kestrel-ops-bundle-missing-adapter-");
     try {
       mkdirSync(join(project, "node_modules", "@michaelthielemann"), { recursive: true });
       symlinkSync(join(import.meta.dirname, ".."), join(project, "node_modules", "@michaelthielemann", "kestrel-ops"));
@@ -449,7 +450,7 @@ describe("bundle", () => {
   }, 60_000);
 
   it("writes run.mjs, bundle.json, the environments file and kestrel-ops with the packages it needs", () => {
-    const project = mkdtempSync(join(tmpdir(), "kestrel-ops-bundle-"));
+    const project = tempDir("kestrel-ops-bundle-");
     try {
       const self = join(project, "node_modules", "@michaelthielemann");
       mkdirSync(self, { recursive: true });

@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,6 +7,7 @@ import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { createReplicationSqlite, listReplica, LISTING_REUSE_MS, type Replication } from "./impl.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 function store(): Blobstore & { blobs: Map<string, Uint8Array>; lists: number } {
   const blobs = new Map<string, Uint8Array>();
@@ -45,7 +45,7 @@ afterEach(() => {
 });
 
 function live(prefix = "replica/") {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-points-"));
+  const dir = tempDir("kestrel-repl-points-");
   dirs.push(dir);
   const file = join(dir, "live.db");
   const app = new DatabaseSync(file);

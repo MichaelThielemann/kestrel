@@ -1,5 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { boundaryCast } from "../packages/core/src/cast.ts";
@@ -8,6 +7,7 @@ import type { UpgradeReport } from "../packages/upgrade/src/report.ts";
 import type { MigrateReport } from "../packages/upgrade/src/migrate.ts";
 import { sanitizeSvg } from "../packages/sanitize-svg/impl.ts";
 import { bootCurrent, cli, copyFixture, databaseState, FIXTURE_VERSIONS, fixtureDir, hashes, MISSING_ORIGINAL_ANSWERS, PROJECT, query, readManifest, trigger } from "./upgradeFixtureCopy.ts";
+import { tempDir } from "../test-fixtures/tempDir.ts";
 
 function mediaUrls(html: string): string[] {
   const text = html.replaceAll("&quot;", '"').replaceAll("&amp;", "&").replaceAll('\\"', '"');
@@ -18,7 +18,7 @@ describe.each(FIXTURE_VERSIONS)("upgrading the data of %s to this release", (ver
   const FIXTURE = fixtureDir(version);
   const manifest = readManifest(version);
   const previousMajor = version.startsWith("5.");
-  const work = mkdtempSync(join(tmpdir(), "kestrel-upgrade-from-fixture-"));
+  const work = tempDir("kestrel-upgrade-from-fixture-");
   const copy = { db: join(work, "kestrel.db"), blobs: join(work, "blobs") };
   const { db, blobs } = copy;
   const sidecar = `${db}.instance`;

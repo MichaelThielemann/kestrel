@@ -1,10 +1,10 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { CfUnfinished, type CfRunner } from "./cf.ts";
 import { unknownBodyError, unknownQueryError } from "./cloudControllerRules.fixture.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 /** One app in a space of the fake. */
 export interface FakeCfApp {
@@ -176,7 +176,7 @@ function statusLine(body: string): string {
  * HTTP. Put {@link FakeCloudFoundry.bin} first on `PATH` and {@link FakeCloudFoundry.url} into `CF_STUB_URL`.
  */
 export class FakeCloudFoundry {
-  readonly bin = mkdtempSync(join(tmpdir(), "kestrel-cf-stub-"));
+  readonly bin = tempDir("kestrel-cf-stub-");
   readonly calls: string[][] = [];
   readonly colors: Array<string | null> = [];
   readonly traces: Array<string | null> = [];

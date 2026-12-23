@@ -1,5 +1,4 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,6 +7,7 @@ import { runCli } from "./cli-run.ts";
 import type { UpgradePlugin } from "./plugin.ts";
 import { loadBackendProject } from "./project.ts";
 import type { UpgradeReport } from "./report.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PACKAGES_DIR = resolve(HERE, "..", "..");
@@ -152,7 +152,7 @@ afterEach(async () => {
 
 describe("offer/event-queue: the preview boot is the authority, with or without a plugin", () => {
   it("blocks a plugin-less project whose module list comes from a helper, instead of reporting clean", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-preview-authority-helper-"));
+    const dir = tempDir("kestrel-upgrade-preview-authority-helper-");
     cleanupDirs.push(dir);
     await buildProject(dir, "helper");
     const report = await runJson(dir);
@@ -162,7 +162,7 @@ describe("offer/event-queue: the preview boot is the authority, with or without 
   });
 
   it("blocks, naming the plugin, when a plugin's switchEdits run but leave events-direct booted", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-preview-authority-plugin-"));
+    const dir = tempDir("kestrel-upgrade-preview-authority-plugin-");
     cleanupDirs.push(dir);
     await buildProject(dir, "literal");
     const otherFile = join(dir, "shared-marker.ts");
@@ -185,7 +185,7 @@ describe("offer/event-queue: the preview boot is the authority, with or without 
   });
 
   it("still offers the switch when a plugin's switchEdits genuinely remove events-direct from a preset config, even with a misleading comment naming the package", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-preview-authority-comment-"));
+    const dir = tempDir("kestrel-upgrade-preview-authority-comment-");
     cleanupDirs.push(dir);
     await buildProject(dir, "helper-with-comment");
     const plugin: UpgradePlugin = {
@@ -208,7 +208,7 @@ describe("offer/event-queue: the preview boot is the authority, with or without 
   });
 
   it("names the backtick-quoted site the built-in rewrite cannot locate, once the boot preview shows events-direct still active", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-preview-authority-backtick-"));
+    const dir = tempDir("kestrel-upgrade-preview-authority-backtick-");
     cleanupDirs.push(dir);
     await buildProject(dir, "backtick");
     const report = await runJson(dir);
@@ -219,7 +219,7 @@ describe("offer/event-queue: the preview boot is the authority, with or without 
   });
 
   it("reports a blocker instead of crashing when a plugin's switchEdits proposes a create edit into a directory that does not exist", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-preview-authority-throwing-"));
+    const dir = tempDir("kestrel-upgrade-preview-authority-throwing-");
     cleanupDirs.push(dir);
     await buildProject(dir, "literal");
     const plugin: UpgradePlugin = {
@@ -243,7 +243,7 @@ describe("offer/event-queue: the preview boot is the authority, with or without 
   });
 
   it("blocks the offer when modules.ts still imports events-direct and a plugin's switchEdits do not cover that import, instead of reporting the switch as clean", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-preview-authority-modules-ts-"));
+    const dir = tempDir("kestrel-upgrade-preview-authority-modules-ts-");
     cleanupDirs.push(dir);
     await buildProject(dir, "literal");
     const modulesTsFile = join(dir, "modules.ts");
@@ -269,7 +269,7 @@ describe("offer/event-queue: the preview boot is the authority, with or without 
   });
 
   it("memoizes the boot preview of the same edit set within one check, instead of reloading it once per call site", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-preview-authority-memo-"));
+    const dir = tempDir("kestrel-upgrade-preview-authority-memo-");
     cleanupDirs.push(dir);
     await buildProject(dir, "literal");
     let loadCount = 0;

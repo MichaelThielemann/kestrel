@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { heartbeatLockFile, instanceLockFile } from "./instanceLock.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const LOCK_MODULE = new URL("./instanceLock.ts", import.meta.url).href;
 
@@ -17,7 +17,7 @@ function lockFile(path: string): string {
 }
 
 beforeEach(() => {
-  dir = realpathSync(mkdtempSync(join(tmpdir(), "kestrel-lock-")));
+  dir = realpathSync(tempDir("kestrel-lock-"));
   file = join(dir, "app.db");
 });
 

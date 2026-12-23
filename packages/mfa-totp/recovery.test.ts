@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { boot as bootKestrel } from "@michaelthielemann/kestrel";
@@ -12,6 +11,7 @@ import { hashPassword, verifyPassword } from "@michaelthielemann/kestrel-authn-m
 import persistence from "@michaelthielemann/kestrel-persistence-sqlite";
 import { base32Decode, totp } from "./impl.ts";
 import module from "./module.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const OLD_PASSWORD = "the owner's long password";
@@ -26,7 +26,7 @@ let directory = "";
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(MID_STEP);
-  directory = mkdtempSync(join(tmpdir(), "kestrel-recovery-"));
+  directory = tempDir("kestrel-recovery-");
 });
 
 afterEach(() => {

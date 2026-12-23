@@ -1,11 +1,11 @@
-import { chmod, lstat, mkdir, mkdtemp, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import type * as FsPromises from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { afterAll, afterEach, describe, it, expect, vi } from "vitest";
 import { blobstoreContractTests } from "@michaelthielemann/kestrel-contracts/blobstore.contract.test";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { assertKey, createBlobstoreFilesystem } from "./impl.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof FsPromises>();
@@ -14,7 +14,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 
 const roots: string[] = [];
 const fresh = async () => {
-  const root = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-blobs-"));
+  const root = tempDir("kestrel-blobs-");
   roots.push(root);
   return root;
 };

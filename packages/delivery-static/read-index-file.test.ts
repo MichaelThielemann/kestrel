@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBlobstoreFilesystem } from "@michaelthielemann/kestrel-blobstore-filesystem/impl";
@@ -24,6 +23,7 @@ import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { INDEX_FILE_NAMES, INDEX_FILE_TYPES, isIndexFileName, type Delivery } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const model: ContentModel = {
   locales: ["de"],
@@ -58,7 +58,7 @@ afterEach(async () => {
 });
 
 async function freshRoot(): Promise<string> {
-  const root = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-delivery-index-file-"));
+  const root = tempDir("kestrel-delivery-index-file-");
   roots.push(root);
   return root;
 }

@@ -1,8 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import type * as FsPromises from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +12,7 @@ import { runDataStep, storageFindings } from "./data.ts";
 import { runUpgradeCli } from "./plugin.ts";
 import type { LoadedProject, LoadResult, UpgradePlugin } from "./plugin.ts";
 import type { Finding, UpgradeReport } from "./report.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const createdCopyDirs: string[] = [];
 const copiedFiles: string[] = [];
@@ -52,7 +52,7 @@ const QUEUE_SCHEMA = {
 let dir: string;
 const projectRoots: string[] = [];
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-data-test-"));
+  dir = tempDir("kestrel-upgrade-data-test-");
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
@@ -60,7 +60,7 @@ afterEach(async () => {
 });
 
 async function contentProjectRoot(config: Record<string, unknown>): Promise<string> {
-  const root = await mkdtemp(join(PROJECT_ROOT, "__fixtures__", ".tmp-data-test-"));
+  const root = tempDir(".tmp-data-test-", join(PROJECT_ROOT, "__fixtures__"));
   projectRoots.push(root);
   await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module" }));
   await writeFile(join(root, "kestrel.config.ts"), `export default { modules: [{ use: "@michaelthielemann/kestrel-content-default", config: ${JSON.stringify(config)} }], triggers: [] };\n`);
@@ -77,7 +77,7 @@ async function storageFindingFor(file: string, root: string): Promise<Finding | 
 }
 
 async function moduleProjectRoot(modules: Array<{ use: string; config?: unknown }>): Promise<string> {
-  const root = await mkdtemp(join(PROJECT_ROOT, "__fixtures__", ".tmp-data-media-test-"));
+  const root = tempDir(".tmp-data-media-test-", join(PROJECT_ROOT, "__fixtures__"));
   projectRoots.push(root);
   await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module" }));
   const modulesText = modules.map((m) => `{ use: "${m.use}", config: ${JSON.stringify(m.config ?? {})} }`).join(", ");
@@ -86,7 +86,7 @@ async function moduleProjectRoot(modules: Array<{ use: string; config?: unknown 
 }
 
 async function pluginProjectRoot(): Promise<string> {
-  const root = await mkdtemp(join(PROJECT_ROOT, "__fixtures__", ".tmp-data-plugin-test-"));
+  const root = tempDir(".tmp-data-plugin-test-", join(PROJECT_ROOT, "__fixtures__"));
   projectRoots.push(root);
   await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module" }));
   return root;
@@ -193,7 +193,7 @@ describe("runDataStep: underscore-field counts", () => {
   });
 
   it("counts a field the content model declares only in host-supplied defaults", async () => {
-    const root = await mkdtemp(join(PROJECT_ROOT, "__fixtures__", ".tmp-data-test-"));
+    const root = tempDir(".tmp-data-test-", join(PROJECT_ROOT, "__fixtures__"));
     projectRoots.push(root);
     await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module" }));
     const defaults = { from: "site-preset", values: { types: { page: { kind: "multi", fields: { _hint: { type: "string" } } } } } };
@@ -428,7 +428,7 @@ describe("runDataStep: underscore-field counts for a plugin project", () => {
   });
 
   it("reports a data/config-load-failed error, instead of silently skipping the count, when kestrel.config.ts cannot be loaded", async () => {
-    const root = await mkdtemp(join(PROJECT_ROOT, "__fixtures__", ".tmp-data-broken-config-test-"));
+    const root = tempDir(".tmp-data-broken-config-test-", join(PROJECT_ROOT, "__fixtures__"));
     projectRoots.push(root);
     await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module" }));
     await writeFile(join(root, "kestrel.config.ts"), "this is not valid TypeScript {{{\n");
@@ -444,7 +444,7 @@ describe("runDataStep: underscore-field counts for a plugin project", () => {
   });
 
   it("names the plugin, as an error, when a detected plugin has no dataModel hook and its own config cannot be loaded without it", async () => {
-    const root = await mkdtemp(join(PROJECT_ROOT, "__fixtures__", ".tmp-data-plugin-broken-config-test-"));
+    const root = tempDir(".tmp-data-plugin-broken-config-test-", join(PROJECT_ROOT, "__fixtures__"));
     projectRoots.push(root);
     await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module" }));
     await writeFile(join(root, "kestrel.config.ts"), "export default presetModuleConfig({ persistenceFile: './data/kestrel.db' });\n");
@@ -569,7 +569,7 @@ describe("runDataStep: data/storage-shape", () => {
   });
 
   it("warns instead of guessing when the installed module has no storage export", async () => {
-    const root = await mkdtemp(join(tmpdir(), "kestrel-upgrade-data-bare-"));
+    const root = tempDir("kestrel-upgrade-data-bare-");
     projectRoots.push(root);
     await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module", dependencies: { "@michaelthielemann/kestrel-media-default": "5.8.1" } }));
     const installed = join(root, "node_modules", "@michaelthielemann", "kestrel-media-default");

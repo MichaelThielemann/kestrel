@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
@@ -13,6 +12,7 @@ import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { checksumKey, createBackupBlobstore, exists, pendingRestoreFile, restoreMarker, versionKey } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const KEY = "backups/kestrel.db";
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
@@ -52,7 +52,7 @@ afterAll(async () => {
 });
 
 async function workDir(): Promise<string> {
-  const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-checksum-"));
+  const dir = tempDir("kestrel-backup-checksum-");
   dirs.push(dir);
   return dir;
 }

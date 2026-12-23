@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Content, ContentDocument, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
@@ -20,6 +19,7 @@ import { err, ok } from "@michaelthielemann/kestrel/result";
 import module, { configSchema } from "./module.ts";
 import { createReferencesDefault, INDEX, type IndexEntry, type References } from "./impl.ts";
 import { collectSchemaRefs } from "./schema-refs.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const model: ContentModel = {
   types: {
@@ -275,7 +275,7 @@ describe("references/default module: schema files", () => {
   }
 
   function tempRoot(): string {
-    const dir = mkdtempSync(join(tmpdir(), "references-schemas-"));
+    const dir = tempDir("references-schemas-");
     dirs.push(dir);
     return dir;
   }

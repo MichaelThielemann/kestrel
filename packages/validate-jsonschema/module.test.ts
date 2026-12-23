@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, it, expect } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -10,8 +9,9 @@ import { ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import module, { configSchema } from "./module.ts";
 import type { Validator } from "./impl.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
-const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-validate-jsonschema-"));
+const dir = tempDir("kestrel-validate-jsonschema-");
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 writeFileSync(join(dir, "blocks.json"), JSON.stringify({ type: "object", additionalProperties: false, properties: { title: { type: "string" } } }));

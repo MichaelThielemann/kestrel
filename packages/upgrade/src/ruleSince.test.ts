@@ -1,5 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -11,13 +10,14 @@ import { mergeRules } from "./pluginRules.ts";
 import type { UpgradeReport } from "./report.ts";
 import { ENGINE_MAJOR, KESTREL_RANGE, SOURCE_MAJOR } from "./ruleHelpers.ts";
 import { DEFAULT_RULES, STANDING_RULES } from "./rules.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const PACKAGE_JSON = join(dirname(fileURLToPath(import.meta.url)), "..", "package.json");
 const NEXT = `${SOURCE_MAJOR + 1}.0.0`;
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-since-"));
+  dir = tempDir("kestrel-upgrade-since-");
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });

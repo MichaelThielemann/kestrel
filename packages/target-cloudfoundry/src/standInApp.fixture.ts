@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { blobstoreOf, type ObjectStore } from "@michaelthielemann/kestrel-ops";
 import { createReplicationSqlite, listReplica, readOrigin, restoreFromBlobs, type PlacedRestore, type Replication } from "@michaelthielemann/kestrel-replication-sqlite/impl";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { isErr } from "@michaelthielemann/kestrel/result";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 /** Prefixes of the stand-in app in its bucket. */
 export interface StandInPrefixes {
@@ -32,7 +32,7 @@ const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
  * generation, acknowledges a promoted one with `applied.json`, and every stop syncs and seals the replica.
  */
 export class StandInApp {
-  readonly dir = mkdtempSync(join(tmpdir(), "kestrel-cf-app-"));
+  readonly dir = tempDir("kestrel-cf-app-");
   readonly file = join(this.dir, "kestrel.db");
   restoredFrom: string | null = null;
   acknowledged: string | null = null;

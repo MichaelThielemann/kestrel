@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { appendFileSync, readFileSync, rmSync, statSync } from "node:fs";
 import type * as FsPromisesModule from "node:fs/promises";
-import { endianness, tmpdir } from "node:os";
+import { endianness } from "node:os";
 import { join } from "node:path";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { DatabaseSync, StatementSync } from "node:sqlite";
@@ -21,6 +21,7 @@ import { createReplicationSqlite, restoreFromBlobs, type Replication, type Repli
 import replication from "./module.ts";
 import { referenceRestore, referenceSnapshot } from "./reference.fixture.ts";
 import { WAL_HEADER_SIZE } from "./wal.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const io = vi.hoisted(() => ({ beforeRead: null as null | ((path: string) => Promise<void> | void) }));
 
@@ -97,7 +98,7 @@ const hang = <T>(value: T) => new Promise<T>((resolve) => hung.push(() => resolv
 type Overrides = { checkpointBytes?: number; checkpointSeconds?: number; snapshotSeconds?: number; retentionSeconds?: number };
 
 function live(overrides: { autoVacuum?: boolean } = {}) {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-snap-"));
+  const dir = tempDir("kestrel-repl-snap-");
   dirs.push(dir);
   const file = join(dir, "live.db");
   const app = new DatabaseSync(file);
@@ -567,7 +568,7 @@ describe("replication/sqlite snapshot of a large database", () => {
 
 describe("replication/sqlite first sync after the process before it was killed", () => {
   it(`copies the WAL that process left behind back into the database off this thread, keeps every synchronous slice of the first sync under 250 ms and holds about one image in memory (${IMAGE_MB} MB image, ${WAL_MB} MB WAL)`, async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-snap-"));
+    const dir = tempDir("kestrel-repl-snap-");
     dirs.push(dir);
     const file = join(dir, "live.db");
     killedWriter(file, IMAGE_MB, WAL_MB);
@@ -597,7 +598,7 @@ describe("replication/sqlite first sync after the process before it was killed",
   }, 600_000);
 
   it("copies the WAL that process left behind back into the database before setup() returns, so a commit right after it starts the WAL over instead of copying it back on this thread", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-snap-"));
+    const dir = tempDir("kestrel-repl-snap-");
     dirs.push(dir);
     const file = join(dir, "live.db");
     killedWriter(file, 4, 24);

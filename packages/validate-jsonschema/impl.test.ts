@@ -1,5 +1,4 @@
-import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, it, expect } from "vitest";
 import { validateContractTests } from "@michaelthielemann/kestrel-contracts/validate.contract.test";
@@ -12,6 +11,7 @@ import { err, isErr, type Err } from "@michaelthielemann/kestrel/result";
 import { createValidator, measure, type Validator } from "./impl.ts";
 import module from "./module.ts";
 import { sanitize, sanitizeBySchema } from "./sanitize.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 function stubLogger(): Logger & { errors: Array<{ message: string; data?: Record<string, unknown> }> } {
   const errors: Array<{ message: string; data?: Record<string, unknown> }> = [];
@@ -25,7 +25,7 @@ function stubLogger(): Logger & { errors: Array<{ message: string; data?: Record
   };
 }
 
-const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-schema-"));
+const dir = tempDir("kestrel-schema-");
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const contractDirs: string[] = [];
@@ -34,7 +34,7 @@ afterAll(() => {
 });
 
 validateContractTests(async (schemas) => {
-  const contractDir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-schema-contract-"));
+  const contractDir = tempDir("kestrel-schema-contract-");
   contractDirs.push(contractDir);
   const files: Record<string, string> = {};
   for (const [target, schema] of Object.entries(schemas)) {
@@ -284,7 +284,7 @@ describe("validate/jsonschema", () => {
   }
 
   it("reloads a changed schema file when watch is enabled, keeping the old schema on a broken update", async () => {
-    const watchDir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-schema-watch-"));
+    const watchDir = tempDir("kestrel-schema-watch-");
     const schemaPath = join(watchDir, "watched.json");
     const original = { type: "object", properties: { html: { type: "string" } }, required: ["html"], additionalProperties: false };
     writeFileSync(schemaPath, JSON.stringify(original));
@@ -309,7 +309,7 @@ describe("validate/jsonschema", () => {
   });
 
   it("picks up an atomic rename-over-file write, twice in a row", async () => {
-    const watchDir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-schema-rename-"));
+    const watchDir = tempDir("kestrel-schema-rename-");
     const schemaPath = join(watchDir, "watched.json");
     writeFileSync(schemaPath, JSON.stringify({ type: "object", properties: { html: { type: "string" } }, required: ["html"], additionalProperties: false }));
     let v: Awaited<ReturnType<typeof createValidator>> | undefined;

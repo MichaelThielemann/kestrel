@@ -1,12 +1,12 @@
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "../packages/core/src/cast.ts";
+import { tempDir } from "../test-fixtures/tempDir.ts";
 
 const SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), "release.mjs");
 
@@ -32,7 +32,7 @@ let distTags: Map<string, Record<string, string>>;
 let failing: Set<string>;
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "kestrel-release-root-"));
+  root = tempDir("kestrel-release-root-");
   out = join(root, "artifacts");
   published = new Map();
   distTags = new Map([["@example/alpha", {}], ["@example/beta", {}]]);

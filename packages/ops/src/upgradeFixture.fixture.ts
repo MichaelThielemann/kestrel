@@ -1,5 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -11,6 +10,7 @@ import { buildDatabase, completeGeneration, listGenerations } from "./replica.ts
 import { runOps, type RunOptions } from "./run.ts";
 import type { ObjectStore } from "./store.ts";
 import type { Target, TargetFacts, TargetStatus } from "./target.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const FIXTURES = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures", "upgrade");
 
@@ -85,7 +85,7 @@ export async function snapshotOnlyGeneration(store: ObjectStore, at: number, dat
  */
 export class FiveEightApp implements Target {
   readonly transport = "promote" as const;
-  readonly dir = mkdtempSync(join(tmpdir(), "kestrel-ops-5.8.1-app-"));
+  readonly dir = tempDir("kestrel-ops-5.8.1-app-");
   readonly file = join(this.dir, "kestrel.db");
   running = false;
   restoredFrom: string | null = null;
@@ -164,7 +164,7 @@ export interface FixtureRun {
 
 /** A project directory whose environment `prod` names the fixture's prefixes in `bucket` and the given target; it records the packages of `manifest`. */
 export function fixtureProject(bucket: MemoryBucket, target: () => Target, manifest: FixtureManifest = fixture): { root: string; run: (args: string[], extra?: Partial<RunOptions>) => Promise<FixtureRun>; answers: (values: Record<string, string>) => string; dispose: () => void } {
-  const root = mkdtempSync(join(tmpdir(), "kestrel-ops-fixture-"));
+  const root = tempDir("kestrel-ops-fixture-");
   const environments = {
     environments: {
       prod: {

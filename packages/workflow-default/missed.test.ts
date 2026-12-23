@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +8,7 @@ import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { bootSite, type Site, type SiteOptions } from "./__fixtures__/site.ts";
 import module from "./module.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const START = 1_800_000_000_000;
 const MINUTE = 60_000;
@@ -25,7 +25,7 @@ async function site(options: SiteOptions = {}): Promise<Site> {
 }
 
 function databaseFile(): string {
-  const dir = mkdtempSync(join(tmpdir(), "kestrel-missed-schedule-"));
+  const dir = tempDir("kestrel-missed-schedule-");
   dirs.push(dir);
   return join(dir, "site.db");
 }

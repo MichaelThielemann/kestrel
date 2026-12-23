@@ -1,5 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -12,6 +11,7 @@ import type { LoadedProject, LoadIssue, RuleContext } from "./plugin.ts";
 import type { Edit } from "./report.ts";
 import { readFileOrUndefined } from "./rules.ts";
 import { queueOfferRule } from "./ruleQueueOffer.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const PERSISTENCE = defineContract<{ x(): void }>()("persistence@2", ["x"]);
 
@@ -21,7 +21,7 @@ function persistenceModule(): ModuleDefinition {
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-queue-offer-"));
+  dir = tempDir("kestrel-upgrade-queue-offer-");
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });

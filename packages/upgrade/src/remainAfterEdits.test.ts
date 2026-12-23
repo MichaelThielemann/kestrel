@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,6 +8,7 @@ import { runCli } from "./cli-run.ts";
 import { deliveryModulePlugin } from "./deliveryModulePlugin.fixture.ts";
 import type { UpgradePlugin } from "./plugin.ts";
 import { ENGINE_MAJOR, KESTREL_RANGE } from "./ruleHelpers.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PACKAGES_DIR = resolve(HERE, "..", "..");
@@ -126,7 +126,7 @@ describe("fix preview when an edit adds a package the project does not have inst
   });
 
   it("never counts a boot it could not load, names the missing package, and lists the unverified boot findings", async () => {
-    dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-missing-pkg-"));
+    dir = tempDir("kestrel-upgrade-missing-pkg-");
     await projectMissingEventsDirect(dir);
     const { lines } = await runFixWithoutWorkspaceFallback(dir);
     expect(lines.some((l) => l.startsWith("after these edits:"))).toBe(false);
@@ -135,7 +135,7 @@ describe("fix preview when an edit adds a package the project does not have inst
   });
 
   it("stays on the existing install-it-then-run-fix-again line under --fail-on warning, without a spurious preview/edit-refused finding or exit", async () => {
-    dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-missing-pkg-warn-"));
+    dir = tempDir("kestrel-upgrade-missing-pkg-warn-");
     await projectMissingEventsDirect(dir);
     const { lines, exitCode } = await runFixWithoutWorkspaceFallback(dir, ["--json", "--fail-on", "warning"]);
     const reportLine = lines.find((l) => l.startsWith("{"));

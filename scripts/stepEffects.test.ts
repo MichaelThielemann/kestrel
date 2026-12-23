@@ -1,5 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
@@ -7,10 +6,11 @@ import { boot, loadConfig, loadModules, loadPipelines, silentLogger, type Module
 import { stepPrefix } from "../packages/core/src/defineModule.ts";
 import { PLACEHOLDER_ARG, StepRegistry, type RegisteredStep } from "../packages/core/src/registry.ts";
 import { withDataIn } from "./exampleData.ts";
+import { tempDir } from "../test-fixtures/tempDir.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const example = join(root, "examples", "minimal");
-const data = mkdtempSync(join(tmpdir(), "kestrel-step-effects-"));
+const data = tempDir("kestrel-step-effects-");
 afterAll(() => rmSync(data, { recursive: true, force: true }));
 
 function isModule(value: unknown): value is ModuleDefinition {

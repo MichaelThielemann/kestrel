@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -14,6 +13,7 @@ import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { checksumDocument, checksumKey, createReplicationSqlite, restoreFromBlobs, type Replication, type Signing } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const KEY = "a-signing-key-of-at-least-thirty-two-characters";
 const OTHER_KEY = "another-signing-key-of-at-least-thirty-two-characters";
@@ -65,7 +65,7 @@ function rows(file: string): number {
 }
 
 async function replica(signingKey: string | undefined) {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-signature-"));
+  const dir = tempDir("kestrel-repl-signature-");
   dirs.push(dir);
   const file = join(dir, "live.db");
   const app = new DatabaseSync(file);

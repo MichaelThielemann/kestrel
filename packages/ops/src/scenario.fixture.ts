@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
@@ -8,11 +7,12 @@ import { createHarness, LOCATION, PREFIXES, SECRETS } from "./harness.fixture.ts
 import { fromJsonl, keys } from "./layout.ts";
 import type { BlobEntry, SiteEntry } from "./layout.ts";
 import { stableList, type ObjectStore } from "./store.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 function backupRows(data: Uint8Array): Record<string, unknown[]> {
-  const dir = mkdtempSync(join(tmpdir(), "kestrel-ops-rows-"));
+  const dir = tempDir("kestrel-ops-rows-");
   try {
     const file = join(dir, "db.sqlite");
     writeFileSync(file, data);

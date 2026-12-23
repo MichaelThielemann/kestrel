@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -11,6 +10,7 @@ import { failure } from "@michaelthielemann/kestrel/errors";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { err, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { createReplicationSqlite, listReplica, restoreFromBlobs, type Replication } from "./impl.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const IO_FAILED = { message: "disk I/O error", errcode: 778 };
 const DISK_FULL = { message: "database or disk is full", errcode: 13 };
@@ -72,7 +72,7 @@ interface LogLine {
 }
 
 function setup(overrides: Partial<Parameters<typeof createReplicationSqlite>[0]> = {}, options: { copyBackBytes?: number; checkIntervalMs?: number } = {}) {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-back-"));
+  const dir = tempDir("kestrel-repl-back-");
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, "live.db");
   const app = new DatabaseSync(file);
@@ -567,7 +567,7 @@ const LIMITED = `
 
 describe.skipIf(process.platform !== "linux")("replication/sqlite under a real limit on the size of the database file", () => {
   it("keeps running, ships every row and names the reason", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-limit-"));
+    const dir = tempDir("kestrel-repl-limit-");
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
     const impl = fileURLToPath(new URL("./impl.ts", import.meta.url));
     const run = spawnSync("bash", ["-c", 'ulimit -f 1700; exec "$@"', "bash", process.execPath, "--disable-warning=ExperimentalWarning", "--input-type=module", "-e", LIMITED, impl, dir], { encoding: "utf8", timeout: 60_000 });

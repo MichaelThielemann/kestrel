@@ -1,7 +1,6 @@
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { appendFileSync, readFileSync, rmSync, statSync } from "node:fs";
 import type * as FsModule from "node:fs";
 import type * as FsPromisesModule from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { Worker } from "node:worker_threads";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -12,6 +11,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { createReplicationSqlite, restoreFromBlobs, type Replication } from "./impl.ts";
 import { FRAME_HEADER_SIZE, frameSize, parseWalHeader, WAL_HEADER_SIZE } from "./wal.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const io = vi.hoisted(() => ({ reads: [] as Array<{ path: string | null; requested: number; read: number }>, fds: new Map<number, string>() }));
 
@@ -102,7 +102,7 @@ afterEach(() => {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function setup(overrides: { checkpointBytes?: number; checkpointSeconds?: number } = {}, options: { checkIntervalMs?: number } = {}, blobs = memoryBlobs()) {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-inc-"));
+  const dir = tempDir("kestrel-repl-inc-");
   dirs.push(dir);
   const file = join(dir, "live.db");
   const app = new DatabaseSync(file);

@@ -1,6 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -10,6 +9,7 @@ import { loadHostPlugins, satisfiesCaret, scanHosts, selectHostPlugin } from "./
 import { PLUGIN_API_MIN, PLUGIN_API_VERSION, type OpsFacts, type UpgradePlugin } from "./plugin.ts";
 import type { UpgradeReport } from "./report.ts";
 import { toolVersion } from "./versions.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const VERSION = toolVersion();
 const MAJOR = Number(VERSION.split(".")[0]);
@@ -18,7 +18,7 @@ const OLDER = `^${MAJOR - 1}.0.0`;
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-hosts-"));
+  dir = tempDir("kestrel-upgrade-hosts-");
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });

@@ -1,6 +1,5 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -8,6 +7,7 @@ import { insertPipelineStep } from "./edits.ts";
 import { runUpgradeCli, type Rule, type UpgradePlugin } from "./plugin.ts";
 import type { UpgradeReport } from "./report.ts";
 import { KESTREL_RANGE } from "./ruleHelpers.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const PIPELINE = "retryReassignRevisionAuthor";
 const QUESTION = `verify-path:${PIPELINE}`;
@@ -48,7 +48,7 @@ export default definePipeline({
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-interactive-"));
+  dir = tempDir("kestrel-upgrade-interactive-");
   await mkdir(join(dir, "pipelines"));
   await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", private: true, dependencies: { "@michaelthielemann/kestrel": KESTREL_RANGE }, devDependencies: { "@michaelthielemann/kestrel-cli": KESTREL_RANGE } }, null, 2));
   await writeFile(join(dir, "host.config.ts"), "export default {};\n");

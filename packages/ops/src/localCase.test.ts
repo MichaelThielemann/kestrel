@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHarness, PREFIXES, type Harness } from "./harness.fixture.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const filesystem = vi.hoisted(() => ({ caseInsensitive: false }));
 
@@ -21,7 +21,7 @@ vi.mock("node:fs", async (importOriginal) => {
 });
 
 function temporaryDirectoryIgnoresCase(): boolean {
-  const dir = fs.mkdtempSync(join(tmpdir(), "kestrel-ops-case-probe-"));
+  const dir = tempDir("kestrel-ops-case-probe-");
   try {
     fs.writeFileSync(join(dir, "probe-a"), "");
     return fs.existsSync(join(dir, "probe-A"));

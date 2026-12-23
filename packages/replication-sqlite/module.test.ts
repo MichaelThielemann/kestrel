@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +19,7 @@ import { err, ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { checksumDocument, checksumKey, REPLICATION_NOTE_SCHEMA, restoreFromBlobs, type Replication } from "./impl.ts";
 import module, { configSchema, REPLICATION_NOTE_CODES } from "./module.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 function fakeBlobs(): Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }> } {
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
@@ -71,7 +71,7 @@ afterEach(() => {
 });
 
 async function boot(): Promise<{ instance: Replication; blobs: ReturnType<typeof fakeBlobs> }> {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-mod-"));
+  const dir = tempDir("kestrel-repl-mod-");
   dirs.push(dir);
   const file = join(dir, "live.db");
   const app = new DatabaseSync(file);
@@ -179,7 +179,7 @@ describe("replication/sqlite checkRestored", () => {
   }
 
   it("answers the start of the boot that applied a prepared restore, in that boot and every later one, and null for a rebuild of a missing file", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-restored-"));
+    const dir = tempDir("kestrel-repl-restored-");
     dirs.push(dir);
     const file = join(dir, "live.db");
     const app = new DatabaseSync(file);
@@ -206,7 +206,7 @@ describe("replication/sqlite checkRestored", () => {
   });
 
   it("leaves a prepared restore whose record could not be written to the next start", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-unrecorded-"));
+    const dir = tempDir("kestrel-repl-unrecorded-");
     dirs.push(dir);
     const file = join(dir, "live.db");
     const app = new DatabaseSync(file);
@@ -235,7 +235,7 @@ describe("replication/sqlite checkRestored", () => {
 });
 
 function freshDir(): string {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-layout-"));
+  const dir = tempDir("kestrel-repl-layout-");
   dirs.push(dir);
   return dir;
 }

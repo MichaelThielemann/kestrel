@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { hostname, tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +9,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { instanceLockFile, type InstanceLock } from "@michaelthielemann/kestrel/instanceLock";
 import { acquireInstanceLock } from "./instance-lock.ts";
+import { tempDir } from "../../../../test-fixtures/tempDir.ts";
 
 const LOCK_MODULE = new URL("./instance-lock.ts", import.meta.url).href;
 
@@ -52,7 +53,7 @@ function reasonOf(err: unknown): string {
 }
 
 beforeEach(() => {
-  dir = realpathSync(mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-instance-lock-")));
+  dir = realpathSync(tempDir("kestrel-instance-lock-"));
   file = join(dir, "app.db");
 });
 

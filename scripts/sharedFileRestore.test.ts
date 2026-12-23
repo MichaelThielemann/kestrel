@@ -1,5 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, it, expect } from "vitest";
@@ -16,6 +15,7 @@ import { checksumKey as backupChecksumKey, type Backup } from "../packages/backu
 import replicationSqlite, { configSchema as replicationConfigSchema } from "../packages/replication-sqlite/module.ts";
 import { checksumDocument, checksumKey as replicaChecksumKey, type Replication } from "../packages/replication-sqlite/impl.ts";
 import { fileBirthMs, freshnessOf, reportedRestoreAt, restoreSidecar } from "../packages/contracts/src/helpers/restore-sidecar.ts";
+import { tempDir } from "../test-fixtures/tempDir.ts";
 
 function placeChecksummed(blobs: Map<string, Uint8Array>, key: string, data: Uint8Array): void {
   blobs.set(key, data);
@@ -69,7 +69,7 @@ function deps(blobs: Blobstore, root: string, bootStartedAt: number): Deps {
 }
 
 function emptySqliteDb(): Uint8Array {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-shared-seed-"));
+  const dir = tempDir("kestrel-shared-seed-");
   const file = join(dir, "seed.db");
   const db = new DatabaseSync(file);
   db.close();
@@ -87,7 +87,7 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
   for (const order of ["replication-first", "backup-first"] as const) {
     it(`boots cleanly on a fresh disk with a restore point for both, exactly one restore happening (${order})`, async () => {
       const bootStartedAt = Date.now();
-      const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-shared-"));
+      const dir = tempDir("kestrel-shared-");
       dirs.push(dir);
       const file = join(dir, "kestrel.db");
       const blobs = fakeBlobs();
@@ -117,7 +117,7 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
   }
 
   it("shares one instance lock on the file and gives it up with the last of the two teardowns", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-shared-"));
+    const dir = tempDir("kestrel-shared-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     const lockFile = instanceLockFile(file) ?? "";
@@ -137,7 +137,7 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
   });
 
   it("refuses allowConcurrentProcesses on one of the two modules and not on the other as a configuration error", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-shared-"));
+    const dir = tempDir("kestrel-shared-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     const blobs = fakeBlobs();
@@ -157,7 +157,7 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
 
   it("still fails when the file turned up fresh this boot without either module having restored it", async () => {
     const bootStartedAt = Date.now();
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-shared-"));
+    const dir = tempDir("kestrel-shared-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     const db = new DatabaseSync(file);
@@ -173,7 +173,7 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
   });
 
   it("restores a WAL database that was backed up from its snapshot, with every row, and leaves the sidecar in its established form", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-shared-"));
+    const dir = tempDir("kestrel-shared-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     const snapshot = join(dir, "snapshot.db");
@@ -221,7 +221,7 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
     for (const module of ["backup", "replication"] as const) {
       it(`${module} recognizes a ${form} sidecar of this boot on a file that turned up fresh, and refuses the same file without it`, async () => {
         const bootStartedAt = Date.now();
-        const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-shared-"));
+        const dir = tempDir("kestrel-shared-");
         dirs.push(dir);
         const file = join(dir, "kestrel.db");
         const db = new DatabaseSync(file);

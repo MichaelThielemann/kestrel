@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { localTarget } from "./target.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const copies = vi.hoisted(() => ({ cutAfter: null as number | null }));
 
@@ -22,7 +22,7 @@ describe("the local target placing a restored database", () => {
   let root: string;
 
   beforeEach(() => {
-    root = fs.mkdtempSync(join(tmpdir(), "kestrel-ops-install-"));
+    root = tempDir("kestrel-ops-install-");
     fs.mkdirSync(join(root, "app"));
     fs.writeFileSync(join(root, "restored.db"), "a restored database of some length");
   });

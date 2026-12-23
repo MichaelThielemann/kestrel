@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const IMPL = fileURLToPath(new URL("./impl.ts", import.meta.url));
 const PERSISTENCE = fileURLToPath(new URL("../persistence-sqlite/impl.ts", import.meta.url));
@@ -100,7 +100,7 @@ function rowsIn(file: string): unknown {
 }
 
 function serve(scenario: "opened-elsewhere" | "opened-while-writing" | "wal-removed"): { report: unknown; file: string } {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-second-"));
+  const dir = tempDir("kestrel-repl-second-");
   dirs.push(dir);
   const file = join(dir, "live.db");
   const run = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--input-type=module", "-e", SERVER, IMPL, PERSISTENCE, file, scenario], { encoding: "utf8", timeout: 60_000 });

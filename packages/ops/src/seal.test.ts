@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
@@ -8,6 +7,7 @@ import { jsonBytes } from "./layout.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 import { buildDatabase, listGenerations, sealOf } from "./replica.ts";
 import { createHarness, PREFIXES } from "./harness.fixture.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 function hide(bucket: MemoryBucket, key: string, listings: number): void {
   const object = bucket.objects.get(key);
@@ -280,7 +280,7 @@ describe("segment numbers", () => {
           return null;
         },
       };
-      const dir = mkdtempSync(join(tmpdir(), "kestrel-ops-throwing-"));
+      const dir = tempDir("kestrel-ops-throwing-");
       try {
         await buildDatabase(store, "database/", listed, join(dir, "built.db"));
         return null;
@@ -301,7 +301,7 @@ describe("segment numbers", () => {
     await store.put(segment(2), new Uint8Array([4]));
     const [listed] = await listGenerations(store, "database/");
     if (!listed) throw new Error("a generation expected");
-    const dir = mkdtempSync(join(tmpdir(), "kestrel-ops-gap-"));
+    const dir = tempDir("kestrel-ops-gap-");
     try {
       await expect(buildDatabase(store, "database/", listed, join(dir, "built.db"))).rejects.toThrow(`generation ${gen} lacks segment 1 of the 3 its listing numbers`);
     } finally {
@@ -340,7 +340,7 @@ describe("segment numbers", () => {
 
 describe("local target", () => {
   it("finds the replication runtime an app gets through another package, also in a nested node_modules", async () => {
-    const root = mkdtempSync(join(tmpdir(), "kestrel-ops-runtime-"));
+    const root = tempDir("kestrel-ops-runtime-");
     try {
       const app = join(root, "app");
       const layer = join(app, "node_modules", "@example", "layer");

@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -7,11 +6,12 @@ import { createHarness } from "./harness.fixture.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 import { OpsError } from "./errors.ts";
 import { lossReport } from "./sqlite.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 describe("loss report", () => {
   let dir: string;
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "kestrel-ops-loss-"));
+    dir = tempDir("kestrel-ops-loss-");
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 

@@ -1,15 +1,15 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SourceRuleContext } from "./plugin.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
 import { replicaSiteIdRule } from "./ruleReplicaSiteId.ts";
 import { DEFAULT_RULES, readFileOrUndefined } from "./rules.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-site-id-"));
+  dir = tempDir("kestrel-upgrade-site-id-");
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });

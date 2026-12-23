@@ -1,11 +1,11 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import type { StorageReason } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createBackupBlobstore, versionKey } from "./impl.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const roots: string[] = [];
 
@@ -20,7 +20,7 @@ const CAUSES: Array<[name: string, cause: Error, reason: StorageReason]> = [
 ];
 
 it.each(CAUSES)("a backup after %s fails with the reason, and the next run writes a backup a restore accepts", async (_name, cause, reason) => {
-  const root = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-outage-"));
+  const root = tempDir("kestrel-backup-outage-");
   roots.push(root);
   await writeFile(join(root, "snapshot.db"), "content");
   const clock = { t: Date.UTC(2026, 0, 1) };

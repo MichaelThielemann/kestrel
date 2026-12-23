@@ -1,7 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -9,6 +8,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { s3Store, type S3Store } from "@michaelthielemann/kestrel-ops";
 import { FakeCloudFoundry, type FakeCfApp } from "./src/fakeCloudFoundry.fixture.ts";
 import { StandInApp, type StandInPrefixes } from "./src/standInApp.fixture.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const endpoint = process.env.KESTREL_S3_ENDPOINT;
 if (process.env.KESTREL_S3_REQUIRED === "1" && !endpoint) throw new Error("KESTREL_S3_REQUIRED=1 needs KESTREL_S3_ENDPOINT; pnpm test:s3 starts MinIO and sets it");
@@ -35,7 +35,7 @@ const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 const decode = (data: Uint8Array | null): string => new TextDecoder().decode(data ?? new Uint8Array());
 
 function backupRows(data: Uint8Array): Record<string, unknown[]> {
-  const dir = mkdtempSync(join(tmpdir(), "kestrel-cf-rows-"));
+  const dir = tempDir("kestrel-cf-rows-");
   try {
     const file = join(dir, "db.sqlite");
     writeFileSync(file, data);
@@ -89,7 +89,7 @@ describe.skipIf(!endpoint)("kestrel backup, restore and status on a Cloud Foundr
 
   beforeEach(async () => {
     const prefix = `cf-e2e/${Date.now()}-${randomBytes(4).toString("hex")}/`;
-    root = mkdtempSync(join(tmpdir(), "kestrel-cf-e2e-"));
+    root = tempDir("kestrel-cf-e2e-");
     store = s3Store({ bucket, prefix, endpoint, region: "us-east-1", forcePathStyle: true, accessKeyId, secretAccessKey });
     app = new StandInApp(store, PREFIXES);
     cf = new FakeCloudFoundry();

@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -14,6 +13,7 @@ import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { checksumDocument, checksumKey, createReplicationSqlite, restoreFromBlobs, type Replication } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 function store(): Blobstore & { blobs: Map<string, Uint8Array>; failPut(match: (key: string) => boolean): void } {
   const blobs = new Map<string, Uint8Array>();
@@ -56,7 +56,7 @@ afterEach(() => {
 });
 
 function freshDir(): string {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-checksum-"));
+  const dir = tempDir("kestrel-repl-checksum-");
   dirs.push(dir);
   return dir;
 }

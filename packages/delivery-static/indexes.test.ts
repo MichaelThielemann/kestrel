@@ -1,6 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
@@ -19,6 +18,7 @@ import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { INDEXES_STALE, LLMS_STALE, STATE, STATUS, createDeliveryStatic, type Delivery, type StatusRow } from "./impl.ts";
 import { buildRobotsTxt, buildSitemapXml, dedupeEntries, normalizeSiteUrl, pageUrl, sitemapUrls, type IndexEntry } from "./indexes.ts";
 import { configSchema } from "./module.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 describe("site URL normalisation", () => {
   it("keeps a base path, strips trailing slashes, lower-cases the host and drops a default port", () => {
@@ -464,7 +464,7 @@ describe("delivery.exportIndexes", () => {
     expectOk(await noindex.delivery.exportIndexes());
     const nothing = await harness();
     expectOk(await nothing.delivery.exportIndexes());
-    const dir = mkdtempSync(join(tmpdir(), "delivery-sitemap-"));
+    const dir = tempDir("delivery-sitemap-");
     try {
       writeFileSync(join(dir, "xhtml-link.xsd"), XHTML_LINK_XSD);
       writeFileSync(join(dir, "sitemap.xsd"), SITEMAP_XSD);

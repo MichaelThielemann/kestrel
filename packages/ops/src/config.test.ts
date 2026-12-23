@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checksumDocument, checksumKey } from "@michaelthielemann/kestrel-replication-sqlite/impl";
 import { describe, expect, it } from "vitest";
@@ -7,6 +6,7 @@ import { createHarness, LOCATION, PREFIXES, SECRETS } from "./harness.fixture.ts
 import { environmentProblems, loadEnvironments, type Environment } from "./environments.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 import type { TargetDeps } from "./target.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const env = (app: Partial<Environment["app"]>, backups = "kestrel-backups/"): Environment => ({
   production: true,
@@ -57,7 +57,7 @@ describe("environment checks", () => {
 describe("--answers", () => {
   it("reads a relative answers file from the directory the tool was called in, also when the environments file lies elsewhere, as in a bundle", async () => {
     const h = createHarness({ store: memoryStore(new MemoryBucket("answers-cwd")) });
-    const caller = mkdtempSync(join(tmpdir(), "kestrel-ops-caller-"));
+    const caller = tempDir("kestrel-ops-caller-");
     const before = process.cwd();
     try {
       await h.app.start();

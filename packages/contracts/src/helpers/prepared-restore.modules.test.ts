@@ -1,10 +1,10 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import type * as Fs from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyPreparedRestores } from "./prepared-restore.ts";
+import { tempDir } from "../../../../test-fixtures/tempDir.ts";
 
 const stop = vi.hoisted(() => ({ after: Number.POSITIVE_INFINITY, done: 0 }));
 
@@ -41,7 +41,7 @@ function rows(file: string): number {
 }
 
 function prepared(): { dir: string; file: string } {
-  const dir = mkdtempSync(join(tmpdir(), "kestrel-restore-modules-"));
+  const dir = tempDir("kestrel-restore-modules-");
   dirs.push(dir);
   const file = join(dir, "app.db");
   database(file, 3);

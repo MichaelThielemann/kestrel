@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -7,6 +6,7 @@ import { boot, type Kestrel } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { KestrelConfigInput } from "@michaelthielemann/kestrel/defineConfig";
 import { loadConfig, loadModules, loadPipelines } from "@michaelthielemann/kestrel/load";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const root = dirname(fileURLToPath(import.meta.url));
 
@@ -38,7 +38,7 @@ describe("examples/minimal: news with a publish workflow", () => {
 
   beforeAll(async () => {
     const loaded = await loadConfig(join(root, "kestrel.config.ts"));
-    dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-workflow-"));
+    dataDir = tempDir("kestrel-minimal-workflow-");
     const config: KestrelConfigInput = {
       ...loaded,
       http: { ...boundaryCast<Record<string, unknown>>(loaded.http, "host"), port: 0, host: "127.0.0.1" },

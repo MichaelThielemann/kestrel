@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const IMPL = fileURLToPath(new URL("./impl.ts", import.meta.url));
 
@@ -47,7 +47,7 @@ afterEach(() => {
 });
 
 function syncAlone(mode: "open" | "checkpoint"): { status: number | null; stdout: string; stderr: string } {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-alone-"));
+  const dir = tempDir("kestrel-repl-alone-");
   dirs.push(dir);
   const run = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--input-type=module", "-e", SCRIPT, IMPL, join(dir, "live.db"), mode], { encoding: "utf8", timeout: 60_000 });
   return { status: run.status, stdout: run.stdout, stderr: run.stderr };

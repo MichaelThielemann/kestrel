@@ -1,5 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -8,11 +7,12 @@ import type { LoadedProject, RuleContext } from "./plugin.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
 import { HARDENING_RULES, queryBodyMemberRule, userCleanupGuardRule } from "./ruleHardening.ts";
 import { DEFAULT_RULES, readFileOrUndefined } from "./rules.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 const AUTHN_MULTI = "@michaelthielemann/kestrel-authn-multi";
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-hardening-"));
+  dir = tempDir("kestrel-upgrade-hardening-");
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });

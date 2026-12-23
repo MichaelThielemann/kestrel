@@ -1,5 +1,4 @@
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
@@ -19,6 +18,7 @@ import { DEFAULT_DECODE_ONCE_MAX_BYTES, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_REND
 import type { PixelCrop } from "./framing.ts";
 import type { Renderer } from "./generate.ts";
 import type { Size } from "./sizes.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 type MemoryBlobs = Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }> };
 
@@ -596,7 +596,7 @@ describe("images/default ?v= of a re-rendered variant", () => {
       expectOk(await images.generate("m1"));
     }
     expect(await squarePath(w, images)).toMatch(VERSIONED_SQUARE);
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "images-export-"));
+    const dir = tempDir("images-export-");
     try {
       expect(expectOk(await images.exportTo(dir)).written).toBe(1);
       const files = await readdir(dir, { recursive: true });

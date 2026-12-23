@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
@@ -18,6 +17,7 @@ import { ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { checksumDocument, checksumKey, type Backup } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 function fakeBlobstore(): Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }> } {
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
@@ -67,7 +67,7 @@ afterEach(async () => {
 });
 
 async function boot(): Promise<Backup> {
-  const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-mod-"));
+  const dir = tempDir("kestrel-backup-mod-");
   dirs.push(dir);
   const file = join(dir, "kestrel.db");
   await writeFile(file, "hello");
@@ -129,7 +129,7 @@ function writeResult(result: unknown): Step {
 
 describe("backup/blobstore run without a snapshot", () => {
   it("answers 500, not retryable, and uploads nothing while the -wal file of the source holds data", async () => {
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-run-"));
+    const dir = tempDir("kestrel-backup-run-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     await writeFile(file, "hello");
@@ -149,7 +149,7 @@ describe("backup/blobstore run without a snapshot", () => {
 
 describe("backup/blobstore setup warnings", () => {
   async function setupWith(extra: Record<string, unknown>): Promise<string[]> {
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-warn-"));
+    const dir = tempDir("kestrel-backup-warn-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     await writeFile(file, "hello");
@@ -189,7 +189,7 @@ describe("backup/blobstore checkRestored", () => {
   }
 
   it("answers the start of the boot that restored the file, from a prepared restore or a missing file, in that boot and every later one", async () => {
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-restored-"));
+    const dir = tempDir("kestrel-backup-restored-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     const blobs = fakeBlobstore();
@@ -216,7 +216,7 @@ describe("backup/blobstore checkRestored", () => {
   });
 
   it("leaves a restore whose record could not be written to the next start", async () => {
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-unrecorded-"));
+    const dir = tempDir("kestrel-backup-unrecorded-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     const blobs = fakeBlobstore();
@@ -299,7 +299,7 @@ describe("backup/blobstore instance lock", () => {
   });
 
   async function freshDir(): Promise<string> {
-    const dir = realpathSync(await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-lock-")));
+    const dir = realpathSync(tempDir("kestrel-backup-lock-"));
     dirs.push(dir);
     return dir;
   }

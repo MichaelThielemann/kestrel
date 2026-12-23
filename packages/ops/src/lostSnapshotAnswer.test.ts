@@ -1,6 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,6 +9,7 @@ import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testin
 import { createReplicationSqlite, restoreFromBlobs } from "@michaelthielemann/kestrel-replication-sqlite/impl";
 import { s3Server } from "./fakeS3Server.fixture.ts";
 import { MemoryBucket } from "./memoryStore.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const cleanups: Array<() => void> = [];
 
@@ -64,7 +64,7 @@ describe("a snapshot whose first upload was stored and lost its answer", () => {
     const { server, state } = losingServer(bucket, refusal);
     const store = createBlobstoreS3({ bucket: bucket.name, prefix: "", region: "us-east-1", endpoint: `http://127.0.0.1:${await portOf(server)}`, forcePathStyle: true, accessKeyId: "test", secretAccessKey: "test" });
     cleanups.push(() => store.close());
-    const dir = mkdtempSync(join(tmpdir(), "kestrel-lost-answer-"));
+    const dir = tempDir("kestrel-lost-answer-");
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
     const file = join(dir, "live.db");
     const app = new DatabaseSync(file);

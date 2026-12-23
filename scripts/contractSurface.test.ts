@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { afterEach, describe, expect, it } from "vitest";
 import { applyFreeze, applyToolchain, compareSurface, computeHashes, CONTRACTS_DIR, contractCompilerOptions, readSurface, releaseSurface, TOOLCHAIN, trackedFiles, UNFROZEN_FILES, type Surface } from "./contractSurface.ts";
+import { tempDir } from "../test-fixtures/tempDir.ts";
 
 describe("the frozen contract surface", () => {
   it("matches the hashes recorded in packages/contracts/surface.json", () => {
@@ -35,7 +35,7 @@ const SUITE = 'export function storeTests(make: () => unknown): void {\n  if (ma
 const dirs: string[] = [];
 
 function hashesOf(files: Record<string, string>): Record<string, string> {
-  const dir = mkdtempSync(join(tmpdir(), "contract-surface-"));
+  const dir = tempDir("contract-surface-");
   dirs.push(dir);
   for (const [name, text] of Object.entries(files)) {
     mkdirSync(join(dir, name, ".."), { recursive: true });

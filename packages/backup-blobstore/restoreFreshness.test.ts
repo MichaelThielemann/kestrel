@@ -1,5 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, describe, it, expect } from "vitest";
 import { BLOBSTORE, type Blobstore, type BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
@@ -13,6 +12,7 @@ import { checksumDocument, checksumKey, type Backup } from "./impl.ts";
 import { fileBirthMs, freshnessOf, markRestoredThisBoot } from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
 import { checkSkippedRestore } from "./restoreFreshness.ts";
 import module from "./module.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 function fakeBlobstore(): Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }> } {
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
@@ -120,7 +120,7 @@ describe("freshnessOf", () => {
 describe("backup/blobstore module setup: restore-on-start skip check", () => {
   it("setup() rejects when the file was created during this boot while a restore point exists", async () => {
     const bootStartedAt = Date.now();
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-fresh-"));
+    const dir = tempDir("kestrel-backup-fresh-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     await writeFile(file, "live");
@@ -145,7 +145,7 @@ describe("backup/blobstore module setup: restore-on-start skip check", () => {
 
   it("does not reject a file it just restored from a pending marker in this same setup() call", async () => {
     const bootStartedAt = Date.now();
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-fresh-"));
+    const dir = tempDir("kestrel-backup-fresh-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     const blobs = fakeBlobstore();
@@ -162,7 +162,7 @@ describe("backup/blobstore module setup: restore-on-start skip check", () => {
 describe("checkSkippedRestore: the restore sidecar", () => {
   it("skips a fresh, restore-point-holding file another module already restored in this boot", async () => {
     const bootStartedAt = Date.now();
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-check-"));
+    const dir = tempDir("kestrel-backup-check-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     await writeFile(file, "live");
@@ -177,7 +177,7 @@ describe("checkSkippedRestore: the restore sidecar", () => {
 
   it("ignores a sidecar left by a different boot and judges freshness normally", async () => {
     const bootStartedAt = Date.now();
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-check-"));
+    const dir = tempDir("kestrel-backup-check-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     await writeFile(file, "live");
@@ -191,7 +191,7 @@ describe("checkSkippedRestore: the restore sidecar", () => {
 
 describe("checkSkippedRestore", () => {
   it("rejects when the stubbed birth time is at or after this boot's start, without needing the file system's birth time to be reliable", async () => {
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-check-"));
+    const dir = tempDir("kestrel-backup-check-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     await writeFile(file, "live");
@@ -202,7 +202,7 @@ describe("checkSkippedRestore", () => {
   });
 
   it("logs and stays clean, with no blobstore call, when the stubbed birth time is before this boot's start", async () => {
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-check-"));
+    const dir = tempDir("kestrel-backup-check-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     await writeFile(file, "live");
@@ -212,7 +212,7 @@ describe("checkSkippedRestore", () => {
   });
 
   it("logs that the order is not checked when the birth time is unavailable, with no blobstore call, and stays clean", async () => {
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-check-"));
+    const dir = tempDir("kestrel-backup-check-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     await writeFile(file, "live");
@@ -222,7 +222,7 @@ describe("checkSkippedRestore", () => {
   });
 
   it("stays quiet when no restore point exists, whatever the birth time", async () => {
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-check-"));
+    const dir = tempDir("kestrel-backup-check-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     await writeFile(file, "live");
@@ -233,7 +233,7 @@ describe("checkSkippedRestore", () => {
   });
 
   it("fails the boot when the blobstore cannot be asked whether a restore point exists for a fresh file", async () => {
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-check-"));
+    const dir = tempDir("kestrel-backup-check-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     await writeFile(file, "live");
@@ -242,7 +242,7 @@ describe("checkSkippedRestore", () => {
 
   it("uses the real fileBirthMs by default; nothing to assert where the file system reports none", async () => {
     const bootStartedAt = Date.now();
-    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-check-"));
+    const dir = tempDir("kestrel-backup-check-");
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     await writeFile(file, "live");

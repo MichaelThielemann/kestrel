@@ -1,8 +1,7 @@
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { isErr } from "@michaelthielemann/kestrel/result";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const LEGACY_SCHEMA = {
   name: "string",
@@ -31,7 +30,7 @@ export interface LegacyRow {
 }
 
 export function legacyQueueFile(): string {
-  return join(mkdtempSync(join(tmpdir(), "kestrel-events-queue-")), "queue.db");
+  return join(tempDir("kestrel-events-queue-"), "queue.db");
 }
 
 /** Creates a SQLite file with the 5.x `events_queue` column set (no `pipeline`) and inserts the given rows. */

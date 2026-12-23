@@ -1,5 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -11,12 +10,13 @@ import type { UpgradeReport } from "./report.ts";
 import { ENGINE_MAJOR, upgradingDocs } from "./ruleHelpers.ts";
 import { cronSyntaxRule } from "./ruleCron.ts";
 import { DEFAULT_RULES, readFileOrUndefined } from "./rules.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), "..", "__fixtures__", "cron-6.1");
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-cron-"));
+  dir = tempDir("kestrel-upgrade-cron-");
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });

@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
@@ -10,9 +9,10 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Context, Step } from "@michaelthielemann/kestrel/context";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { createPersistenceSqlite, type PersistenceSqlite } from "./impl.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 function tempFile(): { file: string; cleanup: () => void } {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-sqlite-acceptance-"));
+  const dir = tempDir("kestrel-sqlite-acceptance-");
   return { file: join(dir, "t.db"), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 

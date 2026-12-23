@@ -1,6 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -11,6 +10,7 @@ import { runDataStep } from "./data.ts";
 import { columnTypeFindings, CONTENT_FIELD_STORAGE, storageTypeOf } from "./dataColumnType.ts";
 import type { DataContentModel } from "./plugin.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const PROJECT_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -18,7 +18,7 @@ let dir: string;
 let file: string;
 const projectRoots: string[] = [];
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-column-type-"));
+  dir = tempDir("kestrel-upgrade-column-type-");
   file = join(dir, "kestrel.db");
 });
 afterEach(async () => {
@@ -116,7 +116,7 @@ describe("data/column-type", () => {
 
 describe("data/column-type in the data command", () => {
   async function projectRoot(config: Record<string, unknown>): Promise<string> {
-    const root = await mkdtemp(join(PROJECT_ROOT, "__fixtures__", ".tmp-column-type-test-"));
+    const root = tempDir(".tmp-column-type-test-", join(PROJECT_ROOT, "__fixtures__"));
     projectRoots.push(root);
     await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module" }));
     await writeFile(join(root, "kestrel.config.ts"), `export default { modules: [{ use: "@michaelthielemann/kestrel-content-default", config: ${JSON.stringify(config)} }], triggers: [] };\n`);

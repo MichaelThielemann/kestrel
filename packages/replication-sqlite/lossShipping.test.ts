@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, copyFileSync, existsSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -11,6 +10,7 @@ import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { createReplicationSqlite, restoreFromBlobs, restoreMarker, type Replication } from "./impl.ts";
 import { applyModuleRestore } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 function memoryBlobs() {
   const stored = new Map<string, Uint8Array>();
@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 async function running(options: { checkIntervalMs?: number; checkpointBytes?: number; symlinked?: boolean } = {}) {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-loss-"));
+  const dir = tempDir("kestrel-repl-loss-");
   cleanups.push(() => {
     chmodSync(dir, 0o755);
     rmSync(dir, { recursive: true, force: true });

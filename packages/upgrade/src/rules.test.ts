@@ -1,5 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BootCheck } from "@michaelthielemann/kestrel";
@@ -7,6 +6,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { applyEdits } from "./apply.ts";
 import type { LoadedProject, RuleContext } from "./plugin.ts";
 import { kestrelRangeRule, readFileOrUndefined } from "./rules.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const EMPTY_CHECK: BootCheck = { errors: [], warnings: [], notChecked: [] };
 
@@ -16,7 +16,7 @@ function parsePkg(text: string): { dependencies: Record<string, string> } {
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-rules-"));
+  dir = tempDir("kestrel-upgrade-rules-");
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });

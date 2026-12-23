@@ -1,13 +1,13 @@
 import { execFile } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createHarness, type Harness } from "./harness.fixture.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const SRC = dirname(fileURLToPath(import.meta.url));
 
@@ -91,7 +91,7 @@ describe("SIGINT and SIGTERM", () => {
   });
 
   it("start the app again when a real SIGINT reaches the process during a frozen backup", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "kestrel-ops-signal-"));
+    const dir = tempDir("kestrel-ops-signal-");
     try {
       const url = (file: string): string => pathToFileURL(join(SRC, file)).href;
       const script = join(dir, "child.mjs");

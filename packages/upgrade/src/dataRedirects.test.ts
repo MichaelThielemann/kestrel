@@ -1,17 +1,17 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { runDataStep } from "./data.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const PROJECT_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 let dir: string;
 const projectRoots: string[] = [];
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-redirects-test-"));
+  dir = tempDir("kestrel-upgrade-redirects-test-");
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
@@ -19,7 +19,7 @@ afterEach(async () => {
 });
 
 async function projectWithRedirects(config: Record<string, unknown>): Promise<string> {
-  const root = await mkdtemp(join(PROJECT_ROOT, "__fixtures__", ".tmp-data-redirects-test-"));
+  const root = tempDir(".tmp-data-redirects-test-", join(PROJECT_ROOT, "__fixtures__"));
   projectRoots.push(root);
   await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module" }));
   await writeFile(join(root, "kestrel.config.ts"), `export default { modules: [{ use: "@michaelthielemann/kestrel-redirects-default", config: ${JSON.stringify(config)} }], triggers: [] };\n`);
@@ -118,7 +118,7 @@ describe("runDataStep: data/redirect-reserved-paths", () => {
     await storeRules(file, "not a list");
     expect((await runDataStep(file, withModule)).report?.findings.filter((f) => f.rule === "data/redirect-reserved-paths")).toEqual([]);
 
-    const bare = await mkdtemp(join(PROJECT_ROOT, "__fixtures__", ".tmp-data-redirects-test-"));
+    const bare = tempDir(".tmp-data-redirects-test-", join(PROJECT_ROOT, "__fixtures__"));
     projectRoots.push(bare);
     await writeFile(join(bare, "package.json"), JSON.stringify({ name: "tmp", type: "module" }));
     await writeFile(join(bare, "kestrel.config.ts"), "export default { modules: [], triggers: [] };\n");

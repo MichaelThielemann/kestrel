@@ -1,5 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -12,13 +11,14 @@ import { ENGINE_MAJOR, upgradingDocs } from "./ruleHelpers.ts";
 import { auditRetentionRule, YES_RETENTION_DAYS } from "./ruleAuditRetention.ts";
 import { DEFAULT_RULES, readFileOrUndefined } from "./rules.ts";
 import { createScratchCopy } from "./scratch.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), "..", "__fixtures__", "audit-retention-6.1");
 const USE = "@michaelthielemann/kestrel-audit-persistence";
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-audit-retention-"));
+  dir = tempDir("kestrel-upgrade-audit-retention-");
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });

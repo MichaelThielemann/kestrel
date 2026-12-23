@@ -1,9 +1,9 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runDataStep } from "./data.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const PROJECT_ROOT = join(import.meta.dirname, "..");
 
@@ -21,7 +21,7 @@ const TRANSIENT_ERROR = { ok: false, error: { code: "TRANSIENT", status: 503, me
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-data-error-"));
+  dir = tempDir("kestrel-upgrade-data-error-");
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });

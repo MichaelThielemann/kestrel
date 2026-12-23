@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,12 +7,13 @@ import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import type { Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createPersistenceSqlite, declaredIndexName, type PersistenceSqlite } from "./impl.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const dirs: string[] = [];
 const opened: PersistenceSqlite[] = [];
 
 function open(): { db: PersistenceSqlite; indexesOf: (table: string) => string[] } {
-  const dir = mkdtempSync(join(tmpdir(), "kestrel-indexes-"));
+  const dir = tempDir("kestrel-indexes-");
   dirs.push(dir);
   const file = join(dir, "db.sqlite");
   const db = createPersistenceSqlite({ file });

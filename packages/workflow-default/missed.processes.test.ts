@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +7,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { CronDeath } from "./cronProcess.fixture.ts";
 import { bootSite, type InboxItem } from "./__fixtures__/site.ts";
 import module from "./module.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const CRON = fileURLToPath(new URL("./cronProcess.fixture.ts", import.meta.url));
 const START = 1_800_000_000_000;
@@ -42,7 +42,7 @@ function cron(file: string, at: number, death: CronDeath = "never", ready = "", 
 }
 
 async function planned(count: number): Promise<{ file: string; dir: string; plans: string[] }> {
-  const dir = mkdtempSync(join(tmpdir(), "kestrel-missed-processes-"));
+  const dir = tempDir("kestrel-missed-processes-");
   dirs.push(dir);
   const file = join(dir, "site.db");
   const site = await bootSite(module, { file });

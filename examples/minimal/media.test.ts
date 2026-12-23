@@ -1,5 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
@@ -14,6 +13,7 @@ import type { KestrelConfigInput } from "@michaelthielemann/kestrel/defineConfig
 import { loadConfig, loadModules, loadPipelines } from "@michaelthielemann/kestrel/load";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, ok } from "@michaelthielemann/kestrel/result";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const trigger = { kind: "http", name: "test" } as const;
@@ -144,7 +144,7 @@ function holdingFailedRenders(real: object, hold: FailedRenders): object {
 
 async function bootExample(options: Options = {}): Promise<Example> {
   const configInput = await loadConfig(join(root, "kestrel.config.ts"));
-  const dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-media-"));
+  const dataDir = tempDir("kestrel-minimal-media-");
   const queue = options.lanes !== undefined;
   const modulesConfig = configInput.modules.map((m) => {
     if (m.use === "@michaelthielemann/kestrel-persistence-sqlite") return { ...m, config: { ...(m.config as object), file: ":memory:" } };

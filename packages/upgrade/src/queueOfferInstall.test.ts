@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PACKAGES_DIR = resolve(HERE, "..", "..");
@@ -146,7 +146,7 @@ describe("offer/event-queue when events-queue is not installed", () => {
   });
 
   it("asks with no default and names the package to install, instead of trusting an unverifiable preview", async () => {
-    dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-queue-offer-missing-"));
+    dir = tempDir("kestrel-upgrade-queue-offer-missing-");
     await buildDirectProject(dir, false);
     const { lines } = await runInCleanProcess(dir, ["check", "--root", dir, "--json"], undefined, 6);
     const report = boundaryCast<{ findings: Array<{ rule: string; fix: { kind: string; prompt?: string; defaultValue?: string } }> }>(JSON.parse(lines.join("\n")), "json");
@@ -159,7 +159,7 @@ describe("offer/event-queue when events-queue is not installed", () => {
   });
 
   it("does not write the switch under --yes, since the offer has no default", async () => {
-    dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-queue-offer-missing-yes-"));
+    dir = tempDir("kestrel-upgrade-queue-offer-missing-yes-");
     await buildDirectProject(dir, false);
     await runInCleanProcess(dir, ["fix", "--root", dir, "--write", "--yes"], undefined, 6);
     const configText = await readFile(join(dir, "kestrel.config.ts"), "utf8");
@@ -168,7 +168,7 @@ describe("offer/event-queue when events-queue is not installed", () => {
   });
 
   it("reports manual, could-not-verify instead of writing, even when yes is answered explicitly", async () => {
-    dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-queue-offer-missing-explicit-"));
+    dir = tempDir("kestrel-upgrade-queue-offer-missing-explicit-");
     await buildDirectProject(dir, false);
     const { lines } = await runInCleanProcess(dir, ["fix", "--root", dir, "--json"], { "switch-to-queue": "yes", "idempotent:onNoteCreated": "yes", "relay-pipelines": "" }, 6);
     const reportLine = lines.find((l) => l.startsWith("{"));
@@ -187,7 +187,7 @@ describe("offer/event-queue when events-queue is installed", () => {
   });
 
   it("keeps the default no and offers no install hint", async () => {
-    dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-queue-offer-present-"));
+    dir = tempDir("kestrel-upgrade-queue-offer-present-");
     await buildDirectProject(dir, true);
     const { lines } = await runInCleanProcess(dir, ["check", "--root", dir, "--json"], undefined, 6);
     const report = boundaryCast<{ findings: Array<{ rule: string; fix: { kind: string; prompt?: string; defaultValue?: string } }> }>(JSON.parse(lines.join("\n")), "json");
@@ -198,7 +198,7 @@ describe("offer/event-queue when events-queue is installed", () => {
   });
 
   it("writes the switch once every question is answered yes", async () => {
-    dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-queue-offer-present-write-"));
+    dir = tempDir("kestrel-upgrade-queue-offer-present-write-");
     await buildDirectProject(dir, true);
     await runInCleanProcess(dir, ["fix", "--root", dir, "--write", "--yes"], { "switch-to-queue": "yes", "idempotent:onNoteCreated": "yes", "relay-pipelines": "" }, 6);
     const configText = await readFile(join(dir, "kestrel.config.ts"), "utf8");
@@ -214,7 +214,7 @@ describe("offer/event-queue when kestrel itself is not yet on 6 (no boot tier at
   });
 
   it("reports manual, could-not-verify on an explicit yes, naming the kestrel upgrade first", async () => {
-    dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-queue-offer-no-boot-tier-"));
+    dir = tempDir("kestrel-upgrade-queue-offer-no-boot-tier-");
     await buildDirectProject(dir, true);
     const { lines } = await runInCleanProcess(dir, ["fix", "--root", dir, "--json"], { "switch-to-queue": "yes", "idempotent:onNoteCreated": "yes", "relay-pipelines": "" }, 5);
     const reportLine = lines.find((l) => l.startsWith("{"));
@@ -226,7 +226,7 @@ describe("offer/event-queue when kestrel itself is not yet on 6 (no boot tier at
   });
 
   it("writes nothing under --yes, since the offer has no default", async () => {
-    dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-queue-offer-no-boot-tier-yes-"));
+    dir = tempDir("kestrel-upgrade-queue-offer-no-boot-tier-yes-");
     await buildDirectProject(dir, true);
     await runInCleanProcess(dir, ["fix", "--root", dir, "--write", "--yes"], undefined, 5);
     const configText = await readFile(join(dir, "kestrel.config.ts"), "utf8");

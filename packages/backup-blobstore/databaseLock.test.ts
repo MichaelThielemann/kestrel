@@ -1,5 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -7,6 +6,7 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { createBackupBlobstore } from "./impl.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -41,7 +41,7 @@ function locksOn(file: string): number {
 
 describe.skipIf(process.platform !== "linux")("backup/blobstore on a database file that is open", () => {
   it("uploads the file without dropping the connection's lock on it", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-lock-"));
+    const dir = tempDir("kestrel-backup-lock-");
     dirs.push(dir);
     const file = join(dir, "live.db");
     const db = new DatabaseSync(file);

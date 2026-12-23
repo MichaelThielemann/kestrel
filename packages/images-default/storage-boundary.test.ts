@@ -1,6 +1,4 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readdir, rm } from "node:fs/promises";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
@@ -19,6 +17,7 @@ import module, { configSchema } from "./module.ts";
 import { DEFAULT_DECODE_ONCE_MAX_BYTES, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_CONCURRENCY, DEFAULT_RENDER_TIMEOUT_MS, FRAMING, HIDDEN, ITEMS, JOBS, PRUNED, RETIRED, SIZES, VARIANTS, createImages, whenIdle, type Config, type Images } from "./impl.ts";
 import type { Renderer } from "./generate.ts";
 import type { Size } from "./sizes.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 type MemoryBlobs = Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }> };
 
@@ -178,7 +177,7 @@ async function runLifecycle(opener: Opener, cardRenders: boolean): Promise<void>
   expectOk(await second.resume());
   await whenIdle(second);
   expect(expectOk(await second.syncPublic())).toMatchObject({ missing: 0 });
-  const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "images-boundary-"));
+  const dir = tempDir("images-boundary-");
   try {
     expect(expectOk(await second.exportTo(dir)).written).toBe(2);
     expect((await readdir(dir)).sort()).toEqual(["drawing.png.thumb.webp", "photo.jpg.thumb.webp"]);

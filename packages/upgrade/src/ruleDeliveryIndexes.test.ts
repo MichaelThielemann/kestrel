@@ -1,5 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PipelineDefinition } from "@michaelthielemann/kestrel";
@@ -7,12 +6,13 @@ import type { LoadedProject, RuleContext } from "./plugin.ts";
 import { restoreCheckRule } from "./ruleDeliveryIndexes.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
 import { DEFAULT_RULES, readFileOrUndefined } from "./rules.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const DELIVERY = "@michaelthielemann/kestrel-delivery-static";
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-indexes-"));
+  dir = tempDir("kestrel-upgrade-indexes-");
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });

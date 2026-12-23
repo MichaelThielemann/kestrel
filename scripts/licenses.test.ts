@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { licenseProblem, licenseProblems } from "./licenses.ts";
+import { tempDir } from "../test-fixtures/tempDir.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const temporary: string[] = [];
@@ -18,7 +18,7 @@ function writePackage(dir: string, manifest: Record<string, unknown>): void {
 }
 
 function tree(published: Record<string, unknown>, installed: Record<string, Record<string, unknown>>): string {
-  const root = mkdtempSync(join(tmpdir(), "licenses-"));
+  const root = tempDir("licenses-");
   temporary.push(root);
   writePackage(root, { name: "app", version: "1.0.0", private: true });
   writeFileSync(join(root, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n  - 'tools/*' # comment\n\nminimumReleaseAge: 1\n");

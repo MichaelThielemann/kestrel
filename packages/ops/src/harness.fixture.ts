@@ -1,10 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { FakeApp, type FakePrefixes } from "./fakeApp.fixture.ts";
 import { runOps, type RunOptions } from "./run.ts";
 import type { ObjectStore } from "./store.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 /** Credentials the harness hands the tool; no output may ever contain them. */
 export const SECRETS = { accessKeyId: "OPSKEY-4c1f-access", secretAccessKey: "s3cr3t-7d2e-never-printed" };
@@ -50,7 +50,7 @@ export interface HarnessOptions {
 
 /** Builds a harness whose tool and app share `store`. */
 export function createHarness(options: HarnessOptions): Harness {
-  const root = mkdtempSync(join(tmpdir(), "kestrel-ops-harness-"));
+  const root = tempDir("kestrel-ops-harness-");
   const app = new FakeApp({ store: options.store, dir: join(root, "app"), prefixes: PREFIXES, runtime: options.runtime ?? "6.0.0" });
   const environments = {
     environments: {

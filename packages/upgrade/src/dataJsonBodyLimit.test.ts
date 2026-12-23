@@ -1,5 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -8,13 +7,14 @@ import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-
 import { runDataStep } from "./data.ts";
 import { jsonBodyLimitFindings } from "./dataJsonBodyLimit.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const PROJECT_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 let dir: string;
 const projectRoots: string[] = [];
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-json-body-limit-"));
+  dir = tempDir("kestrel-upgrade-json-body-limit-");
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
@@ -22,7 +22,7 @@ afterEach(async () => {
 });
 
 async function contentProjectRoot(config: Record<string, unknown>, http?: Record<string, unknown>): Promise<string> {
-  const root = await mkdtemp(join(PROJECT_ROOT, "__fixtures__", ".tmp-json-body-test-"));
+  const root = tempDir(".tmp-json-body-test-", join(PROJECT_ROOT, "__fixtures__"));
   projectRoots.push(root);
   await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module" }));
   await writeFile(join(root, "kestrel.config.ts"), `export default { modules: [{ use: "@michaelthielemann/kestrel-content-default", config: ${JSON.stringify(config)} }], triggers: []${http === undefined ? "" : `, http: ${JSON.stringify(http)}`} };\n`);

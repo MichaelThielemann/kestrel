@@ -1,6 +1,4 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readdir, rm } from "node:fs/promises";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
@@ -18,6 +16,7 @@ import module from "./module.ts";
 import { DEFAULT_DECODE_ONCE_MAX_BYTES, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_CONCURRENCY, DEFAULT_RENDER_TIMEOUT_MS, HIDDEN, RETIRED, VARIANTS, createImages, whenIdle, type Config, type Hidden, type Images, type Variant } from "./impl.ts";
 import type { Renderer } from "./generate.ts";
 import type { Size } from "./sizes.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 type MemoryBlobs = Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }> };
 
@@ -355,7 +354,7 @@ describe("images/default hidden items", () => {
     const w = await world();
     const images = await rendered(w);
     expectOk(await images.hide(["a"]));
-    const dir = await mkdtemp(join(tmpdir(), "images-hidden-export-"));
+    const dir = tempDir("images-hidden-export-");
     try {
       const exported = expectOk(await images.exportTo(dir));
       expect(exported).toEqual({ written: 2, skipped: 2 });

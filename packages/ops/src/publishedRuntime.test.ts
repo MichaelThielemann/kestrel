@@ -1,5 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -12,6 +11,7 @@ import { blobstoreOf, listGenerations, markerKey } from "./replica.ts";
 import { allRows, copyFixtureDatabase, FIXTURE_LOCATION, FIXTURE_REPLICA, fixtureProject, loadFixtureBlobs, PREVIOUS_RELEASE, previousRelease } from "./upgradeFixture.fixture.ts";
 import { CloudFoundryRun, killAfterPut, type KilledStore } from "./update/cloudFoundryRun.fixture.ts";
 import { UPDATE_EXIT } from "./update/types.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const runtimeDir = process.env[PUBLISHED_RUNTIME_ENV];
 
@@ -30,7 +30,7 @@ describe.skipIf(runtimeDir === undefined)("the previous-release fixture on the p
     fixtureGeneration = (await listGenerations(memoryStore(bucket), FIXTURE_REPLICA)).at(-1)?.name ?? "";
     app = new PublishedRuntimeApp(memoryStore(bucket), await loadPublishedReplication(runtimeDir ?? ""));
     project = fixtureProject(bucket, () => app, previousRelease);
-    work = mkdtempSync(join(tmpdir(), "kestrel-ops-published-"));
+    work = tempDir("kestrel-ops-published-");
     await app.start();
   });
   afterEach(() => {
@@ -138,7 +138,7 @@ describe.skipIf(runtimeDir === undefined)("an update hop from the previous-relea
 describe.skipIf(runtimeDir === undefined)("replicas between this version and the published replication package of the previous-release fixture's release", () => {
   let work: string;
   beforeEach(() => {
-    work = mkdtempSync(join(tmpdir(), "kestrel-ops-published-replica-"));
+    work = tempDir("kestrel-ops-published-replica-");
   });
   afterEach(() => {
     rmSync(work, { recursive: true, force: true });

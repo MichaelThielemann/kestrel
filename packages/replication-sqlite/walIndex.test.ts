@@ -1,11 +1,12 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { endianness, tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
+import { endianness } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { headOf } from "./logTail.ts";
 import { frameSize, walChecksum, WAL_HEADER_SIZE, type WalChecksum } from "./wal.ts";
 import { parseWalIndex, WAL_INDEX_HEADER_SIZE } from "./walIndex.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const COPY_BYTES = 48;
 const COPY_CHECKSUM = 40;
@@ -16,7 +17,7 @@ afterEach(() => {
 });
 
 function database() {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-index-"));
+  const dir = tempDir("kestrel-repl-index-");
   const file = join(dir, "live.db");
   const db = new DatabaseSync(file);
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));

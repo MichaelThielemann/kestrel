@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -12,6 +11,7 @@ import { blobKeyTemplates as redirectsTemplates } from "../packages/redirects-de
 import { configSchema as replicationConfig } from "../packages/replication-sqlite/module.ts";
 import { blobKeyTemplates as transferTemplates } from "../packages/transfer-default/blobKeys.ts";
 import { bootCurrent, bootedConfig, cli, copyFixture, exportSettled, FIXTURE_VERSIONS, hashes, MISSING_ORIGINAL_ANSWERS, PROJECT, projectModuleConfigs, query, readManifest, ROOT, trigger } from "./upgradeFixtureCopy.ts";
+import { tempDir } from "../test-fixtures/tempDir.ts";
 
 async function freshPng(): Promise<Uint8Array> {
   const generator = boundaryCast<{ png: (width: number, height: number, seed: number) => Uint8Array }>(await import(pathToFileURL(join(ROOT, "scripts", "seed-upgrade-fixture.mjs")).href), "host");
@@ -66,7 +66,7 @@ function matcherOf(template: Template, ids: readonly string[], sizes: readonly s
 
 describe.each(FIXTURE_VERSIONS)("the blob key templates of the modules, on the %s fixture brought to this release", (version) => {
   const manifest = readManifest(version);
-  const work = mkdtempSync(join(tmpdir(), "kestrel-blob-key-templates-"));
+  const work = tempDir("kestrel-blob-key-templates-");
   const copy = { db: join(work, "kestrel.db"), blobs: join(work, "blobs") };
   let templates: Array<Template & { module: string; matcher: RegExp }> = [];
   let keys: string[] = [];

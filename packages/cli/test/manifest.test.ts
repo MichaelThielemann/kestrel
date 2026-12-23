@@ -1,5 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { boot, silentLogger, type Manifest } from "@michaelthielemann/kestrel";
@@ -8,6 +7,7 @@ import type { KestrelConfigInput } from "@michaelthielemann/kestrel/defineConfig
 import { loadConfig, loadModules, loadPipelines } from "@michaelthielemann/kestrel/load";
 import type { CheckReport } from "../src/commands/check.ts";
 import { copyProject, MINIMAL, removeDir, runCli } from "./harness.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const STORAGE: Record<string, (dir: string) => Record<string, unknown>> = {
   "@michaelthielemann/kestrel-persistence-sqlite": () => ({ file: ":memory:" }),
@@ -16,7 +16,7 @@ const STORAGE: Record<string, (dir: string) => Record<string, unknown>> = {
 };
 
 async function bootedManifest(): Promise<Manifest> {
-  const dir = mkdtempSync(join(tmpdir(), "kestrel-cli-manifest-"));
+  const dir = tempDir("kestrel-cli-manifest-");
   try {
     const input = await loadConfig(join(MINIMAL, "kestrel.config.ts"));
     const config: KestrelConfigInput = { ...input, http: null, modules: input.modules.map((m) => (m.use in STORAGE ? { ...m, config: { ...boundaryCast<Record<string, unknown>>(m.config, "json"), ...STORAGE[m.use]!(dir) } } : m)) };

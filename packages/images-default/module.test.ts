@@ -1,6 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rm } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { z } from "zod";
@@ -23,6 +21,7 @@ import module, { configSchema } from "./module.ts";
 import { DEFAULT_MAX_ATTEMPTS, DEFAULT_DECODE_ONCE_MAX_BYTES, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_CONCURRENCY, DEFAULT_RENDER_TIMEOUT_MS, JOBS, RETIRED, VARIANTS, createImages, whenIdle, type Config, type Images, type Job, type Variant } from "./impl.ts";
 import type { Renderer } from "./generate.ts";
 import { provesObjectBinding } from "../../scripts/objectBinding.globalSetup.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 function fakeBlobstore(): Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }> } {
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
@@ -470,7 +469,7 @@ describe("export step", () => {
   it("merges variant counts into the media export result instead of replacing it", async () => {
     const { media, steps } = await make();
     addImage(media, "a", await jpeg(400, 300));
-    const dir = await mkdtemp(join(tmpdir(), "images-module-export-"));
+    const dir = tempDir("images-module-export-");
     try {
       const ctx = expectOk(await steps.export(dir)(fakeCtx({ result: { written: 1, skipped: 0, missing: 0, conflicts: 0 } })));
       expect(ctx.result).toEqual({ written: 1, skipped: 0, missing: 0, conflicts: 0, variants: { written: 0, skipped: 0 } });
@@ -741,7 +740,7 @@ describe("images/default steps via runPipeline", () => {
     const { images, media } = await makeInstance();
     addImage(media, "a", await jpeg(400, 300));
     expectOk(await images.generate("a"));
-    const dir = await mkdtemp(join(tmpdir(), "images-runpipeline-export-"));
+    const dir = tempDir("images-runpipeline-export-");
     try {
       const res = await runPipeline(pipeline(`images.export:${dir}`), {}, { modules: [{ module, instance: images }] });
       expect(res.status).toBe(200);

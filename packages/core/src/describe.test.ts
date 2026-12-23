@@ -1,5 +1,4 @@
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -12,6 +11,7 @@ import { coreVersion, packageVersion, PLACEHOLDER_ARG } from "./describe.ts";
 import { KestrelBootError } from "./errors.ts";
 import { silentLogger } from "./logger.ts";
 import { ok } from "./result.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 interface Store {
   get(id: string): Promise<string | null>;
@@ -161,7 +161,7 @@ describe("kestrel.describe()", () => {
 
 describe("packageVersion", () => {
   it("reads the version of the package a use entry names and answers null for paths and unknown packages", () => {
-    const root = mkdtempSync(join(tmpdir(), "kestrel-describe-"));
+    const root = tempDir("kestrel-describe-");
     writeFileSync(join(root, "package.json"), JSON.stringify({ name: "consumer" }));
     const pkg = join(root, "node_modules", "@scope", "kestrel-thing");
     mkdirSync(pkg, { recursive: true });

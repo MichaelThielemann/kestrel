@@ -1,5 +1,4 @@
-import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
@@ -12,6 +11,7 @@ import { checksumDocument, checksumKey, restoreFromBlobs } from "./impl.ts";
 import { referenceApplySegment, referenceRestore } from "./reference.fixture.ts";
 import { applySegment, frameSize, parseFrameHeader, parseWalHeader, WAL_HEADER_SIZE } from "./wal.ts";
 import { emptyWalHeader } from "./walHeader.ts";
+import { tempDir as makeTempDir } from "../../test-fixtures/tempDir.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 function tempDir(): string {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-wal-"));
+  const dir = makeTempDir("kestrel-wal-");
   dirs.push(dir);
   return dir;
 }

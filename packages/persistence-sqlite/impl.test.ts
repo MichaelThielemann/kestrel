@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, it, expect } from "vitest";
@@ -12,6 +11,7 @@ import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { isOk, type Result } from "@michaelthielemann/kestrel/result";
 import { createPersistenceSqlite, type PersistenceSqlite } from "./impl.ts";
 import module from "./module.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 persistenceContractTests(async () => createPersistenceSqlite({ file: ":memory:" }));
 
@@ -47,7 +47,7 @@ describe("persistence/sqlite", () => {
   });
 
   it("checkpoint folds the WAL into the main file", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-sqlite-"));
+    const dir = tempDir("kestrel-sqlite-");
     const file = join(dir, "t.db");
     const db = createPersistenceSqlite({ file });
     expectOk(await db.ensureCollection("t", { a: "string" }));
@@ -60,7 +60,7 @@ describe("persistence/sqlite", () => {
   });
 
   it("snapshot writes a consistent, openable copy", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-sqlite-"));
+    const dir = tempDir("kestrel-sqlite-");
     const db = createPersistenceSqlite({ file: join(dir, "live.db") });
     expectOk(await db.ensureCollection("t", { a: "string" }));
     expectOk(await db.createOne("t", { id: "1", a: "x" }));
@@ -73,7 +73,7 @@ describe("persistence/sqlite", () => {
   });
 
   it("a locked database is TRANSIENT after busy_timeout, not a throw", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-sqlite-"));
+    const dir = tempDir("kestrel-sqlite-");
     const file = join(dir, "locked.db");
     const setup = createPersistenceSqlite({ file });
     expectOk(await setup.ensureCollection("t", { a: "string" }));
@@ -213,7 +213,7 @@ describe("persistence/sqlite: schema drift on an existing table", () => {
   });
 
   it("warns, and answers ok, for a stored type of the same comparison class and for a column without a type", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-sqlite-"));
+    const dir = tempDir("kestrel-sqlite-");
     const file = join(dir, "t.db");
     const raw = new DatabaseSync(file);
     raw.exec('CREATE TABLE "t" ("id" TEXT PRIMARY KEY, "a" INTEGER, "b" REAL, "c", "d" VARCHAR(20))');
@@ -243,7 +243,7 @@ describe("persistence/sqlite: schema drift on an existing table", () => {
   });
 
   it("compares the stored type case-insensitively and does not tell string from json", async () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-sqlite-"));
+    const dir = tempDir("kestrel-sqlite-");
     const file = join(dir, "t.db");
     const raw = new DatabaseSync(file);
     raw.exec('CREATE TABLE "t" ("id" TEXT PRIMARY KEY, "a" text, "b" real, "c" integer)');

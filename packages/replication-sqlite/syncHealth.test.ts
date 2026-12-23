@@ -1,6 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import type * as FsModule from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +10,7 @@ import { failure } from "@michaelthielemann/kestrel/errors";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { err, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { createReplicationSqlite, type Replication } from "./impl.ts";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const unmeasurable = vi.hoisted(() => ({ file: "" }));
 
@@ -68,7 +68,7 @@ afterEach(() => {
 });
 
 function setup(overrides: { databaseSizeNoteBytes?: number } = {}) {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-health-"));
+  const dir = tempDir("kestrel-repl-health-");
   dirs.push(dir);
   const file = join(dir, "live.db");
   const app = new DatabaseSync(file);

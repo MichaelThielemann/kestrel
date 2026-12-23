@@ -1,9 +1,9 @@
 import { execFile, spawn } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { tempDir as makeTempDir } from "../../../test-fixtures/tempDir.ts";
 
 export const CLI_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const REPO = join(CLI_DIR, "..", "..");
@@ -42,7 +42,7 @@ export function runWithInput(args: readonly string[], input: string, cwd: string
 
 /** A fresh directory under the OS temp dir whose name contains `kestrel-`. */
 export function tempDir(label: string): string {
-  return mkdtempSync(join(tmpdir(), `kestrel-cli-${label}-`));
+  return makeTempDir(`kestrel-cli-${label}-`);
 }
 
 /** Copies a project without its node_modules into a temp dir and links node_modules to the resolvable original. */

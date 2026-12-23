@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { importInstalled, resolveInstalled } from "./installed.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -15,7 +15,7 @@ function write(file: string, text: string): void {
 }
 
 function project(dependencies: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), "kestrel-upgrade-installed-"));
+  const root = tempDir("kestrel-upgrade-installed-");
   roots.push(root);
   write(join(root, "package.json"), JSON.stringify({ name: "app", type: "module", dependencies }));
   return root;

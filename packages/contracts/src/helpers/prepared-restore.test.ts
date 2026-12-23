@@ -1,9 +1,9 @@
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { applyPreparedRestore, describeRestore, type PreparedRestoreOptions } from "./prepared-restore.ts";
+import { tempDir } from "../../../../test-fixtures/tempDir.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 function fresh(): { dir: string; file: string; prepared: string } {
-  const dir = mkdtempSync(join(tmpdir(), "kestrel-prepared-"));
+  const dir = tempDir("kestrel-prepared-");
   dirs.push(dir);
   return { dir, file: join(dir, "app.db"), prepared: join(dir, "app.db.restore") };
 }

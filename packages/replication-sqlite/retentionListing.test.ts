@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,6 +8,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { createReplicationSqlite, restoreFromBlobs, type Replication } from "./impl.ts";
+import { tempDir as makeTempDir } from "../../test-fixtures/tempDir.ts";
 
 const PREFIX = "replica/";
 const MINUTE = 60_000;
@@ -61,7 +61,7 @@ afterEach(() => {
 });
 
 function tempDir(): string {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-retention-listing-"));
+  const dir = makeTempDir("kestrel-repl-retention-listing-");
   dirs.push(dir);
   return dir;
 }

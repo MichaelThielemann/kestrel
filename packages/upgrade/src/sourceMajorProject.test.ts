@@ -1,5 +1,4 @@
-import { cp, mkdtemp, rm, symlink } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { cp, rm, symlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -7,6 +6,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { runCli } from "./cli-run.ts";
 import { JUMP_RULES } from "./jumpRules.ts";
 import type { UpgradeReport } from "./report.ts";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = resolve(HERE, "..", "..", "..", "test-fixtures", "upgrade", "minimal-6.0.1");
@@ -14,7 +14,7 @@ const EXAMPLE_MODULES = resolve(HERE, "..", "..", "..", "examples", "minimal", "
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-6.0.1-"));
+  dir = tempDir("kestrel-upgrade-6.0.1-");
   await cp(FIXTURE, dir, { recursive: true });
   await symlink(EXAMPLE_MODULES, join(dir, "node_modules"), "dir");
 });
