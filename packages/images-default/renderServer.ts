@@ -41,7 +41,9 @@ export function serveRenders(renderImage: Renderer, decode: Decoder): void {
   sharp.cache(false);
 
   const send = (message: RenderMessage): void => {
-    process.send?.(message);
+    process.send?.(message, undefined, undefined, (cause) => {
+      if (cause !== null) endNow();
+    });
   };
 
   async function answer(request: RenderRequest): Promise<unknown> {

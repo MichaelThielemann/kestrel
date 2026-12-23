@@ -386,11 +386,15 @@ for lack of memory, the server included.
 
 Even with that line the kernel can end the server. When it has just ended a render process, the memory of that process
 is not free yet, and the server can be the only one left when the next request for memory comes. In 50 test runs with
-49-megapixel pictures and limits from 250 to 400 MB, the kernel ended render processes about 190 times and the server
-once, when two pictures rendered at a time in 300 MB. Do not plan with it: set `memoryLimitMb` so that the server and
-`renderConcurrency` + 1 processes of that size fit into the limit of the service together. A process then ends itself
-before the kernel has to, which does not depend on `OOMPolicy`. It looks at its memory every 20 milliseconds, so leave
-some room for a peak in between.
+49-megapixel pictures, limits from 250 to 400 MB and no `memoryLimitMb`, the kernel ended render processes about 190
+times and the server once, when two pictures rendered at a time in 300 MB.
+
+Do not plan with it: set `memoryLimitMb` so that the server and `renderConcurrency` + 1 processes of that size fit into
+the limit of the service together. A process then ends itself before the kernel has to, which does not depend on
+`OOMPolicy`. It looks at its memory every 20 milliseconds, so leave about 50 MB per process for what it takes in
+between. With `memoryLimitMb: 150`, the kernel ended nothing in 40 runs of the same pictures, one at a time in 400 MB
+and two at a time in 600 MB, while every one of the 36 renders per run went over the limit. In 300 MB with two at a
+time, which is less than the rule asks for, it ended render processes in 1 of 20 runs. The server lived in all 60.
 
 How Cloud Foundry and Kubernetes react when the kernel ends a child process inside a container is not measured. Either
 may stop the whole container. Try it there with a picture that needs more memory than the container has before you rely

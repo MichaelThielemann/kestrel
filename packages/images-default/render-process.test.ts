@@ -384,6 +384,7 @@ describe.runIf(linux)("images/default isolation.process: what a process holds", 
     vi.stubEnv("SESSION_SECRET", "not for the renderer");
     vi.stubEnv("NODE_OPTIONS", "--no-warnings");
     vi.stubEnv("MALLOC_ARENA_MAX", "2");
+    vi.stubEnv("VIPS_BLOCK_UNTRUSTED", "1");
     const db = createPersistenceSqlite({ file: join(dir, "data.db") });
     try {
       const w = await world({ a: await picture("#336699") }, { db });
@@ -400,7 +401,7 @@ describe.runIf(linux)("images/default isolation.process: what a process holds", 
       expect(targets(process.pid).filter((target) => target.startsWith(dir)).sort()).toEqual(expect.arrayContaining([join(dir, "data.db"), join(dir, "data.db-shm"), join(dir, "data.db-wal")]));
       expect(targets(pid!).filter((target) => target.startsWith(dir))).toEqual([]);
       const names = readFileSync(`/proc/${pid!}/environ`, "utf8").split("\0").filter((entry) => entry !== "").map((entry) => entry.split("=")[0]!);
-      expect(names).toContain("MALLOC_ARENA_MAX");
+      expect(names).toEqual(expect.arrayContaining(["MALLOC_ARENA_MAX", "VIPS_BLOCK_UNTRUSTED"]));
       expect(names.filter((name) => !(RENDER_ENVIRONMENT as readonly string[]).includes(name)).sort()).toEqual(["NODE_CHANNEL_FD", "NODE_CHANNEL_SERIALIZATION_MODE"]);
       expect(readFileSync(`/proc/${pid!}/oom_score_adj`, "utf8").trim()).toBe("1000");
     } finally {

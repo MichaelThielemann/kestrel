@@ -669,9 +669,11 @@ picture is placed during renders. A process starts in about a tenth of a second,
 between the server and the process, so the server still holds both.
 
 `memoryLimitMb` (at least 128) is the most resident memory one process may use. The process checks itself every
-20 milliseconds and ends when it is over the limit, so a short peak can pass. Without it a process has no limit of its
-own. `decodeOnceMaxBytes` then counts per process. After a crash the run reads the original once per size, which needs
-less memory than decoding it for all sizes.
+20 milliseconds and ends itself at once when it is over the limit, also in the middle of a decode, so the memory can
+pass the limit for a moment: with a limit of 150 MB a 51-megapixel progressive JPEG peaked at 171–197 MB, where a
+decode that runs to its end takes about 265 MB read per size and 420 MB decoded once for all sizes. Without it a
+process has no limit of its own. `decodeOnceMaxBytes` counts per process with the option. After a crash the run reads
+the original once per size, which needs less memory than decoding it for all sizes.
 
 On Linux the server offers each process to the kernel as the first to end when memory runs out (`oom_score_adj`
 1000). That protects the server in most cases, not in all, and it needs a setting under systemd, see the
@@ -679,10 +681,17 @@ On Linux the server offers each process to the kernel as the first to end when m
 before the kernel has to; on other systems it is the only protection.
 
 A process holds no file of the server, the database among them, and gets no environment variable of it except those
-that decide how the image library uses memory, threads and temporary files (`RENDER_ENVIRONMENT` in
-`renderProcess.ts`), so neither secrets nor `NODE_OPTIONS`. It ignores `SIGTERM`, `SIGINT` and `SIGHUP`, because they
+that decide how the image library uses memory, threads, temporary files and untrusted formats (`RENDER_ENVIRONMENT` in
+`renderProcess.ts`), so neither secrets nor `NODE_OPTIONS`. What the project sets through the image library's own
+functions, such as `sharp.block()` or `sharp.concurrency()`, holds in the server only; use the environment variables
+`VIPS_BLOCK_UNTRUSTED` and `VIPS_CONCURRENCY` for both. It ignores `SIGTERM`, `SIGINT` and `SIGHUP`, because they
 often reach the whole process group while the server still finishes its renders. It ends when the module is closed and
 when the server is gone, also after a crash or a `SIGKILL` of the server.
+
+**This is no sandbox.** A process runs as the same user as the server and can read and write the same files. It keeps a
+crash and the memory of a render away from the server, not an attacker who runs code in it. The server checks the
+shape of every answer and ends a process whose answer does not fit its request (code `render-crashed`), but bytes on
+the connection that are no message at all still end the server, since Node.js throws while it reads them.
 
 Time and memory of rendering 18 sizes of 24 MP progressive JPEGs with the default budget, without and with the option,
 measured through this module in a process without a server (anonymous resident memory, about 45 MB of it before the
@@ -704,7 +713,7 @@ The start of the module starts one process and fails when that is impossible. Th
 does not see it, since it is started and not imported: keep it in the folder of the file that holds the module's code,
 together with the files it imports (`renderServer.js`, `session.js`, `generate.js`, `plan.js`, `sizes.js`) and the
 packages `sharp`, `zod`, `@michaelthielemann/kestrel` and `@michaelthielemann/kestrel-contracts`. When it is missing,
-the start fails with its path. A renderer passed as `deps.render` or `deps.decode` cannot run in another process and
+the start fails with its path; a process that cannot be started later on costs the variant an attempt. A renderer passed as `deps.render` or `deps.decode` cannot run in another process and
 is refused.
 
 **The image library's operation cache** is turned off (`sharp.cache(false)`) when the module starts, also when

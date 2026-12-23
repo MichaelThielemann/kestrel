@@ -26,6 +26,7 @@ function misbehave(how: string): void {
   if (how === "stuck") for (;;) void how;
   if (how === "leaves") {
     process.removeAllListeners("disconnect");
+    process.send = () => true;
     process.disconnect();
     setInterval(() => {}, 1000);
   }
