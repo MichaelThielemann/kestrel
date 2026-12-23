@@ -45,7 +45,10 @@ export function treeRefusal({ type, id, parent, ownDefault, route, rows, mounts,
   for (const row of rows) {
     if (row.type !== type || row.locale !== defaultLocale) continue;
     stored.set(row.docId, row);
-    if (row.parent !== null) children.set(row.parent, [...(children.get(row.parent) ?? []), row.docId]);
+    if (row.parent === null) continue;
+    const siblings = children.get(row.parent);
+    if (siblings === undefined) children.set(row.parent, [row.docId]);
+    else siblings.push(row.docId);
   }
   const before = stored.get(id);
   const isHome = (slug: string | null): boolean => route.home !== null && slug === route.home;

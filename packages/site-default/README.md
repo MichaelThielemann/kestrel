@@ -80,7 +80,9 @@ newly gives a page the home slug, newly puts a page below the home page or gives
 assigns a collection to the home page, or leaves a page deeper than it was with itself or a subpage beyond
 `maxDepth`. So such a tree is repaired one save at a time, in any order. A new page, one restored from the trash
 included, has no earlier place and must keep every rule. A missing parent, a page as its own parent and a cycle
-are refused on every save.
+are refused on every save. A home page
+that has a parent and is moved to the top level can go from one invalid state into another, such as a home page
+with subpages, and stays repairable.
 
 **Mounted collections.** A routed type with `mount: true` lives under a page of the `mountTarget` type:
 `mounts: { type: "settings", field: "mounts" }` names the single type and field holding the assignment

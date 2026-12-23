@@ -587,6 +587,10 @@ served. Their pages can be saved, and they are repaired in any order: rename the
 it away, one save at a time. Only a save that makes the tree worse is refused. Nothing has to be changed before
 the update.
 
+An import that makes a page the home page and moves its subpages away can fail for that page when it runs before
+them; `transfer.retry` then succeeds for it, but its translations in the file were skipped as `parent-not-imported`,
+which a retry does not repeat, so import the file again for those.
+
 ### kestrel-ops
 
 kestrel-ops 7 serves only environments whose app runs a release from 6 on: `update
