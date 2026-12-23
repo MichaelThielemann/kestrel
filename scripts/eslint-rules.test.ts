@@ -92,4 +92,27 @@ describe("project-specific ESLint rules", () => {
     const messages = messagesByFile.get("packages/contracts/restricted-imports.contract.test.ts") ?? [];
     expect(messages.filter((m) => m.message.includes("definePipeline") || m.message.includes("runPipeline"))).toEqual([]);
   });
+
+  it.each([
+    "packages/some-module/src/shipped-temp-dir-import.ts",
+    "packages/ops/src/shipped-temp-dir-import.ts",
+    "packages/ops/src/update/shipped-temp-dir-import.ts",
+    "packages/target-cloudfoundry/src/shipped-temp-dir-import.ts",
+    "packages/upgrade/src/shipped-temp-dir-import.ts",
+  ])("keeps the temp dir helper of the tests out of the shipped file %s", (file) => {
+    const messages = (messagesByFile.get(file) ?? []).filter((m) => m.ruleId === "no-restricted-imports");
+    expect(messages.map((m) => m.message.split(" import ")[0])).toEqual([expect.stringContaining("test-fixtures/tempDir.ts")]);
+  });
+
+  it.each([
+    "packages/some-module/temp-dir.test.ts",
+    "packages/some-module/__fixtures__/temp-dir.ts",
+    "packages/ops/src/temp-dir.fixture.ts",
+    "packages/ops/src/update/temp-dir.test.ts",
+    "packages/ops/src/update/temp-dir.fixture.ts",
+    "packages/target-cloudfoundry/src/temp-dir.fixture.ts",
+  ])("lets %s import the temp dir helper", (file) => {
+    expect(messagesByFile.has(file)).toBe(true);
+    expect((messagesByFile.get(file) ?? []).filter((m) => m.ruleId === "no-restricted-imports")).toEqual([]);
+  });
 });
