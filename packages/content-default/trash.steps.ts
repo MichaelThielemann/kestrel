@@ -165,13 +165,15 @@ export function requireRestorableStep(content: Instance) {
       const entry: TrashEntry | null = read.value;
       if (entry === null || entry.type !== type) return ctx.fail("NOT_FOUND", `the trash of ${type} has no entry "${entryId}"`);
       const check: ImportCheck = ctx.importCheck ?? { status: "new" };
+      if (entry.kind === "document" && check.existingId === entry.documentId) {
+        return ctx.fail("CONFLICT", `${type}/${entry.documentId} cannot be restored: it exists again`, { reason: "exists" satisfies ContentReason, existingId: entry.documentId });
+      }
       if (check.status === "conflict") {
         const holder = check.reason !== "path" && check.existingId === entry.documentId ? await holderOf(content, entry) : check.existingId;
-        const existingId = holder ?? check.existingId;
-        return ctx.fail("CONFLICT", `${type}/${entry.documentId} cannot be restored: ${conflictCause(check, holder)}`, { reason: check.reason ?? "conflict", ...(existingId === undefined ? {} : { existingId }), ...(typeof check.path?.path === "string" ? { path: check.path.path } : {}), ...(check.path?.conflict ? { pathReason: check.path.conflict.reason } : {}), ...(check.path?.conflict?.id === undefined ? {} : { holderId: check.path.conflict.id }) });
+        return ctx.fail("CONFLICT", `${type}/${entry.documentId} cannot be restored: ${conflictCause(check, holder)}`, { reason: check.reason ?? "conflict", ...(holder === undefined ? {} : { existingId: holder }), ...(typeof check.path?.path === "string" ? { path: check.path.path } : {}), ...(check.path?.conflict ? { pathReason: check.path.conflict.reason } : {}), ...(check.path?.conflict?.id === undefined ? {} : { holderId: check.path.conflict.id }) });
       }
       if (entry.kind === "document" && check.status !== "new") {
-        const same = check.existingId === undefined || check.existingId === entry.documentId;
+        const same = check.existingId === undefined;
         return ctx.fail("CONFLICT", `${type}/${entry.documentId} cannot be restored: ${same ? "it exists again" : `${String(check.existingId)} holds a value that must be unique`}`, { reason: (same ? "exists" : "unique") satisfies ContentReason, existingId: check.existingId ?? entry.documentId });
       }
       const holdsLive = (fields: Record<string, unknown>) => always || (live !== undefined && fields[live.field] === live.value);

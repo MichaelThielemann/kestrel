@@ -606,19 +606,45 @@ describe("a multi type without an id", () => {
   });
 });
 
-describe("a refused restore of an entry whose unique value another document holds", () => {
-  it("names that document, also when the check compared the entry with itself", async () => {
+describe("a refused restore against the entry's own document", () => {
+  const CODED = { types: { notes: { kind: "multi", fields: { slug: { type: "slug", required: true, unique: true }, code: { type: "text", unique: true, localized: true } } } } };
+
+  async function trashedTranslation() {
+    const { instance } = await boot({ trashRetentionDays: 30, ...CODED });
+    const own = expectOk(await instance.create("notes", { slug: "own", code: "A" }, { locale: "de" })).id;
+    expectOk(await instance.update("notes", own, { code: "EN" }, { locale: "en" }));
+    await run(["content.trashTranslation:notes"], { params: { id: own, locale: "en" } }, instance);
+    expectOk(await instance.removeTranslation("notes", own, "en"));
+    const entry = expectOk(await instance.trash!.selectAll("notes")).entries[0]!.id;
+    return { instance, own, entry };
+  }
+
+  const restore = (instance: ContentDefault, entry: string, existingId: string) => runPipeline(definePipeline({ name: "test", steps: ["test.check", "content.requireRestorable:notes"] }), { params: { entry } }, {
+    modules: [{ module, instance }],
+    steps: { "test.check": async (ctx: Context) => ok({ ...ctx, importCheck: { status: "conflict" as const, reason: "unique", existingId } }) },
+    writes: { "test.check": ["importCheck"] },
+  });
+
+  it("names the other holder of a translation's unique value", async () => {
+    const { instance, own, entry } = await trashedTranslation();
+    const holder = expectOk(await instance.create("notes", { slug: "other", code: "B" }, { locale: "de" })).id;
+    expectOk(await instance.update("notes", holder, { code: "EN" }, { locale: "en" }));
+    const res = await restore(instance, entry, own);
+    expect([res.error, res.details]).toEqual([`notes/${own} cannot be restored: ${holder} holds a value that must be unique`, { reason: "unique", existingId: holder }]);
+  });
+
+  it("names nobody when the holder has vanished", async () => {
+    const { instance, own, entry } = await trashedTranslation();
+    const res = await restore(instance, entry, own);
+    expect([res.error, res.details]).toEqual([`notes/${own} cannot be restored: another entry holds a value that must be unique`, { reason: "unique" }]);
+  });
+
+  it("answers exists for a document that is back, whatever else clashes", async () => {
     const { instance } = await boot();
     const id = await seed(instance);
     await run(["content.trash:notes"], { params: { id } }, instance);
     const entry = expectOk(await instance.trash!.selectAll("notes")).entries[0]!.id;
-    expectOk(await instance.remove("notes", id));
-    const holder = await seed(instance, { title: "Zweite" });
-    const res = await runPipeline(definePipeline({ name: "test", steps: ["test.check", "content.requireRestorable:notes"] }), { params: { entry } }, {
-      modules: [{ module, instance }],
-      steps: { "test.check": async (ctx: Context) => ok({ ...ctx, importCheck: { status: "conflict" as const, reason: "unique", existingId: id } }) },
-      writes: { "test.check": ["importCheck"] },
-    });
-    expect([res.error, res.details]).toEqual([`notes/${id} cannot be restored: ${holder} holds a value that must be unique`, { reason: "unique", existingId: holder }]);
+    const res = await restore(instance, entry, id);
+    expect([res.error, res.details]).toEqual([`notes/${id} cannot be restored: it exists again`, { reason: "exists", existingId: id }]);
   });
 });
