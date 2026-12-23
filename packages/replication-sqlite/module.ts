@@ -13,7 +13,7 @@ import { defineModule, type Deps } from "@michaelthielemann/kestrel/defineModule
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { errorData, logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, signingOf, UNSIGNED_RESTORE, unplacedNewerGenerations, REPLICATION_NOTE_CODES, type Config, type GenerationMarker, type ReplicationNoteCode, type ReplicationNote, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
+import { createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, signingOf, UNSIGNED_RESTORE, unplacedNewerGenerations, REPLICATION_NOTE_CODES, REPLICATION_NOTE_SCHEMA, type Config, type GenerationMarker, type PlainNote, type ReplicationNoteCode, type ReplicationNote, type WriteBackFailedNote, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
 import { checkSkippedRestore, unacknowledgedRestore, unusedReplicaNote } from "./restoreFreshness.ts";
 import { segmentGapError } from "./segmentGap.ts";
 import { databasePath, lossWarning, moveInto, removeLossNote } from "./lossNote.ts";
@@ -39,9 +39,7 @@ export const configSchema = z
 
 const POINT = { type: "object", properties: { generation: { type: "string" }, at: { type: "number" }, kind: { type: "string", enum: ["snapshot", "wal"] }, key: { type: "string" } }, required: ["generation", "at", "kind", "key"] };
 
-const NOTE = { type: "object", properties: { code: { type: "string", enum: Object.keys(REPLICATION_NOTE_CODES) }, text: { type: "string" } }, required: ["code", "text"] };
-
-export { REPLICATION_NOTE_CODES, type ReplicationNote, type ReplicationNoteCode };
+export { REPLICATION_NOTE_CODES, type PlainNote, type ReplicationNote, type ReplicationNoteCode, type WriteBackFailedNote };
 
 type ReplicationInstance = Replication & { loss: DatabaseLossState; logger: Logger; lock: ProcessLock; reportedRestoreAt: () => number | null; reportRuns: Set<string> | null; useKestrelVersion: (version: string) => void; behindBackup: boolean };
 
@@ -368,12 +366,12 @@ export default defineModule({
     listPoints: { effect: "read", summary: "Restore points (snapshots and WAL segments)", reads: [], writes: ["result"], output: { type: "array", items: POINT } },
     readStatus: {
       effect: "read",
-      summary: "Replication status; `note` carries the same hint as the module health, null when there is none; `notes` lists the same hints one by one, each with a stable code",
+      summary: "Replication status; `note` carries the same hint as the module health, null when there is none; `notes` lists the same hints one by one, each with a stable code and the facts of its text as fields",
       reads: [],
       writes: ["result"],
       output: {
         type: "object",
-        properties: { generation: { type: ["string", "null"] }, lineage: { type: "number" }, shippedFrames: { type: "number" }, lastSyncAt: { type: ["number", "null"] }, lastSnapshotAt: { type: ["number", "null"] }, lastCheckpointAt: { type: ["number", "null"] }, walBytes: { type: "number" }, segmentsSinceSnapshot: { type: "number", description: "WAL segments written or queued since the last snapshot" }, pendingRestore: { type: ["string", "null"] }, note: { type: ["string", "null"] }, notes: { type: "array", items: NOTE } },
+        properties: { generation: { type: ["string", "null"] }, lineage: { type: "number" }, shippedFrames: { type: "number" }, lastSyncAt: { type: ["number", "null"] }, lastSnapshotAt: { type: ["number", "null"] }, lastCheckpointAt: { type: ["number", "null"] }, walBytes: { type: "number" }, segmentsSinceSnapshot: { type: "number", description: "WAL segments written or queued since the last snapshot" }, pendingRestore: { type: ["string", "null"] }, note: { type: ["string", "null"] }, notes: { type: "array", items: REPLICATION_NOTE_SCHEMA } },
         required: ["generation", "lineage", "shippedFrames", "lastSyncAt", "lastSnapshotAt", "lastCheckpointAt", "walBytes", "segmentsSinceSnapshot", "pendingRestore", "note", "notes"],
       },
     },

@@ -4,7 +4,6 @@ import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { Worker } from "node:worker_threads";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { isDatabaseSaved } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { markPreparedRestore } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
@@ -12,18 +11,20 @@ import { storageFailure, storageReasonOf, wroteNothing } from "@michaelthieleman
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
-import { errorData, logWarn, silentLogger, type ErrorData, type Logger } from "@michaelthielemann/kestrel/logger";
+import { errorData, logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { checksumDocument, checksumKey, signingOf, UNSIGNED_RESTORE, type Signing } from "./checksum.ts";
-import { backfillAttempted, guardDatabaseFiles, shipAfterLoss } from "./databaseFiles.ts";
+import { asFailure } from "./causes.ts";
+import { copyBackOnWorker, prepareCopyBack, restartOnWorker, type CopyBack } from "./copyBack.ts";
+import { guardDatabaseFiles, shipAfterLoss } from "./databaseFiles.ts";
 import { createListingCache } from "./listingCache.ts";
 import { diverged, findTail, readTail, sameLog, TailReader, UNKNOWN_END, type CommittedTail, type WalPosition } from "./logTail.ts";
 import { applySegments, readVerified, SEGMENT_TARGET_BYTES, type Checks } from "./segmentReads.ts";
 import { readSnapshot, type WalState } from "./snapshot.ts";
 import { databasePath, removeLossNote, writeLossNote } from "./lossNote.ts";
-import { COPY_BACK, RESTART } from "./workerScripts.ts";
 import { applySegment, FRAME_HEADER_SIZE, frameSize, WAL_HEADER_SIZE } from "./wal.ts";
 import { emptyWalHeader } from "./walHeader.ts";
+import { watchWriteBack, WriteBackError } from "./writeBack.ts";
 
 export interface Config {
   file: string;
@@ -93,12 +94,13 @@ export interface Point {
   key: string;
 }
 
-export { REPLICATION_NOTE_CODES, type ReplicationNote, type ReplicationNoteCode } from "./noteCodes.ts";
+export { REPLICATION_NOTE_CODES, REPLICATION_NOTE_SCHEMA, type PlainNote, type ReplicationNote, type ReplicationNoteCode, type WriteBackFailedNote } from "./noteCodes.ts";
 
 export interface Status {
   generation: string | null;
   lineage: number;
   shippedFrames: number;
+  /** Everything committed before this time is in the replica, in epoch milliseconds; null before the first sync of the process that succeeded. A sync counts once it shipped every change, also when the write-ahead log could not be written back into the database file; read the notes beside it. */
   lastSyncAt: number | null;
   lastSnapshotAt: number | null;
   lastCheckpointAt: number | null;
@@ -528,91 +530,10 @@ const CLOSED_DURING_SYNC = failure("TRANSIENT", "replication/sqlite: the replica
 const CLOSED_DURING_SEAL = failure("TRANSIENT", "replication/sqlite: the replication was closed while a seal was running");
 const STOPPING = failure("TRANSIENT", "replication/sqlite: the process is stopping, so the snapshot was not taken; the generation before it stays current");
 
+const READ_FAILED = "replication/sqlite: could not read the database files";
 const COPY_BACK_ROUNDS = 4;
 const COPY_BACK_BYTES = 8 * 1024 * 1024;
 
-const RUN = 1;
-const CANCEL = 2;
-const CHECKPOINTING = 1;
-const RETURNED = 2;
-const START_WAIT_MS = 50;
-const START_POLL_MS = 0.05;
-
-interface CopyBack {
-  start(): void;
-  cancel(): void;
-  done: Promise<void>;
-}
-
-async function prepareCopyBack(file: string): Promise<CopyBack | null> {
-  const attempted = await backfillAttempted(file);
-  const signal = new Int32Array(new SharedArrayBuffer(8));
-  let worker: Worker;
-  try {
-    worker = new Worker(COPY_BACK, { eval: true, workerData: { file, signal: signal.buffer }, execArgv: ["--disable-warning=ExperimentalWarning"] });
-  } catch {
-    await attempted?.release();
-    return null;
-  }
-  const done = new Promise<void>((resolve) => {
-    worker.once("error", () => resolve());
-    worker.once("exit", () => resolve());
-  }).then(() => attempted?.release());
-  const wake = (command: number): boolean => {
-    if (Atomics.compareExchange(signal, 0, 0, command) !== 0) return false;
-    Atomics.notify(signal, 0);
-    return true;
-  };
-  const copyBack: CopyBack = {
-    start: () => {
-      const before = attempted?.read() ?? null;
-      if (!wake(RUN)) return;
-      const deadline = performance.now() + START_WAIT_MS;
-      for (let state = Atomics.load(signal, 1); state !== RETURNED && performance.now() < deadline; state = Atomics.load(signal, 1)) {
-        if (state === CHECKPOINTING && (before === null || attempted?.read() !== before)) return;
-        Atomics.wait(signal, 1, state, state === CHECKPOINTING ? START_POLL_MS : Math.max(0, deadline - performance.now()));
-      }
-    },
-    cancel: () => {
-      wake(CANCEL);
-    },
-    done,
-  };
-  return new Promise<CopyBack | null>((resolve) => {
-    worker.once("message", () => resolve(copyBack));
-    void done.then(() => resolve(null));
-  });
-}
-
-const RESTART_RETRY_MS = 1000;
-const RESTART_PROBE_MS = 0.5;
-
-function restartOnWorker(file: string): { done: Promise<boolean>; cancel: () => void } {
-  const signal = new Int32Array(new SharedArrayBuffer(4));
-  const cancel = (): void => {
-    Atomics.store(signal, 0, 1);
-    Atomics.notify(signal, 0);
-  };
-  let worker: Worker;
-  try {
-    worker = new Worker(RESTART, { eval: true, workerData: { file, signal: signal.buffer, ms: RESTART_RETRY_MS, probeMs: RESTART_PROBE_MS }, execArgv: ["--disable-warning=ExperimentalWarning"] });
-  } catch {
-    return { done: Promise.resolve(false), cancel };
-  }
-  const done = new Promise<boolean>((resolve) => {
-    worker.once("message", (restarted: unknown) => resolve(restarted === true));
-    worker.once("error", () => resolve(false));
-    worker.once("exit", () => resolve(false));
-  });
-  return { done, cancel };
-}
-
-async function copyBackOnWorker(file: string): Promise<void> {
-  const copyBack = await prepareCopyBack(file);
-  if (copyBack === null) return;
-  copyBack.start();
-  await copyBack.done;
-}
 
 export function createReplicationSqlite(config: Config, store: Blobstore, now: () => number = Date.now, options: ReplicationOptions = {}): Replication {
   const listing = createListingCache(store, config.prefix, now, (counted) => listPoints(counted, config.prefix));
@@ -645,7 +566,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   let cursor: WalPosition | null = null;
   let seq = 0;
   let lastSyncAt: number | null = null;
-  let lastSyncFailure: ErrorData | null = null;
+  let lastSyncError: KestrelError | null = null;
   let databaseBytes: number | null = null;
   let lag: { since: string; lastSyncAt: number | null } | null = null;
   const syncCalls: number[] = [];
@@ -682,7 +603,8 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     settling = null;
   });
   let restarting: { cancel: () => void } | null = null;
-  const walState = (): WalState => boundaryCast<WalState | undefined>(writeLock.prepare("PRAGMA wal_checkpoint(PASSIVE)").get(), "host") ?? { busy: 1, log: -1, checkpointed: -1 };
+  const writeBack = watchWriteBack({ logger, now, walBytes: () => measuredBytes(walFile) ?? 0, shippedUntil: () => lastSyncAt, ignored: () => closed || guard.lost(), retryMs: options.checkIntervalMs ?? 1000 });
+  const walState = (): WalState => writeBack.checkpoint(writeLock, "PASSIVE");
   const walContentBytes = (): number => {
     const { log } = walState();
     return log <= 0 ? 0 : WAL_HEADER_SIZE + log * frameSize(pageSize);
@@ -823,7 +745,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     const error = diverged(cursor);
     logWarn(logger, error.message, { generation, ...errorData(error) });
     generation = null;
-    const snap = await takeSnapshot();
+    const snap = await answered("replication/sqlite: could not start a new generation, so the changes since the last sync are not in the replica", takeSnapshot);
     if (isErr(snap)) return snap;
     return snap.value === null ? err(CLOSED) : ok(result);
   };
@@ -905,29 +827,34 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     return uncopied > 0 && uncopied >= copyBackBytes;
   };
 
-  const checkpoint = async (): Promise<Result<{ done: boolean; bytes: number; frames: number }, BlobstoreError>> => {
+  const checkpoint = async (): Promise<Result<{ done: boolean; failed: boolean; bytes: number; frames: number }, BlobstoreError>> => {
     const currentGeneration = generation;
-    if (currentGeneration === null) return ok({ done: false, bytes: 0, frames: 0 });
+    if (currentGeneration === null) return ok({ done: false, failed: false, bytes: 0, frames: 0 });
     const index = await guard.openIndex();
-    if (index === null) return guard.lost() ? ok({ done: false, bytes: 0, frames: 0 }) : err(UNKNOWN_END);
+    if (index === null) return guard.lost() ? ok({ done: false, failed: false, bytes: 0, frames: 0 }) : err(UNKNOWN_END);
     let bytes = 0;
     let frames = 0;
+    let failed = false;
     const kept = (tail: CommittedTail | "nothing"): void => {
       const added = keepTail(currentGeneration, tail);
       bytes += added.bytes;
       frames += added.frames;
     };
-    const ended = async (done: boolean): Promise<Result<{ done: boolean; bytes: number; frames: number }, BlobstoreError>> => {
+    const ended = async (done: boolean): Promise<Result<{ done: boolean; failed: boolean; bytes: number; frames: number }, BlobstoreError>> => {
       if (done) lastCheckpointAt = now();
       const flushed = await flushPending();
       if (isErr(flushed)) return flushed;
-      return ok({ done, bytes, frames });
+      return ok({ done, failed, bytes, frames });
     };
-    for (let round = 0; round < COPY_BACK_ROUNDS && !stopping && !guard.lost() && copyBackDue(); round++) {
+    for (let round = 0; round < COPY_BACK_ROUNDS && !stopping && !guard.lost(); round++) {
+      const due = writeBack.attempt(copyBackDue);
+      failed = due === "failed";
+      if (failed) return ended(false);
+      if (due === false) break;
       const copyBack = await prepareCopyBack(file);
       if (closed) {
         copyBack?.cancel();
-        return ok({ done: false, bytes, frames });
+        return ok({ done: false, failed, bytes, frames });
       }
       if (copyBack === null) break;
       try {
@@ -942,13 +869,13 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
         });
         if (tail === "busy") return ended(false);
         if (tail === "moved") return err(UNKNOWN_END);
-        if (tail === "diverged") return await startOver({ done: false, bytes, frames });
+        if (tail === "diverged") return await startOver({ done: false, failed, bytes, frames });
         kept(tail);
         await copyBack.done;
       } finally {
         copyBack.cancel();
       }
-      if (closed) return ok({ done: false, bytes, frames });
+      if (closed) return ok({ done: false, failed, bytes, frames });
     }
     if (stopping) return ended(false);
     const finished = underWriteLock(() => {
@@ -956,17 +883,18 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       if (tail === "moved" || tail === "diverged") return tail;
       release();
       try {
-        const row = boundaryCast<WalState | undefined>(conn.prepare("PRAGMA wal_checkpoint(PASSIVE)").get(), "host");
-        return { tail, done: row !== undefined && row.busy === 0 && row.log === row.checkpointed };
+        return { tail, state: writeBack.attempt(() => writeBack.checkpoint(conn, "PASSIVE")) };
       } finally {
         holdRead();
       }
     });
     if (finished === "busy") return ended(false);
     if (finished === "moved") return err(UNKNOWN_END);
-    if (finished === "diverged") return startOver({ done: false, bytes, frames });
-    kept(finished.tail);
-    return ended(finished.done);
+    if (finished === "diverged") return startOver({ done: false, failed, bytes, frames });
+    const { tail, state } = finished;
+    kept(tail);
+    failed = state === "failed";
+    return ended(state !== "failed" && state.busy === 0 && state.log === state.checkpointed);
   };
 
   let queue: Promise<unknown> = Promise.resolve();
@@ -989,8 +917,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   const checkpointBeforeGeneration = (): void => {
     const state = walState();
     if (state.log <= 0 || WAL_HEADER_SIZE + state.log * frameSize(pageSize) < config.checkpointBytes) return;
-    const restarted = boundaryCast<WalState | undefined>(writeLock.prepare("PRAGMA wal_checkpoint(RESTART)").get(), "host");
-    if (restarted?.busy === 0) {
+    if (writeBack.checkpoint(writeLock, "RESTART").busy === 0) {
       lastCheckpointAt = now();
       return;
     }
@@ -1012,18 +939,23 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     if (stopping || sealedAs !== null) return;
     watchSyncLag();
     if (generation === null) {
-      if (!reading && settling === null) checkpointBeforeGeneration();
+      if (!reading && settling === null && writeBack.retryDue()) writeBack.attempt(checkpointBeforeGeneration);
       return;
     }
-    if (queued > 0) return;
-    if (walContentBytes() < config.checkpointBytes) return;
+    if (queued > 0 || !writeBack.retryDue()) return;
+    const size = writeBack.attempt(walContentBytes);
+    if (size !== "failed" && size < config.checkpointBytes && !writeBack.failing()) return;
     exclusive(maintain).catch(() => undefined);
   }, options.checkIntervalMs ?? 1000);
   timer.unref();
 
   const wroteBack = (): boolean => {
-    const { busy, log, checkpointed } = walState();
-    return busy === 0 && log === checkpointed && boundaryCast<{ quick_check: string }>(writeLock.prepare("PRAGMA quick_check").get(), "host").quick_check === "ok";
+    try {
+      const { busy, log, checkpointed } = walState();
+      return busy === 0 && log === checkpointed && boundaryCast<{ quick_check: string }>(writeLock.prepare("PRAGMA quick_check").get(), "host").quick_check === "ok";
+    } catch {
+      return false;
+    }
   };
 
   let retentionListedAt: number | null = null;
@@ -1101,6 +1033,20 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     return ok();
   };
 
+  const skippedSnapshot = (cause: unknown): Result<null, BlobstoreError> => {
+    if (cause instanceof WriteBackError) return guard.lost() ? err(loss.error()) : ok(null);
+    throw cause;
+  };
+  const answered = async <T, E>(what: string, task: () => Promise<Result<T, E>>): Promise<Result<T, E | BlobstoreError>> => {
+    try {
+      return await task();
+    } catch (cause) {
+      if (cause instanceof WriteBackError) return err(guard.lost() ? loss.error() : cause.failure);
+      if (storageReasonOf(cause) === "storage-unknown") throw cause;
+      return err(storageFailure(what, cause));
+    }
+  };
+
   const runSync = async (run: { started: boolean }): Promise<Result<{ generation: string; shippedBytes: number; frames: number; checkpointed: boolean; pruned: number }, BlobstoreError>> => {
     run.started = true;
     if (guard.lost()) {
@@ -1125,16 +1071,19 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     let shippedBytes = shipped.value.bytes;
     let frames = shipped.value.frames;
     let checkpointed = false;
+    const size = stopping ? 0 : writeBack.attempt(walContentBytes);
+    let written = size !== "failed";
     const due = lastCheckpointAt === null ? t : t - lastCheckpointAt;
-    if (!stopping && (walContentBytes() >= config.checkpointBytes || due >= config.checkpointSeconds * 1000)) {
+    if (!stopping && size !== "failed" && (size >= config.checkpointBytes || due >= config.checkpointSeconds * 1000 || writeBack.failing())) {
       const result = await checkpoint();
       if (isErr(result)) return result;
       checkpointed = result.value.done;
+      written = !result.value.failed;
       shippedBytes += result.value.bytes;
       frames += result.value.frames;
     }
-    if (!stopping && lastSnapshotAt !== null && t - lastSnapshotAt >= config.snapshotSeconds * 1000) {
-      const snap = await takeSnapshot();
+    if (written && !stopping && lastSnapshotAt !== null && t - lastSnapshotAt >= config.snapshotSeconds * 1000) {
+      const snap = await takeSnapshot().catch(skippedSnapshot);
       if (isErr(snap)) return snap;
     }
     const pruned = stopping ? ok(0) : await prune();
@@ -1177,6 +1126,14 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     return ok(sealedAs);
   };
 
+  const snapshotNow = async (): Promise<Result<{ generation: string; bytes: number }, BlobstoreError>> => {
+    const shipped = await shipNewFrames();
+    if (isErr(shipped)) return shipped;
+    const snap = await takeSnapshot();
+    if (isErr(snap)) return snap;
+    return snap.value === null ? err(closed ? CLOSED : STOPPING) : ok(snap.value);
+  };
+
   const loss = shipAfterLoss(guard, logger, {
     file: resolve(config.file),
     retryMs: options.checkIntervalMs ?? 1000,
@@ -1192,15 +1149,15 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   let followUp: ReturnType<typeof runSync> | null = null;
   const startSync = (): ReturnType<typeof runSync> => {
     const run = { started: false };
-    const result = exclusive(() => runSync(run))
+    const result = exclusive(() => answered(READ_FAILED, () => runSync(run)))
       .then(
         (outcome) => {
-          lastSyncFailure = isErr(outcome) ? errorData(outcome.error) : null;
+          lastSyncError = isErr(outcome) ? outcome.error : null;
           watchSyncLag();
           return outcome;
         },
         (cause: unknown) => {
-          lastSyncFailure = errorData(cause);
+          lastSyncError = asFailure("replication/sqlite: the sync ended early", cause);
           watchSyncLag();
           throw cause;
         },
@@ -1216,7 +1173,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     if (lag === null) {
       if (syncBehind() === null) return;
       lag = { since: new Date(lastSyncAt ?? startedAt).toISOString(), lastSyncAt };
-      logWarn(logger, SYNC_BEHIND_LOG, { since: lag.since, lastSyncError: lastSyncFailure?.error ?? null, ...lastSyncFailure });
+      logWarn(logger, SYNC_BEHIND_LOG, { since: lag.since, lastSyncError: lastSyncError?.message ?? null, ...(lastSyncError === null ? {} : errorData(lastSyncError)) });
       return;
     }
     if (lastSyncAt === lag.lastSyncAt || syncBehind() !== null) return;
@@ -1232,8 +1189,8 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     if (interval <= 0 || now() - since < SYNC_INTERVALS_BEHIND * interval) return null;
     const parts = [lastSyncAt === null ? `replication/sqlite: no sync has succeeded since this process started at ${new Date(since).toISOString()}` : `replication/sqlite: no sync has succeeded since ${new Date(since).toISOString()}`, `syncs are called about every ${Math.round(interval / 1000)} s`];
     if (current?.run.started === true) parts.push("a sync is still running");
-    if (lastSyncFailure !== null) parts.push(`the last one failed: ${lastSyncFailure.error}`);
-    parts.push("a start on a fresh disk restores the replica as of the last successful sync");
+    if (lastSyncError !== null) parts.push(`the last one failed: ${lastSyncError.message}`);
+    parts.push("a start on a fresh disk restores the replica as of the last successful sync and loses every change after it");
     return parts.join("; ");
   };
 
@@ -1249,6 +1206,8 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     if (options.lossNote !== undefined) found.push({ code: "earlier-loss", text: options.lossNote });
     const behind = syncBehind();
     if (behind !== null) found.push({ code: "sync-behind", text: behind });
+    const unwritten = lost === null ? writeBack.note(startedAt, lastSyncError?.message ?? null) : null;
+    if (unwritten !== null) found.push(unwritten);
     if (otherWriter !== null) found.push({ code: "other-writer", text: `replication/sqlite: another process writes to this replica (${otherWriter.key}, seen ${new Date(otherWriter.seenAt).toISOString()}); stop it, then run replication.snapshot here so the next restore starts from this process's data` });
     if (config.databaseSizeNoteBytes !== undefined && databaseBytes !== null && databaseBytes > config.databaseSizeNoteBytes) found.push({ code: "database-size", text: `replication/sqlite: the database is ${databaseBytes} bytes, above databaseSizeNoteBytes (${config.databaseSizeNoteBytes}); every snapshot holds a full copy in memory` });
     return found;
@@ -1268,15 +1227,8 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       followUp = next;
       return next;
     },
-    snapshot: () =>
-      exclusive(async (): Promise<Result<{ generation: string; bytes: number }, BlobstoreError>> => {
-        const shipped = await shipNewFrames();
-        if (isErr(shipped)) return shipped;
-        const snap = await takeSnapshot();
-        if (isErr(snap)) return snap;
-        return snap.value === null ? err(closed ? CLOSED : STOPPING) : ok(snap.value);
-      }),
-    seal: () => exclusive(() => (guard.lost() ? loss.save() : sealNow())),
+    snapshot: () => exclusive(() => answered(READ_FAILED, snapshotNow)),
+    seal: () => exclusive(() => (guard.lost() ? loss.save() : answered(READ_FAILED, sealNow))),
     points: listing.points,
     prepareRestore: (target) =>
       exclusive(async () => {

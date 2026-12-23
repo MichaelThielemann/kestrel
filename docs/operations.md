@@ -65,6 +65,7 @@ failure names the file or object under `cause` and the fix under `hint`. Remove 
 | Work | While the store refuses | After the fix |
 |---|---|---|
 | Replica (`replication.sync`) | every sync fails, the database goes on | the next sync ships what is missing |
+| Write-ahead log of the database beside a replica | the disk of the database refuses to take it back: it grows with every write, syncs go on shipping, snapshots pause, and the replication shows the note `write-back-failed` | by itself with the next sync, within a minute between syncs |
 | Backup (`backup.run`) | every run fails, the last backup stays | the next run writes a new backup |
 | Image sizes (`images.resume`) | the job stops after a second picture is refused, no attempt is counted, the job names the reason | the next `images.resume` goes on at the first of the two |
 | Pages waiting for a re-render | repeated after `dependencies.backoffSeconds`, up to `dependencies.maxAttempts` times | by itself while attempts are left, otherwise one `delivery.retryStale` |
@@ -83,6 +84,11 @@ picture that gave up, and the next run writes a missing copy.
 
 A failure with `retryable: true` (the store is busy or unreachable, or a temporary key has expired) needs nothing of this:
 the same work is repeated as it is.
+
+`lastSyncAt` of `replication.readStatus` says up to when the replica holds every change, no more: it goes on while the
+write-ahead log cannot be written back. An alert on `lastSyncAt` therefore reads `notes` as well, `sync-behind` for a
+replica that lacks changes and `write-back-failed` for a disk that needs space. The note names the time up to which
+the replica is complete, which is what a start on an empty disk goes back to.
 
 ## Backups and restore
 

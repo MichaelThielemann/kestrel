@@ -243,11 +243,23 @@ gives the error of the last failed one. A restart in that state on a fresh disk 
 last successful sync, so alert on the note or on failed runs of the sync pipeline. The note goes once a sync
 succeeds again. Before the second call there is no gap to compare with, and no note.
 
+`health()` also stays `ok: true` with a note, `write-back-failed`, while SQLite cannot copy the write-ahead log back
+into the database file, for example because the disk is full or a quota is used up. A sync then still counts: it
+ships every change, `lastSyncAt` goes on and the result has `checkpointed: false`. The `-wal` file grows with every
+write, and no snapshot is taken: a sync leaves out one that is due, and `replication.snapshot` answers `TRANSIENT`
+with the cause in `details.reason`. Without a generation there is nothing to ship into, so the first sync fails with
+the same reason. The note names the cause, the size of the log and the time up to which the replica holds every
+change; a start on an empty disk loses the later ones unless the stop before it still ships them. The module tries
+again with every sync and between syncs at growing intervals of up to a minute; the note goes, and snapshots go on,
+once the whole log is written back. The log has one warning per cause, with `reason` and `hint`, and one info line at
+the end: `replication/sqlite: the write-ahead log is not written back into the database file; …` and
+`replication/sqlite: the write-ahead log is written back into the database file again`.
+
 Each hint has a stable code: `restore-prepared`, `restore-applied`, `restore-rejected`, `restore-superseded`,
-`replica-unused`, `empty-start`, `sync-behind`, `other-writer`, `database-size`, `lock-check-failed`, when the lock
+`replica-unused`, `empty-start`, `sync-behind`, `write-back-failed`, `other-writer`, `database-size`, `lock-check-failed`, when the lock
 is lost `lock-lost`, and `wal-lost`, `earlier-loss` and `files-check-failed` (see below). `replication.readStatus`
-returns them as `notes`, a list of `{ code, text }` in the order of the joined `note`; the module exports the codes
-as `REPLICATION_NOTE_CODES`.
+returns them as `notes`, a list of `{ code, text }` in the order of the joined `note`, with the facts of the text as
+fields where the type `ReplicationNote` names them; the module exports the codes as `REPLICATION_NOTE_CODES`.
 
 The note reaches an operator in two ways. `replication.readStatus` returns it as `note` (`null` when there is
 none), with the same text as `health()` including the note of the instance lock; once the lock is lost,
@@ -552,7 +564,7 @@ keys, and nothing keeps a second process from writing.
 | `replication.sync` | Ship new WAL frames, checkpoint, snapshot and prune when due | – | `result` | – | { generation: string, shippedBytes: number, frames: number, checkpointed: boolean, pruned: number, … } | – | – | no |
 | `replication.snapshot` | Start a new generation with a full snapshot | – | `result` | – | { generation: string, bytes: number, … } | – | – | no |
 | `replication.listPoints` | Restore points (snapshots and WAL segments) | – | `result` | – | object[] | – | – | no |
-| `replication.readStatus` | Replication status; `note` carries the same hint as the module health, null when there is none; `notes` lists the same hints one by one, each with a stable code | – | `result` | – | { generation: string \| null, lineage: number, shippedFrames: number, lastSyncAt: number \| null, lastSnapshotAt: number \| null, lastCheckpointAt: number \| null, walBytes: number, segmentsSinceSnapshot: number, pendingRestore: string \| null, note: string \| null, notes: object[], … } | – | – | no |
+| `replication.readStatus` | Replication status; `note` carries the same hint as the module health, null when there is none; `notes` lists the same hints one by one, each with a stable code and the facts of its text as fields | – | `result` | – | { generation: string \| null, lineage: number, shippedFrames: number, lastSyncAt: number \| null, lastSnapshotAt: number \| null, lastCheckpointAt: number \| null, walBytes: number, segmentsSinceSnapshot: number, pendingRestore: string \| null, note: string \| null, notes: object \| object[], … } | – | – | no |
 | `replication.prepareRestore` | Rebuild the database at a point in time next to the live file; applied on the next start on the same disk, lost on an ephemeral disk | – | `result` | { generation?: string, at?: number \| string } | { generation: string, at: number, file: string, restartRequired: true, … } | 400 invalid "at" value; 404 no snapshot before the requested point; 409 a snapshot or segment has no checksum, does not match it or, with signingKey, carries no valid signature | – | no |
 
 Pipelines in `examples/minimal` using these steps:

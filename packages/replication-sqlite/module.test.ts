@@ -18,7 +18,7 @@ import { instanceLockFile, type InstanceLock } from "@michaelthielemann/kestrel/
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
-import { checksumDocument, checksumKey, restoreFromBlobs, type Replication } from "./impl.ts";
+import { checksumDocument, checksumKey, REPLICATION_NOTE_SCHEMA, restoreFromBlobs, type Replication } from "./impl.ts";
 import module, { configSchema, REPLICATION_NOTE_CODES } from "./module.ts";
 
 function fakeBlobs(): Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }> } {
@@ -1478,8 +1478,10 @@ describe("replication/sqlite readStatus notes", () => {
   it("names every code in the output schema and describes each one", async () => {
     const { instance } = await boot();
     const output = module.describe?.(instance).readStatus?.output;
-    expect(output).toMatchObject({ properties: { notes: { type: "array", items: { properties: { code: { enum: Object.keys(REPLICATION_NOTE_CODES) } } } } }, required: expect.arrayContaining(["notes"]) as unknown });
+    expect(output).toMatchObject({ properties: { notes: { type: "array", items: { oneOf: expect.any(Array) as unknown } } }, required: expect.arrayContaining(["notes"]) as unknown });
+    const variants = REPLICATION_NOTE_SCHEMA.oneOf.map((variant) => boundaryCast<{ properties: { code: { enum: string[] } } }>(variant, "host").properties.code.enum);
+    expect([...new Set(variants.flat())].sort()).toEqual(Object.keys(REPLICATION_NOTE_CODES).sort());
     expect(Object.values(REPLICATION_NOTE_CODES).every((situation) => situation.length > 0)).toBe(true);
-    expect(Object.keys(REPLICATION_NOTE_CODES).sort()).toEqual(["database-size", "earlier-loss", "empty-start", "files-check-failed", "lock-check-failed", "lock-lost", "other-writer", "replica-unused", "restore-applied", "restore-prepared", "restore-rejected", "restore-superseded", "sync-behind", "wal-lost"]);
+    expect(Object.keys(REPLICATION_NOTE_CODES).sort()).toEqual(["database-size", "earlier-loss", "empty-start", "files-check-failed", "lock-check-failed", "lock-lost", "other-writer", "replica-unused", "restore-applied", "restore-prepared", "restore-rejected", "restore-superseded", "sync-behind", "wal-lost", "write-back-failed"]);
   });
 });

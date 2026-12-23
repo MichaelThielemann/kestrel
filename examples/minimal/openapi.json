@@ -13248,7 +13248,7 @@
     "/admin/replication/status": {
       "get": {
         "operationId": "replicationStatus",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission system.manage → Replication status; `note` carries the same hint as the module health, null when there is none; `notes` lists the same hints one by one, each with a stable code",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission system.manage → Replication status; `note` carries the same hint as the module health, null when there is none; `notes` lists the same hints one by one, each with a stable code and the facts of its text as fields",
         "tags": [
           "admin"
         ],
@@ -13320,34 +13320,90 @@
                     "notes": {
                       "type": "array",
                       "items": {
-                        "type": "object",
-                        "properties": {
-                          "code": {
-                            "type": "string",
-                            "enum": [
-                              "wal-lost",
-                              "earlier-loss",
-                              "files-check-failed",
-                              "restore-prepared",
-                              "replica-unused",
-                              "restore-superseded",
-                              "restore-applied",
-                              "restore-rejected",
-                              "empty-start",
-                              "sync-behind",
-                              "other-writer",
-                              "database-size",
-                              "lock-check-failed",
-                              "lock-lost"
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "wal-lost",
+                                  "earlier-loss",
+                                  "files-check-failed",
+                                  "restore-prepared",
+                                  "replica-unused",
+                                  "restore-superseded",
+                                  "restore-applied",
+                                  "restore-rejected",
+                                  "empty-start",
+                                  "sync-behind",
+                                  "other-writer",
+                                  "database-size",
+                                  "lock-check-failed",
+                                  "lock-lost"
+                                ]
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "text"
                             ]
                           },
-                          "text": {
-                            "type": "string"
+                          {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "write-back-failed"
+                                ]
+                              },
+                              "text": {
+                                "type": "string"
+                              },
+                              "since": {
+                                "type": "number"
+                              },
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "storage-access-denied",
+                                  "storage-credentials-rejected",
+                                  "storage-credentials-expired",
+                                  "storage-full",
+                                  "storage-read-only",
+                                  "storage-unreachable",
+                                  "storage-missing",
+                                  "storage-misconfigured",
+                                  "storage-unsupported",
+                                  "storage-busy",
+                                  "storage-io-failed",
+                                  "storage-damaged",
+                                  "storage-unknown"
+                                ]
+                              },
+                              "walBytes": {
+                                "type": "number"
+                              },
+                              "shippedUntil": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "text",
+                              "since",
+                              "reason",
+                              "walBytes",
+                              "shippedUntil"
+                            ]
                           }
-                        },
-                        "required": [
-                          "code",
-                          "text"
                         ]
                       }
                     }

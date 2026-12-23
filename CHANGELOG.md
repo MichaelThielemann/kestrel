@@ -1235,6 +1235,15 @@ section and later are checked against the rule reference.
 
 - `openapi`: where several steps of a pipeline declare a text for one error status, the response description names
   every distinct one, in the order of the steps and joined with `; `. It was the text of the last step only.
+- `replication-sqlite`: `replication.sync` succeeds when it shipped every change and only the write-ahead log could not
+  be written back into the database file, for example on a full disk; it failed before, and the health then spoke of
+  changes missing in the replica. The result has `checkpointed: false`, `lastSyncAt` goes on, a snapshot that is due
+  waits, and changes the checkpoint had read are shipped in the same run. The new note `write-back-failed` in the health
+  and in `notes` of `replication.readStatus` names the cause, the size of the log and the time up to which the replica
+  holds every change, with the fields `since`, `reason`, `walBytes` and `shippedUntil`; the log has one warning per cause
+  and one line once it works again. An alert on `lastSyncAt` alone does not notice a full disk any more: read `notes`.
+- `replication-sqlite`: `replication.snapshot`, and a sync that has no generation yet, answer `TRANSIENT` with the cause
+  in `details.reason` when the database files cannot be read or written, where the step threw and the request got 500.
 - `images-default`: `images_variants` has an index over `size` and `state`, and `images.readStatus` reads through it,
   so the status no longer holds up the server on a large library: at 90,000 variants a few milliseconds while few of
   them failed, about 40 ms when all did, where it took about a second. The index is built once at the first start and
@@ -1365,6 +1374,8 @@ section and later are checked against the rule reference.
   snapshots now end at the last frame SQLite committed, and a WAL that does not go on where the replica ends starts a new
   generation. When the disk was full under 6.x, the replica needs
   [three steps before the update](docs/upgrading.md#replication-sqlite-a-full-disk-under-6x).
+- `replication-sqlite`: a disk that refuses to take the write-ahead log back, such as a full one, no longer ends the
+  server between two syncs.
 - `blobstore-filesystem`: calls that run at the same time no longer fail each other. `list` leaves out a file another call
   removes while it reads, and `put` and `move` create a folder again that another `remove` took away as empty, where each
   could end in an error.

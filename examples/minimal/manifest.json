@@ -5655,7 +5655,7 @@
       "factory": false,
       "description": {
         "effect": "read",
-        "summary": "Replication status; `note` carries the same hint as the module health, null when there is none; `notes` lists the same hints one by one, each with a stable code",
+        "summary": "Replication status; `note` carries the same hint as the module health, null when there is none; `notes` lists the same hints one by one, each with a stable code and the facts of its text as fields",
         "reads": [],
         "writes": [
           "result"
@@ -5715,34 +5715,90 @@
             "notes": {
               "type": "array",
               "items": {
-                "type": "object",
-                "properties": {
-                  "code": {
-                    "type": "string",
-                    "enum": [
-                      "wal-lost",
-                      "earlier-loss",
-                      "files-check-failed",
-                      "restore-prepared",
-                      "replica-unused",
-                      "restore-superseded",
-                      "restore-applied",
-                      "restore-rejected",
-                      "empty-start",
-                      "sync-behind",
-                      "other-writer",
-                      "database-size",
-                      "lock-check-failed",
-                      "lock-lost"
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "wal-lost",
+                          "earlier-loss",
+                          "files-check-failed",
+                          "restore-prepared",
+                          "replica-unused",
+                          "restore-superseded",
+                          "restore-applied",
+                          "restore-rejected",
+                          "empty-start",
+                          "sync-behind",
+                          "other-writer",
+                          "database-size",
+                          "lock-check-failed",
+                          "lock-lost"
+                        ]
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "text"
                     ]
                   },
-                  "text": {
-                    "type": "string"
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "write-back-failed"
+                        ]
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "since": {
+                        "type": "number"
+                      },
+                      "reason": {
+                        "type": "string",
+                        "enum": [
+                          "storage-access-denied",
+                          "storage-credentials-rejected",
+                          "storage-credentials-expired",
+                          "storage-full",
+                          "storage-read-only",
+                          "storage-unreachable",
+                          "storage-missing",
+                          "storage-misconfigured",
+                          "storage-unsupported",
+                          "storage-busy",
+                          "storage-io-failed",
+                          "storage-damaged",
+                          "storage-unknown"
+                        ]
+                      },
+                      "walBytes": {
+                        "type": "number"
+                      },
+                      "shippedUntil": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "text",
+                      "since",
+                      "reason",
+                      "walBytes",
+                      "shippedUntil"
+                    ]
                   }
-                },
-                "required": [
-                  "code",
-                  "text"
                 ]
               }
             }
@@ -41966,7 +42022,7 @@
           "module": "replication/sqlite",
           "description": {
             "effect": "read",
-            "summary": "Replication status; `note` carries the same hint as the module health, null when there is none; `notes` lists the same hints one by one, each with a stable code",
+            "summary": "Replication status; `note` carries the same hint as the module health, null when there is none; `notes` lists the same hints one by one, each with a stable code and the facts of its text as fields",
             "reads": [],
             "writes": [
               "result"
@@ -42026,34 +42082,90 @@
                 "notes": {
                   "type": "array",
                   "items": {
-                    "type": "object",
-                    "properties": {
-                      "code": {
-                        "type": "string",
-                        "enum": [
-                          "wal-lost",
-                          "earlier-loss",
-                          "files-check-failed",
-                          "restore-prepared",
-                          "replica-unused",
-                          "restore-superseded",
-                          "restore-applied",
-                          "restore-rejected",
-                          "empty-start",
-                          "sync-behind",
-                          "other-writer",
-                          "database-size",
-                          "lock-check-failed",
-                          "lock-lost"
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "wal-lost",
+                              "earlier-loss",
+                              "files-check-failed",
+                              "restore-prepared",
+                              "replica-unused",
+                              "restore-superseded",
+                              "restore-applied",
+                              "restore-rejected",
+                              "empty-start",
+                              "sync-behind",
+                              "other-writer",
+                              "database-size",
+                              "lock-check-failed",
+                              "lock-lost"
+                            ]
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "text"
                         ]
                       },
-                      "text": {
-                        "type": "string"
+                      {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "write-back-failed"
+                            ]
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "since": {
+                            "type": "number"
+                          },
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "storage-access-denied",
+                              "storage-credentials-rejected",
+                              "storage-credentials-expired",
+                              "storage-full",
+                              "storage-read-only",
+                              "storage-unreachable",
+                              "storage-missing",
+                              "storage-misconfigured",
+                              "storage-unsupported",
+                              "storage-busy",
+                              "storage-io-failed",
+                              "storage-damaged",
+                              "storage-unknown"
+                            ]
+                          },
+                          "walBytes": {
+                            "type": "number"
+                          },
+                          "shippedUntil": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "text",
+                          "since",
+                          "reason",
+                          "walBytes",
+                          "shippedUntil"
+                        ]
                       }
-                    },
-                    "required": [
-                      "code",
-                      "text"
                     ]
                   }
                 }
