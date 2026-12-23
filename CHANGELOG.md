@@ -9,6 +9,39 @@ section and later are checked against the rule reference.
 
 ### Breaking
 
+- `blobstore-filesystem`, `blobstore-s3`: a permanent error of the storage, such as a full disk, a folder without write
+  permission, a refused key or a missing bucket, is answered as `TRANSIENT` with `retryable: false`, so a request gets 503
+  with the cause in `details.reason` and without `Retry-After`, where the store threw and the request got 500 `INTERNAL`.
+  The nine reasons are listed in `docs/contracts.md` § Storage reasons, and `docs/operations.md` says how interrupted work
+  goes on after the fix. A bug in the provider still throws. Code that calls a store repeats a call only when
+  `retryable` is `true`. A `blobstore@1` of your own answers a failed IO call with `storageFailure(what, cause)` of
+  `@michaelthielemann/kestrel-contracts/helpers/storage-reason`, or sets `details.reason` and `retryable` itself.
+  Upgrade rule: none, by hand
+- `contracts`: `blobstoreContractTests` takes a second argument, a function that makes a store whose storage refuses every
+  call; the suite checks that it answers `Err` and never rejects.
+  Upgrade rule: none, by hand
+- `contracts`: `accounts` of `announceRecoveries` answers a `Result`, where it answered the ids or `undefined`, so the
+  warning names why the accounts could not be read.
+  Upgrade rule: none, by hand
+- `images-default`: the sync job, the repair pass and `images.syncPublic` stop at the first failure whose cause lies
+  outside the picture and keep their place, and no size loses an attempt for it. `images.resume` answers such a failure,
+  where it only logged it, after it resumed a stalled job. A job names the cause in the new field
+  `reason`, a column added at start-up.
+  Upgrade rule: none, by hand
+- `transfer-default`: an entry or an export is repeated when its run failed with `retryable: true`, where the status 503
+  decided. An entry a store refuses for good is `failed` after one attempt, and `transfer.retry` repeats it with the others;
+  one that ended in `RATE_LIMITED` is now repeated.
+  Upgrade rule: none, by hand
+- `delivery-static`: the failure of `delivery.exportIndexes`, `delivery.exportLlmsFull`, `delivery.exportSearchIndex` and
+  `delivery.exportData` ends in the cause, where it was `… – try again (<cause>)`, and keeps `retryable` and
+  `details.reason` of that cause.
+  Upgrade rule: none, by hand
+- `persistence-sqlite`: the health text of a storage fault names the reason, `storage fault storage-full: …`, where it was
+  `storage fault FULL: …`; `IOERR`, `CORRUPT` and `NOTADB` are `storage-damaged`, `READONLY` is `storage-read-only`.
+  Upgrade rule: none, by hand
+- `ops`: `status` reports the protection of the replica as `unknown` when the store rejects the key itself
+  (`InvalidAccessKeyId`, `SignatureDoesNotMatch`), where every 403 counted as `yes`.
+  Upgrade rule: none, by hand
 - `core`: the log line of a failed step has other texts and keys, so a collector's filter or alarm on them needs a look.
   `message` is `pipeline "<name>" step "<step>" threw <ErrorName>` or `… failed with <CODE>`, where it was the thrown
   text itself or `… failed with a cause`. The text stands under `error`, the causes as one text under `cause`, where
@@ -609,6 +642,15 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `contracts`: `helpers/storage-reason` names the cause of a storage error in one of nine words (`storageReasonOf`,
+  `STORAGE_REASONS`), builds the failure a store answers (`storageFailure`) and says whether a failed write left nothing
+  behind (`wroteNothing`). `helpers/entry-failure` has `causedOutsideEntry` for loops over entries. `createFakeBlobstore`
+  fails every call after `failWith(cause)` until `recover()`.
+- `delivery-static`: the outcome of an export in `delivery.readStaleStatus` has `reason`, and an export that stops on an
+  unexpected error is recorded as failed, where the last success stayed.
+- `replication-sqlite`: after a snapshot the store refused before it took a byte, the next sync ships frames without
+  removing anything, so a key without the right to delete is enough. After any other failure, a thrown one included, the
+  snapshot is remembered and removed first.
 - `core`: a `KestrelError` may carry a `hint`, what the operator can do about the cause, given to `failure()` and
   `customFailure()`. It is written to the log line only; no answer, run result or observer event carries it.
 - `core`: every line of a run carries `requestId` beside `runId` when it goes back to a request. A run an event starts

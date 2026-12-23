@@ -11709,6 +11709,13 @@
                 "string",
                 "null"
               ]
+            },
+            "reason": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The reason of the failure that stopped the job, such as storage-full, when it named one"
             }
           },
           "required": [
@@ -11786,6 +11793,13 @@
                     "string",
                     "null"
                   ]
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The reason of the failure that stopped the job, such as storage-full, when it named one"
                 }
               },
               "required": [
@@ -11886,6 +11900,13 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "reason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The reason of the failure that stopped the job, such as storage-full, when it named one"
                     }
                   },
                   "required": [
@@ -12110,6 +12131,13 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "reason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The reason of the failure that stopped the job, such as storage-full, when it named one"
                     }
                   },
                   "required": [
@@ -19411,6 +19439,9 @@
                         "null"
                       ]
                     },
+                    "reason": {
+                      "type": "string"
+                    },
                     "skipped": {
                       "type": "boolean"
                     }
@@ -19439,6 +19470,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "reason": {
+                      "type": "string"
                     },
                     "skipped": {
                       "type": "boolean"
@@ -19469,6 +19503,9 @@
                         "null"
                       ]
                     },
+                    "reason": {
+                      "type": "string"
+                    },
                     "skipped": {
                       "type": "boolean"
                     }
@@ -19497,6 +19534,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "reason": {
+                      "type": "string"
                     },
                     "skipped": {
                       "type": "boolean"
@@ -29622,6 +29662,13 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "reason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "The reason of the failure that stopped the job, such as storage-full, when it named one"
                         }
                       },
                       "required": [
@@ -42547,6 +42594,13 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "reason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The reason of the failure that stopped the job, such as storage-full, when it named one"
                     }
                   },
                   "required": [
@@ -43036,6 +43090,13 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "reason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "The reason of the failure that stopped the job, such as storage-full, when it named one"
                         }
                       },
                       "required": [
@@ -46860,6 +46921,13 @@
                     "string",
                     "null"
                   ]
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The reason of the failure that stopped the job, such as storage-full, when it named one"
                 }
               },
               "required": [

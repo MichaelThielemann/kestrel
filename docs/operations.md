@@ -56,6 +56,27 @@ leave `error` out for a refused run.
 To follow an error id an editor reads out, search for it in `requestId` and `runId`; the first also finds the runs that
 events of the request started later.
 
+## Work a storage failure interrupted
+
+A full disk, a folder without write permission or a refused S3 key ends a call with 503 `TRANSIENT`, `retryable: false`
+and the cause in `details.reason` ([the nine reasons and their fixes](contracts.md#storage-reasons)); the log line of the
+failure has the fix under `hint`. Remove the cause first. The work that waited then goes on as follows, never item by item:
+
+| Work | While the store refuses | After the fix |
+|---|---|---|
+| Replica (`replication.sync`) | every sync fails, the database goes on | the next sync ships what is missing |
+| Backup (`backup.run`) | every run fails, the last backup stays | the next run writes a new backup |
+| Image sizes (`images.resume`) | the job stops at its picture, no attempt is counted, the job names the reason | the next `images.resume` goes on there |
+| Pages waiting for a re-render | repeated after `dependencies.backoffSeconds`, up to `dependencies.maxAttempts` times | by itself while attempts are left, otherwise one `delivery.retryStale` |
+| Sitemap, `llms.txt`, search index and data files, `render: "background"` | repeated after `dependencies.backoffSeconds` without a limit; `delivery.readStaleStatus` has `error` and `reason` | by itself |
+| Events of `events-queue`, and with them the re-renders and index files of `render: "events"` | repeated up to `maxAttempts` times, then dead | by itself while attempts are left, otherwise one `events.retryDead:all` |
+| Import | an entry that met the failure is `failed` with its reason, the others run | one `transfer.retry` of the job |
+| Export of `transfer` | the export is `failed` | start it again |
+| Public copies (`media.syncPublic`, `images.syncPublic`) | the run stops at the first refusal | run it again |
+| A request, such as an upload | answered with 503 and without `Retry-After` | send it again |
+
+A failure with `retryable: true` (the store is busy or unreachable) needs nothing of this: the same work is repeated as it is.
+
 ## Backups and restore
 
 ```
