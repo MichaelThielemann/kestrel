@@ -153,8 +153,9 @@ export function missingPathRefusals(manifest: ReturnType<Introspection["describe
 }
 
 /**
- * Whether removing a translation of a type can be refused over its paths: its slug is localized, and either
- * other documents take their path from it or it can stay published once the translation is empty.
+ * Whether `site.indexPath` can refuse the removal of a translation of a type. With a localized slug: other
+ * documents take their path from it, or it can stay published once the translation is empty. With one slug for all
+ * locales: it can stay published and the route requires translated fields.
  */
 export function translationRefusable(config: RoutesConfig, model: ContentModel): (type: string) => boolean {
   const mountable = Object.values(config.routes).some((route) => route.mount);
@@ -165,8 +166,9 @@ export function translationRefusable(config: RoutesConfig, model: ContentModel):
       const raw = fields[name];
       return raw !== undefined && contentFieldDefinition(raw).localized === true;
     };
-    if (route === undefined || !localized(route.slugField)) return false;
-    if (route.parentField !== null || (type === config.mountTarget && mountable)) return true;
-    return Object.entries(route.liveWhen).every(([field, condition]) => !localized(field) || holdsWhenEmpty(condition));
+    if (route === undefined) return false;
+    const staysPublished = Object.entries(route.liveWhen).every(([field, condition]) => !localized(field) || holdsWhenEmpty(condition));
+    if (!localized(route.slugField)) return route.requireTranslatedFields && staysPublished && Object.keys(fields).some(localized);
+    return staysPublished || route.parentField !== null || (type === config.mountTarget && mountable);
   };
 }

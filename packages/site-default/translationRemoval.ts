@@ -46,6 +46,14 @@ export function liveWithoutSlug(base: Pick<Base, "live" | "own">): boolean {
   return base.live && base.own === null;
 }
 
+/**
+ * Whether a locale of a document is published under a slug of its own beside the default locale, so that it must
+ * not be left without its required translated fields.
+ */
+export function needsTranslation(base: Pick<Base, "live" | "own" | "locale">, defaultLocale: string): boolean {
+  return base.live && base.own !== null && base.locale !== defaultLocale;
+}
+
 /** Whether an empty value passes a condition of a route's `liveWhen`. */
 export function holdsWhenEmpty(condition: unknown): boolean {
   if (condition === null) return true;
@@ -67,6 +75,8 @@ export interface LosingDocuments {
 export interface TranslationBlockers {
   /** The translation is of the default locale and would stay published without a slug. */
   ownSlugMissing: boolean;
+  /** The translation is of another locale, would stay published under its slug, and the route requires translated fields. */
+  translationIncomplete: boolean;
   losing: LosingDocuments[];
 }
 
@@ -93,7 +103,7 @@ export async function translationBlockers({ content, format, route, current, mou
   const { type, id, locale } = target;
   const key = docKey(type, id);
   const stored = current.find((r) => r.type === type && r.docId === id && r.locale === locale);
-  if (stored === undefined) return { ownSlugMissing: false, losing: [] };
+  if (stored === undefined) return { ownSlugMissing: false, translationIncomplete: false, losing: [] };
   const emptied = localizedFields(content, type);
   const own = emptied.has(route.slugField) ? null : stored.own;
   const live = await liveAfterRemoval(content, type, id, locale, route.liveWhen, emptied);
@@ -111,5 +121,9 @@ export async function translationBlockers({ content, format, route, current, mou
     group.ids.push(row.docId);
     losing.set(`${row.type}/${row.locale}`, group);
   }
-  return { ownSlugMissing: locale === defaultLocale && liveWithoutSlug({ own, live }), losing: [...losing.values()] };
+  return {
+    ownSlugMissing: locale === defaultLocale && liveWithoutSlug({ own, live }),
+    translationIncomplete: route.requireTranslatedFields && needsTranslation({ live, own, locale }, defaultLocale),
+    losing: [...losing.values()],
+  };
 }

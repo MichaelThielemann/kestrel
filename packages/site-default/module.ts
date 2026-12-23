@@ -82,10 +82,11 @@ function pathRefusals(type: string, mountsType: string, { children, mounted }: P
   return [...children.map((id) => ({ reason: "child", step, type, id })), ...mounted.map((collection) => ({ reason: "mount", step, type: mountsType, collection }))];
 }
 
-function translationPathRefusals(type: string, id: string, locale: string, { ownSlugMissing, losing }: TranslationBlockers): DeleteRefusal[] {
+function translationPathRefusals(type: string, id: string, locale: string, { ownSlugMissing, translationIncomplete, losing }: TranslationBlockers): DeleteRefusal[] {
   const step = indexSpec(type);
   return [
     ...(ownSlugMissing ? [{ reason: "ownSlugMissing", step, type, id, locale }] : []),
+    ...(translationIncomplete ? [{ reason: "translationIncomplete", step, type, id, locale }] : []),
     ...losing.map((group) => ({ reason: "publishedBelowLosePath", step, type: group.type, locale: group.locale, count: group.ids.length, ids: group.ids.slice(0, DELETE_REFUSAL_IDS) })),
   ];
 }
@@ -144,7 +145,7 @@ function describeSite(site: Instance) {
       const { target: type, raw } = parseStepArgument(arg);
       return {
         effect: "read" as const,
-        summary: `Add to result.translation what site.indexPath of ${raw.deletedBy ?? "the pipeline ?deletedBy names"} refuses once that ${type} translation is gone: published pages below without a path, or a published default locale without a slug`,
+        summary: `Add to result.translation what site.indexPath of ${raw.deletedBy ?? "the pipeline ?deletedBy names"} refuses once that ${type} translation is gone: published pages below without a path, a published default locale without a slug, or a published locale without its required translated fields`,
         reads: ["params.id?", "result.translation?"],
         writes: [ADDS_TO_TRANSLATION],
         extendsOutput: { type: "object", properties: {}, required: [] },

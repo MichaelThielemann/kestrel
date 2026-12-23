@@ -35,13 +35,15 @@ interface Variant {
   name: string;
   workflow: boolean;
   statusPerLocale: boolean;
+  slugPerLocale: boolean;
 }
 
 const variants: Variant[] = [
-  { name: "without a workflow", workflow: false, statusPerLocale: true },
-  { name: "without a workflow and one status for all locales", workflow: false, statusPerLocale: false },
-  { name: "with a workflow per locale", workflow: true, statusPerLocale: true },
-  { name: "with a workflow that is not per locale", workflow: true, statusPerLocale: false },
+  { name: "without a workflow", workflow: false, statusPerLocale: true, slugPerLocale: true },
+  { name: "without a workflow and one status for all locales", workflow: false, statusPerLocale: false, slugPerLocale: true },
+  { name: "with a workflow per locale", workflow: true, statusPerLocale: true, slugPerLocale: true },
+  { name: "with a workflow that is not per locale", workflow: true, statusPerLocale: false, slugPerLocale: true },
+  { name: "with one slug and one status for all locales", workflow: false, statusPerLocale: false, slugPerLocale: false },
 ];
 
 const WRITE = /^content\.(create|createWithId|update|removeTranslation):pages/;
@@ -77,7 +79,8 @@ async function bootExample(variant: Variant, dataDir: string, changed: PipelineD
         const content = boundaryCast<{ types: Record<string, { fields: Record<string, Record<string, unknown>> }> }>(own, "host");
         const { completeWhen, ...pages } = boundaryCast<{ completeWhen?: unknown; fields: Record<string, Record<string, unknown>> }>(content.types.pages, "host");
         const status = { ...pages.fields.status, localized: variant.statusPerLocale };
-        return { ...m, config: { ...own, types: { ...content.types, pages: { ...pages, ...(variant.statusPerLocale ? { completeWhen } : {}), fields: { ...pages.fields, status } } } } };
+        const slug = { ...pages.fields.slug, localized: variant.slugPerLocale };
+        return { ...m, config: { ...own, types: { ...content.types, pages: { ...pages, ...(variant.statusPerLocale ? { completeWhen } : {}), fields: { ...pages.fields, slug, status } } } } };
       }
       return m;
     }),
@@ -120,7 +123,7 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses for 
   };
   const translate = async (id: string, slug?: string): Promise<void> => {
     slugs += 1;
-    await saved("PATCH", `/pages/${id}`, { locale: "en", slug: slug ?? `page-en-${slugs}`, title: `Page ${slugs}`, ...(variant.statusPerLocale ? { status: "draft" } : {}) });
+    await saved("PATCH", `/pages/${id}`, { locale: "en", ...(variant.slugPerLocale ? { slug: slug ?? `page-en-${slugs}` } : {}), title: `Page ${slugs}`, ...(variant.statusPerLocale ? { status: "draft" } : {}) });
   };
   const publish = async (id: string): Promise<void> => {
     for (const locale of variant.statusPerLocale ? ["de", "en"] : ["de"]) {
@@ -128,7 +131,7 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses for 
     }
   };
   const published = async (extra: Record<string, unknown> = {}, slug?: string): Promise<string> => {
-    const id = await page(extra, slug === undefined ? undefined : `${slug}-de`);
+    const id = await page(extra, slug === undefined || !variant.slugPerLocale ? slug : `${slug}-de`);
     await translate(id, slug);
     await publish(id);
     return id;
@@ -151,6 +154,7 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses for 
   };
   const reasons = (refusals: Refusal[]): string[] => [...new Set(refusals.map((refusal) => refusal.reason))].sort();
   const liveRefused = (): string[] => (variant.workflow && variant.statusPerLocale ? ["live"] : []);
+  const removalOfEnglish = (): string[] => [...liveRefused(), ...(variant.slugPerLocale ? [] : ["translationIncomplete"])];
 
   beforeAll(async () => {
     dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-translations-"));
@@ -163,6 +167,11 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses for 
   afterAll(async () => {
     await kestrel?.stop();
     rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  it("runs no refusing step in the shipped translation delete that the answer does not cover", () => {
+    const refusing = kestrel?.describe().pipelines.find((pipeline) => pipeline.name === "deletePageTranslation")?.steps.filter((step) => step.description.errors?.[409] !== undefined).map((step) => step.spec);
+    expect(refusing).toEqual([...(variant.workflow ? ["workflow.guard:pages?write=removeTranslation"] : []), "content.removeTranslation:pages", "site.indexPath:pages"]);
   });
 
   it("refuses nothing for a draft translation nothing depends on", async () => {
@@ -179,8 +188,8 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses for 
   it("names a live translation only where the workflow keeps its state per locale", async () => {
     const id = await published();
     const refusals = await verdict(id, "en");
-    expect(reasons(refusals)).toEqual(liveRefused());
-    for (const refusal of refusals) expect(refusal).toEqual({ reason: "live", step: "workflow.guard:pages?write=removeTranslation", type: "pages", id, locale: "en" });
+    expect(reasons(refusals)).toEqual(removalOfEnglish());
+    for (const refusal of refusals) expect(refusal).toEqual({ reason: refusal.reason, step: refusal.reason === "live" ? "workflow.guard:pages?write=removeTranslation" : "site.indexPath:pages", type: "pages", id, locale: "en" });
   });
 
   it("counts the published pages below that would lose their address, with the first five in path order", async () => {
@@ -191,6 +200,10 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses for 
       children.set(slug, await published({ parent }, `child-${slug}-${slugs}`));
     }
     const refusals = await verdict(parent, "en");
+    if (!variant.slugPerLocale) {
+      expect(reasons(refusals)).toEqual(removalOfEnglish());
+      return;
+    }
     expect(reasons(refusals)).toEqual([...liveRefused(), "publishedBelowLosePath"].sort());
     expect(refusals.find((refusal) => refusal.reason === "publishedBelowLosePath")).toEqual({ reason: "publishedBelowLosePath", step: "site.indexPath:pages", type: "pages", locale: "en", count: 7, ids: ["a", "b", "c", "d", "e"].map((slug) => children.get(slug)) });
   });
@@ -198,8 +211,9 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses for 
   it("names a default-locale translation that would stay live without a slug", async () => {
     const id = await published();
     const refusals = await verdict(id, "de");
-    expect(reasons(refusals)).toEqual(variant.statusPerLocale ? liveRefused() : ["ownSlugMissing"]);
-    if (!variant.statusPerLocale) expect(refusals).toEqual([{ reason: "ownSlugMissing", step: "site.indexPath:pages", type: "pages", id, locale: "de" }]);
+    const missing = !variant.statusPerLocale && variant.slugPerLocale;
+    expect(reasons(refusals)).toEqual(missing ? ["ownSlugMissing"] : liveRefused());
+    if (missing) expect(refusals).toEqual([{ reason: "ownSlugMissing", step: "site.indexPath:pages", type: "pages", id, locale: "de" }]);
   });
 
   it("says nothing about a translation without a locale asked, or one the page does not have", async () => {
@@ -230,6 +244,34 @@ describe("examples/minimal: a translation answer that is not wired completely", 
     await kestrel.stop();
     return found;
   };
+
+  it("adds nothing for a delete pipeline that runs neither the guard nor the path index", async () => {
+    const elsewhere = [workflow, site].map((spec) => spec.replace("deletePageTranslation", "readPage"));
+    const kestrel = await bootExample(withWorkflow, dataDir, [asks(content, ...elsewhere)]);
+    const run = async (name: string, input: Record<string, unknown>) => {
+      const result = await kestrel.run(name, { trigger: { kind: "http", name: "test" }, ...input });
+      expect(result.status, result.error).toBe(200);
+      return boundaryCast<{ id: string; token: string; translation?: { refusals: unknown[] } }>(result.result, "json");
+    };
+    const { token } = await run("login", { payload: { username: "admin", password: "kestrel-demo" }, body: { username: "admin", password: "kestrel-demo" } });
+    const headers = { authorization: `Bearer ${token}` };
+    const write = (name: string, body: Record<string, unknown>, params: Record<string, string> = {}) => run(name, { headers, params, body, payload: body });
+    const page = async (slug: string, parent?: string) => {
+      const { id } = await write("createPage", { slug, title: slug, status: "draft", locale: "de", ...(parent === undefined ? {} : { parent }) });
+      await write("updatePage", { locale: "en", slug: `${slug}-en`, title: slug, status: "draft" }, { id });
+      for (const locale of ["de", "en"]) await run("transitionPagePublish", { headers, params: { id }, body: {}, payload: { locale }, query: { locale } });
+      return id;
+    };
+    const parent = await page("parent");
+    await page("child", parent);
+    const answer = await run("pageReferrers", { headers, params: { id: parent }, payload: { locale: "en" }, query: { locale: "en" } });
+    expect(answer.translation?.refusals).toEqual([]);
+    await kestrel.stop();
+  });
+
+  it("warns for a type with one slug when the site step is missing", async () => {
+    expect(await warnings(variants[4]!, content)).toEqual(["translation-refusals-without-paths"]);
+  });
 
   it("does not warn when every answering step is there", async () => {
     expect(await warnings(withWorkflow, content, workflow, site)).toEqual([]);

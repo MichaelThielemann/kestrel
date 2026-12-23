@@ -1,5 +1,6 @@
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { isRecord } from "./guards.ts";
+import { contentChangeOf, type WritePipelines } from "./content-writes.ts";
 import { parseStepArgument } from "./step-argument.ts";
 
 /** How many ids a refusal that stands for several documents names at most. */
@@ -15,7 +16,7 @@ export interface DeleteRefusal {
    * `references/default` answers `"reference"` (a document refers to it), `site/default` `"child"` (a page
    * below it) and `"mount"` (a collection mounted on it). For the delete of a translation it is the
    * `details.reason` of that delete: `"lastTranslation"` (`content/default`), `"live"` (`workflow/default`),
-   * `"publishedBelowLosePath"` and `"ownSlugMissing"` (`site/default`).
+   * `"publishedBelowLosePath"`, `"ownSlugMissing"` and `"translationIncomplete"` (`site/default`).
    */
   reason: string;
   /** The step of the delete pipeline that refuses, such as `references.guard:pages`. */
@@ -38,7 +39,7 @@ export interface DeleteRefusal {
 export const DELETE_REFUSAL_SCHEMA = {
   type: "object",
   properties: {
-    reason: { type: "string", description: 'why the delete is refused: "reference" (a document refers to the entry), "child" (a page below it), "mount" (a collection mounted on it), "lastTranslation", "live", "publishedBelowLosePath", "ownSlugMissing" (for a translation), or a reason of another step' },
+    reason: { type: "string", description: 'why the delete is refused: "reference" (a document refers to the entry), "child" (a page below it), "mount" (a collection mounted on it), "lastTranslation", "live", "publishedBelowLosePath", "ownSlugMissing", "translationIncomplete" (for a translation), or a reason of another step' },
     step: { type: "string", description: "the step of the delete pipeline that refuses" },
     type: { type: "string", description: "the type of the blocking document; for a mount, the single type that stores the assignment" },
     id: { type: "string", description: 'the id of the blocking document; absent for a mount and for "publishedBelowLosePath"' },
@@ -103,9 +104,7 @@ export function translationOf(result: unknown): TranslationRefusals | undefined 
 }
 
 /** The part of a booted manifest the translation warnings read. */
-export interface TranslationPipelines {
-  pipelines: ReadonlyArray<{ name: string; steps: ReadonlyArray<{ spec: string; name: string; description: { writes: readonly string[] } }> }>;
-}
+export type TranslationPipelines = WritePipelines;
 
 /** A step that answers for a translation delete while another step its answer needs is missing; shaped for `kestrel.warn`. */
 export interface MissingTranslationStep {
@@ -119,8 +118,9 @@ type ManifestStep = TranslationPipelines["pipelines"][number]["steps"][number];
 const argumentOf = (step: ManifestStep) => parseStepArgument(step.spec.includes(":") ? step.spec.slice(step.name.length + 1) : "");
 
 function removedTypes(manifest: TranslationPipelines, deletedBy: string): string[] {
+  const contentModules = new Set(manifest.modules.filter((module) => module.provides.includes("content@1")).map((module) => module.name));
   const steps = manifest.pipelines.find((pipeline) => pipeline.name === deletedBy)?.steps ?? [];
-  return steps.filter((step) => step.name === "content.removeTranslation").map((step) => argumentOf(step).target);
+  return steps.filter((step) => contentChangeOf(step, contentModules) === "removeTranslation").map((step) => argumentOf(step).target);
 }
 
 /**

@@ -6,7 +6,7 @@ import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { blockedRemoval, blockersIn, type PathBlockers } from "./blockers.ts";
-import { descendants, liveWithoutSlug, lostRows, translationBlockers, type TranslationBlockers } from "./translationRemoval.ts";
+import { descendants, liveWithoutSlug, lostRows, needsTranslation, translationBlockers, type TranslationBlockers } from "./translationRemoval.ts";
 import { defaultLocaleKey, localeKeys, PATHS_MOVED, routesHash, tailOf, type Mounts, type Move, type Route, type RoutesConfig } from "./routes.ts";
 import {
   baseOfRows,
@@ -502,7 +502,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
 
   async function refuseLiveWithoutTitle(type: string, id: string, fresh: readonly Base[], written: string, current: readonly DocRow[], route: Route): Promise<void> {
     const stored = new Map(current.filter((r) => r.type === type && r.docId === id).map((r) => [r.locale, r.live]));
-    const candidates = fresh.filter((b) => b.live && b.own !== null && b.locale !== defaultLocale && (b.locale === written || stored.get(b.locale) !== true));
+    const candidates = fresh.filter((b) => needsTranslation(b, defaultLocale) && (b.locale === written || stored.get(b.locale) !== true));
     for (const base of candidates) {
       const translations = need(await content.get(type, id, localeOption(base.locale)), "content@1")?._translations;
       if (translations?.[base.locale] !== false) continue;

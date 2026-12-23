@@ -10790,7 +10790,7 @@
                           "properties": {
                             "reason": {
                               "type": "string",
-                              "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\" (for a translation), or a reason of another step"
+                              "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\" (for a translation), or a reason of another step"
                             },
                             "step": {
                               "type": "string",
@@ -10988,7 +10988,7 @@
                         "properties": {
                           "reason": {
                             "type": "string",
-                            "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\" (for a translation), or a reason of another step"
+                            "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\" (for a translation), or a reason of another step"
                           },
                           "step": {
                             "type": "string",
@@ -11191,7 +11191,7 @@
                           "properties": {
                             "reason": {
                               "type": "string",
-                              "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\" (for a translation), or a reason of another step"
+                              "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\" (for a translation), or a reason of another step"
                             },
                             "step": {
                               "type": "string",
@@ -11312,7 +11312,7 @@
     "/admin/references/to/pages/{id}": {
       "get": {
         "operationId": "pageReferrers",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Documents referencing a pages and what the guard of deletePage refuses over → Add what site.indexPath of deletePage refuses over, a child page or a mounted collection, to result.refusals of the pages referrers; a result without refusals stays without → With ?locale=, start result.translation: what deletePageTranslation refuses the removal of that pages translation for → Add to result.translation what site.indexPath of deletePageTranslation refuses once that pages translation is gone: published pages below without a path, or a published default locale without a slug",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Documents referencing a pages and what the guard of deletePage refuses over → Add what site.indexPath of deletePage refuses over, a child page or a mounted collection, to result.refusals of the pages referrers; a result without refusals stays without → With ?locale=, start result.translation: what deletePageTranslation refuses the removal of that pages translation for → Add to result.translation what site.indexPath of deletePageTranslation refuses once that pages translation is gone: published pages below without a path, a published default locale without a slug, or a published locale without its required translated fields",
         "tags": [
           "admin"
         ],
@@ -11400,7 +11400,7 @@
                         "properties": {
                           "reason": {
                             "type": "string",
-                            "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\" (for a translation), or a reason of another step"
+                            "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\" (for a translation), or a reason of another step"
                           },
                           "step": {
                             "type": "string",
@@ -11455,7 +11455,7 @@
                             "properties": {
                               "reason": {
                                 "type": "string",
-                                "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\" (for a translation), or a reason of another step"
+                                "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\" (for a translation), or a reason of another step"
                               },
                               "step": {
                                 "type": "string",

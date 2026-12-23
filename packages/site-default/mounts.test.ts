@@ -103,8 +103,8 @@ describe("site/default: what keeps a translation from being removed", () => {
   it("finds nothing for a page nothing lives below, or a locale it has no path row for", async () => {
     const s = await site();
     const page = await s.create("pages", { slug: "solo" }, { slug: "solo-en" });
-    expect(expectOk(await s.paths.translationBlockers("pages", page, "en"))).toEqual({ ownSlugMissing: false, losing: [] });
-    expect(expectOk(await s.paths.translationBlockers("pages", "unknown", "en"))).toEqual({ ownSlugMissing: false, losing: [] });
+    expect(expectOk(await s.paths.translationBlockers("pages", page, "en"))).toEqual({ ownSlugMissing: false, translationIncomplete: false, losing: [] });
+    expect(expectOk(await s.paths.translationBlockers("pages", "unknown", "en"))).toEqual({ ownSlugMissing: false, translationIncomplete: false, losing: [] });
   });
 });
 

@@ -494,7 +494,8 @@ section and later are checked against the rule reference.
 - `content-default`, `workflow-default`, `site-default`: the steps `content.translationRefusals`,
   `workflow.translationRefusals` and `site.translationRefusals`, each with `?deletedBy=<pipeline>`, say in a referrer
   answer asked with `?locale=` what removing that translation is refused for, under `translation`: `lastTranslation`,
-  `live`, `publishedBelowLosePath` (per type and locale, with `count` and up to 5 `ids`) and `ownSlugMissing`. Boot
+  `live`, `publishedBelowLosePath` (per type and locale, with `count` and up to 5 `ids`), `ownSlugMissing` and
+  `translationIncomplete`. Boot
   warns when a step the answer needs is missing.
 - `content-default`: the `CONFLICT` for removing the last translation carries `details.reason: "lastTranslation"`.
 - `references-default`: `references.referrers` and `referrersMany` take `?deletedBy=<pipeline>` and then answer

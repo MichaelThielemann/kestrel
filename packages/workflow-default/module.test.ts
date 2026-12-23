@@ -392,7 +392,7 @@ function stepIn(node: unknown, spec: string): { description: StepDescription } |
 }
 
 describe("workflow/default describe()", () => {
-  it("declares exactly the reads, writes, query and input of WORKFLOW_STEP_ACCESS for every step it registers", async () => {
+  it("declares exactly the reads, writes, query and input of WORKFLOW_STEP_ACCESS for every step of the workflow step set it registers", async () => {
     const kestrel = await boot();
     const registered = kestrel.describe().steps.filter((step) => step.module === "workflow/default");
     const steps = registered.filter((step) => step.name !== "workflow.translationRefusals");

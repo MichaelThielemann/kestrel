@@ -189,6 +189,7 @@ is given; with the `=required` argument a run without it is refused. It stores n
 field, such as a per-locale status, does not count as content: workflow transitions write it through `content.update`,
 and it is a heuristic, so a type whose enum carries translated wording is not marked stale by a change of it. Boot refuses these steps for a type without a localized field. The same operations are on the instance as
 `translations` (`TranslationStates` in `@michaelthielemann/kestrel-content-default/impl`).
+
 **What removing a translation would refuse.** `content.removeTranslation` answers `CONFLICT` with
 `details.reason: "lastTranslation"` for the last translation of a document. `content.translationRefusals:<t>?deletedBy=<pipeline>`
 says so beforehand. It runs in the pipeline that answers referrers, after that step: with `?locale=`, for a

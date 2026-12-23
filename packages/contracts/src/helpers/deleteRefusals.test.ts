@@ -23,10 +23,10 @@ describe("deletePipelineSteps", () => {
   });
 });
 
-const answering = (spec: string, writes: string[] = []) => ({ ...step(spec), description: { writes } });
+const answering = (spec: string, writes: string[] = []) => ({ ...step(spec), module: spec.startsWith("content.") ? "content/test" : "other", description: { writes, errors: {} } });
 const starts = answering("x.start:pages?deletedBy=remove", [STARTS_TRANSLATION]);
 const adds = answering("y.add:pages?deletedBy=remove", [ADDS_TO_TRANSLATION]);
-const wired = (...asks: ReturnType<typeof answering>[]) => ({ pipelines: [{ name: "asks", steps: asks }, { name: "remove", steps: [answering("content.removeTranslation:pages")] }] });
+const wired = (...asks: ReturnType<typeof answering>[]) => ({ modules: [{ name: "content/test", provides: ["content@1"] }], pipelines: [{ name: "asks", steps: asks }, { name: "remove", steps: [answering("content.removeTranslation:pages")] }] });
 const refusing = (_deletedBy: string, removed: readonly string[]) => removed;
 
 describe("translation warnings", () => {

@@ -42,13 +42,16 @@ describe("missingPathRefusals", () => {
 
 describe("translationRefusable", () => {
   const model = (slugLocalized: boolean, statusLocalized: boolean) =>
-    boundaryCast<Parameters<typeof translationRefusable>[1]>({ types: { pages: { fields: { slug: { type: "slug", localized: slugLocalized }, status: { type: "text", localized: statusLocalized } } }, blog: { fields: { slug: { type: "slug", localized: slugLocalized }, status: { type: "text", localized: statusLocalized } } } } }, "json");
+    boundaryCast<Parameters<typeof translationRefusable>[1]>({ types: { pages: { fields: { slug: { type: "slug", localized: slugLocalized }, status: { type: "text", localized: statusLocalized }, title: { type: "text", localized: true } } }, blog: { fields: { slug: { type: "slug", localized: slugLocalized }, status: { type: "text", localized: statusLocalized }, title: { type: "text", localized: true } } } } }, "json");
   const routed = routesConfig({ routes: { pages: routeWith({ parentField: "parent", liveWhen: { status: "published" } }), blog: routeWith({ liveWhen: { status: "published" } }) }, prefixPrimary: false, reservedPaths: [], mounts: null });
 
   it("holds for a type others take their path from, or one that stays published without the translation", () => {
     expect(translationRefusable(routed, model(true, true))("pages")).toBe(true);
     expect(translationRefusable(routed, model(true, true))("blog")).toBe(false);
     expect(translationRefusable(routed, model(true, false))("blog")).toBe(true);
-    expect(translationRefusable(routed, model(false, false))("pages")).toBe(false);
+    expect(translationRefusable(routed, model(false, false))("pages")).toBe(true);
+    expect(translationRefusable(routed, model(false, true))("pages")).toBe(false);
+    const lenient = { ...routed, routes: { pages: { ...routed.routes.pages!, requireTranslatedFields: false } } };
+    expect(translationRefusable(lenient, model(false, false))("pages")).toBe(false);
   });
 });
