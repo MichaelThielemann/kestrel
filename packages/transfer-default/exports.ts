@@ -492,8 +492,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
         const job = found.value;
         if (job === null || job.plan === null) return null;
         const task = job.plan.tasks[job.plan.task];
-        const retryable = event.code === "TRANSIENT" || event.status === 503;
-        if (retryable && job.attempts < config.maxAttempts) {
+        if (event.retryable === true && job.attempts < config.maxAttempts) {
           const released = await db.updateMany<JobRow>(JOBS, { id: job.id, runId: event.runId }, { runId: null, claimedAt: null, plan: { ...job.plan, scheduledAt: null }, updatedAt: now() });
           return isErr(released) ? released.error : null;
         }

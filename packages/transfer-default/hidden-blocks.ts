@@ -2,6 +2,7 @@ import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import { hiddenBlockCounts } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
+import { causedOutsideEntry } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { ExportRoute } from "./derive.ts";
 import type { CompactRow } from "./rows.ts";
@@ -66,9 +67,9 @@ export interface HiddenBlockFinding {
 /**
  * The hidden blocks each entry of a marked collection would remove: for every entry whose verdict names a stored
  * document and is not `invalid`, the stored document in the entry's locale is read through `content@1` and its
- * marked fields counted. Only entries with at least one hidden block are answered. A read that fails for good
- * answers every marked field with `count: null`, so the entry needs the same consent as one with hidden blocks; a
- * transient failure is answered as it is.
+ * marked fields counted. Only entries with at least one hidden block are answered. A read that fails because of the
+ * document answers every marked field with `count: null`, so the entry needs the same consent as one with hidden
+ * blocks; a failure whose cause lies outside the entry is answered as it is.
  */
 export async function storedHiddenBlocks(content: Pick<Content, "model" | "get"> | undefined, rows: readonly CompactRow[], checkOf: (row: CompactRow) => EntryCheck | null, marked: ReadonlyMap<string, readonly string[]>): Promise<Result<Map<number, HiddenBlockFinding[]>, KestrelError>> {
   const found = new Map<number, HiddenBlockFinding[]>();
@@ -81,7 +82,7 @@ export async function storedHiddenBlocks(content: Pick<Content, "model" | "get">
     const single = Object.hasOwn(types, row.collection) && types[row.collection]?.kind === "single";
     const stored = await content.get(row.collection, single ? undefined : check.existingId, row.locale === null ? {} : { locale: row.locale });
     if (isErr(stored)) {
-      if (stored.error.retryable) return err(stored.error);
+      if (causedOutsideEntry(stored.error)) return err(stored.error);
       found.set(row.n, [...new Set(fields)].map((field) => ({ field, count: null })));
       continue;
     }

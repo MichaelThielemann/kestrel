@@ -15,6 +15,7 @@ import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import eventsDirect from "@michaelthielemann/kestrel-events-direct";
@@ -40,6 +41,7 @@ const blobstore = defineModule({
 
 const LOCKED = new Set<string>();
 const FLAKY = new Set<string>();
+const REFUSED = new Map<string, Error>();
 const BROKEN = new Set<string>();
 const NOTED = new Map<string, number>();
 const titleOf = (ctx: Context): unknown => (typeof ctx.body === "object" && ctx.body !== null && "title" in ctx.body ? ctx.body.title : undefined);
@@ -56,6 +58,8 @@ const signIn = defineModule({
     as: async (ctx: Context) => ok({ ...ctx, identity: { id: ctx.headers["x-user-id"] ?? "", claims: { roles: ["admin"] } } }),
     lock: async (ctx: Context) => {
       const title = titleOf(ctx);
+      const refused = typeof title === "string" ? REFUSED.get(title) : undefined;
+      if (refused !== undefined) return ctx.fail(storageFailure("store: could not write", refused));
       return typeof title === "string" && LOCKED.has(title) ? ctx.fail(failure("CONFLICT", "the page is locked", { details: { reason: "locked" } })) : ok(ctx);
     },
     note: async (ctx: Context) => {
@@ -76,7 +80,7 @@ const signIn = defineModule({
   }),
   describe: () => ({
     as: { summary: "the caller named by the x-user-id header", reads: [], writes: ["identity"] },
-    lock: { summary: "refuses a page whose title is locked", reads: ["body"], writes: [] },
+    lock: { summary: "refuses a page whose title is locked or refused by the store", reads: ["body"], writes: [] },
     note: { summary: "adds a line to the job report for a page whose title is noted, counting the runs that saw it", reads: ["body", "params.id?", "transferJob?"], writes: [] },
     flaky: { summary: "fails once, after the write, for a page whose title is flaky or broken", reads: ["body"], writes: [] },
   }),
@@ -124,6 +128,7 @@ const booted: Kestrel[] = [];
 afterEach(async () => {
   LOCKED.clear();
   FLAKY.clear();
+  REFUSED.clear();
   BROKEN.clear();
   NOTED.clear();
   for (const kestrel of booted.splice(0)) await kestrel.stop();
@@ -443,6 +448,32 @@ describe("transfer/default import", () => {
     expect(notes(A)).toEqual([{ reason: "noted", document: A, value: "migration", written: "1" }]);
     expect(notes(C)).toEqual([{ reason: "noted", document: C, value: "migration", written: "2" }]);
     expect(notes(B)).toEqual([]);
+  });
+
+  it.each([
+    ["EACCES", "storage-access-denied"],
+    ["ENOSPC", "storage-full"],
+  ])("settles an entry the store refuses for good with %s after one attempt, and one retry of the job writes it after the fix", async (code, reason) => {
+    const kestrel = await boot("queue");
+    const admin = await seedAdmin(kestrel);
+    REFUSED.set("Kontakt", Object.assign(new Error("refused"), { code }));
+    const { id, entries } = await run(kestrel, admin, transferFile([]), "import");
+    const contact = (rows: ReportEntry[]) => rows.find((entry) => entry.area === "content" && entry.sourceId === C);
+    expect(contact(entries)).toMatchObject({ outcome: "failed", attempts: 1, failure: { code: "TRANSIENT", reason } });
+    REFUSED.clear();
+    expect((await kestrel.run("retryTransfer", { trigger: http, headers: { "x-user-id": admin }, params: { id } })).status).toBe(200);
+    await until(kestrel, admin, id, "finished");
+    expect(contact(await report(kestrel, admin, id))).toMatchObject({ outcome: "created", failure: null });
+  });
+
+  it("repeats an entry that a store refuses for now, up to maxAttempts", async () => {
+    const kestrel = await boot("queue");
+    const admin = await seedAdmin(kestrel);
+    REFUSED.set("Kontakt", Object.assign(new Error("busy"), { code: "EBUSY" }));
+    const { entries } = await run(kestrel, admin, transferFile([]), "import");
+    const contact = entries.find((entry) => entry.area === "content" && entry.sourceId === C);
+    expect(contact).toMatchObject({ outcome: "failed", failure: { code: "TRANSIENT", reason: "storage-busy" } });
+    expect(contact?.attempts).toBeGreaterThan(1);
   });
 
   it("still knows on retry that the job wrote an entry before, though retry starts its attempts anew", async () => {

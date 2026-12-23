@@ -489,7 +489,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     const fields = event.details?.fields;
     const reason = event.details?.reason;
     const fail: EntryFailure = { code: event.code ?? String(event.status), ...(typeof reason === "string" ? { reason } : {}), ...(event.step === undefined ? {} : { step: event.step }), ...(event.message === undefined ? {} : { message: event.message }), ...(fields === undefined ? {} : { fields }) };
-    const retryable = event.code === "TRANSIENT" || event.status === 503 || (route?.kind === "framing" && event.status === 404);
+    const retryable = event.retryable === true || (route?.kind === "framing" && event.status === 404);
     const written: Outcome = route !== undefined && (CREATES.includes(route.kind) || (route.kind === "set" && row.check?.status === "new")) ? "created" : "updated";
     const passes: Pass[] = [...row.passes, row.pass ?? "import"];
     let patch: Partial<EntryRow>;

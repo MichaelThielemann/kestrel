@@ -19,6 +19,7 @@ import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT, type Content } from "@michaelthielemann/kestrel-contracts/content";
 import { hiddenBlockArgument, omitHiddenBlocksIn } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
 import eventsQueue from "@michaelthielemann/kestrel-events-queue";
@@ -582,7 +583,9 @@ describe("transfer/default: a stored document the check cannot read", () => {
     expect(planned(true)).toMatchObject({ run: true, route: "importUpdatePage" });
   });
 
-  it("answers a transient failure as it is, so the check pass tries again", async () => {
+  it("answers a failure of the store as it is, retryable or not, so the check pass tries again", async () => {
+    const refused = storageFailure("persistence: could not read", Object.assign(new Error("denied"), { code: "EACCES" }));
+    expect(await storedHiddenBlocks({ model: () => model, get: async () => err(refused) }, [row(0, "11111111-1111-4111-8111-111111111111")], (entry) => entry.check, new Map([["pages", ["body"]]]))).toEqual(err(refused));
     const found = await storedHiddenBlocks(failing(true), [row(0, "11111111-1111-4111-8111-111111111111")], (entry) => entry.check, new Map([["pages", ["body"]]]));
     expect(found).toMatchObject({ ok: false, error: { code: "TRANSIENT" } });
   });

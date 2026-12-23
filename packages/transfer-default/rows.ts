@@ -3,6 +3,7 @@ import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
+import { causedOutsideEntry } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Actor, Remap, TransferJob } from "@michaelthielemann/kestrel-contracts/transferContext";
@@ -131,11 +132,11 @@ export async function storedKeys(deps: { content?: Content; media?: MediaFiles }
     const id = key.slice(colon + 1);
     if (target === "media") {
       const file = deps.media === undefined ? null : await deps.media.file(id);
-      if (file !== null && isErr(file) && file.error.retryable) return err(file.error);
+      if (file !== null && isErr(file) && causedOutsideEntry(file.error)) return err(file.error);
       if (file !== null && !isErr(file) && file.value !== null) stored.add(key);
     } else {
       const doc = deps.content === undefined ? null : await deps.content.get(target, id);
-      if (doc !== null && isErr(doc) && doc.error.retryable) return err(doc.error);
+      if (doc !== null && isErr(doc) && causedOutsideEntry(doc.error)) return err(doc.error);
       if (doc !== null && !isErr(doc) && doc.value !== null) stored.add(key);
     }
   }

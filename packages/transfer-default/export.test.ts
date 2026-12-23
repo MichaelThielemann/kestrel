@@ -14,7 +14,7 @@ import contentModule from "@michaelthielemann/kestrel-content-default";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
-import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
+import { createFakeBlobstore, type FakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
 import eventsQueue from "@michaelthielemann/kestrel-events-queue";
 import imagesModule from "@michaelthielemann/kestrel-images-default";
@@ -381,6 +381,19 @@ describe("transfer/default export", () => {
     const kestrel = await boot({ read, exports });
     expect(kestrel.warnings).toEqual([...SEED_INDEX_WARNINGS, expect.objectContaining({ code: "module-warning", module: "transfer/default", check: "export-omits-hidden-blocks", pipeline: "exportPages" })]);
     expect(kestrel.describe().warnings).toEqual(kestrel.warnings);
+  });
+
+  it("fails an export at once when the store refuses the read of a file for good, and the next one succeeds after the fix", async () => {
+    const source = await boot();
+    const admin = await user(source, "admin", ["admin"]);
+    await seed(source, admin);
+    const headers = { "x-user-id": admin };
+    const blobs = boundaryCast<FakeBlobstore>(source.contracts.get(BLOBSTORE), "host");
+    blobs.failWith(Object.assign(new Error("Access Denied"), { name: "AccessDenied" }));
+    const { job } = await exported(source, headers, { media: true });
+    expect(job).toMatchObject({ phase: "failed", failure: { reason: "read", message: expect.stringContaining("access denied") as unknown } });
+    blobs.recover();
+    expect((await exported(source, headers, { media: true })).job).toMatchObject({ phase: "finished", counts: { media: 1 } });
   });
 
   it("starts one export per user when two starts race", async () => {
