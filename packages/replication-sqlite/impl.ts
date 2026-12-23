@@ -8,6 +8,7 @@ import { Worker } from "node:worker_threads";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { isDatabaseSaved } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { markPreparedRestore } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
+import { storageFailure, storageReasonOf, wroteNothing } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
@@ -329,7 +330,7 @@ export interface RestoreOptions {
  * listed when none is stamped after the time, is answered with `NOT_FOUND` naming the generation and the missing
  * numbers, before anything is read. Segment times are whole seconds, stamped by the clock of the process that wrote
  * them. A disk or quota that fills while the image is written leaves no `.part` file and is answered with
- * `TRANSIENT`, naming the image size and the directory and carrying `details.diskFull: true`; every other failed
+ * `TRANSIENT`, not retryable, naming the image size and the directory and carrying `details.diskFull: true`; every other failed
  * write is thrown.
  */
 export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target: { generation?: string; at?: number }, outFile: string, listed?: readonly Point[], sizes?: ReadonlyMap<string, number>, options: RestoreOptions = {}): Promise<Result<RestoredReplica, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>> {
@@ -388,13 +389,11 @@ export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target:
     renameSync(part, outFile);
   } catch (e) {
     removeImage(part);
-    if (isDiskFull(e)) return err(failure("TRANSIENT", `replication/sqlite: no space left to write the restored image of generation ${generation} (${image.byteLength} bytes) to ${dirname(outFile)}; free space there and restore again`, { details: { diskFull: true, bytes: image.byteLength, directory: dirname(outFile) }, cause: e }));
+    if (storageReasonOf(e) === "storage-full") return err(storageFailure(`replication/sqlite: could not write the restored image of generation ${generation} (${image.byteLength} bytes) to ${dirname(outFile)}`, e, { diskFull: true, bytes: image.byteLength, directory: dirname(outFile) }));
     throw e;
   }
   return ok({ generation, at, segments: applying.value.segments, bytes: snapshotBytes + applying.value.bytes, unverified: checks.unverified.sort(), unsigned: checks.unsigned.sort() });
 }
-
-const isDiskFull = (e: unknown): boolean => e instanceof Error && "code" in e && (e.code === "ENOSPC" || e.code === "EDQUOT");
 
 const partFile = (file: string): string => `${file}.part`;
 
@@ -746,7 +745,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     const left = orphan;
     if (left === null) return ok();
     const removed = await blobs.remove(left.snapshot);
-    if (isErr(removed)) return err(failure("TRANSIENT", `replication/sqlite: ${left.snapshot}, the snapshot of an upload that failed, is still to be removed; no frames are shipped until it is, since a restore would pick its generation: ${removed.error.message}`));
+    if (isErr(removed)) return err(failure("TRANSIENT", `replication/sqlite: ${left.snapshot}, the snapshot of an upload that failed, is still to be removed; no frames are shipped until it is, since a restore would pick its generation: ${removed.error.message}`, { cause: removed.error }));
     await blobs.remove(checksumKey(left.snapshot));
     if (left.origin !== null) await blobs.remove(left.origin);
     orphan = null;
@@ -844,6 +843,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       const summed = await putChecksum(snapshotKey, image);
       const put = isErr(summed) ? summed : await blobs.put(snapshotKey, image, { contentType: "application/vnd.sqlite3" });
       if (isErr(put)) {
+        if (wroteNothing(put.error)) return put;
         orphan = { snapshot: snapshotKey, origin: originKey };
         await removeOrphan();
         return put;

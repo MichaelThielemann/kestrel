@@ -57,6 +57,10 @@ function unlistedSegmentsError(file: string, prefix: string, generation: string,
   return `replication/sqlite: refusing to restore ${file} from generation ${generation}: its sealed.json names ${segments} WAL segments, but repeated listings of ${prefix}gen/${generation}/wal/ show only ${segments - missing}. The blobstore lists new keys late, or segments were removed. Start again once the listing shows them all; to restore from the listed segments alone, move ${prefix}gen/${generation}/sealed.json aside.`;
 }
 
+function withFix({ message, hint }: { message: string; hint?: string }): string {
+  return hint === undefined ? message : `${message}; ${hint}`;
+}
+
 function missingChecksumError(file: string, key: unknown, message: string): string {
   if (typeof key !== "string") return message;
   const lastSegment = key.endsWith(".wal") ? `; when ${key} is the last segment of its generation, move it out of the replica to start from the generation without it, which drops the transactions that segment committed; try kestrel restore --at of kestrel-ops first, which rebuilds the generation as far as its checksums allow` : "";
@@ -143,7 +147,7 @@ async function restoreMissingFile(config: Config, blobs: Blobstore, logger: Logg
   const rebuilt = rebuildFile(config.file);
   const restoreStartedAt = performance.now();
   const restored = await restoreFromBlobs(blobs, config.prefix, {}, rebuilt, listing.points, listing.sizes, { signing: signingOf(config) });
-  if (isErr(restored)) throw new Error(restored.error.details?.missing === true ? missingChecksumError(config.file, restored.error.details.key, restored.error.message) : restored.error.message, { cause: restored.error });
+  if (isErr(restored)) throw new Error(restored.error.details?.missing === true ? missingChecksumError(config.file, restored.error.details.key, restored.error.message) : withFix(restored.error), { cause: restored.error });
   if (restored.value.unsigned.length > 0) logWarn(logger, UNSIGNED_RESTORE, { file: config.file, generation: restored.value.generation, unsigned: restored.value.unsigned.length });
   const { generation, at: restoredAt, segments: appliedSegments, bytes } = restored.value;
   const measured: RestoreMeasure = { durationMs: Math.round(performance.now() - restoreStartedAt), segments: appliedSegments, bytes };

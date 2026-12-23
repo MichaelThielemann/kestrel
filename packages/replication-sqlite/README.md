@@ -107,8 +107,10 @@ the passive checkpoint cannot run; when that is still so at the fourth try, the 
 instead, once along the checksum chain to find the last committed frame, and once to apply every frame up
 to it, from the first, to the whole database file. That gives the same image, since such a checkpoint
 copies back only frames the read transaction sees, and the snapshot applies each of them again. Frames
-committed while the snapshot is read are not in it and are shipped after it. When the upload of a
-snapshot fails, the module removes its key again; while that removal fails, every later sync, snapshot,
+committed while the snapshot is read are not in it and are shipped after it. When the store refuses the
+upload of a snapshot before it takes a byte (reason `storage-access-denied`, `storage-credentials-rejected`,
+`storage-read-only` or `storage-missing`), nothing was stored and the next sync goes on shipping into the generation
+before it. After any other failure the object may exist, so the module removes its key again; while that removal fails, every later sync, snapshot,
 checkpoint and seal tries it again first and fails with `TRANSIENT` before it uploads anything, also while
 the process has no generation yet, so no frame is shipped into the generation before it and no later
 snapshot is uploaded while a restore would pick the failed one. A process killed while it reads or uploads

@@ -8,6 +8,7 @@ import { DatabaseSync, StatementSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createContext } from "@michaelthielemann/kestrel/context";
@@ -1382,6 +1383,79 @@ describe("replication/sqlite failed snapshot upload", () => {
     expect(store.keys("/snapshot.db")).toHaveLength(1);
     expect(expectOk(await repl.seal())).toBeNull();
     expect(store.keys("/snapshot.db")).toEqual([]);
+  });
+
+  function withoutDeleteRight(l: ReturnType<typeof live>, fields: Record<string, unknown>) {
+    const put = l.blobs.put.bind(l.blobs);
+    const state = { failing: false, removals: 0 };
+    l.blobs.put = async (key, data, options) => (state.failing && key.endsWith("/snapshot.db") ? err(storageFailure(`store: could not write "${key}"`, Object.assign(new Error("refused"), fields))) : put(key, data, options));
+    l.blobs.remove = async (key) => {
+      state.removals += 1;
+      return err(storageFailure(`store: could not remove "${key}"`, Object.assign(new Error("Access Denied"), { name: "AccessDenied" })));
+    };
+    return state;
+  }
+
+  it.each([
+    ["storage-access-denied", { name: "AccessDenied" }],
+    ["storage-credentials-rejected", { name: "InvalidAccessKeyId" }],
+    ["storage-read-only", { code: "EROFS" }],
+    ["storage-missing", { name: "NoSuchBucket" }],
+  ])("goes on shipping with a key that may not delete after the store refused a snapshot with %s, since nothing was written", async (reason, fields) => {
+    const l = live();
+    l.insert(50, 900);
+    const repl = l.start();
+    const state = withoutDeleteRight(l, fields);
+    const first = expectOk(await repl.sync()).generation;
+    state.failing = true;
+    expect(expectErr(await repl.snapshot(), "TRANSIENT")).toMatchObject({ retryable: false, details: { reason } });
+    l.insert(7, 900);
+    expect(expectOk(await repl.sync())).toMatchObject({ generation: first });
+    expect(state.removals).toBe(0);
+    expect(await restored(l.blobs, l.dir)).toMatchObject({ generation: first, ...fingerprint(l.app), check: "ok" });
+    state.failing = false;
+    const second = expectOk(await repl.snapshot()).generation;
+    expect(second).not.toBe(first);
+    expect(await restored(l.blobs, l.dir)).toMatchObject({ generation: second, ...fingerprint(l.app), check: "ok" });
+  });
+
+  it.each([
+    ["storage-unknown", { name: "InternalError" }],
+    ["storage-full", { code: "ENOSPC" }],
+    ["storage-damaged", { code: "EIO" }],
+    ["storage-unreachable", { code: "ECONNRESET" }],
+  ])("remembers the key of a snapshot that failed with %s and ships nothing until it can be removed, since the object may exist", async (reason, fields) => {
+    const l = live();
+    l.insert(50, 900);
+    const repl = l.start();
+    const state = withoutDeleteRight(l, fields);
+    expectOk(await repl.sync());
+    state.failing = true;
+    expect(expectErr(await repl.snapshot(), "TRANSIENT")).toMatchObject({ details: { reason } });
+    state.failing = false;
+    l.insert(7, 900);
+    expect(expectErr(await repl.sync(), "TRANSIENT").message).toContain("still to be removed");
+    expect(state.removals).toBeGreaterThanOrEqual(2);
+  });
+
+  it.each([
+    ["a folder it may not write to", { code: "EACCES" }],
+    ["a full disk", { code: "ENOSPC" }],
+    ["a key the bucket policy refuses", { name: "AccessDenied", $metadata: { httpStatusCode: 403 } }],
+  ])("ships everything written during %s at the first sync after the fix", async (_what, fields) => {
+    const l = live();
+    l.insert(50, 900);
+    const repl = l.start();
+    const first = expectOk(await repl.sync()).generation;
+    const put = l.blobs.put.bind(l.blobs);
+    l.blobs.put = async (key) => err(storageFailure(`store: could not write "${key}"`, Object.assign(new Error("refused"), fields)));
+    for (let round = 0; round < 5; round += 1) {
+      l.insert(5, 900);
+      expect(expectErr(await repl.sync(), "TRANSIENT").retryable).toBe(false);
+    }
+    l.blobs.put = put;
+    expect(expectOk(await repl.sync()).generation).toBe(first);
+    expect(await restored(l.blobs, l.dir)).toMatchObject({ generation: first, ...fingerprint(l.app), check: "ok" });
   });
 });
 

@@ -84,7 +84,7 @@ describe("replication/sqlite prepareRestore and a disk that fills while it write
     diskFull.paths.add(restoreMarker(file));
     const refused = await repl.prepareRestore({});
     const error = expectErr(refused, "TRANSIENT");
-    expect(error.message).toMatch(/no space left to write the restored image.*\(\d+ bytes\) to .*kestrel-repl-write/s);
+    expect(error.message).toMatch(/could not write the restored image.*\(\d+ bytes\) to .*kestrel-repl-write.*: no space left$/s);
     expect(fs.readdirSync(dir).filter((name) => name.startsWith("live.db.restore"))).toEqual([]);
     expect((await repl.status()).pendingRestore).toBeNull();
     repl.close();
@@ -101,8 +101,9 @@ describe("replication/sqlite prepareRestore and a disk that fills while it write
     diskFull.code = "EDQUOT";
     diskFull.paths.add(restoreMarker(file));
     const error = expectErr(await repl.prepareRestore({}), "TRANSIENT");
-    expect(error.message).toMatch(/no space left to write the restored image/);
-    expect(error.details).toMatchObject({ diskFull: true, directory: dir });
+    expect(error.message).toMatch(/could not write the restored image.*: no space left$/);
+    expect(error.retryable).toBe(false);
+    expect(error.details).toMatchObject({ reason: "storage-full", diskFull: true, directory: dir });
     expect(fs.readdirSync(dir).filter((name) => name.startsWith("live.db.restore"))).toEqual([]);
   });
 
