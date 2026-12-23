@@ -78,7 +78,12 @@ disk the app's restore steps take effect at its next start.
 That start checks the prepared file before it moves anything: it has to pass SQLite's `quick_check` and hold a
 table. A file that fails is renamed to `<file>.restore-rejected-<time>`, the app starts on the database it had,
 logs an error and shows a note in its health; with no database to start on, the start is refused with the name
-of the file, until you replace or remove it. The health note goes away with the next start. The database a restore replaces is kept as
+of the file, until you replace or remove it.
+
+With `backup-blobstore` and `replication-sqlite` on the same file, list `backup-blobstore` first in
+`kestrel.config.modules`. Listed after `replication-sqlite`, it finds the database already open and leaves its
+prepared restore where it is: the app runs on the database it had, and the log and a health note name the waiting
+file. Correct the order and restart on the same disk to apply it. The health note goes away with the next start. The database a restore replaces is kept as
 `<file>.previous-<time>`, with its `-wal` file where it had one, beside the target of the link when `<file>` is a
 symbolic link; the log names it. To go back, stop the app, move `<file>`, `<file>-wal` and `<file>-shm` away and
 rename the previous file to `<file>` and its `-wal` to `<file>-wal`. The newest three previous and three rejected

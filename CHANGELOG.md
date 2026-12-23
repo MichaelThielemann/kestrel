@@ -1061,6 +1061,11 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `backup-blobstore`: listed after `replication-sqlite` on the same database file, it no longer puts a prepared
+  restore in place under the connections that are already open, after which the server refused writes without asking
+  for a restart. The prepared file stays where it is, the app runs on the database it had, and the log and a health
+  note say that a restore is waiting; list `backup-blobstore` first and restart on the same disk to apply it.
+  `applyPreparedRestore` of `contracts` answers `{ outcome: "deferred" }` in that case.
 - `events-direct`: an event raised before `start()`, such as `migrations.applied` or one a module raises in `setup()`,
   reaches its pipelines: the module subscribes in `setup()`, holds up to 1000 events in memory and delivers them in
   order when `start()` runs. Before, nothing was subscribed yet and the event was lost, so after a boot that applied

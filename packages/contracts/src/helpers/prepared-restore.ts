@@ -2,6 +2,7 @@ import { closeSync, copyFileSync, fsyncSync, lstatSync, openSync, readdirSync, r
 import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
+import { databaseLossState } from "./database-file.ts";
 
 /** How {@link applyPreparedRestore} treats what was prepared. */
 export interface PreparedRestoreOptions {
@@ -16,10 +17,12 @@ export interface PreparedRestoreOptions {
 /**
  * What {@link applyPreparedRestore} did. `file` is where the database is, the target of a symlink, and
  * `previous` the name of the one it took the place of, null without one. A prepared file that fails its
- * check is at `setAside` and the database is untouched.
+ * check is at `setAside` and the database is untouched. `deferred` leaves the prepared file and the
+ * database as they are, because this process has the database open.
  */
 export type PreparedRestoreOutcome =
   | { outcome: "none" }
+  | { outcome: "deferred" }
   | { outcome: "applied"; file: string; previous: string | null }
   | { outcome: "rejected"; reason: string; setAside: string };
 
@@ -152,11 +155,14 @@ function copyBeside(prepared: string, target: string): string {
  * database to start on instead, this throws and leaves it where it is. The database it takes the
  * place of keeps its content as `<target>.previous-<time>`, its `-wal` with it; the newest three such
  * files are kept, and as many rejected ones. A stop at any point leaves a state the next call
- * completes. A folder that cannot be listed only throws while something is prepared.
+ * completes. A folder that cannot be listed only throws while something is prepared. While an entry of
+ * `databaseLossState(file).savers` shows that this process has the database open, it moves nothing and
+ * answers `deferred`, or `none` without a prepared file.
  */
 export function applyPreparedRestore(file: string, prepared: string, options: PreparedRestoreOptions = {}): PreparedRestoreOutcome {
   const target = linkTarget(file);
   const log: Log = options.log ?? (() => {});
+  if (databaseLossState(file).savers.size > 0) return sizeOf(prepared) === null ? { outcome: "none" } : { outcome: "deferred" };
   settle(target, prepared, log);
   if (sizeOf(prepared) === null) return { outcome: "none" };
   const reason = faultOf(prepared, options.databaseOnly ?? true);

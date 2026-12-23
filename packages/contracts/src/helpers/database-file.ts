@@ -104,7 +104,7 @@ export interface DatabaseLossState {
   replaced: boolean;
   /** Where the `-wal` and `-shm` of this process are once the database file beside them is another: their name without that ending, else null. */
   detachedLog: string | null;
-  /** One entry for each part of the process that saves what was committed elsewhere, `saved` once it did. */
+  /** One entry for each part of the process that saves what was committed elsewhere, `saved` once it did; each keeps a connection on the database for as long as its entry is here. */
   savers: Set<{ saved: boolean }>;
   /** True while one of them holds the write lock of the database. */
   fenced: boolean;

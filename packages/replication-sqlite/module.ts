@@ -196,6 +196,7 @@ async function start(config: Config & { siteId: string }, deps: Deps, lock: Proc
   let rejected: string | undefined;
   const restoredFromMarker = applyPendingRestore(config.file, () => markRestoredThisBoot(config.file, bootStartedAt, true), (result) => {
     if (result.outcome === "applied") deps.logger.info("replication/sqlite: applied the prepared restore", { file: result.file, previous: result.previous });
+    if (result.outcome === "deferred") logWarn(deps.logger, `replication/sqlite: the prepared restore ${restoreMarker(config.file)} is waiting and was not applied, because this process already has ${config.file} open; it is applied by a start on which this module is set up first`, { file: config.file });
     if (result.outcome !== "rejected") return;
     rejected = `replication/sqlite: the prepared restore ${restoreMarker(config.file)} failed its check (${result.reason}) and was not applied; this start uses ${config.file}, and the rejected file is ${result.setAside}. This note goes away with the next start`;
     deps.logger.error(rejected, { file: config.file });

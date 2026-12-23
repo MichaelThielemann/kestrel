@@ -121,7 +121,7 @@ async function holdsDatabase(file: string): Promise<boolean> {
 
 /**
  * Moves a restore staged by `prepareRestore` into place as `applyPreparedRestore` does; null when
- * none was applied. It has to be a database when `prepareRestore` staged one or `file` is one;
+ * none was applied. A `deferred` one keeps its staged file and marker for a later start. It has to be a database when `prepareRestore` staged one or `file` is one;
  * otherwise any non-empty file is taken. `beforeSwap` runs before the old file is renamed, while the restore can
  * still be applied again, `report` gets the outcome and `log` what is removed.
  */
@@ -139,7 +139,7 @@ export async function applyPendingRestore(file: string, beforeSwap: () => void =
   const size = (await stat(pending)).size;
   const result = applyPreparedRestore(file, pending, { beforeSwap, databaseOnly: content === DATABASE_LINE || (await holdsDatabase(file)), ...logged });
   report(result);
-  await rm(marker, { force: true });
+  if (result.outcome !== "deferred") await rm(marker, { force: true });
   return result.outcome === "applied" ? { key, size } : null;
 }
 

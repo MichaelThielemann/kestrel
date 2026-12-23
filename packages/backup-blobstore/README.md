@@ -82,7 +82,7 @@ backups and replicas" of the operations guide.
 
 `backup.restore` never writes over the running database. It downloads the blob to
 `<file>.restore-pending` and then writes the marker `<file>.restore-marker` containing the key;
-setup applies both on the next start (it deletes `<file>`, `<file>-wal` and `<file>-shm`, renames
+setup applies both on the next start (it keeps the replaced file as described below, renames
 the staged file into place and removes the marker) and logs `applied pending restore`. A marker
 without a staged file – an interrupted download – is dropped instead of applied. The step result is
 `{ key, size, file, pending: true, appliedOnRestart: true }`; **restart the process** for it to take
@@ -97,6 +97,11 @@ fails is renamed to `<file>.restore-rejected-<time>`; the start goes on with the
 shows a health note, and without a current file it is refused, naming the staged file. The replaced file is
 renamed to `<file>.previous-<time>` with its `-wal`, and a symlinked `<file>` is followed to its target. The newest
 three previous and three rejected files are kept, so the disk needs room for up to four copies besides the staged one.
+
+With `replication-sqlite` on the same `file`, list `backup-blobstore` before it in
+`kestrel.config.modules`. Set up after it, this module finds the database open and applies nothing:
+`.restore-pending` and `.restore-marker` stay, the start goes on with the current file, and the log and
+a health note say that a restore is waiting. A start on the same disk with the order corrected applies it.
 
 **One process per file.** The first thing `setup()` does is take the instance lock on `file`, the
 lock `<file>.instance-lock` next to it, which the operating system holds for the process: before it applies a pending restore or restores a missing file.

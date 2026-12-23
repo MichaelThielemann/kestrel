@@ -8,7 +8,7 @@ import { first, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type Deps } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { applyPendingRestore, createBackupBlobstore, exists, type Backup, type Config } from "./impl.ts";
+import { applyPendingRestore, createBackupBlobstore, exists, pendingRestoreFile, type Backup, type Config } from "./impl.ts";
 import { checkSkippedRestore } from "./restoreFreshness.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
@@ -25,21 +25,25 @@ export const configSchema = z
   })
   .strict();
 
-type BackupInstance = Backup & { loss: DatabaseLossState; lock: ProcessLock; reportedRestoreAt: () => number | null; logger: Logger; rejected: string | undefined };
+type BackupInstance = Backup & { loss: DatabaseLossState; lock: ProcessLock; reportedRestoreAt: () => number | null; logger: Logger; restoreNote: string | undefined };
 
 const NO_VERSIONS = "backup/blobstore: `restoreOnStart` is on with `versions: 0`, so a `backup.run` that stops between the upload of the backup and of its checksum leaves a backup that the start on an empty disk refuses, and no version exists to repair it from; the boot error names a repair in the store. A `backup.run` from an empty database replaces the only backup. Keep at least one version, whose checksum lets the start check the backup";
 
-async function start(cfg: Config, deps: Deps): Promise<Backup & { reportedRestoreAt: () => number | null; rejected: string | undefined }> {
+async function start(cfg: Config, deps: Deps): Promise<Backup & { reportedRestoreAt: () => number | null; restoreNote: string | undefined }> {
   const blobs = deps.get(BLOBSTORE);
   if (cfg.restoreOnStart && cfg.versions === 0) logWarn(deps.logger, NO_VERSIONS, { file: cfg.file, key: cfg.key });
   const bootStartedAt = deps.bootStartedAt ?? Date.now();
   const record = (): void => markRestoredThisBoot(cfg.file, bootStartedAt, true);
-  let rejected: string | undefined;
+  let restoreNote: string | undefined;
   const applied = await applyPendingRestore(cfg.file, record, (result) => {
     if (result.outcome === "applied") deps.logger.info("backup/blobstore: the database replaced by the pending restore was kept", { file: result.file, previous: result.previous });
+    if (result.outcome === "deferred") {
+      restoreNote = `backup/blobstore: a prepared restore of ${cfg.file} is waiting and was not applied, because replication-sqlite is set up before this module and already has the database open. To apply it, list backup-blobstore before replication-sqlite in kestrel.config.modules and restart on the same disk; until then ${pendingRestoreFile(cfg.file)} stays where it is and this start uses ${cfg.file}`;
+      logWarn(deps.logger, restoreNote, { file: cfg.file });
+    }
     if (result.outcome !== "rejected") return;
-    rejected = `backup/blobstore: the pending restore of ${cfg.file} failed its check (${result.reason}) and was not applied; this start uses ${cfg.file}, and the rejected file is ${result.setAside}. This note goes away with the next start`;
-    deps.logger.error(rejected, { file: cfg.file });
+    restoreNote = `backup/blobstore: the pending restore of ${cfg.file} failed its check (${result.reason}) and was not applied; this start uses ${cfg.file}, and the rejected file is ${result.setAside}. This note goes away with the next start`;
+    deps.logger.error(restoreNote, { file: cfg.file });
   }, (message, details) => logWarn(deps.logger, `backup/blobstore: ${message}`, details));
   if (applied) deps.logger.info("backup/blobstore: applied pending restore", { file: cfg.file, key: applied.key, size: applied.size });
   const backup = createBackupBlobstore(cfg, blobs, Date.now, deps.logger);
@@ -47,7 +51,7 @@ async function start(cfg: Config, deps: Deps): Promise<Backup & { reportedRestor
     if (await exists(cfg.file)) await checkSkippedRestore(cfg, blobs, deps.logger, bootStartedAt);
     else await backup.restoreWhenMissing(record);
   }
-  return { ...backup, reportedRestoreAt: () => reportedRestoreAt(cfg.file), rejected };
+  return { ...backup, reportedRestoreAt: () => reportedRestoreAt(cfg.file), restoreNote };
 }
 
 export default defineModule({
@@ -69,7 +73,7 @@ export default defineModule({
 
   teardown: (backup) => backup.lock.release(),
 
-  health: (backup) => withoutRestartWhileUnsaved(backup.loss, withLockHealth(backup.lock, backup.rejected === undefined ? { ok: true } : { ok: true, note: backup.rejected })),
+  health: (backup) => withoutRestartWhileUnsaved(backup.loss, withLockHealth(backup.lock, backup.restoreNote === undefined ? { ok: true } : { ok: true, note: backup.restoreNote })),
 
   steps: (backup) => ({
     checkRestored: async (ctx: Context) => {

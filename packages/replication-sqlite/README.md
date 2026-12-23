@@ -294,7 +294,8 @@ wrote in between shows up with the next listing, at the latest five minutes late
 | `replication.prepareRestore` | – | `result` (writes `<file>.restore`; applied by setup on the next start on the same disk – the live database cannot be replaced while open; lost on an ephemeral disk) | `VALIDATION`, `NOT_FOUND`, `TRANSIENT` |
 
 `backup/blobstore` follows the same pattern with its own file names (`<file>.restore-pending` plus
-`<file>.restore-marker`), so both modules can point at the same database without clashing. When
+`<file>.restore-marker`), so both modules can point at the same database without clashing. List
+`backup/blobstore` before this module then: set up after it, its prepared restore waits. When
 either module restores the file, it writes `<file>.restored-at` next to it:
 `{ "restoredAtBootStartedAt": <epoch ms this boot started> }`, plus `"reported": true` when the
 restored file can be older than what was derived from the database before it; the format is defined by
