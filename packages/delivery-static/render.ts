@@ -9,10 +9,15 @@ import { copyKeyOf, gzipBytes, isCompressible } from "./compress.ts";
 import { sha256 } from "./encoding.ts";
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import { KEPT_HASHES, STATUS } from "./constants.ts";
-import type { Delivery, DeliveryError, Flight, PublishStatus, RenderOutcome, RenderUpload, StatusRow, Withheld, Work } from "./types.ts";
+import type { Delivery, DeliveryError, Failure, Flight, PublishStatus, RenderOutcome, RenderUpload, StatusRow, Withheld, Work } from "./types.ts";
 import { bytes, errorText, filesKept, hashesOf, keyFor, reservedMatch, transientOnly } from "./helpers.ts";
-import { failureText, NO_PUBLIC_PATH, pendingOf, storeFailure } from "./leftfiles.ts";
+import { failureOf, NO_PUBLIC_PATH, pendingOf, storeFailure } from "./leftfiles.ts";
+import { deliveryReasonOf, storageCauseOf } from "./reasons.ts";
 import type { Runtime } from "./runtime.ts";
+
+function rendererFailure(error: RendererError): Failure {
+  return { error: error.message, reason: deliveryReasonOf(error.details?.reason) ?? (error.code === "TRANSIENT" ? "render-unavailable" : "render-failed") };
+}
 
 export function createRender(rt: Runtime) {
   const { config, content, site, renderer, blobs, db, logger, dependencies, locales, uploadedAssets, state } = rt.env;
@@ -42,28 +47,28 @@ export function createRender(rt: Runtime) {
     return winner.value;
   };
 
-  const renderFormats = async (type: string, id: string, locale: string | undefined, path: string, document: Record<string, unknown>): Promise<{ outputs: Array<{ format: string; output: RenderOutput }> } | { withheld: Withheld } | { failure: string }> => {
+  const renderFormats = async (type: string, id: string, locale: string | undefined, path: string, document: Record<string, unknown>): Promise<{ outputs: Array<{ format: string; output: RenderOutput }> } | { withheld: Withheld } | { failure: Failure }> => {
     const outputs: Array<{ format: string; output: RenderOutput }> = [];
     const answers: Withheld[] = [];
     for (const format of config.formats) {
       const rendered = await renderWithTimeout({ type, id, ...(locale === undefined ? {} : { locale }), path, format, document });
-      if (rendered === "timeout") return { failure: `render timed out after ${dependencies.renderTimeoutSeconds}s` };
-      if (isErr(rendered)) return { failure: rendered.error.message };
+      if (rendered === "timeout") return { failure: { error: `render timed out after ${dependencies.renderTimeoutSeconds}s`, reason: "render-timeout" } };
+      if (isErr(rendered)) return { failure: rendererFailure(rendered.error) };
       if (rendered.value.kind === "withheld") {
         answers.push(rendered.value.reason === "gone" ? { reason: "gone" } : { reason: "redirected", target: rendered.value.target });
         continue;
       }
       for (const asset of rendered.value.assets ?? []) {
         const assetPath = asset.path.replace(/^\/+/, "");
-        if (assetPath === "" || assetPath.split("/").some((p) => p === "..")) throw new Error(`delivery/static: invalid asset path ${JSON.stringify(asset.path)}`);
+        if (assetPath === "" || assetPath.split("/").some((p) => p === "..")) return { failure: { error: `delivery/static: invalid asset path ${JSON.stringify(asset.path)}`, reason: "asset-invalid" } };
         const reservedAsset = reservedMatch(`/${assetPath}`, config.reservedPaths);
-        if (reservedAsset !== undefined) return { failure: `asset /${assetPath} lies under the reserved path ${reservedAsset}` };
+        if (reservedAsset !== undefined) return { failure: { error: `asset /${assetPath} lies under the reserved path ${reservedAsset}`, reason: "asset-reserved" } };
       }
       outputs.push({ format, output: rendered.value });
     }
     const [first] = answers;
     if (first === undefined) return { outputs };
-    if (outputs.length > 0 || answers.some((answer) => answer.reason !== first.reason)) return { failure: `the formats disagree on whether ${path} is withheld` };
+    if (outputs.length > 0 || answers.some((answer) => answer.reason !== first.reason)) return { failure: { error: `the formats disagree on whether ${path} is withheld`, reason: "formats-disagree" } };
     return { withheld: first };
   };
 
@@ -150,17 +155,17 @@ export function createRender(rt: Runtime) {
     const doc = linked.value;
     const path = site.pathOf(type, doc, options);
     const keptPath = before !== null && (before.state === "live" || before.state === "error" || (before.state === "withheld" && filesKept(before))) ? before.path : null;
-    const failed = async (message: string, work: Omit<Work, "failure" | "set">, reads: ObservedRead[], cause?: KestrelError): Promise<Result<RenderOutcome, DeliveryError>> => {
-      const outcome = await rt.commit.commit(flight, output, before, renderId, { state: "error", path: keptPath, error: message }, { ...work, set: { kind: "failure", reads }, failure: message });
+    const failed = async (failure: Failure, work: Omit<Work, "failure" | "set">, reads: ObservedRead[], cause?: KestrelError): Promise<Result<RenderOutcome, DeliveryError>> => {
+      const outcome = await rt.commit.commit(flight, output, before, renderId, { state: "error", path: keptPath, ...failure }, { ...work, set: { kind: "failure", reads }, failure });
       return isErr(outcome) || cause === undefined ? outcome : ok({ ...outcome.value, cause });
     };
-    if (path === null) return rt.commit.commit(flight, output, before, renderId, { state: "error", path: null, error: NO_PUBLIC_PATH }, { renderPath: null, written: {}, set: { kind: "empty" }, failure: null });
+    if (path === null) return rt.commit.commit(flight, output, before, renderId, { state: "error", path: null, error: NO_PUBLIC_PATH, reason: "no-path" }, { renderPath: null, written: {}, set: { kind: "empty" }, failure: null });
     const reservedPage = reservedMatch(path, config.reservedPaths);
-    if (reservedPage !== undefined) return failed(`path ${path} is reserved (${reservedPage})`, { renderPath: null, written: {} }, linkScope.reads);
+    if (reservedPage !== undefined) return failed({ error: `path ${path} is reserved (${reservedPage})`, reason: "reserved" }, { renderPath: null, written: {} }, linkScope.reads);
 
     const renderScope = await observeReads(() => renderFormats(type, id, locale, path, doc));
     const reads = [...linkScope.reads, ...renderScope.reads];
-    if (renderScope.result.status === "rejected") return failed(errorText(renderScope.result.reason), { renderPath: null, written: {} }, reads);
+    if (renderScope.result.status === "rejected") return failed({ error: errorText(renderScope.result.reason), reason: "render-crashed" }, { renderPath: null, written: {} }, reads);
     const rendered = renderScope.result.value;
     if ("failure" in rendered) return failed(rendered.failure, { renderPath: null, written: {} }, reads);
     if ("withheld" in rendered) return rt.commit.commit(flight, output, before, renderId, { state: "withheld", path, error: null, withheld: rendered.withheld, sourceUpdatedAt: view.updatedAt }, { renderPath: null, written: {}, set: { kind: "none" }, failure: null });
@@ -203,12 +208,12 @@ export function createRender(rt: Runtime) {
           const assetKey = `${config.prefix}${asset.path.replace(/^\/+/, "")}`;
           if (uploadedAssets.has(assetKey)) continue;
           const put = await putFile(assetKey, bytes(asset.data), asset.contentType, null, false);
-          if (isErr(put)) return failed(failureText(put.error), { renderPath: path, written }, reads, put.error);
+          if (isErr(put)) return failed(failureOf(put.error), { renderPath: path, written }, reads, put.error);
           uploadedAssets.add(assetKey);
         }
       }
       const noted = await rt.removal.noteUpload(renderId, upload);
-      if (isErr(noted)) return failed(noted.error.message, { renderPath: null, written: {} }, reads, noted.error);
+      if (isErr(noted)) return failed(failureOf(noted.error), { renderPath: null, written: {} }, reads, noted.error);
       for (const { format, output: out } of rendered.outputs) {
         const key = keyFor(config.prefix, path, out.extension);
         written[format] = key;
@@ -216,14 +221,14 @@ export function createRender(rt: Runtime) {
           written[copyKeyOf(format)] = copy;
         }, leftPath);
         if (isErr(stored) || stored.value === "stored") noteHashes(key, !isErr(stored));
-        if (isErr(stored)) return failed(failureText(stored.error), { renderPath: path, written, upload, hashes }, reads, stored.error);
+        if (isErr(stored)) return failed(failureOf(stored.error), { renderPath: path, written, upload, hashes }, reads, stored.error);
         if (stored.value === "skipped") {
           delete written[format];
           return await rt.commit.commit(flight, output, before, renderId, { state: "live", path, error: null, sourceUpdatedAt: view.updatedAt }, { renderPath: path, written, upload, hashes, set: { kind: "none" }, failure: null });
         }
       }
     } catch (error) {
-      return failed(errorText(error), { renderPath: path, written, upload, hashes }, reads);
+      return failed({ error: errorText(error), reason: storageCauseOf(error) }, { renderPath: path, written, upload, hashes }, reads);
     }
     return rt.commit.commit(flight, output, before, renderId, { state: "live", path, error: null, sourceUpdatedAt: view.updatedAt }, { renderPath: path, written, upload, hashes, set: { kind: "known", reads, rendererReads: renderScope.reads }, failure: null });
   };

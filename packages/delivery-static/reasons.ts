@@ -1,0 +1,46 @@
+import { STORAGE_REASONS, storageReasonOf, type StorageReason } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+
+const OF_THE_STORAGE = {
+  "storage-access-denied": STORAGE_REASONS["storage-access-denied"].text,
+  "storage-credentials-rejected": STORAGE_REASONS["storage-credentials-rejected"].text,
+  "storage-credentials-expired": STORAGE_REASONS["storage-credentials-expired"].text,
+  "storage-full": STORAGE_REASONS["storage-full"].text,
+  "storage-read-only": STORAGE_REASONS["storage-read-only"].text,
+  "storage-unreachable": STORAGE_REASONS["storage-unreachable"].text,
+  "storage-missing": STORAGE_REASONS["storage-missing"].text,
+  "storage-misconfigured": STORAGE_REASONS["storage-misconfigured"].text,
+  "storage-unsupported": STORAGE_REASONS["storage-unsupported"].text,
+  "storage-busy": STORAGE_REASONS["storage-busy"].text,
+  "storage-io-failed": STORAGE_REASONS["storage-io-failed"].text,
+  "storage-damaged": STORAGE_REASONS["storage-damaged"].text,
+} satisfies Record<Exclude<StorageReason, "storage-unknown">, string>;
+
+/** The values `reason` and `staleReason` take beside the error of a failed render, of a file that was not deleted and of a failed export, with the situation each one stands for. A failure whose cause is not known has none. */
+export const DELIVERY_REASONS = {
+  ...OF_THE_STORAGE,
+  "render-timeout": "a render did not finish within renderTimeoutSeconds",
+  "render-failed": "the renderer answered that it cannot render the page",
+  "render-unavailable": "the renderer answered that it cannot render now; a repeated attempt can succeed",
+  "render-crashed": "the renderer threw an error instead of answering",
+  "formats-disagree": "the formats of the page disagree on whether its address is withheld",
+  "asset-reserved": "an asset of the renderer lies under a reserved path",
+  "asset-invalid": "the path of an asset of the renderer is empty or contains `..`",
+  reserved: "the path lies under a reserved path",
+  "no-path": "the document has no address in the language",
+} as const;
+
+export type DeliveryReason = keyof typeof DELIVERY_REASONS;
+
+function isDeliveryReason(value: string): value is DeliveryReason {
+  return Object.hasOwn(DELIVERY_REASONS, value);
+}
+
+/** The reason of a stored value: `null` when there is none or this version does not know it. */
+export function deliveryReasonOf(stored: unknown): DeliveryReason | null {
+  return typeof stored === "string" && isDeliveryReason(stored) ? stored : null;
+}
+
+/** The reason of a failure of the blob store or the database, `null` when its cause is not known. */
+export function storageCauseOf(cause: unknown): DeliveryReason | null {
+  return deliveryReasonOf(storageReasonOf(cause));
+}

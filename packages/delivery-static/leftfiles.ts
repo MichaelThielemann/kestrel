@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { KestrelError } from "@michaelthielemann/kestrel-contracts/errors";
 import { STORAGE_REASONS, storageFailure, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { hashesOf, pageFileOf, sourceOf } from "./helpers.ts";
-import type { DeliveryError, PendingRemoval, StatusRow } from "./types.ts";
+import { deliveryReasonOf, storageCauseOf, type DeliveryReason } from "./reasons.ts";
+import type { DeliveryError, Failure, PendingRemoval, StatusRow } from "./types.ts";
 
 const REMOVAL_MARK = "removal:";
 const MODULE = "delivery/static: ";
@@ -16,7 +17,7 @@ export const EARLIER_EXPORT_ERROR = `the export failed: ${EARLIER}`;
 export const NO_PUBLIC_PATH = "no public path";
 
 /** The fields of a status row without a mark. */
-export const UNMARKED = { staleToken: null, staleAt: null, staleRetryAt: null, staleAttempts: 0, staleError: null } as const;
+export const UNMARKED = { staleToken: null, staleAt: null, staleRetryAt: null, staleAttempts: 0, staleError: null, staleReason: null } as const;
 
 /** A `staleToken` that asks for the removal of files alone: the retry renders nothing and leaves the `version` of the row as it is. */
 export function removalMark(): string {
@@ -27,16 +28,27 @@ export function isRemovalMark(token: string | null | undefined): token is string
   return typeof token === "string" && token.startsWith(REMOVAL_MARK);
 }
 
-/** What a status says of the errors of a row. Releases before 7.0 stored the text of the blob store as it was, with its keys and accounts, so a text one of them wrote is not shown. */
-export function errorsOf(row: Pick<StatusRow, "error" | "staleError" | "staleToken" | "version" | "sourceRowVersion">): Pick<StatusRow, "error" | "staleError"> {
+/** The two errors of a row as a status shows them, each with its reason. */
+export interface ShownErrors {
+  error: string | null;
+  reason: DeliveryReason | null;
+  staleError: string | null;
+  staleReason: DeliveryReason | null;
+}
+
+/** What a status says of the errors of a row. Releases before 7.0 stored the text of the blob store as it was, with its keys and accounts, so a text one of them wrote is not shown; they knew no reason, so one that stands beside their text belongs to another. */
+export function errorsOf(row: Pick<StatusRow, "error" | "errorReason" | "staleError" | "staleReason" | "staleToken" | "version" | "sourceRowVersion">): ShownErrors {
   const shown = (text: string | null, isOwn: boolean): string | null => (typeof text !== "string" || isOwn || text === NO_PUBLIC_PATH ? text : EARLIER_RENDER_ERROR);
+  const reasonOf = (text: string | null, stored: string | null | undefined, isOwn: boolean): DeliveryReason | null => (typeof text === "string" && isOwn ? deliveryReasonOf(stored) : null);
   const isOwn = row.sourceRowVersion === row.version;
-  return { error: shown(row.error, isOwn), staleError: shown(row.staleError, isOwn || isRemovalMark(row.staleToken)) };
+  const isOwnMark = isOwn || isRemovalMark(row.staleToken);
+  return { error: shown(row.error, isOwn), reason: reasonOf(row.error, row.errorReason, isOwn), staleError: shown(row.staleError, isOwnMark), staleReason: reasonOf(row.staleError, row.staleReason, isOwnMark) };
 }
 
 /** The fields that make a row an earlier release wrote one of this release, so that what this release stores on it counts. Write them only while the row has its `version`, and mask or replace its `staleError` before. */
-export function adoption(row: StatusRow): Pick<StatusRow, "error" | "writtenHashes" | "sourceUpdatedAt" | "sourceRowVersion"> {
-  return { error: errorsOf(row).error, writtenHashes: hashesOf(row) ?? null, sourceUpdatedAt: sourceOf(row), sourceRowVersion: row.version };
+export function adoption(row: StatusRow): Pick<StatusRow, "error" | "errorReason" | "writtenHashes" | "sourceUpdatedAt" | "sourceRowVersion"> {
+  const { error, reason } = errorsOf(row);
+  return { error, errorReason: reason, writtenHashes: hashesOf(row) ?? null, sourceUpdatedAt: sourceOf(row), sourceRowVersion: row.version };
 }
 
 /** The files a row left that are not removed yet, oldest address first. */
@@ -69,9 +81,9 @@ function repeated(what: string, error: KestrelError): string {
   return `the ${what} is repeated, the server log ${STORAGE_REASONS[storageReasonOf(error)].hint === undefined ? "has the error" : "names the fix"}`;
 }
 
-/** What a status says about a render that failed: for a failure of the store the storage reason, any other message as it is. */
-export function failureText(error: KestrelError): string {
-  return isStoreFailure(error) ? `${error.message.slice(MODULE.length)}; ${repeated("render", error)}` : error.message;
+/** What a status says about a render that the blob store, the database or a read ended: for a failure of the store the storage reason, any other message as it is. */
+export function failureOf(error: KestrelError): Failure {
+  return { error: isStoreFailure(error) ? `${error.message.slice(MODULE.length)}; ${repeated("render", error)}` : error.message, reason: storageCauseOf(error) };
 }
 
 const LEFT = { withdrawn: "the withdrawn page", moved: "an earlier file of the page", copy: "the compressed copy of the page" } as const;

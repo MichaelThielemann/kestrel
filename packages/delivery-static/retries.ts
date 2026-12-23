@@ -4,6 +4,7 @@ import { COPY_SUFFIX, FAILURES_LISTED, ROW_PAGE, STATUS, UNPUBLISH_TRIES } from 
 import { chunks, hashesKnown } from "./helpers.ts";
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import { filesPathOf, isRemovalMark, isWithdrawn, pendingOf, refusedText, removalMark, UNMARKED } from "./leftfiles.ts";
+import { storageCauseOf, type DeliveryReason } from "./reasons.ts";
 import type { RefusedRemoval } from "./removal.ts";
 import type { Runtime } from "./runtime.ts";
 import type { DeliveryError, PendingRemoval, RenderUpload, StatusRow } from "./types.ts";
@@ -14,7 +15,7 @@ export function tombstoneOf(output: OutputRef, at: number): Omit<StatusRow, "cre
   return { id: statusIdOf(type, docId, locale), type, docId, locale, state: "deleted", ...FILELESS, publishedAt: null, updatedAt: at, version: 1, depSet: null, depCount: null, ...UNMARKED, claimedBy: null, claimedAt: null, pendingRemoval: null };
 }
 
-const FILELESS = { path: null, writtenKeys: {}, writtenHashes: null, error: null, withheld: null } as const;
+const FILELESS = { path: null, writtenKeys: {}, writtenHashes: null, error: null, errorReason: null, withheld: null } as const;
 
 /** What a removal left over: the first failure and the files, or `null` when nothing is left. */
 export type Settled = { error: DeliveryError; left: PendingRemoval[] } | null;
@@ -26,11 +27,18 @@ export function createRetries(rt: Runtime) {
 
   const abandonedBefore = (at: number): number => Math.max(at - claimTtlMs, startedAt - 1);
 
+  const withFailure = (entry: PendingRemoval, error: string, reason: DeliveryReason | null): PendingRemoval => {
+    const failed: PendingRemoval = { ...entry, since: entry.since ?? now(), error };
+    if (reason === null) delete failed.reason;
+    else failed.reason = reason;
+    return failed;
+  };
+
   const noted = (row: Pick<StatusRow, "state">, refused: readonly RefusedRemoval[]): Settled => {
     const [first] = refused;
     if (first === undefined) return null;
     const what = (keys: readonly string[]) => (isWithdrawn(row) ? "withdrawn" : keys.every((key) => key.endsWith(COPY_SUFFIX)) ? "copy" : "moved");
-    return { error: first.error, left: refused.map(({ entry, error }) => ({ ...entry, since: entry.since ?? now(), error: refusedText(what(entry.keys), error) })) };
+    return { error: first.error, left: refused.map(({ entry, error }) => withFailure(entry, refusedText(what(entry.keys), error), storageCauseOf(error))) };
   };
 
   const withdrawn = (row: StatusRow) => {
@@ -46,6 +54,7 @@ export function createRetries(rt: Runtime) {
   const failedAttempt = (row: Pick<StatusRow, "state">, attempts: number, left: readonly PendingRemoval[]): Partial<StatusRow> => ({
     staleAttempts: attempts,
     staleError: shownError(left),
+    staleReason: left.at(-1)?.reason ?? null,
     staleRetryAt: row.state === "deleted" ? null : now() + backoffMs(attempts),
   });
 
@@ -128,7 +137,7 @@ export function createRetries(rt: Runtime) {
     const at = now();
     for (const deleted of [false, true]) {
       for (const chunk of chunks(rows.filter((row) => (row.state === "deleted") === deleted), ROW_PAGE)) {
-        const armed = await db.updateMany<StatusRow>(STATUS, { id: { in: chunk.map((row) => row.id) }, staleAttempts: { gte: dependencies.maxAttempts } }, { staleRetryAt: deleted ? null : at, staleAttempts: 0, staleError: null });
+        const armed = await db.updateMany<StatusRow>(STATUS, { id: { in: chunk.map((row) => row.id) }, staleAttempts: { gte: dependencies.maxAttempts } }, { staleRetryAt: deleted ? null : at, staleAttempts: 0, staleError: null, staleReason: null });
         if (isErr(armed)) return err(dbFailure(armed.error));
         state.deletedRearmed ||= deleted;
       }

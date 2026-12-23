@@ -1,5 +1,8 @@
+import { DELIVERY_REASONS } from "./reasons.ts";
+
 const NULLABLE_NUMBER = { type: ["number", "null"] };
 const NULLABLE_STRING = { type: ["string", "null"] };
+const REASON = { type: "string", enum: Object.keys(DELIVERY_REASONS) };
 const STATE = { type: "string", enum: ["live", "error", "draft", "withheld"] };
 
 const FILES_KEPT = { type: "boolean" };
@@ -20,6 +23,7 @@ export const STATUS_SCHEMA = {
     state: STATE,
     path: NULLABLE_STRING,
     error: NULLABLE_STRING,
+    reason: REASON,
     withheld: { anyOf: [...withheldVariants({}, []), { type: "null" }] },
     publishedAt: NULLABLE_NUMBER,
     updatedAt: { type: "number" },
@@ -28,6 +32,7 @@ export const STATUS_SCHEMA = {
     staleSince: NULLABLE_NUMBER,
     staleFailed: { type: "boolean" },
     staleError: NULLABLE_STRING,
+    staleReason: REASON,
     dependencies: NULLABLE_NUMBER,
   },
   required: ["type", "docId", "locale", "state", "withheld", "updatedAt", "sourceUpdatedAt", "stale", "staleSince", "staleFailed", "staleError", "dependencies"],
@@ -35,7 +40,7 @@ export const STATUS_SCHEMA = {
 
 export const MARKED = { type: "object", properties: { marked: { type: "integer" } }, required: ["marked"] };
 
-const EXPORT_OUTCOME = { type: ["object", "null"], properties: { at: { type: "number" }, entries: { type: "integer" }, error: NULLABLE_STRING, reason: { type: "string" }, skipped: { type: "boolean" } }, required: ["at", "entries", "error", "skipped"] };
+const EXPORT_OUTCOME = { type: ["object", "null"], properties: { at: { type: "number" }, entries: { type: "integer" }, error: NULLABLE_STRING, reason: REASON, skipped: { type: "boolean" } }, required: ["at", "entries", "error", "skipped"] };
 
 export const UNDELIVERED_COUNTS = { type: "array", items: { type: "object", properties: { type: { type: "string" }, locale: { type: "string" }, count: { type: "integer" } }, required: ["type", "locale", "count"] } };
 
@@ -76,6 +81,7 @@ export const TYPE_STATUS_SCHEMA = {
               path: { type: ["string", "null"] },
               what: { type: "string", enum: ["render", "removal"] },
               error: { type: "string" },
+              reason: REASON,
               since: { type: "number" },
               attemptsLeft: { type: "integer" },
             },

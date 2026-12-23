@@ -15,6 +15,7 @@ export { INDEX_FILE_NAMES, INDEX_FILE_TYPES, isIndexFileName, type IndexFile, ty
 export type { SearchIndexEntry } from "./search.ts";
 export { publishedDataFields } from "./data-fields.ts";
 export { keyFor, reservedMatch } from "./helpers.ts";
+export { DELIVERY_REASONS, type DeliveryReason } from "./reasons.ts";
 export type { Config, DataExportFile, DependenciesConfig, Delivery, DeliveryDeps, DeliveryError, ExportOutcome, FailedOutput, MovedPath, OutputTarget, PublishStatus, RowState, StaleStatus, State, StatusRow, TypeConfig, TypeStatus, UndeliveredCount, Withheld, WithheldOutput, WithheldReason, WithheldStatus } from "./types.ts";
 
 const INDEX_OUTCOMES = [INDEXES_OUTCOME, LLMS_FULL_OUTCOME, SEARCH_OUTCOME];
@@ -182,7 +183,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
         rendered = true;
         const outcome = await rt.scheduler.renderMarked(row.value);
         if (isErr(outcome)) return outcome;
-        if (outcome.value.failure !== null) return err(transient(`delivery/static: re-rendering ${target.type}/${target.docId}/${target.locale} failed: ${outcome.value.failure}`, outcome.value.cause));
+        if (outcome.value.failure !== null) return err(transient(`delivery/static: re-rendering ${target.type}/${target.docId}/${target.locale} failed: ${outcome.value.failure.error}`, outcome.value.cause));
         return ok({ rendered: true, state: outcome.value.status?.state ?? null });
       } finally {
         await rt.scheduler.release(found.value.id, token.value);

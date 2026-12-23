@@ -41,7 +41,7 @@ export function createMarking(rt: Runtime) {
     const token = randomUUID();
     const at = now();
     for (const chunk of chunks([...new Set(ids)], MARK_CHUNK)) {
-      const marked = await db.updateMany<StatusRow>(STATUS, { id: { in: chunk }, state: { in: states }, type: { in: deliveredTypes }, locale: { in: deliveredLocales } }, { staleAt: at, staleToken: token, staleRetryAt: at, staleAttempts: 0, staleError: null });
+      const marked = await db.updateMany<StatusRow>(STATUS, { id: { in: chunk }, state: { in: states }, type: { in: deliveredTypes }, locale: { in: deliveredLocales } }, { staleAt: at, staleToken: token, staleRetryAt: at, staleAttempts: 0, staleError: null, staleReason: null });
       if (isErr(marked)) return err(dbFailure(marked.error));
     }
     return ok(token);

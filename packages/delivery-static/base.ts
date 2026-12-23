@@ -10,6 +10,7 @@ import { INDEX_FILE_ROWS, LAPSED, ROW_PAGE, STATE, STATUS } from "./constants.ts
 import { isIndexFileName } from "./indexes.ts";
 import { errorText, filesKept, sourceOf, thrownExport, transient, transientOnly } from "./helpers.ts";
 import { errorsOf, isWithdrawn, pendingOf } from "./leftfiles.ts";
+import { deliveryReasonOf } from "./reasons.ts";
 import type { Runtime } from "./runtime.ts";
 
 const RECORD_TRIES = 20;
@@ -39,7 +40,9 @@ export function createBase(rt: Runtime) {
     const left = pendingOf(row) ?? [];
     const refused = left.filter(({ error }) => error !== undefined).at(-1);
     const withdrawn = isWithdrawn(row);
-    const { error, staleError } = errorsOf(row);
+    const { error, reason, staleError, staleReason } = errorsOf(row);
+    const own = row.state === "deleted" || error === null ? null : { error, reason };
+    const shownError = own ?? (refused === undefined ? null : { error: refused.error ?? null, reason: deliveryReasonOf(refused.reason) });
     const stored = refused === undefined ? "live" : "error";
     const shown = row.state === "draft" || row.state === "deleted" ? (left.length === 0 ? "draft" : stored) : row.state;
     return {
@@ -49,7 +52,8 @@ export function createBase(rt: Runtime) {
       locale: row.locale,
       state: shown,
       path: withdrawn ? (left.at(-1)?.path ?? null) : row.path,
-      error: (row.state === "deleted" ? null : error) ?? refused?.error ?? null,
+      error: shownError?.error ?? null,
+      ...(shownError === null || shownError.reason === null ? {} : { reason: shownError.reason }),
       withheld: publicWithheld(row, left),
       publishedAt: row.publishedAt,
       updatedAt: row.updatedAt,
@@ -58,14 +62,15 @@ export function createBase(rt: Runtime) {
       staleSince: marked ? row.staleAt : left.length > 0 ? row.updatedAt : null,
       staleFailed: marked && attemptsOf(row) >= dependencies.maxAttempts,
       staleError: marked ? staleError : null,
+      ...(marked && staleReason !== null ? { staleReason } : {}),
       dependencies: row.depSet === null ? null : (row.depCount ?? null),
     };
   };
 
   const maskEarlierError = async (row: StatusRow): Promise<Result<void, DeliveryError>> => {
-    const { staleError } = errorsOf(row);
+    const { staleError, staleReason } = errorsOf(row);
     if (staleError === row.staleError) return ok();
-    const masked = await db.updateMany<StatusRow>(STATUS, { id: row.id, staleToken: row.staleToken, staleError: row.staleError }, { staleError });
+    const masked = await db.updateMany<StatusRow>(STATUS, { id: row.id, staleToken: row.staleToken, staleError: row.staleError }, { staleError, staleReason });
     return isErr(masked) ? err(dbFailure(masked.error)) : ok();
   };
 

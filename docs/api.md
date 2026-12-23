@@ -900,8 +900,8 @@ language), `site/en/<slug>/index.html`, home page (`slug = home`) → `site/inde
 | Method | Path | Response |
 |---|---|---|
 | GET | `/admin/publish-status` | the state of the delivery in numbers over every type: `{ stale, failed, rendering, unknown, oldestStaleAt, abandoned, exports, undelivered, orphans, withheld, failures, removals }`; it names no entry (`pages.manage`) |
-| GET | `/admin/publish-status/pages` | `{ failures: { total, outputs: [{ type, docId, locale, path, what: render \| removal, error, since, attemptsLeft }] }, withheld: { redirected, gone, outputs } }` – the pages whose render failed or whose file is still online, the 20 newest, and the redirected and gone ones, the first 20 of each; a project adds one such route per type (`pages.manage`) |
-| GET | `/admin/publish-status/pages/:id` | `[{ locale, state: live \| error \| draft \| withheld, path, error, withheld, publishedAt, updatedAt, sourceUpdatedAt, stale, staleSince, staleFailed, staleError, dependencies }]` (`pages.manage`) |
+| GET | `/admin/publish-status/pages` | `{ failures: { total, outputs: [{ type, docId, locale, path, what: render \| removal, error, reason, since, attemptsLeft }] }, withheld: { redirected, gone, outputs } }` – the pages whose render failed or whose file is still online, the 20 newest, and the redirected and gone ones, the first 20 of each; a project adds one such route per type (`pages.manage`) |
+| GET | `/admin/publish-status/pages/:id` | `[{ locale, state: live \| error \| draft \| withheld, path, error, reason, withheld, publishedAt, updatedAt, sourceUpdatedAt, stale, staleSince, staleFailed, staleError, staleReason, dependencies }]` (`pages.manage`) |
 | POST | `/admin/publish-all/pages` | `{ documents, live, errors, withheld, redirects: { rules, skipped, skippedRules } }` – re-render everything, and afterwards also rewrite `redirects.json` and ask for an export of `sitemap.xml`, `robots.txt` and `llms.txt` (the pipeline chains `redirects.export` and `delivery.requestIndexes` onto `delivery.publishAll:pages`) (`pages.manage`) |
 
 `sourceUpdatedAt` is the `updatedAt` of the document version behind the entry, or `null` when unknown; how a client
@@ -911,7 +911,10 @@ waits for the render of its own save is described in the
 `state`: `live` = delivered, `draft` = not published in that language, `error` = rendering or saving
 failed (`error` names the cause; the last `live` output stays in place). A failed render also marks
 the page for a re-render (`stale: true`, the cause in `staleError`), which runs after `backoffSeconds`,
-up to `maxAttempts` times; a page without a public path (`error: "no public path"`) is not marked.
+up to `maxAttempts` times; a page without a public path (`error: "no public path"`, `reason: "no-path"`) is not marked.
+`reason` and `staleReason` say as one word why `error` and `staleError` came about, such as `storage-full` or
+`render-timeout`, as `reason` does in the list of a type and in each of `exports`; the field is left out when the cause is
+not known. The words are listed in the `delivery-static` README, "Reasons".
 A page that was taken offline but whose file the blob store did not delete is `error` too, with the address that is
 still online in `path`; a page that moved stays `live` with `error` set while a file at its earlier address remains. Both
 are `stale` and the deletion is repeated (see the `delivery-static` README, "A file the blob store does not delete").

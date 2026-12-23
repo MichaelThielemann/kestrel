@@ -62,10 +62,12 @@ export function createCommit(rt: Runtime) {
     const removalWaits = removalToken === null ? {} : { ...UNMARKED, staleToken: removalToken, staleAt: at, staleRetryAt: at + claimTtlMs };
     const keptSource = target.state === "error" && target.path !== null && (before?.state === "live" || before?.state === "error") ? sourceOf(before) : null;
     const sourceUpdatedAt = target.state === "live" || target.state === "withheld" ? target.sourceUpdatedAt : keptSource;
+    const errorReason = target.state === "error" ? target.reason : null;
     const fields: Partial<Omit<StatusRow, "id">> = {
       state: target.state,
       path: target.path,
       error: target.error,
+      errorReason,
       withheld,
       updatedAt: at,
       sourceUpdatedAt,
@@ -98,6 +100,7 @@ export function createCommit(rt: Runtime) {
         writtenKeys: newKeys,
         writtenHashes: newHashes,
         error: target.error,
+        errorReason,
         withheld,
         publishedAt: target.state === "live" ? at : null,
         updatedAt: at,
@@ -111,6 +114,7 @@ export function createCommit(rt: Runtime) {
         staleRetryAt: null,
         staleAttempts: 0,
         staleError: null,
+        staleReason: null,
         claimedBy: null,
         claimedAt: null,
         pendingRemoval: pending,
@@ -156,11 +160,11 @@ export function createCommit(rt: Runtime) {
         if (refused !== null) state.loop?.wake();
       } else if (work.failure !== null && !keepsItsMark) {
         const failedAt = now();
-        const marked = await db.updateMany<StatusRow>(STATUS, { id: ownId, version, staleToken: held }, { staleAt: failedAt, staleToken: randomUUID(), staleRetryAt: failedAt + backoffMs(1), staleAttempts: 1, staleError: work.failure });
+        const marked = await db.updateMany<StatusRow>(STATUS, { id: ownId, version, staleToken: held }, { staleAt: failedAt, staleToken: randomUUID(), staleRetryAt: failedAt + backoffMs(1), staleAttempts: 1, staleError: work.failure.error, staleReason: work.failure.reason });
         if (isErr(marked)) return err(dbFailure(marked.error));
         if (marked.value > 0) state.loop?.wake();
       } else if (work.failure !== null) {
-        const renewed = await db.updateMany<StatusRow>(STATUS, { id: ownId, version, staleToken: held }, { staleError: work.failure });
+        const renewed = await db.updateMany<StatusRow>(STATUS, { id: ownId, version, staleToken: held }, { staleError: work.failure.error, staleReason: work.failure.reason });
         if (isErr(renewed)) return err(dbFailure(renewed.error));
       }
       await rt.datafiles.pageChanged(output.type, output.docId, rt.datafiles.servedAt(before), rt.datafiles.servedAt(target));

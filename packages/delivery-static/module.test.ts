@@ -485,9 +485,9 @@ describe("delivery/static: dependencies config and the events wiring", () => {
     expect(warned(["delivery.publish:pages", "delivery.exportIndexes"])).toEqual([]);
   });
 
-  it("exports only the module and its config schema", async () => {
+  it("exports only the module, its config schema and its reasons", async () => {
     const exported = await import("./module.ts");
-    expect(Object.keys(exported).sort()).toEqual(["configSchema", "default"]);
+    expect(Object.keys(exported).sort()).toEqual(["DELIVERY_REASONS", "configSchema", "default"]);
   });
 
   it("refuses render \"events\" without an events@1 provider at setup", async () => {

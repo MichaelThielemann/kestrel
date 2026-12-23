@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import { errorData, type ErrorData } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { createBackgroundLoop, type PassOutcome } from "./loop.ts";
-import type { Delivery, DeliveryError, RenderOutcome, StatusRow } from "./types.ts";
+import type { Delivery, DeliveryError, Failure, RenderOutcome, StatusRow } from "./types.ts";
 import { DATA_STALE, INDEXES_COALESCE_KEY, INDEXES_STALE, LLMS_COALESCE_KEY, LLMS_STALE, LOOP_BATCH, SEARCH_COALESCE_KEY, SEARCH_STALE, STATUS } from "./constants.ts";
 import { errorText, transient } from "./helpers.ts";
-import { adoption, failureText, isRemovalMark } from "./leftfiles.ts";
+import { adoption, failureOf, isRemovalMark } from "./leftfiles.ts";
 import type { DeferredExport, Runtime } from "./runtime.ts";
 
 export function createScheduler(rt: Runtime) {
@@ -27,16 +27,16 @@ export function createScheduler(rt: Runtime) {
     if (isErr(released)) logger.error("delivery/static: could not release a render claim, it expires after claimTtlSeconds", { id: rowId, ...errorData(released.error) });
   };
 
-  const recordFailure = async (row: StatusRow, message: string, cause?: KestrelError): Promise<void> => {
+  const recordFailure = async (row: StatusRow, { error, reason }: Failure, cause?: KestrelError): Promise<void> => {
     if (row.staleToken === null) return;
     const attempts = attemptsOf(row) + 1;
-    const recorded = await db.updateMany<StatusRow>(STATUS, { id: row.id, staleToken: row.staleToken }, { staleAttempts: attempts, staleError: message, staleRetryAt: now() + backoffMs(attempts) });
+    const recorded = await db.updateMany<StatusRow>(STATUS, { id: row.id, staleToken: row.staleToken }, { staleAttempts: attempts, staleError: error, staleReason: reason, staleRetryAt: now() + backoffMs(attempts) });
     if (isErr(recorded)) logger.error("delivery/static: could not record a failed re-render", { id: row.id, ...errorData(recorded.error) });
     else if (row.sourceRowVersion !== row.version) {
       const adopted = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, adoption(row));
       if (isErr(adopted)) logger.error("delivery/static: could not record that the error of a failed re-render is of this release, so its status names no cause until the next attempt", { id: row.id, ...errorData(adopted.error) });
     }
-    logger.error("delivery/static: re-render failed", { type: row.type, docId: row.docId, locale: row.locale, attempts, ...(cause === undefined ? {} : errorData(cause)), error: message });
+    logger.error("delivery/static: re-render failed", { type: row.type, docId: row.docId, locale: row.locale, attempts, ...(cause === undefined ? {} : errorData(cause)), error });
   };
 
   const renderMarked = async (row: StatusRow): Promise<Result<RenderOutcome, DeliveryError>> => {
@@ -44,9 +44,9 @@ export function createScheduler(rt: Runtime) {
     try {
       outcome = await rt.render.publishLocale(row.type, row.docId, row.locale === "" ? undefined : row.locale);
     } catch (error) {
-      outcome = err(transient(`delivery/static: rendering ${row.type}/${row.docId}/${row.locale} threw: ${errorText(error)}`));
+      outcome = err(transient(`delivery/static: rendering ${row.type}/${row.docId}/${row.locale} threw: ${errorText(error)}`, error));
     }
-    if (isErr(outcome)) await recordFailure(row, failureText(outcome.error), outcome.error);
+    if (isErr(outcome)) await recordFailure(row, failureOf(outcome.error), outcome.error);
     else if (outcome.value.failure !== null) await recordFailure(row, outcome.value.failure, outcome.value.cause);
     return outcome;
   };

@@ -14,6 +14,7 @@ import type { ObservedRead } from "@michaelthielemann/kestrel/reads";
 import type { DependencyKind } from "./keys.ts";
 import type { IndexFile, IndexFileName, SearchIndexFile } from "./indexes.ts";
 import type { configSchema } from "./module.ts";
+import type { DeliveryReason } from "./reasons.ts";
 
 export type Config = z.output<typeof configSchema>;
 export type TypeConfig = Config["types"][string];
@@ -68,10 +69,13 @@ export interface StatusRow extends Document {
   staleRetryAt: number | null;
   staleAttempts: number | null;
   staleError: string | null;
+  /** The {@link DeliveryReason} of `error` and of `staleError`; `null` or absent when it is not known or an earlier release wrote the row. */
+  errorReason?: string | null;
+  staleReason?: string | null;
   claimedBy: string | null;
   claimedAt: number | null;
-  /** Files this output left that are not removed yet: the keys under `path`, with `own` when the output's own row is left out of the check that no other output serves `path`, `expected` when each is removed only while it still has that hash; `null` when none are pending. Files whose removal failed also have `since` when, the `error` the status shows, and `hashed` when the output had recorded the content of every one of them. */
-  pendingRemoval?: Array<{ path: string; keys: string[]; own: boolean; expected?: Record<string, string>; hashed?: boolean; since?: number; error?: string }> | null;
+  /** Files this output left that are not removed yet: the keys under `path`, with `own` when the output's own row is left out of the check that no other output serves `path`, `expected` when each is removed only while it still has that hash; `null` when none are pending. Files whose removal failed also have `since` when, the `error` and the `reason` the status shows, and `hashed` when the output had recorded the content of every one of them. */
+  pendingRemoval?: Array<{ path: string; keys: string[]; own: boolean; expected?: Record<string, string>; hashed?: boolean; since?: number; error?: string; reason?: string }> | null;
 }
 
 export type PendingRemoval = NonNullable<StatusRow["pendingRemoval"]>[number];
@@ -85,6 +89,8 @@ export interface PublishStatus {
   state: State;
   path: string | null;
   error: string | null;
+  /** Why `error` came about; absent without one and when its cause is not known. */
+  reason?: DeliveryReason;
   /** `null` unless `state` is `withheld`. */
   withheld: WithheldStatus | null;
   publishedAt: number | null;
@@ -101,6 +107,8 @@ export interface PublishStatus {
   /** Marked, and the re-render failed `dependencies.maxAttempts` times. */
   staleFailed: boolean;
   staleError: string | null;
+  /** Why `staleError` came about; absent without one and when its cause is not known. */
+  staleReason?: DeliveryReason;
   /** How many dependencies the last render recorded; `null` when they are unknown. */
   dependencies: number | null;
 }
@@ -110,8 +118,8 @@ export interface ExportOutcome {
   at: number;
   entries: number;
   error: string | null;
-  /** The `details.reason` of the failure, such as a `StorageReason`; absent when it named none. */
-  reason?: string;
+  /** Why the export failed; absent when it did not and when the cause is not known. */
+  reason?: DeliveryReason;
   /** The export wrote neither sitemap.xml nor llms.txt (or llms-full.txt, or a search index file), because published documents exist but none has a rendered output yet. */
   skipped: boolean;
 }
@@ -180,6 +188,8 @@ export interface FailedOutput {
   what: "render" | "removal";
   /** The error as the publish status has it, with as many of its lines as fit into 1000 characters; a last line `<n> more` counts the others. */
   error: string;
+  /** Why `error` came about; absent when its cause is not known. */
+  reason?: DeliveryReason;
   since: number;
   /** `0` when the attempts are used up or the failure is not repeated; every recovery pass still tries a `"removal"`. */
   attemptsLeft: number;
@@ -310,7 +320,13 @@ export interface StateRow extends Document {
   updatedAt: number | null;
 }
 
-export type Target = { path: string | null; error: string | null } & ({ state: "error" | "draft" } | { state: "live"; sourceUpdatedAt: number } | { state: "withheld"; withheld: Withheld; sourceUpdatedAt: number });
+/** What a status says about a render that failed; `reason` is `null` when its cause is not known. */
+export interface Failure {
+  error: string;
+  reason: DeliveryReason | null;
+}
+
+export type Target = { path: string | null } & (({ state: "error" } & Failure) | ({ error: null } & ({ state: "draft" } | { state: "live"; sourceUpdatedAt: number } | { state: "withheld"; withheld: Withheld; sourceUpdatedAt: number })));
 
 export type SetPlan = { kind: "none" } | { kind: "empty" } | { kind: "known"; reads: ObservedRead[]; rendererReads: ObservedRead[] } | { kind: "failure"; reads: ObservedRead[] };
 
@@ -318,7 +334,7 @@ export interface Work {
   renderPath: string | null;
   written: Record<string, string>;
   set: SetPlan;
-  failure: string | null;
+  failure: Failure | null;
   /** What was noted before the first upload; absent when nothing was uploaded. */
   upload?: RenderUpload;
   /** `writtenHashes` for the keys this render uploaded. */
@@ -345,7 +361,7 @@ export interface Flight {
 
 export interface RenderOutcome {
   status: PublishStatus | null;
-  failure: string | null;
+  failure: Failure | null;
   /** The failure of the store or the database behind `failure`; absent when the render itself failed. */
   cause?: KestrelError;
 }

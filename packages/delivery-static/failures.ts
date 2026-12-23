@@ -3,12 +3,13 @@ import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { FAILURES_LISTED, MARKABLE, STATUS, WITHHELD_LISTED } from "./constants.ts";
 import { filesKept } from "./helpers.ts";
 import { errorsOf, isRemovalMark, pendingOf } from "./leftfiles.ts";
+import { deliveryReasonOf, type DeliveryReason } from "./reasons.ts";
 import type { Runtime } from "./runtime.ts";
 import type { DeliveryError, FailedOutput, StaleStatus, StatusRow, TypeStatus, WithheldOutput } from "./types.ts";
 
 const ERROR_CHARS = 1000;
 
-type Found = Omit<FailedOutput, "type" | "docId" | "locale" | "error"> & { error: string | null };
+type Found = Omit<FailedOutput, "type" | "docId" | "locale" | "error" | "reason"> & { error: string | null; reason: DeliveryReason | null };
 
 function shortened(text: string): string {
   const lines = text.split("\n");
@@ -43,9 +44,10 @@ export function createFailures(rt: Runtime) {
   const failedRender = (row: StatusRow): Found | null => {
     const marked = row.staleToken !== null && !isRemovalMark(row.staleToken);
     const stored = errorsOf(row);
-    const error = (marked ? stored.staleError : null) ?? stored.error;
+    const ofMark = marked && stored.staleError !== null;
+    const error = ofMark ? stored.staleError : stored.error;
     if (error === null || row.state === "deleted") return null;
-    return { path: row.path, what: "render", error: shortened(error), since: (marked ? row.staleAt : null) ?? row.updatedAt, attemptsLeft: marked ? attemptsLeft(row) : 0 };
+    return { path: row.path, what: "render", error: shortened(error), reason: ofMark ? stored.staleReason : stored.reason, since: (marked ? row.staleAt : null) ?? row.updatedAt, attemptsLeft: marked ? attemptsLeft(row) : 0 };
   };
 
   const eachFound = async (scope: Filter, visit: (row: StatusRow, found: Found) => void): Promise<Result<void, DeliveryError>> => {
@@ -61,7 +63,7 @@ export function createFailures(rt: Runtime) {
     }
     return pagedRows({ ...scope, pendingRemoval: { ne: null } }, (rows) => {
       for (const row of rows) {
-        for (const { path, since, error } of pendingOf(row) ?? []) visit(row, { path, what: "removal", error: error ?? null, since: since ?? row.updatedAt, attemptsLeft: attemptsLeft(row) });
+        for (const { path, since, error, reason } of pendingOf(row) ?? []) visit(row, { path, what: "removal", error: error ?? null, reason: deliveryReasonOf(reason), since: since ?? row.updatedAt, attemptsLeft: attemptsLeft(row) });
       }
       return ok();
     });
@@ -105,10 +107,10 @@ export function createFailures(rt: Runtime) {
   const readTypeStatus = async (type: string): Promise<Result<TypeStatus, DeliveryError>> => {
     if (!isModelType(type)) throw new Error(`delivery/static: the content model has no type "${type}"`);
     const failures: TypeStatus["failures"] = { total: 0, outputs: [] };
-    const found = await eachFound({ type }, ({ docId, locale }, { error, ...failure }) => {
+    const found = await eachFound({ type }, ({ docId, locale }, { error, reason, ...failure }) => {
       if (error === null) return;
       failures.total += 1;
-      failures.outputs = [...failures.outputs, { type, docId, locale, ...failure, error }].sort(newestFirst).slice(0, FAILURES_LISTED);
+      failures.outputs = [...failures.outputs, { type, docId, locale, ...failure, error, ...(reason === null ? {} : { reason }) }].sort(newestFirst).slice(0, FAILURES_LISTED);
     });
     if (isErr(found)) return found;
     const withheld: TypeStatus["withheld"] = { redirected: 0, gone: 0, outputs: [] };

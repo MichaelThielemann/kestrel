@@ -22,6 +22,8 @@ import { ENTRIES, MARKED, STALE_STATUS_SCHEMA, STATUS_SCHEMA, TYPE_STATUS_SCHEMA
 import { searchCollectionsSchema } from "./searchplan.ts";
 import { checkDataWiring, checkEventsWiring, type Wired } from "./wiring.ts";
 
+export { DELIVERY_REASONS, type DeliveryReason } from "./reasons.ts";
+
 const dependenciesSchema = z
   .object({
     render: z.enum(["events", "background"]).default("background"),

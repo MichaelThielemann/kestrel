@@ -10550,7 +10550,30 @@
                               ]
                             },
                             "reason": {
-                              "type": "string"
+                              "type": "string",
+                              "enum": [
+                                "storage-access-denied",
+                                "storage-credentials-rejected",
+                                "storage-credentials-expired",
+                                "storage-full",
+                                "storage-read-only",
+                                "storage-unreachable",
+                                "storage-missing",
+                                "storage-misconfigured",
+                                "storage-unsupported",
+                                "storage-busy",
+                                "storage-io-failed",
+                                "storage-damaged",
+                                "render-timeout",
+                                "render-failed",
+                                "render-unavailable",
+                                "render-crashed",
+                                "formats-disagree",
+                                "asset-reserved",
+                                "asset-invalid",
+                                "reserved",
+                                "no-path"
+                              ]
                             },
                             "skipped": {
                               "type": "boolean"
@@ -10582,7 +10605,30 @@
                               ]
                             },
                             "reason": {
-                              "type": "string"
+                              "type": "string",
+                              "enum": [
+                                "storage-access-denied",
+                                "storage-credentials-rejected",
+                                "storage-credentials-expired",
+                                "storage-full",
+                                "storage-read-only",
+                                "storage-unreachable",
+                                "storage-missing",
+                                "storage-misconfigured",
+                                "storage-unsupported",
+                                "storage-busy",
+                                "storage-io-failed",
+                                "storage-damaged",
+                                "render-timeout",
+                                "render-failed",
+                                "render-unavailable",
+                                "render-crashed",
+                                "formats-disagree",
+                                "asset-reserved",
+                                "asset-invalid",
+                                "reserved",
+                                "no-path"
+                              ]
                             },
                             "skipped": {
                               "type": "boolean"
@@ -10614,7 +10660,30 @@
                               ]
                             },
                             "reason": {
-                              "type": "string"
+                              "type": "string",
+                              "enum": [
+                                "storage-access-denied",
+                                "storage-credentials-rejected",
+                                "storage-credentials-expired",
+                                "storage-full",
+                                "storage-read-only",
+                                "storage-unreachable",
+                                "storage-missing",
+                                "storage-misconfigured",
+                                "storage-unsupported",
+                                "storage-busy",
+                                "storage-io-failed",
+                                "storage-damaged",
+                                "render-timeout",
+                                "render-failed",
+                                "render-unavailable",
+                                "render-crashed",
+                                "formats-disagree",
+                                "asset-reserved",
+                                "asset-invalid",
+                                "reserved",
+                                "no-path"
+                              ]
                             },
                             "skipped": {
                               "type": "boolean"
@@ -10646,7 +10715,30 @@
                               ]
                             },
                             "reason": {
-                              "type": "string"
+                              "type": "string",
+                              "enum": [
+                                "storage-access-denied",
+                                "storage-credentials-rejected",
+                                "storage-credentials-expired",
+                                "storage-full",
+                                "storage-read-only",
+                                "storage-unreachable",
+                                "storage-missing",
+                                "storage-misconfigured",
+                                "storage-unsupported",
+                                "storage-busy",
+                                "storage-io-failed",
+                                "storage-damaged",
+                                "render-timeout",
+                                "render-failed",
+                                "render-unavailable",
+                                "render-crashed",
+                                "formats-disagree",
+                                "asset-reserved",
+                                "asset-invalid",
+                                "reserved",
+                                "no-path"
+                              ]
                             },
                             "skipped": {
                               "type": "boolean"
@@ -10911,6 +11003,32 @@
                               "error": {
                                 "type": "string"
                               },
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "storage-access-denied",
+                                  "storage-credentials-rejected",
+                                  "storage-credentials-expired",
+                                  "storage-full",
+                                  "storage-read-only",
+                                  "storage-unreachable",
+                                  "storage-missing",
+                                  "storage-misconfigured",
+                                  "storage-unsupported",
+                                  "storage-busy",
+                                  "storage-io-failed",
+                                  "storage-damaged",
+                                  "render-timeout",
+                                  "render-failed",
+                                  "render-unavailable",
+                                  "render-crashed",
+                                  "formats-disagree",
+                                  "asset-reserved",
+                                  "asset-invalid",
+                                  "reserved",
+                                  "no-path"
+                                ]
+                              },
                               "since": {
                                 "type": "number"
                               },
@@ -11170,6 +11288,32 @@
                           "null"
                         ]
                       },
+                      "reason": {
+                        "type": "string",
+                        "enum": [
+                          "storage-access-denied",
+                          "storage-credentials-rejected",
+                          "storage-credentials-expired",
+                          "storage-full",
+                          "storage-read-only",
+                          "storage-unreachable",
+                          "storage-missing",
+                          "storage-misconfigured",
+                          "storage-unsupported",
+                          "storage-busy",
+                          "storage-io-failed",
+                          "storage-damaged",
+                          "render-timeout",
+                          "render-failed",
+                          "render-unavailable",
+                          "render-crashed",
+                          "formats-disagree",
+                          "asset-reserved",
+                          "asset-invalid",
+                          "reserved",
+                          "no-path"
+                        ]
+                      },
                       "withheld": {
                         "anyOf": [
                           {
@@ -11248,6 +11392,32 @@
                         "type": [
                           "string",
                           "null"
+                        ]
+                      },
+                      "staleReason": {
+                        "type": "string",
+                        "enum": [
+                          "storage-access-denied",
+                          "storage-credentials-rejected",
+                          "storage-credentials-expired",
+                          "storage-full",
+                          "storage-read-only",
+                          "storage-unreachable",
+                          "storage-missing",
+                          "storage-misconfigured",
+                          "storage-unsupported",
+                          "storage-busy",
+                          "storage-io-failed",
+                          "storage-damaged",
+                          "render-timeout",
+                          "render-failed",
+                          "render-unavailable",
+                          "render-crashed",
+                          "formats-disagree",
+                          "asset-reserved",
+                          "asset-invalid",
+                          "reserved",
+                          "no-path"
                         ]
                       },
                       "dependencies": {

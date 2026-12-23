@@ -137,7 +137,7 @@ export function createDependents(rt: Runtime) {
     typeConfig(type);
     const token = randomUUID();
     const at = now();
-    const mark = { staleAt: at, staleToken: token, staleRetryAt: at, staleAttempts: 0, staleError: null };
+    const mark = { staleAt: at, staleToken: token, staleRetryAt: at, staleAttempts: 0, staleError: null, staleReason: null };
     const existing = await db.updateMany<StatusRow>(STATUS, { type, state: { in: ALL_OUTPUTS }, locale: { in: deliveredLocales } }, mark);
     if (isErr(existing)) return err(dbFailure(existing.error));
     const targets = locales.length > 0 ? locales : [""];
@@ -164,6 +164,7 @@ export function createDependents(rt: Runtime) {
               path: null,
               writtenKeys: {},
               error: null,
+              errorReason: null,
               withheld: null,
               publishedAt: null,
               updatedAt: at,

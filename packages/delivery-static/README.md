@@ -64,9 +64,9 @@ owns. A page whose path equals or lies under one of them is not written; its sta
 renderer asset under a reserved path fails the same way, naming the asset's own path.
 Every `Delivery` method returns a `Result`; a failure is an `Err(KestrelError)`, never an exception.
 A render failure (`RENDER_FAILED` or `TRANSIENT` from `renderer@2`) is not a step failure: it is
-recorded on the status row as `state: "error"` with the message and the remaining locales are still
-published. Only wiring bugs throw (unknown type, unconfigured type, an asset path that is empty or contains a
-`..` segment).
+recorded on the status row as `state: "error"` with the message and its [reason](#reasons), and the remaining locales are
+still published. The same holds for an asset path that is empty or contains a `..` segment. Only wiring bugs throw
+(unknown type, unconfigured type).
 
 | Step | reads | writes | codes |
 |---|---|---|---|
@@ -97,7 +97,9 @@ published. Only wiring bugs throw (unknown type, unconfigured type, an asset pat
 
 Status rows (`readStatus`, `_delivery`) also carry `stale` (marked for a re-render, or a file that has to go is still
 stored), `staleSince`, `staleFailed` (the re-render or the deletion failed `dependencies.maxAttempts` times),
-`staleError` and `dependencies` (how many dependencies the last render recorded, `null` when they are unknown).
+`staleError` and `dependencies` (how many dependencies the last render recorded, `null` when they are unknown). `reason`
+says why `error` came about and `staleReason` why `staleError` did, each as one of the [reasons](#reasons); a field is left
+out when its error is `null` or its cause is not known. The two can differ: `staleError` is that of the last attempt.
 
 A page is offline only when its files are gone. While the blob store has not deleted them, the status says so:
 
@@ -331,7 +333,7 @@ the first export after a start always writes, and so does one that finds that an
 `_llmsFull: { entries }`; the outcome of each export (`at`, `entries`, `error`, `skipped`) is stored in `delivery_state`
 and answered by `delivery.readStaleStatus` as `exports: { indexes, llmsFull, search, data }`, with `search` as the outcome
 of the search index export and `data` as that of the data files (see below). Every export answers `TRANSIENT` once the process is stopping.
-A failed export records `error` and, when the cause is a storage reason (see [contracts](../../docs/contracts.md#storage-reasons)), `reason`;
+A failed export records `error` and, when the blob store or the database names a cause, its `reason` (see [Reasons](#reasons));
 the step answers the same failure as `TRANSIENT` with `retryable: false` when only the operator can end it. The loop repeats a
 failed export after `dependencies.backoffSeconds` for as long as it fails, so nothing has to be started again after the fix.
 An export that stops on an unexpected error is recorded as failed as well, and the error goes to the log.
@@ -917,7 +919,7 @@ row reports `error` with the previous path. The failed render records `staleErro
 delivery's own values. A failed render of `delivery.publish` or `delivery.publishAll` marks its output the same
 way, as its first attempt: the loop renders it after the first backoff, and with `"events"` `delivery.resumeStale`
 raises its job once that backoff has passed. When one of them fails for an output that is marked already, it replaces
-`staleError` with its own reason and leaves the number of attempts as it is, also after the last one. A render that
+`staleError` and `staleReason` with its own and leaves the number of attempts as it is, also after the last one. A render that
 throws counts as a failed attempt. Rows of a type or a
 locale that is no longer delivered are never marked; the recovery pass unpublishes those of a type or locale removed
 after the first pass recorded the delivered set (see `delivery.resumeStale`).
@@ -1158,11 +1160,12 @@ and they name no entry and no address.
 
 **The entries behind the numbers** come from `delivery.readTypeStatus:<type>`, one type at a time, so that
 `authz.require:<type>.manage` before it decides who sees them. It answers `{ failures: { total, outputs }, withheld }`,
-both of that type alone. `failures.outputs` holds the 20 newest as `{ type, docId, locale, path, what, error, since,
-attemptsLeft }`, and `total` counts all of them. `what` is `"render"` or `"removal"`; for a `"removal"`, `path` is the
+both of that type alone. `failures.outputs` holds the 20 newest as `{ type, docId, locale, path, what, error, reason,
+since, attemptsLeft }`, and `total` counts all of them. `what` is `"render"` or `"removal"`; for a `"removal"`, `path` is the
 address that is still online, and the entry may no longer exist, so that no editor opens it and sees its publish status.
 `error` is the text the publish status shows, since a renderer can name one failed part per line: as many lines as fit
-into 1000 characters, then `<n> more` for the others. `attemptsLeft: 0` means that no attempt is planned, because they
+into 1000 characters, then `<n> more` for the others. `reason` is that of this `error`, one of the [reasons](#reasons), and
+is left out when the cause is not known. `attemptsLeft: 0` means that no attempt is planned, because they
 are used up or because the failure is not repeated (`no public path`); a `"removal"` is still tried by every recovery
 pass.
 
@@ -1263,3 +1266,39 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 Used by 14 of 148 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->
+
+## Reasons
+
+`DELIVERY_REASONS` lists the values of `reason` and `staleReason` in the publish status of an entry (`result._delivery`,
+`delivery.readStatus:<type>`), of `reason` in `failures.outputs` of `delivery.readTypeStatus:<type>` and of `reason` in
+`exports` of `delivery.readStaleStatus`. A value is never renamed, a minor release may add some, and a client treats one it
+does not know as no reason. The field is left out when the cause is not known, and for an error an earlier release stored.
+
+A failed render has any of them, a file that was not deleted and a failed export only those that start with `storage-`,
+which are the [storage reasons](../../docs/contracts.md#storage-reasons) of the blob store and the database. A renderer
+that names one of the values in `details.reason` of its failure sets it, otherwise `TRANSIENT` is `render-unavailable` and
+`RENDER_FAILED` is `render-failed`.
+
+| Reason | Situation |
+|---|---|
+| `storage-access-denied` | access denied |
+| `storage-credentials-rejected` | credentials rejected |
+| `storage-credentials-expired` | credentials expired |
+| `storage-full` | no space left |
+| `storage-read-only` | storage is read-only |
+| `storage-unreachable` | storage unreachable |
+| `storage-missing` | bucket or folder missing |
+| `storage-misconfigured` | wrong region, endpoint or TLS setup |
+| `storage-unsupported` | operation not supported by the storage |
+| `storage-busy` | storage busy |
+| `storage-io-failed` | read or write failed; the stored data may be intact |
+| `storage-damaged` | storage damaged; part of the stored data may be unreadable |
+| `render-timeout` | a render did not finish within renderTimeoutSeconds |
+| `render-failed` | the renderer answered that it cannot render the page |
+| `render-unavailable` | the renderer answered that it cannot render now; a repeated attempt can succeed |
+| `render-crashed` | the renderer threw an error instead of answering |
+| `formats-disagree` | the formats of the page disagree on whether its address is withheld |
+| `asset-reserved` | an asset of the renderer lies under a reserved path |
+| `asset-invalid` | the path of an asset of the renderer is empty or contains `..` |
+| `reserved` | the path lies under a reserved path |
+| `no-path` | the document has no address in the language |
