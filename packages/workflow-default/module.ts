@@ -18,7 +18,9 @@ import { configSchema, expandWorkflows } from "./definitions.ts";
 import { APPLY_INPUT, APPLY_QUERY, DUE_OUTPUT, ENTRY, EVENT_INPUT, SKIPPED, HISTORY_PAGE, LOCALE_QUERY, REASSIGN, SCHEDULE, SCHEDULE_INPUT, STATUS, guardArgument, historyQuery, plainArgument, transitionArgument, translationRefusalsArgument, type GuardArgument, type TransitionArgument } from "./describe.ts";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { createWorkflowDefault, type Located, type WorkflowDefault } from "./impl.ts";
+import { createMissedSchedules, emitMissedStep, loadMissedStep, MISSED_EVENT, MISSED_OUTPUT, MISSED_SKIPPED, type MissedSchedules } from "./missed.ts";
 import type { WorkflowReason } from "./reasons.ts";
+export { MISSED_EVENT } from "./missed.ts";
 export { WORKFLOW_REASONS, type WorkflowReason } from "./reasons.ts";
 
 /** The event `workflow.emitDue` raises once per due schedule it claimed. */
@@ -26,7 +28,7 @@ export const DUE_EVENT = "workflow.due";
 
 type Can = (identity: Identity, permission: string) => Promise<Result<boolean, AuthzError>>;
 
-type Instance = WorkflowDefault & { events: Events | undefined; can: Can | undefined; deletePipelineRuns?: DeletePipelineRuns };
+type Instance = WorkflowDefault & { events: Events | undefined; can: Can | undefined; missed: MissedSchedules; deletePipelineRuns?: DeletePipelineRuns };
 
 export { configSchema } from "./definitions.ts";
 
@@ -174,17 +176,18 @@ export default defineModule({
   provides: [WORKFLOW],
   requires: [PERSISTENCE, CONTENT],
   optional: [EVENTS, AUTHZ, COMPLETENESS],
-  emits: [DUE_EVENT],
+  emits: [DUE_EVENT, MISSED_EVENT],
   configSchema,
 
   async setup(config, deps): Promise<Instance> {
     const content = deps.get(CONTENT);
     const workflows = expandWorkflows(config, content.model());
     const completeness = deps.find(COMPLETENESS);
-    const workflow = await createWorkflowDefault(config, workflows, { db: deps.get(PERSISTENCE), content, ...(completeness === undefined ? {} : { completeness }) });
+    const db = deps.get(PERSISTENCE);
+    const workflow = await createWorkflowDefault(config, workflows, { db, content, logger: deps.logger, ...(completeness === undefined ? {} : { completeness }) });
     const authz = deps.find(AUTHZ);
     const can: Can | undefined = authz === undefined ? undefined : (identity, permission) => authz.can(identity, permission);
-    return Object.assign(workflow, { events: deps.find(EVENTS), can });
+    return Object.assign(workflow, { events: deps.find(EVENTS), can, missed: createMissedSchedules(config, { db }) });
   },
 
   attach(workflow, kestrel) {
@@ -282,6 +285,9 @@ export default defineModule({
         return ctx.done({ skipped: "gone" });
       };
     }),
+
+    emitMissed: emitMissedStep(workflow),
+    loadMissed: stepFactory((arg: string) => loadMissedStep(workflow, plainArgument("loadMissed", arg, workflow.workflows).collection)),
 
     remove: stepFactory((arg: string) => {
       const { collection } = plainArgument("remove", arg, workflow.workflows);
@@ -404,6 +410,24 @@ export default defineModule({
       input: EVENT_INPUT,
       extendsOutput: { type: "object", properties: { _workflow: ENTRY }, required: ["_workflow"] },
       terminalOutput: SKIPPED,
+      errors: { 400: "no scheduleId in the event payload" },
+      atomicSafe: true,
+    }),
+    emitMissed: {
+      effect: "write",
+      summary: "Raise workflow.missed once per schedule marked missed, each on its own, and add the count to the result as missed; an event that failed or could not be recorded is listed in failed and raised again under the same eventId once its claim expired",
+      reads: [],
+      writes: ["result.missed"],
+      extendsOutput: MISSED_OUTPUT,
+      atomicSafe: false,
+    },
+    loadMissed: (arg: string) => ({
+      effect: "read" as const,
+      summary: `On workflow.missed for ${parseStepArgument(arg).target}: read the schedule again and put the account that planned it into the payload as userId; end the run when the schedule was removed or planned anew, or names no account`,
+      reads: ["payload"],
+      writes: ["payload", "result?"],
+      input: EVENT_INPUT,
+      terminalOutput: MISSED_SKIPPED,
       errors: { 400: "no scheduleId in the event payload" },
       atomicSafe: true,
     }),

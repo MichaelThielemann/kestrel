@@ -173,7 +173,7 @@ on `workflow.due` runs `workflow.applyScheduled:<collection>` in an atomic group
 (`revisions.record:<collection>?author=schedule`, the `updated` event):
 
 ```ts
-definePipeline({ name: "emitDueTransitions", steps: ["workflow.emitDue"] });
+definePipeline({ name: "emitDueTransitions", steps: ["workflow.emitDue", "workflow.emitMissed"] });
 definePipeline({
   name: "runScheduledPagesTransition",
   steps: [{ atomic: ["workflow.applyScheduled:pages", "revisions.record:pages?author=schedule", "events.emit:page.updated"] }],
@@ -191,15 +191,61 @@ online unexpectedly after a long outage or a slow delivery; a
 transition out of the live state runs however late it is. A run that fails transiently leaves the schedule pending, and a run that
 stopped half-way outside a transaction leaves it taken; either way the next run after the claim expired takes it again. Missed schedules stay until they are removed with
 `workflow.unschedule` or with the document. The schedules of a deleted account keep running, anonymised by
-`workflow.reassignActor`. `workflow.emitDue` and `workflow.applyScheduled` must not have an HTTP trigger; boot fails
-otherwise.
+`workflow.reassignActor`. `workflow.emitDue`, `workflow.emitMissed`, `workflow.applyScheduled` and
+`workflow.loadMissed` must not have an HTTP trigger; boot fails otherwise.
+
+**Missed schedules.** `workflow.emitMissed` and `workflow.loadMissed:<collection>` tell the person who planned a
+transition that it did not run. They and the event `workflow.missed` belong to this module, not to the step set of
+`workflow@1`: another provider need not have them.
+
+`workflow.emitMissed` runs in the cron pipeline behind `workflow.emitDue`, needs an `events@1` provider, and raises
+`workflow.missed` once per schedule marked `missed`, whatever the reason. The payload is fixed and names no person:
+
+| Member | Value |
+|---|---|
+| `eventId`, `scheduleId` | the id of the schedule |
+| `collection`, `id`, `locale` | the document |
+| `transition` | the planned transition |
+| `plannedAt` | when it was to run, in milliseconds since the epoch |
+| `blocked.code` | why it did not run: `gone`, `state`, `late`, `invalid`, or the code of a condition |
+| `blocked.details` | an object with `locale`, `total` and `latenessSeconds`, each only where the reason has it |
+| `params` | `{ id, locale }` |
+
+The full reason, such as the gaps of `incomplete`, is in `schedules` of `workflow.status`. For `invalid`, the module
+logs one warning with the schedule and the text of the refusal.
+
+The write that marks a schedule `missed` also marks it as not reported. `workflow.emitMissed` claims such schedules for
+`claimSeconds`, oldest first and at most `dueBatch`, raises the event and records it as raised. When the emit fails or
+the process ends in between, the event is raised again after the claim expired, with the same `eventId`; a receiver that
+must act once compares it, as `inbox.deliver` does. The step adds `missed: { emitted, failed }` to the result.
+Schedules marked `missed` by a release without the step are never reported.
+
+A pipeline per collection turns the event into a message:
+
+```ts
+definePipeline({
+  name: "notifyMissedPages",
+  steps: [
+    "workflow.loadMissed:pages",
+    "authn.checkRecipient:userId?permission=pages.manage",
+    "inbox.deliver:workflow.missed?to=userId&params=collection,id,locale,transition,plannedAt,blocked.code,blocked.details.locale,blocked.details.total,blocked.details.latenessSeconds",
+  ],
+});
+```
+
+`workflow.loadMissed` reads the schedule again and puts the account that planned it into the payload as `userId`; after
+`workflow.reassignActor` that is the successor. It ends the run with `{ skipped }` for an event of another collection
+(`collection`), a schedule that was removed, planned anew or deleted with its document (`gone`), and a schedule whose
+account was removed without a successor (`no-planner`). A failure to read it fails the run. `events-queue` repeats a
+failed run; `events-direct` does not, so there the message is lost.
 
 **Without locales.** When the content model declares no locales, targets and history use the locale `*`.
 When the status field is not localized, every locale of a document shares one state; the module answers
 and records it under the default locale.
 
 **Personal data.** History and schedules hold account ids and names. `workflow.reassignActor` on
-`user.deleted` replaces them by the verified target account or the anonymous actor; comments stay.
+`user.deleted` replaces them by the verified target account or the anonymous actor; comments stay. The event
+`workflow.missed`, the result of `workflow.emitMissed` and the log name no account.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
@@ -224,10 +270,12 @@ and records it under the default locale.
 | `workflow.unschedule:<arg>` | Remove the plan of the transition named by ?transition= on a <arg> document | `params.id` | `result` | ?locale: string | { removed: boolean, … } | 400 missing id | portable | yes |
 | `workflow.emitDue` | Claim the due schedules and raise workflow.due once per schedule, each on its own; a failed delivery is listed in failed and runs again once its claim expired; mark a schedule into the live state that is too late as missed | – | `result` | – | { emitted: number, late: number, failed: object[], … } | – | portable | no |
 | `workflow.applyScheduled:<arg>` | On workflow.due for <arg>: run the planned transition with the planner as scheduledBy and delete the schedule, or mark it missed | `payload` | `result` | object | { _workflow: object, … } (ends: { skipped: "collection" \| "gone" \| "missed", blocked?: object \| null, … }) | 400 no scheduleId in the event payload | portable | yes |
+| `workflow.emitMissed` | Raise workflow.missed once per schedule marked missed, each on its own, and add the count to the result as missed; an event that failed or could not be recorded is listed in failed and raised again under the same eventId once its claim expired | – | `result.missed` | – | { missed: object, … } | – | beside | no |
+| `workflow.loadMissed:<arg>` | On workflow.missed for <arg>: read the schedule again and put the account that planned it into the payload as userId; end the run when the schedule was removed or planned anew, or names no account | `payload` | `payload`, `result?` | object | – (ends: { skipped: "collection" \| "gone" \| "no-planner", … }) | 400 no scheduleId in the event payload | beside | yes |
 | `workflow.remove:<arg>` | After a <arg> document or translation was removed: drop its history and schedules | `params.id`, `params.locale?` | – | ?locale: string | – | 400 missing id | portable | yes |
 | `workflow.reassignActor` | Replace the account in `params.id` or the event payload's `id` in workflow history and schedules with the `verifiedUser` a preceding step verified, or with the anonymous actor | `params.id`, `payload`, `verifiedUser` | `result` | object | { from: string, to: object \| null, workflow: number, … } | 400 no user id, or the former actor again | portable | yes |
 
-Used by 16 of 147 pipelines in `examples/minimal`.
+Used by 17 of 148 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->
 

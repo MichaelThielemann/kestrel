@@ -95,6 +95,7 @@ Pipelines in `examples/minimal` using these steps:
 
 - **inboxAccountUpdated** (event user.updated): **`inbox.deliver:account.updated?to=id&unlessActor=true`**
 - **inboxMessages** (GET /admin/inbox): `authn.requireUser` → `authz.requireRole` → **`inbox.list`**
+- **inboxNewsMissed** (event workflow.missed): `workflow.loadMissed:news` → `authn.checkRecipient:userId?permission=news.manage` → **`inbox.deliver:workflow.missed?to=userId&params=collection,id,locale,transition,plannedAt,blocked.code,blocked.details.locale,blocked.details.total,blocked.details.latenessSeconds`**
 - **inboxUnread** (GET /admin/inbox/unread): `authn.requireUser` → `authz.requireRole` → **`inbox.unread`**
 - **markInboxRead** (POST /admin/inbox/read): `authn.requireUser` → `authz.requireRole` → **`inbox.markRead`**
 - **pruneInbox** (cron 20 3 * * *): **`inbox.prune`**

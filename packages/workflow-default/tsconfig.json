@@ -15,7 +15,9 @@
   "exclude": [
     "dist",
     "**/*.test.ts",
-    "**/*.contract.test.ts"
+    "**/*.contract.test.ts",
+    "**/*.fixture.ts",
+    "__fixtures__"
   ],
   "references": [
     {

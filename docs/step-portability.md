@@ -258,5 +258,7 @@ prefix).
 | `workflow.unschedule` | portable |
 | `workflow.emitDue` | portable |
 | `workflow.applyScheduled` | portable |
+| `workflow.emitMissed` | beside |
+| `workflow.loadMissed` | beside |
 | `workflow.remove` | portable |
 | `workflow.reassignActor` | portable |

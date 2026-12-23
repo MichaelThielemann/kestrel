@@ -5,6 +5,7 @@ import { WORKFLOW_TEST_MODEL } from "@michaelthielemann/kestrel-contracts/workfl
 import { declaredIndexName, probePlans, type PlanProbe } from "../../test-fixtures/queryPlan.ts";
 import { configSchema, expandWorkflows } from "./definitions.ts";
 import { createWorkflowDefault, HISTORY, SCHEDULES } from "./impl.ts";
+import { createMissedSchedules } from "./missed.ts";
 
 const HISTORY_INDEX = declaredIndexName(HISTORY, ["collection", "documentId", "locale", "at"]);
 const SCHEDULES_INDEX = declaredIndexName(SCHEDULES, ["state", "at"]);
@@ -48,5 +49,13 @@ describe("workflow/default indexes", () => {
     probe.reset();
     expectOk(await workflow.runDue());
     for (const statement of probe.serving(SCHEDULES, '"state" IN', '"at" <=', 'ORDER BY "at" ASC')) expect(statement.indexes).toContain(SCHEDULES_INDEX);
+  });
+
+  it("selects the missed schedules to report through the state and time index", async () => {
+    await harness();
+    const missed = createMissedSchedules(configSchema.parse({ collections: { notes: "default" } }), { db: probe.db, now: () => AT });
+    probe.reset();
+    expectOk(await missed.claim());
+    for (const statement of probe.serving(SCHEDULES, '"announced" = ?', 'ORDER BY "at" ASC')) expect(statement.indexes).toContain(SCHEDULES_INDEX);
   });
 });

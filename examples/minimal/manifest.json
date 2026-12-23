@@ -5182,7 +5182,8 @@
             "set": true,
             "status": "set",
             "value": [
-              "account.updated"
+              "account.updated",
+              "workflow.missed"
             ],
             "redacted": false
           }
@@ -5508,13 +5509,16 @@
         "workflow.unschedule",
         "workflow.emitDue",
         "workflow.applyScheduled",
+        "workflow.emitMissed",
+        "workflow.loadMissed",
         "workflow.remove",
         "workflow.reassignActor"
       ],
       "eventHook": false,
       "atomicScope": false,
       "emits": [
-        "workflow.due"
+        "workflow.due",
+        "workflow.missed"
       ]
     }
   ],
@@ -23468,6 +23472,98 @@
       }
     },
     {
+      "name": "workflow.emitMissed",
+      "module": "workflow/default",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "Raise workflow.missed once per schedule marked missed, each on its own, and add the count to the result as missed; an event that failed or could not be recorded is listed in failed and raised again under the same eventId once its claim expired",
+        "reads": [],
+        "writes": [
+          "result.missed"
+        ],
+        "extendsOutput": {
+          "type": "object",
+          "properties": {
+            "missed": {
+              "type": "object",
+              "properties": {
+                "emitted": {
+                  "type": "number"
+                },
+                "failed": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "scheduleId": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "scheduleId",
+                      "message"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "emitted",
+                "failed"
+              ]
+            }
+          },
+          "required": [
+            "missed"
+          ]
+        },
+        "atomicSafe": false
+      }
+    },
+    {
+      "name": "workflow.loadMissed",
+      "module": "workflow/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "On workflow.missed for <arg>: read the schedule again and put the account that planned it into the payload as userId; end the run when the schedule was removed or planned anew, or names no account",
+        "reads": [
+          "payload"
+        ],
+        "writes": [
+          "payload",
+          "result?"
+        ],
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "terminalOutput": {
+          "type": "object",
+          "properties": {
+            "skipped": {
+              "type": "string",
+              "enum": [
+                "collection",
+                "gone",
+                "no-planner"
+              ]
+            }
+          },
+          "required": [
+            "skipped"
+          ]
+        },
+        "errors": {
+          "400": "no scheduleId in the event payload"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
       "name": "workflow.remove",
       "module": "workflow/default",
       "factory": true,
@@ -28616,6 +28712,58 @@
             },
             "atomicSafe": false
           }
+        },
+        {
+          "spec": "workflow.emitMissed",
+          "name": "workflow.emitMissed",
+          "module": "workflow/default",
+          "description": {
+            "effect": "write",
+            "summary": "Raise workflow.missed once per schedule marked missed, each on its own, and add the count to the result as missed; an event that failed or could not be recorded is listed in failed and raised again under the same eventId once its claim expired",
+            "reads": [],
+            "writes": [
+              "result.missed"
+            ],
+            "extendsOutput": {
+              "type": "object",
+              "properties": {
+                "missed": {
+                  "type": "object",
+                  "properties": {
+                    "emitted": {
+                      "type": "number"
+                    },
+                    "failed": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "scheduleId": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "scheduleId",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "emitted",
+                    "failed"
+                  ]
+                }
+              },
+              "required": [
+                "missed"
+              ]
+            },
+            "atomicSafe": false
+          }
         }
       ]
     },
@@ -31070,6 +31218,127 @@
               "401": "no signed-in caller"
             },
             "atomicSafe": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "inboxNewsMissed",
+      "steps": [
+        {
+          "spec": "workflow.loadMissed:news",
+          "name": "workflow.loadMissed",
+          "module": "workflow/default",
+          "description": {
+            "effect": "read",
+            "summary": "On workflow.missed for news: read the schedule again and put the account that planned it into the payload as userId; end the run when the schedule was removed or planned anew, or names no account",
+            "reads": [
+              "payload"
+            ],
+            "writes": [
+              "payload",
+              "result?"
+            ],
+            "input": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "terminalOutput": {
+              "type": "object",
+              "properties": {
+                "skipped": {
+                  "type": "string",
+                  "enum": [
+                    "collection",
+                    "gone",
+                    "no-planner"
+                  ]
+                }
+              },
+              "required": [
+                "skipped"
+              ]
+            },
+            "errors": {
+              "400": "no scheduleId in the event payload"
+            },
+            "atomicSafe": true
+          }
+        },
+        {
+          "spec": "authn.checkRecipient:userId?permission=news.manage",
+          "name": "authn.checkRecipient",
+          "module": "authn/multi",
+          "description": {
+            "effect": "read",
+            "summary": "End an event run without an error unless the account at payload.userId exists, is active and holds news.manage; the result names the reason and no account. A failure to read either fails the run",
+            "reads": [
+              "payload"
+            ],
+            "writes": [
+              "result?"
+            ],
+            "terminalOutput": {
+              "type": "object",
+              "properties": {
+                "skipped": {
+                  "type": "string",
+                  "enum": [
+                    "no-account",
+                    "no-permission"
+                  ]
+                }
+              },
+              "required": [
+                "skipped"
+              ]
+            },
+            "errors": {
+              "400": "the event names no account at that path",
+              "403": "the run's trigger is not an event"
+            },
+            "atomicSafe": true
+          }
+        },
+        {
+          "spec": "inbox.deliver:workflow.missed?to=userId&params=collection,id,locale,transition,plannedAt,blocked.code,blocked.details.locale,blocked.details.total,blocked.details.latenessSeconds",
+          "name": "inbox.deliver",
+          "module": "inbox/default",
+          "description": {
+            "effect": "write",
+            "summary": "Store a workflow.missed message for the user whose id the event data holds in userId, keeping only collection, id, locale, transition, plannedAt, blocked.code, blocked.details.locale, blocked.details.total, blocked.details.latenessSeconds as parameters. A repeat of the same event stores nothing and the user's oldest messages beyond 100 go; refuses a run no event started",
+            "reads": [
+              "payload"
+            ],
+            "writes": [
+              "result"
+            ],
+            "input": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "delivered": {
+                  "type": "string",
+                  "enum": [
+                    "stored",
+                    "duplicate",
+                    "skipped"
+                  ]
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "delivered"
+              ]
+            },
+            "errors": {
+              "400": "a run no event started, or event data without an eventId"
+            }
           }
         }
       ]
@@ -54152,6 +54421,10 @@
       {
         "event": "workflow.due",
         "pipeline": "runScheduledNewsTransition"
+      },
+      {
+        "event": "workflow.missed",
+        "pipeline": "inboxNewsMissed"
       },
       {
         "event": "user.deleted",

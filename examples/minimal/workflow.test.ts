@@ -99,6 +99,22 @@ describe("examples/minimal: news with a publish workflow", () => {
     expect(history.items[0]).toMatchObject({ transition: "unpublish", actor: { id: null, name: "schedule" }, scheduledBy: { name: "admin" } });
   });
 
+  it("tells the person who planned a publish once that it was missed", async () => {
+    const id = String((await saved(admin, "POST", "/admin/news", { title: "Market day", status: "draft", locale: "de" })).id);
+    const at = Date.now() + 60_000;
+    await saved(admin, "PUT", `/admin/news/${id}/transitions/publish/schedule?locale=de`, { at });
+    await saved(admin, "POST", `/admin/news/${id}/transitions/publish?locale=de`, {});
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(at + 1_000);
+    const cron = () => kestrel?.run("emitDueTransitions", { trigger: { kind: "cron", name: "emitDueTransitions" } });
+    expect((await cron())?.result).toMatchObject({ emitted: 1, missed: { emitted: 1, failed: [] } });
+    expect((await cron())?.result).toMatchObject({ emitted: 0, missed: { emitted: 0, failed: [] } });
+    vi.useRealTimers();
+    const missed = async (token: string) => boundaryCast<{ items: { type: string; params: unknown }[] }>(await saved(token, "GET", "/admin/inbox"), "json").items.filter((item) => item.type === "workflow.missed");
+    expect((await missed(admin)).map(({ params }) => params)).toEqual([{ collection: "news", id, locale: "de", transition: "publish", plannedAt: at, "blocked.code": "state" }]);
+    expect(await missed(editor)).toEqual([]);
+  });
+
   it("anonymises a deleted publisher in the history, and the retry route moves what is left to a verified account", async () => {
     const pia = String((await saved(admin, "POST", "/users", { username: "pia", password: "a-long-enough-password", roles: ["admin"] })).id);
     const token = await login("pia", "a-long-enough-password");

@@ -527,7 +527,12 @@ A planned transition runs from the cron pipeline `emitDueTransitions` (every min
 `scheduledBy` the person who planned it, and the revision it records names the author `schedule`. A
 schedule that can no longer run stays in `schedules` with `state: "missed"` and `blocked: { code }`
 (`gone`, `state`, a condition's code, or `late` for a publish more than a day overdue) until it is
-removed. An unpublish runs however late.
+removed. An unpublish runs however late. Within a minute the same cron pipeline raises `workflow.missed`
+for it, and the pipeline `inboxNewsMissed` puts one message into the inbox of the person who planned it, or of the
+account that took over their entries: type `workflow.missed`, `params` with `collection`, `id`, `locale`, `transition`,
+`plannedAt`, `blocked.code` and, where the reason has them, `blocked.details.locale`, `blocked.details.total` and
+`blocked.details.latenessSeconds`, each under that flat name. Nobody gets one when the plan was removed or made anew
+before, or when that account is deactivated or lacks `news.manage`.
 
 ### Settings (single)
 

@@ -74,3 +74,28 @@ describe("workflow/default restore from the trash", () => {
     expect(bootProblems(restoreManifest(["content.loadTrash:pages", "workflow.guard:pages", "content.createWithId:pages", "content.dropTrash:pages"]), WORKFLOWS, true)).toEqual([]);
   });
 });
+
+describe("workflow/default reports of missed schedules", () => {
+  function reporting(spec: string, http: boolean): Manifest {
+    return boundaryCast<Manifest>(
+      {
+        modules: [],
+        triggers: { http: http ? [{ method: "POST", path: "/cron", pipeline: "report" }] : [] },
+        pipelines: [{ name: "report", steps: [{ spec, name: spec.split(":")[0], module: "workflow/default", description: { effect: "read", summary: "Report", reads: [], writes: [] } }] }],
+      },
+      "host",
+    );
+  }
+
+  it("names a cron pipeline that raises them without a provider of events@1", () => {
+    expect(bootProblems(reporting("workflow.emitMissed", false), WORKFLOWS, false)).toEqual(['workflow/default: pipeline "report" runs workflow.emitMissed, which raises workflow.missed through events@1, and no module provides it']);
+    expect(bootProblems(reporting("workflow.emitMissed", false), WORKFLOWS, true)).toEqual([]);
+  });
+
+  it("names an HTTP trigger on a pipeline that raises or loads them", () => {
+    for (const spec of ["workflow.emitMissed", "workflow.loadMissed:pages"]) {
+      expect(bootProblems(reporting(spec, true), WORKFLOWS, true)).toEqual([`workflow/default: pipeline "report" runs ${spec} and has an HTTP trigger; it may run only from a cron or an event`]);
+      expect(bootProblems(reporting(spec, false), WORKFLOWS, true)).toEqual([]);
+    }
+  });
+});

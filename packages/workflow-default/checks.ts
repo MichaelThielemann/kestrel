@@ -4,7 +4,8 @@ import type { Manifest, PipelineStepManifest } from "@michaelthielemann/kestrel"
 import type { ExpandedWorkflow } from "./definitions.ts";
 
 const GATED = new Set(["workflow.apply", "workflow.schedule", "workflow.unschedule"]);
-const UNTRIGGERED = new Set(["workflow.applyScheduled", "workflow.emitDue"]);
+const UNTRIGGERED = new Set(["workflow.applyScheduled", "workflow.emitDue", "workflow.emitMissed", "workflow.loadMissed"]);
+const RAISES: Readonly<Record<string, string>> = { "workflow.emitDue": "workflow.due", "workflow.emitMissed": "workflow.missed" };
 const ATOMIC = new Set(["workflow.apply", "workflow.applyScheduled"]);
 
 function argumentOf(step: PipelineStepManifest): string {
@@ -35,7 +36,8 @@ export function bootProblems(manifest: Manifest, workflows: Readonly<Record<stri
         if (!before.some((earlier) => earlier.name === "authn.requireUser")) problems.push(`${where} runs ${step.spec} without authn.requireUser before it`);
         if (!before.some((earlier) => earlier.spec === `authz.require:${permission}`)) problems.push(`${where} runs ${step.spec} without authz.require:${permission} before it`);
       }
-      if (step.name === "workflow.emitDue" && !hasEvents) problems.push(`${where} runs ${step.spec}, which raises workflow.due through events@1, and no module provides it`);
+      const raised = RAISES[step.name];
+      if (raised !== undefined && !hasEvents) problems.push(`${where} runs ${step.spec}, which raises ${raised} through events@1, and no module provides it`);
       if (ATOMIC.has(step.name) && step.atomic === undefined) problems.push(`${where} runs ${step.spec} outside an atomic group; the stale check and the state write need one transaction`);
       if (UNTRIGGERED.has(step.name) && httpPipelines.has(pipeline.name)) problems.push(`${where} runs ${step.spec} and has an HTTP trigger; it may run only from a cron or an event`);
       if (!contentModules.has(step.module) || !isContentWrite(step.description)) return;

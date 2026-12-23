@@ -4,5 +4,6 @@ export default definePipeline({
   name: "emitDueTransitions",
   steps: [
     "workflow.emitDue",
+    "workflow.emitMissed",
   ],
 });

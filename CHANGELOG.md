@@ -1136,6 +1136,16 @@ section and later are checked against the rule reference.
   event started. The module raises no event and writes no audit entry. `examples/minimal` wires
   `GET /admin/inbox`, `GET /admin/inbox/unread`, `POST /admin/inbox/read`, `POST /admin/inbox/remove`, a message on
   `user.updated` and the clean-up.
+- `workflow-default`: a planned transition that did not run can tell the person who planned it. The new cron step
+  `workflow.emitMissed`, wired behind `workflow.emitDue`, raises the event `workflow.missed` once per schedule that was
+  marked `missed`, with the document, the transition, the planned time and `blocked` (the code and of its details at
+  most `locale`, `total` and `latenessSeconds`), and names no person. An event that failed or was cut off by a crash is
+  raised again with the same `eventId`. `workflow.loadMissed:<collection>` reads the schedule again in the event run and
+  puts the account that planned it, or its successor, into the payload as `userId`; it ends the run when the schedule was
+  removed or planned anew. Without the new steps in a pipeline nothing changes. The new nullable column `announced` of
+  `workflow_schedules` keeps what was reported: a schedule missed before the update is never reported, one that is still
+  planned is reported when it is missed. A schedule refused as `invalid` leaves one warning in the log with the text of
+  the refusal. `examples/minimal` stores a message in the inbox for it.
 - `authn-single`, `authn-multi`: `authn.checkRecipient:<path>?permission=<permission>` guards an event run that notifies
   one account. It ends the run without an error when the account is gone, deactivated or without the permission in
   `authz@1`, naming the reason and no account, and fails it when either cannot be read, so a queue repeats it. It writes
@@ -1525,6 +1535,9 @@ section and later are checked against the rule reference.
 - `transfer-default`: an import with `conflictMode` `overwrite` writes the translations of a stored document whose own entry
   it leaves out, for broken references or hidden blocks, as the report of the check announced. They were skipped as
   `parent-not-imported`.
+- `workflow-default`: a process whose claim on a schedule expired during its run no longer overwrites what another
+  process stored for that schedule since: a schedule marked `missed` stays so with its reason, where a late failure
+  could set it back to pending. Two processes that find the same overdue schedule count it once in `late`.
 - `blobstore-filesystem`: calls that run at the same time no longer fail each other. `list` leaves out a file another call
   removes while it reads, and `put` and `move` create a folder again that another `remove` took away as empty, where each
   could end in an error.

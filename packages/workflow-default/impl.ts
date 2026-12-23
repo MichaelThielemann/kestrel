@@ -6,6 +6,8 @@ import { incompleteCause, incompleteHint, incompleteIn } from "@michaelthieleman
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { HistoryEntry, TransitionBlock, TransitionOption, Workflow, WorkflowActor, WorkflowDefinition, WorkflowError, WorkflowSchedule, WorkflowStatus, WorkflowTarget } from "@michaelthielemann/kestrel-contracts/workflow";
+import type { Err } from "@michaelthielemann/kestrel/result";
+import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { ExpandedWorkflow, WorkflowConfig } from "./definitions.ts";
 import type { WorkflowReason } from "./reasons.ts";
 export { WORKFLOW_REASONS, type WorkflowReason } from "./reasons.ts";
@@ -30,7 +32,8 @@ interface HistoryRow extends Document {
   at: number;
 }
 
-interface ScheduleRow extends Document {
+/** A stored schedule. */
+export interface ScheduleRow extends Document {
   collection: string;
   documentId: string;
   locale: string;
@@ -42,6 +45,8 @@ interface ScheduleRow extends Document {
   state: "pending" | "running" | "missed";
   blocked: TransitionBlock | null;
   claimedUntil: number;
+  /** Whether a missed schedule was reported; `null` while it is not missed, and on one that was missed before this was stored. */
+  announced: boolean | null;
 }
 
 /** A target normalised to its definition: the locale is the default locale when the state is not kept per locale. */
@@ -112,12 +117,19 @@ export interface WorkflowDeps {
   /** Looks inside the fields of a document that is to go live; without it only the fields themselves are judged. */
   completeness?: Completeness;
   now?: () => number;
+  /** Gets a line for a schedule whose transition was refused as invalid; without it none is written. */
+  logger?: Logger;
 }
 
 const ANONYMOUS: WorkflowActor = { id: null, name: null };
 
 function storageError(error: KestrelError): WorkflowError {
   return failure("TRANSIENT", "workflow/default: could not read or write the workflow state", { cause: error });
+}
+
+/** A failure of the store under the schedules as a result of `workflow@1`. */
+export function storageFailure(error: KestrelError): Err<WorkflowError> {
+  return err(storageError(error));
 }
 
 function contentError(error: KestrelError): WorkflowError {
@@ -172,7 +184,7 @@ function scheduleOf(row: ScheduleRow): WorkflowSchedule {
 const targetFilter = (target: WorkflowTarget): Record<string, string> => ({ collection: target.collection, documentId: target.documentId, locale: target.locale });
 
 export async function createWorkflowDefault(config: WorkflowConfig, workflows: Readonly<Record<string, ExpandedWorkflow>>, deps: WorkflowDeps): Promise<WorkflowDefault> {
-  const { db, content, completeness } = deps;
+  const { db, content, completeness, logger = silentLogger } = deps;
   const clock = deps.now ?? (() => Date.now());
   const model = content.model();
   const locales = model.locales !== undefined && model.locales.length > 0 ? model.locales : null;
@@ -205,6 +217,7 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     state: "string",
     blocked: "json",
     claimedUntil: "number",
+    announced: "boolean",
   }, { indexes: [["state", "at"]] });
   if (isErr(schedules)) throw new Error(`workflow/default: cannot prepare "${SCHEDULES}": ${schedules.error.message}`);
 
@@ -340,10 +353,10 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     return ok(page.value.items);
   };
 
-  const markMissed = async (row: ScheduleRow, block: TransitionBlock): Promise<Result<void, WorkflowError>> => {
-    const marked = await db.updateOne<ScheduleRow>(SCHEDULES, row.id, { state: "missed", blocked: block, claimedUntil: 0 });
-    if (isErr(marked)) return err(storageError(marked.error));
-    return ok();
+  const markMissed = async (row: ScheduleRow, held: Record<string, unknown>, block: TransitionBlock): Promise<Result<boolean, WorkflowError>> => {
+    const marked = await db.updateMany<ScheduleRow>(SCHEDULES, { id: row.id, ...held }, { state: "missed", blocked: block, claimedUntil: 0, announced: false });
+    if (isErr(marked)) return storageFailure(marked.error);
+    return ok(marked.value === 1);
   };
 
   const missedBlock = (error: WorkflowError): TransitionBlock | null => {
@@ -429,7 +442,7 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
       }
       const replaced = await db.deleteMany(SCHEDULES, { ...targetFilter(located.target), transition: name });
       if (isErr(replaced)) return err(storageError(replaced.error));
-      const created = await db.createOne<ScheduleRow>(SCHEDULES, { id: randomUUID(), ...targetFilter(located.target), transition: name, at, byId: by.id, byName: by.name, createdAt: clock(), state: "pending", blocked: null, claimedUntil: 0 });
+      const created = await db.createOne<ScheduleRow>(SCHEDULES, { id: randomUUID(), ...targetFilter(located.target), transition: name, at, byId: by.id, byName: by.name, createdAt: clock(), state: "pending", blocked: null, claimedUntil: 0, announced: null });
       if (isErr(created)) return err(storageError(created.error));
       return ok(scheduleOf(created.value));
     },
@@ -456,14 +469,15 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
       const won: WorkflowSchedule[] = [];
       let late = 0;
       for (const row of due.value.items) {
+        const free = { state: row.state, claimedUntil: { lt: now } };
         const tooLate = lateBlock(row, now);
         if (tooLate !== null) {
-          const marked = await markMissed(row, tooLate);
+          const marked = await markMissed(row, free, tooLate);
           if (isErr(marked)) return marked;
-          late += 1;
+          if (marked.value) late += 1;
           continue;
         }
-        const claimed = await db.updateMany<ScheduleRow>(SCHEDULES, { id: row.id, state: row.state, claimedUntil: { lt: now } }, { state: "pending", claimedUntil: now + config.claimSeconds * 1000 });
+        const claimed = await db.updateMany<ScheduleRow>(SCHEDULES, { id: row.id, ...free }, { state: "pending", claimedUntil: now + config.claimSeconds * 1000 });
         if (isErr(claimed)) return err(storageError(claimed.error));
         if (claimed.value === 1) won.push(scheduleOf(row));
       }
@@ -475,24 +489,30 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
       if (isErr(found)) return err(storageError(found.error));
       const row = found.value.items[0];
       if (row === undefined) return ok({ skipped: "gone" });
+      const held = (state: ScheduleRow["state"]) => ({ state, claimedUntil: row.claimedUntil });
       const late = lateBlock(row, clock());
       if (late !== null) {
-        const marked = await markMissed(row, late);
+        const marked = await markMissed(row, held("pending"), late);
         if (isErr(marked)) return marked;
-        return ok({ missed: late });
+        return ok(marked.value ? { missed: late } : { skipped: "gone" });
       }
-      const taken = await db.updateMany<ScheduleRow>(SCHEDULES, { id: row.id, state: "pending" }, { state: "running" });
+      const taken = await db.updateMany<ScheduleRow>(SCHEDULES, { id: row.id, ...held("pending") }, { state: "running" });
       if (isErr(taken)) return err(storageError(taken.error));
       if (taken.value !== 1) return ok({ skipped: "gone" });
       const done = await run({ target: { collection: row.collection, documentId: row.documentId, locale: row.locale }, transition: row.transition, actor: { id: null, name: config.scheduleMarker }, scheduledBy: { id: row.byId, name: row.byName } });
       if (isErr(done)) {
         const block = missedBlock(done.error);
         if (block === null) {
-          await db.updateOne<ScheduleRow>(SCHEDULES, row.id, { state: "pending" });
+          await db.updateMany<ScheduleRow>(SCHEDULES, { id: row.id, ...held("running") }, { state: "pending" });
           return done;
         }
-        const marked = await markMissed(row, block);
+        const marked = await markMissed(row, held("running"), block);
         if (isErr(marked)) return marked;
+        if (!marked.value) return ok({ skipped: "gone" });
+        if (block.code === "invalid") {
+          const { id, collection, documentId, locale, transition } = row;
+          logWarn(logger, "workflow/default: a planned transition did not run because the document was refused as invalid; the schedule is marked missed", { scheduleId: id, collection, documentId, locale, transition, error: done.error.message, hint: "correct the document and plan the transition again" });
+        }
         return ok({ missed: block });
       }
       const gone = await db.deleteOne(SCHEDULES, row.id);

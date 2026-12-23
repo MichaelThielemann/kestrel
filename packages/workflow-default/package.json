@@ -47,10 +47,13 @@
     "@michaelthielemann/kestrel": "workspace:*",
     "@michaelthielemann/kestrel-contracts": "workspace:*",
     "@michaelthielemann/kestrel-content-default": "workspace:*",
+    "@michaelthielemann/kestrel-authn-multi": "workspace:*",
     "@michaelthielemann/kestrel-authz-roles": "workspace:*",
     "@michaelthielemann/kestrel-persistence-sqlite": "workspace:*",
     "@michaelthielemann/kestrel-events-direct": "workspace:*",
     "@michaelthielemann/kestrel-events-inmemory": "workspace:*",
+    "@michaelthielemann/kestrel-events-queue": "workspace:*",
+    "@michaelthielemann/kestrel-inbox-default": "workspace:*",
     "@michaelthielemann/kestrel-revisions-default": "workspace:*",
     "vitest": "^4.1.12"
   },

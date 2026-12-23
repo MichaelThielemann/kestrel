@@ -313,6 +313,7 @@ const UNDECLARED_READ_EXCEPTIONS = new Map<string, string>([
     "replication-sqlite/checkRestored",
     "revisions-default/reportRestore",
     "site-default/planRebuild",
+    "workflow-default/emitMissed",
   ]),
 ]);
 
