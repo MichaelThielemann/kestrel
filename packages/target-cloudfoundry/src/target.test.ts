@@ -111,6 +111,11 @@ describe("Cloud Foundry target", { timeout: 60_000 }, () => {
     expect(await (await target()).status()).toEqual({ state: "started", instances: 1 });
   });
 
+  it("counts no instance as running while the only one has crashed", async () => {
+    cf.app(API.name).crashed = true;
+    expect(await (await target()).status()).toEqual({ state: "started", instances: 0 });
+  });
+
   it("refuses with exit 1 an app scaled to more than one instance, naming the count", async () => {
     const app = cf.app(API.name);
     app.instances = 2;

@@ -19,6 +19,8 @@ export interface FakeCfApp {
   running: number;
   /** Instances that reached RUNNING; the rest of `running` are STARTING. */
   ready: number;
+  /** The instances of `running` ended on their own, and the platform has not started them again; default false. */
+  crashed?: boolean;
   /** Stats reads after a stop during which the instances still shut down, at least until the shutdown hook ends. */
   downAfter: number;
   droplet: string | null;
@@ -445,7 +447,7 @@ export class FakeCloudFoundry {
     if (tail === "processes/web") return json({ guid: `00000000-0000-4000-8000-${app.guid.slice(-12)}`, type: "web", command: null, instances: app.instances, memory_in_mb: 1024, disk_in_mb: 2048, health_check: { type: "port", data: { timeout: null, invocation_timeout: null } } });
     if (tail === "processes/web/stats") {
       const total = Math.max(app.instances, app.running);
-      const live = (index: number): string => (app.state === "STOPPED" ? this.stoppingState : index < app.ready ? "RUNNING" : "STARTING");
+      const live = (index: number): string => (app.crashed === true ? "CRASHED" : app.state === "STOPPED" ? this.stoppingState : index < app.ready ? "RUNNING" : "STARTING");
       const answer = json({ resources: Array.from({ length: total }, (_, index) => ({ type: "web", index, state: index < app.running ? live(index) : "DOWN" })) });
       if (app.downAfter > 0 && --app.downAfter === 0) this.settle(app);
       return answer;

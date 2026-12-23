@@ -43,7 +43,7 @@ The `target` block of an environment in `kestrel.environments.json` names this p
 ## Behaviour
 - **Status** reads the app's state, the desired instance count of its `web` process and the state of each
   instance through the v3 API (`cf curl`). An app reads `stopped` once it reports `STOPPED` and no instance is
-  in any state but `DOWN`; an instance that is `STARTING`, `STOPPING` or `CRASHED` counts as running.
+  in any state but `DOWN` or `CRASHED`; an instance that is `STARTING` or `STOPPING` counts as running.
 - **Refusals.** `kestrel-ops` reads the target in `status`, `backup create` and `restore` into the environment; a live
   backup only describes the app, a frozen backup and a restore also stop and start it. `backup list`,
   `backup verify`, `backup prune` and `restore --to local` never read it. An app scaled to more than one
