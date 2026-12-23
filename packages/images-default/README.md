@@ -525,7 +525,12 @@ variants and public copies removed. An item it cannot place or render — for
 instance one its provider reports as ready but whose bytes it has lost, which `images.plan` and
 `images.generate` report as `INTERNAL` (`the stored bytes of media/<id> are missing`) — is logged and
 skipped, and the stalled job is resumed regardless. The sync job skips such an item the same way and
-counts it as failed; only a `TRANSIENT` failure stops the job, which `images.resume` then resumes.
+counts it as failed. A failure whose cause lies outside the item (code `TRANSIENT`, or `retryable`), such as a
+blobstore on a full disk, stops the job, the repair pass and `images.syncPublic` at that item instead, since the
+next one would meet the same cause: the job keeps its cursor and becomes `error` with the text in `error` and the
+`details.reason` in `reason`, `images.resume` still resumes a stalled job and then answers the failure, and no size
+loses an attempt. While it lasts, each run of `images.resume` tries to write one item for its repair pass and one for
+the job. The first run after the fix goes on where the job stopped; nothing has to be retried by hand.
 
 **A render that hangs** (a pathological image that keeps sharp busy, a blocked file descriptor) is
 given up on after `renderTimeoutMs`. sharp gets the same limit, rounded up to whole seconds, and stops
@@ -754,14 +759,16 @@ render in flight and costs nothing extra, so only a hard end counts, and the sam
 `maxAttempts` times. `planned` rows count no attempt, as with a failed render. `images.retryFailed` puts such a
 variant back; its public path answers the original meanwhile.
 
-**Repeated failure** is bounded by `maxAttempts`, and a rendered variant whose private blob or public
-copy cannot be written counts as a failed attempt too (a placement or a public-copy writer whose
-write fails answers the error and counts nothing). A render whose public copy cannot be written, or
+**Repeated failure** is bounded by `maxAttempts`. A rendered variant whose private blob or public
+copy cannot be written gets its attempt back when the store reports a cause outside the picture (code
+`TRANSIENT`, whether `retryable` or not): it is left in `error` with the code `storage-write-failed` and is rendered
+again by the next run, however long the store refuses. A placement or a public-copy writer whose
+write fails answers the error and counts nothing. A render whose public copy cannot be written, or
 whose check after writing it fails, puts the earlier render back at the private path and the public
 copy; when the path had none, it removes its bytes from the private path and writes the original's
 bytes to the public copy. The origin and the public copy then answer the same bytes under the row's
 `?v=`; the item keeps a request that `images.resume` serves. When the private path cannot get its
-earlier bytes back, the failed attempt records the render left there and writes it to the public
+earlier bytes back, the row records the render left there and writes it to the public
 copy as well. The last failure sets `state: "failed"`
 instead of `"error"`, and generate/sync/resume skip the variant from then on, so one broken original
 cannot burn the whole budget of the job forever. `images.serve` does not hide such a variant behind

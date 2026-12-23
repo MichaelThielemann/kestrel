@@ -1,3 +1,4 @@
+import { causedOutsideEntry } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
 import type { MediaFile } from "@michaelthielemann/kestrel-contracts/media";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
@@ -67,7 +68,7 @@ export function createPublicCopy(rt: Runtime) {
       if (!unplaced.has(mediaId) && names.every((name) => have?.has(name) === true)) continue;
       const placed = await rt.planning.planOne(mediaId);
       if (isErr(placed)) {
-        if (placed.error.retryable) {
+        if (causedOutsideEntry(placed.error)) {
           rt.store.raiseVariantsChanged(changedIds);
           return placed;
         }

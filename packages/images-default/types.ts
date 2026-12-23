@@ -110,6 +110,8 @@ export interface Job extends Document {
   updatedAt: number;
   finishedAt: number | null;
   error: string | null;
+  /** The `details.reason` of the failure that stopped the job, such as a `StorageReason`; `null` when it named none, absent on a row stored before reasons were recorded. */
+  reason?: string | null;
 }
 
 export interface FailedVariant {

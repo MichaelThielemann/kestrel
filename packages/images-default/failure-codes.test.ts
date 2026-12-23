@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { createFakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fakeMedia";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
-import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
@@ -98,13 +98,12 @@ describe("images/default failure codes", () => {
     expect(await onlyFailure(images)).toMatchObject({ code: "empty-render", error: "the render produced no bytes" });
   });
 
-  it("reports storage-write-failed when the render cannot be written", async () => {
-    const { images, media } = await open({ blobs: memoryBlobstore(true) });
+  it("names storage-write-failed on a render the store refused, and counts no attempt for it", async () => {
+    const { images, db, media } = await open({ blobs: memoryBlobstore(true) });
     media.add({ id: "m1", contentType: "image/jpeg", data: await jpeg(), filename: "a.jpg", createdAt: 1000 });
     expectOk(await images.plan(["m1"]));
-    await images.generate("m1");
-    await images.generate("m1");
-    expect(await onlyFailure(images)).toMatchObject({ code: "storage-write-failed", error: "store down" });
+    for (let attempt = 0; attempt < 3; attempt += 1) expectErr(await images.generate("m1"), "TRANSIENT");
+    expect(expectOk(await db.findOne<Variant>(VARIANTS, { mediaId: "m1" }))).toMatchObject({ state: "error", errorCode: "storage-write-failed", error: "store down", attempts: 0 });
   });
 
   it("reports attempts-exhausted for a row whose attempts ran out without a finished render", async () => {

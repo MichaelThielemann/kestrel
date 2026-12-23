@@ -446,18 +446,21 @@ describe("images/default: one item with a missing original", () => {
 });
 
 describe("images/default: a variant write that fails", () => {
-  it("counts an attempt each time its copy cannot be written, so the size gives up after maxAttempts", async () => {
+  it("counts no attempt while its copy cannot be written, so the size is rendered as soon as the store accepts it", async () => {
     const w = await world({ maxAttempts: 2 });
     await seed(w, "m1", await jpeg(1000, 600));
     expectOk(await w.images.plan(["m1"]));
     const put = w.blobs.put.bind(w.blobs);
-    w.blobs.put = async (k, d, o) => (k.startsWith("site/") ? err(failure("TRANSIENT", "down")) : put(k, d, o));
-    expectErr(await w.images.generate("m1"), "TRANSIENT");
-    expect((await rowsOf(w, "m1")).map((r) => [r.state, r.attempts])).toEqual([["error", 1]]);
-    expectErr(await w.images.generate("m1"), "TRANSIENT");
-    expect((await rowsOf(w, "m1")).map((r) => [r.state, r.attempts])).toEqual([["failed", 2]]);
-    expect(expectOk(await w.images.generate("m1")).map((r) => r.state)).toEqual(["failed"]);
+    let failing = true;
+    w.blobs.put = async (k, d, o) => (failing && k.startsWith("site/") ? err(failure("TRANSIENT", "down")) : put(k, d, o));
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      expectErr(await w.images.generate("m1"), "TRANSIENT");
+      expect((await rowsOf(w, "m1")).map((r) => [r.state, r.attempts])).toEqual([["error", 0]]);
+    }
     expect(w.blobs.blobs.get("site/media/m1/variants/thumb.webp")?.contentType).toBe("image/jpeg");
+    failing = false;
+    expect(expectOk(await w.images.generate("m1")).map((r) => [r.state, r.attempts])).toEqual([["done", 1]]);
+    expect(w.blobs.blobs.get("site/media/m1/variants/thumb.webp")?.contentType).toBe("image/webp");
   });
 
   it("an inline render whose copy cannot be written leaves the size to the background loop, which places and renders it", async () => {

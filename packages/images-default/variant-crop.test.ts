@@ -407,7 +407,7 @@ describe("images/default variants[].crop in images.attach", () => {
     expect(await leftEdgeIsBlue(images, "square.webp")).toBe(false);
 
     for (let attempt = 1; attempt < CONFIG.maxAttempts; attempt += 1) await images.generate("m1");
-    expect((await attached(images)).get("square")).toEqual({ ...errored, state: "failed" });
+    expect((await attached(images)).get("square")).toEqual(errored);
     expect(await leftEdgeIsBlue(images, "square.webp")).toBe(false);
     for (const open of [first, images]) await open.close();
   });
@@ -493,7 +493,7 @@ describe("images/default variants[].crop in images.attach", () => {
     const images = await w.open([SQUARE], render, { blobs: broken });
     for (let attempt = 0; attempt < CONFIG.maxAttempts; attempt += 1) await images.generate("m1");
     const errored = (await attached(images)).get("square")!;
-    expect(errored).toMatchObject({ state: "failed", crop: LEFT });
+    expect(errored).toMatchObject({ state: "error", crop: LEFT });
     expect(errored.path).toMatch(VERSIONED_SQUARE);
     const stale = w.blobs.blobs.get("site/media/m1/variants/square.webp")!.data;
     expect(stale).not.toEqual(expectOk(await images.read("m1", "square.webp"))!.data);
@@ -502,7 +502,7 @@ describe("images/default variants[].crop in images.attach", () => {
     w.events.emitted.length = 0;
     expectOk(await images.syncPublic());
     const synced = (await attached(images)).get("square")!;
-    expect(synced).toMatchObject({ state: "failed", crop: LEFT });
+    expect(synced).toMatchObject({ state: "error", crop: LEFT });
     expect(synced.path).toMatch(VERSIONED_SQUARE);
     expect(synced.path).not.toBe(errored.path);
     expect(w.blobs.blobs.get("site/media/m1/variants/square.webp")!.data).toEqual(expectOk(await images.read("m1", "square.webp"))!.data);

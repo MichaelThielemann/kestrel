@@ -166,7 +166,7 @@ export function createLeases(rt: Runtime) {
     return ok(updated.value === 1 ? { ...row, ...patch } : null);
   }
 
-  function withItem<T>(mediaId: string, work: (lease: Lease) => Promise<Result<T, KestrelError>>, handOver: () => Promise<Result<T, KestrelError>>, options: { slot?: Slot; asked?: string | undefined; takeIfLetGo?: boolean } = {}): Promise<Result<T, KestrelError>> {
+  function withItem<T>(mediaId: string, work: (lease: Lease) => Promise<Result<T, KestrelError>>, handOver: () => Promise<Result<T, KestrelError>>, options: { slot?: Slot; asked?: string | undefined; takeIfLetGo?: boolean; serves?: boolean } = {}): Promise<Result<T, KestrelError>> {
     return exclusive(mediaId, async (): Promise<Result<T, KestrelError>> => {
       const lease = await acquire(mediaId);
       if (isErr(lease)) return lease;
@@ -177,11 +177,11 @@ export function createLeases(rt: Runtime) {
         if (isErr(asked) || options.takeIfLetGo !== true) return isErr(asked) ? asked : handed;
         const again = await acquire(mediaId);
         if (isErr(again) || again.value === null) return isErr(again) ? again : handed;
-        return settleLease(again.value, await work(again.value), options.slot, true);
+        return settleLease(again.value, await work(again.value), { slot: options.slot, owed: true, serves: options.serves });
       }
       const held = lease.value;
       const owed = held.request !== "" && held.request !== options.asked;
-      return settleLease(held, await work(held), options.slot, owed);
+      return settleLease(held, await work(held), { slot: options.slot, owed, serves: options.serves });
     });
   }
 
@@ -223,7 +223,7 @@ export function createLeases(rt: Runtime) {
     return left;
   }
 
-  async function settleLease<T>(lease: Lease, done: Result<T, KestrelError>, slot: Slot | undefined, owedAtStart: boolean): Promise<Result<T, KestrelError>> {
+  async function settleLease<T>(lease: Lease, done: Result<T, KestrelError>, { slot, owed: owedAtStart, serves = false }: { slot: Slot | undefined; owed: boolean; serves: boolean | undefined }): Promise<Result<T, KestrelError>> {
     if (isErr(done)) return leaveToRun(lease, done, { reliedOn: false, owed: false });
     let owed = owedAtStart;
     let repeated = false;
@@ -244,6 +244,7 @@ export function createLeases(rt: Runtime) {
       repeated = true;
       const converged = await converge(lease, slot);
       if (isErr(converged)) {
+        if (serves) return letGo(lease, converged, true);
         logger.error(`images: media/${lease.mediaId} could not be placed and rendered again`, { mediaId: lease.mediaId, error: converged.error.message });
         return letGo(lease, done, true);
       }

@@ -1,5 +1,6 @@
 import type { MediaFile } from "@michaelthielemann/kestrel-contracts/media";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
+import { causedOutsideEntry } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
 import { contentMatchesMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
@@ -261,9 +262,10 @@ export function createRendering(rt: Runtime) {
     return isErr(droppedCopy) ? droppedCopy : ok("gone");
   }
 
-  async function recordWriteFailure(item: MediaFile, size: Size, row: Variant, original: Original, attempts: number, failed: KestrelError, landed: Rendered | null, signals: RenderSignals): Promise<Result<Variant | null | "gone", KestrelError>> {
+  async function recordWriteFailure(item: MediaFile, size: Size, read: Variant, row: Variant, original: Original, attempts: number, failed: KestrelError, landed: Rendered | null, signals: RenderSignals): Promise<Result<Variant | null | "gone", KestrelError>> {
     const renders = (row.renders ?? 0) + 1;
-    const recorded = await recordFailure(row, size, attempts, failed.message, "storage-write-failed", landed === null ? {} : { bytes: landed.data.byteLength, renderedCrop: cropOf(row), renders });
+    const left: Partial<Variant> = landed === null ? {} : { bytes: landed.data.byteLength, renderedCrop: cropOf(row), renders };
+    const recorded = causedOutsideEntry(failed) ? await rt.leases.updateAsRead(row, failurePatch(row, read.attempts, failed.message, "storage-write-failed", left)) : await recordFailure(row, size, attempts, failed.message, "storage-write-failed", left);
     if (isErr(recorded)) return recorded;
     if (recorded.value === null) {
       const dropped = await dropStaleRender(item, row, original);
@@ -337,9 +339,9 @@ export function createRendering(rt: Runtime) {
     signals.touch();
     const rendered = attempt.value;
     const written = await writeRender(lease, row, rendered, original);
-    if (isErr(written)) return recordWriteFailure(item, size, row, original, attempts, written.error, null, signals);
+    if (isErr(written)) return recordWriteFailure(item, size, read, row, original, attempts, written.error, null, signals);
     if (written.value === "lost") return refundAttempt(row, read);
-    if (written.value !== "written") return recordWriteFailure(item, size, row, original, attempts, written.value.landed, rendered, signals);
+    if (written.value !== "written") return recordWriteFailure(item, size, read, row, original, attempts, written.value.landed, rendered, signals);
     const kept = await rt.leases.wroteHeld(lease);
     if (isErr(kept) || !kept.value) return isErr(kept) ? kept : refundAttempt(row, read);
 

@@ -66,7 +66,7 @@ export function createRuns(rt: Runtime) {
       const mark = left === null ? undefined : await left;
       if (mark !== undefined && isErr(mark)) logger.error(`images: could not leave a request on media/${mediaId} while its render waited`, { mediaId, error: mark.error.message });
       const own = mark === undefined || isErr(mark) ? undefined : mark.value;
-      return await rt.leases.withItem(mediaId, (lease) => work(lease, needs, slot, own), () => handOver(mediaId, needs), { slot, asked: own });
+      return await rt.leases.withItem(mediaId, (lease) => work(lease, needs, slot, own), () => handOver(mediaId, needs), { slot, asked: own, serves: needs.repair === true });
     } finally {
       slot.release();
     }

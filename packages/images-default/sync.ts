@@ -1,3 +1,4 @@
+import { causedOutsideEntry } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
@@ -38,7 +39,7 @@ export function createSync(rt: Runtime) {
     const page = await library.scan(ELIGIBLE, { after: job.cursor === "" ? null : job.cursor, limit: config.chunk });
     if (isErr(page)) return page;
     if (page.value.items.length === 0) {
-      const closedJob = await db.updateOne<Job>(JOBS, job.id, { state: "done", finishedAt: now(), updatedAt: now() });
+      const closedJob = await db.updateOne<Job>(JOBS, job.id, { state: "done", error: null, reason: null, finishedAt: now(), updatedAt: now() });
       if (isErr(closedJob)) return closedJob;
       return ok("done");
     }
@@ -49,7 +50,7 @@ export function createSync(rt: Runtime) {
       let itemFailed = false;
       const placed = await keepingAlive(job.id, () => rt.planning.planOne(media.id));
       if (isErr(placed)) {
-        if (placed.error.retryable) {
+        if (causedOutsideEntry(placed.error)) {
           rt.store.raiseVariantsChanged(changedIds);
           return placed;
         }
@@ -64,7 +65,7 @@ export function createSync(rt: Runtime) {
           return isErr(rewound) ? rewound : ok("more");
         }
         if (isErr(variants)) {
-          if (variants.error.retryable) {
+          if (causedOutsideEntry(variants.error)) {
             rt.store.raiseVariantsChanged(changedIds);
             return variants;
           }
@@ -82,21 +83,22 @@ export function createSync(rt: Runtime) {
     rt.store.raiseVariantsChanged(changedIds);
     const cursor = page.value.next ?? page.value.items[page.value.items.length - 1]!.id;
     const finished = page.value.next === null;
-    const advanced = await db.updateOne<Job>(JOBS, job.id, finished ? { done, failed, cursor, state: "done", finishedAt: now(), updatedAt: now() } : { done, failed, cursor, updatedAt: now() });
+    const advanced = await db.updateOne<Job>(JOBS, job.id, finished ? { done, failed, cursor, state: "done", error: null, reason: null, finishedAt: now(), updatedAt: now() } : { done, failed, cursor, updatedAt: now() });
     if (isErr(advanced)) return advanced;
     return ok(finished ? "done" : "more");
   }
 
-  async function recordJobFailure(message: string): Promise<void> {
+  async function recordJobFailure(message: string, details: Readonly<Record<string, unknown>> = {}): Promise<void> {
+    const reason = typeof details.reason === "string" ? details.reason : null;
     if (state.currentJobId) {
       try {
-        const marked = await db.updateOne<Job>(JOBS, state.currentJobId, { state: "error", error: message, updatedAt: now() });
+        const marked = await db.updateOne<Job>(JOBS, state.currentJobId, { state: "error", error: message, reason, updatedAt: now() });
         if (isErr(marked)) logger.error("images: could not record the sync job failure", { job: state.currentJobId, error: marked.error.message });
       } catch (cause) {
         logger.error("images: could not record the sync job failure", { job: state.currentJobId, error: errorMessage(cause) });
       }
     }
-    logger.error("images: sync job failed", { error: message });
+    logger.error("images: sync job failed", { error: message, reason });
   }
 
   function runLoop(): void {
@@ -109,7 +111,7 @@ export function createSync(rt: Runtime) {
         }
         try {
           const outcome = await loopOnce();
-          if (isErr(outcome)) await recordJobFailure(outcome.error.message);
+          if (isErr(outcome)) await recordJobFailure(outcome.error.message, outcome.error.details);
           else if (outcome.value === "more" && !state.stopRequested && !rt.leases.stopping()) {
             runLoop();
             return;
@@ -150,7 +152,7 @@ export function createSync(rt: Runtime) {
     } else {
       const total = await library.count(ELIGIBLE);
       if (isErr(total)) return total;
-      const created = await db.createOne<Job>(JOBS, { state: "running", total: total.value, done: 0, failed: 0, cursor: "", startedAt: now(), updatedAt: now(), finishedAt: null, error: null });
+      const created = await db.createOne<Job>(JOBS, { state: "running", total: total.value, done: 0, failed: 0, cursor: "", startedAt: now(), updatedAt: now(), finishedAt: null, error: null, reason: null });
       if (isErr(created)) return created;
       target = created.value;
       state.currentJobId = target.id;
@@ -193,6 +195,19 @@ export function createSync(rt: Runtime) {
     }
   }
 
+  async function resumeStalledJob(): Promise<Result<Job | null, KestrelError>> {
+    const found = await currentJob();
+    if (isErr(found)) return found;
+    const job = found.value;
+    if (!job || job.state === "done") return ok(null);
+    if (job.state === "running" && now() - job.updatedAt < config.staleAfterMs) return ok(null);
+    if (rt.leases.stopping()) return rt.leases.shuttingDown();
+    const target = await db.updateOne<Job>(JOBS, job.id, { state: "running", updatedAt: now() });
+    if (isErr(target)) return target;
+    startLoop();
+    return ok(target.value);
+  }
+
   async function repair(): Promise<Result<Job | null, KestrelError>> {
     const at = now();
     const stale = at - config.staleAfterMs;
@@ -228,29 +243,27 @@ export function createSync(rt: Runtime) {
     if (isErr(recent)) return recent;
     const mediaIdsOf = (rows: Array<{ mediaId: string }>): string[] => rows.map((row) => row.mediaId);
     const list = takeTurns([mediaIdsOf(cutOff.value.items), mediaIdsOf(requested.value.items), mediaIdsOf(stalePending.value.items), mediaIdsOf(stalePlanned.value.items), mediaIdsOf(failedOnce.value.items), mediaIdsOf(respecced), unstarted], REPAIR_SAMPLE);
+    const tried = new Set<string>();
+    let refused: KestrelError | null = null;
     for (const id of list) {
       if (rt.leases.stopping()) return rt.leases.shuttingDown();
+      tried.add(id);
       const repaired = await rt.runs.repair(id);
-      if (isErr(repaired)) logger.error(`images: repair pass could not place and render media/${id}`, { mediaId: id, error: repaired.error.message });
+      if (!isErr(repaired)) continue;
+      if (causedOutsideEntry(repaired.error)) {
+        refused = repaired.error;
+        break;
+      }
+      logger.error(`images: repair pass could not place and render media/${id}`, { mediaId: id, error: repaired.error.message });
     }
     if (rt.leases.stopping()) return rt.leases.shuttingDown();
-    const tried = new Set(list);
     for (const row of [...stalePending.value.items, ...stalePlanned.value.items, ...failedOnce.value.items, ...respecced]) {
       if (!tried.has(row.mediaId)) continue;
       const passed = await db.updateMany<Variant>(VARIANTS, { id: row.id, state: row.state, updatedAt: row.updatedAt }, { updatedAt: now() });
       if (isErr(passed)) logger.error(`images: repair pass could not move media/${row.mediaId} behind the rows still waiting`, { mediaId: row.mediaId, size: row.size, error: passed.error.message });
     }
-
-    const found = await currentJob();
-    if (isErr(found)) return found;
-    const job = found.value;
-    if (!job || job.state === "done") return ok(null);
-    if (job.state === "running" && now() - job.updatedAt < config.staleAfterMs) return ok(null);
-    if (rt.leases.stopping()) return rt.leases.shuttingDown();
-    const target = await db.updateOne<Job>(JOBS, job.id, { state: "running", updatedAt: now() });
-    if (isErr(target)) return target;
-    startLoop();
-    return ok(target.value);
+    const resumed = await resumeStalledJob();
+    return refused === null || isErr(resumed) ? resumed : err(refused);
   }
 
   const attach: Images["attach"] = (kestrel) => {

@@ -1561,7 +1561,7 @@ describe("images/default one writer per item across processes", () => {
     await whenIdle(other);
 
     const square = (await rowsBySize(w)).get("square")!;
-    expect(square).toMatchObject({ state: "error", crop: "400,0,600,600", renderedCrop: "0,0,600,600", attempts: 1 });
+    expect(square).toMatchObject({ state: "error", crop: "400,0,600,600", renderedCrop: "0,0,600,600", attempts: 0 });
     expectSquarePath(other, square);
     expect(text(w.blobs.blobs.get(square.key)?.data)).toContain("|0,0,600,600|");
     expect(copyOf(w, "square.webp")).toContain("|0,0,600,600|");
@@ -1679,7 +1679,7 @@ describe("images/default one writer per item across processes", () => {
       }),
     };
     const first = await w.open([SQUARE], undefined, { db: busy, now: () => LATER });
-    expectOk(await first.resume());
+    expectErr(await first.resume(), "TRANSIENT");
     await whenIdle(first);
     expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "pending", bytes: 0 });
 

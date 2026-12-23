@@ -53,7 +53,7 @@ export async function prepareEnv(config: Config, deps: ImagesDeps, now: () => nu
   const collections: Array<[string, Schema]> = [
     [SIZES, { name: "string", width: "number", height: "number", fit: "string", format: "string", quality: "number", source: "string", updatedAt: "number" }],
     [VARIANTS, VARIANTS_SCHEMA],
-    [JOBS, { state: "string", total: "number", done: "number", failed: "number", cursor: "string", startedAt: "number", updatedAt: "number", finishedAt: "json", error: "json" }],
+    [JOBS, { state: "string", total: "number", done: "number", failed: "number", cursor: "string", startedAt: "number", updatedAt: "number", finishedAt: "json", error: "json", reason: "json" }],
     [RETIRED, RETIRED_SCHEMA],
     [PRUNED, PRUNED_SCHEMA],
     [HIDDEN, { mediaId: { type: "string", unique: true }, hidden: "boolean", version: "number", updatedAt: "number" }],
