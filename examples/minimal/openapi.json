@@ -19125,6 +19125,11 @@
                           "expiresAt": {
                             "type": "number",
                             "description": "trashedAt plus trashRetentionDays; from then on media.selectExpiredTrash selects the item"
+                          },
+                          "deleteStarted": {
+                            "type": "boolean",
+                            "const": true,
+                            "description": "the delete of the item has begun and is not finished: its file may be gone, media.restore skips it as delete_started, and every selection for media.purge takes it. Absent for any other item"
                           }
                         },
                         "required": [

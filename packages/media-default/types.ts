@@ -198,6 +198,8 @@ export interface RestoreOutcome extends MoveOutcome {
 export interface TrashedItem extends MediaItem {
   trashedAt: number;
   expiresAt: number;
+  /** The delete of the item has begun and is not finished: its file may be gone, and `restore` skips it as `delete_started`. Absent for any other item. */
+  deleteStarted?: true;
 }
 
 export interface TrashListOptions {

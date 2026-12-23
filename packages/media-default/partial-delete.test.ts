@@ -147,6 +147,17 @@ describe("an item whose delete the store refused", () => {
     expect(expectOk(await w.media.listTrash({ q: "a.png" })).items.map((item) => item.id)).toEqual([first]);
   });
 
+  it("is marked in the listing that media.listTrash answers, and a trashed one is not", async () => {
+    const w = await world();
+    const [first = "", second = ""] = await w.trashed("a", "b");
+    w.refused.set(first, DENIED);
+    expectErr(await w.media.purge([first]), "TRANSIENT");
+    const listing = async (q: string): Promise<unknown> => (await runPipeline(definePipeline({ name: "test", steps: ["media.listTrash"] }), { query: { q } }, { modules: [{ module, instance: w.media }] })).result;
+    expect(await listing("a.png")).toMatchObject({ total: 1, items: [{ id: first, path: null, deleteStarted: true }] });
+    expect(await listing("b.png")).toMatchObject({ total: 1, items: [{ id: second }] });
+    expect(await listing("b.png")).not.toHaveProperty("items.0.deleteStarted");
+  });
+
   it("is listed as well when it was deleted without the trash", async () => {
     const w = await world();
     const { id } = expectOk(await w.media.upload({ filename: "a.png", contentType: "image/png", data: new Uint8Array([1]) })).item;

@@ -1378,6 +1378,9 @@ section and later are checked against the rule reference.
   terminal, for the calls whose output holds no value of the app; it was dropped. The line has at most 300 characters,
   and only plain words, short numbers, guids, times, host names and addresses without user and query stand in it;
   everything else is masked, and so is the name of a user. The README lists the calls and the forms. `cfRunner` takes `redact` as a second argument.
+- `media-default`: an item of `media.listTrash` has `deleteStarted: true` when its delete has begun and is not finished. Its
+  file may be gone and `media.restore` skips it, so a client offers no restore for it. The field is absent for any other
+  item.
 
 ### Changed
 

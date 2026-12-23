@@ -304,7 +304,8 @@ repeating the request after a later step failed reaches `images.hideMany` and th
 item again. `media.listTrash` lists the trashed items, most recently trashed first, with `trashedAt`,
 `expiresAt` (`trashedAt` plus `trashRetentionDays`, default 30) and `path: null`; it takes `q`,
 `texts`, `limit`, `offset` and `locale` like `media.list`. It also lists an item whose delete has
-begun and is not finished, because the store refused it for example.
+begun and is not finished, because the store refused it for example; only such an item has
+`deleteStarted: true`.
 
 A purge is a selection followed by `media.purge`, so a step in between can narrow it: `media.selectTrash`
 (the trashed ones among `body.ids`), `media.selectAllTrash` or `media.selectExpiredTrash` (trashed at

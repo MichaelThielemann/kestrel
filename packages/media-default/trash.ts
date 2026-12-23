@@ -139,7 +139,7 @@ export function createTrash(rt: Runtime) {
     const items = sliced.map((row): TrashedItem => {
       const item = rt.rows.resolveWith(row, key.value);
       const trashedAt = item.trashedAt ?? item.updatedAt;
-      return { ...item, trashedAt, expiresAt: trashedAt + retentionMs };
+      return { ...item, trashedAt, expiresAt: trashedAt + retentionMs, ...(item.status === REMOVING ? { deleteStarted: true } : {}) };
     });
     return ok({ items, total: matched.length });
   };

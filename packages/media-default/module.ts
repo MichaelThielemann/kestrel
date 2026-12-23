@@ -202,6 +202,7 @@ const TRASH_ITEM_SCHEMA = {
     folder: { type: "string", description: "the folder the item is restored to" },
     trashedAt: { type: "number" },
     expiresAt: { type: "number", description: "trashedAt plus trashRetentionDays; from then on media.selectExpiredTrash selects the item" },
+    deleteStarted: { type: "boolean", const: true, description: "the delete of the item has begun and is not finished: its file may be gone, media.restore skips it as delete_started, and every selection for media.purge takes it. Absent for any other item" },
   },
   required: [...MEDIA_ITEM_SCHEMA.required, "trashedAt", "expiresAt"],
 };
@@ -435,7 +436,7 @@ export default defineModule({
       const options = trashListOptions(ctx.payload, media.listLimits().fallback);
       const page = await media.listTrash(options);
       if (isErr(page)) return ctx.fail(page.error);
-      const items = page.value.items.map((item) => ({ ...media.toPublicItem(item), path: null, trashedAt: item.trashedAt, expiresAt: item.expiresAt }));
+      const items = page.value.items.map((item) => ({ ...media.toPublicItem(item), path: null, trashedAt: item.trashedAt, expiresAt: item.expiresAt, ...(item.deleteStarted === true ? { deleteStarted: true } : {}) }));
       return ok({ ...ctx, ...searched(options), result: { items, total: page.value.total } });
     },
     selectTrash: async (ctx: Context): Promise<StepResult> => {
