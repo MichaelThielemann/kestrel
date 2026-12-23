@@ -950,6 +950,9 @@ section and later are checked against the rule reference.
   the same time over uploads, saved crops, the sync job, `images.resume` and background work.
 - `images-default`: a boot warning (`module-warning`, check `resume-without-trigger`) when no trigger runs
   `images.resume`, which renders what still waited when the process stopped.
+- `images-default`: a logged warning, at most one a minute, while a run has waited for its slot for longer than 60
+  seconds. `events-queue` counts the wait into `lockTtlSeconds` and `runTimeoutSeconds`; the README names the wirings
+  this concerns and the two ways out.
 - `images-default`: a renderer passed as `deps.render` gets a `signal` in its options, aborted when the render exceeds
   `renderTimeoutMs`.
 

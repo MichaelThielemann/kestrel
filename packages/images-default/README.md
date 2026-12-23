@@ -622,12 +622,22 @@ ahead of it, and a long queue still moves.
   together therefore answer one after another; a queuing event delivery avoids that, since the upload answers before
   the render.
 
-The wait counts as run time of the event. With `events-queue`, a run that waits longer than `runTimeoutSeconds` counts
-as a failed attempt although nothing failed, which happens with `relayPipelines: "all"`, where uploads that arrive
-together all wait in their requests. Where several processes share the queue, another one counts a run that waits
-longer than `lockTtlSeconds` as failed as well, and after `maxAttempts` its row is `dead`. The picture still renders.
-Give the pipeline that runs `images.generate` a lane of its own and set `relayPipelines` so that the upload does not
-run it, or set both limits well above the time the pictures ahead of it need.
+**The wait counts as run time of the event in `events-queue`.** A run that waits longer than `runTimeoutSeconds` (unset
+by default) counts as a failed attempt although nothing failed. A run that waits longer than `lockTtlSeconds` (default
+300) is delivered again: by its own process without counting an attempt, by another process that shares the queue as a
+failed attempt, so after `maxAttempts` (default 5) such waits its row is `dead`. The picture renders once all the
+same, by whichever run gets its slot first. This concerns wirings where many runs wait at once: `relayPipelines: "all"`
+with `events.relay` in the upload and no lane for the image pipelines, image pipelines in several lanes, and several
+processes on one queue. There are two ways out:
+
+- one lane for all pipelines that run `images.generate` or `images.refresh`, as in `lanes: { images:
+  ["generateImageVariants", "refreshImageVariants"] }`: a lane runs one row at a time and the upload does not relay it, so at most
+  one of its runs per process waits;
+- `lockTtlSeconds`, and `runTimeoutSeconds` where it is set, above the longest wait to expect.
+
+While a run has waited for longer than 60 seconds, whatever started it, the module logs a warning, at most one a
+minute: it names the picture that waits longest, the time it has waited (`waitedSeconds`), how many pictures wait
+(`waiting`) and these two ways out.
 
 **`images.resume` must run from a trigger**, a cron every few minutes as in `examples/minimal`: it is what renders a
 picture whose run still waited when the process stopped, a saved crop included. The start reports a boot warning

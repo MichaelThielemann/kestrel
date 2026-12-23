@@ -535,6 +535,9 @@ importers:
       '@michaelthielemann/kestrel-contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@michaelthielemann/kestrel-events-queue':
+        specifier: workspace:*
+        version: link:../events-queue
       '@michaelthielemann/kestrel-media-default':
         specifier: workspace:*
         version: link:../media-default

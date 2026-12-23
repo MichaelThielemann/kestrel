@@ -1,10 +1,14 @@
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
+import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
 import type { ItemLease, Lease, RunOptions, Variant } from "./types.ts";
 import { ITEMS } from "./collections.ts";
 import { eligible } from "./generate.ts";
 import type { Slot, Place } from "./slots.ts";
+
+/** How long a run waits for its slot before a warning is logged, and the least time between two such warnings. */
+export const RENDER_WAIT_WARNING_MS = 60_000;
 
 /** What a run does once it holds its slot. */
 export interface Needs {
@@ -18,6 +22,8 @@ export interface Needs {
 
 /** A run that waits for its slot. Until it gets one, further calls for its picture join it. */
 export interface WaitingRun {
+  /** When the wait began, on the clock of `performance.now()`. */
+  since: number;
   needs: Needs;
   place: Place;
   /** The request left on the item for this run: its mark, or `undefined` when it took over one that has to be served in full. */
@@ -84,12 +90,38 @@ export function createRuns(rt: Runtime) {
     run.left = left;
   }
 
+  let alarm: ReturnType<typeof setTimeout> | undefined;
+  let nextWarningAt = 0;
+
+  function warnOfLongWait(): void {
+    const [longest] = waitingRuns;
+    if (longest === undefined) return;
+    const [mediaId, { since }] = longest;
+    const waited = performance.now() - since;
+    if (waited < RENDER_WAIT_WARNING_MS) return;
+    nextWarningAt = performance.now() + RENDER_WAIT_WARNING_MS;
+    const waitedSeconds = Math.round(waited / 1000);
+    logWarn(logger, `images: the render of media/${mediaId} has waited ${waitedSeconds} s for its turn, ${waitingRuns.size} pictures wait; events-queue counts the wait as run time, so put the pipelines that run images.generate or images.refresh into one lane, or raise lockTtlSeconds and runTimeoutSeconds above the wait`, { mediaId, waitedSeconds, waiting: waitingRuns.size });
+  }
+
+  function watchWaits(): void {
+    const [longest] = waitingRuns.values();
+    if (alarm !== undefined || longest === undefined) return;
+    alarm = setTimeout(() => {
+      alarm = undefined;
+      warnOfLongWait();
+      watchWaits();
+    }, Math.max(longest.since + RENDER_WAIT_WARNING_MS, nextWarningAt) - performance.now());
+    alarm.unref();
+  }
+
   function wait(mediaId: string, needs: Needs, fromRequest: boolean): WaitingRun {
     let run = waitingRuns.get(mediaId);
     if (run === undefined) {
-      run = { needs: {}, place: slots.wait(mediaId, fromRequest), left: null, done: Promise.resolve(ok([])) };
+      run = { since: performance.now(), needs: {}, place: slots.wait(mediaId, fromRequest), left: null, done: Promise.resolve(ok([])) };
       waitingRuns.set(mediaId, run);
       run.done = rt.leases.tracked(waitAndRun(mediaId, run));
+      watchWaits();
     } else if (fromRequest) run.place.promote();
     const redo = needs.replan === true && run.needs.replan !== true;
     if (redo || (needs.render && run.left === null)) leaveRequest(mediaId, run, redo);

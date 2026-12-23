@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -12,9 +12,12 @@ import { createContext, type Step, type TriggerKind } from "@michaelthielemann/k
 import { failure } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
+import { createEventsQueue, QUEUE, type Config as QueueConfig, type QueueRow } from "@michaelthielemann/kestrel-events-queue/impl";
+import type { Runner } from "@michaelthielemann/kestrel/runner";
 import module from "./module.ts";
 import { DEFAULT_DECODE_ONCE_MAX_BYTES, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_TIMEOUT_MS, ITEMS, JOBS, VARIANTS, createImages, whenIdle, type Config, type Images, type ItemLease, type Job, type Variant } from "./impl.ts";
 import type { Renderer } from "./generate.ts";
+import { RENDER_WAIT_WARNING_MS } from "./runs.ts";
 import type { Size } from "./sizes.ts";
 
 type MemoryBlobs = Blobstore & { blobs: Map<string, Uint8Array> };
@@ -93,7 +96,8 @@ async function world(ids: string[] = ["a", "b", "c"]) {
   const clock = { now: 1_000_000 };
   const emitted: string[][] = [];
   const errors: Array<{ message: string; fields: unknown }> = [];
-  const logger: Logger = { step() {}, info() {}, error: (message, fields) => { errors.push({ message, fields }); } };
+  const warnings: Array<{ message: string; fields: unknown }> = [];
+  const logger: Logger = { step() {}, info() {}, warn: (message, fields) => { warnings.push({ message, fields }); }, error: (message, fields) => { errors.push({ message, fields }); } };
   const events: Events = {
     async emit(_name, data) { emitted.push(boundaryCast<string[]>(data.ids, "host")); },
     on() { return () => {}; },
@@ -118,7 +122,7 @@ async function world(ids: string[] = ["a", "b", "c"]) {
   const states = async (id: string): Promise<string[]> => (await rows(id)).map((row) => row.state);
   const item = async (id: string): Promise<ItemLease | null> => expectOk(await db.findOne<ItemLease>(ITEMS, { mediaId: id }));
   const asked = async (id: string): Promise<boolean> => ((await item(id))?.request ?? "") !== "";
-  return { blobs, db, media, clock, emitted, errors, renders, open, rows, states, item, asked };
+  return { blobs, db, media, clock, emitted, errors, warnings, renders, open, rows, states, item, asked };
 }
 
 type World = Awaited<ReturnType<typeof world>>;
@@ -856,6 +860,164 @@ describe("images/default: a page delivered while a render waits", () => {
     expect(page.map((variant) => variant.state)).toEqual(["pending", "pending"]);
     expectFiles(w, page);
     await expectDeliveredAgain(w, images, run, page);
+  });
+});
+
+describe("images/default: a run of events-queue that waits longer than its lock", () => {
+  const LOCK_SECONDS = 300;
+  const QUEUE_CONFIG: QueueConfig = { pollMs: 5, batch: 5, maxAttempts: 5, backoffSeconds: [10], lockTtlSeconds: LOCK_SECONDS, retentionDays: 1, relayMs: 5, relayPipelines: "all", lanes: {}, delayMs: {} };
+
+  async function queued(config: Partial<QueueConfig> = {}) {
+    const w = await world();
+    const node = async (name: string) => {
+      const images = await w.open();
+      const generate = boundaryCast<{ generate: Step }>(module.steps!(images), "host").generate;
+      const run: Runner = async (_pipeline, input) => {
+        const done = await generate(createContext(input));
+        return done.ok ? { runId: "r", status: 200 } : { runId: "r", status: 500, error: done.error.message };
+      };
+      const queue = await createEventsQueue({ ...QUEUE_CONFIG, ...config }, { db: w.db, logger: { step() {}, info() {}, error() {} }, now: () => w.clock.now, instanceId: name });
+      queue.setDelivery([{ event: "images.planned", pipeline: "generateImageVariants" }], run);
+      return { images, queue };
+    };
+    const row = async (): Promise<QueueRow> => {
+      const { items } = expectOk(await w.db.findMany<QueueRow>(QUEUE, {}));
+      expect(items).toHaveLength(1);
+      return items[0]!;
+    };
+    const one = await node("one");
+    const two = await node("two");
+    expectOk(await one.images.plan(["a"]));
+    const { run } = await busyWith(w, one.images, "b");
+    await one.queue.enqueue("images.planned", { id: "a", runId: "upload" });
+    w.clock.now += QUEUE_CONFIG.relayMs;
+    const settled = async (): Promise<void> => {
+      w.renders.letGo();
+      await run;
+      for (const { images } of [one, two]) await whenIdle(images);
+    };
+    const expectRenderedOnce = async (): Promise<void> => {
+      expect(w.renders.started.filter((call) => call.startsWith("a/")).sort()).toEqual(["a/square", "a/thumb"]);
+      expect((await w.rows("a")).map((variant) => [variant.state, variant.attempts])).toEqual([["done", 1], ["done", 1]]);
+      expect(await w.item("a")).toMatchObject({ writer: "", request: "" });
+      for (const { images, queue } of [one, two]) {
+        await queue.stopWorker();
+        await images.close();
+      }
+    };
+    return { w, one, two, row, settled, expectRenderedOnce };
+  }
+
+  it("is delivered again to another process, which renders the picture; the row ends done with the wait counted as one attempt", async () => {
+    const { w, one, two, row, settled, expectRenderedOnce } = await queued();
+    const waiting = one.queue.tick();
+    await until("the run waits", () => w.asked("a"));
+    w.clock.now += LOCK_SECONDS * 1000 + 1;
+    expect(await two.queue.tick()).toBe(0);
+    expect(await row()).toMatchObject({ state: "pending", attempts: 1, error: "process ended while the handler ran" });
+    w.clock.now += 10_000;
+    w.renders.state.hold = false;
+    expect(await two.queue.tick()).toBe(1);
+    expect(await row()).toMatchObject({ state: "done", attempts: 1, error: null });
+    await settled();
+    await waiting;
+    expect(await row()).toMatchObject({ state: "done", attempts: 1, error: null });
+    await expectRenderedOnce();
+  });
+
+  it("ends dead when the wait used up the last attempt, and its picture renders all the same", async () => {
+    const { w, one, two, row, settled, expectRenderedOnce } = await queued({ maxAttempts: 1 });
+    const waiting = one.queue.tick();
+    await until("the run waits", () => w.asked("a"));
+    w.clock.now += LOCK_SECONDS * 1000 + 1;
+    expect(await two.queue.tick()).toBe(0);
+    expect(await row()).toMatchObject({ state: "dead", attempts: 1 });
+    expect(await w.asked("a")).toBe(true);
+    await settled();
+    await waiting;
+    expect(await row()).toMatchObject({ state: "dead", attempts: 1, error: "process ended while the handler ran" });
+    await expectRenderedOnce();
+  });
+
+  it("is delivered again in its own process without counting, and both runs share one render; the row ends done", async () => {
+    const { w, one, row, settled, expectRenderedOnce } = await queued();
+    const relayed = one.queue.relay("upload");
+    await until("the run waits", () => w.asked("a"));
+    w.clock.now += LOCK_SECONDS * 1000 + 1;
+    const again = one.queue.tick();
+    await until("the row runs again", async () => (await row()).lockedAt === w.clock.now);
+    await settled();
+    await relayed;
+    expect(await again).toBe(1);
+    expect(await row()).toMatchObject({ state: "done", attempts: 0, error: null });
+    await expectRenderedOnce();
+  });
+});
+
+describe("images/default: the warning about runs that wait long for a slot", () => {
+  it("comes once a minute at most while one waits longer than a minute, with the time waited and the ways out", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    try {
+      const w = await world();
+      const images = await w.open({ config: { renderTimeoutMs: 1_000_000, staleAfterMs: 1_000_001 } });
+      expectOk(await images.plan(["a", "b", "c"]));
+      w.renders.state.hold = true;
+      const running = images.generate("b");
+      await until("b renders", () => w.renders.started.length === 1);
+      const waiting = [images.generate("a"), images.generate("c")];
+      await until("both wait", async () => (await w.asked("a")) && (await w.asked("c")));
+      vi.advanceTimersByTime(RENDER_WAIT_WARNING_MS - 1);
+      expect(w.warnings).toEqual([]);
+      vi.advanceTimersByTime(1);
+      expect(w.warnings).toMatchObject([{ fields: { mediaId: "a", waitedSeconds: 60, waiting: 2 } }]);
+      expect(w.warnings[0]!.message).toMatch(/media\/a .*60 s.*lane.*lockTtlSeconds.*runTimeoutSeconds/);
+      vi.advanceTimersByTime(RENDER_WAIT_WARNING_MS - 1);
+      expect(w.warnings).toHaveLength(1);
+      vi.advanceTimersByTime(1);
+      expect(w.warnings.slice(1)).toMatchObject([{ fields: { mediaId: "a", waitedSeconds: 120 } }]);
+      w.renders.letGo();
+      await running;
+      for (const done of await Promise.all(waiting)) expectOk(done);
+      vi.advanceTimersByTime(RENDER_WAIT_WARNING_MS * 5);
+      expect(w.warnings).toHaveLength(2);
+      await images.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not come for a wait that ended in time, and not again within a minute for the next long one", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    try {
+      const w = await world(["a", "b", "c", "d"]);
+      const images = await w.open({ config: { renderTimeoutMs: 1_000_000, staleAfterMs: 1_000_001, sizes: [THUMB] } });
+      expectOk(await images.plan(["a", "b", "c", "d"]));
+      w.renders.state.hold = true;
+      const runs = ["a", "b"].map((id) => images.generate(id));
+      await until("b waits", () => w.asked("b"));
+      vi.advanceTimersByTime(40_000);
+      runs.push(images.generate("c"));
+      await until("c waits", () => w.asked("c"));
+      w.renders.letOneGo();
+      await until("b renders", () => w.renders.started.length === 2);
+      vi.advanceTimersByTime(20_000);
+      expect(w.warnings).toEqual([]);
+      runs.push(images.generate("d"));
+      await until("d waits", () => w.asked("d"));
+      vi.advanceTimersByTime(40_000);
+      expect(w.warnings).toMatchObject([{ fields: { mediaId: "c", waitedSeconds: 60 } }]);
+      w.renders.letOneGo();
+      await until("c renders", () => w.renders.started.length === 3);
+      vi.advanceTimersByTime(59_999);
+      expect(w.warnings).toHaveLength(1);
+      vi.advanceTimersByTime(1);
+      expect(w.warnings.slice(1)).toMatchObject([{ fields: { mediaId: "d", waitedSeconds: 100 } }]);
+      w.renders.letGo();
+      for (const done of await Promise.all(runs)) expectOk(done);
+      await images.close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
