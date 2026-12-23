@@ -391,3 +391,157 @@ describe("transfer/default finding the stored document of a refused entry", () =
     expect(reports[0]).toEqual(reports[1]);
   });
 });
+
+describe("transfer/default writing over what somebody changed after the check", () => {
+  const SINCE = "skipped: changed-since-check";
+  const EDITED = { title: "Edited English", status: "published" };
+  const FRENCH = { title: "Nouveau", status: "draft" };
+
+  it.each(MODES)("leaves a language alone that was empty in the check and is filled now, mode %s", async (mode) => {
+    const kestrel = await boot();
+    const id = await store(kestrel, { de: GERMAN });
+    const job = await check(kestrel, { de: FIRST.unchanged, en: NEW_ENGLISH }, mode);
+    expect((await job.report())[1]?.check).toBe("new");
+    await edit(kestrel, id, "en", EDITED);
+    const written = await job.confirm("skip");
+    expect(await read(kestrel, id, "en")).toMatchObject(EDITED);
+    expect(outcomes(written).slice(0, 2)).toEqual(["unchanged", SINCE]);
+  });
+
+  it("overwrites only the text the check compared with", async () => {
+    const kestrel = await boot();
+    const id = await store(kestrel, { de: GERMAN, en: ENGLISH });
+    const job = await check(kestrel, { de: FIRST.unchanged, en: NEW_ENGLISH }, "migration");
+    await edit(kestrel, id, "en", EDITED);
+    const written = await job.confirm("overwrite");
+    expect(await read(kestrel, id, "en")).toMatchObject(EDITED);
+    expect(outcomes(written).slice(0, 2)).toEqual(["unchanged", SINCE]);
+  });
+
+  it("notices it also when it wrote another language of the document since", async () => {
+    const kestrel = await boot();
+    const id = await store(kestrel, { de: GERMAN });
+    const job = await check(kestrel, { de: FIRST.unchanged, en: NEW_ENGLISH, fr: FRENCH }, "migration");
+    await edit(kestrel, id, "fr", EDITED);
+    beforeWrite = async (ctx) => {
+      if (ctx.payload.title === FRENCH.title) throw new Error("the changed language is written");
+    };
+    const written = await job.confirm("skip");
+    expect(outcomes(written).slice(0, 3)).toEqual(["unchanged", "updated", SINCE]);
+    expect(await read(kestrel, id, "fr")).toMatchObject(EDITED);
+  });
+
+  it("still fills a language that is empty when only another one was changed", async () => {
+    const kestrel = await boot();
+    const id = await store(kestrel, { de: GERMAN });
+    const job = await check(kestrel, { de: FIRST.unchanged, en: NEW_ENGLISH }, "migration");
+    await edit(kestrel, id, "de", { title: "Von Hand" });
+    expect(outcomes(await job.confirm("skip")).slice(0, 2)).toEqual(["unchanged", "updated"]);
+    expect(await read(kestrel, id, "en")).toMatchObject(NEW_ENGLISH);
+    expect(await read(kestrel, id, "de")).toMatchObject({ title: "Von Hand" });
+  });
+
+  it("calls a language unchanged that somebody filled with the same values", async () => {
+    const kestrel = await boot();
+    const id = await store(kestrel, { de: GERMAN });
+    const job = await check(kestrel, { de: FIRST.unchanged, en: NEW_ENGLISH }, "migration");
+    await edit(kestrel, id, "en", NEW_ENGLISH);
+    expect(outcomes(await job.confirm("skip")).slice(0, 2)).toEqual(["unchanged", "unchanged"]);
+  });
+
+  it("notices a change between the start of the run and its write", async () => {
+    const kestrel = await boot();
+    const id = await store(kestrel, { de: GERMAN });
+    const job = await check(kestrel, { de: FIRST.unchanged, en: NEW_ENGLISH }, "migration");
+    beforeWrite = async () => {
+      beforeWrite = undefined;
+      await edit(kestrel, id, "en", EDITED);
+    };
+    const written = await job.confirm("skip");
+    expect(await read(kestrel, id, "en")).toMatchObject(EDITED);
+    expect(outcomes(written).slice(0, 2)).toEqual(["unchanged", SINCE]);
+  });
+
+  it("leaves a single alone that was not stored in the check and is now", async () => {
+    const kestrel = await boot();
+    const job = await checkFile(kestrel, { settings: [{ locales: { de: { title: "Neu" }, en: { title: "New" } } }] });
+    expectOk(await content(kestrel).set("settings", { title: "Von Hand", owner: "Ada" }, { locale: "de" }));
+    const written = await job.confirm("skip");
+    expect(expectOk(await content(kestrel).get("settings", undefined, { locale: "de" }))).toMatchObject({ title: "Von Hand", owner: "Ada" });
+    expect(outcomes(written)).toEqual([SINCE, SINCE]);
+  });
+
+  it("does not take its own writes for a change, with three languages side by side", async () => {
+    const kestrel = await boot({ sideBySide: true });
+    const id = await store(kestrel, { de: GERMAN, en: ENGLISH });
+    let waiting = 2;
+    let release = (): void => undefined;
+    const both = new Promise<void>((resolve) => (release = resolve));
+    beforeWrite = async (ctx) => {
+      if (ctx.payload.title === "Neu") return;
+      if (--waiting === 0) release();
+      await both;
+    };
+    const job = await check(kestrel, { de: FIRST.changed, en: NEW_ENGLISH, fr: FRENCH }, "migration");
+    expect(outcomes(await job.confirm("overwrite")).slice(0, 3)).toEqual(["updated", "updated", "updated"]);
+    expect(await read(kestrel, id, "en")).toMatchObject(NEW_ENGLISH);
+    expect(await read(kestrel, id, "fr")).toMatchObject(FRENCH);
+  });
+
+  it("does not take the write of a run that failed after it for a change, but takes a later one for it", async () => {
+    const kestrel = await boot();
+    const id = await store(kestrel, { de: GERMAN, en: ENGLISH });
+    const job = await check(kestrel, { de: FIRST.changed, en: NEW_ENGLISH, fr: FRENCH }, "migration");
+    afterWrite = async (ctx) => {
+      if (ctx.payload.title !== "Neu") throw new Error("the step after the write fails");
+    };
+    expect(outcomes(await job.confirm("overwrite")).slice(0, 3)).toEqual(["updated", "failed", "failed"]);
+    expect(await read(kestrel, id, "en")).toMatchObject(NEW_ENGLISH);
+    afterWrite = undefined;
+    expect(outcomes(await job.retry()).slice(0, 3)).toEqual(["updated", "updated", "updated"]);
+
+    afterWrite = async () => {
+      throw new Error("the step after the write fails");
+    };
+    const again = await check(kestrel, { de: FIRST.changed, en: { ...NEW_ENGLISH, title: "Newer English" } }, "import");
+    expect(outcomes(await again.confirm("overwrite")).slice(0, 2)).toEqual(["unchanged", "failed"]);
+    afterWrite = undefined;
+    await edit(kestrel, id, "en", EDITED);
+    expect(outcomes(await again.retry()).slice(0, 2)).toEqual(["unchanged", SINCE]);
+    expect(await read(kestrel, id, "en")).toMatchObject(EDITED);
+  });
+
+  it("does not take the write of a run whose end never arrived for a change", async () => {
+    const kestrel = await boot({ stuckAfterSeconds: 1, sideBySide: true });
+    const id = await store(kestrel, { de: GERMAN });
+    const job = await check(kestrel, { de: FIRST.changed, en: NEW_ENGLISH }, "migration");
+    let runs = 0;
+    let release = (): void => undefined;
+    const lost = new Promise<void>((resolve) => (release = resolve));
+    afterWrite = async (ctx) => {
+      if (ctx.payload.title === "New English" && ++runs === 1) await lost;
+    };
+    const written = await job.confirm("overwrite");
+    release();
+    expect(runs).toBe(2);
+    expect(outcomes(written).slice(0, 2)).toEqual(["updated", "updated"]);
+    expect(await read(kestrel, id, "en")).toMatchObject(NEW_ENGLISH);
+  });
+
+  it.each(["before the run that fills in the references", "while it runs"])("leaves a document alone that somebody changed %s", async (when) => {
+    const kestrel = await boot();
+    const job = await checkFile(kestrel, { nodes: [{ id: POST, locales: { de: { title: "Eins", next: LINK } } }, { id: LINK, locales: { de: { title: "Zwei", next: POST } } }] });
+    const change: Hook = async (ctx) => {
+      if (ctx.params.id !== POST) return;
+      beforeWrite = undefined;
+      afterWrite = undefined;
+      await edit(kestrel, POST, "de", { title: "Von Hand" }, "nodes");
+    };
+    if (when === "while it runs") beforeWrite = change;
+    else afterWrite = change;
+    const written = await job.confirm("skip");
+    const stored = expectOk(await content(kestrel).get("nodes", POST, { locale: "de" }));
+    expect(stored).toMatchObject({ title: "Von Hand", next: null });
+    expect(written.map((entry) => [entry.outcome, entry.reason])).toEqual([["deferred", "changed-since-check"], ["created", null]]);
+  });
+});

@@ -327,6 +327,12 @@ export default defineModule({
       };
     }),
 
+    recordWrite: async (ctx: Context) => {
+      const recorded = await transfer.scheduler.recordWrite(ctx.runId, ctx.result);
+      if (isErr(recorded)) return ctx.fail(recorded.error);
+      return ok(ctx.query.expectedUpdatedAt === undefined ? ctx : { ...ctx, query: { ...ctx.query, expectedUpdatedAt: recorded.value } });
+    },
+
     recordCheck: stepFactory((arg: string) => {
       const keys = arg.split(",");
       const unknown = keys.some((key) => !RECORDED.includes(key)) || !keys.includes("importCheck");
@@ -522,6 +528,15 @@ export default defineModule({
       reads: ["result"],
       writes: [],
       errors: { 409: "the run holds no chunk of an export" },
+    },
+    recordWrite: {
+      effect: "write",
+      summary: "Note on the entries of the document this import run has just written which version the write left (updatedAt of the result), so that the import does not take its own writes for somebody else's change; a further write of the same run is held to that version. deriveTransferPipelines puts it after every step that writes a document",
+      reads: ["result", "query"],
+      writes: ["query"],
+      atomicSafe: true,
+      storesDocument: false,
+      errors: { 409: "the run no longer holds its entry" },
     },
     recordCheck: (arg: string) =>
       arg.includes("foundRefs")

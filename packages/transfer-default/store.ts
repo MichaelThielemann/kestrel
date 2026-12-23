@@ -82,6 +82,7 @@ export const ENTRIES_SCHEMA: Schema = {
   parent: "number",
   targetId: "string",
   overwrite: "json",
+  storedAt: "number",
   updatedAt: "number",
 };
 
@@ -294,6 +295,8 @@ export interface EntryRow extends Document {
   targetId: string | null;
   /** After the check pass of an import: what an import with `conflictMode` `overwrite` does with the entry; `null` before it. */
   overwrite?: OverwritePlan | null;
+  /** The `updatedAt` of the stored document the entry was judged against, `null` when there was none; every write of the job itself to that document moves it on, so another value in the store is somebody else's change. */
+  storedAt?: number | null;
   updatedAt: number;
 }
 
@@ -314,6 +317,7 @@ export const UNSCHEDULED = {
   defer: null,
   relink: false,
   claims: 0,
+  storedAt: null,
   parent: null,
   targetId: null,
   overwrite: null,

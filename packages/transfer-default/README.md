@@ -167,6 +167,19 @@ Where the unique values of the first language lead to different stored documents
 which one is meant: every language is a `conflict` with reason `unique`, the report names the documents under
 `problems.matches`, nothing is written in any `conflictMode`, and references to the entry are `missing-target`.
 
+**A document somebody changes after the check.** An import writes over nothing the check has not seen. The check notes on
+every entry which version (`updatedAt`) of the stored document it was judged against, and `transfer.recordWrite`, which the
+derived pipelines run behind every write of a document, moves that version on for the job's own writes, so that languages of
+one document, a retry and a run whose end was lost do not count as a change. Before an entry is written over a stored
+document it is judged again when somebody else changed that document since: it is `unchanged` when the same values are stored
+by now, it is written when the document still holds nothing in this language and no field all languages share would change,
+and otherwise it is `skipped` with reason `changed-since-check`, with `conflictMode` `overwrite` too, because the user agreed
+to replace what the check showed. The version is that of the whole document, so `overwrite` leaves a language out also when
+only another one was changed. A change between that look and the write is refused by the write (`expectedUpdatedAt`), and
+the entry is judged once more. A single is not written after any change, since its save replaces all fields. In the relink
+pass the entry stays `deferred` with that reason: its document is stored, and the references that waited are not filled in.
+Check the file again to import what was left out.
+
 **What a refused entry leaves.** An entry whose check run is refused leaves a stored document or medium as it is, and the
 document's other languages and the entries that refer to it are still imported. A medium is found under its id, a stored
 document under the entry's id or by the text or number in a unique field. Where nothing is stored, or two unique fields lead
@@ -197,7 +210,7 @@ The job's `incomplete: { total, areas }` counts them before anything is written,
 `{ skipped, offline, offlineOverwrite }`: left out, written offline by an import with `conflictMode` `skip` or `stop`, and
 written offline by one with `overwrite`. The entries are counted as if `includeBroken` and `removeHiddenBlocks` were on.
 No option imports them live. Each run judges the entry again over what is stored by then: an entry whose document went live
-after the check is skipped as `incomplete` too.
+after the check is skipped as `incomplete` too, unless it is left out as `changed-since-check` before that.
 
 **Migration and workflows.** With `workflow-default`, a document written by a migration keeps the file's workflow
 state only where that is the initial state or the job's creator may make a transition into it; otherwise it starts
@@ -311,6 +324,7 @@ hash, secret, session or token, and an import never writes one.
 | `transfer.loadExportChunk:<arg>` | Load the chunk of an export the event of export pipeline <arg> names (data jobId, nonce, generation), claim it for this run, and write the export's creator to actor and the chunk's limit, offset and locale to query and payload, as a list request would carry them. Refuses any trigger but the pipeline's own events; ends the run at once with an empty answer, which any field grant covers, for a cancelled or finished export, an event another one replaced and a claim another run holds | `payload` | `actor`, `query`, `payload`, `result?` | { jobId?: string, nonce?: string, generation?: integer, … } | – (ends: {  }) | 403 not an event of this pipeline, an unknown export, a wrong nonce, or a chunk of another pipeline | – | no |
 | `transfer.appendExport` | Add the items the read steps answered (a page, a list or one document), as cut for the caller, to the export whose chunk this run holds, with the file of every media item loaded through media@1, and move the export on to its next chunk; writes nothing on the context, so it may follow authz.fields | `result` | – | – | – | 409 the run holds no chunk of an export | – | no |
 | `transfer.loadEntry:<arg>` | Load the entry the event of import route <arg> names (data jobId, entry, pass, nonce, generation) into body, payload, query, params and files as a request would carry it, claim it for this run, and write the job's creator to actor, the job's mode and its report to transferJob and the ids to rewrite to remap. Refuses any trigger but the route's own events; ends the run at once with an empty answer, which any field grant covers, for a cancelled job, a settled entry, a claim another run holds and a change to the importing account itself; the job's entries and report tell why | `payload` | `actor`, `transferJob`, `params`, `body`, `payload`, `query`, `files`, `remap`, `importedDocument?`, `result?` | { jobId?: string, entry?: integer, pass?: string, nonce?: string, generation?: integer, … } | – (ends: {  }) | 403 not an event of this route, an unknown job or entry, a wrong nonce, or an entry not scheduled for this pass | – | no |
+| `transfer.recordWrite` | Note on the entries of the document this import run has just written which version the write left (updatedAt of the result), so that the import does not take its own writes for somebody else's change; a further write of the same run is held to that version. deriveTransferPipelines puts it after every step that writes a document | `result`, `query` | `query` | – | – | 409 the run no longer holds its entry | – | yes |
 | `transfer.recordCheck:<arg>` | Record on the entry this check run holds what the check steps before it wrote, <arg>: importCheck (the verdict), foundRefs after references.remap, importGaps after content.planComplete, separated by commas; deriveTransferPipelines fills them in | `importCheck?` | – | – | – | 409 the run holds no entry of a check pass | – | no |
 
 <!-- kestrel-docs:end -->

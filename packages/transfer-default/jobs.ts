@@ -20,6 +20,7 @@ import { completeChecks, outsideRefs, planImport, planOverwrite, summarize, targ
 import { createRecorder } from "./record.ts";
 import { judgedRows } from "./rejudge.ts";
 import { compactRows, incomingData, requestOf, storedIdOf, storedKeys, type LoadedEntry } from "./rows.ts";
+import { sinceCheck, staleEnd } from "./sinceCheck.ts";
 import { ENTRIES, JOBS, UNSCHEDULED, type EntryFailure, type EntryRow, type EntryState, type JobRow, type Outcome, type Pass, type Phase } from "./store.ts";
 import { failedEntries } from "./failed-event.ts";
 
@@ -477,8 +478,12 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     const written: Outcome = route !== undefined && (CREATES.includes(route.kind) || (route.kind === "set" && row.check?.status === "new")) ? "created" : "updated";
     const passes: Pass[] = [...row.passes, row.pass ?? "import"];
     const refused = refusedGaps(event.details);
+    const stale = await staleEnd(db, row, event, config.maxAttempts);
+    if (isErr(stale)) return stale.error;
     let patch: Partial<EntryRow>;
-    if (event.status < 400) {
+    if (stale.value !== null) {
+      patch = stale.value;
+    } else if (event.status < 400) {
       patch = row.pass === "check" ? { state: "settled", check: row.check ?? { status: "new" }, failure: null } : { state: "settled", outcome: row.pass === "import" && row.relink ? "deferred" : written, failure: null, passes, ...withLines(row.notes, lines) };
     } else if (row.pass === "import" && route !== undefined && CREATES.includes(route.kind) && row.claims > 1 && event.status === 409 && event.details?.reason === "exists") {
       const job = await db.findOne<JobRow>(JOBS, { id: row.jobId });
@@ -558,15 +563,21 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       const entries = await entriesOf(row);
       if (isErr(entries)) return entries;
       const target = targetOf(job.value, row, entries.value[0] ?? null, event.pass);
-      const claimed = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, state: { in: ["scheduled", "retrying"] }, generation: event.generation, attempts: row.attempts }, { state: "running", runId, claimedAt: now(), attempts: row.attempts + 1, claims: row.claims + (event.pass === "import" ? 1 : 0), targetId: target, updatedAt: now() });
+      const incoming = incomingData(job.value, row);
+      const since = await sinceCheck(deps, row, route.kind, target, incoming);
+      if (isErr(since)) return since;
+      const claimed = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, state: { in: ["scheduled", "retrying"] }, generation: event.generation, attempts: row.attempts }, { state: "running", runId, claimedAt: now(), attempts: row.attempts + 1, claims: row.claims + (event.pass === "import" ? 1 : 0), targetId: target, ...since.value.held, updatedAt: now() });
       if (isErr(claimed)) return claimed;
       if (claimed.value !== 1) return ok({ skipped: "claimed by another run" });
-      if ((route.kind === "updateUser" || route.kind === "activateUser" || route.kind === "deactivateUser") && target === job.value.userId) {
-        const own = await settle(row, { state: "settled", outcome: "skipped", reason: "own-account" });
-        return own === null ? ok({ skipped: "own-account" }) : err(own);
+      const ownAccount = (route.kind === "updateUser" || route.kind === "activateUser" || route.kind === "deactivateUser") && target === job.value.userId;
+      const ends: Partial<EntryRow> | undefined = ownAccount ? { state: "settled", outcome: "skipped", reason: "own-account" } : since.value.ends;
+      if (ends !== undefined) {
+        const ended = await settle(row, ends);
+        return ended === null ? ok({ skipped: ends.reason ?? "unchanged" }) : err(ended);
       }
-      const request = await requestOf(blobs, route, { ...row, data: incomingData(job.value, row) }, target);
+      const request = await requestOf(blobs, route, { ...row, data: incoming }, target);
       if (isErr(request)) return request;
+      request.value.query = { ...request.value.query, ...since.value.query };
       let ids: Record<string, string> = {};
       if (event.pass !== "check" && CONTENT_KINDS.includes(route.kind)) {
         const mapped = await remapOf(job.value, row.check?.refs ?? []);

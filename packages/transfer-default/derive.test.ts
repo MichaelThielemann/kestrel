@@ -49,7 +49,7 @@ describe("deriveTransferPipelines", () => {
       "authz.require:pages.write",
       "validate.check:pages.body",
       "project.audit",
-      { atomic: ["workflow.guard:pages?origin=import", "references.check:pages", "content.createWithId:pages?origin=import", "site.indexPath:pages"] },
+      { atomic: ["workflow.guard:pages?origin=import", "references.check:pages", "content.createWithId:pages?origin=import", "transfer.recordWrite", "site.indexPath:pages"] },
       "site.announcePaths",
       "events.emit:page.created",
     ]);
@@ -102,8 +102,8 @@ describe("deriveTransferPipelines", () => {
     ];
     const derived = deriveTransferPipelines(save, routes, { moduleOf }).pipelines;
     const of = (name: string) => derived.find((pipeline) => pipeline.name === name)?.steps;
-    expect(of("importUpdatePage")).toEqual(["transfer.loadEntry:importUpdatePage", "authn.identifyActor", { atomic: ["workflow.guard:pages?origin=import", "content.update:pages", "site.indexPath:pages"] }]);
-    expect(of("importSetSettings")).toEqual(["transfer.loadEntry:importSetSettings", "authn.identifyActor", "content.set:settings"]);
+    expect(of("importUpdatePage")).toEqual(["transfer.loadEntry:importUpdatePage", "authn.identifyActor", { atomic: ["workflow.guard:pages?origin=import", "content.update:pages", "transfer.recordWrite", "site.indexPath:pages"] }]);
+    expect(of("importSetSettings")).toEqual(["transfer.loadEntry:importSetSettings", "authn.identifyActor", "content.set:settings", "transfer.recordWrite"]);
     expect(of("checkUpdatePage")).toContain("content.planImport:pages");
     expect(of("checkSetSettings")).toContain("content.planImport:settings?completeWhen=true");
   });
@@ -112,7 +112,7 @@ describe("deriveTransferPipelines", () => {
   const importUpdate = () => deriveTransferPipelines(UPDATE_WITH_COPIES, [{ pipeline: "importUpdatePage", save: "updatePage", kind: "update", collection: "pages" }], { moduleOf }).pipelines.find((pipeline) => pipeline.name === "importUpdatePage")?.steps;
 
   it("runs revisions.keepLive of an import with origin=import and leaves revisions.dropCopy out, so an import never deletes a working copy", () => {
-    expect(importUpdate()).toEqual(["transfer.loadEntry:importUpdatePage", "authn.identifyActor", { atomic: ["workflow.guard:pages?origin=import", "revisions.keepLive:pages?origin=import", "content.update:pages"] }]);
+    expect(importUpdate()).toEqual(["transfer.loadEntry:importUpdatePage", "authn.identifyActor", { atomic: ["workflow.guard:pages?origin=import", "revisions.keepLive:pages?origin=import", "content.update:pages", "transfer.recordWrite"] }]);
   });
 
   it.each(["published", "draft"])("writes over a %s page and keeps its working copy", async (status) => {
@@ -129,7 +129,7 @@ describe("deriveTransferPipelines", () => {
     const { id, updatedAt } = created.value;
     const edit = { title: "Draft", status };
     expect((await run(["revisions.saveCopy:pages"], { params: { id }, query: { expectedUpdatedAt: updatedAt }, body: edit, payload: { expectedUpdatedAt: updatedAt, ...edit } })).status).toBe(200);
-    const group = (importUpdate() ?? []).filter(isAtomicGroup).map((entry) => ({ atomic: entry.atomic.filter((spec) => !spec.startsWith("workflow.")) }));
+    const group = (importUpdate() ?? []).filter(isAtomicGroup).map((entry) => ({ atomic: entry.atomic.filter((spec) => !spec.startsWith("workflow.") && !spec.startsWith("transfer.")) }));
     expect((await run(group, { params: { id }, body: { title: "Imported" }, payload: { title: "Imported" } })).status).toBe(200);
     const page = await content.get("pages", id, {});
     expect(page.ok && page.value?.title).toBe("Imported");

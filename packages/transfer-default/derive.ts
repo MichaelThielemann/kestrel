@@ -109,6 +109,8 @@ function planComplete(spec: string, guarded: boolean): string {
   return guarded && step.includes("?") ? `${step}&guarded=true` : step;
 }
 
+const RECORDED_WRITES = new Set(["content.createWithId", "content.update", "content.set"]);
+const RECORD_WRITE = "transfer.recordWrite";
 const GUARDED_WRITES = new Set(["content.update", "content.set", "content.removeTranslation"]);
 
 function withoutPrecondition(spec: string): string {
@@ -134,17 +136,15 @@ function substitute(spec: string): string | null {
 }
 
 function mapEntries(entries: readonly PipelineEntry[], map: (spec: string) => string | null): PipelineEntry[] {
-  const out: PipelineEntry[] = [];
-  for (const entry of entries) {
-    if (isAtomicGroup(entry)) {
-      const atomic = entry.atomic.map(map).filter((spec): spec is string => spec !== null);
-      if (atomic.length > 0) out.push({ atomic });
-    } else {
-      const spec = map(entry);
-      if (spec !== null) out.push(spec);
-    }
-  }
-  return out;
+  const mapped = (spec: string): string[] => {
+    const own = map(spec);
+    return own === null ? [] : RECORDED_WRITES.has(nameOf(own)) ? [own, RECORD_WRITE] : [own];
+  };
+  return entries.flatMap((entry): PipelineEntry[] => {
+    if (!isAtomicGroup(entry)) return mapped(entry);
+    const atomic = entry.atomic.flatMap(mapped);
+    return atomic.length > 0 ? [{ atomic }] : [];
+  });
 }
 
 function flat(entries: readonly PipelineEntry[]): string[] {
@@ -206,9 +206,9 @@ function refuseRequestBound(derived: DerivedTransfer, source: string, steps: rea
  * `transfer.loadEntry:<pipeline>`, identifies the job's user with `authn.identifyActor` in place of `authn.requireUser`
  * and `authn.identifyUser`, drops `authn.requireRecentAuth` and `revisions.dropCopy`, so that an import never deletes a working copy, writes under the fixed id with `content.createWithId` and `origin=import`,
  * `media.uploadWithId` and `authn.importUser`, runs `workflow.guard`, `revisions.keepLive` and `content.complete` with `origin=import`, drops the argument
- * `expectedUpdatedAt=required` of `content.update`, `content.set` and `content.removeTranslation`, since an import run
- * has read no document, and, for content whose save
- * pipeline checks references, rewrites ids with `references.remap`. A check pipeline runs the same prefix, the steps
+ * `expectedUpdatedAt=required` of `content.update`, `content.set` and `content.removeTranslation`, since `transfer.loadEntry`
+ * names the version the entry was checked against, notes with `transfer.recordWrite` after each write of a document the
+ * version it left, and, for content whose save pipeline checks references, rewrites ids with `references.remap`. A check pipeline runs the same prefix, the steps
  * before the first atomic group whose module `moduleOf` names as one that writes nothing (`authz/roles`,
  * `validate/jsonschema`, `sanitize/svg`), the owning module's `planImport` steps, `content.planComplete` for a save pipeline
  * with `content.complete`, and `transfer.recordCheck` with the names of what these steps write. `content.planImport` runs with `completeWhen=true` where neither
@@ -238,7 +238,7 @@ export function deriveTransferPipelines(saved: readonly PipelineDefinition[], ro
       const name = nameOf(spec);
       if (spec === load || name === "authn.identifyActor" || name === "references.remap" || CHECK_MODULES.has(moduleOf?.(name) ?? "")) {
         if (!check.includes(spec)) check.push(spec);
-      } else if (name !== "authn.importUser" && name !== "media.uploadWithId" && name !== "content.createWithId" && name !== "content.complete") {
+      } else if (name !== "authn.importUser" && name !== "media.uploadWithId" && name !== "content.createWithId" && name !== "content.complete" && name !== RECORD_WRITE) {
         derived.notChecked.push({ pipeline: checkPipelineOf(route.pipeline), step: spec });
       }
     }

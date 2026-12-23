@@ -1149,8 +1149,10 @@ one staged entry into `body`, `payload`, `params` and `files` and claims it for 
 the place of the sign-in steps and identifies the user who created the job, with that user's current roles;
 `authn.requireRecentAuth` is dropped; and the write steps that take a given id (`content.createWithId`,
 `media.uploadWithId`, `authn.importUser`) stand in for the ones that generate it. The argument
-`expectedUpdatedAt=required` of `content.update`, `content.set` and `content.removeTranslation` is dropped, since an
-import run has read no document to compare with. `workflow.guard`, `revisions.keepLive`, `content.complete` and `content.createWithId` run with
+`expectedUpdatedAt=required` of `content.update`, `content.set` and `content.removeTranslation` is dropped, since
+`transfer.loadEntry` itself puts the version the entry was checked against into `query.expectedUpdatedAt` where a document is
+stored. `transfer.recordWrite` follows every `content.createWithId`, `content.update` and `content.set` and notes the version
+the write left, so that the import does not take its own writes for somebody else's. `workflow.guard`, `revisions.keepLive`, `content.complete` and `content.createWithId` run with
 `origin=import`. Every other step stays, in order. A check pipeline
 runs the steps in front of the first atomic group that write nothing, then the owning modules' `planImport` steps,
 `content.planComplete` where the save runs `content.complete`, and `transfer.recordCheck` with the names of what these

@@ -5,6 +5,7 @@ import type { Persistence } from "@michaelthielemann/kestrel-contracts/persisten
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { INCOMPLETE } from "./incomplete.ts";
+import { CHANGED_SINCE } from "./sinceCheck.ts";
 import { ENTRIES, type EntryRow, type Outcome, type Pass } from "./store.ts";
 
 /** The outcomes of an entry whose document or medium the target holds as the file does. */
@@ -13,7 +14,7 @@ export const LANDED: readonly Outcome[] = ["created", "updated", "unchanged", "d
 /** Whether the document of a settled entry is stored: the import wrote it, or left the entry out over a document the target already has. */
 export function isStored(row: EntryRow): boolean {
   if (row.outcome === null) return false;
-  return LANDED.includes(row.outcome) || (row.outcome === "skipped" && row.area === "content" && row.check?.existingId !== undefined);
+  return LANDED.includes(row.outcome) || (row.outcome === "skipped" && row.area === "content" && (row.check?.existingId !== undefined || row.reason === CHANGED_SINCE));
 }
 
 /** What an event of the transfer module says about the entry it raises; `null` when it is none. */

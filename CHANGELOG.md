@@ -22,9 +22,10 @@ section and later are checked against the rule reference.
   does not boot until its lists match. Every check pipeline ends in `transfer.recordCheck` with the names of what its steps
   write (`transfer.recordCheck:importCheck,foundRefs`), `content.planImport` takes `origin=new` for a create and
   `completeWhen=true` where the save pipeline runs neither `workflow.guard` nor `content.complete`, and an import creates
-  with `content.createWithId:<type>?origin=import`. A project that calls `deriveTransferPipelines` changes nothing; one that
-  does not calls it, or copies the derived list out of the boot message. See `docs/upgrading.md` § Import pipelines written
-  by hand.
+  with `content.createWithId:<type>?origin=import`. `transfer.recordWrite` follows every `content.createWithId`,
+  `content.update` and `content.set` of an import pipeline. A project that calls `deriveTransferPipelines` changes nothing;
+  one that does not calls it, or copies the derived list out of the boot message. See `docs/upgrading.md` § Import
+  pipelines written by hand.
   Upgrade rule: none, by hand
 - `blobstore-filesystem`, `blobstore-s3`: a permanent error of the storage, such as a full disk, a folder without write
   permission, a refused key or a missing bucket, is answered as `TRANSIENT` with `retryable: false`, so a request gets 503
@@ -1595,6 +1596,10 @@ section and later are checked against the rule reference.
   no longer picks the first one and writes the other languages into it. Every language is a `conflict`, nothing is written in
   any `conflictMode`, and `transfer.report` names the documents under `problems.matches`. `content.planImport` answers such
   a conflict without `existingId`.
+- `transfer-default`: an import no longer writes over what somebody stored between the check and the import. The entry is
+  left out with the new reason `changed-since-check`, with `conflictMode` `overwrite` too, unless the document still holds
+  nothing in its language or holds the same values by now. An entry that waits for its references stays `deferred` with that
+  reason. Writes of the same import, a retry and a run whose end was lost do not count as a change.
 - `core`: the boot error for a step without its argument names the form to write and what the argument is for.
 - `transfer-default`: an import with `conflictMode` `overwrite` writes the translations of a stored document whose own entry
   it leaves out, for broken references or hidden blocks, as the report of the check announced. They were skipped as

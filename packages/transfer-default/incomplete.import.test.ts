@@ -352,15 +352,24 @@ describe("transfer/default importing entries with empty required fields", () => 
     expect(expectOk(await job.content().list("pages", { status: "published" })).total).toBe(0);
   });
 
-  it("leaves an entry out whose document went live between the check and the import", async () => {
+  it("leaves an entry alone whose document somebody took live after the check", async () => {
     const kestrel = await boot();
     await (await Job.checked(kestrel, { news: { [ONE]: { de: { title: "Alt", status: "draft" } } } })).confirm();
     const job = await Job.checked(kestrel, { news: { [ONE]: { de: GAP } } });
     expectOk(await job.content().update("news", ONE, { status: "published" }, { locale: "de" }));
+    expect(outcomes(await job.confirm("overwrite"))).toEqual(["skipped: changed-since-check"]);
+    expect(await job.stored("news", ONE)).toMatchObject({ title: "Alt", status: "published" });
+  });
+
+  it("leaves a new language with a gap out whose document went live between the check and the import", async () => {
+    const kestrel = await boot();
+    await (await Job.checked(kestrel, { articles: { [ONE]: { en: { title: "Old", status: "draft" } } } })).confirm();
+    const job = await Job.checked(kestrel, { articles: { [ONE]: { de: { title: "" } } } });
+    expectOk(await job.content().update("articles", ONE, { status: "published" }, { locale: "en" }));
     const entries = await job.confirm("overwrite");
     expect(outcomes(entries)).toEqual(["skipped: incomplete"]);
     expect(entries[0]?.problems.incomplete).toEqual({ action: "skip", gaps: [{ locale: "de", paths: ["/title"], total: 1 }], total: 1 });
-    expect(await job.stored("news", ONE)).toMatchObject({ title: "Alt", status: "published" });
+    expect(await job.stored("articles", ONE, "en")).toMatchObject({ title: "Old", status: "published" });
   });
 });
 

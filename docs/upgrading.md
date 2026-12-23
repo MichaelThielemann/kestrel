@@ -619,7 +619,8 @@ content-default README, § Required fields of live content.
 Only for a project that lists the pipelines of `transfer-default` itself: their steps changed, and the boot stops until the
 lists match. Best call `deriveTransferPipelines` with the save pipelines and the routes and boot what it returns. To keep a
 list, write `transfer.recordCheck:importCheck` where `transfer.recordCheck` stood and start once: the boot error names each
-pipeline that differs and its derived steps, which you copy.
+pipeline that differs and its derived steps, which you copy. Among them is `transfer.recordWrite` behind every write of a
+document, without which an import would take its own writes for changes somebody made after the check.
 
 ### Reasons of transfer jobs and entries
 

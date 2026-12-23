@@ -12,7 +12,11 @@ import { ENTRIES, type EntryCheck, type EntryRow, type JobRow } from "./store.ts
 
 type Verdict = Pick<EntryCheck, "status" | "existingId" | "matches" | "reason">;
 
-function comparedWith(content: Pick<Content, "model" | "validate">, collection: string, locale: string | null, data: Record<string, unknown>, document: ContentDocument): "new" | "unchanged" | "changed" {
+/**
+ * What importing `data` into the stored `document`, read in `locale`, means for its texts: `unchanged` when it holds the
+ * same values, `new` when it holds nothing in this language and no field all languages share would change, else `changed`.
+ */
+export function comparedWith(content: Pick<Content, "model" | "validate">, collection: string, locale: string | null, data: Record<string, unknown>, document: ContentDocument): "new" | "unchanged" | "changed" {
   const valid = content.validate(collection, data, "update", locale === null ? {} : { locale });
   const given = valid.ok ? valid.data : data;
   const differing = Object.keys(given).filter((field) => !deepEqual(given[field] ?? null, document[field] ?? null));
@@ -44,23 +48,24 @@ export async function judgedRows(db: Persistence, content: Content | undefined, 
   const read = await compactRows(db, job, false);
   if (isErr(read) || content === undefined) return read;
   const firsts = primaries(read.value);
-  const judge = async (row: CompactRow): Promise<Result<Pick<EntryRow, "check"> | null, KestrelError>> => {
+  const judge = async (row: CompactRow): Promise<Result<Pick<EntryRow, "check" | "storedAt"> | null, KestrelError>> => {
     const first = row.area === "content" ? firsts.get(targetKey(row) ?? "") : undefined;
     const { collection, check, locale } = row;
     if (first === undefined || first === row || collection === null || check === null || check.status === "invalid") return ok(null);
     const { existingId, matches } = first.check ?? {};
-    if (matches !== undefined) return ok({ check: rejudged(check, { status: "conflict", matches, reason: "unique" }) });
+    if (matches !== undefined) return ok({ check: rejudged(check, { status: "conflict", matches, reason: "unique" }), storedAt: null });
     if (existingId === undefined || check.existingId === existingId) return ok(null);
     const stored = await content.get(collection, existingId, locale === null ? {} : { locale });
-    if (isErr(stored)) return causedOutsideEntry(stored.error) ? stored : ok({ check: rejudged(check, { status: "changed", existingId, reason: "differs" }, existingId) });
+    if (isErr(stored)) return causedOutsideEntry(stored.error) ? stored : ok({ check: rejudged(check, { status: "changed", existingId, reason: "differs" }, existingId), storedAt: null });
     if (stored.value === null) return ok(null);
-    if (check.existingId !== undefined || check.matches !== undefined) return ok({ check: rejudged(check, { status: "conflict", existingId, reason: "unique" }, existingId) });
+    const storedAt = stored.value.updatedAt;
+    if (check.existingId !== undefined || check.matches !== undefined) return ok({ check: rejudged(check, { status: "conflict", existingId, reason: "unique" }, existingId), storedAt });
     const entry = await db.findOne<EntryRow>(ENTRIES, { id: row.id });
     if (isErr(entry)) return entry;
     if (entry.value === null) return ok(null);
     const status = comparedWith(content, collection, locale, incomingData(job, entry.value), stored.value);
     const verdict: Verdict = status === "changed" ? { status, existingId, reason: "differs" } : status === "unchanged" ? { status, existingId } : { status };
-    return ok({ check: rejudged(check, verdict, existingId) });
+    return ok({ check: rejudged(check, verdict, existingId), storedAt });
   };
   const rows: CompactRow[] = [];
   for (const row of read.value) {
