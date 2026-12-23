@@ -236,7 +236,8 @@ answers `401`, also on a route that anonymous callers may use. The check runs af
 request. An absent or empty header changes nothing, and the header only ever refuses a request. No answer names an
 account. `@michaelthielemann/kestrel-contracts/helpers/session` exports the name as `ACCOUNT_HEADER`, the encoding as
 `accountHeaderValue(id)` and the reason as `OTHER_ACCOUNT_REASON`. The CORS answer does not allow the header, so a
-client from another origin cannot send it.
+client from another origin cannot send it. With `authn-single` the id is the login name, so a proxy that logs request
+headers then logs login names; leave this header out of such a log.
 
 ## Users (permission `users.manage`, i.e. admin)
 
