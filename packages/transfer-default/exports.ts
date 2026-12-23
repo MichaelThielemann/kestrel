@@ -306,11 +306,14 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     return pick(item, Object.keys(type?.fields ?? {}));
   };
 
-  const translated = (task: ExportTask, item: Record<string, unknown>, locale: string): boolean => {
-    if (isRecord(item._translations)) return item._translations[locale] !== false;
-    const type = task.collection === null ? undefined : deps.content?.model().types[task.collection];
+  const holds = (task: ExportTask, item: Record<string, unknown>, locale: string): boolean => {
+    const model = deps.content?.model();
+    const type = task.collection === null ? undefined : model?.types[task.collection];
     const localized = Object.entries(type?.fields ?? {}).filter(([, definition]) => typeof definition === "object" && definition.localized === true);
-    return localized.length === 0 || localized.some(([field]) => item[field] !== null && item[field] !== undefined);
+    const complete = isRecord(item._translations) ? item._translations : {};
+    const filledIn = isRecord(item._locales) && complete[locale] === false;
+    if (localized.length === 0 || (!filledIn && localized.some(([field]) => item[field] !== null && item[field] !== undefined))) return true;
+    return locale === model?.defaultLocale && localized.every(([field]) => item[field] === null) && !Object.values(complete).includes(true);
   };
 
   const appendItems = async (job: JobRow, plan: ExportPlan, task: ExportTask, items: readonly Record<string, unknown>[]): Promise<Result<number, KestrelError>> => {
@@ -320,7 +323,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     const keyed = items.flatMap((item) => {
       const key = keyOf(item);
       if (key === null) return [];
-      if (task.area === "content" && task.locale !== null && !translated(task, item, task.locale)) return [];
+      if (task.area === "content" && task.locale !== null && !holds(task, item, task.locale)) return [];
       return [{ key, item }];
     });
     const stored = await rowsOf(job.id, task.area, task.collection, keyed.map(({ key }) => key));

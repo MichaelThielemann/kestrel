@@ -1148,7 +1148,7 @@ the place of the sign-in steps and identifies the user who created the job, with
 `authn.requireRecentAuth` is dropped; and the write steps that take a given id (`content.createWithId`,
 `media.uploadWithId`, `authn.importUser`) stand in for the ones that generate it. The argument
 `expectedUpdatedAt=required` of `content.update`, `content.set` and `content.removeTranslation` is dropped, since an
-import run has read no document to compare with. `workflow.guard`, `revisions.keepLive` and `content.complete` run with
+import run has read no document to compare with. `workflow.guard`, `revisions.keepLive`, `content.complete` and `content.createWithId` run with
 `origin=import`. Every other step stays, in order. A check pipeline
 runs the steps in front of the first atomic group that write nothing, then the owning modules' `planImport` steps,
 `content.planComplete` where the save runs `content.complete`, and `transfer.recordCheck`. At boot, `attach` derives the pipelines again from the manifest and stops the boot when a

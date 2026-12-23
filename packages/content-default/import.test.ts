@@ -181,3 +181,37 @@ describe("content.planImport", () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe("content.createWithId with origin=import and content.planImport with origin=new", () => {
+  const CLEARED = { ...NOTE, title: null };
+
+  it("store and accept null in a localized required field, which content.createWithId refuses otherwise", async () => {
+    const { instance } = await boot();
+    const id = randomUUID();
+    expect((await run(["content.createWithId:notes"], { params: { id }, body: CLEARED }, instance)).status).toBe(400);
+    expect((await run(["content.planImport:notes?origin=new"], { params: { id }, body: CLEARED }, instance)).status).toBe(200);
+    const stored = await run(["content.createWithId:notes?origin=import"], { params: { id }, body: CLEARED }, instance);
+    expect(stored.result).toMatchObject({ id, title: null, slug: "first" });
+  });
+
+  it.each([["null in a field without languages", { ...NOTE, status: null }], ["a required field left out", { title: "Erste", status: "draft" }], ["an unknown field", { ...NOTE, colour: "red" }]])("refuse %s alike", async (_, body) => {
+    const { instance, counted } = await boot();
+    const id = randomUUID();
+    for (const step of ["content.planImport:notes?origin=new", "content.createWithId:notes?origin=import"]) {
+      expect((await run([step], { params: { id }, body }, instance)).status, step).toBe(400);
+    }
+    expect(counted.writes).toBe(0);
+  });
+
+  it("compare an entry that is stored by what it names, as an update does", async () => {
+    const { instance } = await boot();
+    const id = randomUUID();
+    await instance.imports.createWithId("notes", id, NOTE);
+    expect((await run(["content.planImport:notes?origin=new"], { params: { id }, body: { title: "Zweite" } }, instance)).status).toBe(200);
+  });
+
+  it.each(["content.createWithId:notes?origin=new", "content.createWithId:notes?origin=import&x=1", "content.planImport:notes?origin=import", "content.planImport:notes?draft=true"])("fail the boot for the argument of %s", async (step) => {
+    const { instance } = await boot();
+    await expect(async () => run([step], { params: { id: randomUUID() }, body: NOTE }, instance)).rejects.toThrow(/the one argument after the type is origin=/);
+  });
+});

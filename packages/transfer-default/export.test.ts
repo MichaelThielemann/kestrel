@@ -320,6 +320,42 @@ describe("transfer/default export", () => {
     expect(users.find((entry) => entry.username === "clara")).toMatchObject({ id: site.clara, roles: ["editor"] });
   });
 
+  it("carries a draft whose required texts were cleared, in every language that still holds something, and the references to it", async () => {
+    const source = await boot();
+    const admin = await user(source, "admin", ["admin"]);
+    const { pages } = await seed(source, admin);
+    await run(source, "seedPageUpdate", { params: { id: pages.team }, body: { title: null }, payload: { locale: "de" } });
+    await run(source, "seedPageUpdate", { params: { id: pages.home }, body: { title: null }, payload: { locale: "de" } });
+    const headers = { "x-user-id": admin };
+    const { id, job } = await exported(source, headers, { content: ["pages"] });
+    const file = await download(source, headers, id, Number(job.parts));
+    const entries = lines(unzipSync(file), "content/pages.jsonl");
+    expect(entries.map((entry) => entry.id).sort()).toEqual(Object.values(pages).sort());
+    expect(entries.find((entry) => entry.id === pages.team)?.locales).toEqual({ de: { title: null, parent: pages.home, related: null } });
+    expect(entries.find((entry) => entry.id === pages.home)?.locales).toEqual({ en: { title: "Home", parent: null, related: pages.team } });
+
+    const target = await boot();
+    const owner = { "x-user-id": await user(target, "owner", ["admin"]) };
+    const report = await migrate(target, owner, file);
+    expect(report.map((entry) => entry.outcome).sort()).toEqual(["created", "created", "created"]);
+    const page = async (pageId: string, locale = "de") => record(expectOk(await target.contracts.get(CONTENT).get("pages", pageId, { locale })));
+    expect(await page(pages.team)).toMatchObject({ title: null, parent: pages.home });
+    expect(await page(pages.contact)).toMatchObject({ title: "Kontakt", parent: pages.team });
+    expect(await page(pages.home, "en")).toMatchObject({ title: "Home", related: pages.team });
+  });
+
+  it("takes no text of the default language for a translation where the read fills empty fields with it", async () => {
+    const read = [definePipeline({ name: "listFilledPages", steps: [...signedIn, "authz.require:pages.manage", "content.list:pages?fallback=true"] })];
+    const source = await boot({ read, exports: EXPORTS.map((route) => (route.pipeline === "exportPages" ? { ...route, read: "listFilledPages" } : route)) });
+    const admin = await user(source, "admin", ["admin"]);
+    const { pages } = await seed(source, admin);
+    const headers = { "x-user-id": admin };
+    const { id, job } = await exported(source, headers, { content: ["pages"] });
+    const entries = lines(unzipSync(await download(source, headers, id, Number(job.parts))), "content/pages.jsonl");
+    expect(Object.keys(record(entries.find((entry) => entry.id === pages.team)?.locales))).toEqual(["de"]);
+    expect(Object.keys(record(entries.find((entry) => entry.id === pages.home)?.locales))).toEqual(["de", "en"]);
+  });
+
   it("carries the origin of a media text through an export and a migration, in its locale only", async () => {
     const source = await boot();
     const admin = await user(source, "admin", ["admin"]);

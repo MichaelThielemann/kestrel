@@ -49,7 +49,7 @@ describe("deriveTransferPipelines", () => {
       "authz.require:pages.write",
       "validate.check:pages.body",
       "project.audit",
-      { atomic: ["workflow.guard:pages?origin=import", "references.check:pages", "content.createWithId:pages", "site.indexPath:pages"] },
+      { atomic: ["workflow.guard:pages?origin=import", "references.check:pages", "content.createWithId:pages?origin=import", "site.indexPath:pages"] },
       "site.announcePaths",
       "events.emit:page.created",
     ]);
@@ -59,7 +59,7 @@ describe("deriveTransferPipelines", () => {
 
   it("checks with the steps known to write nothing, the owning module's plan steps and transfer.recordCheck, and names the steps it leaves out", () => {
     const derived = deriveTransferPipelines(SAVE, ROUTES, { moduleOf });
-    expect(steps("checkCreatePage")).toEqual(["transfer.loadEntry:importCreatePage", "authn.identifyActor", "references.remap:pages", "authz.requireRole", "authz.require:pages.write", "validate.check:pages.body", "content.planImport:pages", "site.planImport:pages", "transfer.recordCheck"]);
+    expect(steps("checkCreatePage")).toEqual(["transfer.loadEntry:importCreatePage", "authn.identifyActor", "references.remap:pages", "authz.requireRole", "authz.require:pages.write", "validate.check:pages.body", "content.planImport:pages?origin=new", "site.planImport:pages", "transfer.recordCheck"]);
     expect(steps("checkMedia")).toEqual(["transfer.loadEntry:importMedia", "authn.identifyActor", "authz.require:media.write", "sanitize.svg", "media.planImport", "transfer.recordCheck"]);
     expect(steps("checkUser")).toEqual(["transfer.loadEntry:importUser", "authn.identifyActor", "authz.require:users.manage", "authz.validateRoles:roles", "authn.planImport", "transfer.recordCheck"]);
     expect(derived.notChecked).toContainEqual({ pipeline: "checkCreatePage", step: "project.audit" });
@@ -81,11 +81,11 @@ describe("deriveTransferPipelines", () => {
     ];
     const derived = deriveTransferPipelines(save, routes, { moduleOf });
     const of = (name: string) => derived.pipelines.find((pipeline) => pipeline.name === name)?.steps.flatMap((step) => (isAtomicGroup(step) ? step.atomic : [step]));
-    expect(of("importCreatePage")).toEqual(expect.arrayContaining([`${judge}&origin=import`, "content.createWithId:pages"]));
+    expect(of("importCreatePage")).toEqual(expect.arrayContaining([`${judge}&origin=import`, "content.createWithId:pages?origin=import"]));
     expect(of("importUpdatePage")).toContain(`${judge}&origin=import`);
     expect(of("importSetSettings")).toContain("content.complete:settings?origin=import");
     const plan = "content.planComplete:pages?status=published&initial=draft";
-    expect(of("checkCreatePage")?.slice(-4)).toEqual(["content.planImport:pages", `${plan}&guarded=true`, "site.planImport:pages", "transfer.recordCheck"]);
+    expect(of("checkCreatePage")?.slice(-4)).toEqual(["content.planImport:pages?origin=new", `${plan}&guarded=true`, "site.planImport:pages", "transfer.recordCheck"]);
     expect(of("checkUpdatePage")).toContain(plan);
     expect(of("checkSetSettings")).toContain("content.planComplete:settings");
     expect(derived.notChecked.filter(({ step }) => step.startsWith("content."))).toEqual([]);
@@ -144,7 +144,7 @@ describe("deriveTransferPipelines", () => {
   it("checks a step by the module that registers it, not by its name", () => {
     const foreign = moduleOfSteps([{ name: "acme/authz", steps: ["authz.requireRole", "authz.require"] }, { name: "validate/jsonschema", steps: ["validate.check"] }]);
     const derived = deriveTransferPipelines(SAVE, ROUTES, { moduleOf: foreign });
-    expect(derived.pipelines.find((pipeline) => pipeline.name === "checkCreatePage")?.steps).toEqual(["transfer.loadEntry:importCreatePage", "authn.identifyActor", "references.remap:pages", "validate.check:pages.body", "content.planImport:pages", "site.planImport:pages", "transfer.recordCheck"]);
+    expect(derived.pipelines.find((pipeline) => pipeline.name === "checkCreatePage")?.steps).toEqual(["transfer.loadEntry:importCreatePage", "authn.identifyActor", "references.remap:pages", "validate.check:pages.body", "content.planImport:pages?origin=new", "site.planImport:pages", "transfer.recordCheck"]);
     expect(derived.notChecked).toContainEqual({ pipeline: "checkCreatePage", step: "authz.require:pages.write" });
   });
 

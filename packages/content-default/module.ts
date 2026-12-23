@@ -21,6 +21,8 @@ import { expectStep } from "./expect.step.ts";
 import { planCompleteStep } from "./complete.plan.ts";
 import { completeStep, completeTexts, INCOMPLETE_OUTPUT } from "./complete.step.ts";
 import { checkCompleteWiring } from "./complete.wiring.ts";
+import { refusesEmpty, type Presence } from "./modelRules.ts";
+import { originArgument } from "./origins.ts";
 import { expectedOf, idsOf, listOptions, localeOf, payloadOf } from "./request.ts";
 import { assertNoFallbackWithFilter, emptyDocument } from "./stepDefaults.ts";
 import { TRANSLATION_REFUSALS_STEP, translationRefusalsArgument, translationRefusalsStep } from "./translationRefusals.ts";
@@ -79,6 +81,7 @@ function argumentProblems(model: ContentModel, type: string, raw: Record<string,
 
 const FILTERED = new Set(["get", "list"]);
 const GUARDED = new Set(["set", "update", "removeTranslation", "markTranslationCurrent"]);
+const WITH_ORIGIN = new Set(["createWithId", "planImport"]);
 const EXPECTED = "expectedUpdatedAt";
 
 type WriteArgument = { type: string; required: boolean };
@@ -118,7 +121,7 @@ function listFilterSpec(model: ContentModel, arg: string): FilterSpec | undefine
 
 function checked<S>(content: ContentInstance, verb: string, build: (arg: string) => S): (arg: string) => S {
   return (arg: string) => {
-    const { target, raw } = FILTERED.has(verb) ? parseStepArgument(arg) : GUARDED.has(verb) ? { target: writeArgument(verb, arg).type, raw: {} } : { target: arg, raw: {} };
+    const { target, raw } = FILTERED.has(verb) ? parseStepArgument(arg) : GUARDED.has(verb) ? { target: writeArgument(verb, arg).type, raw: {} } : { target: WITH_ORIGIN.has(verb) ? parseStepArgument(arg).target : arg, raw: {} };
     const problems = argumentProblems(content.model(), target, raw, verb);
     if (problems.length > 0) throw new KestrelBootError("content/default", `content.${verb}:${arg}: ${problems.join("; ")}`, "step-argument");
     return build(arg);
@@ -136,15 +139,14 @@ function assertTranslatable(content: ContentInstance, step: string, type: string
 function describeContent(content: ContentInstance) {
   const model = content.model();
   const docSchema = (type: string): JsonSchema => documentSchema(model, type);
-  const writeSchema = (type: string, mode: "create" | "update"): JsonSchema => {
+  const writeSchema = (type: string, presence: Presence): JsonSchema => {
     const fields = model.types[type]?.fields ?? {};
     const properties: Record<string, JsonSchema> = {};
     const required: string[] = [];
     for (const [name, raw] of Object.entries(fields)) {
       const def = contentFieldDefinition(raw);
-      const nullable = mode === "update" ? !(content.rejectNullRequired && def.required && !def.localized) : !def.required;
-      properties[name] = fieldSchema(raw, nullable);
-      if (mode === "create" && def.required) required.push(name);
+      properties[name] = fieldSchema(raw, !refusesEmpty(def, null, presence, content.rejectNullRequired));
+      if (refusesEmpty(def, undefined, presence, content.rejectNullRequired)) required.push(name);
     }
     if (model.locales) properties.locale = { type: "string", enum: model.locales };
     const schema: JsonSchema = { type: "object", properties, additionalProperties: false };
@@ -195,10 +197,10 @@ function describeContent(content: ContentInstance) {
     create: (arg: string) => ({ effect: "write" as const, summary: `Create a ${typeOf(arg)}`, reads: [], writes: ["result"], input: writeSchema(typeOf(arg), "create"), query: localeQuery(), output: docSchema(typeOf(arg)), errors: { 400: "validation failed", 409: "a document with that id already exists" }, atomicSafe: true }),
     createWithId: (arg: string) => ({
       effect: "write" as const,
-      summary: `Create a ${typeOf(arg)} under params.id, which must be a lower-case UUID; otherwise exactly content.create`,
+      summary: `Create a ${typeOf(arg)} under params.id, which must be a lower-case UUID; ${originArgument("createWithId", arg).origin === "import" ? "a required field may be null where an update may set it to null" : "otherwise exactly content.create"}`,
       reads: ["params.id"],
       writes: ["result"],
-      input: writeSchema(typeOf(arg), "create"),
+      input: writeSchema(typeOf(arg), originArgument("createWithId", arg).origin === "import" ? "draft" : "create"),
       query: localeQuery(),
       output: docSchema(typeOf(arg)),
       errors: { 400: "validation failed, or params.id is not a lower-case UUID", 409: "the id is taken (`details.reason` `exists`)" },
@@ -206,7 +208,7 @@ function describeContent(content: ContentInstance) {
     }),
     planImport: (arg: string) => ({
       effect: "read" as const,
-      summary: `Compare a ${typeOf(arg)} to import with the stored document of params.id, else with the one holding the same value in a unique field, and write the verdict to importCheck; writes nothing else`,
+      summary: `Compare a ${typeOf(arg)} to import with the stored document of params.id, else with the one holding the same value in a unique field, and write the verdict to importCheck${originArgument("planImport", arg).origin === "new" ? "; when none is stored, refuse what content.createWithId with origin=import refuses" : ""}; writes nothing else`,
       reads: model.types[typeOf(arg)]?.kind === "single" ? [] : ["params.id"],
       writes: ["importCheck"],
       input: writeSchema(typeOf(arg), "update"),
@@ -413,18 +415,24 @@ export default defineModule({
       if (isErr(created)) return ctx.fail(created.error);
       return ok({ ...ctx, result: created.value });
     })),
-    createWithId: stepFactory(checked(content, "createWithId", (type: string) => async (ctx: Context) => {
-      if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
-      const created = await content.imports.createWithId(type, ctx.params.id, payloadOf(ctx), localeOf(ctx));
-      if (isErr(created)) return ctx.fail(created.error);
-      return ok({ ...ctx, result: created.value });
+    createWithId: stepFactory(checked(content, "createWithId", (arg: string) => {
+      const { type, origin } = originArgument("createWithId", arg);
+      return async (ctx: Context) => {
+        if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+        const created = await content.imports.createWithId(type, ctx.params.id, payloadOf(ctx), { ...localeOf(ctx), draft: origin === "import" });
+        if (isErr(created)) return ctx.fail(created.error);
+        return ok({ ...ctx, result: created.value });
+      };
     })),
-    planImport: stepFactory(checked(content, "planImport", (type: string) => async (ctx: Context) => {
+    planImport: stepFactory(checked(content, "planImport", (arg: string) => {
+      const { type, origin } = originArgument("planImport", arg);
       const single = content.model().types[type]?.kind === "single";
-      if (!single && !ctx.params.id) return ctx.fail("VALIDATION", "missing id");
-      const planned = await content.imports.planImport(type, single ? undefined : ctx.params.id, payloadOf(ctx), localeOf(ctx));
-      if (isErr(planned)) return ctx.fail(planned.error);
-      return ok({ ...ctx, importCheck: planned.value });
+      return async (ctx: Context) => {
+        if (!single && !ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+        const planned = await content.imports.planImport(type, single ? undefined : ctx.params.id, payloadOf(ctx), { ...localeOf(ctx), creates: origin === "new" });
+        if (isErr(planned)) return ctx.fail(planned.error);
+        return ok({ ...ctx, importCheck: planned.value });
+      };
     })),
     set: stepFactory(checked(content, "set", (arg: string) => async (ctx: Context) => {
       const { type } = writeArgument("set", arg);

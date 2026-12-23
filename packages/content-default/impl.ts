@@ -14,7 +14,7 @@ import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferC
 import { collectionIndexes, type TypeIndexes } from "./indexes.ts";
 import { check, FIELD_STORAGE } from "./check.ts";
 import { loadModelPlan, refuseStoredValues, settleRenames, writeModel, type Acknowledgements, type ModelFinding } from "./model.ts";
-import { SYSTEM_FIELDS, validateModel } from "./modelRules.ts";
+import { SYSTEM_FIELDS, validateModel, refusesEmpty, type Presence } from "./modelRules.ts";
 import { createContentTrash, type ContentTrash, type TrashOptions } from "./trash.ts";
 import type { ContentReason } from "./reasons.ts";
 export { CONTENT_REASONS, type ContentReason } from "./reasons.ts";
@@ -56,15 +56,20 @@ export interface GuardedWrites {
 
 /** The write and the check of `content/default` for documents taken from a file; neither is part of `content@1`. */
 export interface ImportWrites {
-  /** `create` under the given `id`, which must be a lower-case UUID (else `VALIDATION`); a taken id is `CONFLICT` with `details.reason: "exists"`. */
-  createWithId(type: string, id: string, data: Record<string, unknown>, options?: LocaleOptions): Promise<Result<ContentDocument, ContentError>>;
+  /**
+   * `create` under the given `id`, which must be a lower-case UUID (else `VALIDATION`); a taken id is `CONFLICT` with
+   * `details.reason: "exists"`. With `draft` it takes a `null` in a required field where an update takes it: not in a
+   * field without languages under `rejectNullRequired`.
+   */
+  createWithId(type: string, id: string, data: Record<string, unknown>, options?: LocaleOptions & { draft?: boolean }): Promise<Result<ContentDocument, ContentError>>;
   /**
    * Compares `data` with the stored document of `id` (the one document of a single type), else with the document
    * holding the same value in a unique field, and answers the verdict. Only the fields `data` names are compared, in
    * the given locale; a field `data` leaves out is not compared and not required, so a translation of a stored
-   * document can be checked too. Writes nothing.
+   * document can be checked too; only a single type, which `set` replaces as a whole, needs every required one. With
+   * `creates`, an entry that nothing is stored for is refused as `createWithId` with `draft` refuses it. Writes nothing.
    */
-  planImport(type: string, id: string | undefined, data: Record<string, unknown>, options?: LocaleOptions): Promise<Result<ImportCheck, ContentError>>;
+  planImport(type: string, id: string | undefined, data: Record<string, unknown>, options?: LocaleOptions & { creates?: boolean }): Promise<Result<ImportCheck, ContentError>>;
 }
 
 /** What `removeTranslation` finds before it writes: no such translation, the last one of its document, or one it removes. */
@@ -134,7 +139,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
   await settleRenames(db, plan, rows);
   await writeModel(db, plan, rows);
 
-  const validate = (typeName: string, data: Record<string, unknown>, mode: "create" | "update", localeOptions?: LocaleOptions): Validation => {
+  const validate = (typeName: string, data: Record<string, unknown>, presence: Presence, localeOptions?: LocaleOptions): Validation => {
     const type = typeOf(typeName);
     const errors: FieldError[] = [];
     if (localeOptions?.locale !== undefined && !locales.includes(localeOptions.locale)) errors.push({ field: "locale", message: `unknown locale "${localeOptions.locale}"` });
@@ -147,7 +152,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       const def = contentFieldDefinition(raw);
       const value = data[field];
       if (value === undefined || value === null) {
-        if (def.required && (mode === "create" || (rejectNullRequired && value === null && !def.localized))) errors.push({ field, message: "required" });
+        if (refusesEmpty(def, value, presence, rejectNullRequired)) errors.push({ field, message: "required" });
         else if (value === null) out[field] = null;
         continue;
       }
@@ -306,11 +311,11 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     return ok(fromRow(typeName, row.value, locale.value));
   };
 
-  const createDocument = async (typeName: string, data: Record<string, unknown>, options: LocaleOptions | undefined, id: string | undefined): Promise<Result<ContentDocument, ContentError>> => {
+  const createDocument = async (typeName: string, data: Record<string, unknown>, options: LocaleOptions | undefined, id: string | undefined, presence: Presence = "create"): Promise<Result<ContentDocument, ContentError>> => {
     if (typeOf(typeName).kind !== "multi") throw new Error(`content/default: create() is only for multi types, "${typeName}" is single (use set)`);
     const locale = localeOf(options);
     if (isErr(locale)) return locale;
-    const validation = validate(typeName, data, "create", options);
+    const validation = validate(typeName, data, presence, options);
     if (!validation.ok) return fieldFailure(typeName, validation.errors);
     const fields = validation.data;
     const unique = await assertUnique(typeName, fields, locale.value);
@@ -353,13 +358,16 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     if (id !== undefined && !isGeneratedId(id)) return err(failure("VALIDATION", `content/default: the id of a ${typeName} taken from outside must be a lower-case UUID`));
     const locale = localeOf(options);
     if (isErr(locale)) return locale;
-    const validation = validate(typeName, data, "update", options);
+    const validation = validate(typeName, data, typeOf(typeName).kind === "single" ? "create" : "update", options);
     if (!validation.ok) return fieldFailure(typeName, validation.errors);
     const fields = validation.data;
     const match = await matchingDocument(typeName, id, fields, locale.value);
     if (isErr(match)) return match;
     const { stored, clash } = match.value;
-    if (stored === null) return ok({ status: "new" });
+    if (stored === null) {
+      const first = options?.creates === true ? validate(typeName, data, "draft", options) : validation;
+      return first.ok ? ok({ status: "new" }) : fieldFailure(typeName, first.errors);
+    }
     if (clash) return ok({ status: "conflict", existingId: stored.id, reason: "unique" });
     const current: Record<string, unknown> = fromRow(typeName, stored, locale.value);
     const same = Object.keys(fields).every((field) => deepEqual(fields[field] ?? null, current[field] ?? null));
@@ -535,7 +543,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
 
     removeTranslation: (typeName, id, locale) => removeTranslationOf(typeName, id, locale, undefined),
     imports: {
-      createWithId: (typeName, id, data, options) => (isGeneratedId(id) ? createDocument(typeName, data, options, id) : Promise.resolve(err(failure("VALIDATION", `content/default: the id of a ${typeName} taken from outside must be a lower-case UUID`)))),
+      createWithId: (typeName, id, data, options) => (isGeneratedId(id) ? createDocument(typeName, data, options, id, options?.draft === true ? "draft" : "create") : Promise.resolve(err(failure("VALIDATION", `content/default: the id of a ${typeName} taken from outside must be a lower-case UUID`)))),
       planImport,
     },
     translations,

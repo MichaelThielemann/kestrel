@@ -54,6 +54,8 @@ read pipeline's other steps unchanged, its permission checks and `authz.fields` 
 locales; `transfer.advance` raises one chunk at a time, as large as the `limit` maximum the read steps declare, retries
 a chunk that fails transiently and fails the export, naming the member, when a read is refused. Media files come from
 `media@1`, framing from the media list (with `images.attach` in it); trashed media are not listed and not exported.
+A document is in the file with every language that holds a text or a state of its own, complete or not, and with the
+default language when no language is complete, so a draft with cleared required fields is not lost.
 When every read is done the rows are packed into a ZIP archive in the transfer format, every entry checked against the
 schema the import reads it with, compressed while it is written into blobs of `exportPartBytes`. `transfer.exportPart`
 answers one part as binary to the user who started the export, and no one else, since the archive holds what that
@@ -148,6 +150,13 @@ again. The job's `broken: { total, areas }` counts, from the same planning, the 
 `includeBroken` skips with reason `broken-reference` (links or media ids in a body that point at nothing), in total and
 per area of `summary`, whatever the `conflictMode`; a client offers `includeBroken` and warns about it when `total` is
 above 0, without paging through the report. Like `overwrite`, it is `null` before the check pass and for an export.
+
+**Drafts with cleared required fields.** An import takes what saving a draft on this site takes: `null` in a localized
+required field arrives, `null` in a field without languages only where `content-default` runs with
+`rejectNullRequired: false`. A required field the file leaves out, and one that is `null` in a single, is refused. The check
+pass names what is refused as `invalid`, with the fields in the entry's failure. One refusal shows only in the report of the
+import: `completeWhen` of a type whose save pipelines run no `content.complete`, since the state an entry is written in may
+change on the way.
 
 **Entries with empty required fields.** Where the save pipelines run `content.complete` (see the content-default README,
 § Required fields of live content), an import puts no empty required field into live content, and an incomplete entry does

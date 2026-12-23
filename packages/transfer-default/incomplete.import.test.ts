@@ -53,6 +53,7 @@ const TYPES = {
   articles: { kind: "multi" as const, fields: { title, status } },
   news: { kind: "multi" as const, fields: { title, status: { ...status, localized: true } } },
   settings: { kind: "single" as const, fields: { title } },
+  notes: { kind: "multi" as const, fields: { title, owner: { type: "text" as const, required: true } } },
 };
 
 const upper = (name: string): string => `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
@@ -64,6 +65,8 @@ const SAVE: PipelineDefinition[] = [
     definePipeline({ name: `create${upper(type)}`, steps: ["authn.requireUser", "authz.requireRole", { atomic: [`content.complete:${type}?${STATE}&origin=new`, `content.create:${type}`] }] }),
     definePipeline({ name: `update${upper(type)}`, steps: ["authn.requireUser", "authz.requireRole", { atomic: [`content.complete:${type}?${STATE}`, `content.update:${type}`] }] }),
   ]),
+  definePipeline({ name: "createNote", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.create:notes"] }] }),
+  definePipeline({ name: "updateNote", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.update:notes"] }] }),
   definePipeline({ name: "setSettings", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.complete:settings", "content.set:settings"] }] }),
 ];
 
@@ -74,6 +77,8 @@ const ROUTES: TransferRoute[] = [
     { pipeline: `importCreate${upper(collection)}`, save: `create${upper(collection)}`, kind: "create", collection },
     { pipeline: `importUpdate${upper(collection)}`, save: `update${upper(collection)}`, kind: "update", collection },
   ]),
+  { pipeline: "importCreateNote", save: "createNote", kind: "create", collection: "notes" },
+  { pipeline: "importUpdateNote", save: "updateNote", kind: "update", collection: "notes" },
   { pipeline: "importSetSettings", save: "setSettings", kind: "set", collection: "settings" },
 ];
 
@@ -97,14 +102,14 @@ afterEach(async () => {
   for (const kestrel of booted.splice(0)) await kestrel.stop();
 });
 
-async function boot(): Promise<Kestrel> {
+async function boot(content: Record<string, unknown> = {}): Promise<Kestrel> {
   const derived = deriveTransferPipelines(SAVE, ROUTES, LOOKUP);
   const kestrel = await bootKestrel({
     config: {
       modules: [
         { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
         { use: "./blobstore.ts", config: {} },
-        { use: "@michaelthielemann/kestrel-content-default", config: { locales: ["de", "en"], defaultLocale: "de", types: TYPES } },
+        { use: "@michaelthielemann/kestrel-content-default", config: { locales: ["de", "en"], defaultLocale: "de", types: TYPES, ...content } },
         { use: "@michaelthielemann/kestrel-references-default", config: { targets: { pages: { content: "pages" } } } },
         { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { publisher: ["pages.*"] } } },
         { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
@@ -139,12 +144,13 @@ interface File {
   pages?: Record<string, Locales>;
   articles?: Record<string, Locales>;
   news?: Record<string, Locales>;
+  notes?: Record<string, Locales>;
   settings?: Locales;
 }
 
 function transferFile({ settings, ...collections }: File): Uint8Array {
   const multi = Object.entries(collections).map(([name, documents]) => [name, Object.entries(documents).map(([id, locales]) => ({ id, locales }))] as const);
-  const areas = Object.fromEntries(multi.map(([name, documents]) => [name, { kind: "multi", locales: ["de", "en"], fields: { title: "text", status: "enum" }, count: documents.length }]));
+  const areas = Object.fromEntries(multi.map(([name, documents]) => [name, { kind: "multi", locales: ["de", "en"], fields: name === "notes" ? { title: "text", owner: "text" } : { title: "text", status: "enum" }, count: documents.length }]));
   const content: Record<string, unknown> = { ...Object.fromEntries(multi), ...(settings === undefined ? {} : { settings: [{ locales: settings }] }) };
   const single = settings === undefined ? {} : { settings: { kind: "single", locales: ["de", "en"], fields: { title: "text" }, count: 1 } };
   const manifest = { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: "2026-12-01T10:00:00.000Z", areas: { content: { ...areas, ...single }, users: { count: 0 } } };
@@ -304,5 +310,51 @@ describe("transfer/default importing entries with empty required fields", () => 
     expect(outcomes(entries)).toEqual(["skipped: incomplete"]);
     expect(entries[0]?.problems.incomplete).toEqual({ action: "skip", gaps: [{ locale: "de", paths: ["/title"], total: 1 }], total: 1 });
     expect(await job.stored("news", ONE)).toMatchObject({ title: "Alt", status: "published" });
+  });
+});
+
+describe("transfer/default importing drafts whose required fields were cleared", () => {
+  const CLEARED = { title: null, owner: "Ada" };
+
+  it("lets a draft arrive under its id, in each language, as a save of the draft would leave it", async () => {
+    const job = await Job.checked(await boot(), { notes: { [ONE]: { de: CLEARED, en: { title: "Full", owner: "Ada" } }, [TWO]: { en: CLEARED, de: { title: "Voll", owner: "Ada" } } } });
+    expect((await job.report()).map((entry) => entry.check)).toEqual(["new", "new", "new", "new"]);
+    expect(outcomes(await job.confirm())).toEqual(["created", "updated", "created", "updated"]);
+    expect(await job.stored("notes", ONE)).toMatchObject(CLEARED);
+    expect(await job.stored("notes", ONE, "en")).toMatchObject({ title: "Full" });
+    expect(await job.stored("notes", TWO)).toMatchObject({ title: "Voll" });
+  });
+
+  it.each([
+    ["owner", "null in a shared field", { title: "Voll", owner: null }],
+    ["owner", "a shared field the file leaves out", { title: "Voll" }],
+    ["title", "a localized field the file leaves out", { owner: "Ada" }],
+  ])("names %s in the check, which no save accepts empty: %s", async (field, _, de) => {
+    const job = await Job.checked(await boot(), { notes: { [ONE]: { de }, [TWO]: { de: CLEARED } } });
+    const checked = await job.report();
+    expect(checked.map((entry) => entry.check)).toEqual(["invalid", "new"]);
+    expect(checked[0]?.failure?.message).toContain(field);
+    expect(outcomes(await job.confirm())).toEqual(["skipped: check-failed", "created"]);
+  });
+
+  it("takes null in a shared field where the target lets a save clear it", async () => {
+    const job = await Job.checked(await boot({ rejectNullRequired: false }), { notes: { [ONE]: { de: { title: "Voll", owner: null } } } });
+    expect(outcomes(await job.confirm())).toEqual(["created"]);
+    expect(await job.stored("notes", ONE)).toMatchObject({ title: "Voll", owner: null });
+  });
+
+  it("lets a live entry with a cleared field arrive offline like one with an empty text", async () => {
+    const job = await Job.checked(await boot(), { news: { [ONE]: { de: { title: null, status: "published" } } } });
+    expect(await job.counts()).toEqual({ skipped: 0, offline: 1, offlineOverwrite: 1 });
+    expect(outcomes(await job.confirm())).toEqual(["created"]);
+    expect(await job.stored("news", ONE)).toMatchObject({ title: null, status: "draft" });
+  });
+
+  it("names in the check a single whose required field is null, since no save of a single accepts that", async () => {
+    const job = await Job.checked(await boot(), { settings: { de: { title: null } } });
+    const [entry] = await job.report();
+    expect(entry?.check).toBe("invalid");
+    expect(entry?.failure?.message).toMatch(/title/);
+    expect(outcomes(await job.confirm())).toEqual(["skipped: check-failed"]);
   });
 });

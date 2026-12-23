@@ -1449,6 +1449,12 @@ section and later are checked against the rule reference.
 - `workflow-default`: a missed schedule has the `details` of the condition that refused it where `workflow.status` has them,
   `blocked.details.locale`; they stood one level too deep, in `blocked.details.details.locale`. A schedule missed before the
   update keeps the old form until it is planned again or removed.
+- `transfer-default`, `content-default`: a draft whose localized required field was cleared survives an export and an
+  import. The export left out a document without a complete language, and the import refused `null` in such a field only
+  when it wrote the entry, so the id was missing and references to it broke. An import now takes what saving a draft takes,
+  and its check pass names what it will refuse for a required field, also a missing one and one of a single. The derived
+  pipelines run `content.createWithId` with `origin=import` and `content.planImport` with `origin=new`; without the
+  argument both steps are unchanged.
 - `transfer-default`: an import with `conflictMode` `overwrite` writes the translations of a stored document whose own entry
   it leaves out, for broken references or hidden blocks, as the report of the check announced. They were skipped as
   `parent-not-imported`.
