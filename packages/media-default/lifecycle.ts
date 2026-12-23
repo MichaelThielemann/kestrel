@@ -1,3 +1,4 @@
+import { errorData } from "@michaelthielemann/kestrel/logger";
 import { mediaTypeAllowed } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import { isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Runtime } from "./runtime.ts";
@@ -44,7 +45,7 @@ export function createLifecycle(rt: Runtime) {
     for (const id of interrupted) {
       try {
         const finished = await rt.removal.removeItem(id);
-        if (isErr(finished)) logger.error("media/default: could not finish an interrupted delete at start", { id, error: finished.error.message });
+        if (isErr(finished)) logger.error("media/default: could not finish an interrupted delete at start", { id, ...errorData(finished.error) });
       } catch (cause) {
         logger.error("media/default: could not finish an interrupted delete at start", { id, error: causeText(cause) });
       }

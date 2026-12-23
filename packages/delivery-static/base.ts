@@ -1,3 +1,4 @@
+import { errorData } from "@michaelthielemann/kestrel/logger";
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
@@ -58,7 +59,7 @@ export function createBase(rt: Runtime) {
   };
 
   const logged = (what: string, data: object) => (outcome: Result<void, DeliveryError>): void => {
-    if (isErr(outcome)) logger.error(`delivery/static: ${what}`, { ...data, error: outcome.error.message });
+    if (isErr(outcome)) logger.error(`delivery/static: ${what}`, { ...data, ...errorData(outcome.error) });
   };
 
   const recordingThrow = async <T, E>(run: () => Promise<Result<T, E>>, record: (failed: DeliveryError) => Promise<unknown>): Promise<Result<T, E>> => {

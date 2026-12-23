@@ -248,9 +248,10 @@ none), with the same text as `health()` including the note of the instance lock;
 status to an administrator can show it there. The module also writes one warning when the syncs fall behind and
 one info line when a sync succeeds again, with the fixed message texts `replication/sqlite: no sync has succeeded for
 several sync intervals; …` and `replication/sqlite: syncs succeed again` and the fields `since` (the last successful
-sync, or the start of the process) and, on the warning, `lastSyncError`. The check runs on a timer, so the warning
-also appears when a sync hangs and no further sync is called, and before the first sync has succeeded. Alert on the
-warning text when no administrator looks at the status.
+sync, or the start of the process) and, on the warning, `lastSyncError` with the `cause`, `code`, `reason` and `hint` of
+that failure; `cause` names the object. The check runs on a timer, so the warning also appears when a sync hangs and no
+further sync is called, and before the first sync has succeeded. Alert on the warning text when no administrator looks at
+the status.
 
 The optional `databaseSizeNoteBytes` has no default. When set, the size of the database file is measured after
 each successful sync, and `health()` adds a note, still `ok: true`, while it is larger than that many bytes:

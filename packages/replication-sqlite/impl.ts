@@ -12,7 +12,7 @@ import { storageFailure, storageReasonOf, wroteNothing } from "@michaelthieleman
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
-import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
+import { errorData, logWarn, silentLogger, type ErrorData, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { checksumDocument, checksumKey, signingOf, UNSIGNED_RESTORE, type Signing } from "./checksum.ts";
 import { backfillAttempted, guardDatabaseFiles, shipAfterLoss } from "./databaseFiles.ts";
@@ -664,7 +664,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   let cursor: WalCursor | null = null;
   let seq = 0;
   let lastSyncAt: number | null = null;
-  let lastSyncError: string | null = null;
+  let lastSyncFailure: ErrorData | null = null;
   let databaseBytes: number | null = null;
   let lag: { since: string; lastSyncAt: number | null } | null = null;
   const syncCalls: number[] = [];
@@ -1101,7 +1101,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       const next = unacknowledged[0] ?? "";
       const put = await blobs.put(markerKey(config.prefix, next, "applied"), content, { contentType: "application/json" });
       if (isErr(put)) {
-        logWarn(logger, "replication/sqlite: could not write applied.json for the reported restore; the next sync tries again", { generation: next, error: put.error.message });
+        logWarn(logger, "replication/sqlite: could not write applied.json for the reported restore; the next sync tries again", { generation: next, ...errorData(put.error) });
         return;
       }
       unacknowledged.shift();
@@ -1228,12 +1228,12 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     const result = exclusive(() => runSync(run))
       .then(
         (outcome) => {
-          lastSyncError = isErr(outcome) ? outcome.error.message : null;
+          lastSyncFailure = isErr(outcome) ? errorData(outcome.error) : null;
           watchSyncLag();
           return outcome;
         },
         (cause: unknown) => {
-          lastSyncError = cause instanceof Error ? cause.message : String(cause);
+          lastSyncFailure = errorData(cause);
           watchSyncLag();
           throw cause;
         },
@@ -1249,7 +1249,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     if (lag === null) {
       if (syncBehind() === null) return;
       lag = { since: new Date(lastSyncAt ?? startedAt).toISOString(), lastSyncAt };
-      logWarn(logger, SYNC_BEHIND_LOG, { since: lag.since, lastSyncError });
+      logWarn(logger, SYNC_BEHIND_LOG, { since: lag.since, lastSyncError: lastSyncFailure?.error ?? null, ...lastSyncFailure });
       return;
     }
     if (lastSyncAt === lag.lastSyncAt || syncBehind() !== null) return;
@@ -1265,7 +1265,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     if (interval <= 0 || now() - since < SYNC_INTERVALS_BEHIND * interval) return null;
     const parts = [lastSyncAt === null ? `replication/sqlite: no sync has succeeded since this process started at ${new Date(since).toISOString()}` : `replication/sqlite: no sync has succeeded since ${new Date(since).toISOString()}`, `syncs are called about every ${Math.round(interval / 1000)} s`];
     if (current?.run.started === true) parts.push("a sync is still running");
-    if (lastSyncError !== null) parts.push(`the last one failed: ${lastSyncError}`);
+    if (lastSyncFailure !== null) parts.push(`the last one failed: ${lastSyncFailure.error}`);
     parts.push("a start on a fresh disk restores the replica as of the last successful sync");
     return parts.join("; ");
   };

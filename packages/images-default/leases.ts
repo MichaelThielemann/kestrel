@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import { errorData } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
 import type { ItemLease, Lease, Variant } from "./types.ts";
@@ -202,7 +203,7 @@ export function createLeases(rt: Runtime) {
     for (let round = 0; round < SERVE_ROUNDS; round += 1) {
       const served = serving ? await converge(lease) : ok(undefined);
       if (isErr(served)) {
-        logger.error(`images: media/${lease.mediaId} could not be placed again before its render`, { mediaId: lease.mediaId, error: served.error.message });
+        logger.error(`images: media/${lease.mediaId} could not be placed again before its render`, { mediaId: lease.mediaId, ...errorData(served.error) });
         break;
       }
       const left = await db.updateMany<ItemLease>(ITEMS, { mediaId: lease.mediaId, writer: lease.token, request: lease.request }, letGoPatch(lease, keepAsking));
@@ -245,7 +246,7 @@ export function createLeases(rt: Runtime) {
       const converged = await converge(lease, slot);
       if (isErr(converged)) {
         if (serves) return letGo(lease, converged, true);
-        logger.error(`images: media/${lease.mediaId} could not be placed and rendered again`, { mediaId: lease.mediaId, error: converged.error.message });
+        logger.error(`images: media/${lease.mediaId} could not be placed and rendered again`, { mediaId: lease.mediaId, ...errorData(converged.error) });
         return letGo(lease, done, true);
       }
     }
@@ -294,7 +295,7 @@ export function createLeases(rt: Runtime) {
   function follow(mediaId: string, what: string, work: Promise<Result<unknown, KestrelError>>): void {
     const promise = work.then(
       (done) => {
-        if (isErr(done)) logger.error(`images: background ${what} for ${mediaId} failed`, { mediaId, error: done.error.message });
+        if (isErr(done)) logger.error(`images: background ${what} for ${mediaId} failed`, { mediaId, ...errorData(done.error) });
       },
       (cause: unknown) => {
         logger.error(`images: background ${what} for ${mediaId} failed`, { mediaId, error: errorMessage(cause) });

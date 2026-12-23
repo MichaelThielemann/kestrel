@@ -320,7 +320,7 @@ export function createSync(rt: Runtime) {
     const detecting = rt.removal.removeRowsOfGoneItems()
       .then(
         (swept) => {
-          if (isErr(swept)) logger.error("images: could not remove the variants of items that are no longer ready", { error: swept.error.message });
+          if (isErr(swept)) logger.error("images: could not remove the variants of items that are no longer ready", errorData(swept.error));
         },
         (cause: unknown) => {
           logger.error("images: could not remove the variants of items that are no longer ready", { error: errorMessage(cause) });

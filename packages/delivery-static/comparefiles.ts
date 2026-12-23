@@ -25,7 +25,7 @@ export interface FileComparison {
   /** Whether a file held something its record does not name. It is in the record since, so the record of a written file no longer tells what the file holds, and one that is not written can be removed. */
   found: boolean;
   /** The files the store did not answer for; the next comparison reads them again. */
-  unread: Array<{ key: string; error: string }>;
+  unread: Array<{ key: string; error: KestrelError }>;
 }
 
 /** The names of the files below `directory` that start with `start`, each once with its gzip copy. */
@@ -81,7 +81,7 @@ export function createFileComparison(config: OwnedFilesConfig, deps: Pick<OwnedF
       if (record.some((version) => isUnderWay(version, deps.now(), config.claimTtlMs))) continue;
       const strange = await strangeIn(name, record, lapsed.value.get(name) ?? []);
       if (isErr(strange)) {
-        outcome.unread.push({ key: `${config.directory}${name}`, error: strange.error.message });
+        outcome.unread.push({ key: `${config.directory}${name}`, error: strange.error });
         continue;
       }
       let settled = true;

@@ -15,7 +15,7 @@ import { createContentDefault } from "@michaelthielemann/kestrel-content-default
 import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
 import { responseForRun } from "@michaelthielemann/kestrel";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
-import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { createDeliveryStatic, type Delivery } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
@@ -53,12 +53,19 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 
+interface Line {
+  message: string;
+  data: Record<string, unknown> | undefined;
+}
+
 async function harness(blobs: Blobstore, dependencies: Record<string, unknown> = { render: "events" }) {
+  const lines: Line[] = [];
+  const logger: Logger = { ...silentLogger, error: (message, data) => { lines.push({ message, data }); } };
   const db = createFakePersistence();
   const content = await createContentDefault(model, db);
   const config = configSchema.parse({ types: { pages: {} }, prefix: "site/", siteUrl: "https://example.org", robots: { policy: "allow" }, llms: { full: true }, search: { enabled: true }, data: { collections: { pages: { liveWhen: { status: "published" }, fields: ["title"] } } }, dependencies });
   const events = { emit: async () => {}, on: () => () => {} };
-  const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer, blobs, db, logger: silentLogger, events });
+  const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer, blobs, db, logger, events });
   instances.push(delivery);
   const publish = async (slug: string): Promise<string> => {
     const { id } = expectOk(await content.create("pages", { slug, title: slug, status: "published" }));
@@ -66,7 +73,7 @@ async function harness(blobs: Blobstore, dependencies: Record<string, unknown> =
     return id;
   };
   const status = async (): Promise<StaleStatus> => expectOk(await delivery.readStaleStatus());
-  return { content, delivery, publish, status, step: (name: string) => runPipeline(definePipeline({ name: "outage", steps: [name] }), {}, { modules: [{ module, instance: delivery }] }) };
+  return { content, delivery, publish, status, lines, step: (name: string, params: Record<string, string> = {}) => runPipeline(definePipeline({ name: "outage", steps: [name] }), { params }, { logger, modules: [{ module, instance: delivery }] }) };
 }
 
 async function until(check: () => Promise<boolean>): Promise<void> {
@@ -134,6 +141,50 @@ describe("an export while the store refuses the write", () => {
     broken = false;
     expectOk(await run(h.delivery));
     expect((await h.status()).exports[name]).toMatchObject({ error: null });
+  });
+});
+
+describe("the names of the stored files while the store fails", () => {
+  it.each([
+    ["delivery.readIndexFile:sitemap.xml", "site/sitemap.xml"],
+    ["delivery.readSearchIndex", "site/_search/"],
+  ])("%s answers the cause without the key, which only the log names", async (step, folder) => {
+    const blobs = createFakeBlobstore();
+    const h = await harness(blobs);
+    await h.publish("kontakt");
+    for (const [, , run] of EXPORTS) expectOk(await run(h.delivery));
+    const key = expectOk(await blobs.list(folder)).map((info) => info.key).find((candidate) => /\.(json|xml)$/.test(candidate)) ?? "";
+    blobs.failWith(Object.assign(new Error("permission denied"), { code: "EACCES" }));
+    const response = responseForRun(await h.step(step, { file: key.slice(folder.length) }));
+    expect(response.status).toBe(503);
+    expect(String(response.body)).toContain("could not read the file: access denied");
+    expect(String(response.body)).not.toContain("site/");
+    expect(h.lines.map((line) => line.data?.cause)).toContainEqual(expect.stringContaining(`"${key}"`));
+  });
+
+  it("the background loop logs the file that failed and the way out, and records neither", async () => {
+    const blobs = createFakeBlobstore();
+    const h = await harness(blobs, { render: "background", indexesDelayMs: 0, backoffSeconds: [0] });
+    const id = await h.publish("kontakt");
+    blobs.failWith(Object.assign(new Error("permission denied"), { code: "EACCES" }));
+    expectOk(await h.delivery.requestIndexes());
+    expectOk(await h.content.update("pages", id, { title: "Neu" }));
+    expectOk(await h.delivery.markAll("pages"));
+    const failedWith = (message: string): Line | undefined => h.lines.find((line) => line.message.includes(message));
+    const expected: Array<[message: string, key: string]> = [
+      ["the index export failed", "site/"],
+      ["the llms-full.txt export failed", "site/"],
+      ["the search index export failed", "site/"],
+      ["the data export failed", "site/_data/"],
+      ["re-render failed", "site/kontakt/"],
+    ];
+    await until(async () => expected.every(([message]) => failedWith(message) !== undefined));
+    for (const [message, key] of expected) {
+      const data = failedWith(message)?.data;
+      expect(data).toMatchObject({ reason: "storage-access-denied", hint: expect.any(String) as unknown, cause: expect.stringContaining(key) as unknown });
+      expect(data?.error).not.toContain("site/");
+    }
+    expect(JSON.stringify(await h.status())).not.toContain("site/");
   });
 });
 

@@ -1,4 +1,5 @@
 import { extname } from "node:path";
+import { errorData } from "@michaelthielemann/kestrel/logger";
 import { publicFormOf } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import { err, failure, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Runtime } from "./runtime.ts";
@@ -52,7 +53,7 @@ export function createReplace(rt: Runtime) {
       if (!(await claim.owns())) return outcome;
       for (const { key, previous, previousType } of written.reverse()) {
         const restored = previous === null ? await blobs.remove(key) : await blobs.put(key, previous, { contentType: previousType });
-        if (isErr(restored)) logger.error(`media/default: could not restore ${key} after a failed replacement of ${id}`, { id, key, error: restored.error.message });
+        if (isErr(restored)) logger.error(`media/default: could not restore ${key} after a failed replacement of ${id}`, { id, key, ...errorData(restored.error) });
       }
       return outcome;
     };

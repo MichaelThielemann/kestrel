@@ -1,6 +1,6 @@
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
-import { logWarn } from "@michaelthielemann/kestrel/logger";
+import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { DeliveryError, StateRow } from "./types.ts";
 import { INDEX_FILE, ORPHANS, ORPHAN_CANDIDATES, ORPHAN_SCAN, ORPHAN_SCAN_PATHS, PAGE, SITE_FILES, STATE, STATUS } from "./constants.ts";
@@ -225,7 +225,7 @@ export function createOrphans(rt: Runtime) {
         if (isErr(settledOwners)) return settledOwners;
       }
       if (failed !== null) {
-        logger.error("delivery/static: could not remove an orphaned output file", { path, keys, error: failed.message });
+        logger.error("delivery/static: could not remove an orphaned output file", { path, keys, ...errorData(failed) });
         return err(failed);
       }
       if (gone < keys.length) return ok(removed);

@@ -161,7 +161,7 @@ describe("replication/sqlite log lines when syncs fall behind", () => {
       expectErr(await repl.sync(), "TRANSIENT");
     }
     await timerTicks();
-    expect(lagLines()).toEqual([{ level: "warn", message: expect.stringContaining("no sync has succeeded") as unknown, data: { since: "2026-01-01T00:01:00.000Z", lastSyncError: "store answered 503 Slow Down" } }]);
+    expect(lagLines()).toEqual([{ level: "warn", message: expect.stringContaining("no sync has succeeded") as unknown, data: { since: "2026-01-01T00:01:00.000Z", lastSyncError: "store answered 503 Slow Down", error: "store answered 503 Slow Down", code: "TRANSIENT" } }]);
     blobs.mode = "working";
     advance(MINUTE);
     expectOk(await repl.sync());

@@ -4,7 +4,7 @@ import { statusIdOf, type OutputRef } from "./keys.ts";
 import type { DeliveryError, Flight, RenderOutcome, StatusRow, Target, Work } from "./types.ts";
 import { DEPENDENCY_SETS, REMARKABLE, STATUS } from "./constants.ts";
 import { hashesKnown, hashesOf, readsOf, sourceOf } from "./helpers.ts";
-import { logWarn } from "@michaelthielemann/kestrel/logger";
+import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
 
 export function createCommit(rt: Runtime) {
@@ -120,7 +120,7 @@ export function createCommit(rt: Runtime) {
         const failed = await rt.removal.removePending(ownId, target.path, pending, newKeys ?? before?.writtenKeys ?? null, hashed);
         for (const { entry, error } of failed) {
           const what = entry.own ? "files a re-render no longer writes" : leftPartway.includes(entry) ? "the files of a render that failed partway" : "the files of a path this output left";
-          logger.error(`delivery/static: could not remove ${what}, the recovery pass removes them`, { ...output, path: entry.path, error: error.message });
+          logger.error(`delivery/static: could not remove ${what}, the recovery pass removes them`, { ...output, path: entry.path, ...errorData(error) });
         }
         if (failed.length === 0) {
           const cleared = await db.updateMany<StatusRow>(STATUS, { id: ownId, version }, { pendingRemoval: null });
@@ -172,7 +172,7 @@ export function createCommit(rt: Runtime) {
       const settled: Result<unknown, DeliveryError> = work.upload === undefined ? ok() : await rt.removal.settleUpload({ ...work.upload, keys: Object.values(work.written) });
       if (isErr(settled)) {
         uploads.settled = false;
-        logger.error("delivery/static: could not remove the files of a render that lost, the recovery pass removes them", { ...output, path: work.renderPath, error: settled.error.message });
+        logger.error("delivery/static: could not remove the files of a render that lost, the recovery pass removes them", { ...output, path: work.renderPath, ...errorData(settled.error) });
       }
     }
     await dropOwnSet();

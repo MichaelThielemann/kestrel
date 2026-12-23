@@ -3,7 +3,7 @@ import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/tran
 import { canonicalMediaType, mediaTypeAllowed, mediaTypeEssence, verifiedMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { logWarn } from "@michaelthielemann/kestrel/logger";
+import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
 import type { Media, MediaError, MediaItem, MoveFailures, PreparedUpload, Upload, UploadedFile } from "./types.ts";
 import { COLLECTION, READY, SVG } from "./constants.ts";
@@ -58,7 +58,7 @@ export function createUploads(rt: Runtime) {
 
   const noteFailure = (outcome: MoveFailures, list: keyof MoveFailures, id: string, error: MediaError): void => {
     (outcome[list] ??= []).push({ id, message: error.message });
-    logger.error(`media/default: ${list === "failed" ? "could not move" : "could not update the public copy of"} ${id}: ${error.message}`, { id, error: error.message });
+    logger.error(`media/default: ${list === "failed" ? "could not move" : "could not update the public copy of"} ${id}: ${error.message}`, { id, ...errorData(error) });
   };
 
   const prepareUpload = (file: UploadedFile, folder: string, svgSanitized: boolean): Result<PreparedUpload, MediaError> => {
@@ -140,7 +140,7 @@ export function createUploads(rt: Runtime) {
       const copied = await blobs.put(rt.locations.copyKey(id, name), data, { contentType: rt.locations.publishedTypeOf({ id, key, contentType, svgSanitized: sanitized }) });
       if (isErr(copied)) {
         const removedBlob = await blobs.remove(key);
-        if (isErr(removedBlob)) logger.error(`media/default: could not delete blob ${key} after a failed public copy`, { id, key, error: removedBlob.error.message });
+        if (isErr(removedBlob)) logger.error(`media/default: could not delete blob ${key} after a failed public copy`, { id, key, ...errorData(removedBlob.error) });
         const marked = await db.updateOne(COLLECTION, id, { status: "failed", updatedAt: now() });
         if (isErr(marked)) logger.error(`media/default: could not mark ${id} as failed`, { id, key, error: marked.error.message });
         return copied;
@@ -152,10 +152,10 @@ export function createUploads(rt: Runtime) {
     if (ready.value === 0) {
       if (config.publicCopy !== undefined) {
         const droppedCopy = await blobs.remove(rt.locations.copyKey(id, name));
-        if (isErr(droppedCopy)) logger.error(`media/default: could not delete the copy of abandoned upload ${id}`, { id, key, error: droppedCopy.error.message });
+        if (isErr(droppedCopy)) logger.error(`media/default: could not delete the copy of abandoned upload ${id}`, { id, key, ...errorData(droppedCopy.error) });
       }
       const droppedBlob = await blobs.remove(key);
-      if (isErr(droppedBlob)) logger.error(`media/default: could not delete blob ${key} of abandoned upload ${id}`, { id, key, error: droppedBlob.error.message });
+      if (isErr(droppedBlob)) logger.error(`media/default: could not delete blob ${key} of abandoned upload ${id}`, { id, key, ...errorData(droppedBlob.error) });
       return err(failure("TRANSIENT", `media/default: the upload of ${name} took longer than uploadStaleAfterMs and was abandoned – upload it again`));
     }
     return ok({ item: rt.rows.resolveWith({ ...created.value, status: "ready", updatedAt: readyAt }, fallbackLocale), created: true });

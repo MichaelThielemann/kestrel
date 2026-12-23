@@ -1,5 +1,5 @@
 import { err, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
-import { logWarn } from "@michaelthielemann/kestrel/logger";
+import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import { INDEX_FILE_NAMES, isIndexFileName, readIndexFile, readSearchFile } from "./indexes.ts";
 import { searchFileName } from "./search.ts";
 import { ALL_OUTPUTS, BUILD, ORPHANS, PAGE, RESTORE, RESUME_MIN_AGE_MS, START_EXPORT_DELAY_MS, ROW_PAGE, STATE, STATUS, INDEXES_OUTCOME, LLMS_FULL_OUTCOME, MARKABLE, SEARCH_OUTCOME, WITHHELD_LISTED } from "./constants.ts";
@@ -30,7 +30,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
 
   const requestOutdated = async (rowsSwept: boolean, requested: ReadonlySet<string> = new Set()): Promise<ReadonlySet<string>> => {
     const outdated = await rt.exportfiles.outdated(rowsSwept);
-    if (isErr(outdated)) logger.error("delivery/static: could not tell whether the index files and the data files are behind, the next recovery pass looks again", { error: outdated.error.message });
+    if (isErr(outdated)) logger.error("delivery/static: could not tell whether the index files and the data files are behind, the next recovery pass looks again", errorData(outdated.error));
     if (rowsSwept && (isErr(outdated) || INDEX_OUTCOMES.some((id) => outdated.value.has(id)))) logged("could not record an index export request, a restart before the export loses it", {})(await rt.exportfiles.recordIndexesRequest());
     const due = new Set(isErr(outdated) ? [] : [...outdated.value].filter((id) => !requested.has(id)));
     for (const [id, what, request] of [
@@ -49,21 +49,21 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     let found = false;
     for (const compared of [...(await rt.exportfiles.indexFiles.compare()), await rt.datafiles.compare()]) {
       if (isErr(compared)) {
-        logger.error("delivery/static: could not compare the stored index, search and data files with their records, the next recovery pass tries again", { error: compared.error.message });
+        logger.error("delivery/static: could not compare the stored index, search and data files with their records, the next recovery pass tries again", errorData(compared.error));
         continue;
       }
       found ||= compared.value.found;
       const [first] = compared.value.unread;
-      if (first !== undefined) logger.error("delivery/static: could not read stored files to compare them with their records, because the blob store did not answer for them; the next recovery pass reads these again, and if it logs this too, check them in the store", { keys: compared.value.unread.map(({ key }) => key), error: first.error });
+      if (first !== undefined) logger.error("delivery/static: could not read stored files to compare them with their records, because the blob store did not answer for them; the next recovery pass reads these again, and if it logs this too, check them in the store", { keys: compared.value.unread.map(({ key }) => key), ...errorData(first.error) });
     }
     return found;
   };
 
   const removeLeftovers = async (): Promise<void> => {
     const indexesGone = await rt.exportfiles.indexFiles.removeLeftovers();
-    if (isErr(indexesGone)) logger.error("delivery/static: could not remove the index files that are no longer written, the next recovery pass tries again", { error: indexesGone.error.message });
+    if (isErr(indexesGone)) logger.error("delivery/static: could not remove the index files that are no longer written, the next recovery pass tries again", errorData(indexesGone.error));
     const leftGone = await rt.datafiles.removeLeftovers();
-    if (isErr(leftGone)) logger.error("delivery/static: could not remove the data files of a collection that is no longer listed, the next recovery pass tries again", { error: leftGone.error.message });
+    if (isErr(leftGone)) logger.error("delivery/static: could not remove the data files of a collection that is no longer listed, the next recovery pass tries again", errorData(leftGone.error));
   };
 
   return {
@@ -193,7 +193,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     },
     async resumeStale() {
       const settled = await rt.copies.settleCopies();
-      if (isErr(settled)) logger.error("delivery/static: could not settle the precompressed copies, the next recovery pass tries again", { error: settled.error.message });
+      if (isErr(settled)) logger.error("delivery/static: could not settle the precompressed copies, the next recovery pass tries again", errorData(settled.error));
       const released = await rt.scheduler.releaseExpiredClaims();
       if (isErr(released)) return released;
       const at = now();
@@ -201,7 +201,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       const resumed = await rt.removal.resumePending(at);
       if (isErr(resumed)) return resumed;
       const undelivered = await rt.undelivered.retireUndelivered();
-      if (isErr(undelivered)) logger.error("delivery/static: could not unpublish the outputs that are no longer delivered, the next recovery pass tries again", { error: undelivered.error.message });
+      if (isErr(undelivered)) logger.error("delivery/static: could not unpublish the outputs that are no longer delivered, the next recovery pass tries again", errorData(undelivered.error));
       const tombstones = await db.findMany<StatusRow>(STATUS, { state: "deleted", updatedAt: { lte: at - claimTtlMs }, pendingRemoval: null }, { limit: ROW_PAGE });
       if (isErr(tombstones)) return err(dbFailure(tombstones.error));
       for (const row of tombstones.value.items) {
@@ -246,9 +246,9 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       if (isErr(due)) return due;
       const requested = await requestOutdated(rowsSwept > 0);
       const orphans = await rt.orphans.removeOrphans();
-      if (isErr(orphans)) logger.error("delivery/static: the one-time removal of orphaned output files failed, the next recovery pass tries again", { error: orphans.error.message });
+      if (isErr(orphans)) logger.error("delivery/static: the one-time removal of orphaned output files failed, the next recovery pass tries again", errorData(orphans.error));
       const scanned = await rt.orphans.scanOrphans();
-      if (isErr(scanned)) logger.error("delivery/static: the scan for orphaned output files failed, the next recovery pass tries again", { error: scanned.error.message });
+      if (isErr(scanned)) logger.error("delivery/static: the scan for orphaned output files failed, the next recovery pass tries again", errorData(scanned.error));
       if (await compareFiles()) await requestOutdated(false, requested);
       await removeLeftovers();
       return ok({ released: released.value, swept, dispatched, aged, orphans: isErr(orphans) ? 0 : orphans.value, undelivered: isErr(undelivered) ? [] : undelivered.value });

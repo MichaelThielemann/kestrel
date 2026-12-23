@@ -11,7 +11,7 @@ import type { Manifest } from "@michaelthielemann/kestrel";
 import { first, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type Deps } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
-import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
+import { errorData, logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, signingOf, UNSIGNED_RESTORE, unplacedNewerGenerations, REPLICATION_NOTE_CODES, type Config, type GenerationMarker, type ReplicationNoteCode, type ReplicationNote, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
 import { checkSkippedRestore, unacknowledgedRestore, unusedReplicaNote } from "./restoreFreshness.ts";
@@ -176,7 +176,7 @@ async function recordRebuild(config: Config, blobs: Blobstore, logger: Logger, b
   }
   if (isErr(origin)) {
     markRestoredThisBoot(config.file, bootStartedAt, true);
-    logWarn(logger, "replication/sqlite: restored from a generation that may carry origin.json but could not read that file, so the restore is reported and no applied.json acknowledges it", { file: config.file, generation, error: origin.error.message, ...measured });
+    logWarn(logger, "replication/sqlite: restored from a generation that may carry origin.json but could not read that file, so the restore is reported and no applied.json acknowledges it", { file: config.file, generation, ...errorData(origin.error), ...measured });
     return undefined;
   }
   if (acknowledged) {
@@ -297,7 +297,7 @@ export default defineModule({
   async teardown(r) {
     try {
       const result = await r.seal();
-      if (isErr(result)) r.logger.error(TEARDOWN_FAILED, { error: result.error.message });
+      if (isErr(result)) r.logger.error(TEARDOWN_FAILED, errorData(result.error));
     } catch (err) {
       r.logger.error(TEARDOWN_FAILED, { error: err instanceof Error ? err.message : String(err) });
     }

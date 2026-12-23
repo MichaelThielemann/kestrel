@@ -38,13 +38,13 @@ export function createMaintenance(rt: Runtime) {
           const why = stripped.error.details?.reason;
           outcome.failed.push({ id: item.id, message: stripped.error.message, reason: why === "missing" || why === "unreadable" ? why : "unknown" });
           outcome.counts.failed += 1;
-          logWarn(logger, `media/default: could not remove the metadata of ${item.id}: ${stripped.error.message}`, { id: item.id });
+          logWarn(logger, `media/default: could not remove the metadata of ${item.id}: ${stripped.error.message}`, { id: item.id, ...errorData(stripped.error) });
         } else if (stripped.value.changed) {
           outcome.ids.push(item.id);
           outcome.counts.changed += 1;
           if (stripped.value.copyError !== null) {
             (outcome.copyFailed ??= []).push({ id: item.id, message: stripped.value.copyError.message, reason: "copy-write" });
-            logger.error(`media/default: could not write the public copy of ${item.id} after its metadata was removed: ${stripped.value.copyError.message}`, { id: item.id });
+            logger.error(`media/default: could not write the public copy of ${item.id} after its metadata was removed: ${stripped.value.copyError.message}`, { id: item.id, ...errorData(stripped.value.copyError) });
           }
         } else {
           outcome.unchanged.push(item.id);

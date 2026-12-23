@@ -1,7 +1,7 @@
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import { logWarn } from "@michaelthielemann/kestrel/logger";
+import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import { hashOfStored } from "./encoding.ts";
 import type { DeliveryError, PendingRemoval, RenderUpload, StateRow, StatusRow } from "./types.ts";
 import { COPY_SUFFIX, LOST_RENDER, MARKABLE, PATH_CHANGE, ROW_PAGE, STATE, STATUS } from "./constants.ts";
@@ -212,7 +212,7 @@ export function createRemoval(rt: Runtime) {
         if (entries === null) continue;
         const served = row.state !== "deleted";
         const failed = await removePending(row.id, served ? row.path : null, entries, served ? row.writtenKeys : null);
-        for (const { entry, error } of failed) logger.error("delivery/static: could not remove the files an output left, the next recovery pass tries again", { type: row.type, docId: row.docId, locale: row.locale, path: entry.path, error: error.message });
+        for (const { entry, error } of failed) logger.error("delivery/static: could not remove the files an output left, the next recovery pass tries again", { type: row.type, docId: row.docId, locale: row.locale, path: entry.path, ...errorData(error) });
         if (failed.length > 0) continue;
         const cleared = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, { pendingRemoval: null });
         if (isErr(cleared)) logger.error("delivery/static: could not record that the files an output left are removed, the next recovery pass removes them again", { id: row.id, error: cleared.error.message });
@@ -295,7 +295,7 @@ export function createRemoval(rt: Runtime) {
         const entry = parseUpload(row.value);
         const old = row.updatedAt === null || row.updatedAt <= at - claimTtlMs;
         const settled = entry === null ? ok({ complete: true }) : await settleNote(entry);
-        if (isErr(settled)) logger.error("delivery/static: could not remove the files of a render that lost, the next recovery pass tries again", { path: entry?.path, error: settled.error.message });
+        if (isErr(settled)) logger.error("delivery/static: could not remove the files of a render that lost, the next recovery pass tries again", { path: entry?.path, ...errorData(settled.error) });
         if (isErr(settled) || (!settled.value.complete && !old)) {
           kept += 1;
           continue;

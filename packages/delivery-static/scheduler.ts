@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { errorData, type ErrorData } from "@michaelthielemann/kestrel/logger";
+import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { createBackgroundLoop, type PassOutcome } from "./loop.ts";
 import type { Delivery, DeliveryError, RenderOutcome, StatusRow } from "./types.ts";
 import { DATA_STALE, INDEXES_COALESCE_KEY, INDEXES_STALE, LLMS_COALESCE_KEY, LLMS_STALE, LOOP_BATCH, SEARCH_COALESCE_KEY, SEARCH_STALE, STATUS } from "./constants.ts";
@@ -25,12 +26,12 @@ export function createScheduler(rt: Runtime) {
     if (isErr(released)) logger.error("delivery/static: could not release a render claim, it expires after claimTtlSeconds", { id: rowId, error: released.error.message });
   };
 
-  const recordFailure = async (row: StatusRow, message: string): Promise<void> => {
+  const recordFailure = async (row: StatusRow, message: string, cause?: KestrelError): Promise<void> => {
     if (row.staleToken === null) return;
     const attempts = attemptsOf(row) + 1;
     const recorded = await db.updateMany<StatusRow>(STATUS, { id: row.id, staleToken: row.staleToken }, { staleAttempts: attempts, staleError: message, staleRetryAt: now() + backoffMs(attempts) });
     if (isErr(recorded)) logger.error("delivery/static: could not record a failed re-render", { id: row.id, error: recorded.error.message });
-    logger.error("delivery/static: re-render failed", { type: row.type, docId: row.docId, locale: row.locale, attempts, error: message });
+    logger.error("delivery/static: re-render failed", { type: row.type, docId: row.docId, locale: row.locale, attempts, ...(cause === undefined ? {} : errorData(cause)), error: message });
   };
 
   const renderMarked = async (row: StatusRow): Promise<Result<RenderOutcome, DeliveryError>> => {
@@ -40,8 +41,8 @@ export function createScheduler(rt: Runtime) {
     } catch (error) {
       outcome = err(transient(`delivery/static: rendering ${row.type}/${row.docId}/${row.locale} threw: ${errorText(error)}`));
     }
-    if (isErr(outcome)) await recordFailure(row, outcome.error.message);
-    else if (outcome.value.failure !== null) await recordFailure(row, outcome.value.failure);
+    if (isErr(outcome)) await recordFailure(row, outcome.error.message, outcome.error);
+    else if (outcome.value.failure !== null) await recordFailure(row, outcome.value.failure, outcome.value.cause);
     return outcome;
   };
 
@@ -134,12 +135,12 @@ export function createScheduler(rt: Runtime) {
 
   const exportBackoffMs = (failures: number): number => Math.max(1000, backoffMs(failures));
 
-  const attempt = async (run: () => Promise<Result<{ entries: number }, DeliveryError>>): Promise<string | null> => {
+  const attempt = async (run: () => Promise<Result<{ entries: number }, DeliveryError>>): Promise<ErrorData | null> => {
     try {
       const exported = await run();
-      return isErr(exported) ? exported.error.message : null;
+      return isErr(exported) ? errorData(exported.error) : null;
     } catch (error) {
-      return errorText(error);
+      return errorData(error);
     }
   };
 
@@ -160,7 +161,7 @@ export function createScheduler(rt: Runtime) {
     if (state.stopping) return;
     state.indexesFailures += 1;
     state.indexesRetryAt = now() + exportBackoffMs(state.indexesFailures);
-    logger.error("delivery/static: the index export failed, the re-renders go on and the export is retried", { error: failed, attempts: state.indexesFailures, retryAt: state.indexesRetryAt });
+    logger.error("delivery/static: the index export failed, the re-renders go on and the export is retried", { ...failed, attempts: state.indexesFailures, retryAt: state.indexesRetryAt });
   };
 
   const dataWakeAt = (): number | null => (state.dataDue.size === 0 ? null : Math.min(...[...state.dataDue.values()].map(({ dueAt }) => dueAt)));
@@ -174,7 +175,7 @@ export function createScheduler(rt: Runtime) {
       const failures = window.failures + 1;
       const retryAt = now() + exportBackoffMs(failures);
       state.dataDue.set(collection, { failures, dueAt: Math.min(state.dataDue.get(collection)?.dueAt ?? retryAt, retryAt) });
-      logger.error("delivery/static: the data export failed, the files stay as they are and the export is retried", { collection, error: failed, attempts: failures, retryAt });
+      logger.error("delivery/static: the data export failed, the files stay as they are and the export is retried", { collection, ...failed, attempts: failures, retryAt });
     }
   };
 
@@ -196,7 +197,7 @@ export function createScheduler(rt: Runtime) {
     deferred.failures += 1;
     deferred.requested = true;
     deferred.retryAt = now() + exportBackoffMs(deferred.failures);
-    logger.error(`delivery/static: the ${what} export failed and is retried`, { error: failed, attempts: deferred.failures, retryAt: deferred.retryAt });
+    logger.error(`delivery/static: the ${what} export failed and is retried`, { ...failed, attempts: deferred.failures, retryAt: deferred.retryAt });
   };
 
   const deferredDue = (deferred: DeferredExport): boolean => !state.stopping && deferred.requested && state.indexesWindowAt === null && (deferred.retryAt === null || now() >= deferred.retryAt);

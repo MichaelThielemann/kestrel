@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { databaseLossState, isDatabaseSaved, openDatabaseFile, type DatabaseLossState } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { failure } from "@michaelthielemann/kestrel/errors";
-import type { Logger } from "@michaelthielemann/kestrel/logger";
+import { errorData, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, type Result } from "@michaelthielemann/kestrel/result";
 
 const SUFFIXES = ["", "-wal", "-shm"];
@@ -216,7 +216,7 @@ export function shipAfterLoss<T extends { generation: string }>(guard: DatabaseG
       sealed = err(failure("TRANSIENT", cause instanceof Error ? cause.message : String(cause), { cause }));
     }
     if (isErr(sealed)) {
-      if (failed !== sealed.error.message) logger.error("replication/sqlite: could not ship the writes the replica lacks; they are only in this process, so do not restart it; trying again", { file: shipping.file, error: sealed.error.message });
+      if (failed !== sealed.error.message) logger.error("replication/sqlite: could not ship the writes the replica lacks; they are only in this process, so do not restart it; trying again", { file: shipping.file, ...errorData(sealed.error) });
       failed = sealed.error.message;
       delay = Math.min(delay === 0 ? shipping.retryMs : delay * 2, 60_000);
       notBefore = performance.now() + delay;
