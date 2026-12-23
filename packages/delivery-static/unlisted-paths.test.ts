@@ -301,12 +301,23 @@ describe("unlistedPaths", () => {
     expect(named()).toEqual([]);
   });
 
-  it("refuses an entry that starts with the base path of siteUrl", () => {
-    const messages = (siteUrl: string, entry: string): string[] => configSchema.safeParse({ types: {}, siteUrl, unlistedPaths: [entry] }).error?.issues.map((issue) => issue.message) ?? [];
-    expect(messages("https://example.org/verein/", "/verein/intern")).toEqual([expect.stringContaining('write "/intern"')]);
-    expect(messages("https://example.org/verein", "/verein")).toEqual([expect.stringContaining("name the folders below it")]);
-    expect(messages("https://example.org/verein", "/vereinsheim")).toEqual([]);
-    expect(messages("https://example.org", "/verein")).toEqual([]);
+  it("warns at the start about an entry that starts with the base path of siteUrl, and still takes it", async () => {
+    const warned = async (siteUrl: string, entry: string): Promise<string[]> => {
+      const s = await site();
+      s.warnings.length = 0;
+      await s.start([entry], { siteUrl, prefixPrimary: true });
+      return s.warnings.map(({ message }) => message).filter((message) => message.includes("unlistedPaths"));
+    };
+    expect(await warned("https://example.org/verein/", "/verein/intern")).toEqual([expect.stringContaining('write "/intern"')]);
+    expect(await warned("https://example.org/verein", "/verein")).toEqual([expect.stringContaining('write "/<folder>"')]);
+    expect(await warned("https://example.org/verein", "/vereinsheim")).toEqual([]);
+    expect(await warned("https://example.org", "/verein")).toEqual([]);
+
+    const s = await site({ config: { siteUrl: "https://example.org/de", prefixPrimary: true } });
+    await s.page("intern", "Belegschaft");
+    await exportAll(await s.start(["/de/intern"]));
+    expect(s.naming("Belegschaft")).toEqual([]);
+    expect(s.text("de/intern/index.html")).toContain("Belegschaft");
   });
 
   it("is brought about by the recovery pass when nothing asks for an export at the start", async () => {

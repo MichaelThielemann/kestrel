@@ -104,25 +104,10 @@ export const configSchema = z
   .superRefine((value, ctx) => {
     const { renderTimeoutSeconds, claimTtlSeconds } = value.dependencies;
     const formats = value.formats.length;
-    const base = basePathOf(value.siteUrl);
-    for (const [index, path] of value.unlistedPaths.entries()) {
-      if (base === "" || (path !== base && !path.startsWith(`${base}/`))) continue;
-      const own = path.slice(base.length);
-      ctx.addIssue({ code: "custom", path: ["unlistedPaths", index], message: `unlistedPaths: ${JSON.stringify(path)} starts with the base path of siteUrl, which is not part of a delivered path; ${own === "" ? "name the folders below it to leave out" : `write ${JSON.stringify(own)}`}` });
-    }
     if (renderTimeoutSeconds * formats >= claimTtlSeconds) {
       ctx.addIssue({ code: "custom", path: ["dependencies", "renderTimeoutSeconds"], message: `dependencies.renderTimeoutSeconds (${renderTimeoutSeconds}) times the ${formats} format(s) must be below dependencies.claimTtlSeconds (${claimTtlSeconds})` });
     }
   });
-
-function basePathOf(siteUrl: string | undefined): string {
-  if (siteUrl === undefined) return "";
-  try {
-    return new URL(normalizeSiteUrl(siteUrl)).pathname.replace(/\/+$/, "");
-  } catch {
-    return "";
-  }
-}
 
 function documentId(ctx: Context): string | null {
   const result = boundaryCast<{ id?: unknown } | undefined>(ctx.result, "host");
@@ -170,8 +155,13 @@ function checkEventsWiring(kestrel: AttachContext, { llmsFull, search }: Pick<In
   ];
   for (const [event, step] of required) if (!subscribed(event, step)) throw new Error(`delivery/static: dependencies.render "events" needs a trigger that runs a pipeline with ${step} on "${event}"`);
   const hook = manifest.modules.find((m) => m.eventHook);
-  if (![...stepsOf.values()].some((steps) => steps.includes("delivery.requestIndexes") || steps.includes("delivery.resumeStale"))) {
-    kestrel.warn?.({ check: "index-exports", message: 'dependencies.render is "events" but no pipeline runs delivery.requestIndexes or delivery.resumeStale, so nothing asks for an index export: a page that was withdrawn, a changed unlistedPaths and a turned on search do not reach sitemap.xml, the llms files and the search index. Run delivery.requestIndexes after every publish and unpublish and in the pipeline that runs delivery.checkBuild at boot, and delivery.resumeStale on a cron' });
+  const answersOnlyRequests = (pipeline: string): boolean => {
+    const { http, crons, events } = manifest.triggers;
+    const own = events.filter((t) => t.pipeline === pipeline);
+    return own.length > 0 && own.every((t) => t.event === INDEXES_STALE) && ![...http, ...crons].some((t) => t.pipeline === pipeline);
+  };
+  if (![...stepsOf].some(([name, steps]) => steps.includes("delivery.requestIndexes") || steps.includes("delivery.resumeStale") || (steps.includes("delivery.exportIndexes") && !answersOnlyRequests(name)))) {
+    kestrel.warn?.({ check: "index-exports", message: 'dependencies.render is "events" but no pipeline runs delivery.requestIndexes or delivery.resumeStale, or delivery.exportIndexes on a trigger of its own, so nothing asks for an index export: a page that was withdrawn, a changed unlistedPaths and a turned on search do not reach sitemap.xml, the llms files and the search index. Run delivery.requestIndexes after every publish and unpublish and in the pipeline that runs delivery.checkBuild at boot, and delivery.resumeStale on a cron' });
   }
   if (hook?.name === "events/direct") throw new Error('delivery/static: dependencies.render "events" would run every re-render inside the request that marked it under events/direct; use "background" or the queue');
 }

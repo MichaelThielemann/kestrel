@@ -32,6 +32,10 @@ export async function prepareEnv(config: Config, deps: DeliveryDeps, now: () => 
   const basePath = siteUrl === undefined ? "" : new URL(siteUrl).pathname.replace(/\/+$/, "");
   if (robots !== null && basePath !== "") logWarn(logger, `delivery/static: siteUrl has the base path ${basePath}, so robots.txt is served at ${siteUrl}/robots.txt, where crawlers do not look; serve a robots.txt at the root of the host`);
 
+  for (const path of basePath === "" ? [] : config.unlistedPaths) {
+    if (path === basePath || path.startsWith(`${basePath}/`)) logWarn(logger, `delivery/static: unlistedPaths: ${JSON.stringify(path)} starts with ${basePath}, the base path of siteUrl, which is not part of a delivered path; unless a page is delivered below ${siteUrl}${basePath}, write ${JSON.stringify(path.slice(basePath.length) || "/<folder>")}`);
+  }
+
   const prepared = [
     await db.ensureCollection(STATUS, {
       type: "string",

@@ -944,14 +944,20 @@ describe("when the search index is exported", () => {
   });
 
   it("the background loop sleeps while a retry is due and an index export waits for its window", async () => {
-    const h = await harness({ render: "background", config: { dependencies: { render: "background", indexesDelayMs: 400, backoffSeconds: [60] } } });
+    const DELAY = 3_600_000;
+    const h = await harness({ render: "background", config: { dependencies: { render: "background", indexesDelayMs: DELAY, backoffSeconds: [60] } } });
+    const exportsRun = async (): Promise<void> => {
+      expectOk(await h.delivery.requestIndexes());
+      h.advance(DELAY);
+      expectOk(await h.delivery.requestIndexes());
+    };
     await h.save({ slug: "eins", text: "Eins" });
-    expectOk(await h.delivery.requestIndexes());
-    await until(() => h.urls().length === 1);
+    await exportsRun();
+    await until(() => h.urls().length === 1, 25_000);
     await h.save({ slug: "zwei", text: "Zwei" });
     h.blobs.failPut.add("site/_search/de.json");
-    expectOk(await h.delivery.requestIndexes());
-    await until(() => h.lines.some((line) => line.message === "delivery/static: the search index export failed and is retried"));
+    await exportsRun();
+    await until(() => h.lines.some((line) => line.message === "delivery/static: the search index export failed and is retried"), 25_000);
     h.advance(61_000);
     let passes = 0;
     const updateMany = h.db.updateMany.bind(h.db);
@@ -960,11 +966,13 @@ describe("when the search index is exported", () => {
       return updateMany(collection, filter, patch);
     };
     expectOk(await h.delivery.requestIndexes());
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    for (let tick = 0; tick < 100; tick++) await new Promise((resolve) => setTimeout(resolve, 1));
     expect(passes).toBeLessThan(5);
     h.blobs.failPut.clear();
-    await until(() => h.urls().length === 2);
-  });
+    h.advance(DELAY);
+    expectOk(await h.delivery.requestIndexes());
+    await until(() => h.urls().length === 2, 25_000);
+  }, 60_000);
 
   it("answers TRANSIENT once the process is stopping and leaves the file", async () => {
     const h = await harness();

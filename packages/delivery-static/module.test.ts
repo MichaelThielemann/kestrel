@@ -357,6 +357,7 @@ describe("delivery/static: dependencies config and the events wiring", () => {
     expect(warned(["delivery.publish:pages"])).toEqual(["index-exports"]);
     expect(warned(["delivery.publish:pages", "delivery.requestIndexes"])).toEqual([]);
     expect(warned(["delivery.resumeStale"])).toEqual([]);
+    expect(warned(["delivery.publish:pages", "delivery.exportIndexes"])).toEqual([]);
   });
 
   it("exports only the module and its config schema", async () => {
