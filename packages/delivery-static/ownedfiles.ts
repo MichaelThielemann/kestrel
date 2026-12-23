@@ -13,7 +13,7 @@ export interface OwnedFileVersion {
   owners: string;
   /** Names the write that stores it; missing in what an earlier release recorded. */
   write?: string;
-  /** When that write began, until it has ended. A process that is closed while it writes leaves it, so it counts for `claimTtlMs` only. */
+  /** When that write began, until it has ended. A process that is closed while it writes leaves it, so it counts for `claimTtlMs` only; a time further ahead than that comes from a wrong clock and does not count. */
   since?: number;
 }
 
@@ -118,7 +118,7 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
   const lanes = new Map<string, Promise<void>>();
   const told = new Set<string>();
   const keyOf = (name: string): string => `${config.directory}${name}`;
-  const underWay = ({ since }: OwnedFileVersion): boolean => since !== undefined && since > deps.now() - config.claimTtlMs;
+  const underWay = ({ since }: OwnedFileVersion): boolean => since !== undefined && Math.abs(deps.now() - since) < config.claimTtlMs;
 
   const locked: OwnedFiles["locked"] = (run, lane = "") => {
     const result = (lanes.get(lane) ?? Promise.resolve()).then(run);

@@ -1007,6 +1007,32 @@ describe("reading a search index file back", () => {
   });
 });
 
+describe("a write recorded by a process whose clock is ahead", () => {
+  it("counts as ended once its time lies further ahead than a write may take, so one export settles the file", async () => {
+    const h = await harness();
+    await h.save({ slug: "offen", text: "Bleibt" });
+    const later = async (ms: number): Promise<number> => {
+      const id = "search-file:de.json";
+      const row = expectOk(await h.db.findOne<{ id: string; value: string }>(STATE, { id }));
+      const record = boundaryCast<SearchFileRecord>(JSON.parse(row?.value ?? "[]"), "json");
+      expectOk(await h.db.updateOne(STATE, id, { value: JSON.stringify([{ hash: "0".repeat(64), owners: "", write: "other", since: Date.now() + ms }, ...record]) }));
+      let asked = 0;
+      for (let pass = 0; pass < 4; pass++) {
+        h.emitted.length = 0;
+        expectOk(await h.delivery.resumeStale());
+        if (!h.emitted.some((event) => event.name === SEARCH_STALE)) return asked;
+        asked += 1;
+        expectOk(await h.delivery.exportSearchIndex());
+      }
+      return asked;
+    };
+    expectOk(await h.delivery.exportIndexes());
+    expectOk(await h.delivery.exportSearchIndex());
+    expect(await later(HOUR)).toBe(1);
+    expect(await later(60_000)).toBe(4);
+  });
+});
+
 describe("a search index file another process writes late", () => {
   type Site = Awaited<ReturnType<typeof harness>>;
 
