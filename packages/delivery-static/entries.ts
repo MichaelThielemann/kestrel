@@ -18,6 +18,10 @@ export interface IndexCandidate {
   htmlKey?: string;
   /** Names the stored HTML together with `htmlKey`: two candidates of the same row with the same revision and key read the same HTML while the blob keeps its size. Without both, the HTML is read on every export. */
   revision?: string;
+  /** Changes with every render of the row. */
+  version: string;
+  /** The stored document the last render showed. */
+  source: string;
   html(): Promise<Result<StoredHtml | null, KestrelError>>;
   /** The hashes the HTML file can have as this page's own output; absent when the status row does not say. */
   htmlHashes?: readonly string[] | undefined;

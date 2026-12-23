@@ -4,11 +4,13 @@ import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { OwnedFileRecord, OwnedFileRecords, OwnedFileVersion } from "./ownedfiles.ts";
 import type { DeliveryError, PublishStatus, StateRow, StatusRow, TypeConfig } from "./types.ts";
-import { ROW_PAGE, STATE, STATUS } from "./constants.ts";
+import { INDEX_FILE_ROWS, ROW_PAGE, STATE, STATUS } from "./constants.ts";
+import { isIndexFileName } from "./indexes.ts";
 import { filesKept, sourceOf, transient, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
 const RECORD_TRIES = 20;
+const BARE_HASH = /^[0-9a-f]{64}$/;
 
 export function createBase(rt: Runtime) {
   const { config, db, logger, now, dependencies } = rt.env;
@@ -75,6 +77,7 @@ export function createBase(rt: Runtime) {
   const isVersion = (value: unknown): value is OwnedFileVersion => isRecord(value) && typeof value.hash === "string" && typeof value.owners === "string" && (value.write === undefined || typeof value.write === "string") && (value.since === undefined || typeof value.since === "number");
 
   const parseRecord = (raw: string | null | undefined): OwnedFileRecord => {
+    if (raw && BARE_HASH.test(raw)) return [{ hash: raw, owners: "" }];
     try {
       const parsed: unknown = JSON.parse(raw ? raw : "[]");
       return Array.isArray(parsed) ? parsed.filter(isVersion) : [];
@@ -83,18 +86,18 @@ export function createBase(rt: Runtime) {
     }
   };
 
-  const fileRecords = (prefix: string): OwnedFileRecords => ({
+  const recordsOf = (rows: Filter, idOf: (name: string) => string, nameOf: (id: string) => string): OwnedFileRecords => ({
     all: async () => {
-      const rows = await db.findMany<StateRow>(STATE, { id: { like: `${prefix}%` } });
-      if (isErr(rows)) return err(dbFailure(rows.error));
-      return ok(new Map(rows.value.items.map((row) => [row.id.slice(prefix.length), parseRecord(row.value)] as const).filter(([, record]) => record.length > 0)));
+      const found = await db.findMany<StateRow>(STATE, rows);
+      if (isErr(found)) return err(dbFailure(found.error));
+      return ok(new Map(found.value.items.map((row) => [nameOf(row.id), parseRecord(row.value)] as const).filter(([, record]) => record.length > 0)));
     },
     read: async (name) => {
-      const row = await db.findOne<StateRow>(STATE, { id: `${prefix}${name}` });
+      const row = await db.findOne<StateRow>(STATE, { id: idOf(name) });
       return isErr(row) ? err(dbFailure(row.error)) : ok(parseRecord(row.value?.value));
     },
     update: async (name, change) => {
-      const id = `${prefix}${name}`;
+      const id = idOf(name);
       for (let tries = 0; tries < RECORD_TRIES; tries++) {
         const row = await db.findOne<StateRow>(STATE, { id });
         if (isErr(row)) return err(dbFailure(row.error));
@@ -111,5 +114,21 @@ export function createBase(rt: Runtime) {
     },
   });
 
-  return { typeConfig, dbFailure, attemptsOf, backoffMs, toPublic, readRow, pagedRows, logged, writeState, fileRecords };
+  const fileRecords = (prefix: string): OwnedFileRecords =>
+    recordsOf(
+      { id: { like: `${prefix}%` } },
+      (name) => `${prefix}${name}`,
+      (id) => id.slice(prefix.length),
+    );
+
+  const indexFileRecords = (): OwnedFileRecords => {
+    const names = new Map<string, string>(Object.entries(INDEX_FILE_ROWS).map(([name, id]) => [id, name]));
+    return recordsOf(
+      { id: { in: [...names.keys()] } },
+      (name) => (isIndexFileName(name) ? INDEX_FILE_ROWS[name] : name),
+      (id) => names.get(id) ?? id,
+    );
+  };
+
+  return { typeConfig, dbFailure, attemptsOf, backoffMs, toPublic, readRow, pagedRows, logged, writeState, fileRecords, indexFileRecords };
 }

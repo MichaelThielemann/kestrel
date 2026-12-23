@@ -1397,7 +1397,7 @@ started only by an event, such as the one on `user.deleted`, is not named.
 #### delivery-dependents
 `delivery-static` publishes on events, but no pipeline runs `delivery.markDependents:<type>`, no cron runs
 `delivery.resumeStale`, a pipeline runs `delivery.checkBuild` without `delivery.requestIndexes` (a changed `siteUrl` or
-`robots.policy` then reaches the index files only after the next save), or `dependencies.render` is `"events"` without a trigger that runs
+`robots.policy` then reaches the index files only with the next save or recovery pass), or `dependencies.render` is `"events"` without a trigger that runs
 `delivery.republishOutput` on `delivery.outputStale` (boot fails in that last case). The jobs on
 `delivery.indexesStale`, `delivery.llmsStale` and `delivery.searchStale` are not part of this check; with `dependencies.render:
 "events"` boot fails without them.

@@ -176,6 +176,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
         if (isErr(deleted)) return err(dbFailure(deleted.error));
         swept += deleted.value;
       }
+      const rowsSwept = swept;
       const pending = await rt.depsets.sweepSets({ state: "pending", createdAt: { lte: at - claimTtlMs } });
       if (isErr(pending)) return pending;
       const retired = await rt.depsets.sweepSets({ state: "retired" });
@@ -203,23 +204,19 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
         return rt.marking.dispatch(rows);
       });
       if (isErr(due)) return due;
-      const removedEvidence = swept > 0 || released.value > 0;
-      const behind = removedEvidence ? ok(true) : await rt.exportfiles.indexesBehind();
-      if (isErr(behind)) logger.error("delivery/static: could not tell whether the index files are behind, the recovery pass asks for an export", { error: behind.error.message });
-      if (removedEvidence || isErr(behind)) logged("could not record an index export request, a restart before the export loses it", {})(await rt.exportfiles.recordIndexesRequest());
-      if (isErr(behind) || behind.value) logged("could not request an index export from the recovery pass", {})(await rt.scheduler.requestIndexFiles());
-      for (const [wanted, what, isBehind, request] of [
-        [config.llms.full, "llms-full.txt", rt.exportfiles.llmsFullBehind, rt.scheduler.requestLlmsFull],
-        [config.search.enabled, "search index", rt.exportfiles.searchBehind, rt.scheduler.requestSearchIndex],
+      const outdated = await rt.exportfiles.outdated(rowsSwept > 0);
+      if (isErr(outdated)) logger.error("delivery/static: could not tell whether the index files and the data files are behind, the next recovery pass looks again", { error: outdated.error.message });
+      if (rowsSwept > 0 && (isErr(outdated) || outdated.value.size > 0)) logged("could not record an index export request, a restart before the export loses it", {})(await rt.exportfiles.recordIndexesRequest());
+      for (const [id, what, request] of [
+        [INDEXES_OUTCOME, "index", rt.scheduler.requestIndexFiles],
+        [LLMS_FULL_OUTCOME, "llms-full.txt", rt.scheduler.requestLlmsFull],
+        [SEARCH_OUTCOME, "search index", rt.scheduler.requestSearchIndex],
       ] as const) {
-        if (!wanted) continue;
-        const repeat = await isBehind();
-        if (isErr(repeat)) logger.error(`delivery/static: could not tell whether the last ${what} export still holds, the next recovery pass looks again`, { error: repeat.error.message });
-        else if (repeat.value) logged(`could not request the ${what} export from the recovery pass`, {})(await request());
+        if (!isErr(outdated) && outdated.value.has(id)) logged(`could not request the ${what} export from the recovery pass`, {})(await request());
       }
-      const searchGone = await rt.exportfiles.indexFiles.removeSearchLeftovers();
-      if (isErr(searchGone)) logger.error("delivery/static: could not remove the search index files that are no longer written, the next recovery pass tries again", { error: searchGone.error.message });
-      const dataRequested = await rt.scheduler.requestDataOnce(rt.datafiles.behind);
+      const indexesGone = await rt.exportfiles.indexFiles.removeLeftovers();
+      if (isErr(indexesGone)) logger.error("delivery/static: could not remove the index files that are no longer written, the next recovery pass tries again", { error: indexesGone.error.message });
+      const dataRequested = await rt.scheduler.requestDataOnce(async () => ok(isErr(outdated) ? [] : rt.datafiles.among(outdated.value)));
       if (isErr(dataRequested)) logger.error("delivery/static: could not request the data files from the recovery pass, the next one tries again", { error: dataRequested.error.message });
       const leftGone = await rt.datafiles.removeLeftovers();
       if (isErr(leftGone)) logger.error("delivery/static: could not remove the data files of a collection that is no longer listed, the next recovery pass tries again", { error: leftGone.error.message });

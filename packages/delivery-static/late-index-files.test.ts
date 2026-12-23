@@ -1,0 +1,342 @@
+import { gunzipSync } from "node:zlib";
+import { afterEach, describe, expect, it } from "vitest";
+import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
+import type { Content, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
+import { ok } from "@michaelthielemann/kestrel-contracts/errors";
+import type { Events } from "@michaelthielemann/kestrel-contracts/events";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
+import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
+import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
+import type { Logger } from "@michaelthielemann/kestrel/logger";
+import { createDeliveryStatic, DATA_STALE, INDEXES_STALE, LLMS_STALE, SEARCH_STALE, STATE, STATUS, type Delivery } from "./impl.ts";
+import { configSchema } from "./module.ts";
+import { processOn, type Interruption, type Process } from "./process.fixture.ts";
+
+const HOUR = 3_600_000;
+const SECRET = "Zugvogelbeobachtung";
+const FILES = ["sitemap.xml", "robots.txt", "llms.txt", "llms-full.txt"];
+
+const model: ContentModel = {
+  locales: ["de", "en"],
+  defaultLocale: "de",
+  types: {
+    pages: {
+      kind: "multi",
+      fields: {
+        slug: { type: "slug", required: true, localized: true },
+        title: { type: "text", required: true, localized: true },
+        text: { type: "text", localized: true },
+        status: { type: "enum", options: ["draft", "published"], localized: true, required: true },
+        seo: { type: "json", localized: true },
+      },
+    },
+    settings: { kind: "single", fields: { title: "text", description: "text" } },
+  },
+};
+
+interface Files extends Blobstore {
+  files: Map<string, Uint8Array>;
+  puts: string[];
+}
+
+function memoryBlobs(): Files {
+  const files = new Map<string, Uint8Array>();
+  const puts: string[] = [];
+  return {
+    files,
+    puts,
+    async put(key, data) {
+      puts.push(key);
+      files.set(key, data);
+      return ok();
+    },
+    get: async (key) => ok(files.get(key) ?? null),
+    async remove(key) {
+      files.delete(key);
+      return ok();
+    },
+    async move() {
+      throw new Error("n/a");
+    },
+    list: async (prefix) => ok([...files].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
+  };
+}
+
+const instances: Delivery[] = [];
+
+afterEach(async () => {
+  for (const instance of instances.splice(0)) await instance.close();
+});
+
+interface Options {
+  config?: Record<string, unknown>;
+  db?: Persistence;
+  blobs?: Files;
+  through?: Pick<Process, "db" | "blobs"> | undefined;
+}
+
+async function harness(options: Options = {}) {
+  const db = options.db ?? createFakePersistence();
+  const content: Content = await createContentDefault(model, db);
+  const blobs = options.blobs ?? memoryBlobs();
+  const state = { down: false };
+  const renderer: Renderer = {
+    formats: () => ["html"],
+    render: async ({ document }) => {
+      if (state.down) throw new Error("renderer unavailable");
+      return ok({ kind: "rendered", data: `<html><body><main><p>${typeof document.text === "string" ? document.text : ""}</p></main></body></html>`, contentType: "text/html", extension: "html" });
+    },
+  };
+  const asked = new Set<string>();
+  const events: Events = { emit: async (name) => void asked.add(name), on: () => () => {} };
+  const lines: string[] = [];
+  const logger: Logger = { step() {}, info() {}, warn: (message) => void lines.push(message), error: (message) => void lines.push(message) };
+  let offset = 0;
+  const config = configSchema.parse({ types: { pages: {} }, prefix: "site/", siteUrl: "https://example.org", robots: { policy: "allow" }, precompress: true, llms: { full: true }, search: { enabled: true }, dependencies: { render: "events" }, ...options.config });
+  const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer, blobs, db, logger, events, ...options.through }, () => Date.now() + offset);
+  instances.push(delivery);
+  const text = (name: string): string | undefined => {
+    const data = blobs.files.get(`site/${name}`);
+    return data === undefined ? undefined : new TextDecoder().decode(name.endsWith(".gz") ? gunzipSync(data) : data);
+  };
+  return {
+    db,
+    content,
+    blobs,
+    delivery,
+    asked,
+    lines,
+    state,
+    text,
+    stored: (): Record<string, string | undefined> => Object.fromEntries(FILES.flatMap((name) => [name, `${name}.gz`]).map((name) => [name, text(name)])),
+    advance: (ms: number) => void (offset += ms),
+    restart: (more: Options = {}) => harness({ ...options, db, blobs, ...more }),
+    async page(slug: string, values: Record<string, unknown> = {}): Promise<string> {
+      const { id } = expectOk(await content.create("pages", { slug, title: `Titel ${slug}`, text: `Text ${slug}`, status: "published", ...values }, { locale: "de" }));
+      expectOk(await delivery.publish("pages", id));
+      return id;
+    },
+    async withdraw(id: string): Promise<void> {
+      expectOk(await content.update("pages", id, { status: "draft" }, { locale: "de" }));
+      expectOk(await delivery.publish("pages", id));
+    },
+    async exportAll(): Promise<void> {
+      expectOk(await delivery.exportIndexes());
+      expectOk(await delivery.exportSearchIndex());
+      expectOk(await delivery.exportLlmsFull());
+    },
+  };
+}
+
+type Site = Awaited<ReturnType<typeof harness>>;
+
+async function recover(h: Site): Promise<string[]> {
+  h.asked.clear();
+  expectOk(await h.delivery.resumeStale());
+  const asked = [...h.asked].filter((name) => name !== DATA_STALE).sort();
+  if (asked.includes(INDEXES_STALE)) expectOk(await h.delivery.exportIndexes());
+  if (asked.includes(SEARCH_STALE)) expectOk(await h.delivery.exportSearchIndex());
+  if (asked.includes(LLMS_STALE)) expectOk(await h.delivery.exportLlmsFull());
+  return asked;
+}
+
+describe("an index file another process writes late", () => {
+  interface Late {
+    before?: Record<string, unknown>;
+    after?: Record<string, unknown>;
+    run: "exportIndexes" | "exportLlmsFull";
+    meanwhile?: (h: Site, id: string) => Promise<void>;
+    only?: boolean;
+  }
+
+  async function overlap({ before, after, run, meanwhile, only = false }: Late, at: Interruption): Promise<{ newer: Site; writes: number; wanted: Record<string, string | undefined> }> {
+    const db = createFakePersistence();
+    const blobs = memoryBlobs();
+    const process = processOn(db, blobs);
+    const older = await harness({ db, blobs, through: process, ...(before === undefined ? {} : { config: before }) });
+    if (!only) await older.page("offen");
+    await older.exportAll();
+    const id = await older.page("intern", { title: SECRET, text: SECRET });
+    const newer = await older.restart({ through: undefined, ...(after === undefined ? {} : { config: after }) });
+    for (const h of [older, newer]) h.advance(HOUR);
+    if (meanwhile === undefined) await newer.exportAll();
+    process.interrupt(at);
+    const writing = older.delivery[run]();
+    if (at.holdBefore !== undefined) {
+      await Promise.race([process.held, writing]);
+      await meanwhile?.(newer, id);
+      await newer.exportAll();
+    }
+    const wanted = newer.stored();
+    process.resume();
+    await Promise.race([process.died, writing]);
+    return { newer, writes: process.writes(), wanted };
+  }
+
+  const withdraw = async (h: Site, id: string): Promise<void> => h.withdraw(id);
+  const cases: Array<[string, Late]> = [
+    ["the index files, with an unlisted path it does not know", { after: { unlistedPaths: ["/intern"] }, run: "exportIndexes" }],
+    ["llms-full.txt, with an unlisted path it does not know", { after: { unlistedPaths: ["/intern"] }, run: "exportLlmsFull" }],
+    ["the index files, with another site address and robots policy", { before: { siteUrl: "https://old.example.org", robots: { policy: "allow" } }, after: { robots: { policy: "disallow" } }, run: "exportIndexes" }],
+    ["the index files, with a sitemap that is turned off", { after: { sitemap: false }, run: "exportIndexes" }],
+    ["llms-full.txt, which is turned off", { after: { llms: { full: false } }, run: "exportLlmsFull" }],
+    ["the index files, with a page that was withdrawn meanwhile", { run: "exportIndexes", meanwhile: withdraw }],
+    ["llms-full.txt, with a page that was withdrawn meanwhile", { run: "exportLlmsFull", meanwhile: withdraw }],
+    ["the index files, with the only page, which was withdrawn meanwhile", { run: "exportIndexes", meanwhile: withdraw, only: true }],
+    ["the index files, without a page that was published meanwhile", { run: "exportIndexes", meanwhile: async (h) => void (await h.page("neu")) }],
+    ["llms-full.txt, without a page that was published meanwhile", { run: "exportLlmsFull", meanwhile: async (h) => void (await h.page("neu")) }],
+  ];
+
+  describe.each(cases)("%s", (_name, late) => {
+    it("is put right by the next recovery pass, whichever write came last and wherever the other process was closed", async () => {
+      const { writes } = await overlap(late, late.meanwhile === undefined ? {} : { holdBefore: 1 });
+      expect(writes).toBeGreaterThan(3);
+      const left: string[] = [];
+      const check = ({ newer, wanted }: { newer: Site; wanted: Record<string, string | undefined> }, at: Interruption, when: string): void => {
+        const stored = newer.stored();
+        for (const name of Object.keys(wanted)) if (stored[name] !== wanted[name]) left.push(`${JSON.stringify(at)} ${when}: ${name}`);
+      };
+      for (let hold = late.meanwhile === undefined ? 0 : 1; hold <= writes; hold++) {
+        const first = Math.max(1, hold);
+        for (const last of new Set([first, first + 1, first + 2, first + 4, writes + 1])) {
+          const at: Interruption = { ...(hold === 0 ? {} : { holdBefore: hold }), ...(last > writes ? {} : { dieAfter: last }) };
+          const site = await overlap(late, at);
+          await recover(site.newer);
+          check(site, at, "after one pass");
+          for (let pass = 0; pass < 2; pass++) {
+            site.newer.advance(HOUR);
+            await recover(site.newer);
+          }
+          check(site, at, "later");
+          for (const name of await recover(site.newer)) left.push(`${JSON.stringify(at)}: still asks for ${name}`);
+        }
+      }
+      expect(left).toEqual([]);
+    }, 60_000);
+  });
+});
+
+describe("an export that was lost with its process", () => {
+  const every = [INDEXES_STALE, LLMS_STALE, SEARCH_STALE].sort();
+  const lost: Array<[string, (h: Site, id: string) => Promise<void>, string]> = [
+    ["a page that was published", async (h) => void (await h.page("neu")), "neu"],
+    ["a page that was changed", async (h, id) => {
+      expectOk(await h.content.update("pages", id, { title: "Anders", text: "Anders" }, { locale: "de" }));
+      expectOk(await h.delivery.publish("pages", id));
+    }, "Anders"],
+    ["a request after the settings were saved", async (h) => {
+      expectOk(await h.content.set("settings", { title: "Firma" }));
+      expectOk(await h.delivery.requestIndexes());
+    }, "Firma"],
+  ];
+
+  it.each(lost)("is asked for once by the next recovery pass: %s", async (_name, change, shown) => {
+    const h = await harness();
+    const id = await h.page("offen");
+    await h.exportAll();
+    h.advance(HOUR);
+    await change(h, id);
+    const next = await h.restart();
+    next.advance(HOUR);
+    expect(await recover(next)).toEqual(every);
+    for (const name of ["llms.txt", "llms-full.txt"]) expect(next.text(name)).toContain(shown);
+    if (shown !== "Firma") expect(next.text("_search/de.json")).toContain(shown);
+    expect(await recover(next)).toEqual([]);
+  });
+
+  it("is asked for when no export has run yet", async () => {
+    const h = await harness();
+    await h.page("offen");
+    expect(await recover(h)).toEqual(every);
+    expect(await recover(h)).toEqual([]);
+  });
+
+  it("is asked for after the row of a deleted page is gone, also by a process that starts later", async () => {
+    const h = await harness();
+    await h.page("offen");
+    const id = await h.page("intern", { title: SECRET, text: SECRET });
+    await h.exportAll();
+    expectOk(await h.content.remove("pages", id));
+    expectOk(await h.delivery.unpublish("pages", id));
+    h.advance(HOUR);
+    expectOk(await h.delivery.resumeStale());
+    expect(expectOk(await h.db.count(STATUS, { docId: id }))).toBe(0);
+    const next = await h.restart();
+    next.advance(2 * HOUR);
+    expect(await recover(next)).toEqual(every);
+    expect(Object.values(next.stored()).join("")).not.toContain(SECRET);
+    expect(await recover(next)).toEqual([]);
+  });
+
+  it("is not asked for after an export that saw every change", async () => {
+    const h = await harness();
+    const id = await h.page("offen");
+    await h.exportAll();
+    expect(await recover(h)).toEqual([]);
+    await h.withdraw(id);
+    await h.page("neu");
+    expectOk(await h.delivery.requestIndexes());
+    await h.exportAll();
+    expect(await recover(h)).toEqual([]);
+    expect(await recover(await h.restart())).toEqual([]);
+  });
+
+  it("asks for the files that read the HTML only, after a render that left the page as it was", async () => {
+    const h = await harness();
+    const id = await h.page("offen");
+    await h.exportAll();
+    expectOk(await h.delivery.publish("pages", id));
+    expect(await recover(h)).toEqual([LLMS_STALE, SEARCH_STALE].sort());
+    expect(await recover(h)).toEqual([]);
+  });
+
+  it("is asked for with another configuration", async () => {
+    const h = await harness();
+    await h.page("offen");
+    await h.exportAll();
+    const moved = await h.restart({ config: { siteUrl: "https://new.example.org" } });
+    expect(await recover(moved)).toEqual(expect.arrayContaining([INDEXES_STALE, LLMS_STALE]));
+    for (const name of FILES) expect(moved.text(name)).toContain("https://new.example.org/");
+    expect(await recover(moved)).toEqual([]);
+  });
+});
+
+describe("index files recorded by an earlier release", () => {
+  it("are still removed once they are turned off, and written again once", async () => {
+    const h = await harness();
+    await h.page("offen");
+    await h.exportAll();
+    const hash = async (name: string): Promise<string> => {
+      const { createHash } = await import("node:crypto");
+      return createHash("sha256").update(h.text(name) ?? "").digest("hex");
+    };
+    for (const row of expectOk(await h.db.findMany(STATE, {})).items) expectOk(await h.db.deleteOne(STATE, row.id));
+    for (const [id, name] of [["sitemap", "sitemap.xml"], ["llmsFull", "llms-full.txt"]] as const) expectOk(await h.db.createOne(STATE, { id, value: await hash(name), seq: null, updatedAt: 0 }));
+    const same = await h.restart();
+    expect(await recover(same)).toContain(INDEXES_STALE);
+    expect(await recover(same)).toEqual([]);
+    for (const [id, name] of [["sitemap", "sitemap.xml"], ["llmsFull", "llms-full.txt"]] as const) expectOk(await h.db.updateOne(STATE, id, { value: await hash(name) }));
+    const off = await h.restart({ config: { sitemap: false, llms: { full: false } } });
+    expectOk(await off.delivery.exportIndexes());
+    expect(off.text("sitemap.xml")).toBeUndefined();
+    expect(off.text("llms-full.txt")).toBeUndefined();
+  });
+});
+
+describe("the index files of a site whose last page was withdrawn", () => {
+  it("name no page while another one waits for its first render", async () => {
+    const h = await harness();
+    const id = await h.page("intern", { title: SECRET, text: SECRET });
+    await h.exportAll();
+    h.state.down = true;
+    await h.page("neu");
+    await h.withdraw(id);
+    await h.exportAll();
+    expect(Object.values(h.stored()).join("")).not.toContain(SECRET);
+    expect(h.text("_search/de.json")).not.toContain(SECRET);
+    expect(Object.values(h.stored()).join("")).not.toContain("/intern");
+  });
+});

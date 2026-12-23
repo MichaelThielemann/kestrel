@@ -16,6 +16,12 @@ export interface LlmsConfig {
   headings: Record<string, string>;
 }
 
+/** What both files begin with. */
+export interface LlmsHeader {
+  siteName: string;
+  siteDescription?: string;
+}
+
 export interface LlmsEntry {
   title: string;
   url: string;
@@ -54,7 +60,7 @@ function linkText(value: string): string {
   return oneLine(value).replace(/[[\]]/g, "\\$&");
 }
 
-export function buildLlmsTxt(opts: { siteName: string; siteDescription?: string; sections: LlmsSection[] }): string {
+export function buildLlmsTxt(opts: LlmsHeader & { sections: LlmsSection[] }): string {
   const lines: string[] = [`# ${oneLine(opts.siteName)}`];
   if (opts.siteDescription) lines.push("", `> ${escapeBlock(oneLine(opts.siteDescription))}`);
   for (const section of opts.sections) {
@@ -65,9 +71,7 @@ export function buildLlmsTxt(opts: { siteName: string; siteDescription?: string;
   return `${lines.join("\n")}\n`;
 }
 
-export interface LlmsFullContent {
-  siteName: string;
-  siteDescription?: string;
+export interface LlmsFullContent extends LlmsHeader {
   sections: LlmsFullSection[];
 }
 

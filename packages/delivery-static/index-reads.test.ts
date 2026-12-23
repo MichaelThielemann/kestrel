@@ -532,7 +532,7 @@ describe("index exports over a large site", () => {
     expect(file.length).toBe(expected.length);
     expect(file === expected).toBe(true);
     const owned = expectOk(await s.db.findOne<{ id: string; value: string }>(STATE, { id: "llmsFull" }));
-    expect(owned?.value).toBe(createHash("sha256").update(file).digest("hex"));
+    expect(JSON.parse(owned?.value ?? "null")).toEqual([{ hash: createHash("sha256").update(file).digest("hex"), owners: "", write: expect.any(String) as unknown }]);
     const writtenAt = s.blobs.putAt.get("site/llms-full.txt") ?? 0;
     const assembling = turns.filter(({ at }) => at > s.blobs.lastReadAt() && at < writtenAt);
     const readPerTurn = turns.slice(1).map((turn, i) => turn.read - (turns[i]?.read ?? turn.read));

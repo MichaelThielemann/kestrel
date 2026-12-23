@@ -3,13 +3,13 @@ import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielema
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { copyKeyOf } from "./compress.ts";
 import { nextTurn, sha256, sha256InSlices } from "./encoding.ts";
-import type { ExportCount, IndexEntry } from "./indexes.ts";
-import { createOwnedFiles, filesDigest, isCertain, recordedDigest, stoppedFailure, type OwnedFilePut, type OwnedFileRecord, type OwnedFileRecords } from "./ownedfiles.ts";
+import type { IndexEntry } from "./entries.ts";
+import type { ExportCount, IndexCollection } from "./indexes.ts";
+import { createOwnedFiles, filesDigest, isCertain, recordedDigest, stoppedFailure, WRITE_ROUNDS, type OwnedFilePut, type OwnedFileRecord, type OwnedFileRecords } from "./ownedfiles.ts";
 import { cutAtWord, SEARCH_CONTENT_TYPE, SEARCH_DIRECTORY, searchEntryOf, searchFileName, searchLinePieces, searchLinesOf, searchTextOf, type SearchText } from "./search.ts";
 
 const SEARCH_CACHE_CHARS = 16 * 1024 * 1024;
 const OWNER_CHARS = 8;
-const WRITE_ROUNDS = 3;
 
 export interface SearchFilesConfig {
   enabled: boolean;
@@ -36,7 +36,7 @@ export interface SearchFilesDeps {
   /** The delivered locales, `[""]` on a site without locales. */
   locales: readonly string[];
   /** Every page the index files list, read afresh, and how many outputs serve a file. */
-  collect(): Promise<Result<{ candidates: number; entries: IndexEntry[] }, KestrelError>>;
+  collect(): Promise<Result<IndexCollection, KestrelError>>;
   publishedExists(): Promise<Result<boolean, KestrelError>>;
   records: OwnedFileRecords;
   stopping(): boolean;
@@ -226,10 +226,13 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     if (!config.enabled) return ok({ entries: 0 });
     const collected = await deps.collect();
     if (isErr(collected)) return collected;
-    if (collected.value.candidates === 0) {
+    const seen = collected.value.seen.html;
+    const recorded = await deps.records.all();
+    if (isErr(recorded)) return recorded;
+    if (collected.value.candidates === 0 && recorded.value.size === 0) {
       const published = await deps.publishedExists();
       if (isErr(published)) return published;
-      if (published.value) return ok({ entries: 0, skipped: true });
+      if (published.value) return ok({ entries: 0, skipped: true, seen, files: filesDigest([]) });
     }
     const readPage = pageReader();
     for (const entry of collected.value.entries) {
@@ -246,7 +249,7 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
       entries += written.value.entries;
       hashes.set(searchFileName(locale), written.value.hash);
     }
-    return ok({ entries, files: filesDigest(hashes) });
+    return ok({ entries, seen, files: filesDigest(hashes) });
   };
 
   const pruneLocale = async (locale: string, listed: readonly IndexEntry[], relist: () => Promise<Result<readonly IndexEntry[], KestrelError>>): Promise<Result<{ behind: boolean; again?: boolean }, KestrelError>> => {

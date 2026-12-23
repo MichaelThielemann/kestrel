@@ -660,7 +660,7 @@ describe("a page that is taken offline", () => {
 
 describe("the text kept in memory", () => {
   const html = (text: string): StoredHtml => ({ text: `<main><p>${text}</p></main>`, hash: text });
-  const page = (id: string, text: string): IndexEntry => ({ rowId: id, type: "pages", docId: id, locale: "de", path: `/${id}`, url: `/${id}`, title: id, state: "live", updatedAt: 0, htmlKey: `${id}/index.html`, revision: "1", html: async () => ok(html(text)) });
+  const page = (id: string, text: string): IndexEntry => ({ rowId: id, type: "pages", docId: id, locale: "de", path: `/${id}`, url: `/${id}`, title: id, state: "live", updatedAt: 0, htmlKey: `${id}/index.html`, revision: "1", version: "1", source: "1", html: async () => ok(html(text)) });
 
   function setUp(pages: IndexEntry[], limit?: number, maxTextChars: number | null = null) {
     const cache = new SearchTextCache(limit);
@@ -677,7 +677,7 @@ describe("the text kept in memory", () => {
         async collect() {
           state.collects += 1;
           if (state.collects === state.failCollectAt) return err(failure("TRANSIENT", "database gone"));
-          return ok({ candidates: state.pages.length, entries: state.pages });
+          return ok({ candidates: state.pages.length, entries: state.pages, seen: { list: "", html: "seen", paths: new Map<string, string>() } });
         },
         publishedExists: async () => ok(false),
         records: {
@@ -771,7 +771,7 @@ describe("the text kept in memory", () => {
 
   it("stays below its bound, and a page beyond the bound is still in the file", async () => {
     const s = setUp([page("a", "x".repeat(8)), page("b", "y".repeat(8))], 10);
-    expect(expectOk(await s.files.exportAll())).toEqual({ entries: 2, files: expect.any(String) as unknown });
+    expect(expectOk(await s.files.exportAll())).toEqual({ entries: 2, seen: "seen", files: expect.any(String) as unknown });
     expect(s.cache.chars).toBe(8);
     expect(new TextDecoder().decode(s.blobs.files.get("_search/de.json"))).toContain("yyyyyyyy");
   });

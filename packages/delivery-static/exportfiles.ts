@@ -1,16 +1,48 @@
+import { randomUUID } from "node:crypto";
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { nextTurn, sha256 } from "./encoding.ts";
-import { createIndexFiles, type ExportCount, type IndexCandidate } from "./indexes.ts";
+import { createIndexFiles, type ExportCount, type IndexCandidate, type SeenPages } from "./indexes.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Delivery, DeliveryError, ExportOutcome, StateRow, StatusRow } from "./types.ts";
 import { APPLIED_OPTIONS, INDEXES_OUTCOME, INDEXES_REQUESTED, LLMS_FULL_OUTCOME, MARKABLE, PENDING_OPTIONS, SEARCH_FILE, SEARCH_OUTCOME, STATE, STATUS } from "./constants.ts";
-import { hashesOf, keyFor, transientOnly } from "./helpers.ts";
+import { hashesOf, keyFor, sourceOf, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
+
+/** The stored outcome of an export, with what tells whether its files still hold. */
+export interface RecordedOutcome extends ExportOutcome {
+  startedAt: number;
+  /** Names the last request and the configuration the export ran with, except the options that are recorded on their own. */
+  key: string | null;
+  /** The digest of the rendered pages it read. */
+  seen: string | null;
+  /** The digest of the files it wrote. */
+  files: string | null;
+}
+
+/** What the last outcome of an export has to match while its files hold. */
+export interface ExportCheck {
+  /** The state row of the outcome. */
+  id: string;
+  key: string;
+  /** `recordedDigest` of the files. */
+  stored: string | null;
+  /** What the files depend on of the rendered pages; `null` when nothing. */
+  seen: ((pages: SeenPages) => string) | null;
+}
+
+interface OwnExport {
+  id: string;
+  writes: "indexes" | "llmsFull" | "search";
+  sees: "list" | "html";
+  on: boolean;
+  options: string;
+  unrecorded: string;
+}
 
 export function createExportfiles(rt: Runtime) {
   const { config, content, blobs, db, logger, now, model, locales, siteUrl, robots, deliveredTypes, deliveredLocales, claimTtlMs, state } = rt.env;
-  const { typeConfig, dbFailure, pagedRows, logged, writeState, fileRecords } = rt.base;
+  const { typeConfig, dbFailure, pagedRows, logged, writeState, fileRecords, indexFileRecords } = rt.base;
 
   const filterFor = (type: string): Filter => {
     const tc = typeConfig(type);
@@ -30,6 +62,8 @@ export function createExportfiles(rt: Runtime) {
     path,
     state: rowState,
     htmlKey: htmlKeyOf(row, path),
+    version: String(row.version),
+    source: String(sourceOf(row) ?? `version ${row.version}`),
     ...(row.version === null ? {} : { revision: `${row.version}.${state.outputWrites.get(htmlKeyOf(row, path))?.count ?? 0}` }),
     htmlHashes: hashesOf(row)?.[htmlKeyOf(row, path)],
     writtenFor: () => state.outputWrites.get(htmlKeyOf(row, path))?.rowId,
@@ -63,13 +97,7 @@ export function createExportfiles(rt: Runtime) {
           return ok();
         }),
       publishedExists: () => rt.orphans.publishedWithoutRow("withheld"),
-      written: {
-        read: async (file) => {
-          const row = await db.findOne<StateRow>(STATE, { id: file });
-          return isErr(row) ? err(dbFailure(row.error)) : ok(row.value?.value || null);
-        },
-        write: (file, hash) => writeState(file, hash ?? ""),
-      },
+      records: indexFileRecords(),
       stopping: () => state.stopping,
       interleave: () => rt.scheduler.runDueIndexes(),
       locales: deliveredLocales,
@@ -78,16 +106,18 @@ export function createExportfiles(rt: Runtime) {
     },
   );
 
-  const isOutcome = (value: unknown): value is Omit<ExportOutcome, "skipped"> & { skipped?: unknown; files?: unknown; key?: unknown } => isRecord(value) && typeof value.at === "number" && typeof value.entries === "number" && (value.error === null || typeof value.error === "string");
+  const isOutcome = (value: unknown): value is Omit<ExportOutcome, "skipped"> & { [name: string]: unknown } => isRecord(value) && typeof value.at === "number" && typeof value.entries === "number" && (value.error === null || typeof value.error === "string");
 
-  const readRecorded = async (id: string): Promise<Result<(ExportOutcome & { files: string | null; key: string | null }) | null, DeliveryError>> => {
+  const textOf = (value: unknown): string | null => (typeof value === "string" ? value : null);
+
+  const readRecorded = async (id: string): Promise<Result<RecordedOutcome | null, DeliveryError>> => {
     const row = await db.findOne<StateRow>(STATE, { id });
     if (isErr(row)) return err(dbFailure(row.error));
     const raw = row.value?.value;
     if (raw === null || raw === undefined) return ok(null);
     try {
       const parsed: unknown = JSON.parse(raw);
-      return ok(isOutcome(parsed) ? { at: parsed.at, entries: parsed.entries, error: parsed.error, skipped: parsed.skipped === true, files: typeof parsed.files === "string" ? parsed.files : null, key: typeof parsed.key === "string" ? parsed.key : null } : null);
+      return ok(isOutcome(parsed) ? { at: parsed.at, entries: parsed.entries, error: parsed.error, skipped: parsed.skipped === true, startedAt: typeof parsed.startedAt === "number" ? parsed.startedAt : 0, key: textOf(parsed.key), seen: textOf(parsed.seen), files: textOf(parsed.files) } : null);
     } catch {
       return ok(null);
     }
@@ -101,51 +131,70 @@ export function createExportfiles(rt: Runtime) {
   };
 
   const unlisted = [...new Set(config.unlistedPaths)].sort();
-  const exportsWithOptions = [
-    { id: INDEXES_OUTCOME, on: true, options: JSON.stringify({ unlisted }), unrecorded: JSON.stringify({ unlisted: [] }) },
-    { id: LLMS_FULL_OUTCOME, on: config.llms.full, options: JSON.stringify({ unlisted }), unrecorded: JSON.stringify({ unlisted: [] }) },
-    { id: SEARCH_OUTCOME, on: config.search.enabled, options: JSON.stringify({ unlisted, maxTextChars: config.search.maxTextChars }), unrecorded: "" },
-  ].map((entry) => (entry.on ? entry : { ...entry, options: "", unrecorded: "" }));
-  type ExportOptions = (typeof exportsWithOptions)[number];
+  const turnedOff = (entry: OwnExport): OwnExport => (entry.on ? entry : { ...entry, options: "", unrecorded: "" });
+  const indexesExport: OwnExport = { id: INDEXES_OUTCOME, writes: "indexes", sees: "list", on: true, options: JSON.stringify({ unlisted }), unrecorded: JSON.stringify({ unlisted: [] }) };
+  const llmsFullExport = turnedOff({ ...indexesExport, id: LLMS_FULL_OUTCOME, writes: "llmsFull", sees: "html", on: config.llms.full });
+  const searchExport = turnedOff({ id: SEARCH_OUTCOME, writes: "search", sees: "html", on: config.search.enabled, options: JSON.stringify({ unlisted, maxTextChars: config.search.maxTextChars }), unrecorded: "" });
+  const ownExports = [indexesExport, llmsFullExport, searchExport];
 
-  const isApplied = async ({ id, options, unrecorded }: ExportOptions): Promise<Result<boolean, DeliveryError>> => {
+  const isApplied = async ({ id, options, unrecorded }: OwnExport): Promise<Result<boolean, DeliveryError>> => {
     const row = await db.findOne<StateRow>(STATE, { id: `${APPLIED_OPTIONS}${id}` });
     if (isErr(row)) return err(dbFailure(row.error));
     return ok((row.value?.value ?? unrecorded) === options);
   };
 
-  const recordApplied = async (entry: ExportOptions): Promise<Result<void, DeliveryError>> => {
+  const recordApplied = async (entry: OwnExport): Promise<Result<void, DeliveryError>> => {
     const before = await isApplied(entry);
     if (isErr(before)) return before;
     return before.value ? ok() : writeState(`${APPLIED_OPTIONS}${entry.id}`, entry.options);
   };
 
-  const recorded = (id: string, startedAt?: number) => async (outcome: Result<ExportCount, KestrelError>): Promise<Result<{ entries: number }, DeliveryError>> => {
+  const llms = { ...config.llms, full: undefined };
+  const shaping = JSON.stringify({ siteUrl, sitemap: config.sitemap, robots, llms, types: config.types, locales: deliveredLocales, defaultLocale: model.defaultLocale, fallback: config.fallback });
+
+  const exportKeys = async (): Promise<Result<Record<OwnExport["writes"], string>, DeliveryError>> => {
+    const requested = await db.findOne<StateRow>(STATE, { id: INDEXES_REQUESTED });
+    if (isErr(requested)) return err(dbFailure(requested.error));
+    const header = await indexFiles.header();
+    if (isErr(header)) return err(transientOnly(header.error, "index export"));
+    const asked = [shaping, requested.value?.value, requested.value?.updatedAt];
+    const headed = sha256(JSON.stringify([...asked, header.value]));
+    return ok({ indexes: headed, llmsFull: headed, search: sha256(JSON.stringify(asked)) });
+  };
+
+  const recorded = (id: string, began: { startedAt: number; key?: string }) => async (outcome: Result<ExportCount, KestrelError>): Promise<Result<{ entries: number }, DeliveryError>> => {
     if (isErr(outcome) && state.stopping) return err(transientOnly(outcome.error, "index export"));
-    const ran = exportsWithOptions.find((candidate) => candidate.id === id && candidate.on);
+    const ran = ownExports.find((candidate) => candidate.id === id && candidate.on);
     if (ran !== undefined && !isErr(outcome) && outcome.value.skipped !== true) logged("could not record the options of an export, the next index export repeats it", { id })(await recordApplied(ran));
     const entry: ExportOutcome = isErr(outcome) ? { at: now(), entries: 0, error: outcome.error.message, skipped: false } : { at: now(), entries: outcome.value.entries, error: null, skipped: outcome.value.skipped === true };
-    const files = isErr(outcome) ? undefined : outcome.value.files;
-    logged("could not record the outcome of an export", { id })(await writeState(id, JSON.stringify({ ...entry, ...(startedAt === undefined ? {} : { startedAt }), ...(files === undefined ? {} : { files }) })));
+    const { seen, files } = isErr(outcome) ? {} : outcome.value;
+    logged("could not record the outcome of an export", { id })(await writeState(id, JSON.stringify({ ...entry, ...began, seen, files })));
     return isErr(outcome) ? err(transientOnly(outcome.error, "index export")) : ok({ entries: outcome.value.entries });
+  };
+
+  const run = async ({ id, writes }: OwnExport, write: () => Promise<Result<ExportCount, KestrelError>>): Promise<Result<{ entries: number }, DeliveryError>> => {
+    const startedAt = now();
+    const keys = await exportKeys();
+    await nextTurn();
+    return isErr(keys) ? recorded(id, { startedAt })(keys) : recorded(id, { startedAt, key: keys.value[writes] })(await write());
   };
 
   const runWithNewOptions = async (indexesWritten: boolean): Promise<Result<void, DeliveryError>> => {
     let failed: DeliveryError | null = null;
-    for (const entry of exportsWithOptions) {
+    for (const entry of ownExports) {
       if (entry.id === INDEXES_OUTCOME) continue;
       const current = await isApplied(entry);
       if (!isErr(current) && current.value) continue;
       if (!isErr(current) && !entry.on && !indexesWritten) continue;
-      const run = (): Promise<Result<ExportCount, KestrelError>> => (entry.id === SEARCH_OUTCOME ? indexFiles.exportSearchIndex(true) : indexFiles.exportLlmsFull(true));
-      const exported: Result<unknown, DeliveryError> = isErr(current) ? current : entry.on ? await recorded(entry.id)(await run()) : await recordApplied(entry);
+      const write = (): Promise<Result<ExportCount, KestrelError>> => (entry.id === SEARCH_OUTCOME ? indexFiles.exportSearchIndex(true) : indexFiles.exportLlmsFull(true));
+      const exported: Result<unknown, DeliveryError> = isErr(current) ? current : entry.on ? await run(entry, write) : await recordApplied(entry);
       if (isErr(exported)) failed ??= exported.error;
     }
     return failed === null ? ok() : err(failed);
   };
 
   const notePending = async (): Promise<Result<void, DeliveryError>> => {
-    for (const entry of exportsWithOptions) {
+    for (const entry of ownExports) {
       const current = await isApplied(entry);
       if (isErr(current)) return current;
       if (current.value) continue;
@@ -155,49 +204,27 @@ export function createExportfiles(rt: Runtime) {
     return ok();
   };
 
-  const exportIndexesNow: Delivery["exportIndexes"] = async () => {
-    const startedAt = now();
-    const noted = await notePending();
-    if (isErr(noted)) return recorded(INDEXES_OUTCOME, startedAt)(noted);
-    const written = await indexFiles.exportIndexes();
-    await nextTurn();
-    const repeated = await runWithNewOptions(!isErr(written));
-    const removed = await rt.datafiles.removeLeftovers();
-    const after = isErr(repeated) ? repeated : removed;
-    return recorded(INDEXES_OUTCOME, startedAt)(isErr(after) && !isErr(written) ? after : written);
-  };
-  const exportLlmsFullNow: Delivery["exportLlmsFull"] = async () => recorded(LLMS_FULL_OUTCOME)(await indexFiles.exportLlmsFull());
+  const exportIndexesNow: Delivery["exportIndexes"] = () =>
+    run(indexesExport, async () => {
+      const noted = await notePending();
+      if (isErr(noted)) return noted;
+      await nextTurn();
+      const written = await indexFiles.exportIndexes();
+      await nextTurn();
+      const repeated = await runWithNewOptions(!isErr(written));
+      const removed = await rt.datafiles.removeLeftovers();
+      const after = isErr(repeated) ? repeated : removed;
+      return isErr(after) && !isErr(written) ? after : written;
+    });
 
-  const exportSearchIndexNow: Delivery["exportSearchIndex"] = async () => recorded(SEARCH_OUTCOME)(await indexFiles.exportSearchIndex());
+  const exportLlmsFullNow: Delivery["exportLlmsFull"] = () => run(llmsFullExport, () => indexFiles.exportLlmsFull());
 
-  const llmsFullBehind = async (): Promise<Result<boolean, DeliveryError>> => {
-    const last = await readRecorded(LLMS_FULL_OUTCOME);
-    return isErr(last) ? last : ok(last.value !== null && last.value.error !== null);
-  };
+  const exportSearchIndexNow: Delivery["exportSearchIndex"] = () => run(searchExport, () => indexFiles.exportSearchIndex());
 
-  const searchBehind = async (): Promise<Result<boolean, DeliveryError>> => {
-    const last = await readRecorded(SEARCH_OUTCOME);
-    if (isErr(last)) return last;
-    if (last.value === null || last.value.error !== null || last.value.skipped) return ok(last.value !== null && last.value.error !== null);
-    const stored = await indexFiles.searchDigest();
-    return isErr(stored) ? err(transientOnly(stored.error, "index export")) : ok(stored.value === null || stored.value !== last.value.files);
-  };
-
-  const indexesStartedAt = async (): Promise<Result<number | null, DeliveryError>> => {
-    const row = await db.findOne<StateRow>(STATE, { id: INDEXES_OUTCOME });
-    if (isErr(row)) return err(dbFailure(row.error));
-    try {
-      const parsed: unknown = JSON.parse(row.value?.value ?? "null");
-      return ok(isRecord(parsed) && parsed.error === null && typeof parsed.startedAt === "number" ? parsed.startedAt : null);
-    } catch {
-      return ok(null);
-    }
-  };
-
-  const recordIndexesRequest = async (): Promise<Result<void, DeliveryError>> => writeState(INDEXES_REQUESTED, "");
+  const recordIndexesRequest = async (): Promise<Result<void, DeliveryError>> => writeState(INDEXES_REQUESTED, randomUUID());
 
   const optionsChanged = async (): Promise<Result<boolean, DeliveryError>> => {
-    for (const entry of exportsWithOptions) {
+    for (const entry of ownExports) {
       const current = await isApplied(entry);
       if (isErr(current)) return current;
       if (!current.value) return ok(true);
@@ -205,20 +232,55 @@ export function createExportfiles(rt: Runtime) {
     return ok(false);
   };
 
-  const indexesBehind = async (): Promise<Result<boolean, DeliveryError>> => {
-    const changed = await optionsChanged();
-    if (isErr(changed) || changed.value) return changed;
-    const startedAt = await indexesStartedAt();
-    if (isErr(startedAt)) return startedAt;
-    if (startedAt.value === null) return ok(true);
-    const since = startedAt.value - claimTtlMs;
-    const newer = await db.findMany<StatusRow>(STATUS, { updatedAt: { gte: since } }, { limit: 1 });
-    if (isErr(newer)) return err(dbFailure(newer.error));
-    if (newer.value.items.length > 0) return ok(true);
-    const requested = await db.findOne<StateRow>(STATE, { id: INDEXES_REQUESTED, updatedAt: { gte: since } });
-    if (isErr(requested)) return err(dbFailure(requested.error));
-    return ok(requested.value !== null);
+  const ownChecks = async (): Promise<Result<ExportCheck[], DeliveryError>> => {
+    const keys = await exportKeys();
+    if (isErr(keys)) return keys;
+    await nextTurn();
+    const stored = await indexFiles.digests();
+    if (isErr(stored)) return err(transientOnly(stored.error, "index export"));
+    return ok(ownExports.filter(({ on }) => on).map(({ id, writes, sees }) => ({ id, key: keys.value[writes], stored: stored.value[writes], seen: (pages) => pages[sees] })));
   };
 
-  return { filterFor, htmlKeyOf, candidateOf, indexFiles, isOutcome, readRecorded, readOutcome, recorded, exportIndexesNow, exportLlmsFullNow, exportSearchIndexNow, recordIndexesRequest, optionsChanged, indexesBehind, llmsFullBehind, searchBehind };
+  const verified = new Map<string, { seen: string | null; at: number }>();
+
+  const changedPages = async (open: ReadonlyArray<{ id: string; last: RecordedOutcome; seen: (pages: SeenPages) => string }>, rowsRemoved: boolean): Promise<Result<string[], DeliveryError>> => {
+    if (open.length === 0) return ok([]);
+    const at = now();
+    if (!rowsRemoved) {
+      const since = Math.min(...open.map(({ id, last }) => Math.max(last.startedAt, verified.get(id)?.seen === last.seen ? (verified.get(id)?.at ?? 0) : 0)));
+      const newer = await db.findMany<StatusRow>(STATUS, { updatedAt: { gte: since - claimTtlMs } }, { limit: 1 });
+      if (isErr(newer)) return err(dbFailure(newer.error));
+      if (newer.value.items.length === 0) return ok([]);
+    }
+    const pages = await indexFiles.seen();
+    if (isErr(pages)) return err(transientOnly(pages.error, "index export"));
+    const changed = open.filter(({ last, seen }) => last.seen !== seen(pages.value)).map(({ id }) => id);
+    for (const { id, last } of open) if (!changed.includes(id)) verified.set(id, { seen: last.seen, at });
+    return ok(changed);
+  };
+
+  const outdated = async (rowsRemoved: boolean): Promise<Result<ReadonlySet<string>, DeliveryError>> => {
+    const due = new Set<string>();
+    const options = await optionsChanged();
+    if (isErr(options)) return options;
+    if (options.value) due.add(INDEXES_OUTCOME);
+    const own = await ownChecks();
+    if (isErr(own)) return own;
+    const data = await rt.datafiles.checks();
+    if (isErr(data)) return data;
+    const open: Array<{ id: string; last: RecordedOutcome; seen: (pages: SeenPages) => string }> = [];
+    for (const { id, key, stored, seen } of [...own.value, ...data.value]) {
+      await nextTurn();
+      const last = await readRecorded(id);
+      if (isErr(last)) return last;
+      if (last.value === null || last.value.error !== null || last.value.key !== key || last.value.files === null || last.value.files !== stored) due.add(id);
+      else if (seen !== null) open.push({ id, last: last.value, seen });
+    }
+    const changed = await changedPages(open, rowsRemoved);
+    if (isErr(changed)) return changed;
+    for (const id of changed.value) due.add(id);
+    return ok(due);
+  };
+
+  return { filterFor, htmlKeyOf, candidateOf, indexFiles, isOutcome, readRecorded, readOutcome, recorded, exportIndexesNow, exportLlmsFullNow, exportSearchIndexNow, recordIndexesRequest, optionsChanged, outdated };
 }

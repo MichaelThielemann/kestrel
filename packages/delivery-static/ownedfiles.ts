@@ -32,7 +32,7 @@ export interface OwnedFileRecords {
 export interface OwnedFilesConfig {
   /** The keys of the files start with it. */
   directory: string;
-  contentType: string;
+  contentType: string | ((name: string) => string);
   /** Writes a gzip copy `<name>.gz` next to every file. */
   precompress: boolean;
   /** How long a write that has not ended counts as one that may still store its bytes. */
@@ -46,8 +46,13 @@ export interface OwnedFilesDeps {
   now(): number;
   /** Runs before the first gzip copy is written; a failure keeps the copy from being written. */
   copiesReady?: (() => Promise<Result<void, KestrelError>>) | undefined;
+  /** Whether a gzip copy may be stored without `precompress`; without it one is always looked for. */
+  copiesLeft?: () => Promise<Result<boolean, KestrelError>>;
   stopping(): boolean;
 }
+
+/** How often an export reads afresh and writes again, because another process wrote the same file meanwhile. */
+export const WRITE_ROUNDS = 3;
 
 /** What `put` did with a content. */
 export interface OwnedFilePut {
@@ -76,8 +81,8 @@ export interface OwnedFiles {
   removeOwnCopy(name: string, record: OwnedFileRecord): Promise<Result<boolean, KestrelError>>;
   /** Removes the file and its copy, each while its content is one that was recorded, and forgets the file once neither is there and no write can bring one back. What holds another content stays, with a warning. */
   removeOwned(name: string): Promise<Result<void, KestrelError>>;
-  /** Removes the file and its copy whatever they hold, and forgets the file unless a write may still bring it back. For a name only this export writes. */
-  discard(name: string): Promise<Result<void, KestrelError>>;
+  /** Removes the file and its copy whatever they hold, and forgets the file unless a write may still bring it back. For a name only this export writes. With `basis`, the record as it was before the caller decided, it removes nothing and answers `true` once another process has written the file since, and it does not remove a file again that it has already removed. */
+  discard(name: string, basis?: OwnedFileRecord): Promise<Result<boolean, KestrelError>>;
   /** `removeOwned` for every recorded file that is not `kept`. */
   removeOthers(kept: (name: string) => boolean): Promise<Result<void, KestrelError>>;
 }
@@ -117,6 +122,7 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
   const known = new Map<string, { version: OwnedFileVersion; record: OwnedFileRecord }>();
   const lanes = new Map<string, Promise<void>>();
   const told = new Set<string>();
+  const gone = new Set<string>();
   const keyOf = (name: string): string => `${config.directory}${name}`;
   const underWay = ({ since }: OwnedFileVersion): boolean => since !== undefined && Math.abs(deps.now() - since) < config.claimTtlMs;
 
@@ -153,10 +159,17 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
     return isErr(removed) ? removed : ok(true);
   };
 
-  const store = async (key: string, body: Uint8Array, packed: Uint8Array | null): Promise<Result<void, KestrelError>> => {
-    const copyGone = await blobs.remove(copyKeyOf(key));
+  const removeCopy = async (key: string): Promise<Result<void, KestrelError>> => {
+    const left = config.precompress || deps.copiesLeft === undefined ? ok(true) : await deps.copiesLeft();
+    if (isErr(left)) return left;
+    return left.value ? blobs.remove(copyKeyOf(key)) : ok();
+  };
+
+  const store = async (name: string, body: Uint8Array, packed: Uint8Array | null): Promise<Result<void, KestrelError>> => {
+    const key = keyOf(name);
+    const copyGone = await removeCopy(key);
     if (isErr(copyGone)) return copyGone;
-    const stored = await blobs.put(key, body, { contentType: config.contentType });
+    const stored = await blobs.put(key, body, { contentType: typeof config.contentType === "string" ? config.contentType : config.contentType(name) });
     if (isErr(stored) || packed === null) return stored;
     const copied = await blobs.put(copyKeyOf(key), packed, { contentType: "application/gzip" });
     if (isErr(copied)) await blobs.remove(copyKeyOf(key));
@@ -174,6 +187,7 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
     if (basis !== undefined && !isUnchanged(basis, before)) return ok({ hash, bytes, stored: false, again: true });
     const current = held(name, before);
     known.delete(name);
+    gone.delete(name);
     const version: OwnedFileVersion = { hash, owners, write: randomUUID() };
     if (current?.hash === hash && isCertain(before) && before[0]?.hash === hash) {
       const renamed = before[0].owners === owners ? ok(before) : await records.update(name, (record) => (isUnchanged(before, record) ? [version] : record));
@@ -189,13 +203,12 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
       const ready = await deps.copiesReady?.();
       if (ready !== undefined && isErr(ready)) return ready;
     }
-    const key = keyOf(name);
-    let gone: OwnedFileRecord = [];
+    let outdated: OwnedFileRecord = [];
     const over = before.filter((other) => !underWay(other));
     if (over.length >= KEPT_VERSIONS) {
-      const there = await storedHashes(key);
+      const there = await storedHashes(keyOf(name));
       if (isErr(there)) return there;
-      gone = over.filter((other) => !there.value.includes(other.hash));
+      outdated = over.filter((other) => !there.value.includes(other.hash));
     }
     let replaced: OwnedFileRecord = [];
     let overtaken = false;
@@ -203,11 +216,11 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
       overtaken = basis !== undefined && !isUnchanged(basis, record);
       if (overtaken) return record;
       replaced = record.filter((other) => !underWay(other));
-      return [{ ...version, since: deps.now() }, ...record.filter((other) => !gone.some((left) => isSame(left, other)))];
+      return [{ ...version, since: deps.now() }, ...record.filter((other) => !outdated.some((left) => isSame(left, other)))];
     });
     if (isErr(noted)) return noted;
     if (overtaken) return ok({ hash, bytes, stored: false, again: true });
-    const stored = await store(key, body, packed);
+    const stored = await store(name, body, packed);
     if (isErr(stored)) {
       await records.update(name, (record) => record.map((other) => (other.write === version.write ? version : other)));
       return stored;
@@ -240,15 +253,22 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
     return isErr(forgotten) ? forgotten : ok();
   };
 
-  const discard: OwnedFiles["discard"] = async (name) => {
+  const discard: OwnedFiles["discard"] = async (name, basis) => {
     const recorded = await records.read(name);
     if (isErr(recorded)) return recorded;
-    known.delete(name);
-    for (const key of [copyKeyOf(keyOf(name)), keyOf(name)]) {
-      const removed = await blobs.remove(key);
-      if (isErr(removed)) return removed;
+    if (basis !== undefined) {
+      if (!isUnchanged(basis, recorded.value)) return ok(true);
+      if (recorded.value.length === 0 && gone.has(name)) return ok(false);
     }
-    return forget(name, recorded.value);
+    known.delete(name);
+    const copyGone = await removeCopy(keyOf(name));
+    if (isErr(copyGone)) return copyGone;
+    const fileGone = await blobs.remove(keyOf(name));
+    if (isErr(fileGone)) return fileGone;
+    const forgotten = await forget(name, recorded.value);
+    if (isErr(forgotten)) return forgotten;
+    gone.add(name);
+    return ok(false);
   };
 
   const removeOwned: OwnedFiles["removeOwned"] = async (name) => {

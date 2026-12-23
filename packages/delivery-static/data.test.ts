@@ -965,6 +965,48 @@ describe("the route that answers a data file", () => {
   });
 });
 
+describe("the data files of a page whose render never got to ask for them", () => {
+  const collections = { team: { ...team, fields: ["name", "bio"] }, pages: { liveWhen: {}, fields: ["title"] } };
+  type Site = Awaited<ReturnType<typeof harness>>;
+  const changes: Array<[string, (h: Site, id: string) => Promise<void>]> = [
+    ["moved", async (h, id) => void expectOk(await h.content.update("pages", id, { slug: "neu" }, { locale: "de" }))],
+    ["withdrawn", async (h, id) => void expectOk(await h.content.update("pages", id, { status: "draft" }, { locale: "de" }))],
+  ];
+
+  it.each(changes)("are asked for by the next recovery pass wherever the process was closed: a page that was %s", async (_name, change) => {
+    const closed = async (at?: number): Promise<{ writes: number; left: string[] }> => {
+      const db = createFakePersistence();
+      const blobs = memoryBlobs();
+      const process = processOn(db, blobs);
+      const h = await harness({ db, blobs, through: process, collections });
+      const id = await h.page("pages", { slug: "alt" });
+      await h.page("pages", { slug: "offen" });
+      await h.member({ name: "Anna", bio: `<a href="kestrel:pages:${id}">x</a>` });
+      expectOk(await h.delivery.exportData());
+      h.advance(HOUR);
+      await change(h, id);
+      expectOk(await h.delivery.exportData());
+      process.interrupt(at === undefined ? {} : { dieAfter: at });
+      await Promise.race([process.died, h.delivery.publish("pages", id)]);
+      const row = expectOk(await db.findOne<{ id: string; path: string | null }>(STATUS, { docId: id, locale: "de" }));
+      const next = await h.restart({ through: undefined });
+      expectOk(await next.delivery.exportData("team"));
+      expectOk(await next.delivery.resumeStale());
+      next.advance(2 * HOUR);
+      next.emitted.length = 0;
+      expectOk(await next.delivery.resumeStale());
+      for (const event of next.emitted.filter(({ name }) => name === DATA_STALE)) expectOk(await next.delivery.exportData(String(event.data.type)));
+      const shown = [next.text("site/_data/pages/de.json"), next.text("site/_data/team/de.json")].join("");
+      return { writes: process.writes(), left: row?.path === "/alt" || !shown.includes("/alt") ? [] : [`closed after write ${at}`] };
+    };
+    const { writes } = await closed();
+    expect(writes).toBeGreaterThan(2);
+    const left: string[] = [];
+    for (let at = 1; at <= writes; at++) left.push(...(await closed(at)).left);
+    expect(left).toEqual([]);
+  });
+});
+
 describe("data files another process writes late", () => {
   type Site = Awaited<ReturnType<typeof harness>>;
 

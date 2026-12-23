@@ -10,6 +10,8 @@ import { createOwnedFiles, filesDigest, recordedDigest, stoppedFailure } from ".
 import type { ChangeRow, DataExportFile, DeliveryError, ExportOutcome, StatusRow } from "./types.ts";
 import { CHANGES, DATA_FILE, DATA_OUTCOME, MARKABLE, PATH_CHANGE, STATUS } from "./constants.ts";
 import { reservedMatch, transientOnly } from "./helpers.ts";
+import type { ExportCheck, RecordedOutcome } from "./exportfiles.ts";
+import type { SeenPages } from "./indexes.ts";
 import type { Runtime } from "./runtime.ts";
 
 export const DATA_CONTENT_TYPE = "application/json; charset=utf-8";
@@ -52,8 +54,10 @@ export interface Datafiles {
   /** Whether files of a collection or a locale outside the configuration are recorded. */
   leftovers: () => Promise<Result<boolean, DeliveryError>>;
   removeLeftovers: () => Promise<Result<void, DeliveryError>>;
-  /** The collections whose last export failed, was made with another configuration or from other stored entries, or whose files may hold anything but what it wrote. */
-  behind: () => Promise<Result<string[], DeliveryError>>;
+  /** What the last export of each collection has to match while its files hold. */
+  checks: () => Promise<Result<ExportCheck[], DeliveryError>>;
+  /** The collections whose outcome is among `outcomes`. */
+  among: (outcomes: ReadonlySet<string>) => string[];
   readOutcome: () => Promise<Result<ExportOutcome | null, DeliveryError>>;
   /** Gives a kept answer again until something it shows changes, and builds a new one from reads that begin after the call. A build already under way can miss a change its caller wants to show, so a caller that finds one waits for it and looks again. An answer is kept only when the newest change is older than its reads, because a second change within the same millisecond leaves no trace. */
   readData: (collection: string, file: string) => Promise<Result<DataExportFile | null, DeliveryError>>;
@@ -102,7 +106,11 @@ export function createDatafiles(rt: Runtime): Datafiles {
 
   const names = (filter: (source: DataSource) => boolean): string[] => [...sources].filter(([, source]) => filter(source)).map(([name]) => name);
   const showing = (type: string): string[] => names((source) => source.types.includes(type) || source.pages.includes(type));
+  const among = (outcomes: ReadonlySet<string>): string[] => [...sources.keys()].filter((type) => outcomes.has(`${DATA_OUTCOME}${type}`));
   const showingPaths = (): string[] => names((source) => source.pages.length > 0 || source.linked);
+
+  const pagesOf = (source: DataSource): readonly string[] => (source.linked ? deliveredTypes : source.pages);
+  const seenBy = (source: DataSource) => (pages: SeenPages): string => sha256(JSON.stringify(pagesOf(source).map((type) => [type, pages.paths.get(type) ?? ""])));
 
   const fingerprint = async (source: DataSource): Promise<Result<Fingerprint, DeliveryError>> => {
     const at = now();
@@ -238,9 +246,12 @@ export function createDatafiles(rt: Runtime): Datafiles {
   };
 
   const exportOne = async (type: string, source: DataSource): Promise<Result<{ entries: number }, DeliveryError>> => {
-    const exported = await exportCollection(source);
+    const startedAt = now();
+    const pages = pagesOf(source).length === 0 ? ok(null) : await rt.exportfiles.indexFiles.seen(pagesOf(source));
+    const exported = isErr(pages) ? err(transientOnly(pages.error, "data export")) : await exportCollection(source);
     if (isErr(exported) && state.stopping) return exported;
-    const outcome: ExportOutcome & { key?: string; files?: string } = isErr(exported) ? { at: now(), entries: 0, error: exported.error.message, skipped: false } : { at: now(), entries: exported.value.entries, error: null, skipped: false, key: exported.value.key, files: exported.value.files };
+    const seen = isErr(pages) || pages.value === null ? null : seenBy(source)(pages.value);
+    const outcome: ExportOutcome & Partial<RecordedOutcome> = isErr(exported) ? { at: now(), entries: 0, error: exported.error.message, skipped: false } : { at: now(), entries: exported.value.entries, error: null, skipped: false, startedAt, key: exported.value.key, seen, files: exported.value.files };
     logged("could not record the outcome of a data export", { collection: type })(await writeState(`${DATA_OUTCOME}${type}`, JSON.stringify(outcome)));
     return isErr(exported) ? exported : ok({ entries: exported.value.entries });
   };
@@ -259,17 +270,15 @@ export function createDatafiles(rt: Runtime): Datafiles {
     return failed === null ? ok({ entries }) : err(failed);
   };
 
-  const behind = async (): Promise<Result<string[], DeliveryError>> => {
+  const checks = async (): Promise<Result<ExportCheck[], DeliveryError>> => {
     const recorded = await records.all();
     if (isErr(recorded)) return err(transientOnly(recorded.error, "data export"));
-    const out: string[] = [];
+    const out: ExportCheck[] = [];
     for (const [type, source] of sources) {
-      const last = await rt.exportfiles.readRecorded(`${DATA_OUTCOME}${type}`);
-      if (isErr(last)) return last;
       const current = await fingerprint(source);
       if (isErr(current)) return current;
       const stored = recordedDigest([...recorded.value].filter(([name]) => partIn(type, name) !== undefined));
-      if (last.value === null || last.value.error !== null || last.value.key !== current.value.key || stored === null || last.value.files !== stored) out.push(type);
+      out.push({ id: `${DATA_OUTCOME}${type}`, key: current.value.key, stored, seen: pagesOf(source).length === 0 ? null : seenBy(source) });
       await nextTurn();
     }
     return ok(out);
@@ -367,5 +376,5 @@ export function createDatafiles(rt: Runtime): Datafiles {
     }
   };
 
-  return { showing, showingPaths, exportDataNow, removeLeftovers, leftovers, behind, readOutcome, readData, servedAt, pageChanged, warnAboutPages };
+  return { showing, showingPaths, exportDataNow, removeLeftovers, leftovers, checks, among, readOutcome, readData, servedAt, pageChanged, warnAboutPages };
 }

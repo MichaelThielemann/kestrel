@@ -19266,7 +19266,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export when the index files may be behind and for the data files that miss a change or may hold anything but what their last export wrote",
+        "summary": "Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for the export of the index files, llms-full.txt, the search index and the data files that miss a change or may hold anything but what their last export wrote",
         "reads": [],
         "writes": [
           "result"
@@ -42595,7 +42595,7 @@
           "module": "delivery/static",
           "description": {
             "effect": "write",
-            "summary": "Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export when the index files may be behind and for the data files that miss a change or may hold anything but what their last export wrote",
+            "summary": "Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for the export of the index files, llms-full.txt, the search index and the data files that miss a change or may hold anything but what their last export wrote",
             "reads": [],
             "writes": [
               "result"

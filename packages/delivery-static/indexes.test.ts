@@ -41,7 +41,7 @@ describe("site URL normalisation", () => {
 });
 
 function entry(fields: Partial<IndexEntry> & Pick<IndexEntry, "docId" | "locale" | "path">): IndexEntry {
-  return { rowId: `pages/${fields.docId}/${fields.locale}`, type: "pages", state: "live", url: `https://example.org${fields.path}`, title: fields.path, updatedAt: 0, html: async () => ok(null), ...fields };
+  return { rowId: `pages/${fields.docId}/${fields.locale}`, type: "pages", state: "live", version: "1", source: "1", url: `https://example.org${fields.path}`, title: fields.path, updatedAt: 0, html: async () => ok(null), ...fields };
 }
 
 describe("sitemap and robots builders", () => {
@@ -734,7 +734,7 @@ describe("index export requests with render \"events\"", () => {
     expect(await rerender()).toEqual([LLMS_STALE, INDEXES_STALE]);
   });
 
-  it("the recovery pass asks for llms-full.txt only while its last export failed", async () => {
+  it("the recovery pass asks for llms-full.txt until an export of it succeeded", async () => {
     const h = await harness({ config: { llms: { full: true } } });
     await seed(h);
     h.advance(600_000);
@@ -744,7 +744,7 @@ describe("index export requests with render \"events\"", () => {
       expectOk(await h.delivery.resumeStale());
       return h.emitted.map((e) => e.name);
     };
-    expect(await resumed()).toEqual([]);
+    expect(await resumed()).toEqual([LLMS_STALE]);
     h.blobs.failPut.add("site/llms-full.txt");
     expectErr(await h.delivery.exportLlmsFull(), "TRANSIENT");
     expect(await resumed()).toEqual([LLMS_STALE]);
@@ -760,6 +760,7 @@ describe("index export requests with render \"events\"", () => {
     await seed(h);
     clock.t += 600_000;
     expectOk(await h.delivery.resumeStale());
+    await until(() => h.text("llms-full.txt") !== undefined);
     expectOk(await h.delivery.exportIndexes());
     expectOk(await h.delivery.exportLlmsFull());
     clock.t += 600_000;

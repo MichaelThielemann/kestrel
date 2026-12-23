@@ -1,15 +1,16 @@
+import { createHash, type Hash } from "node:crypto";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
-import { copyKeyOf, gzipBytes, isCompressible } from "./compress.ts";
-import { encodePieces, joined, nextTurn, sha256, sha256InSlices } from "./encoding.ts";
-import { stoppedFailure } from "./ownedfiles.ts";
+import { nextTurn, sha256InSlices } from "./encoding.ts";
+import { createLlmsFull } from "./llmsfull.ts";
+import { createOwnedFiles, filesDigest, recordedDigest, stoppedFailure, WRITE_ROUNDS, type OwnedFileRecord, type OwnedFileRecords } from "./ownedfiles.ts";
 import { pageUrl } from "./site-url.ts";
-import { createSearchFiles, holdsForeignPage, type SearchFiles, type SearchFilesConfig, type SearchFilesDeps } from "./searchfiles.ts";
-import { BODY_HEADING_OFFSET, bodyOf, buildLlmsTxt, extractMain, htmlToMarkdown, LLMS_CONTENT_TYPE, LLMS_FULL_KEY, LLMS_KEY, llmsFullPieces, type LlmsConfig, type LlmsFullPage, type LlmsFullSection, type LlmsSection } from "./llms.ts";
+import { createSearchFiles, type SearchFilesConfig, type SearchFilesDeps } from "./searchfiles.ts";
+import { buildLlmsTxt, LLMS_CONTENT_TYPE, LLMS_FULL_KEY, LLMS_KEY, type LlmsConfig, type LlmsHeader, type LlmsSection } from "./llms.ts";
 import { SEARCH_CONTENT_TYPE, SEARCH_DIRECTORY } from "./search.ts";
 import { dedupeEntries, type IndexCandidate, type IndexEntry } from "./entries.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -156,11 +157,8 @@ export interface IndexFilesDeps {
   candidates(type: string, visit: (page: IndexCandidate[]) => Promise<Result<void, KestrelError>>): Promise<Result<void, KestrelError>>;
   /** Whether a document of a delivered type is published in a delivered locale whose output is not withheld. */
   publishedExists(): Promise<Result<boolean, KestrelError>>;
-  /** The sha256 (hex) of the `sitemap.xml` or `llms-full.txt` an export last wrote under the prefix, kept across restarts; `null` when none. */
-  written: {
-    read(file: OwnedFile): Promise<Result<string | null, KestrelError>>;
-    write(file: OwnedFile, hash: string | null): Promise<Result<void, KestrelError>>;
-  };
+  /** What is stored in the files directly under the prefix. */
+  records: OwnedFileRecords;
   stopping(): boolean;
   /** Runs work that came due meanwhile; called before each page an llms-full.txt or a search index export reads. */
   interleave(): Promise<void>;
@@ -171,14 +169,30 @@ export interface IndexFilesDeps {
   onSearchBehind(): Promise<void>;
 }
 
-/** An index file that is removed only while it still holds what an export of this module wrote. */
-export type OwnedFile = "sitemap" | "llmsFull";
+/** Digests of the rendered pages an export read, to tell later whether one has changed. */
+export interface SeenPages {
+  /** For the files that name pages. */
+  list: string;
+  /** For the files that read their HTML too. */
+  html: string;
+  /** For the files that show nothing but their paths, per type. */
+  paths: ReadonlyMap<string, string>;
+}
+
+/** Every page the index files list, and how many outputs serve a file. */
+export interface IndexCollection {
+  candidates: number;
+  entries: IndexEntry[];
+  seen: SeenPages;
+}
 
 /** How many entries an export wrote; `skipped` when it wrote no list because published documents have no rendered output yet. */
 export interface ExportCount {
   entries: number;
   skipped?: true;
-  /** {@link filesDigest} of the files a search index export wrote. */
+  /** The digest of {@link SeenPages} the files depend on. */
+  seen?: string;
+  /** {@link filesDigest} of the files the export wrote. */
   files?: string;
 }
 
@@ -187,12 +201,15 @@ export interface IndexFiles {
   /** With `alone` it does not let other due work run between two pages. */
   exportLlmsFull(alone?: boolean): Promise<Result<ExportCount, KestrelError>>;
   exportSearchIndex(alone?: boolean): Promise<Result<ExportCount, KestrelError>>;
-  removeSearchLeftovers: SearchFiles["removeLeftovers"];
-  searchDigest: SearchFiles["digest"];
+  /** Removes the recorded files the configuration does not write, except robots.txt, each only while it holds what an export wrote. */
+  removeLeftovers(): Promise<Result<void, KestrelError>>;
+  header(): Promise<Result<LlmsHeader, KestrelError>>;
+  /** What an export would see now, of all delivered types or of `types`. */
+  seen(types?: readonly string[]): Promise<Result<SeenPages, KestrelError>>;
+  /** {@link recordedDigest} of the files each export writes. */
+  digests(): Promise<Result<Record<"indexes" | "llmsFull" | "search", string | null>, KestrelError>>;
 }
 
-const REMOVED = "-";
-const LLMS_CACHE_CHARS = 8 * 1024 * 1024;
 const READ_BATCH = 50;
 
 function text(value: unknown): string | undefined {
@@ -201,65 +218,15 @@ function text(value: unknown): string | undefined {
 
 export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps): IndexFiles {
   const { content, blobs, logger } = deps;
-  const written = new Map<string, string>();
   const siteOrigin = config.siteUrl === undefined ? undefined : new URL(config.siteUrl).origin;
-  const converted = new Map<string, { revision: string; key: string; size: number; hash: string; body: string; missingMain: boolean }>();
-  let convertedChars = 0;
-  const forget = (rowId: string): void => {
-    const known = converted.get(rowId);
-    if (known === undefined) return;
-    converted.delete(rowId);
-    convertedChars -= known.body.length;
-  };
+  const sitemapOn = config.sitemap && config.siteUrl !== undefined;
+  const files = createOwnedFiles(
+    { directory: config.prefix, contentType: (name) => (isIndexFileName(name) ? INDEX_FILE_TYPES[name] : ROBOTS_CONTENT_TYPE), precompress: config.precompress === true, claimTtlMs: config.claimTtlMs },
+    { blobs, logger, records: deps.records, now: () => deps.now(), copiesReady: deps.copiesReady, copiesLeft: () => deps.copiesLeft(), stopping: () => deps.stopping() },
+  );
+  const listing = new Set<string>([...(sitemapOn ? [SITEMAP_KEY] : []), ...(config.robots === null ? [] : [ROBOTS_KEY]), LLMS_KEY]);
 
-  const removeCopy = async (key: string): Promise<Result<void, KestrelError>> => {
-    const left = config.precompress === true ? ok(true) : await deps.copiesLeft();
-    if (isErr(left)) return left;
-    return left.value ? blobs.remove(copyKeyOf(key)) : ok();
-  };
-
-  const putIfChanged = async (name: string, pieces: Iterable<string>, contentType: string): Promise<Result<string, KestrelError>> => {
-    const key = `${config.prefix}${name}`;
-    const encoded = await encodePieces(pieces, () => deps.stopping());
-    if (encoded === null) return err(stoppedFailure());
-    const { parts, hash } = encoded;
-    if (written.get(key) === hash) return ok(hash);
-    written.delete(key);
-    const body = await joined(parts);
-    const compress = config.precompress === true && isCompressible(contentType);
-    const packed = compress ? await gzipBytes(body) : null;
-    if (compress) {
-      const ready = await deps.copiesReady?.();
-      if (ready !== undefined && isErr(ready)) return ready;
-    }
-    const gone = await removeCopy(key);
-    if (isErr(gone)) return gone;
-    const put = await blobs.put(key, body, { contentType });
-    if (isErr(put)) return put;
-    if (packed !== null) {
-      const copied = await blobs.put(copyKeyOf(key), packed, { contentType: "application/gzip" });
-      if (isErr(copied)) {
-        await blobs.remove(copyKeyOf(key));
-        return copied;
-      }
-    }
-    written.set(key, hash);
-    return ok(hash);
-  };
-
-  const removeIfPresent = async (name: string): Promise<Result<void, KestrelError>> => {
-    const key = `${config.prefix}${name}`;
-    if (written.get(key) === REMOVED) return ok();
-    written.delete(key);
-    const copyGone = await removeCopy(key);
-    if (isErr(copyGone)) return copyGone;
-    const removed = await blobs.remove(key);
-    if (isErr(removed)) return removed;
-    written.set(key, REMOVED);
-    return ok();
-  };
-
-  const header = async (): Promise<Result<{ siteName: string; siteDescription?: string }, KestrelError>> => {
+  const header: IndexFiles["header"] = async () => {
     const settings = config.llms.settings;
     let doc: ContentDocument | null = null;
     if (settings.type in content.model().types) {
@@ -351,14 +318,48 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     logWarn(logger, "delivery/static: entries of unlistedPaths match no delivered page, so they leave nothing out of sitemap.xml, the llms files and the search index; check that each is written as the page is delivered, upper and lower case and the locale prefix included", { unlistedPaths: [...unmatched] });
   };
 
-  const collect = async (): Promise<Result<{ candidates: number; entries: IndexEntry[] }, KestrelError>> => {
+  const watchPages = (): { add: (type: string, page: readonly IndexCandidate[]) => void; seen: () => SeenPages } => {
+    const list = createHash("sha256");
+    const html = createHash("sha256");
+    const paths = new Map<string, Hash>();
+    return {
+      add: (type, page) => {
+        const own = paths.get(type) ?? createHash("sha256");
+        paths.set(type, own);
+        for (const { rowId, state, path, source, version } of page) {
+          own.update(JSON.stringify([rowId, path]));
+          list.update(JSON.stringify([rowId, state, path, source]));
+          html.update(JSON.stringify([rowId, state, path, source, version]));
+        }
+      },
+      seen: () => ({ list: list.digest("hex"), html: html.digest("hex"), paths: new Map([...paths].map(([type, hash]) => [type, hash.digest("hex")])) }),
+    };
+  };
+
+  const seen: IndexFiles["seen"] = async (types = deps.types) => {
+    const watched = watchPages();
+    for (const type of types) {
+      const visited = await deps.candidates(type, async (page) => {
+        if (deps.stopping()) return err(stoppedFailure());
+        watched.add(type, page);
+        await nextTurn();
+        return ok();
+      });
+      if (isErr(visited)) return visited;
+    }
+    return ok(watched.seen());
+  };
+
+  const collect = async (): Promise<Result<IndexCollection, KestrelError>> => {
     let candidates = 0;
+    const watched = watchPages();
     const entries: IndexEntry[] = [];
     for (const type of deps.types) {
       const batched = content.model().types[type]?.kind === "multi";
       const visited = await deps.candidates(type, async (page) => {
         if (deps.stopping()) return err(stoppedFailure());
         candidates += page.length;
+        watched.add(type, page);
         const listed = page.filter((candidate) => {
           const covering = config.unlistedPaths.filter((path) => candidate.path === path || candidate.path.startsWith(`${path}/`));
           for (const path of covering) unmatched.delete(path);
@@ -368,7 +369,7 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
       });
       if (isErr(visited)) return visited;
     }
-    return ok({ candidates, entries: dedupeEntries(entries) });
+    return ok({ candidates, entries: dedupeEntries(entries), seen: watched.seen() });
   };
 
   const searchFiles = createSearchFiles(
@@ -391,173 +392,115 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
   const sectionsOf = <T>(entries: readonly IndexEntry[], map: (entry: IndexEntry) => T): Array<{ heading: string; items: T[] }> =>
     deps.types.map((type) => ({ heading: config.llms.headings[type] ?? type, items: entries.filter((e) => e.type === type).map(map) }));
 
-  const writeRobots = async (sitemapWritten: boolean): Promise<Result<void, KestrelError>> => {
-    if (config.robots === null) return ok();
-    const sitemapUrl = sitemapWritten && config.siteUrl !== undefined ? `${config.siteUrl}/${SITEMAP_KEY}` : undefined;
-    const put = await putIfChanged(ROBOTS_KEY, [buildRobotsTxt({ policy: config.robots.policy, extra: config.robots.extra, sitemapUrl })], ROBOTS_CONTENT_TYPE);
-    return isErr(put) ? put : ok();
+  const kept = (name: string): boolean => listing.has(name) || name === ROBOTS_KEY || (name === LLMS_FULL_KEY && config.llms.full);
+
+  const removeLeftovers: IndexFiles["removeLeftovers"] = async () => {
+    const removed = await files.removeOthers(kept);
+    const search = await searchFiles.removeLeftovers();
+    return isErr(removed) ? removed : search;
+  };
+
+  const digests: IndexFiles["digests"] = async () => {
+    const recorded = await deps.records.all();
+    if (isErr(recorded)) return recorded;
+    const search = config.search.enabled ? await searchFiles.digest() : ok(null);
+    if (isErr(search)) return search;
+    const digestOf = (written: (name: string) => boolean): string | null => recordedDigest([...recorded.value].filter(([name]) => written(name)));
+    return ok({ indexes: digestOf((name) => listing.has(name)), llmsFull: digestOf((name) => name === LLMS_FULL_KEY), search: search.value });
   };
 
   const sitemapPresent = async (): Promise<Result<boolean, KestrelError>> => {
     const key = `${config.prefix}${SITEMAP_KEY}`;
-    const known = written.get(key);
-    if (known !== undefined) return ok(known !== REMOVED);
     const listed = await blobs.list(key);
-    if (isErr(listed)) return listed;
-    return ok(listed.value.some((entry) => entry.key === key));
+    return isErr(listed) ? listed : ok(listed.value.some((entry) => entry.key === key));
   };
 
-  const owned = new Map<OwnedFile, string | null>();
-  const own = async (file: OwnedFile, hash: string | null): Promise<Result<void, KestrelError>> => {
-    if (owned.get(file) === hash) return ok();
-    owned.delete(file);
-    const recorded = await deps.written.write(file, hash);
-    if (isErr(recorded)) return recorded;
-    owned.set(file, hash);
-    return ok();
-  };
-
-  const removeOwned = async (file: OwnedFile, name: string): Promise<Result<void, KestrelError>> => {
-    let mine = owned.get(file);
-    if (mine === undefined) {
-      const read = await deps.written.read(file);
-      if (isErr(read)) return read;
-      mine = read.value;
-      owned.set(file, mine);
-    }
-    if (mine === null) return ok();
-    const current = await blobs.get(`${config.prefix}${name}`);
-    if (isErr(current)) return current;
-    if (current.value !== null && sha256(current.value) === mine) {
-      const removed = await removeIfPresent(name);
-      if (isErr(removed)) return removed;
-    }
-    return own(file, null);
-  };
-
-  const writeSitemap = async (entries: readonly IndexEntry[]): Promise<Result<boolean, KestrelError>> => {
-    if (entries.length === 0) {
-      const removed = await removeIfPresent(SITEMAP_KEY);
-      if (isErr(removed)) return removed;
-      const recorded = await own("sitemap", null);
-      return isErr(recorded) ? recorded : ok(false);
-    }
-    const put = await putIfChanged(SITEMAP_KEY, [buildSitemapXml(sitemapUrls(entries, deps.defaultLocale))], SITEMAP_CONTENT_TYPE);
-    if (isErr(put)) return put;
-    const recorded = await own("sitemap", put.value);
-    return isErr(recorded) ? recorded : ok(true);
-  };
-
-  const removeTurnedOff = async (): Promise<Result<void, KestrelError>> => {
-    if (!(config.sitemap && config.siteUrl !== undefined)) {
-      const sitemap = await removeOwned("sitemap", SITEMAP_KEY);
-      if (isErr(sitemap)) return sitemap;
-    }
-    if (!config.llms.full) return removeOwned("llmsFull", LLMS_FULL_KEY);
-    return ok();
-  };
-
-  const exportIndexes: IndexFiles["exportIndexes"] = async () => {
-    if (deps.stopping()) return err(stoppedFailure());
-    const collected = await collect();
-    if (isErr(collected)) return collected;
-    const search = config.search.enabled ? await searchFiles.prune(collected.value.entries) : await searchFiles.removeLeftovers();
-    const exported = await writeIndexes(collected.value);
-    if (!isErr(exported) && exported.value.skipped !== true) logUnmatched();
-    return isErr(exported) || !isErr(search) ? exported : search;
-  };
-
-  const writeIndexes = async ({ candidates, entries }: { candidates: number; entries: IndexEntry[] }): Promise<Result<ExportCount, KestrelError>> => {
-    const sitemapOn = config.sitemap && config.siteUrl !== undefined;
-    if (candidates === 0) {
+  const writeIndexes = async ({ candidates, entries, seen: { list } }: IndexCollection, records: ReadonlyMap<string, OwnedFileRecord>): Promise<Result<ExportCount & { again: boolean }, KestrelError>> => {
+    const hashes = new Map<string, string>();
+    let again = false;
+    const basisOf = (name: string): OwnedFileRecord => records.get(name) ?? [];
+    const write = async (name: IndexFileName, content: string): Promise<Result<void, KestrelError>> => {
+      await nextTurn();
+      const put = await files.put(name, [content], "", basisOf(name));
+      if (isErr(put)) return put;
+      hashes.set(name, put.value.hash);
+      again ||= put.value.again;
+      return ok();
+    };
+    const writeRobots = async (withSitemap: boolean): Promise<Result<void, KestrelError>> => {
+      if (config.robots === null) return ok();
+      return write(ROBOTS_KEY, buildRobotsTxt({ policy: config.robots.policy, extra: config.robots.extra, sitemapUrl: withSitemap ? `${config.siteUrl}/${SITEMAP_KEY}` : undefined }));
+    };
+    const leftGone = await files.removeOthers(kept);
+    if (isErr(leftGone)) return leftGone;
+    if (candidates === 0 && !records.has(SITEMAP_KEY) && !records.has(LLMS_KEY)) {
       const published = await deps.publishedExists();
       if (isErr(published)) return published;
       if (published.value) {
         logWarn(logger, "delivery/static: published documents exist but none has a rendered output yet; sitemap.xml and llms.txt are left as they are");
-        const removed = await removeTurnedOff();
-        if (isErr(removed)) return removed;
         const present = sitemapOn ? await sitemapPresent() : ok(false);
         if (isErr(present)) return present;
         const robots = await writeRobots(present.value);
-        if (isErr(robots)) return robots;
-        return ok({ entries: 0, skipped: true });
+        return isErr(robots) ? robots : ok({ entries: 0, skipped: true, seen: list, files: filesDigest(hashes), again });
       }
     }
     const head = await header();
     if (isErr(head)) return head;
     const sections: LlmsSection[] = sectionsOf(entries, (e) => ({ title: e.title, url: e.url, ...(e.description === undefined ? {} : { description: e.description }) })).map((s) => ({ heading: s.heading, entries: s.items }));
-    const llms = await putIfChanged(LLMS_KEY, [buildLlmsTxt({ ...head.value, sections })], LLMS_CONTENT_TYPE);
+    const llms = await write(LLMS_KEY, buildLlmsTxt({ ...head.value, sections }));
     if (isErr(llms)) return llms;
-    const sitemap = sitemapOn ? await writeSitemap(entries) : ok(false);
-    if (isErr(sitemap)) return sitemap;
-    const removed = await removeTurnedOff();
-    if (isErr(removed)) return removed;
-    const robots = await writeRobots(sitemap.value);
+    if (sitemapOn && entries.length > 0) {
+      const sitemap = await write(SITEMAP_KEY, buildSitemapXml(sitemapUrls(entries, deps.defaultLocale)));
+      if (isErr(sitemap)) return sitemap;
+    } else if (sitemapOn) {
+      const discarded = await files.discard(SITEMAP_KEY, basisOf(SITEMAP_KEY));
+      if (isErr(discarded)) return discarded;
+      again ||= discarded.value;
+    }
+    const robots = await writeRobots(hashes.has(SITEMAP_KEY));
     if (isErr(robots)) return robots;
-    return ok({ entries: entries.length });
+    return ok({ entries: entries.length, seen: list, files: filesDigest(hashes), again });
   };
 
-  const exportLlmsFull: IndexFiles["exportLlmsFull"] = async (alone = false) => {
-    if (deps.stopping()) return err(stoppedFailure());
-    if (!config.llms.full) return ok({ entries: 0 });
-    const collected = await collect();
-    if (isErr(collected)) return collected;
-    const { candidates, entries } = collected.value;
-    if (candidates === 0) {
-      const published = await deps.publishedExists();
-      if (isErr(published)) return published;
-      if (published.value) return ok({ entries: 0, skipped: true });
-    }
-    const head = await header();
-    if (isErr(head)) return head;
-    let missingMain = false;
-    let sizes: Map<string, number> | undefined;
-    const pages = new Map<IndexEntry, LlmsFullPage>();
-    for (const entry of entries) {
-      if (!alone) await deps.interleave();
-      if (deps.stopping()) return err(stoppedFailure());
-      let body = "";
-      const known = converted.get(entry.rowId);
-      const reusable = known !== undefined && known.revision === entry.revision && known.key === entry.htmlKey;
-      if (reusable && sizes === undefined) {
-        const listed = await blobs.list(config.prefix);
-        sizes = isErr(listed) ? new Map() : new Map(listed.value.map((file) => [file.key, file.size]));
+  const exportIndexes: IndexFiles["exportIndexes"] = () =>
+    files.locked(async () => {
+      for (let round = 1; ; round++) {
+        if (deps.stopping()) return err(stoppedFailure());
+        const records = await deps.records.all();
+        if (isErr(records)) return records;
+        const collected = await collect();
+        if (isErr(collected)) return collected;
+        const search = config.search.enabled ? await searchFiles.prune(collected.value.entries) : await searchFiles.removeLeftovers();
+        const exported = await writeIndexes(collected.value, records.value);
+        if (isErr(exported)) return exported;
+        const { again, ...count } = exported.value;
+        if (again && round < WRITE_ROUNDS) continue;
+        if (count.skipped !== true) logUnmatched();
+        return isErr(search) ? search : ok(count);
       }
-      if (known !== undefined && reusable && sizes?.get(known.key) === known.size && !holdsForeignPage(entry, known.hash)) {
-        body = known.body;
-        if (known.missingMain) missingMain = true;
-      } else {
-        forget(entry.rowId);
-        const stored = await entry.html();
-        if (isErr(stored)) return stored;
-        const where = { type: entry.type, id: entry.docId, locale: entry.locale, path: entry.path };
-        if (stored.value === null) {
-          logger.error("delivery/static: rendered output missing for llms-full.txt", where);
-        } else if (holdsForeignPage(entry, stored.value.hash)) {
-          logWarn(logger, "delivery/static: the stored file is not what the last render of the page stored, llms-full.txt takes no text from it", where);
-        } else {
-          const { text: page, hash } = stored.value;
-          const main = extractMain(page);
-          if (main === null) missingMain = true;
-          body = htmlToMarkdown(main ?? bodyOf(page), { ...(siteOrigin === undefined ? {} : { siteUrl: siteOrigin }), headingOffset: BODY_HEADING_OFFSET });
-          if (entry.revision !== undefined && entry.htmlKey !== undefined && convertedChars + body.length <= LLMS_CACHE_CHARS) {
-            converted.set(entry.rowId, { revision: entry.revision, key: entry.htmlKey, size: Buffer.byteLength(page), hash, body, missingMain: main === null });
-            convertedChars += body.length;
-          }
-        }
-      }
-      pages.set(entry, { title: entry.title, url: entry.url, ...(entry.description === undefined ? {} : { description: entry.description }), body });
-    }
-    const current = new Set(entries.map((entry) => entry.rowId));
-    for (const rowId of [...converted.keys()]) if (!current.has(rowId)) forget(rowId);
-    if (missingMain) logger.info("delivery/static: rendered output without <main>, llms-full.txt uses the whole body");
-    const sections: LlmsFullSection[] = sectionsOf(entries, (e) => pages.get(e)).map((s) => ({ heading: s.heading, pages: s.items.filter((p): p is LlmsFullPage => p !== undefined) }));
-    const full = await putIfChanged(LLMS_FULL_KEY, llmsFullPieces({ ...head.value, sections }), LLMS_CONTENT_TYPE);
-    if (isErr(full)) return full;
-    const recorded = await own("llmsFull", full.value);
-    if (isErr(recorded)) return recorded;
-    return ok({ entries: entries.length });
-  };
+    }, "indexes");
 
-  return { exportIndexes, exportLlmsFull, exportSearchIndex: (alone) => searchFiles.exportAll(alone), removeSearchLeftovers: () => searchFiles.removeLeftovers(), searchDigest: () => searchFiles.digest() };
+  const exportLlmsFull = createLlmsFull({
+    blobs,
+    logger,
+    files,
+    prefix: config.prefix,
+    siteOrigin,
+    collect,
+    header,
+    sections: sectionsOf,
+    publishedExists: () => deps.publishedExists(),
+    interleave: () => deps.interleave(),
+    stopping: () => deps.stopping(),
+  });
+
+  return {
+    exportIndexes,
+    exportLlmsFull: async (alone) => (deps.stopping() ? err(stoppedFailure()) : config.llms.full ? exportLlmsFull(alone) : ok({ entries: 0 })),
+    exportSearchIndex: (alone) => searchFiles.exportAll(alone),
+    removeLeftovers,
+    header,
+    seen,
+    digests,
+  };
 }

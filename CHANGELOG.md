@@ -1225,6 +1225,18 @@ section and later are checked against the rule reference.
   rendered again.** The update does that by itself only if the project runs `delivery.checkBuild` with a new build id at
   boot; otherwise run "publish all" once. An address that is redirected by then is not repaired and needs a look, see the
   [upgrade guide](docs/upgrading.md#delivery-static-publish-every-page-once).
+- `delivery-static`: `sitemap.xml`, `robots.txt`, `llms.txt` and `llms-full.txt` no longer keep what a second process on
+  the same database wrote late, such as an old process during a rolling deploy with another `siteUrl` or
+  `robots.policy`, or with a list it read before a page was withdrawn. The next `delivery.resumeStale` puts them right,
+  also when that process was closed in the middle of the write. The state rows `sitemap` and `llmsFull` of an earlier
+  release are taken over.
+- `delivery-static`: `delivery.resumeStale` notices every page that was published, changed, moved or withdrawn since the
+  last export, for `llms-full.txt`, the search index and the data files as well. Before, a process that stopped between
+  the save and the export left the page out of them until the next export. A pass no longer asks for the index files
+  while nothing changed, which it did up to `claimTtlSeconds` after every export. The first pass after the update asks
+  for each export once.
+- `delivery-static`: a page that was withdrawn leaves `sitemap.xml`, `llms.txt` and `llms-full.txt` also while the only
+  other published pages wait for their first render.
 - `site-default`: pages in a tree that breaks a rule can be saved again. A home page with subpages, a home page
   holding a mounted collection, a home page with a parent and pages deeper than a lowered `maxDepth` no longer
   refuse every save, not even a new title, `site.indexMounts` keeps a mount the home page already holds, and

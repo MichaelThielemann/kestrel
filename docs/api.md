@@ -925,9 +925,9 @@ the delivery-static README, "Index files"); that step only reads, so it never st
 request writes them: after a page save, a page delete, a settings change and `publishAllPages`,
 `delivery.requestIndexes` asks for an export, which in the example instance the background loop runs
 about a second later, before its next batch of re-renders. `delivery.resumeStale` asks again when the
-index files may be behind (a failed, cut-off or missing export, or a status row change or request since
-the last export began), so a lost or failed export is repaired by the next recovery pass; a pass with
-nothing to do starts no export. A failed export is logged and
+index files are behind (a failed, cut-off or missing export, a page or a request the last export did not
+see, another configuration, or a file another process wrote late), so a lost or failed export is repaired
+by the next recovery pass; a pass with nothing to do starts no export. A failed export is logged and
 retried and never fails a save; its outcome (`at`, `entries`, `error`, `skipped`) is part of
 `delivery.readStaleStatus` as `exports`. `PUT /redirects` and `POST /admin/publish-all/pages`
 answer with 503 if `redirects.json` could not be written.
@@ -950,7 +950,8 @@ start without a save: about a second later when the boot pipeline runs `delivery
 `dependencies.render: "background"`, and with `"events"` and only the `delivery.resumeStale` cron at its next run, up to
 five minutes later. With `"events"` and neither of the two it waits for the next save, and boot warns.
 
-While published pages exist but none has a rendered output yet, `sitemap.xml` and `llms.txt` are left as they are.
+While published pages exist but none has a rendered output yet, `sitemap.xml` and `llms.txt` are left as they are, unless
+an earlier export wrote them; then they lose the pages that are gone.
 
 `sitemap.xml`: one `<url>` per page with the absolute `<loc>` (`siteUrl` plus the path, `/` for the
 home page and no trailing slash otherwise), `<lastmod>` from the document's `updatedAt` when the page

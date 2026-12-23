@@ -223,7 +223,8 @@ larger than that is a piece of its own), with a turn of the event loop between t
 megabytes does not hold the process either.
 
 **Guard.** When published documents exist but no row serves a file yet (before the first render, or after
-every first render failed), sitemap.xml and llms.txt are left as they are and a warning is logged; robots.txt
+every first render failed), sitemap.xml and llms.txt are left as they are and a warning is logged, unless the module
+has written them before: then they are written without the pages that are gone; robots.txt
 is still written, with a `Sitemap:` line only when a sitemap.xml from an earlier export is there, and the
 outcome is recorded with `skipped: true`. A site whose every page is `noindex`, or that has nothing published, gets
 no sitemap.xml (one found there is removed, since the sitemaps.org schema needs at least one `<url>`), a robots.txt
@@ -269,7 +270,8 @@ The module always writes `<prefix>llms.txt` and overwrites a file of that name i
 switch to keep one of the site's own.
 
 **Unchanged files** are not written again: each process keeps a hash of what it last wrote per file, so
-the first export after a start always writes. The result gains `_indexes: { entries }` or
+the first export after a start always writes, and so does one that finds that another process wrote the file since
+(see "Two processes at once" below). The result gains `_indexes: { entries }` or
 `_llmsFull: { entries }`; the outcome of each export (`at`, `entries`, `error`, `skipped`) is stored in `delivery_state`
 and answered by `delivery.readStaleStatus` as `exports: { indexes, llmsFull, search, data }`, with `search` as the outcome
 of the search index export and `data` as that of the data files (see below). Every export answers `TRANSIENT` once the process is stopping.
@@ -372,13 +374,15 @@ per entry. After a restart the first index export reads each file once and compa
 page that is still listed, for example because the file is newer than a restored database, are taken out, and a full
 export is asked for. After `precompress` was turned on, the first index export writes the missing copies.
 
-**Two processes at once.** During a rolling deploy the old process may still run an export with its own configuration, or
-with a list it read before a page was withdrawn, and it may be closed in the middle of that. `delivery_state` therefore
-notes each write of a file before it begins and again when it has ended, and the outcome of an export says which contents
-it wrote. An export that finds that another process wrote the file since it read its pages reads them again. Every
-recovery pass (`delivery.resumeStale`) compares the notes with the last outcome and asks for an export when a file may
-hold anything else; it also removes what was written late for a locale or a search that is turned off. A write that was
-cut off counts for `dependencies.claimTtlSeconds`; until then each pass writes the file once more.
+**Two processes at once.** This holds for the search index, for `sitemap.xml`, `robots.txt`, `llms.txt` and
+`llms-full.txt`, and for the data files. During a rolling deploy the old process may still run an export with its own
+configuration, or with a list it read before a page was withdrawn, and it may be closed in the middle of that.
+`delivery_state` therefore notes each write of a file before it begins and again when it has ended, and the outcome of an
+export says which contents it wrote. An export that finds that another process wrote the file since it read its pages
+reads them again. Every recovery pass (`delivery.resumeStale`) compares the notes with the last outcome and asks for an
+export when a file may hold anything else; it also removes what was written late for a file, a locale or a search that is
+turned off. A write that was cut off counts for `dependencies.claimTtlSeconds`; until then each pass writes the file once
+more.
 
 **When the option or a locale is turned off**, `delivery.exportIndexes` removes the files the module wrote and their
 copies, each only while it still holds what the module wrote; a file of the site's own is left alone, with a warning when
@@ -529,7 +533,8 @@ Every file is written again after a start, so a changed option takes effect with
 `"background"`, and with `"events"` with the first `delivery.requestIndexes` or `delivery.resumeStale` of the process.
 
 **What the recovery pass repairs.** `delivery.resumeStale` asks for a collection whose last export failed, ran with another
-configuration or from other stored entries, or whose files may hold anything but what that export wrote. That repairs a
+configuration, from other stored entries or with other paths of the pages it shows, or whose files may hold anything but
+what that export wrote. That repairs a
 lost event, and what an older process writes late during a rolling deploy, also when it is closed in the middle of the
 write (see "Two processes at once" above). Without a cron for the step both stay until the next export.
 
@@ -687,16 +692,25 @@ restart. It runs nothing itself:
 
 After each re-render, llms-full.txt and the search index are asked for again (they read the HTML), and the index files only when the
 output's path changed or the output started or stopped serving a file; a `live` output that fails and keeps its path
-asks for nothing. `delivery.resumeStale` asks for the index files only when they may be behind: the last index
-export failed, was cut off or never ran; a status row changed, or `delivery.requestIndexes` was called, since that
-export began (with `claimTtlSeconds` of margin); `unlistedPaths` or the `search` option differ from those of the last export; or the pass itself removed status rows or released expired claims,
-in which case it also records the request in `delivery_state`, so a restart before the export does not lose it. This
-repairs a lost or dead-lettered export and removes a deleted page that never got its export, and a pass with nothing
-to do writes nothing and starts no export. It asks for llms-full.txt and for the search index again while the last export of each failed, and for the search index
-also when a file may hold anything but what that export wrote (see "Two processes at once" above). A changed
-`siteUrl` or `robots.policy` changes no status row, so it reaches the files after a restart only through
-`delivery.requestIndexes` in the pipeline that runs `delivery.checkBuild`; the recovery pass does not repair a boot
-pipeline without it.
+asks for nothing.
+
+`delivery.resumeStale` asks for the index files, llms-full.txt, the search index and the data files, each only when it is
+behind:
+
+- its last export failed, was cut off or never ran;
+- `delivery.requestIndexes` was called since that export began, or the configuration or the site name and description
+  that the files show differ;
+- a page was published, changed, moved or withdrawn since that export read the pages. llms-full.txt and the search index
+  also count a render that left the document as it was;
+- a file may hold anything but what that export wrote (see "Two processes at once" above).
+
+This repairs an export that was lost with its process or dead-lettered, and removes a deleted page that never got its
+export. A pass with nothing to do writes nothing, starts no export and reads no page: it looks through the status rows of
+all delivered pages only when one was written since the last look, with `claimTtlSeconds` of margin. With 2,000 pages on
+SQLite that look takes about 30 ms, a pass without it about 4 ms. A pass that removes the status row of a deleted page
+records the request in `delivery_state`, so a restart before the export does not lose it. A changed `siteUrl` or
+`robots.policy` reaches the files after a restart about a second later with `delivery.requestIndexes` in the pipeline that
+runs `delivery.checkBuild`, otherwise with the next recovery pass.
 
 An llms-full.txt export keeps the Markdown of each page in memory, keyed by the status row's version and the key of
 its HTML file, and reads and converts only the pages written since the last export; the kept Markdown is bounded to
@@ -1008,7 +1022,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `delivery.checkBuild` | Mark every delivered output for a re-render when payload.build differs from the stored build or result._databaseRestoredAt, set by an earlier step, names a database restore not handled yet, then store both | `payload`, `result._databaseRestoredAt?` | `result` | { build: string, … } | { changed: boolean, restored: boolean, marked: integer, … } | 400 payload.build is missing; 503 the marks could not be written; the build is not stored | – | no |
 | `delivery.republishOutput` | Render one marked output (payload type, docId, locale) under a claim; a failed render is recorded on the output and answered as an error so the event delivery retries it | `payload` | `result` | { type: string, docId: string, locale: string, … } | { rendered: boolean, state: "live" \| "error" \| "draft" \| "withheld" \| null, … } | 400 payload needs type, docId and locale; 503 the render failed or another render holds the output | – | no |
 | `delivery.requestIndexes` | Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here, and for the data files that show the path of a page | – | – | – | – | 503 with dependencies.render "events": the export request could not be queued | – | no |
-| `delivery.resumeStale` | Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export when the index files may be behind and for the data files that miss a change or may hold anything but what their last export wrote | – | `result` | – | { released: integer, swept: integer, dispatched: integer, aged: integer, orphans: integer, undelivered: object[], … } | – | – | no |
+| `delivery.resumeStale` | Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for the export of the index files, llms-full.txt, the search index and the data files that miss a change or may hold anything but what their last export wrote | – | `result` | – | { released: integer, swept: integer, dispatched: integer, aged: integer, orphans: integer, undelivered: object[], … } | – | – | no |
 | `delivery.retryStale` | Reset the attempts of every output whose re-render failed maxAttempts times and start it again (adds `retried` to the result) | – | `result` | – | { retried: integer, … } | – | – | no |
 | `delivery.readStaleStatus` | How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, and the outputs unpublished because their type or locale is no longer delivered | – | `result` | – | { stale: integer, failed: integer, rendering: integer, unknown: integer, oldestStaleAt: number \| null, abandoned: integer, exports: object, undelivered: object \| null, orphans: object \| null, withheld: object, … } | – | – | yes |
 | `delivery.readIndexFile:<arg>` | Answer <arg> as the last export stored it under the prefix, with the content type the export writes it with, its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export | – | `result` | – | – | 404 no <arg> has been exported; 503 the blob store could not be read | – | no |
