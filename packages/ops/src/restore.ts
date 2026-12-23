@@ -1,5 +1,6 @@
 import { closeSync, existsSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { acceptUnreadableReplica, beforeStop, checkTransport, confirmUnreadable, noTransport } from "./beforeStop.ts";
 import { acceptSeal, createBackup, entryCountMismatch, verifyBackup, type BackupMode } from "./backup.ts";
 import { OTHER_BACKUP_HINT, readManifest } from "./manifest.ts";
 import { recordQuietly, reportUnchecked, runtimeVersion, startAfterFailure, startTarget, stopTarget, type OpsContext } from "./context.ts";
@@ -136,7 +137,8 @@ export async function restoreDelivery(ctx: OpsContext, site: readonly SiteEntry[
  * ({@link backupMajor}, {@link runningMajor}) unless the answer `other-major` accepts it, and warns when either major
  * is unknown; stops, unless the answer
  * `secrets-changed` accepts it, when a key the stored data depends on differs from the backup's ({@link checkSecrets});
- * verifies the backup, stops the app, reports what the restore discards
+ * verifies the backup and downloads its database, asks `unreadable-current` when the replica of the running app
+ * cannot be rebuilt ({@link acceptUnreadableReplica}), stops the app, reports what the restore discards
  * (with explicit consent for access changes), takes a `pre-restore` backup of the stopped state, copies originals
  * back without deleting any, replaces the delivery prefix, empties the login sessions of the restored database,
  * promotes it as the newest replica generation (or places it for a target that keeps its disk) and starts the app.
@@ -154,11 +156,17 @@ export async function restoreBackup(ctx: OpsContext, options: RestoreOptions): P
   const secrets = await checkSecrets(ctx, manifest);
   const check = await verifyBackup(ctx, manifest.id);
   if (!check.ok) throw new OpsError(`backup ${manifest.id} failed verification: ${check.problems.map((p) => `${p.element}: ${p.message}`).join("; ")}; nothing was changed`, 1, check.problems[0]?.element, { hint: OTHER_BACKUP_HINT });
+  const prepared = await beforeStop("the restore", async (): Promise<PreparedBackup> => {
+    await checkTransport(ctx);
+    const restoredDb = ctx.workspace.path("backup.db");
+    await downloadDb(ctx, manifest, restoredDb);
+    return { restoredDb, blobs: await entries<BlobEntry>(ctx, ctx.location + keys.blobs(manifest.id)), site: await entries<SiteEntry>(ctx, ctx.location + keys.site(manifest.id)), unreadableAccepted: await acceptUnreadableReplica(ctx) };
+  });
   await ctx.journal.record("restore", "started", { backupId: manifest.id });
 
   await confirm(ctx.answers, "confirm", fixedText`restore ${literal(manifest.id)} (${literal(new Date(manifest.createdAt).toISOString())}) over ${literal(ctx.envName)}: the app stops now`);
   const stop = await stopTarget(ctx);
-  return { ...(await whileStopped(ctx, stop, (state) => restoreStopped(ctx, manifest, stop, state, options))), secrets };
+  return { ...(await whileStopped(ctx, stop, (state) => restoreStopped(ctx, manifest, prepared, stop, state, options))), secrets };
 }
 
 /** How far a restore got: whether it changed the app's store, started the app, and which `pre-restore` backup it wrote. */
@@ -190,11 +198,11 @@ export async function whileStopped<T>(ctx: OpsContext, stop: { wasRunning: boole
   }
 }
 
-/** The stopped replica's state: its newest generation rebuilt into `file`, or why it cannot be read; `unfinished` names unfinished placements on top of it. */
-export type Current = ({ kind: "readable"; seal: SealReport; file: string } | { kind: "unreadable"; reason: string }) & { unfinished: string[] };
+/** The stopped replica's state: its newest generation rebuilt into `file`, or why it cannot be read, `accepted` when the restore over it was accepted before the stop; `unfinished` names unfinished placements on top of it. */
+export type Current = ({ kind: "readable"; seal: SealReport; file: string } | { kind: "unreadable"; reason: string; accepted: boolean }) & { unfinished: string[] };
 
-/** Reads the stopped replica: skips and names unfinished placements on top, classifies the seal of the newest generation (asking about an unsealed stop) and rebuilds it. */
-export async function readCurrent(ctx: OpsContext, stoppedAt: number): Promise<Current> {
+/** Reads the stopped replica: skips and names unfinished placements on top, classifies the seal of the newest generation and rebuilds it, asking about an unsealed stop when it can be read. */
+export async function readCurrent(ctx: OpsContext, stoppedAt: number, accepted: boolean): Promise<Current> {
   const prefix = ctx.env.app.replicaPrefix;
   let unfinished: string[] = [];
   let seal: SealReport;
@@ -203,29 +211,32 @@ export async function readCurrent(ctx: OpsContext, stoppedAt: number): Promise<C
     unfinished = await unfinishedPlacements(ctx, gens);
     for (const name of unfinished) ctx.out.warn(`generation ${name} is an unfinished placement of an earlier restore (a snapshot without origin.json); this restore reads the generation before it and places a complete one after it`);
     const newest = gens[gens.length - unfinished.length - 1];
-    if (!newest) return { kind: "unreadable", reason: `the replica under ${prefix} has no generation${unfinished.length > 0 ? " besides the unfinished placement" : ""}`, unfinished };
+    if (!newest) return { kind: "unreadable", reason: `the replica under ${prefix} has no generation${unfinished.length > 0 ? " besides the unfinished placement" : ""}`, accepted, unfinished };
     seal = await sealOf(ctx.app, prefix, newest, runtimeVersion(await ctx.target.describe()), ctx.poll, (generation) => placedUnstarted(ctx, generation));
   } catch (cause) {
-    if (cause instanceof OpsError) return { kind: "unreadable", reason: cause.message, unfinished };
+    if (cause instanceof OpsError) return { kind: "unreadable", reason: cause.message, accepted, unfinished };
     throw cause;
   }
-  await acceptSeal(ctx, seal, stoppedAt);
   const file = ctx.workspace.path("current.db");
   try {
     reportUnchecked(ctx, await buildDatabase(ctx.app, prefix, seal.listed, file, undefined, ctx.replicaSigningKey));
   } catch (cause) {
-    if (cause instanceof OpsError) return { kind: "unreadable", reason: cause.message, unfinished };
+    if (cause instanceof OpsError) return { kind: "unreadable", reason: cause.message, accepted, unfinished };
     throw cause;
   }
+  await acceptSeal(ctx, seal, stoppedAt);
   return { kind: "readable", seal, file, unfinished };
 }
 
-async function restoreStopped(ctx: OpsContext, manifest: Manifest, stop: { stoppedAt: number }, state: RestoreState, options: RestoreOptions): Promise<Omit<RestoreResult, "secrets">> {
-  const blobs = await entries<BlobEntry>(ctx, ctx.location + keys.blobs(manifest.id));
-  const site = await entries<SiteEntry>(ctx, ctx.location + keys.site(manifest.id));
-  const restoredDb = ctx.workspace.path("backup.db");
-  await downloadDb(ctx, manifest, restoredDb);
-  const current = await readCurrent(ctx, stop.stoppedAt);
+interface PreparedBackup {
+  restoredDb: string;
+  blobs: BlobEntry[];
+  site: SiteEntry[];
+  unreadableAccepted: boolean;
+}
+
+async function restoreStopped(ctx: OpsContext, manifest: Manifest, { restoredDb, blobs, site, unreadableAccepted }: PreparedBackup, stop: { stoppedAt: number }, state: RestoreState, options: RestoreOptions): Promise<Omit<RestoreResult, "secrets">> {
+  const current = await readCurrent(ctx, stop.stoppedAt, unreadableAccepted);
   const originals = await restoreOriginals(ctx, blobs, true);
   const delivery = await restoreDelivery(ctx, site, true);
   const unchangedStore = originals.length === 0 && delivery.written.length === 0 && delivery.removed.length === 0;
@@ -265,17 +276,16 @@ async function restoreStopped(ctx: OpsContext, manifest: Manifest, stop: { stopp
 /**
  * Reports what replacing the current database with `restoredDb` discards or reverts, since `since`, with `point`
  * naming the restored state in the report. Asks for `access-changes` when `needsConsent` holds for the report and the
- * environment is `production` or access changes; over an unreadable current database it says so, asks for
- * `unreadable-current` and, in `production`, for `access-changes`, and resolves to null; when the comparison itself
+ * environment is `production` or access changes; over an unreadable current database it resolves to null, and unless
+ * that was accepted before the stop it says so and asks ({@link confirmUnreadable}); when the comparison itself
  * fails, it warns, asks for `access-changes` in every environment and resolves to null.
  */
 export async function reportLoss(ctx: OpsContext, current: Current, restoredDb: string, since: number, point: string, needsConsent: (loss: LossReport) => boolean): Promise<LossReport | null> {
   if (current.kind === "unreadable") {
     const lines = [fixedText`the current database cannot be read: ${current.reason}`, fixedText`what was saved after the restored state is discarded: it cannot be listed, and the pre-restore backup holds the originals and delivery keys but no database`];
-    for (const line of lines) ctx.out.warn(line);
+    if (!current.accepted) for (const line of lines) ctx.out.warn(line);
     await ctx.journal.record("loss-report", "failed", { error: current.reason });
-    await confirm(ctx.answers, "unreadable-current", fixedLines(lines));
-    if (ctx.env.production) await confirm(ctx.answers, "access-changes", fixedLines([...lines, fixedText`access changes cannot be listed; every login session ends; everyone signs in again`]));
+    if (!current.accepted) await confirmUnreadable(ctx, lines);
     return null;
   }
   let loss: LossReport;
@@ -293,10 +303,6 @@ export async function reportLoss(ctx: OpsContext, current: Current, restoredDb: 
   await ctx.journal.record("loss-report", "done", { tables: loss.tables, auditEntriesAfter: loss.auditEntriesAfter, access: loss.access });
   if (needsConsent(loss) && (ctx.env.production || hasAccessChanges(loss))) await confirm(ctx.answers, "access-changes", fixedLines([...lines, fixedText`every login session ends; everyone signs in again`]));
   return loss;
-}
-
-function noTransport(ctx: OpsContext): OpsError {
-  return new OpsError(`the target adapter ${ctx.env.target.adapter} can take neither a promoted generation nor a database file`, 2, "target", { hint: fixedText`use a target adapter with the transport "promote" or with installDatabase` });
 }
 
 /**

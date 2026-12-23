@@ -1575,6 +1575,14 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `ops`: `restore` rebuilds and checks what it restores before it stops the app. `restore --at` and `--generation` stopped
+  it first, so a damaged object of the replica, or a signature that did not match, ended the command with the app stopped;
+  on a disk that is empty at every start the app could not start again, and its sound database was gone. Now the app keeps
+  running, and the message says `nothing was stopped or changed`. `restore --backup` downloads the database before the stop
+  too, and every restore refuses a wrong clock or an unsuitable target there. When the replica of the running app cannot be
+  rebuilt, the questions `unreadable-current` and `access-changes` come before the stop instead of after it. What the app
+  saves until it stops still belongs to a restore of the generation it writes to; when that part cannot be rebuilt, a
+  warning names the time where the restored state ends.
 - `replication-sqlite`: a replica stays right when the disk was full. In 6.0.0 to 6.1.0, a write that failed because the
   disk was full, and was rolled back, could reach the replica all the same. Later writes were then missing from the
   replica, and after the next checkpoint it could not be restored at all, while every sync reported success. Segments and

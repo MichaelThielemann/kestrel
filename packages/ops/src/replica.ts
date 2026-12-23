@@ -275,11 +275,14 @@ const segmentTime = (info: ObjectInfo): number => unstamp(SEGMENT.exec(info.key.
 
 const byKey = (a: ObjectInfo, b: ObjectInfo): number => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 
-const numberedUntil = (generation: Generation, at: number): number => {
+/** The segments a rebuild of `generation` up to `at` applies, in key order: those before the first one stamped after it, or all of them with null. */
+export function segmentsUntil(generation: Generation, at: number | null): ObjectInfo[] {
   const sorted = [...generation.segments].sort(byKey);
-  const later = sorted.findIndex((info) => segmentTime(info) > at);
-  return Math.max(-1, ...(later < 0 ? sorted : sorted.slice(0, later)).map(segmentSeq)) + 1;
-};
+  const later = at === null ? -1 : sorted.findIndex((info) => segmentTime(info) > at);
+  return later < 0 ? sorted : sorted.slice(0, later);
+}
+
+const numberedUntil = (generation: Generation, at: number): number => Math.max(-1, ...segmentsUntil(generation, at).map(segmentSeq)) + 1;
 
 const numberedBefore = (generation: Generation, at: number): number => {
   const later = [...generation.segments].sort(byKey).find((info) => segmentTime(info) > at);

@@ -104,14 +104,15 @@ kestrel restore --at 2026-11-27T14:59:00Z --env prod   # the database as the rep
 kestrel restore --to local ./copy --latest   # the newest replica generation into a local directory
 ```
 
-A backup holds the database rebuilt from the replica, every original the media rows reference and the keys of
-the delivery prefix; it is verified from what the backup location holds before the command ends. A restore
-verifies the backup again, stops the app, shows what it would drop and bring back, promotes the backup's
-database as a new replica generation, copies back changed originals, sets the delivery prefix to the backup's
-and starts the app. Once the app is ready, it waits up to `update.syncWindowSeconds` (120 s) for the
-`applied.json` the app's replication writes into the promoted generation at its first successful
-`replication.sync`, and reports `applied` or `unconfirmed`; raise the window when the app's sync runs less often
-than once a minute or its first boot run takes long. Schedule `backup create --kind scheduled` and `backup prune` in the pipeline.
+A backup holds the database rebuilt from the replica, every original the media rows reference and the keys of the
+delivery prefix; it is verified from what the backup location holds before the command ends. A restore verifies the
+backup again, downloads its database and checks that the replica of the running app can be rebuilt, stops the app,
+shows what it would drop and bring back, promotes the backup's database as a new replica generation, copies back
+changed originals, sets the delivery prefix to the backup's and starts the app. Once the app is ready, it waits up to
+`update.syncWindowSeconds` (120 s) for the `applied.json` the app's replication writes into the promoted generation at
+its first successful `replication.sync`, and reports `applied` or `unconfirmed`; raise the window when the app's sync
+runs less often than once a minute or its first boot run takes long. Schedule `backup create --kind scheduled` and
+`backup prune` in the pipeline.
 
 A restore takes back only a backup of the Kestrel major the environment runs. Before it stops the app it compares
 the major that wrote the backup (from the versions its manifest records) with the running one: the one the newest
@@ -133,25 +134,28 @@ point in time from the replica) and `backup.restore` of `backup-blobstore`, only
 database for the next start on the same disk. A new instance never sees that file: it rebuilds the database from
 the newest replica generation or the latest backup, so the app comes back with its current data and the staged restore has no
 effect. There, `kestrel restore --backup <id>` and `kestrel restore --at <time>` are the ways back to an earlier
-state.
+state. A stop takes the disk away as well: when the replica cannot be rebuilt, the running app holds the only current
+database. Both restores check that before the stop and ask `unreadable-current`; without the answer the app keeps running.
+Take a new snapshot with `replication.snapshot` first, so that the current state can be backed up and restored.
 
-`kestrel restore --at <time>` rebuilds the database the replica held at that time and restores it like a backup:
-it stops the app, shows what it would drop, writes a `pre-restore` backup, promotes the database and starts the
-app; `kestrel restore --generation <name>` does the same with a whole replica generation. It reaches back as far as
-the replica keeps generations, `retentionSeconds` of `replication-sqlite` (48 hours by default; raise it to reach
-further). The time is compared with the segment times the app stamps by its own clock, in whole seconds. It takes the whole database back and discards everything written since,
-on every collection. It changes neither originals nor the delivery prefix, and says so before it asks: outputs of
-documents created or moved after the time stay online until they are removed, since the app renders again only
-the outputs its restored database knows, and an original deleted for good after the time stays missing. A backup
-holds both, so for a point older than the replica reaches, or to bring back originals and public output as well,
-the newest backup before the damage is the way back. Schedule `backup create --kind scheduled` at least as often as
-the work you can afford to lose, for example every hour, and keep enough of them with
-`backups.retention.scheduled`. A backup holds the whole database, so data deleted in the app stays in the backups
-taken before; set `backups.retention.maxAgeDays` to the age after which `backup prune` removes a backup whatever
-the counts say (the newest verified backup a restore can use always stays). `backup prune` also removes the
-journals and lock trails of finished runs other than updates after `backups.retention.runDays`, or `maxAgeDays`
-when that is not set, or 90 days, unless a remaining backup, a pin or a placement still needs them. On a persistent
-disk the app's restore steps take effect at its next start.
+`kestrel restore --at <time>` rebuilds the database the replica held at that time and restores it like a backup. It
+rebuilds and checks that state while the app runs, so a damaged replica ends the command with `nothing was stopped or
+changed`, and the app goes on. Then it stops the app, shows what it would drop, writes a `pre-restore` backup,
+promotes the database and starts the app; `kestrel restore --generation <name>` does the same with a whole replica
+generation. It reaches back as far as the replica keeps generations, `retentionSeconds` of `replication-sqlite` (48
+hours by default; raise it to reach further). The time is compared with the segment times the app stamps by its own
+clock, in whole seconds. It takes the whole database back and discards everything written since, on every collection.
+It changes neither originals nor the delivery prefix, and says so before it asks: outputs of documents created or
+moved after the time stay online until they are removed, since the app renders again only the outputs its restored
+database knows, and an original deleted for good after the time stays missing. A backup holds both, so for a point
+older than the replica reaches, or to bring back originals and public output as well, the newest backup before the
+damage is the way back. Schedule `backup create --kind scheduled` at least as often as the work you can afford to
+lose, for example every hour, and keep enough of them with `backups.retention.scheduled`. A backup holds the whole
+database, so data deleted in the app stays in the backups taken before; set `backups.retention.maxAgeDays` to the age
+after which `backup prune` removes a backup whatever the counts say (the newest verified backup a restore can use
+always stays). `backup prune` also removes the journals and lock trails of finished runs other than updates after
+`backups.retention.runDays`, or `maxAgeDays` when that is not set, or 90 days, unless a remaining backup, a pin or a
+placement still needs them. On a persistent disk the app's restore steps take effect at its next start.
 
 That start checks the prepared file before it moves anything: it has to pass SQLite's `quick_check` and hold a
 table. A file that fails is renamed to `<file>.restore-rejected-<time>`, the app starts on the database it had,
@@ -574,20 +578,18 @@ and changes nothing else: the run reads `rolling-back`, the app stays stopped, a
 within the limit rolls it back. The refusal of such a deploy names that, and `update abort` while nothing was
 promoted, which starts the previous release on the unchanged replica.
 
-The store's clock is measured with a probe object that is written, listed and deleted again, under
-`.kestrel-clock/` on an S3-compatible store and `probes/` on any other. `update prepare` measures the clock of the
-backup location's store once, always below the backup location and with `backups.storage.credentials` when the
-backup location lies in a store of its own. `status` once, a deploy at its gate and before its promotion, its swap
-and its start, a rollback before it stops the app and before its promotion, and a restore before its promotion
-measure the clock of the app's store: below the backup location
-when it shares the app's store, otherwise below `app.replicaPrefix` with `storage.credentials`. Credentials that
-may not delete the probe still get the measurement: the command warns once and goes on, and the probe stays.
-`backup prune` removes probes older than an hour from both places where its credentials may delete them; a probe
-they may not list or delete there stays, and prune warns once and still removes the backups and objects that are
-due, so only credentials with delete rights under `.kestrel-clock/` and `probes/` clear such probes. `status`
-writes a probe into `probes/` to find out whether the app's credentials can delete in the backup location, and
-deletes it with the tool's; when those may not delete it either, `status` reports all the same and warns once, as
-for the clock probe.
+The store's clock is measured with a probe object that is written, listed and deleted again, under `.kestrel-clock/`
+on an S3-compatible store and `probes/` on any other. `update prepare` measures the clock of the backup location's
+store once, always below the backup location and with `backups.storage.credentials` when the backup location lies in a
+store of its own. `status` once, a deploy at its gate and before its promotion, its swap and its start, and a rollback
+and a restore before they stop the app and before their promotion measure the clock of the app's store: below the
+backup location when it shares the app's store, otherwise below `app.replicaPrefix` with `storage.credentials`.
+Credentials that may not delete the probe still get the measurement: the command warns once and goes on, and the probe
+stays. `backup prune` removes probes older than an hour from both places where its credentials may delete them; a
+probe they may not list or delete there stays, and prune warns once and still removes the backups and objects that are
+due, so only credentials with delete rights under `.kestrel-clock/` and `probes/` clear such probes. `status` writes a
+probe into `probes/` to find out whether the app's credentials can delete in the backup location, and deletes it with
+the tool's; when those may not delete it either, `status` reports all the same and warns once, as for the clock probe.
 
 ## Updating a deployed environment
 

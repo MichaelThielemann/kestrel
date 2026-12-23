@@ -310,7 +310,14 @@ with `backups.maxAgeHours` set, when the newest verified backup of any kind is o
 backup exists. A running scheduled backup or update, whose lock beats, is no problem.
 
 ## Restore
-1. The backup is verified again, then the app is stopped and must report stopped with no instance. A backup
+1. The backup is verified again and its database downloaded, then the app is stopped and must report stopped with no
+   instance. What fails before the stop leaves the app running, and the message ends in `nothing was stopped or changed`:
+   a clock or a target that could not take the restored database, a store that does not answer, and a missing answer
+   about the replica. When an instance runs, the newest generation of the replica is rebuilt too, since an app on an empty
+   disk starts from it again when the restore ends early. When it cannot be rebuilt, the running app may hold the only
+   sound copy of the database: the restore says so and asks `unreadable-current`, and `access-changes` in a `production`
+   environment, before the stop and not again after it. A new snapshot with `replication.snapshot` makes the replica
+   readable first. A backup
    taken under another delivery prefix than the environment names is refused before the stop, and so is a backup
    of another Kestrel major than the environment runs, unless the answer `other-major` accepts it. The backup's
    major is the one the versions in its manifest name, else its recorded `major`; the running one is the one the
@@ -338,7 +345,8 @@ backup exists. A running scheduled backup or update, whose lock beats, is no pro
    goes on, as for an unreadable replica. An update rollback then lists nothing and asks for the environment's name.
    When the stopped replica has no generation or its newest one cannot be rebuilt (a listing that does not settle,
    or a segment that stays missing, also against its seal), there is nothing to compare:
-   the restore says so and goes on only after the answer `unreadable-current`. A store operation that fails
+   the restore goes on only with the answer `unreadable-current`, asked here when step 1 did not, and a missing seal
+   asks nothing more. A store operation that fails
    while the replica is read, such as a timeout, or a signal that arrives then, ends the restore before it
    changed anything and starts the app again.
 3. A `pre-restore` backup of the stopped state is written and verified, so the restore itself can be undone
@@ -395,9 +403,17 @@ and the newest generation, the point's release must be the known release of the 
 `kestrel update` leaves no record in the journal, so a point from before it passes this check. Segment numbers that
 stay missing right after the last segment up to the time, before the first one stamped after it, cannot be placed
 before or after the time: after the warning and the `confirm` answer the restore rebuilds the generation without the
-segments from the first missing number on, so the restored state ends at the last segment before them. When the
-segments missing there differ once the app stopped, the restore ends with exit 1 and starts the app again. Given
+segments from the first missing number on, so the restored state ends at the last segment before them. Given
 together, `--backup`, `--latest`, `--at` and `--generation` are a usage error (exit 2).
+
+The state is rebuilt and checked with SQLite's `quick_check` while the app still runs, so a damaged or missing object of
+the replica, or a signature that does not match, ends the restore with exit 1 and the app goes on as before. Until the app
+stops it still saves. What it saves after `--at` is discarded, as asked for. With `--generation <name>` of the generation
+it writes to, or a time that is not over yet, the restore reads the replica again after the stop and takes that too. When
+this second rebuild fails, the restore goes on with the state rebuilt before the stop, and a warning names the time where
+that ends; what was saved after it is lost. When the point lies in another generation after the stop, or other segments
+are missing there, the restore ends with exit 1 and starts the app again; when the replica could not start the app again,
+it goes on with the state rebuilt before the stop and the same warning.
 
 The replica reaches back as far as `replication-sqlite` keeps generations, `retentionSeconds` (48 hours by
 default); raise it to reach further. `--at` is compared with the times in the segment names, which the app stamps
@@ -408,14 +424,14 @@ written since, on every collection.
 Before the `confirm` answer the restore warns, and the JSON document lists in `warnings`, that it changes neither
 originals nor the delivery prefix: outputs of documents created or moved after the time stay online until they are
 removed, since the app renders again only the outputs its restored database knows, and an original deleted for good
-after the time stays missing. Then it runs like [Restore](#restore) steps 2, 3, 6 and 7: it stops the app, reports
-what the restore discards (asking `access-changes` in a `production` environment or for access changes), writes the
-`pre-restore` backup, empties the login sessions, promotes the database with `origin.json` of kind `restore` and
-source `<generation>@<time of the last segment applied>` (or installs it on a target that keeps its disk) and
-starts the app. Its `kestrel-ops/restore@1` document carries `point` (`generation`, `requestedAt`, null for
-`--generation`, `lastFrameAt`, the time of the last segment applied, and `segments`), `warnings`, `loss`,
-`safetyBackup`, `sessionsDeleted`, `promoted` and `acknowledgement`. `backupId` is absent, as are
-`noop`, `originalsRestored`, `newerOriginals` and `delivery`, which only `restore --backup` carries.
+after the time stays missing. Otherwise it runs like [Restore](#restore) steps 1, 2, 3, 6 and 7, with the rebuilt
+state in place of the backup: it stops the app, reports what the restore discards (asking `access-changes` in a
+`production` environment or for access changes), writes the `pre-restore` backup, empties the login sessions, promotes
+the database with `origin.json` of kind `restore` and source `<generation>@<time of the last segment applied>` (or
+installs it on a target that keeps its disk) and starts the app. Its `kestrel-ops/restore@1` document carries `point`
+(`generation`, `requestedAt`, null for `--generation`, `lastFrameAt`, the time of the last segment applied, and
+`segments`), `warnings`, `loss`, `safetyBackup`, `sessionsDeleted`, `promoted` and `acknowledgement`. `backupId` is
+absent, as are `noop`, `originalsRestored`, `newerOriginals` and `delivery`, which only `restore --backup` carries.
 
 ### Promotion
 A promoted generation is a `VACUUM INTO` copy without `-wal`, named `gen/<yyyymmddThhmmssZ>/snapshot.db` by
@@ -475,8 +491,8 @@ migrations through `update.localBoot` with an environment of exactly its configu
 |---|---|---|
 | `confirm` | before a restore stops the app, before `--with-media` downloads | answers yes |
 | `unsealed-stop` | a stopped replica without a seal | never |
-| `access-changes` | a restore of a production environment that changes something, one that brings back revoked access, or one whose access changes cannot be listed | never |
-| `unreadable-current` | a restore over a replica without a generation or with one that cannot be rebuilt | never |
+| `access-changes` | a restore of a production environment that changes something, one that brings back revoked access, or one whose access changes cannot be listed; before the stop when the replica of the running app cannot be rebuilt | never |
+| `unreadable-current` | a restore over a replica without a generation or with one that cannot be rebuilt; before the stop when an instance of the app runs | never |
 | `prune-delete` | before prune deletes | answers yes |
 | `break-lock` | `--break-lock` finds a lock another run holds | never |
 | `update-stop` | before a deploy stops the app | answers yes |

@@ -49,10 +49,13 @@ kestrel restore --backup <id> --env prod
 ```
 
 Pick the newest verified backup from before the damage: a backup holds the state of its moment, and a restore takes
-the app back to it, which discards what was written since. The restore verifies the backup, stops the app, compares the stopped state with the backup and shows what it would
+the app back to it, which discards what was written since. The restore verifies the backup and checks that the replica
+of the running app can be rebuilt, stops the app, compares the stopped state with the backup and shows what it would
 drop and bring back, takes a `pre-restore` backup of the stopped state, promotes the backup's database, copies back
-changed originals and starts the app. It asks for the `access-changes` answer in a production environment.
-A backup of another Kestrel major is refused unless the `other-major` answer accepts it, and so is one taken with another value of a key the stored data depends on, such as the one that seals second factors, unless the `secrets-changed` answer accepts it.
+changed originals and starts the app. It asks for the `access-changes` answer in a production environment. A backup of
+another Kestrel major is refused unless the `other-major` answer accepts it, and so is one taken with another value of
+a key the stored data depends on, such as the one that seals second factors, unless the `secrets-changed` answer
+accepts it.
 
 When the damage is younger than the replica's reach (`retentionSeconds` of `replication-sqlite`, 48 hours by
 default), the replica holds the state from just before it:
@@ -61,9 +64,10 @@ default), the replica holds the state from just before it:
 kestrel restore --at 2026-11-27T14:59:00Z --env prod
 ```
 
-It runs the same way from the database the replica held at that time, but leaves originals and the delivery prefix
-as they are: outputs of pages created or moved after that time stay online until they are removed, and originals
-deleted for good since then stay missing.
+It rebuilds the database the replica held at that time before it stops the app; when that fails, the app keeps
+running. From there it runs the same way, but leaves originals and the delivery prefix as they are: outputs of pages
+created or moved after that time stay online until they are removed, and originals deleted for good since then stay
+missing.
 
 ## Roll back an update
 

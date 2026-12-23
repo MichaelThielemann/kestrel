@@ -210,7 +210,7 @@ describe("restore --at", () => {
       });
       hidden = [...bucket.objects.keys()].find((key) => key.includes(`/${generation}/wal/`) && key.endsWith(`-${stamp(base + 20_000)}.wal`)) ?? null;
       expect(hidden).not.toBeNull();
-      const changed = await h.run(["restore", "--at", iso(base + 25_000), ...accept(h)], { targets: { fake: () => target }, poll: { delayMs: 1, attempts: 10 } });
+      const changed = await h.run(["restore", "--at", iso(base + 25_000), "--yes", "--answers", h.answers({ "access-changes": "accept", "unreadable-current": "accept" })], { targets: { fake: () => target }, poll: { delayMs: 1, attempts: 10 } });
       expect(changed.code).toBe(1);
       expect(changed.stderr).toContain("the replica changed while the app stopped");
       expect(changed.stderr).toContain("the restore stopped before it changed the store; starting the app again");

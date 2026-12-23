@@ -8,7 +8,7 @@ import { listGenerations } from "./replica.ts";
 const text = (data: Uint8Array | undefined): string => new TextDecoder().decode(data ?? new Uint8Array());
 
 describe("restore and the store's clock", () => {
-  it("refuses a clock more than 30 s off before it changes anything, and starts the app again", async () => {
+  it("refuses a clock more than 30 s off before it stops the app or changes anything", async () => {
     const bucket = new MemoryBucket("skew", { clock: () => Date.now() - 60_000 });
     const h = createHarness({ store: memoryStore(bucket) });
     try {
@@ -19,20 +19,22 @@ describe("restore and the store's clock", () => {
       h.app.run(`UPDATE pages SET "title" = 'Changed' WHERE "id" = 'home'`);
       await h.app.export();
       await h.app.sync();
+      const starts = h.app.starts;
       const refused = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" })]);
       expect(refused.code).toBe(1);
-      expect(refused.stderr).toContain("refusing to promote: this machine's clock is 60 s off the store's (limit 30 s)");
+      expect(refused.stderr).toContain("this machine's clock is 60 s off the store's (limit 30 s), so it cannot promote a generation, whose name is a time; nothing was stopped or changed\n");
       expect(refused.stderr).not.toContain("the app stays stopped");
       expect(text(bucket.objects.get(`${PREFIXES.delivery}home/index.html`)?.data)).toContain("<h1>Changed</h1>");
       expect([...bucket.objects.keys()].filter((k) => k.includes("-pre-restore-"))).toEqual([]);
       expect((await h.app.status()).state).toBe("started");
+      expect(h.app.starts).toBe(starts);
       expect(h.app.rows("pages")).toContainEqual({ id: "home", title: "Changed", body: "Welcome" });
     } finally {
       await h.dispose();
     }
   });
 
-  it("refuses a replica whose newest generation is stamped more than 30 s after the store's time before it changes anything, and starts the app again", async () => {
+  it("refuses a replica whose newest generation is stamped more than 30 s after the store's time before it stops the app or changes anything", async () => {
     const bucket = new MemoryBucket("future");
     const store = memoryStore(bucket);
     const h = createHarness({ store });
@@ -59,6 +61,7 @@ describe("restore and the store's clock", () => {
       await store.put(`${PREFIXES.replica}gen/${future}/origin.json`, new TextEncoder().encode(JSON.stringify(origin)));
       await h.app.start();
       const writesBefore = bucket.writes.length;
+      const starts = h.app.starts;
       const refused = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" })], { poll: { delayMs: 5, attempts: 200, sleep } });
       expect(refused.code).toBe(1);
       expect(refused.stderr).toMatch(new RegExp(`generation ${future}(-[0-9a-f]+)? is stamped`));
@@ -67,6 +70,7 @@ describe("restore and the store's clock", () => {
       const changed = bucket.writes.slice(writesBefore).filter((w) => !w.key.startsWith(LOCATION) && !w.key.startsWith(`${PREFIXES.replica}gen/`));
       expect(changed).toEqual([]);
       expect(text(bucket.objects.get(`${PREFIXES.delivery}home/index.html`)?.data)).toContain("<h1>Changed</h1>");
+      expect(h.app.starts).toBe(starts);
       expect((await h.app.status()).state).toBe("started");
     } finally {
       await h.dispose();
