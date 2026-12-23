@@ -659,9 +659,9 @@ and no render is left over.
 
 With `isolation: { process: true }` the module reads the headers of originals, decodes and renders in child processes
 instead of the server. A crash of the image library, a kill or a render that never returns then ends that process and
-costs the variant it was rendering one attempt (code `render-crashed`, or `render-timeout` at the time limit); the
-next size renders in a new process, and the server goes on. It is off by default, and then nothing of it is loaded or
-started. The variants are the same bytes either way.
+costs the variant it was rendering one attempt (code `render-crashed`, `render-over-memory` over `memoryLimitMb`, or
+`render-timeout` at the time limit); the next size renders in a new process, and the server goes on. It is off by
+default, and then nothing of it is loaded or started. The variants are the same bytes either way.
 
 One process serves one picture at a time, so there are at most `renderConcurrency` of them, and one more while a
 picture is placed during renders. A process starts in about a tenth of a second, which does not count into
@@ -676,9 +676,11 @@ process has no limit of its own. `decodeOnceMaxBytes` counts per process with th
 the original once per size, which needs less memory than decoding it for all sizes.
 
 A process over the limit ends itself with the signal `SIGVTALRM`, which nothing else in it uses. By that signal the
-server knows the reason, and the variant's error reads `the render process went over memoryLimitMb (150 MB)`. An error
-that names `SIGKILL` instead means that something else ended the process, on Linux often the kernel for lack of memory.
-Windows does not know `SIGVTALRM`: the process ends there as by `SIGKILL`, and the error does not name the limit.
+server knows the reason: the variant gets the code `render-over-memory` and the error
+`the render process went over memoryLimitMb (150 MB)`. Raise the limit or use a smaller original then. The code
+`render-crashed` with an error that names `SIGKILL` means that something else ended the process, on Linux often the
+kernel for lack of memory. Windows does not know `SIGVTALRM`: the process ends there as by `SIGKILL`, and the code
+stays `render-crashed`.
 
 On Linux the server offers each process to the kernel as the first to end when memory runs out (`oom_score_adj`
 1000). That protects the server in most cases, not in all, and it needs a setting under systemd, see the
@@ -760,8 +762,10 @@ which is what an admin UI shows.
 `code` is the stable form of `error`, set where the failure happens, so a client translates or rates it
 without reading the English text: `undecodable` (the original cannot be decoded; retrying does not help),
 `render-timeout` (a render exceeded `renderTimeoutMs`), `render-crashed` (with `isolation.process`, the render's
-process ended before it answered), `content-mismatch` (the original's bytes do not match its media type), `render-failed` (the renderer raised an error), `empty-render` (the renderer produced no
-bytes), `storage-write-failed` (the render could not be written to the blobstore or its public copy),
+process crashed or was killed), `render-over-memory` (that process went over `isolation.memoryLimitMb`),
+`content-mismatch` (the original's bytes do not match its media type), `render-failed` (the renderer raised an error),
+`empty-render` (the renderer produced no bytes), `storage-write-failed` (the render could not be written to the
+blobstore or its public copy),
 `attempts-exhausted` (`maxAttempts` renders were begun without one finishing) and `unknown` (a row stored
 before codes were recorded). They are exported as `IMAGE_FAILURE_CODES` with the type `ImageFailureCode`. The
 variant row keeps the code in `errorCode`, which is `null` while the row has no error; the field is added to the

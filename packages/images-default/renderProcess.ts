@@ -2,7 +2,7 @@ import { fork, type ChildProcess } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import { RenderCrashed } from "./failureCodes.ts";
+import { RenderCrashed, type LostProcessCode } from "./failureCodes.ts";
 import type { Rendered } from "./generate.ts";
 import { errorMessage } from "./helpers.ts";
 import { OVER_LIMIT_SIGNAL, type NumberedRequest, type RenderRequest, type RenderSettings } from "./renderServer.ts";
@@ -126,8 +126,8 @@ function startChild(file: string, settings: RenderSettings): Child {
   const kill = (): void => {
     child.kill("SIGKILL");
   };
-  const end = (reason: string): void => {
-    ended ??= new RenderCrashed(reason);
+  const end = (reason: string, code?: LostProcessCode): void => {
+    ended ??= new RenderCrashed(reason, code);
     failStart(ended);
     for (const { reject } of waiting.values()) reject(ended);
     waiting.clear();
@@ -155,7 +155,7 @@ function startChild(file: string, settings: RenderSettings): Child {
     if (child.pid === undefined) leave();
   });
   child.on("exit", (code, signal) => {
-    if (signal === OVER_LIMIT_SIGNAL && settings.memoryLimitMb !== undefined) end(`the render process went over memoryLimitMb (${settings.memoryLimitMb} MB)`);
+    if (signal === OVER_LIMIT_SIGNAL && settings.memoryLimitMb !== undefined) end(`the render process went over memoryLimitMb (${settings.memoryLimitMb} MB)`, "render-over-memory");
     else end(signal === null ? `the render process ended with exit code ${code}` : `the render process was ended by ${signal}`);
     leave();
   });

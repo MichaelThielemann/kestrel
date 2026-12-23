@@ -1499,6 +1499,7 @@
                                   "render-timeout",
                                   "content-mismatch",
                                   "render-crashed",
+                                  "render-over-memory",
                                   "render-failed",
                                   "empty-render",
                                   "storage-write-failed",

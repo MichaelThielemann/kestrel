@@ -228,14 +228,43 @@ describe("images/default isolation.process: a process that ends during a render"
   });
 
   it.each([
-    ["names the limit", "greedy", "the render process went over memoryLimitMb (250 MB)"],
-    ["ends also where the platform does not know the signal that names it", "greedy-unknown-signal", "the render process was ended by SIGKILL"],
-  ])("counts one that goes over memoryLimitMb as a failed attempt, and %s", async (_what, name, error) => {
+    ["names the limit", "greedy", "render-over-memory", "the render process went over memoryLimitMb (250 MB)"],
+    ["ends also where the platform does not know the signal that names it", "greedy-unknown-signal", "render-crashed", "the render process was ended by SIGKILL"],
+  ])("counts one that goes over memoryLimitMb as a failed attempt, and %s", async (_what, name, errorCode, error) => {
     const w = await world({ a: await picture("#336699") }, isolated({ sizes: [size(name, 80), THUMB], isolation: { process: true, memoryLimitMb: 250 } }));
     expectOk(await w.images.plan(["a"]));
     expectOk(await w.images.generate("a"));
-    expect((await w.rows("a")).get(name)).toMatchObject({ state: "error", attempts: 1, errorCode: "render-crashed", error });
+    expect((await w.rows("a")).get(name)).toMatchObject({ state: "error", attempts: 1, errorCode, error });
     expect((await w.rows("a")).get("thumb")!.state).toBe("done");
+  });
+
+  it("has a code that tells going over memoryLimitMb from a kill from outside, in the rows and in the status", async () => {
+    const w = await world({ a: await picture("#336699") }, isolated({ sizes: [size("greedy", 80), size("killed", 90), THUMB], isolation: { process: true, memoryLimitMb: 250 }, config: { maxAttempts: 1 } }));
+    expectOk(await w.images.plan(["a"]));
+    expectOk(await w.images.generate("a"));
+    expect([...(await w.rows("a")).values()].map((row) => [row.size, row.state, row.errorCode]).sort()).toEqual([["greedy", "failed", "render-over-memory"], ["killed", "failed", "render-crashed"], ["thumb", "done", null]]);
+    expect(expectOk(await w.images.status()).failed.recent.map((entry) => [entry.size, entry.code]).sort()).toEqual([["greedy", "render-over-memory"], ["killed", "render-crashed"]]);
+  });
+
+  it("goes on per size from the original also when it goes over memoryLimitMb while it decodes for all sizes", async () => {
+    const w = await world({ a: await picture("#336699") }, isolated({ isolation: { process: true, memoryLimitMb: 250 } }));
+    expectOk(await w.images.plan(["a"]));
+    mark("decode-greedy");
+    expectOk(await w.images.generate("a"));
+    expect((await w.rows("a")).get("thumb")).toMatchObject({ state: "error", attempts: 1, errorCode: "render-over-memory" });
+    expect((await w.rows("a")).get("small")).toMatchObject({ state: "done", attempts: 1 });
+  });
+
+  it.each([["greedy", "render-over-memory"], ["killed", "render-crashed"]])("is followed by renders that do not decode for all sizes again (%s)", async (name, errorCode) => {
+    const w = await world({ a: await picture("#336699") }, isolated({ sizes: [size(name, 80), THUMB, SMALL], isolation: { process: true, memoryLimitMb: 250 } }));
+    expectOk(await w.images.plan(["a"]));
+    mark("first-decode");
+    mark("second-decode");
+    expectOk(await w.images.generate("a"));
+    const rows = await w.rows("a");
+    expect(rows.get(name)).toMatchObject({ state: "error", errorCode });
+    expect([rows.get("thumb")!.state, rows.get("small")!.state]).toEqual(["done", "done"]);
+    expect(marks.map((file) => existsSync(file))).toEqual([false, true]);
   });
 });
 

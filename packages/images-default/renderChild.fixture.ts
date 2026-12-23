@@ -55,7 +55,12 @@ function misbehave(how: string, id: number): void {
 
 const decode: Decoder = async (original, options) => {
   if (once("decode")) process.abort();
+  if (!once("first-decode") && once("second-decode")) process.abort();
   if (once("decode-hangs")) await new Promise(() => {});
+  if (once("decode-greedy")) {
+    grow();
+    await new Promise(() => {});
+  }
   return decodePixels(original, options);
 };
 

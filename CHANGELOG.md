@@ -976,8 +976,9 @@ section and later are checked against the rule reference.
   the same time over uploads, saved crops, the sync job, `images.resume` and background work.
 - `images-default`: the option `isolation: { process: true, memoryLimitMb? }`, off by default, reads headers, decodes
   and renders in child processes. A crash, a kill, a process over `memoryLimitMb` or a render past `renderTimeoutMs`
-  costs the variant one attempt and not the server; the new failure code `render-crashed` names the first three. The
-  start fails when no process can be started. It is no sandbox. Under systemd the unit needs `OOMPolicy=continue`.
+  costs the variant one attempt and not the server; the new failure code `render-crashed` names the first two and
+  `render-over-memory` the third. The start fails when no process can be started. It is no sandbox. Under systemd the
+  unit needs `OOMPolicy=continue`.
 - `images-default`: a boot warning (`module-warning`, check `resume-without-trigger`) when no trigger runs
   `images.resume`, which renders what still waited when the process stopped.
 - `images-default`: a logged warning, at most one a minute, while a run has waited for its slot for longer than 60

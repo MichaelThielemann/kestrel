@@ -5,7 +5,8 @@ export const IMAGE_FAILURE_CODES = {
   undecodable: "the original cannot be decoded: its header is unreadable or it exceeds limitInputPixels; retrying does not help",
   "render-timeout": "a render did not finish within renderTimeoutMs",
   "content-mismatch": "the bytes of the original do not match its media type",
-  "render-crashed": "the render process ended during the render: it crashed, was killed or went over isolation.memoryLimitMb",
+  "render-crashed": "the render process ended during the render: it crashed or was killed from outside, on Linux often by the kernel for lack of memory",
+  "render-over-memory": "the render needed more memory than isolation.memoryLimitMb allows",
   "render-failed": "the renderer raised an error while decoding, resizing or encoding the original",
   "empty-render": "the renderer finished without producing any bytes",
   "storage-write-failed": "the render could not be written to the blobstore or to its public copy",
@@ -24,10 +25,24 @@ export function failureCodeOf(stored: string | null | undefined): ImageFailureCo
   return typeof stored === "string" && isFailureCode(stored) ? stored : "unknown";
 }
 
-/** The process of a render ended before it answered. */
-export class RenderCrashed extends Error {}
+/** The codes of a render whose process ended before it answered. */
+export type LostProcessCode = "render-crashed" | "render-over-memory";
 
-type RenderCode = "render-timeout" | "render-crashed" | "content-mismatch" | "render-failed" | "empty-render";
+export function isLostProcess(code: ImageFailureCode | null): code is LostProcessCode {
+  return code === "render-crashed" || code === "render-over-memory";
+}
+
+/** The process of a render ended before it answered. */
+export class RenderCrashed extends Error {
+  readonly code: LostProcessCode;
+
+  constructor(message: string, code: LostProcessCode = "render-crashed") {
+    super(message);
+    this.code = code;
+  }
+}
+
+type RenderCode = "render-timeout" | LostProcessCode | "content-mismatch" | "render-failed" | "empty-render";
 
 export function renderFailure(code: RenderCode, kind: "VALIDATION" | "TRANSIENT", message: string, cause?: unknown): KestrelError {
   return failure(kind, message, { details: { imageFailureCode: code }, ...(cause === undefined ? {} : { cause }) });
