@@ -1,8 +1,9 @@
 import { resolve } from "node:path";
-import type { UncheckedRebuild } from "../context.ts";
+import { failureOf, type UncheckedRebuild } from "../context.ts";
 import { projectFacts, releaseVersions, writeBundle } from "../bundle.ts";
 import { updateSettings } from "../environments.ts";
 import { messageOf, notesOf, OpsError } from "../errors.ts";
+import { Interrupted } from "../interrupt.ts";
 import { hex } from "../layout.ts";
 import { acquireLock, breakLocks, type Lock } from "../lock.ts";
 import { createOutput, reportFailure } from "../output.ts";
@@ -15,8 +16,9 @@ import { deploy } from "./deploy.ts";
 import { continueJournal, latestDeployRun, readUpdateRun, reportOf, RUN_STEP } from "./journal.ts";
 import { prepare, type PrepareOptions, type PrepareResult } from "./prepare.ts";
 import { resume } from "./resume.ts";
+import { resumeAction } from "./resumeAction.ts";
 import { rollbackCommand } from "./rollback.ts";
-import { renderStatus, updateStatus } from "./status.ts";
+import { nextCommand, renderStatus, updateStatus } from "./status.ts";
 import { defaultSteps } from "./steps.ts";
 import { localBootCheck, noLocalBoot } from "./databaseBoot.ts";
 import { isUpdateTarget } from "./target.ts";
@@ -111,6 +113,14 @@ async function openRun(ctx: UpdateContext, requested: string | null): Promise<Up
   if (run === null) throw new OpsError(fixedText`environment ${literal(ctx.envName)} has no update run to continue; a deploy starts one`, 1, "--run");
   if (run.env !== ctx.envName) throw usage(fixedText`update run ${literal(run.runId)} belongs to environment ${literal(run.env)}, not ${literal(ctx.envName)}`, "--run");
   return run;
+}
+
+async function endedBy(ctx: UpdateContext, caught: unknown): Promise<unknown> {
+  const error = await failureOf(ctx, caught);
+  if (!(error instanceof Interrupted) || error.message !== new Interrupted(error.signal).message) return error;
+  const run = await readUpdateRun(ctx, ctx.run.id).catch(() => null);
+  const next = run === null || resumeAction(run) === null ? null : nextCommand(run, "update deploy");
+  return run === null || next === null ? error : new Interrupted(error.signal, fixedText`update run ${literal(run.runId)} is ${literal(run.state)}; ${next} goes on from there`);
 }
 
 /**
@@ -228,7 +238,8 @@ export async function runUpdate(argv: readonly string[], options: RunOptions = {
     await ctx.journal.finish(done, { exitCode: outcome.exitCode, state: outcome.state }).catch((cause: unknown) => out.warn(fixedText`the end entry of the journal could not be written, so the journal shows this command as unfinished: ${messageOf(cause)}`, notesOf(cause)));
     emit(schema, { ok: outcome.exitCode === 0, ...document, ...(receipt === null ? {} : { receipt }) });
     return outcome.exitCode;
-  } catch (error) {
+  } catch (caught) {
+    const error = ctx === null ? caught : await endedBy(ctx, caught);
     const { message, element, exitCode } = reportFailure(out, error, `update ${sub}`);
     if (ctx !== null && journaled) await ctx.journal.finish(false, { message }).catch(() => undefined);
     const report = ctx !== null && journaled ? await readUpdateRun(ctx, ctx.run.id).then(reportOf).catch(() => null) : null;

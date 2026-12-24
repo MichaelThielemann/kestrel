@@ -118,6 +118,42 @@ describe("a deploy interrupted after the stop", { timeout: 60_000 }, () => {
     expect(stderr).toContain(`update abort --env prod --run ${run.runId}`);
   });
 
+  it("counts no call of the target as failed that ends after the signal, with whatever adapter", async () => {
+    const { h, command, latest } = await runningApp();
+    const signals = new EventEmitter();
+    const apply = h.target.applyReleaseConfiguration.bind(h.target);
+    h.target.applyReleaseConfiguration = async () => {
+      signals.emit("SIGTERM");
+      throw new Error("the program of the platform ended");
+    };
+    const { code, stderr } = await command(["deploy"], { signals });
+    const run = await latest();
+    expect(code).toBe(1);
+    expect(stderr).toContain(`warning: the running step failed after the signal: the program of the platform ended\nerror: interrupted by SIGTERM; the app is stopped, and what the app saves after a start by hand is lost once the run goes on; update resume --env prod --run ${run.runId} continues the run`);
+    expect(run.records.filter((r) => r.step === "swap").map((r) => r.state)).toEqual(["started"]);
+    h.target.applyReleaseConfiguration = apply;
+    expect((await command(["resume"])).code).toBe(0);
+    expect((await latest()).state).toBe("verified");
+  });
+
+  it("deletes no droplet of the previous release whose bits it did not save", async () => {
+    const { h, command, latest } = await runningApp();
+    const previous = h.target.current;
+    const signals = new EventEmitter();
+    const save = h.target.saveDroplet.bind(h.target);
+    h.target.saveDroplet = async (guid, file) => {
+      signals.emit("SIGTERM");
+      return save(guid, file);
+    };
+    const { code, stderr } = await command(["deploy"], { signals });
+    expect(code).toBe(1);
+    expect(stderr).toContain(`error: interrupted by SIGTERM; the new release is verified, but retiring the previous releases failed: it was interrupted`);
+    expect((await h.target.listDroplets()).map((d) => d.guid)).toContain(previous);
+    expect((await command(["resume"])).code).toBe(0);
+    expect((await h.target.listDroplets()).map((d) => d.guid)).not.toContain(previous);
+    expect((await latest()).records.filter((r) => r.step === "retire").at(-1)?.data.savedDroplet).toContain(previous);
+  });
+
   it("goes on with update resume when the signal arrives while the release is started on this machine", async () => {
     const { h, command, latest } = await runningApp({ localBoot: { command: ["node", "server.mjs"], dir: ".", env: { PORT: "{port}" }, readyPath: "/", timeoutSeconds: 30 } });
     writeFileSync(join(h.releaseDir, "server.mjs"), SECOND_START_WAITS);

@@ -132,7 +132,10 @@ function neverSynced(backupId: string): string {
 
 async function heldOrNull(ctx: UpdateContext, failed: FailedRun): Promise<RollbackHold | null> {
   try {
-    return await automaticRollbackHold(ctx, failed.known(await readUpdateRun(ctx, ctx.run.id)));
+    const hold = await automaticRollbackHold(ctx, failed.known(await readUpdateRun(ctx, ctx.run.id)));
+    const interrupted = hold === null ? null : await ctx.interrupt?.arrived();
+    if (interrupted) throw interrupted;
+    return hold;
   } catch (error) {
     if (error instanceof Interrupted) throw new Interrupted(error.signal, fixedText`${failed.what}; nothing was rolled back yet, and the new release was not stopped; update resume ${scopeOf(ctx)} continues the run`);
     throw error;

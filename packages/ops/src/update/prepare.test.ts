@@ -5,7 +5,7 @@ import { err, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { storageMigrationFailed, type ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { OpsError } from "../errors.ts";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
-import { Interrupted } from "../interrupt.ts";
+import { Interrupt, Interrupted } from "../interrupt.ts";
 import { checkGate } from "./gate.ts";
 import { createUpdateHarness, type UpdateHarness, type UpdateHarnessOptions } from "./harness.fixture.ts";
 import { readUpdateRun } from "./journal.ts";
@@ -168,6 +168,16 @@ describe("the readiness check of the running app in prepare", { timeout: 30_000 
     const ctx = await h.context({ command: "update prepare", checkDatabase: () => Promise.reject(new Interrupted("SIGINT")) });
     await expect(prepare(ctx, { fullMedia: false })).rejects.toMatchObject({ exitCode: 1, message: "rehearsal: interrupted by SIGINT" });
     expect(appWrites(h, mark)).toEqual([]);
+  });
+
+  it("names the signal as the cause when it ended the check of the release's configuration", async () => {
+    const { h } = await seeded();
+    const interrupt = new Interrupt();
+    h.target.checkReleaseConfiguration = async () => {
+      interrupt.receive("SIGINT");
+      throw new Error("the program of a credential source ended");
+    };
+    await expect(prepare({ ...(await h.context({ command: "update prepare" })), interrupt }, { fullMedia: false })).rejects.toMatchObject({ exitCode: 1, message: "preflight: the configuration of the release: interrupted by SIGINT" });
   });
 
   it("gives no warning when the check answers ready or the app does not run", async () => {

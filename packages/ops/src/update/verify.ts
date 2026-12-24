@@ -1,5 +1,5 @@
 import { describeFailure, messageOf, notesOf } from "../errors.ts";
-import { recordQuietly } from "../context.ts";
+import { failureOf, recordQuietly } from "../context.ts";
 import { Interrupted } from "../interrupt.ts";
 import { listGenerations, readAcknowledgement, type Generation } from "../replica.ts";
 import { siteKeys } from "../manifest.ts";
@@ -63,7 +63,8 @@ export async function verifyRelease(ctx: UpdateContext, input: VerifyInput): Pro
   const checks: VerifyCheck[] = [];
   try {
     return await checkRelease(ctx, input, checks);
-  } catch (error) {
+  } catch (caught) {
+    const error = await failureOf(ctx, caught);
     if (error instanceof Interrupted) throw error;
     const reason = `a check could not read the store or the target: ${describeFailure(error)}`;
     checks.push(check("readable", false, reason));
@@ -169,7 +170,8 @@ export async function retireStep(ctx: UpdateContext, run: UpdateRun, again = fal
     const retired = await ctx.steps.retire(ctx, run);
     await ctx.journal.record("retire", "done", { phase: "deploy", droplets: retired.droplets, revisions: retired.revisions, savedDroplet: retired.savedDroplet, kept: retired.kept, leftovers: retired.leftovers });
     return { ok: true };
-  } catch (cause) {
+  } catch (caught) {
+    const cause = await failureOf(ctx, caught);
     await recordQuietly(ctx, "retire", "failed", { phase: "deploy", error: messageOf(cause) });
     if (cause instanceof Interrupted) throw new Interrupted(cause.signal, retireFailed(ctx, "it was interrupted"));
     ctx.out.error(`retiring the previous releases failed: ${messageOf(cause)}`, notesOf(cause));

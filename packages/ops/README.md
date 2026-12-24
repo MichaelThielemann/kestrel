@@ -586,9 +586,14 @@ store operation, or at once while it waits at a question, with exit 1 and `inter
 the local start of a release it ends that release first, which takes 10 s when the release ignores `SIGTERM`. What a
 failure at that point does then happens: a frozen backup, or a restore that has not changed the store yet,
 starts the app again, and the run releases its lock and ends its journal. A command that stops the app looks for a
-signal once more right before the stop, so one that arrived until then stops nothing, and the message says so. A second
-signal ends the process at once, with exit 130 after SIGINT and 143 after SIGTERM: none of that happens then, and the
-lock stays, so the next command needs `--break-lock`.
+signal once more right before the stop, so one that arrived until then stops nothing, and the message says so.
+
+Ctrl-C also ends the program a step runs at that moment, such as `cf`. An `update` command counts a step that fails after
+the signal as interrupted and not as failed, and prints the failure as a warning. An update whose stop began stays open,
+and the message names the command that goes on with it.
+
+A second signal ends the process at once, with exit 130 after SIGINT and 143 after SIGTERM: none of this happens then, and
+the lock stays, so the next command needs `--break-lock`.
 
 ## Testing
 `@michaelthielemann/kestrel-ops/testing` exports `MemoryBucket` and `memoryStore`, an in-memory object store

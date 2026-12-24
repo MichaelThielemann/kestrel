@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { failureOf } from "../context.ts";
 import { messageOf, OpsError } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
 import { fixedText, literal } from "../redact.ts";
@@ -84,7 +85,9 @@ export async function retire(ctx: UpdateContext, run: UpdateRun): Promise<Retire
     try {
       savedDroplet = await saveBits(ctx, run, previous);
       if (savedDroplet === null) ctx.out.warn(fixedText`the target hands out no bits of droplet ${literal(previous)}; once it is deleted, a rollback of run ${literal(run.runId)} brings back the cutover state but leaves the app stopped`);
-    } catch (error) {
+    } catch (caught) {
+      const error = await failureOf(ctx, caught);
+      if (error instanceof Interrupted) throw error;
       ctx.out.warn(fixedText`saving the bits of droplet ${literal(previous)} failed: ${messageOf(error)}; it is deleted all the same, so no old release starts on the converted data, and a rollback of run ${literal(run.runId)} brings back the cutover state but leaves the app stopped`);
     }
   }

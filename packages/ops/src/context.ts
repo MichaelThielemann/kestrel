@@ -82,6 +82,17 @@ export async function startAfterFailure(ctx: OpsContext, hint?: string): Promise
 /** The fix for an app that started but did not pass its readiness check in time. */
 export const READY_HINT = fixedText`look for the reason in the log of the app; when its start only takes longer, raise update.readyTimeoutSeconds of the environment`;
 
+/**
+ * What ends a step that failed with `error`: {@link Interrupted} when a signal arrived until then, since Ctrl-C ends the
+ * program a step runs as well, so its failure says nothing about the step; it is printed as a warning. Otherwise `error`.
+ */
+export async function failureOf(ctx: OpsContext, error: unknown): Promise<unknown> {
+  const interrupted = (await ctx.interrupt?.arrived()) ?? null;
+  if (interrupted === null) return error;
+  ctx.out.warn(fixedText`the running step failed after the signal: ${messageOf(error)}`);
+  return interrupted;
+}
+
 /** Records a journal entry, reporting a failure to write it as a warning instead of failing the step it describes. */
 export async function recordQuietly(ctx: OpsContext, step: string, state: "done" | "failed", data: Record<string, unknown>): Promise<void> {
   await ctx.journal.record(step, state, data).catch((cause: unknown) => ctx.out.warn(fixedText`the journal entry ${step}-${state} could not be written, so the journal of the run lacks it: ${messageOf(cause)}`, notesOf(cause)));

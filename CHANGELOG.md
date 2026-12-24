@@ -2032,6 +2032,13 @@ section and later are checked against the rule reference.
   does not pass `SIGTERM` on went on after every start. A signal to the tool ends the release and then the run, and after the
   stop of the app `kestrel update resume` continues that run. Ctrl-C, which ended the release too, counted as a failed step
   there, so `update resume` rolled back, and a `SIGTERM` took effect only once the local start was over.
+- `kestrel-ops`: Ctrl-C while an update waits for a program of the platform, such as `cf`, leaves the run open for
+  `kestrel update resume` or `abort`. The terminal ends that program as well, which counted as a failed step: the deploy
+  announced a rollback, and `update resume` rolled back. In every `update` command a signal now decides over the failure
+  of the step it arrives in; the failure is printed as a warning, and the message names the command that goes on.
+- `kestrel-ops`: a signal that arrived while an update saved the code of the previous release, or while a rollback read
+  the seal of the stopped app, was lost. The update then deleted the previous release without having saved its code, so a
+  rollback would have left the app stopped, and the rollback ran on.
 - `kestrel-ops`: the refusal that quotes the last output of a local start masks the values of its secret variables, those
   the host or `update.secretEnvNames` lists and those whose name contains `SECRET`, `TOKEN`, `PASSWORD`, `KEY` or `HASH`.
 

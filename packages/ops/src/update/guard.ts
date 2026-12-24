@@ -1,6 +1,6 @@
 import { acceptSeal, createBackup, type BackupMode } from "../backup.ts";
-import { beforeStop, readReplica, warnUnreadable, type ReplicaCheck } from "../beforeStop.ts";
-import { startTarget } from "../context.ts";
+import { beforeStop, readReplica, UNTOUCHED, warnUnreadable, type ReplicaCheck } from "../beforeStop.ts";
+import { failureOf, startTarget } from "../context.ts";
 import { describeFailure, messageOf, notesOf, OpsError } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
 import { parseJsonOrNull, type Manifest } from "../layout.ts";
@@ -309,8 +309,10 @@ export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest
     await ctx.journal.record(ROLLBACK_GUARD_STEP, "done", { phase: "rollback", backupId, generation, holds: state.holds, rows });
     const attempts = [...stoppedBefore(run.records), { backupId, holds: state.holds, rows }];
     return { ok: true, backupId, neverSynced: state.neverSynced, discarded: discardedText(attempts, state.report || rows === null), held: heldText(attempts) };
-  } catch (error) {
-    return end(stopping ? fixedText`the rollback stopped before it changed the store: ${messageOf(error)}` : messageOf(error), error);
+  } catch (caught) {
+    const error = await failureOf(ctx, caught);
+    const untouched = error === caught ? messageOf(error) : fixedText`${messageOf(error)}; ${UNTOUCHED}`;
+    return end(stopping ? fixedText`the rollback stopped before it changed the store: ${messageOf(error)}` : untouched, error);
   }
 }
 

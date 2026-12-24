@@ -1,6 +1,6 @@
 import { readManifest } from "../backup.ts";
 import { messageOf, notesOf } from "../errors.ts";
-import { recordQuietly, startTarget } from "../context.ts";
+import { failureOf, recordQuietly, startTarget } from "../context.ts";
 import { stableGenerations } from "../replica.ts";
 import { releaseUpdatePin } from "./cleanup.ts";
 import { guardRollback } from "./guard.ts";
@@ -65,7 +65,8 @@ export async function abort(ctx: UpdateContext, run: UpdateRun): Promise<UpdateO
       await ctx.journal.record("start", "started", { reason: "abort before the promotion" });
       await startTarget(ctx);
     }
-  } catch (error) {
+  } catch (caught) {
+    const error = await failureOf(ctx, caught);
     await recordQuietly(ctx, "abort", "failed", { phase: "abort", promoted: false, message: messageOf(error) });
     return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the abort could not start the previous release, so the app may be down: ${messageOf(error)}; update abort --env ${literal(ctx.envName)} --run ${literal(run.runId)} tries it again`, run.state, error);
   }

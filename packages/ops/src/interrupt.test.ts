@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createHarness, type Harness } from "./harness.fixture.ts";
+import { Interrupt } from "./interrupt.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
@@ -27,6 +28,16 @@ async function cleanState(h: Harness): Promise<void> {
 }
 
 describe("SIGINT and SIGTERM", () => {
+  it("are known to a step that failed right before the process handles them, and end it once", async () => {
+    const interrupt = new Interrupt();
+    expect(await interrupt.arrived()).toBeNull();
+    const failed = interrupt.arrived();
+    interrupt.receive("SIGINT");
+    expect(await failed).toMatchObject({ name: "Interrupted", signal: "SIGINT" });
+    expect(await interrupt.arrived()).toBeNull();
+    expect(() => interrupt.check()).not.toThrow();
+  });
+
   it("start a frozen app again, release the lock and end the journal when they arrive after the stop", async () => {
     const signals = new EventEmitter();
     const h = createHarness({ store: memoryStore(new MemoryBucket("interrupt-freeze")) });

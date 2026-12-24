@@ -2,6 +2,7 @@ import { copyFileSync } from "node:fs";
 import { failure, err, isErr } from "@michaelthielemann/kestrel-contracts/errors";
 import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { runShapeMigrations, type BlobOps } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
+import { failureOf } from "../context.ts";
 import { describeFailure, messageOf, OpsError } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
 import { MemoryBucket, memoryStore } from "../memoryStore.ts";
@@ -242,7 +243,8 @@ export async function prepare(ctx: UpdateContext, options: PrepareOptions): Prom
     if (pre.problems.length > 0) return await failed(ctx, "preflight", `preflight: ${pre.problems.join("; ")}`);
     try {
       await ctx.target.checkReleaseConfiguration?.({ dir: ctx.release.dir }, { resolveSources: false });
-    } catch (error) {
+    } catch (caught) {
+      const error = await failureOf(ctx, caught);
       return await failed(ctx, "preflight", `preflight: the configuration of the release: ${describeFailure(error)}`, error instanceof OpsError ? error.exitCode : 1, error);
     }
     await record(ctx, "preflight", "done", pre.data);
@@ -275,8 +277,9 @@ export async function prepare(ctx: UpdateContext, options: PrepareOptions): Prom
     await record(ctx, "receipt", "done", { planHash: hash, key });
     const outcome = await outcomeOf(ctx, UPDATE_EXIT.done, fixedText`receipt written (versions and plan ${literal(hash.slice(0, 12))}). Next: commit the update and run the deploy pipeline`);
     return { receipt, outcome };
-  } catch (error) {
-    if (error instanceof OpsError && error.element === step) throw error;
+  } catch (caught) {
+    if (caught instanceof OpsError && caught.element === step) throw caught;
+    const error = await failureOf(ctx, caught);
     return failed(ctx, step, `${step}: ${describeFailure(error)}`, error instanceof OpsError ? error.exitCode : 1, error);
   }
 }

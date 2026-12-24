@@ -1,4 +1,5 @@
 import { readManifest } from "../backup.ts";
+import { failureOf } from "../context.ts";
 import { messageOf, notesOf } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
 import { readUpdateRun, reportOf } from "./journal.ts";
@@ -45,7 +46,8 @@ async function finishOrGuard(ctx: UpdateContext, run: UpdateRun, started: Starte
       if (reason.kind === "abort") await ctx.journal.record("abort", "done", { phase: "abort", promoted: true, ended: finished.ended });
       return outcome(ctx, run.runId, reason.kind === "automatic" ? UPDATE_EXIT.rolledBack : UPDATE_EXIT.done, fixedText`rolled back: the previous release runs verified on generation ${literal(finished.generation)}${discardedText(stopped, false)}`, "rolled-back");
     }
-  } catch (error) {
+  } catch (caught) {
+    const error = await failureOf(ctx, caught);
     return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the previous release runs on generation ${literal(started.generation)} since the rollback started it, but it could not be verified: ${messageOf(error)}; update resume ${scope} verifies it again, update rollback ${scope} rolls back again and asks before it discards what the previous release wrote${heldText(stopped)}`, "rolling-back", error);
   }
   return guardedAgain(ctx, run, reason);

@@ -8,7 +8,8 @@ export interface SignalSource {
 }
 
 /**
- * What a run raises at its next store operation after SIGINT or SIGTERM, so the cleanup of the step it is in runs.
+ * What a run raises at its next store operation after SIGINT or SIGTERM, or as the end of a step that fails before that,
+ * so the cleanup of the step it is in runs.
  * `detail`, when given, follows the signal in the message, such as the state the app is left in and the command to run next.
  */
 export class Interrupted extends Error {
@@ -55,11 +56,26 @@ export class Interrupt {
     this.#controller.abort();
   }
 
+  #raise(): Interrupted | null {
+    if (this.#received === null || this.#raised) return null;
+    this.#raised = true;
+    return new Interrupted(this.#received);
+  }
+
   /** Throws {@link Interrupted} the first time it is called after a signal arrived. */
   check(): void {
-    if (this.#received === null || this.#raised) return;
-    this.#raised = true;
-    throw new Interrupted(this.#received);
+    const raised = this.#raise();
+    if (raised !== null) throw raised;
+  }
+
+  /**
+   * What {@link Interrupt.check} would throw, for a step that has just failed; null when it would pass. Ctrl-C ends the
+   * program a step runs as well, and the end of that program can be reported right before the signal, so this waits for
+   * what the process has already received.
+   */
+  async arrived(): Promise<Interrupted | null> {
+    await new Promise<void>((done) => setImmediate(done));
+    return this.#raise();
   }
 
   /** Settles like `answer`, or rejects with {@link Interrupted} when a signal arrives first. */

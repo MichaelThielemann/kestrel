@@ -4,6 +4,7 @@ import { listBackups } from "../backup.ts";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { fromJsonl, keys, type SiteEntry } from "../layout.ts";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { Interrupt, interruptible } from "../interrupt.ts";
 import { listGenerations, markerKey } from "../replica.ts";
 import { sha256 } from "../sqlite.ts";
 import { stableList, type ObjectStore } from "../store.ts";
@@ -201,6 +202,35 @@ describe("rolling an update back", () => {
     const own = (await listGenerations(s.h.store, PREFIXES.replica)).find((g) => g.name === seal?.data.generation);
     expect(own?.files["sealed.json"]?.lastModified ?? Infinity).toBeLessThanOrEqual(promoted?.at ?? 0);
     expect(records.find((r) => r.step === "rollback-verify")?.data).toMatchObject({ provenance: "applied" });
+  });
+
+  it.each([["runs", "verify"], ["is stopped", "swap"]] as const)("ends when a signal arrives before it reads the seal, and promotes nothing (the app %s)", async (_app, until) => {
+    const s = await scenario();
+    const deployed = await deployUntil(s, until);
+    const interrupt = new Interrupt(() => undefined);
+    const status = s.h.target.status.bind(s.h.target);
+    s.h.target.status = async () => {
+      const now = await status();
+      if (now.state === "stopped") interrupt.receive("SIGINT");
+      return now;
+    };
+    const ctx = { ...deployed.ctx, interrupt, app: interruptible(s.h.store, interrupt) };
+    await expect(rollback(ctx, await runOf(s, deployed.runId), { kind: "requested" })).rejects.toThrow("interrupted by SIGINT");
+    const steps = await journalSteps(s, deployed.runId);
+    expect(steps).toContain("rollback failed");
+    expect(steps).not.toContain("re-promote done");
+  });
+
+  it("names the signal and not the call of the target that ended with it when the run has no cutover backup", async () => {
+    const s = await scenario();
+    const deployed = await deployUntil(s, "seal");
+    const interrupt = new Interrupt();
+    s.h.target.start = async () => {
+      interrupt.receive("SIGINT");
+      throw new Error("the program of the platform ended");
+    };
+    await expect(rollback({ ...deployed.ctx, interrupt }, await runOf(s, deployed.runId), { kind: "abort" })).rejects.toThrow("interrupted by SIGINT");
+    expect(s.h.output.error.at(-1)).toBe(`the rollback of run ${deployed.runId} did not finish: interrupted by SIGINT; update resume runs it again from its first step`);
   });
 
   it("waits for the seal of the started release although the target reports an older installation", async () => {

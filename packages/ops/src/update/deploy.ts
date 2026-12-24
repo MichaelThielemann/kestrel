@@ -1,5 +1,6 @@
 import { copyFileSync } from "node:fs";
 import { acceptSeal, createBackup, precopy, readManifest } from "../backup.ts";
+import { failureOf } from "../context.ts";
 import { describeFailure, messageOf, notesOf, OpsError } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
 import { hex, unstamp } from "../layout.ts";
@@ -153,7 +154,8 @@ export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
     stopBegun = true;
     const { stoppedAt, sealedBefore } = await stopTarget(ctx, { before });
     flow = { plan, from: plan.versions.from, pin: pinsCutover(plan), staged: staged.droplet, stoppedAt, sealedBefore, cutoverBackup: null, promoted: null, startedAt: null };
-  } catch (error) {
+  } catch (caught) {
+    const error = await failureOf(ctx, caught);
     if (error instanceof Interrupted && stopBegun) throw new Interrupted(error.signal, fixedText`the stop began, so the app may be stopped; ${abortEndsRun(ctx)}`);
     if (stopBegun) return failedStop(ctx, error);
     await record(ctx, step, "failed", { error: messageOf(error) }).catch(() => undefined);
@@ -268,7 +270,8 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
     step = "verify";
     await record(ctx, "verify", "started");
     result = await ctx.steps.verify(ctx, { promoted: { generation: promoted.generation, nonce: promoted.nonce }, startedAt: flow.startedAt ?? ctx.clock(), cutoverBackup: flow.cutoverBackup });
-  } catch (error) {
+  } catch (caught) {
+    const error = await failureOf(ctx, caught);
     if (error instanceof Interrupted) throw new Interrupted(error.signal, interruptedAfterStop(ctx, step));
     const failure = fixedText`${literal(step)}: ${describeFailure(error)}`;
     await record(ctx, step, "failed", { error: messageOf(error) }).catch(() => undefined);

@@ -1,8 +1,9 @@
-import { mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { dirname, join, relative } from "node:path";
+import { delimiter, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { cfRunner, type CfRunner } from "../../../target-cloudfoundry/src/cf.ts";
 import { targetOnRunner } from "../../../target-cloudfoundry/src/target.ts";
 import { FakeCloudFoundry, type FakeCfApp } from "../../../target-cloudfoundry/src/fakeCloudFoundry.fixture.ts";
 import { FakeDroplets } from "../../../target-cloudfoundry/src/fakeDroplets.fixture.ts";
@@ -76,6 +77,18 @@ export interface CommandRun {
   json: Record<string, unknown>;
 }
 
+/** A `cf` call that starts a real program, which sends SIGINT to the process group of this process as the terminal does on Ctrl-C. */
+export interface SignalledCall {
+  /** What the arguments of the call hold, separated by blanks. */
+  call: string;
+  /** What calls of the same command before it hold, in this order. */
+  after?: string[];
+  /** Whether the platform had carried the call out by then. */
+  carriedOut?: boolean;
+  /** Whether `cf` catches the signal and exits with 130. */
+  caught?: boolean;
+}
+
 /** What one command of the scenario varies. */
 export interface CommandOptions {
   /** The release `update.release.dir` names; default the scenario's newest. */
@@ -93,6 +106,8 @@ export interface CommandOptions {
   credentials?: { accessKeyId: string; secretAccessKey: string };
   /** True runs the command with the check of the stored data `update.localBoot` gives, instead of one that finds nothing. */
   releaseCheck?: boolean;
+  /** The `cf` call during which the terminal sends SIGINT; only for a process that leads a process group of its own. */
+  signal?: SignalledCall;
   /** False runs the command without `--json`, so stdout holds the lines an operator reads. */
   json?: boolean;
   /** False runs the command without `--yes`. */
@@ -338,6 +353,24 @@ export class CloudFoundryRun {
     writeFileSync(join(this.root, "kestrel.environments.json"), JSON.stringify({ environments: { prod: environment } }, null, 2));
   }
 
+  private signalled({ call, after = [], carriedOut = false, caught = false }: SignalledCall): CfRunner {
+    const dir = join(this.root, "signalled");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "cf"), `#!/bin/sh\n${caught ? "trap 'exit 130' INT\n" : ""}kill -INT 0\nsleep 30\n`);
+    chmodSync(join(dir, "cf"), 0o755);
+    const program = cfRunner({ PATH: [dir, process.env.PATH ?? ""].join(delimiter) });
+    const answer = this.cf.runner();
+    const awaited = [...after, call];
+    return async (args, options) => {
+      const [next] = awaited;
+      if (next === undefined || !args.join(" ").includes(next)) return answer(args, options);
+      awaited.shift();
+      if (awaited.length > 0) return answer(args, options);
+      if (carriedOut) await answer(args, options);
+      return program(args, options);
+    };
+  }
+
   /** Runs `kestrel update <args> --env prod --json --yes --answers <file>` (each left out when its {@link CommandOptions} entry is false) in process, as a new process on the operator's or the pipeline's machine would. */
   async update(args: string[], options: CommandOptions = {}): Promise<CommandRun> {
     const version = options.release ?? this.newest;
@@ -358,7 +391,7 @@ export class CloudFoundryRun {
       stderr: (text) => {
         stderr += text;
       },
-      targets: { "@michaelthielemann/kestrel-target-cloudfoundry": (config, deps) => targetOnRunner(config, deps, { pollMs: 20, stopTimeoutMs: 30_000, readTimeoutMs: 5000, callTimeoutMs: 30_000, retryDelaysMs: [20, 20] }, this.cf.runner()) },
+      targets: { "@michaelthielemann/kestrel-target-cloudfoundry": (config, deps) => targetOnRunner(config, deps, { pollMs: 20, stopTimeoutMs: 30_000, readTimeoutMs: 5000, callTimeoutMs: 30_000, retryDelaysMs: [20, 20] }, options.signal === undefined ? this.cf.runner() : this.signalled(options.signal)) },
       stores: () => store,
       stateRoot: join(this.root, "state"),
       poll: { delayMs: 20, attempts: 150 },

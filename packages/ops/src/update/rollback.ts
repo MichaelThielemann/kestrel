@@ -1,7 +1,8 @@
 import { copyFileSync, writeFileSync } from "node:fs";
 import { readManifest, readSeal } from "../backup.ts";
-import { READY_HINT, recordQuietly, startTarget } from "../context.ts";
+import { failureOf, READY_HINT, recordQuietly, startTarget } from "../context.ts";
 import { messageOf, notesOf, OpsError } from "../errors.ts";
+import { Interrupted } from "../interrupt.ts";
 import { hex, parseJsonOrNull, type Manifest, type SealState, type SiteEntry } from "../layout.ts";
 import { checkBackupSite, markerKey, promote, readAcknowledgement, refuseRuntimeBefore6, stableGenerations, type Promoted } from "../replica.ts";
 import { restoreDelivery, restoreOriginals } from "../restore.ts";
@@ -96,6 +97,7 @@ async function stopAndSeal(ctx: UpdateContext, run: UpdateRun): Promise<SealStat
   if (before.state !== "stopped" || before.instances > 0) {
     const stop = await stopTarget(ctx);
     const seal = await ctx.steps.waitForSeal(ctx, stop.stoppedAt, running, stop.sealedBefore).catch((cause: unknown) => {
+      if (cause instanceof Interrupted) throw cause;
       ctx.out.warn(`the stopped replica could not be read, so it is not known whether the app shipped its last changes: ${messageOf(cause)}`, notesOf(cause));
       return null;
     });
@@ -103,7 +105,10 @@ async function stopAndSeal(ctx: UpdateContext, run: UpdateRun): Promise<SealStat
     return seal?.state ?? "unreadable";
   }
   await record(ctx, "stop", "skipped", { reason: "the app is stopped" });
-  const seal = await readSeal(ctx, runtimeOf(running), sealedBeforeStops(run)).catch(() => null);
+  const seal = await readSeal(ctx, runtimeOf(running), sealedBeforeStops(run)).catch((cause: unknown) => {
+    if (cause instanceof Interrupted) throw cause;
+    return null;
+  });
   const state = seal?.state ?? "unreadable";
   await record(ctx, "seal", state === "sealed" ? "skipped" : "done", seal === null ? { state } : { state, generation: seal.generation });
   return state;
@@ -243,7 +248,8 @@ export async function rollback(ctx: UpdateContext, run: UpdateRun, reason: Rollb
   try {
     await checkClockForPromotion(ctx);
     return await rollBackStopped(ctx, run, manifest, progress);
-  } catch (error) {
+  } catch (caught) {
+    const error = await failureOf(ctx, caught);
     await recordFailure(ctx, "rollback", { message: messageOf(error) });
     ctx.out.error(fixedText`the rollback of run ${literal(run.runId)} did not finish: ${messageOf(error)}; ${progress.started ? literal("update resume verifies the started previous release again") : literal("update resume runs it again from its first step")}`);
     throw error;
@@ -307,7 +313,8 @@ async function restartPrevious(ctx: UpdateContext, run: UpdateRun, reason: Rollb
     await record(ctx, "rollback-verify", "done", { ready: ready.status, provenance: "unchanged", generation });
     await record(ctx, "rollback", "done", { ended: "previous-release", generation });
     return { ...result, ended: "previous-release" };
-  } catch (error) {
+  } catch (caught) {
+    const error = await failureOf(ctx, caught);
     await recordFailure(ctx, "rollback", { message: messageOf(error) });
     ctx.out.error(fixedText`the rollback of run ${literal(run.runId)} did not finish: ${messageOf(error)}; update resume runs it again from its first step`);
     throw error;
