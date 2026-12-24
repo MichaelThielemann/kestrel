@@ -65,6 +65,8 @@ export interface Write {
   locale: string | undefined;
   current: ContentDocument;
   patch: Record<string, unknown>;
+  /** What earlier writes of this run would have left in every language; empty where they were written. */
+  carried: Readonly<Record<string, unknown>>;
 }
 
 interface View {
@@ -72,9 +74,13 @@ interface View {
   document: Readonly<Record<string, unknown>>;
 }
 
+function given(values: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
+}
+
 function after(migration: Migration, context: MigrationContext): Readonly<Record<string, unknown>> {
   try {
-    return migration.up(context) ?? context.document;
+    return { ...context.document, ...given(migration.up(context) ?? {}) };
   } catch {
     return context.document;
   }
@@ -87,7 +93,8 @@ function after(migration: Migration, context: MigrationContext): Readonly<Record
  * field the languages share counting for each live one.
  */
 export async function openedGaps(content: Content, completeness: Completeness | undefined, write: Write): Promise<Result<OpenedGaps | null, ContentError>> {
-  const { migration, rule, documentId, locale, current, patch } = write;
+  const { migration, rule, documentId, locale, current, carried } = write;
+  const patch = given(write.patch);
   const model = content.model();
   const fields = model.types[migration.collection]?.fields ?? {};
   const localized = (field: string): boolean => contentFieldDefinition(fields[field] ?? "text").localized === true;
@@ -104,7 +111,7 @@ export async function openedGaps(content: Content, completeness: Completeness | 
       const stored = await content.get(migration.collection, documentId, { locale: other });
       if (isErr(stored)) return stored;
       if (stored.value === null || (!perLocale && !inUse(other, stored.value))) continue;
-      views.push({ locale: other, document: after(migration, { document: { ...stored.value, ...sharedPatch }, locale: other }) });
+      views.push({ locale: other, document: after(migration, { document: { ...stored.value, ...carried, ...sharedPatch }, locale: other }) });
     }
     return ok(views);
   };

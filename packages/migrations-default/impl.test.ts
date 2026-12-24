@@ -653,6 +653,31 @@ describe("migrations/default liveWhen", () => {
     expectOk(await migrations.apply());
   });
 
+  it("reads what up leaves out as unchanged in another language too, so a live one does not slip through", async () => {
+    const up: Migration["up"] = (ctx) => (ctx.locale === "de" ? { status: "draft", seats: null } : { title: "F" });
+    const { migrations, stored } = await setup("events", up, { en: "published" });
+
+    expect(expectErr(await migrations.apply(), "MIGRATION_FAILED").message).toContain("locale en: it leaves required places of a live document empty: seats");
+    expect((await stored())?.seats).toBe(1);
+  });
+
+  it("takes a complete document with a translation live on a return that names the state alone", async () => {
+    const { migrations } = await setup("news", () => ({ status: "published" }), { status: "draft", en: "draft" });
+
+    expectOk(await migrations.apply());
+  });
+
+  it.each([
+    ["the default language fills a shared field and every language goes live", "events", { status: "draft", en: "draft", before: { seats: null } }, (ctx: MigrationContext) => (ctx.locale === "de" ? { seats: 5, status: "published" } : { status: "published" })],
+    ["the default language fills a shared field and takes a shared state live", "news", { status: "draft", en: "draft", before: { seats: null } }, (ctx: MigrationContext) => (ctx.locale === "de" ? { seats: 5, status: "published" } : null)],
+    ["the default language takes a shared state offline and another one then empties its title", "news", { en: "published" }, (ctx: MigrationContext) => (ctx.locale === "de" ? { status: "draft" } : { title: "" })],
+  ] as const)("answers the dry run as the real one where %s", async (_case, collection, options, up) => {
+    const { migrations } = await setup(collection, up, options);
+
+    expect(expectOk(await migrations.apply({ dry: true }))).toMatchObject({ changes: [{ id: "m1", documents: 1 }] });
+    expect(applied(expectOk(await migrations.apply()))[0]?.documents).toBe(1);
+  });
+
   it("judges no collection without a liveWhen entry", async () => {
     const { migrations } = await setup("news", emptied, { liveWhen: { events: rule } });
 

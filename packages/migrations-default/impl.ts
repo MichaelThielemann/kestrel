@@ -160,13 +160,15 @@ export async function createMigrations(
       if (items.length === 0) break;
       for (const doc of items) {
         let docChanged = false;
+        const carried: Record<string, unknown> = {};
         const locales = await localesFor(content, migration.collection, doc.id, modelLocales, localizedFields);
         if (isErr(locales)) return locales;
         for (const locale of locales.value) {
-          const current = await content.get(migration.collection, doc.id, locale === undefined ? {} : { locale });
-          if (isErr(current)) return err(fromContent(current.error));
-          if (current.value === null) continue;
-          const ctx: MigrationContext = locale === undefined ? { document: current.value } : { document: current.value, locale };
+          const stored = await content.get(migration.collection, doc.id, locale === undefined ? {} : { locale });
+          if (isErr(stored)) return err(fromContent(stored.error));
+          if (stored.value === null) continue;
+          const current: ContentDocument = { ...stored.value, ...carried };
+          const ctx: MigrationContext = locale === undefined ? { document: current } : { document: current, locale };
           let next: ContentDocument | Record<string, unknown> | null;
           try {
             next = migration.up(ctx);
@@ -174,7 +176,7 @@ export async function createMigrations(
             return failedOn(migration, doc.id, locale, causeOf(error));
           }
           if (next === null) continue;
-          const patch = toPatch(next, current.value);
+          const patch = toPatch(next, current);
           if (Object.keys(patch).length === 0) continue;
           const problems = validate ? validatePatch(migration.collection, validate, patch) : [];
           if (problems.length > 0) return failedOn(migration, doc.id, locale, problems.map((p) => `${p.field} ${p.path} ${p.message}`).join("; "), problems);
@@ -184,7 +186,7 @@ export async function createMigrations(
               const checked = content.validate(migration.collection, patch, "update", locale === undefined ? {} : { locale });
               if (dry && !checked.ok) return failedOn(migration, doc.id, locale, `${migration.collection}: ${checked.errors.map((e) => `${e.field} ${e.message}`).join("; ")}`);
               if (checked.ok && rule !== undefined) {
-                const opened = await openedGaps(content, completeness, { migration, rule, documentId: doc.id, locale, current: current.value, patch });
+                const opened = await openedGaps(content, completeness, { migration, rule, documentId: doc.id, locale, current, patch, carried });
                 if (isErr(opened)) return err(fromContent(opened.error));
                 if (opened.value !== null) {
                   const places = opened.value.problems.map((problem) => problem.path.slice(1)).join(", ");
@@ -198,6 +200,11 @@ export async function createMigrations(
             if (isErr(updated)) {
               if (updated.error.code === "TRANSIENT") return err(fromContent(updated.error));
               return failedOn(migration, doc.id, locale, updated.error.message);
+            }
+          }
+          if (dry) {
+            for (const [field, value] of Object.entries(patch)) {
+              if (value !== undefined && !localizedFields.includes(field)) carried[field] = value;
             }
           }
           docChanged = true;
