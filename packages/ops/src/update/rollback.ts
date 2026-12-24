@@ -10,7 +10,7 @@ import { appClock, checkClockForPromotion, waitUntilStartable, type ServerClock 
 import { deleteSessions, sha256 } from "../sqlite.ts";
 import { stopTarget } from "../stop.ts";
 import { stableList, type ObjectInfo } from "../store.ts";
-import { releaseUpdatePin } from "./cleanup.ts";
+import { releaseUnfinishedBackups, releaseUpdatePin } from "./cleanup.ts";
 import { cutoverDatabase, cutoverEntries, recordedConfiguration } from "./cutover.ts";
 import { guardRollback, reasonData } from "./guard.ts";
 import { holdsUpdatePin } from "./savedCode.ts";
@@ -226,22 +226,22 @@ async function concludeRollback(ctx: UpdateContext, run: UpdateRun, generation: 
 }
 
 /**
- * Brings back the cutover state of deploy run `run`, in the order of `ROLLBACK_STEPS`, opened by a `rollback`
- * started record and closed by `rollback` done. Its first step is `checkClockForPromotion`, so on a machine whose clock
- * a promotion would refuse it changes nothing but the journal, which reads `rolling-back` for `update resume`. The
- * database of the cutover backup is read next, so one that is missing or damaged stops nothing either. Then it
- * stops the app if it runs and waits for the seal after STOPPED;
- * promotes the cutover backup's database again (before any old droplet can start); copies back originals whose
- * key holds other bytes; sets the delivery prefix to the backup's and lists it again until no key is newer than the
- * start of the replacement; checks the derived prefixes against the backup's ETag listing; restores the recorded
- * configuration verbatim, without a question; makes the previous droplet current (uploading its saved bits when it
- * was deleted); starts it and verifies it: readiness, and provenance through `applied.json`. Without a previous droplet or its bits the rollback
- * ends with the app stopped on the cutover state (`ended: "stopped"`); once the previous release runs verified, the
- * run's update pin on the cutover backup is released, and only then the journal closes the rollback, so a signal that
- * arrives before the release leaves it to `update resume`. A run that stopped the app but has no cutover
- * backup yet promoted nothing: its rollback makes the previous droplet current, starts it on the unchanged replica and
- * checks its readiness. It refuses instead while the app's current droplet is the one the run staged, or while the
- * newest generation carries an `origin.json` of kind `upgrade` that no `applied.json` acknowledges.
+ * Brings back the cutover state of deploy run `run`, in the order of `ROLLBACK_STEPS`, opened by a `rollback` started
+ * record and closed by `rollback` done. Its first step is `checkClockForPromotion`, so on a machine whose clock a
+ * promotion would refuse it changes nothing but the journal, which reads `rolling-back` for `update resume`. The
+ * database of the cutover backup is read next, so one that is missing or damaged stops nothing either. Then it stops
+ * the app if it runs and waits for the seal after STOPPED; promotes the cutover backup's database again (before any old
+ * droplet can start); copies back originals whose key holds other bytes; sets the delivery prefix to the backup's and
+ * lists it again until no key is newer than the start of the replacement; checks the derived prefixes against the
+ * backup's ETag listing; restores the recorded configuration verbatim, without a question; makes the previous droplet
+ * current (uploading its saved bits when it was deleted); starts it and verifies it: readiness, and provenance through
+ * `applied.json`. Without a previous droplet or its bits the rollback ends with the app stopped on the cutover state
+ * (`ended: "stopped"`); once the previous release runs verified, the run's update pin on the cutover backup is
+ * released, and only then the journal closes the rollback, so a signal that arrives before the release leaves it to
+ * `update resume`. A run that stopped the app but has no cutover backup yet promoted nothing: its rollback makes the
+ * previous droplet current, starts it on the unchanged replica, checks its readiness and releases the pins on the
+ * cutover backups the run did not finish. It refuses instead while the app's current droplet is the one the run staged,
+ * or while the newest generation carries an `origin.json` of kind `upgrade` that no `applied.json` acknowledges.
  */
 export async function rollback(ctx: UpdateContext, run: UpdateRun, reason: RollbackReason): Promise<RollbackResult> {
   if (run.cutoverBackup === null) {
@@ -312,6 +312,7 @@ async function restartPrevious(ctx: UpdateContext, run: UpdateRun, reason: Rollb
     const result: RollbackResult = { ended: "stopped", generation, seal, delivery: { written: [], removed: [], relisted: 0 }, originalsRestored: [], configuration: { set: [], removed: [], unrestorable: [] }, derived: { added: [], changed: [], missing: [] } };
     if (!(await restoreDroplet(ctx, run, recorded))) {
       await record(ctx, "start", "skipped", { reason: "no previous droplet to start" });
+      await releaseUnfinishedBackups(ctx, run);
       await record(ctx, "rollback", "done", { ended: "stopped", generation });
       return result;
     }
@@ -319,6 +320,7 @@ async function restartPrevious(ctx: UpdateContext, run: UpdateRun, reason: Rollb
     await startTarget(ctx);
     const ready = await ctx.target.probeReady();
     if (ready.outcome !== "ready") throw notReady(ready);
+    await releaseUnfinishedBackups(ctx, run);
     await record(ctx, "rollback-verify", "done", { ready: ready.status, provenance: "unchanged", generation });
     await record(ctx, "rollback", "done", { ended: "previous-release", generation });
     return { ...result, ended: "previous-release" };

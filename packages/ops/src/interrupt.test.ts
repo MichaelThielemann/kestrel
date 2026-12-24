@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createHarness, type Harness } from "./harness.fixture.ts";
+import { OpsError } from "./errors.ts";
 import { Interrupt } from "./interrupt.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 import { tempDir } from "../../../test-fixtures/tempDir.ts";
@@ -194,5 +195,112 @@ describe("a restore that stops after its pre-restore backup and before it wrote 
         throw new Error(`connection reset listing ${prefix}`);
       };
     });
+  });
+});
+
+describe("Ctrl-C that ends the program of the platform a step of backup or restore runs", () => {
+  const ENDED = "cf curl ended by SIGINT";
+  const unchanged = ({ app }: Harness) => ({ status: app.status.bind(app), describe: app.describe.bind(app), stop: app.stop.bind(app), start: app.start.bind(app), waitReady: app.waitReady.bind(app) });
+  const outcome = async (name: string, method: "status" | "describe" | "stop" | "start" | "waitReady", nth: number, args: (h: Harness, backupId: string) => string[]): Promise<{ stderr: string; state: string; fired: boolean }> => {
+    const signals = new EventEmitter();
+    const h = createHarness({ store: memoryStore(new MemoryBucket(name)) });
+    try {
+      await h.app.start();
+      await h.app.seed();
+      const backup = await h.run(["backup", "create", "--json"]);
+      const command = args(h, String(backup.json.id));
+      let left = nth;
+      const ending = (call: () => Promise<unknown>) => async (): Promise<unknown> => {
+        left -= 1;
+        if (left !== 0) return call();
+        signals.emit("SIGINT");
+        throw new OpsError(ENDED, 1, "target");
+      };
+      const real = unchanged(h);
+      Object.assign(h.app, { [method]: ending(real[method]) });
+      const { code, stderr } = await h.run(command, { signals });
+      Object.assign(h.app, real);
+      expect(code === 0, stderr).toBe(left > 0);
+      return { stderr, state: (await h.app.status()).state, fired: left <= 0 };
+    } finally {
+      await h.dispose();
+    }
+  };
+  const commands: Record<string, (h: Harness, backupId: string) => string[]> = {
+    "backup create": () => ["backup", "create"],
+    "backup create --freeze": () => ["backup", "create", "--freeze"],
+    restore: (h, backupId) => ["restore", "--backup", backupId, "--yes", "--answers", h.answers({ "access-changes": "accept" })],
+    "restore --at": (h) => ["restore", "--at", new Date().toISOString(), "--yes", "--answers", h.answers({ "access-changes": "accept" })],
+  };
+
+  for (const [name, args] of Object.entries(commands)) {
+    it(`is the cause ${name} names, with the failure of the program as a warning`, async () => {
+      let calls = 0;
+      for (const method of ["status", "describe", "stop", "start", "waitReady"] as const) {
+        for (let nth = 1; ; nth++) {
+          const { stderr, state, fired } = await outcome(`ctrl-c-${name.replaceAll(" ", "-")}-${method}-${nth}`, method, nth, args);
+          if (!fired) break;
+          calls += 1;
+          const place = `${method} ${nth}: ${stderr}`;
+          expect(stderr, place).toMatch(/^error: .*interrupted by SIGINT/m);
+          expect(stderr.split("\n").filter((line) => line.includes(ENDED)), place).toEqual([`warning: the running step failed after the signal: ${ENDED}`]);
+          expect(stderr, place).not.toMatch(/cannot be read|--no-safety-backup/);
+          if (method !== "start") expect(state, place).toBe("started");
+        }
+      }
+      expect(calls).toBeGreaterThan(0);
+    });
+  }
+
+  const failingBackup = async (name: string, arm: (h: Harness, signal: () => never) => void): Promise<string> => {
+    const signals = new EventEmitter();
+    const h = createHarness({ store: memoryStore(new MemoryBucket(name)) });
+    const real = unchanged(h);
+    try {
+      await h.app.start();
+      await h.app.seed();
+      arm(h, () => {
+        signals.emit("SIGINT");
+        throw new OpsError(ENDED, 1, "target");
+      });
+      const { code, stderr } = await h.run(["backup", "create", "--freeze"], { signals });
+      expect(code).toBe(1);
+      return stderr;
+    } finally {
+      Object.assign(h.app, real);
+      await h.dispose();
+    }
+  };
+
+  for (const step of ["stop", "describe"] as const) {
+    it(`stays the cause when it ended the ${step === "stop" ? "stop" : "backup after the stop"} and the app does not become ready again`, async () => {
+      const stderr = await failingBackup(`ctrl-c-not-ready-${step}`, (h, signal) => {
+        const stop = h.app.stop.bind(h.app);
+        h.app.stop = async () => {
+          const stopped = await stop();
+          if (step === "stop") return signal();
+          h.app.describe = async () => signal();
+          return stopped;
+        };
+        h.app.waitReady = async () => false;
+      });
+      expect(stderr).toContain(`warning: the running step failed after the signal: ${ENDED}\n`);
+      expect(stderr).toContain("error: starting the app again failed: the app did not become ready within 1 s: ");
+      expect(stderr).toContain("error: interrupted by SIGINT\n");
+    });
+  }
+
+  it("does not hide an earlier failure when it ends the start after it", async () => {
+    const stderr = await failingBackup("ctrl-c-restart", (h, signal) => {
+      const put = h.store.put.bind(h.store);
+      h.store.put = async (key, data, options) => {
+        if (key.endsWith("/db.sqlite")) throw new Error("the connection was reset");
+        return put(key, data, options);
+      };
+      h.app.start = async () => signal();
+    });
+    expect(stderr).toContain("error: starting the app again failed: interrupted by SIGINT; the app may be down");
+    expect(stderr).toMatch(/^error: .*the connection was reset/m);
+    expect(stderr).not.toContain("error: interrupted by SIGINT");
   });
 });

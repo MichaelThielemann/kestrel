@@ -1,4 +1,4 @@
-import type { OpsContext } from "./context.ts";
+import { failureOf, type OpsContext } from "./context.ts";
 import { describeFailure, messageOf, notesOf, OpsError, type FailureNotes } from "./errors.ts";
 import { Interrupted } from "./interrupt.ts";
 import { refuseUnfinishedPlacement, unfinishedPlacements } from "./placements.ts";
@@ -13,10 +13,11 @@ import { integrityProblem } from "./sqlite.ts";
 export const UNTOUCHED = fixedText`nothing was stopped or changed`;
 
 /** Runs what the command `what` names needs before it stops the app; when that fails or a signal ends it, the error adds `state`. */
-export async function beforeStop<T>(what: string, work: () => Promise<T>, state: string = UNTOUCHED): Promise<T> {
+export async function beforeStop<T>(ctx: OpsContext, what: string, work: () => Promise<T>, state: string = UNTOUCHED): Promise<T> {
   try {
     return await work();
-  } catch (cause) {
+  } catch (caught) {
+    const cause = await failureOf(ctx, caught);
     if (cause instanceof Interrupted) throw new Interrupted(cause.signal, state);
     const known = cause instanceof OpsError ? cause : undefined;
     throw new OpsError(fixedText`${describeFailure(cause, what)}; ${state}`, known?.exitCode ?? 1, known?.element, { backupId: known?.backupId, cause });

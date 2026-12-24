@@ -121,7 +121,7 @@ async function runningApp({ migrating = false } = {}) {
   await h.store.put(LOCATION + updateKeys.receipt("prod", hash, "prep01"), jsonBytes(receipt));
   const answers = join(h.root, "answers.json");
   writeFileSync(answers, JSON.stringify({ "unsealed-stop": "accept", "rollback-accepted": "prod" }));
-  const command = async (name: string, when: When = () => false): Promise<Ended> => {
+  const command = async (name: string, when: When = () => false, delayMs = 0): Promise<Ended> => {
     const signals = new EventEmitter();
     const calls: string[] = [];
     const after: string[] = [];
@@ -134,7 +134,8 @@ async function runningApp({ migrating = false } = {}) {
       if (sent) after.push(`${call} ${detail}`);
       if (sent || !when(call, detail, calls.push(`${call} ${detail}`))) return false;
       sent = true;
-      signals.emit("SIGINT");
+      if (delayMs === 0) signals.emit("SIGINT");
+      else setTimeout(() => signals.emit("SIGINT"), delayMs);
       return true;
     };
     const code = await runUpdate([name, "--env", "prod", "--yes", "--answers", answers], {
@@ -221,6 +222,45 @@ describe("a signal at any step of an update command", { timeout: 300_000 }, () =
     }, "abort")).toEqual([]);
   });
 
+  for (const next of ["abort", "resume"]) {
+    it(`leaves no pin on a cutover backup it ended once update ${next} is done`, async () => {
+      const { command, latest, heldPins } = await runningApp();
+      expect((await command("deploy", (name, key) => name === "put" && key.endsWith("/db.sqlite"))).code).toBe(1);
+      expect(await heldPins()).toHaveLength(1);
+      await expectDone(command(next));
+      const { state, cutoverBackup } = await latest();
+      expect(state).toBe(next === "abort" ? "aborted" : "verified");
+      expect(await heldPins()).toEqual(next === "abort" ? [] : [expect.stringContaining(`/${cutoverBackup}/pins/`)]);
+    });
+  }
+
+  it("leaves no pin on a cutover backup that failed once the deploy is rolled back, with or without a signal in between or a previous release to start", async () => {
+    for (const { signalled, startable } of [{ signalled: false, startable: true }, { signalled: true, startable: true }, { signalled: false, startable: false }]) {
+      const { h, command, latest, heldPins } = await runningApp();
+      const put = h.store.put.bind(h.store);
+      let failing = true;
+      h.store.put = async (key, data, options) => {
+        if (failing && key.endsWith("/db.sqlite")) {
+          failing = false;
+          if (!startable) h.target.droplets.delete((await latest()).previousDroplet ?? "");
+          throw new Error("the connection was reset");
+        }
+        return put(key, data, options);
+      };
+      const { code, output } = await command("deploy", (name, key) => signalled && name === "head" && !failing && key.includes(`/pins/${UPDATE_PIN_PREFIX}`));
+      expect(output).toContain("the connection was reset");
+      expect(code, output).toBe(signalled || !startable ? 1 : 3);
+      if (signalled) {
+        expect((await latest()).state).toBe("rolling-back");
+        expect(namedCommands(output)).toEqual(["resume"]);
+        expect((await command("resume")).code).toBe(3);
+      }
+      expect((await latest()).state).toBe("rolled-back");
+      expect((await h.target.status()).state).toBe(startable ? "started" : "stopped");
+      expect(await heldPins()).toEqual([]);
+    }
+  });
+
   it("ends a command at once that has not opened its journal record yet, and reads no journal for it", async () => {
     const { h, command, latest } = await runningApp();
     expect((await command("deploy", (name) => name === "setDroplet")).code).toBe(1);
@@ -231,6 +271,18 @@ describe("a signal at any step of an update command", { timeout: 300_000 }, () =
     expect(after.filter((call) => call.startsWith(`list ${LOCATION}runs/`))).toEqual([]);
     expect((await latest()).records).toEqual(run.records);
     expect((await h.target.status()).state).toBe("stopped");
+  });
+
+  it("ends update resume where it reads whether the app still stands, also when it arrives shortly after the program it ended", async () => {
+    const { command, latest } = await runningApp();
+    await expectDone(command("deploy"));
+    expect((await command("rollback", (name) => name === "setDroplet")).code).toBe(1);
+    const { code, output } = await command("resume", (name) => name === "status", 20);
+    expect(code, output).toBe(1);
+    expect(output).toContain("error: interrupted by SIGINT; update run ");
+    expect(namedCommands(output)).toEqual(["resume"]);
+    expect((await latest()).records.slice(-3).map((r) => `${r.step} ${r.state}`)).toEqual(["run started", "resume started", "run-failed failed"]);
+    await expectDone(command("resume"));
   });
 
   it("leaves a run open whose storage migration it ends, and update resume finishes it", async () => {

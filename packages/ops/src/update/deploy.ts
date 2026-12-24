@@ -13,7 +13,7 @@ import { appClock, checkClockForPromotion, waitUntilStartable } from "../serverT
 import { sha256File } from "../sqlite.ts";
 import { prepareStop, stopTarget } from "../stop.ts";
 import { rollBackAutomatically } from "./automaticRollback.ts";
-import { releaseUpdatePin } from "./cleanup.ts";
+import { releaseUnfinishedBackups } from "./cleanup.ts";
 import { checkAtCutover, checkAtGate, gateAccepted } from "./databaseCheck.ts";
 import { cutoverDatabase } from "./cutover.ts";
 import { checkGate } from "./gate.ts";
@@ -275,7 +275,6 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
     if (error instanceof Interrupted) throw new Interrupted(error.signal, interruptedAfterStop(ctx, step));
     const failure = fixedText`${literal(step)}: ${describeFailure(error)}`;
     await record(ctx, step, "failed", { error: messageOf(error) }).catch(() => undefined);
-    if (step === "cutover-backup" && flow.cutoverBackup === null) await readUpdateRun(ctx, ctx.run.id).then((run) => releaseUnfinishedBackups(ctx, run)).catch(() => undefined);
     ctx.out.error(fixedText`the deploy failed after the stop at ${failure}${flow.startedAt === null ? literal("; rolling back") : literal("")}`, notesOf(error));
     return rollBackAutomatically(ctx, { phase: "deploy", what: fixedText`the deploy failed at ${failure}`, failure, verdict: null, known: (run) => known(run, flow) });
   }
@@ -353,11 +352,4 @@ export async function continueDeploy(ctx: UpdateContext, run: UpdateRun): Promis
   }
   await releaseUnfinishedBackups(ctx, run);
   return afterStop(ctx, flow, "seal");
-}
-
-async function releaseUnfinishedBackups(ctx: UpdateContext, run: UpdateRun): Promise<void> {
-  for (const r of run.records) {
-    const id = r.data.backupId;
-    if (r.phase === "deploy" && r.step === "backup" && r.state === "started" && typeof id === "string" && id !== run.cutoverBackup && (await releaseUpdatePin(ctx, id, run.runId))) ctx.out.info(fixedText`released the update pin of the unfinished cutover backup ${literal(id)}`);
-  }
 }

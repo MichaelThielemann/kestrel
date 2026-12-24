@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createBackup, listBackups, prune, unpin, verifyBackup } from "./backup.ts";
 import { projectFacts } from "./bundle.ts";
-import type { OpsContext, UncheckedRebuild } from "./context.ts";
+import { failureOf, type OpsContext, type UncheckedRebuild } from "./context.ts";
 import { resolveCredential, type CommandRunner } from "./credentials.ts";
 import { ENVIRONMENTS_FILE, environmentProblems, loadEnvironments, updateSettings, type Environment, type StorageConfig } from "./environments.ts";
 import { describeFailure, messageOf, notesOf, OpsError } from "./errors.ts";
@@ -526,7 +526,8 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
       }
     }
     throw usage("unknown command");
-  } catch (error) {
+  } catch (caught) {
+    const error = ctx === null ? caught : await failureOf(ctx, caught);
     const { message, element, backupId, exitCode } = reportFailure(out, error, COMMANDS[cmd.name].label);
     if (ctx !== null && writes) await ctx.journal.finish(false, { message }).catch(() => undefined);
     emit("error", { ok: false, message, element, ...(backupId === undefined ? {} : { backupId }) });

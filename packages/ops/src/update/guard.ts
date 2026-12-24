@@ -283,7 +283,7 @@ export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest
     return id;
   };
   try {
-    const { replica, before } = await beforeStop("the rollback", async () => {
+    const { replica, before } = await beforeStop(ctx, "the rollback", async () => {
       const checked = await checkRollback(ctx, run, manifest, discard, mode);
       await ctx.journal.record(ROLLBACK_GUARD_STEP, "started", { phase: "rollback", mode });
       opened = true;

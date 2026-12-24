@@ -1097,7 +1097,7 @@ that backup, and a verification that failed after `accept`, leave the run `rolli
 resume` to continue; `update status` names `update rollback` for it, which goes through the stop, the question and the
 `pre-restore` backup again and rolls back.
 `kestrel update abort` ends an open run: before the promotion it starts the previous release on the unchanged
-replica and releases the pin on the cutover backup, after it it rolls back first.
+replica and releases the pin on the cutover backup, also on one that was not finished; after it it rolls back first.
 
 A run whose `swap` is still ahead checks the configuration it would apply with every source of the release
 configuration resolved, so it continues only where those sources resolve, in the deploy job's environment or with

@@ -76,7 +76,12 @@ export function runtimeVersion(facts: TargetFacts): string | null {
 
 /** Starts the app a failed step stopped; a start that fails is printed, with `hint` in place of its own when one is given, since the error of the step ends the command. */
 export async function startAfterFailure(ctx: OpsContext, hint?: string): Promise<void> {
-  await startTarget(ctx).catch((cause: unknown) => ctx.out.error(fixedText`starting the app again failed: ${messageOf(cause)}; the app may be down`, { ...notesOf(cause), ...(hint === undefined ? {} : { hint }) }));
+  try {
+    await startTarget(ctx);
+  } catch (caught) {
+    const cause = await failureOf(ctx, caught);
+    ctx.out.error(fixedText`starting the app again failed: ${messageOf(cause)}; the app may be down`, { ...notesOf(cause), ...(hint === undefined ? {} : { hint }) });
+  }
 }
 
 /** The fix for an app that started but did not pass its readiness check in time. */

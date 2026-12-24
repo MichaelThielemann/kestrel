@@ -62,7 +62,8 @@ async function rollbackPrepared(ctx: UpdateContext, run: UpdateRun): Promise<boo
   try {
     const status = await ctx.target.status();
     return status.state === "stopped" && status.instances === 0 && (await guardStillHolds(ctx, run));
-  } catch (cause) {
+  } catch (caught) {
+    const cause = await failureOf(ctx, caught);
     if (cause instanceof Interrupted) throw cause;
     return false;
   }

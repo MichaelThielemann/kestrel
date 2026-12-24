@@ -4,7 +4,7 @@ import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helper
 import { acceptUnreadableReplica, beforeStop, checkTransport, confirmUnreadable, noTransport } from "./beforeStop.ts";
 import { acceptSeal, createBackup, entryCountMismatch, verifyBackup, type BackupMode } from "./backup.ts";
 import { OTHER_BACKUP_HINT, readManifest } from "./manifest.ts";
-import { recordQuietly, reportUnchecked, runtimeVersion, startAfterFailure, startTarget, type OpsContext } from "./context.ts";
+import { failureOf, recordQuietly, reportUnchecked, runtimeVersion, startAfterFailure, startTarget, type OpsContext } from "./context.ts";
 import { describeFailure, messageOf, notesOf, OpsError } from "./errors.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
 import { rebuildOnce } from "./rebuilt.ts";
@@ -148,7 +148,7 @@ export async function restoreDelivery(ctx: OpsContext, site: readonly SiteEntry[
  * A failure after the `pre-restore` backup was written is an {@link OpsError} whose `backupId` names that backup.
  */
 export async function restoreBackup(ctx: OpsContext, options: RestoreOptions): Promise<RestoreResult> {
-  const prepared = await beforeStop("the restore", () => prepareBackup(ctx, options.backupId));
+  const prepared = await beforeStop(ctx, "the restore", () => prepareBackup(ctx, options.backupId));
   const restartHint = prepared.unreadableAccepted ? SAME_RESTORE_HINT : undefined;
   const stop = await stopTarget(ctx, { before: prepared.before, restartHint });
   return { ...(await whileStopped(ctx, { ...stop, restartHint }, (state) => restoreStopped(ctx, prepared, stop, state, options))), secrets: prepared.secrets };
@@ -206,7 +206,8 @@ export async function whileStopped<T>(ctx: OpsContext, stop: { wasRunning: boole
   const state: RestoreState = { changed: false, started: false, safetyBackup: null };
   try {
     return await work(state);
-  } catch (error) {
+  } catch (caught) {
+    const error = await failureOf(ctx, caught);
     const undo = state.safetyBackup === null ? literal("") : literal(`, or restore the pre-restore backup ${state.safetyBackup}, which discards what was saved since`);
     if (state.started) ctx.out.error(`the restore ${state.changed ? "changed the store and " : ""}started the app again before it failed`, { hint: fixedText`check the site${undo}` });
     else if (state.changed) ctx.out.error("the restore stopped after it changed the store: a part of the restored state is in place, and the app stays stopped", { hint: fixedText`run the restore again${undo}` });
@@ -234,7 +235,8 @@ export async function readCurrent(ctx: OpsContext, stop: Stopped, accepted: bool
     const newest = gens[gens.length - unfinished.length - 1];
     if (!newest) return { kind: "unreadable", reason: `the replica under ${prefix} has no generation${unfinished.length > 0 ? " besides the unfinished placement" : ""}`, accepted, unfinished };
     seal = sealOfStop(await sealOf(ctx.app, prefix, newest, runtimeVersion(await ctx.target.describe()), ctx.poll, (generation) => placedUnstarted(ctx, generation)), stop.sealedBefore);
-  } catch (cause) {
+  } catch (caught) {
+    const cause = await failureOf(ctx, caught);
     if (cause instanceof OpsError) return { kind: "unreadable", reason: cause.message, accepted, unfinished };
     throw cause;
   }
@@ -343,7 +345,8 @@ export async function writeSafetyBackup(ctx: OpsContext, current: Current, stopp
   let safetyBackup: string;
   try {
     safetyBackup = (await createBackup(ctx, { kind: "pre-restore", mode, pinFor: ctx.runId })).id;
-  } catch (cause) {
+  } catch (caught) {
+    const cause = await failureOf(ctx, caught);
     if (!(cause instanceof Interrupted)) ctx.out.error("the pre-restore backup failed, so nothing was restored; with --no-safety-backup the restore runs without one, and then nothing brings back the state it replaces");
     throw cause;
   }

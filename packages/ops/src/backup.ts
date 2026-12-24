@@ -1,5 +1,5 @@
 import { readFileSync, statSync, writeFileSync } from "node:fs";
-import { REPLICATION_PACKAGE, runtimeVersion, startAfterFailure, startTarget, type OpsContext } from "./context.ts";
+import { failureOf, REPLICATION_PACKAGE, runtimeVersion, startAfterFailure, startTarget, type OpsContext } from "./context.ts";
 import { beforeStop, checkFreeze, liveSeal, refuseDamaged, refuseLiveReplica } from "./beforeStop.ts";
 import { messageOf, OpsError } from "./errors.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
@@ -145,11 +145,11 @@ async function putNew(store: ObjectStore, key: string, data: Uint8Array, content
 /** Writes a backup of the environment's current state and verifies it. A frozen backup refuses a replication runtime before 6 the target reports and, while an instance runs, a replica it cannot rebuild ({@link checkFreeze}); then it stops the app and starts it again afterwards, also when the backup fails. */
 export async function createBackup(ctx: OpsContext, options: BackupOptions): Promise<BackupResult> {
   if (options.mode.kind !== "freeze") return writeBackup(ctx, options, options.mode);
-  await beforeStop("the backup", async () => {
+  await beforeStop(ctx, "the backup", async () => {
     refuseRuntimeBefore6(runtimeVersion(await ctx.target.describe()));
     await checkFreeze(ctx);
   });
-  const before = await beforeStop("the backup", async () => {
+  const before = await beforeStop(ctx, "the backup", async () => {
     const pre = await precopy(ctx, [ctx.env.app.mediaPrefix, ctx.env.app.deliveryPrefix]);
     ctx.out.info(`precopied ${pre} object(s) while the app runs`);
     return prepareStop(ctx);
@@ -160,16 +160,16 @@ export async function createBackup(ctx: OpsContext, options: BackupOptions): Pro
     const seal = await readSeal(ctx, undefined, stop.sealedBefore);
     await acceptSeal(ctx, seal, stop.stoppedAt);
     result = await writeBackup(ctx, options, { kind: "stopped", seal, stoppedAt: stop.stoppedAt });
-  } catch (error) {
+  } catch (caught) {
+    const error = await failureOf(ctx, caught);
     if (stop.wasRunning) await startAfterFailure(ctx);
     throw error;
   }
   if (stop.wasRunning) {
-    try {
-      await startTarget(ctx);
-    } catch (cause) {
+    await startTarget(ctx).catch(async (caught: unknown) => {
+      const cause = await failureOf(ctx, caught);
       throw new OpsError(`backup ${result.id} is written and verified, but starting the app again failed: ${messageOf(cause)}; the app may be down`, 1, "target", { backupId: result.id, cause });
-    }
+    });
   }
   return result;
 }

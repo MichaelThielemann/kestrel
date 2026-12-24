@@ -140,7 +140,7 @@ function leftAsIs(until: number): string[] {
  */
 export async function restoreAt(ctx: OpsContext, options: RestoreAtOptions): Promise<RestoreAtResult> {
   const target = pointTarget(options);
-  const prepared = await beforeStop("the restore", () => preparePoint(ctx, target));
+  const prepared = await beforeStop(ctx, "the restore", () => preparePoint(ctx, target));
   const restartHint = prepared.unreadableAccepted ? SAME_RESTORE_HINT : undefined;
   const stop = await stopTarget(ctx, { before: prepared.before, restartHint });
   return whileStopped(ctx, { ...stop, restartHint }, (state) => restoreStopped(ctx, target, prepared, stop, state, options.noSafetyBackup === true));

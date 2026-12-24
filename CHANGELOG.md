@@ -2087,8 +2087,9 @@ section and later are checked against the rule reference.
 - `kestrel-ops`: Ctrl-C while an update waits for a program of the platform, such as `cf`, leaves the run open for
   `kestrel update resume` or `abort`, while the app is being stopped for `abort` alone. The terminal ends that program
   as well, which counted as a failed step: the deploy announced a rollback, and `update resume` rolled back. In every
-  `update` command a signal now decides over the failure of the step it arrives in; the failure is printed as a warning,
-  and the message names the command that goes on.
+  command a signal now decides over the failure of the step it arrives in: the failure is printed as a warning, and the
+  error is `interrupted by SIGINT`, also of `kestrel backup` and `kestrel restore`, which named the end of `cf` as the
+  cause. The message of an update names the command that goes on.
 - `kestrel-ops`: a signal that arrived while an update saved the code of the previous release, or while a rollback read
   the seal of the stopped app, was lost. The update then deleted the previous release without having saved its code, so a
   rollback would have left the app stopped, and the rollback ran on.
@@ -2099,6 +2100,8 @@ section and later are checked against the rule reference.
   message named `update resume`, which refused with "there is nothing to resume"; only `update rollback` and `update abort`
   went on. A signal right after the previous release was verified left the run `rolled-back` with the cutover backup pinned
   for ever, and named `update resume` as well.
+- `kestrel-ops`: `kestrel update abort`, and an `update resume` that rolls back, release the pin on a cutover backup that a
+  signal or a failure ended before it was finished. The pin stayed, and `kestrel backup prune` kept that backup for ever.
 - `kestrel-ops`: an `update` command that continues a run ends at once when a signal arrives before it opened that run;
   it went on reading the journal for about a minute.
 - `replication-sqlite`, `backup-blobstore`, `media-default`, `images-default`, `delivery-static`: a local start of a release

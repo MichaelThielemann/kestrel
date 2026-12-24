@@ -860,8 +860,9 @@ describe("continuing a deploy from another process than the one that started it"
 });
 
 describe("the next command a failed deploy names", { timeout: 30_000 }, () => {
-  it("releases the update pin of a cutover backup that failed to be written before it rolls back", async () => {
+  it("releases the update pin of a cutover backup that failed to be written when it rolls back", async () => {
     const s = await scenario();
+    s.steps.rollback.mockImplementation(rollback);
     const store = s.ctx.backups;
     s.ctx.backups = {
       ...store,

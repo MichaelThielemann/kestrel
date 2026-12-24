@@ -1,4 +1,4 @@
-import { startAfterFailure, type OpsContext } from "./context.ts";
+import { failureOf, startAfterFailure, type OpsContext } from "./context.ts";
 import { OpsError } from "./errors.ts";
 import { listGenerations } from "./replica.ts";
 
@@ -63,7 +63,8 @@ export async function stopTarget(ctx: OpsContext, options: StopOptions = {}): Pr
     if (after.state !== "stopped" || after.instances > 0) throw new OpsError(`the target reports ${after.state} with ${after.instances} instance(s) after the stop`, 1, "target");
     await ctx.journal.record("stop", "done", { stoppedAt, ...before });
     return { stoppedAt, ...before };
-  } catch (error) {
+  } catch (caught) {
+    const error = await failureOf(ctx, caught);
     if (wasRunning) await startAgain(ctx, options.restartHint);
     throw error;
   }

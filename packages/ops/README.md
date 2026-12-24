@@ -588,8 +588,8 @@ failure at that point does then happens: a frozen backup, or a restore that has 
 starts the app again, and the run releases its lock and ends its journal. A command that stops the app looks for a
 signal once more right before the stop, so one that arrived until then stops nothing, and the message says so.
 
-Ctrl-C also ends the program a step runs at that moment, such as `cf`. An `update` command counts a step that fails after
-the signal as interrupted and not as failed, and prints the failure as a warning. An update whose stop began stays open,
+Ctrl-C also ends the program a step runs at that moment, such as `cf`. A command counts a step that fails after the
+signal as interrupted and not as failed, and prints the failure as a warning. An update whose stop began stays open,
 and the message names the command that goes on with it: `update resume` in most cases, and while the app is being
 stopped only `update abort`, which starts the previous release.
 

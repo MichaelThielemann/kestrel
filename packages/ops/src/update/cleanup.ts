@@ -54,6 +54,14 @@ export async function releaseUpdatePin(ctx: Pick<UpdateContext, "backups" | "loc
   return true;
 }
 
+/** Releases the update pins of run `run` on the cutover backups it began and did not finish, which nothing refers to. */
+export async function releaseUnfinishedBackups(ctx: UpdateContext, run: UpdateRun): Promise<void> {
+  for (const r of run.records) {
+    const id = r.data.backupId;
+    if (r.phase === "deploy" && r.step === "backup" && r.state === "started" && typeof id === "string" && id !== run.cutoverBackup && (await releaseUpdatePin(ctx, id, run.runId))) ctx.out.info(fixedText`released the update pin of the unfinished cutover backup ${literal(id)}`);
+  }
+}
+
 async function pinnedElsewhere(ctx: UpdateContext, runId: string): Promise<string> {
   const held: string[] = [];
   for (const entry of await listUpdateRuns(ctx, ctx.envName)) {

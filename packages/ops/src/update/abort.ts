@@ -2,7 +2,7 @@ import { readManifest } from "../backup.ts";
 import { messageOf, notesOf } from "../errors.ts";
 import { failureOf, recordQuietly, startTarget } from "../context.ts";
 import { stableGenerations } from "../replica.ts";
-import { releaseUpdatePin } from "./cleanup.ts";
+import { releaseUnfinishedBackups, releaseUpdatePin } from "./cleanup.ts";
 import { guardRollback } from "./guard.ts";
 import { stoppedAfterRollback } from "./status.ts";
 import { readUpdateRun, reportOf } from "./journal.ts";
@@ -24,11 +24,13 @@ async function placedAfterCutover(ctx: UpdateContext, run: UpdateRun): Promise<b
 
 /**
  * `update abort`: ends an open run without finishing it. Before the promotion it starts the previous release again on
- * the unchanged replica, releases the run's update pin on its cutover backup and records `abort` with `promoted: false`; after the promotion it rolls back first
- * (`RollbackReason` `abort`), so the old droplet never starts on a converted generation; once the new release started,
- * that rollback goes through `guardRollback` like `update rollback`: the checks of the cutover backup and the replica,
- * the stop, the question when the new release wrote since its start, and a verified `pre-restore` backup; over a
- * replica that cannot be read every question comes before the stop. A generation newer than the cutover backup's source counts as promoted even when the journal did not record the promotion.
+ * the unchanged replica, releases the run's update pins, also on a cutover backup that was not finished, and records
+ * `abort` with `promoted: false`; after the promotion it rolls back first (`RollbackReason` `abort`), so the old
+ * droplet never starts on a converted generation; once the new release started, that rollback goes through
+ * `guardRollback` like `update rollback`: the checks of the cutover backup and the replica, the stop, the question when
+ * the new release wrote since its start, and a verified `pre-restore` backup; over a replica that cannot be read every
+ * question comes before the stop. A generation newer than the cutover backup's source counts as promoted even when the
+ * journal did not record the promotion.
  */
 export async function abort(ctx: UpdateContext, run: UpdateRun): Promise<UpdateOutcome> {
   if (!OPEN_STATES.has(run.state)) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`run ${literal(run.runId)} is ${literal(run.state)}, not open; there is nothing to abort`, run.state);
@@ -70,6 +72,7 @@ export async function abort(ctx: UpdateContext, run: UpdateRun): Promise<UpdateO
     await recordQuietly(ctx, "abort", "failed", { phase: "abort", promoted: false, message: messageOf(error) });
     return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the abort could not start the previous release, so the app may be down: ${messageOf(error)}; update abort --env ${literal(ctx.envName)} --run ${literal(run.runId)} tries it again`, run.state, error);
   }
+  await releaseUnfinishedBackups(ctx, run);
   if (run.cutoverBackup !== null && (await releaseUpdatePin(ctx, run.cutoverBackup, run.runId))) await recordQuietly(ctx, "unpin", "done", { backupId: run.cutoverBackup });
   await ctx.journal.record("abort", "done", { phase: "abort", promoted: false });
   return outcome(ctx, run.runId, UPDATE_EXIT.done, "aborted before the promotion: the previous release runs on the unchanged replica", "aborted");
