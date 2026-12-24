@@ -1,4 +1,4 @@
-import { rmSync, writeFileSync } from "node:fs";
+import { renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
@@ -91,4 +91,8 @@ process.on("message", (message: { kind: string; id: number; size?: { name: strin
   if (once("render")) process.abort();
 });
 serveRenders(render, decode);
-if (once("report-cache")) writeFileSync(join(tmpdir(), `kestrel-render-${process.ppid}-cache`), JSON.stringify(sharp.cache()));
+if (once("report-cache")) {
+  const report = join(tmpdir(), `kestrel-render-${process.ppid}-cache`);
+  writeFileSync(`${report}.part`, JSON.stringify(sharp.cache()));
+  renameSync(`${report}.part`, report);
+}
