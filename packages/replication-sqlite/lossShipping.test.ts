@@ -1,5 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, copyFileSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -301,16 +301,14 @@ describe.skipIf(process.platform === "win32")("replication/sqlite when another f
     await until(() => !run.repl.health().ok);
     const guide = readFileSync(new URL("../../docs/operations.md", import.meta.url), "utf8");
     const block = /```sh\n( +ls -l \/proc\/<pid>\/fd\n[\s\S]*?) +```/.exec(guide)?.[1] ?? "exit 9";
-    const link = readdirSync("/proc/self/fd").find((fd) => {
-      try {
-        return readlinkSync(`/proc/self/fd/${fd}`) === `${run.file} (deleted)`;
-      } catch {
-        return false;
-      }
-    });
     const log = beside(run.file, "detached").find((name) => name.endsWith("-wal")) ?? "";
-    const script = block.replace(/^ +/gm, "").replaceAll("<pid>", String(process.pid)).replaceAll("<n>", String(link)).replaceAll("<db>.detached-<time>-wal", join(run.dir, log)).replaceAll("<db>", run.file);
-    execFileSync("sh", ["-ec", script], { cwd: run.dir, stdio: "pipe" });
+    const [list = "", ...copy] = block.replace(/^ +/gm, "").replaceAll("<pid>", String(process.pid)).replaceAll("<db>.detached-<time>-wal", join(run.dir, log)).replaceAll("<db>", run.file).split("\n");
+    const listing = spawnSync("sh", ["-c", list], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
+    const closedMeanwhile = /\/proc\/\d+\/fd\/\d+'?: No such file or directory$/;
+    expect(listing.stderr.split("\n").filter((line) => line !== "" && !closedMeanwhile.test(line))).toEqual([]);
+    const shown = listing.stdout.split("\n").find((line) => line.endsWith(` -> ${run.file} (deleted)`)) ?? "";
+    const link = / (\d+) -> /.exec(shown)?.[1] ?? "missing";
+    execFileSync("sh", ["-ec", copy.join("\n").replaceAll("<n>", link)], { cwd: run.dir, stdio: "pipe" });
     expect(contentOf(join(run.dir, "rescue.db"))).toEqual({ rows: run.acknowledged(), check: "ok" });
   });
 
