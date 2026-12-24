@@ -13,7 +13,7 @@ import type { FoundRef, TransferReportLine } from "@michaelthielemann/kestrel-co
 import { cancelledImports, closeCancelled, isClaimed, resumeClaim, UNLINKED_YET } from "./claims.ts";
 import type { TransferConfig } from "./config.ts";
 import { checkPipelineOf, CONTENT_KINDS, scheduledEvent, type RouteKind, type TransferRoute } from "./derive.ts";
-import { documentOf, dropSettledNotes, eventData, givenUp, isStored, LANDED, withLines } from "./entryRun.ts";
+import { documentOf, dropSettledNotes, eventData, givenUp, isStored, LANDED, putBack, withLines, withoutLostRun } from "./entryRun.ts";
 import { failureLine } from "./failureLine.ts";
 import { omittedFields, storedHiddenBlocks } from "./hidden-blocks.ts";
 import { createAdvancing } from "./advancing.ts";
@@ -299,7 +299,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (isErr(stuck)) return stuck.error;
     for (const row of stuck.value.items) {
       const spent = row.state !== "scheduled" && row.attempts >= config.maxAttempts;
-      const patch: Partial<EntryRow> = row.state === "retrying" || spent ? givenUp(row) : { state: row.pass === "check" ? "staged" : "pending", generation: row.generation + 1, runId: null };
+      const patch: Partial<EntryRow> = row.state === "retrying" || spent ? givenUp(row) : putBack(row);
       const updated = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, state: row.state, updatedAt: row.updatedAt }, { ...patch, updatedAt: now() });
       if (isErr(updated)) return updated.error;
     }
@@ -451,7 +451,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (stale.value !== null) {
       patch = stale.value;
     } else if (event.status < 400) {
-      patch = row.pass === "check" ? { state: "settled", check: row.check ?? { status: "new" }, failure: null } : { state: "settled", outcome: row.pass === "import" && row.relink ? "deferred" : written, failure: null, passes, ...withLines(row.notes, lines) };
+      patch = row.pass === "check" ? { state: "settled", check: row.check ?? { status: "new" }, failure: null } : { state: "settled", outcome: row.pass === "import" && row.relink ? "deferred" : written, ...withoutLostRun(row), failure: null, passes, ...withLines(row.notes, lines) };
     } else if (row.pass === "import" && route !== undefined && CREATES.includes(route.kind) && row.claims > 1 && event.status === 409 && event.details?.reason === "exists") {
       const job = await db.findOne<JobRow>(JOBS, { id: row.jobId });
       if (isErr(job)) return job.error;
@@ -465,7 +465,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       if (isErr(stored)) return stored.error;
       patch = { state: "settled", check: { status: "invalid", reason: "check-failed", failure: fail, ...(stored.value === undefined ? {} : { existingId: stored.value }) }, failure: fail };
     } else {
-      patch = { state: "settled", outcome: "failed", failure: fail, passes };
+      patch = { state: "settled", outcome: "failed", ...withoutLostRun(row), failure: fail, passes };
     }
     const updated = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, runId: event.runId, state: "running" }, { ...patch, updatedAt: now() });
     if (isErr(updated)) return updated.error;

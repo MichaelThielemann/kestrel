@@ -21,19 +21,18 @@ const UNLINKED = { outcome: "deferred", reason: { in: ["relink-not-run", "target
 const LEFT_WAITING = [{ state: "pending" }, { outcome: "deferred", relink: true, reason: null }];
 
 const UNDER_WAY = ["staged", "pending", "scheduled", "retrying"];
-const PUT_BACK = { state: { in: ["pending", "scheduled"] }, attempts: { gt: 0 } };
 
 /** The settled deferred entries with `relink` whose references are still to be filled in. Any other one was run by the relink pass, and its reason says why it was left alone. */
 export const UNLINKED_YET = [{ state: "settled", reason: null }, { state: "settled", reason: { in: ["exists-possibly-written-by-this-job", "written-before-lost-outcome"] } }];
 
-/** Settles the entries a cancelled import has not run: one whose document is written and waits for its references stays `deferred`, any other one is `cancelled`, for the reason `no-outcome` when a run was lost that may have written it. */
+/** Settles the entries a cancelled import has not run: one whose document is written and waits for its references stays `deferred`, any other one is `cancelled` and keeps the reason of a lost run, which may have written it. */
 export async function cancelEntries(db: Persistence, jobId: string, now: () => number): Promise<KestrelError | null> {
   for (const waiting of [{ state: { in: UNDER_WAY } }, ...UNLINKED_YET]) {
     const deferred = await db.updateMany<EntryRow>(ENTRIES, { jobId, outcome: "deferred", relink: true, ...waiting }, { state: "settled", reason: "relink-not-run", updatedAt: now() });
     if (isErr(deferred)) return deferred.error;
   }
-  for (const [left, why] of [[PUT_BACK, { reason: "no-outcome" }], [{ state: { in: UNDER_WAY } }, {}], [{ state: "settled", outcome: null }, {}]] as const) {
-    const rows = await db.updateMany<EntryRow>(ENTRIES, { jobId, ...left }, { state: "settled", outcome: "cancelled", ...why, updatedAt: now() });
+  for (const left of [{ state: { in: UNDER_WAY } }, { state: "settled", outcome: null }]) {
+    const rows = await db.updateMany<EntryRow>(ENTRIES, { jobId, ...left }, { state: "settled", outcome: "cancelled", updatedAt: now() });
     if (isErr(rows)) return rows.error;
   }
   return null;
@@ -48,20 +47,21 @@ export async function cancelledImports(db: Persistence): Promise<Result<JobRow[]
   return isErr(found) ? found : ok(found.value.items);
 }
 
-/** Settles what a cancelled import has open: what is not running with {@link cancelEntries}, a run that reported nothing for `stuckMs` as failed. Closes the import `stuckMs` after the cancel, once every entry has ended. The running entries are read first: one whose run ends while the others are settled keeps the import open for another look. */
+/** Settles what a cancelled import has open: what is not running with {@link cancelEntries}, a run that reported nothing for `stuckMs` as failed. Closes the import `stuckMs` after the cancel, once every entry has ended. The time is taken and the running entries are read first: a run that ends or claims its entry while the others are settled keeps the import open for another look. */
 export async function closeCancelled(db: Persistence, job: JobRow, { now, stuckMs }: Pick<HoldOptions, "now" | "stuckMs">): Promise<KestrelError | null> {
+  const stale = now() - stuckMs;
   const running = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, state: "running" });
   if (isErr(running)) return running.error;
   const failed = await cancelEntries(db, job.id, now);
   if (failed !== null) return failed;
   let left = running.value.items.length;
   for (const row of running.value.items) {
-    if (row.updatedAt >= now() - stuckMs) continue;
+    if (row.updatedAt >= stale) continue;
     const ended = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, state: "running", updatedAt: row.updatedAt }, { ...givenUp(row), updatedAt: now() });
     if (isErr(ended)) return ended.error;
     left -= ended.value;
   }
-  if (left > 0 || job.busyAt >= now() - stuckMs) return null;
+  if (left > 0 || job.busyAt >= stale) return null;
   const closed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "cancelled", busyAt: job.busyAt }, { busyAt: 0 });
   return isErr(closed) ? closed.error : null;
 }
