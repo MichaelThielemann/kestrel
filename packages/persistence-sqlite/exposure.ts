@@ -30,9 +30,13 @@ function othersEnter(directory: string): boolean {
   }
 }
 
-function isOpenToOthers(file: string): boolean {
-  const stats = lstatSync(file, { throwIfNoEntry: false });
-  return stats !== undefined && !stats.isSymbolicLink() && (stats.mode & OTHERS) !== 0;
+function openToOthers(file: string): Stats | undefined {
+  try {
+    const stats = lstatSync(file, { throwIfNoEntry: false });
+    return stats !== undefined && !stats.isSymbolicLink() && (stats.mode & OTHERS) !== 0 ? stats : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function exposedBeside(database: string): string[] {
@@ -49,7 +53,14 @@ function exposedBeside(database: string): string[] {
 
 function exposedFiles(file: string, path: string): string[] {
   const places = new Set(file.startsWith("file:") ? [path] : [path, resolve(file)]);
-  return [...new Set([...places].flatMap(exposedBeside))].filter(isOpenToOthers).sort();
+  const found = new Map<string, string>();
+  for (const name of [...places].flatMap(exposedBeside)) {
+    const stats = openToOthers(name);
+    if (stats === undefined) continue;
+    const identity = `${String(stats.dev)}:${String(stats.ino)}`;
+    if (!found.has(identity)) found.set(identity, name);
+  }
+  return [...found.values()].sort();
 }
 
 function keepsPermissions(path: string): boolean {

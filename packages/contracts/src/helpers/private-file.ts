@@ -123,14 +123,17 @@ export function copyPrivateFile(from: string, to: string, replaces: string = to)
     const target = openSync(to, "wx", OWNER);
     let complete = false;
     try {
-      grant(target, to, replaced);
-      const chunk = Buffer.alloc(CHUNK);
-      for (let read = readSync(source, chunk); read > 0; read = readSync(source, chunk)) {
-        for (let written = 0; written < read; ) written += writeSync(target, chunk, written, read - written);
+      try {
+        grant(target, to, replaced);
+        const chunk = Buffer.alloc(CHUNK);
+        for (let read = readSync(source, chunk); read > 0; read = readSync(source, chunk)) {
+          for (let written = 0; written < read; ) written += writeSync(target, chunk, written, read - written);
+        }
+      } finally {
+        closeSync(target);
       }
       complete = true;
     } finally {
-      closeSync(target);
       if (!complete) discard(to);
     }
   } finally {

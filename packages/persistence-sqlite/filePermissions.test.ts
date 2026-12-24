@@ -1,8 +1,9 @@
 import type * as Fs from "node:fs";
-import { chmodSync, existsSync, fchmodSync, fstatSync, mkdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { chmodSync, existsSync, fchmodSync, fstatSync, lstatSync, mkdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
@@ -12,7 +13,7 @@ import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof Fs>();
-  return { ...actual, fchmodSync: vi.fn(actual.fchmodSync), fstatSync: vi.fn(actual.fstatSync) };
+  return { ...actual, fchmodSync: vi.fn(actual.fchmodSync), fstatSync: vi.fn(actual.fstatSync), lstatSync: vi.fn(actual.lstatSync), statSync: vi.fn(actual.statSync) };
 });
 
 const posix = process.platform !== "win32";
@@ -24,6 +25,16 @@ afterAll(() => {
   process.umask(umask);
 });
 
+beforeEach(async () => {
+  const actual = (await vi.importActual<typeof Fs>("node:fs")).statSync;
+  const run = [tmpdir(), realpathSync(tmpdir())].map((dir) => `${dir}${sep}`);
+  vi.mocked(statSync).mockImplementation(boundaryCast<typeof statSync>((path: string, options?: Fs.StatSyncOptions) => {
+    const stats = actual(path, options);
+    const above = run.some((dir) => dir.startsWith(path.endsWith(sep) ? path : `${path}${sep}`));
+    return stats !== undefined && above ? Object.assign(stats, { mode: Number(stats.mode) | 0o001 }) : stats;
+  }, "host"));
+});
+
 const open: PersistenceSqlite[] = [];
 const instances: Array<Parameters<NonNullable<typeof module.teardown>>[0]> = [];
 afterEach(async () => {
@@ -32,13 +43,15 @@ afterEach(async () => {
   const actual = await vi.importActual<typeof Fs>("node:fs");
   vi.mocked(fchmodSync).mockImplementation(actual.fchmodSync);
   vi.mocked(fstatSync).mockImplementation(actual.fstatSync);
+  vi.mocked(lstatSync).mockImplementation(actual.lstatSync);
+  vi.mocked(statSync).mockImplementation(actual.statSync);
   vi.restoreAllMocks();
 });
 
 const mode = (path: string): number => statSync(path).mode & 0o777;
 
 function directory(permissions = 0o755): string {
-  const dir = join(tempDir("kestrel-modes-", posix ? "/tmp" : undefined), "data");
+  const dir = join(realpathSync(tempDir("kestrel-modes-")), "data");
   mkdirSync(dir);
   chmodSync(dirname(dir), 0o755);
   chmodSync(dir, permissions);
@@ -177,6 +190,23 @@ describe("the warning about database files other users can read", () => {
     const previous = existing(`${real}.previous-20260101T000000000Z`, 0o644);
     const [warning] = await warnings(link);
     expect(warning?.hint.split(" ").slice(2).sort()).toEqual([prepared, previous].sort());
+  });
+
+  it.skipIf(!posix)("names a file once that a linked data directory reaches by two paths", async () => {
+    const real = directory();
+    existing(join(real, "kestrel.db"), 0o644);
+    const link = join(dirname(directory()), "linked");
+    symlinkSync(real, link);
+    const [warning] = await warnings(join(link, "kestrel.db"));
+    expect(warning?.hint).toBe(`chmod o-rwx ${join(real, "kestrel.db")}`);
+  });
+
+  it.skipIf(!posix)("starts where a file beside the database cannot be looked at", async () => {
+    const file = existing(join(directory(), "kestrel.db"), 0o644);
+    vi.mocked(lstatSync).mockImplementation(() => {
+      throw Object.assign(new Error("EIO"), { code: "EIO" });
+    });
+    expect(await warnings(file)).toEqual([]);
   });
 
   it.skipIf(!posix)("stays silent for group access, and for an open file behind a closed directory", async () => {

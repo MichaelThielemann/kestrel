@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, readFileSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, readFileSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import type * as Fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -7,7 +7,7 @@ import { tempDir } from "../../../../test-fixtures/tempDir.ts";
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof Fs>();
-  return { ...actual, writeSync: vi.fn(actual.writeSync) };
+  return { ...actual, closeSync: vi.fn(actual.closeSync), writeSync: vi.fn(actual.writeSync) };
 });
 
 let umask = 0;
@@ -64,5 +64,19 @@ describe.skipIf(process.platform === "win32")("files for their owner only", () =
     createDatabaseFile(`file:${file}?mode=rw`);
     createDatabaseFile(":memory:");
     expect(existsSync(file)).toBe(false);
+  });
+
+  it("leaves no copy behind where closing it fails", async () => {
+    const dir = tempDir("kestrel-private-");
+    const from = join(dir, "from");
+    const to = join(dir, "to");
+    writeFileSync(from, "content");
+    const actual = (await vi.importActual<typeof Fs>("node:fs")).closeSync;
+    vi.mocked(closeSync).mockImplementationOnce((fd) => {
+      actual(fd);
+      throw Object.assign(new Error("EIO"), { code: "EIO" });
+    });
+    expect(() => copyPrivateFile(from, to)).toThrow("EIO");
+    expect(existsSync(to)).toBe(false);
   });
 });
