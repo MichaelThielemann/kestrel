@@ -20,6 +20,24 @@ An entry of `groups` says for one atomic group how often it ran (`count`), how o
 it held the store (`holdP50Ms`, `holdP95Ms`, `holdMaxMs`, commit or rollback included) and the longest it waited for it
 (`waitMaxMs`). The percentiles cover the newest 1000 runs of a group, step or pipeline, counts and maxima every one since
 the start. Counts and times are kept per pipeline, step and group; none of them names an account, an address or a request.
+
+`load()` says how loaded the process is. While the module is attached it ends one sample a minute, each with the measured
+length `ms`: the resident memory, the used heap and the memory outside it (`rssBytes`, `heapUsedBytes`, `externalBytes`), the
+CPU time of all threads as a share of one core (`cpuShare`), the share of the time the event loop was not idle
+(`loopShare`), how late a timer of 20 ms fired (`loopDelayP99Ms`, `loopDelayMaxMs`), the share of the time an atomic group
+held its store (`groupShare`) and the share calls of a store ran (`busyShare`). `recent` holds the newest 60 samples,
+`sinceStart` the whole time since the start in at most 360: when they are full, each two neighbours become one, with the
+mean of the shares and the highest memory and delays, and later entries cover twice the time. Both live in a buffer of
+36,960 bytes that is taken once and never grows, and are empty after a restart. `limitBytes` is the memory limit the
+system sets for the process, `null` without one, `peakRssBytes` the highest memory measured.
+`busyShare` and `waits`, how many calls waited for their turn and how long, add up what every module with the `usage()`
+hook reports. `groupShareOver50` counts the samples since the start whose `groupShare` was over 0.5, before they were
+merged, so a busy hour stays visible after it has left `recent`.
+What it leaves out: work in other processes, such as pictures rendered in a process of their own, and statements on a
+connection no module counts, such as the one of `replication/sqlite`. Everything is kept per process; no field names an
+account, a role, an address, a request, a run or a pipeline.
+Measuring costs less than 0.2 % of a core for the event loop and less than 50 µs a minute for a sample.
+
 Every config variable in the manifest carries its effective value: `value` is what the config sets,
 otherwise the default, `null` when nothing applies, and `status` says which of the two it is. The
 value is a JSON snapshot — functions, class instances and Buffers become type labels, long strings
@@ -32,7 +50,7 @@ Because values are on show, `insights.readManifest` belongs behind a login and `
 in the example pipelines below.
 Config: `{ recentFailures }` — how many failed runs each of the two rings keeps (default 50, `0` turns both
 off); `recentFailures` in `stats()` therefore holds up to twice that. Steps: `insights.readManifest` (adds `generatedAt`),
-`insights.readStats`; both write `result` and read nothing — guard them with
+`insights.readStats` and `insights.readLoad`; they write `result` and read nothing — guard them with
 `authn.requireUser` and `authz.require:insights.read` in the pipeline.
 Not included: routes (the consumer's `kestrel.config.ts` wires them), persistence or time series
 (OpenMetrics/Prometheus is the way there), rate limit buckets, numbers across processes.
@@ -49,9 +67,11 @@ Not included: routes (the consumer's `kestrel.config.ts` wires them), persistenc
 |---|---|---|---|---|---|---|---|---|
 | `insights.readManifest` | The static manifest of this instance: modules, contracts, config schemas, steps, pipelines, triggers and boot warnings | – | `result` | – | { generatedAt: number, core: object, contracts: string[], modules: object[], steps: object[], pipelines: object[], triggers: object, warnings: object[], … } | – | – | no |
 | `insights.readStats` | Live counters of this process: runs, pipelines, steps, atomic groups, events, and the most recent failed runs | – | `result` | – | { generatedAt: number, process: object, runs: object, pipelines: object[], steps: object[], events: object[], groups: object[], recentFailures: object[], … } | – | – | no |
+| `insights.readLoad` | What this process uses: its memory, CPU and event loop per minute and since the start, and how long calls waited for a store | – | `result` | – | { limitBytes: number \| null, peakRssBytes: number, waits: object, groupShareOver50: number, recent: object[], sinceStart: object[], … } | – | – | no |
 
 Pipelines in `examples/minimal` using these steps:
 
+- **insightsLoad** (GET /admin/insights/load): `authn.requireUser` → `authz.requireRole` → `authz.require:insights.read` → **`insights.readLoad`**
 - **insightsManifest** (GET /admin/insights/manifest): `authn.requireUser` → `authz.requireRole` → `authz.require:insights.read` → **`insights.readManifest`**
 - **insightsStats** (GET /admin/insights/stats): `authn.requireUser` → `authz.requireRole` → `authz.require:insights.read` → **`insights.readStats`**
 

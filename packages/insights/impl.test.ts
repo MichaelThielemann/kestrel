@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { boot, defineModule, definePipeline, failure, silentLogger, type GroupEndEvent, type Kestrel } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -6,6 +6,7 @@ import type { Context } from "@michaelthielemann/kestrel/context";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { insightsContractTests } from "@michaelthielemann/kestrel-contracts/insights2.contract.test";
 import { createInsights, percentile } from "./impl.ts";
+import { SAMPLE_MS } from "./load.ts";
 import module from "./module.ts";
 
 let gate: Promise<void> = Promise.resolve();
@@ -64,6 +65,9 @@ async function booted(): Promise<Kestrel> {
 
 const http = { kind: "http" as const, name: "GET /pass" };
 
+beforeEach(() => void vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] }));
+afterEach(() => void vi.useRealTimers());
+
 insightsContractTests(async () => {
   const kestrel = await booted();
   return {
@@ -73,6 +77,7 @@ insightsContractTests(async () => {
     fail: async (requestId, reason) => void (await kestrel.run("full", { trigger: http, query: reason === undefined ? {} : { reason }, ...(requestId === undefined ? {} : { headers: { "x-request-id": requestId } }) })),
     group: async (verdict) => void (await kestrel.run("grouped", { trigger: http, query: verdict === "rollback" ? { refuse: "yes" } : {}, headers: { "x-request-id": "probe-secret" } })),
     groupPipeline: "grouped",
+    endSample: () => void vi.advanceTimersByTime(SAMPLE_MS),
   };
 });
 

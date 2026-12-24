@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { boot, defineModule, definePipeline, failure, silentLogger } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -9,7 +9,8 @@ import { ok } from "@michaelthielemann/kestrel/result";
 import { validateSchema } from "@michaelthielemann/kestrel/schema";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { createInsights } from "./impl.ts";
-import module, { configSchema, MANIFEST_SCHEMA, STATS_SCHEMA } from "./module.ts";
+import { processReadings } from "./load.ts";
+import module, { configSchema, LOAD_SCHEMA, MANIFEST_SCHEMA, STATS_SCHEMA } from "./module.ts";
 
 const deps: Deps = {
   get<T>(contract: Contract<T>): T {
@@ -50,6 +51,13 @@ describe("insights/default module steps via runPipeline", () => {
     expect(res.status).toBe(200);
     expect(res.result).toMatchObject({ runs: { active: 0, total: 0, failed: 0, errors: 0 }, pipelines: [], steps: [], events: [], groups: [], recentFailures: [] });
     expect(Object.keys(boundaryCast<object>(res.result, "json"))).not.toContain("ratelimit");
+  });
+
+  it("readLoad answers the load of the process, in its output schema", async () => {
+    const instance = await module.setup(configSchema.parse({}), deps);
+    const res = await runPipeline(definePipeline({ name: "insightsLoad", steps: ["insights.readLoad"] }), {}, { modules: [{ module, instance }] });
+    expect(res.status).toBe(200);
+    expect(res.result).toMatchObject({ groupShareOver50: 0, waits: { count: 0, over10Ms: 0, timedOut: 0, totalMs: 0, maxMs: 0 }, recent: [], sinceStart: [] });
   });
 
   it("readManifest outside a booted instance is a wiring error", async () => {
@@ -239,6 +247,28 @@ describe("insights stats schema", () => {
     for (const list of ["pipelines", "steps", "groups"] as const) expect(membersOf(schemaAt(STATS_SCHEMA, "properties", list, "items"))).toEqual(Object.keys(stats[list][0]!).sort());
     expect(membersOf(schemaAt(STATS_SCHEMA, "properties", "groups", "items", "properties", "failed"))).toEqual(Object.keys(stats.groups[0]!.failed).sort());
     expect(validateSchema(STATS_SCHEMA, stats)).toEqual([]);
+  });
+});
+
+describe("insights load schema", () => {
+  it("describes exactly the members load() has, of a process with and without a memory limit", () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      for (const limit of [null, 5e8]) {
+        const insights = createInsights({ readings: { ...processReadings, limitBytes: () => limit } });
+        const detach = insights.attach({ describe: () => ({ ...BASE_MANIFEST, warnings: [] }), observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }) });
+        vi.advanceTimersByTime(60_000);
+        detach();
+        const load = insights.load();
+        expect(load.limitBytes).toBe(limit);
+        expect(membersOf(LOAD_SCHEMA)).toEqual(Object.keys(load).sort());
+        expect(membersOf(schemaAt(LOAD_SCHEMA, "properties", "waits"))).toEqual(Object.keys(load.waits).sort());
+        for (const series of ["recent", "sinceStart"] as const) expect(membersOf(schemaAt(LOAD_SCHEMA, "properties", series, "items"))).toEqual(Object.keys(load[series][0]!).sort());
+        expect(validateSchema(LOAD_SCHEMA, load)).toEqual([]);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

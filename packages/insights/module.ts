@@ -163,6 +163,43 @@ export const STATS_SCHEMA: JsonSchema = {
   required: ["generatedAt", "process", "runs", "pipelines", "steps", "events", "groups", "recentFailures"],
 };
 
+const described = (description: string): JsonSchema => ({ type: "number", description });
+const LOAD_SAMPLE: JsonSchema = {
+  type: "object",
+  description: "What the process used in one stretch of time. In a merged one the shares are the mean, memory and delays the highest",
+  properties: {
+    at: described("When it ended, in epoch milliseconds"),
+    ms: described("How long it was, as measured"),
+    rssBytes: described("Resident memory of the process at its end"),
+    heapUsedBytes: NUMBER,
+    externalBytes: described("Memory held outside the heap, such as buffers"),
+    cpuShare: described("CPU time of all threads as a share of one core, so it can be over 1"),
+    loopShare: described("Share of the time the event loop was not idle"),
+    loopDelayP99Ms: described("How late a timer of 20 ms fired, 99th percentile"),
+    loopDelayMaxMs: NUMBER,
+    groupShare: described("Share of the time an atomic group held its store, counted where the group ended, so it can be over 1"),
+    busyShare: described("Share of the time calls of the modules that report their usage ran, added up"),
+  },
+  required: ["at", "ms", "rssBytes", "heapUsedBytes", "externalBytes", "cpuShare", "loopShare", "loopDelayP99Ms", "loopDelayMaxMs", "groupShare", "busyShare"],
+};
+export const LOAD_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: {
+    limitBytes: { type: ["number", "null"], description: "Memory limit of the process; null when the system sets none" },
+    peakRssBytes: described("Highest resident memory measured since the start"),
+    waits: {
+      type: "object",
+      description: "How long calls waited for their turn since the start, over all modules that report their usage, without the waits of atomic groups",
+      properties: { count: NUMBER, over10Ms: NUMBER, timedOut: NUMBER, totalMs: NUMBER, maxMs: NUMBER },
+      required: ["count", "over10Ms", "timedOut", "totalMs", "maxMs"],
+    },
+    groupShareOver50: described("How many samples since the start had a groupShare over 0.5, counted before they were merged"),
+    recent: { type: "array", items: LOAD_SAMPLE, description: "The newest samples of about a minute, at most 60, oldest first" },
+    sinceStart: { type: "array", items: LOAD_SAMPLE, description: "The whole time since the start in at most 360 samples, oldest first" },
+  },
+  required: ["limitBytes", "peakRssBytes", "waits", "groupShareOver50", "recent", "sinceStart"],
+};
+
 export default defineModule({
   name: "insights/default",
   provides: [INSIGHTS],
@@ -178,10 +215,12 @@ export default defineModule({
   steps: (insights) => ({
     readManifest: async (ctx: Context) => ok({ ...ctx, result: { generatedAt: Date.now(), ...insights.manifest() } }),
     readStats: async (ctx: Context) => ok({ ...ctx, result: insights.stats() }),
+    readLoad: async (ctx: Context) => ok({ ...ctx, result: insights.load() }),
   }),
 
   describe: () => ({
     readManifest: { effect: "read", summary: "The static manifest of this instance: modules, contracts, config schemas, steps, pipelines, triggers and boot warnings", reads: [], writes: ["result"], output: MANIFEST_SCHEMA },
     readStats: { effect: "read", summary: "Live counters of this process: runs, pipelines, steps, atomic groups, events, and the most recent failed runs", reads: [], writes: ["result"], output: STATS_SCHEMA },
+    readLoad: { effect: "read", summary: "What this process uses: its memory, CPU and event loop per minute and since the start, and how long calls waited for a store", reads: [], writes: ["result"], output: LOAD_SCHEMA },
   }),
 });

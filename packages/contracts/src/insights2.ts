@@ -89,10 +89,60 @@ export interface Stats {
   recentFailures: RecentFailure[];
 }
 
-/** Both methods read process memory only and never fail; `manifest()` is the core's static view, `stats()` the live counters. */
+/**
+ * What the process used in one stretch of time. A share is a part of `ms`, so 0.5 is half of the time. When several samples
+ * are merged into one, the shares are the mean weighted by `ms`, and memory and delays the highest of them.
+ */
+export interface LoadSample {
+  /** When the sample ended, in epoch milliseconds. */
+  at: number;
+  /** How long it was, as measured; about a minute, or a multiple of it once merged. */
+  ms: number;
+  /** The memory of the process at the end of the sample: the resident set, the used heap, and what is held outside the heap. */
+  rssBytes: number;
+  heapUsedBytes: number;
+  externalBytes: number;
+  /** The CPU time of all threads as a share of one core, so it can be over 1. */
+  cpuShare: number;
+  /** The share of the time the event loop was not idle. */
+  loopShare: number;
+  /** How late a timer of 20 milliseconds fired: the 99th percentile and the longest. */
+  loopDelayP99Ms: number;
+  loopDelayMaxMs: number;
+  /** The share of the time an atomic group held its store. A group counts in the sample it ends in, so it can be over 1. */
+  groupShare: number;
+  /** The share of the time calls of the modules that report `usage()` ran, all of them added up. */
+  busyShare: number;
+}
+
+/**
+ * How loaded this process is and was since it started; memory only, so it is empty after a restart. It describes the whole
+ * process and names no module, pipeline, request or caller.
+ */
+export interface Load {
+  /** The memory limit of the process; null when the system sets none. */
+  limitBytes: number | null;
+  /** The highest `rssBytes` measured since the start. */
+  peakRssBytes: number;
+  /** How long calls waited for their turn since the start, over all modules that report `usage()`; without the waits of atomic groups. */
+  waits: { count: number; over10Ms: number; timedOut: number; totalMs: number; maxMs: number };
+  /** How many samples since the start had a `groupShare` over 0.5, each counted before it was merged. */
+  groupShareOver50: number;
+  /** The newest samples of about a minute each, at most 60, oldest first. */
+  recent: LoadSample[];
+  /** The whole time since the start in at most 360 samples, oldest first; neighbours are merged as it gets longer. */
+  sinceStart: LoadSample[];
+}
+
+/**
+ * The methods read process memory only and never fail: `manifest()` is the core's static view, `stats()` the live
+ * counters, `load()` what the process uses. No number of `stats().groups` or `load()` is kept per account, role, address,
+ * run or request.
+ */
 export interface Insights {
   manifest(): Manifest;
   stats(): Stats;
+  load(): Load;
 }
 
-export const INSIGHTS = defineContract<Insights>()("insights@2", ["manifest", "stats"]);
+export const INSIGHTS = defineContract<Insights>()("insights@2", ["manifest", "stats", "load"]);

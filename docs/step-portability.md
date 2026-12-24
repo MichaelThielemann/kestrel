@@ -250,6 +250,7 @@ prefix).
 | `inbox.prune` | none |
 | `insights.readManifest` | none |
 | `insights.readStats` | none |
+| `insights.readLoad` | none |
 | `workflow.guard` | portable |
 | `workflow.translationRefusals` | beside |
 | `workflow.apply` | portable |

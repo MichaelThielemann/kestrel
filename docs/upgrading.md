@@ -1231,7 +1231,9 @@ package, but nothing reads `insights@1` any more.
 always an empty list. Remove what reads it, and the type `RateLimitStats`: a page that takes `stats.ratelimit.length` fails
 without it. New are `maxMs`, the longest duration of a pipeline or step since the start, and `groups`, one entry per atomic
 group with how often it ran, how it ended, how long it held the store and how long it waited for it. A module that provides
-the contract fills `groups` from the `groupEnd` event of the run observer.
+the contract fills `groups` from the `groupEnd` event of the run observer and answers the new method `load()`, what the
+process uses. The step `insights.readLoad` answers it; a project that wants the numbers adds a pipeline with it behind
+`authz.require:insights.read` and a route, as `examples/minimal` does with `GET /admin/insights/load`.
 
 The numbers live in memory and start at zero with every boot, so no stored data is
 affected. [`contracts/insights-v2`](#contracts-insights-v2) lists the modules of the project that still name `insights@1`.

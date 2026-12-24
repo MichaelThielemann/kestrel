@@ -23,7 +23,7 @@ export const insightsV2Rule: Rule = {
             `contracts/insights-v2:${mod.name}:${how}`,
             "contracts/insights-v2",
             `module "${mod.name}" ${how} "${OLD_CONTRACT}"; ${how === "provides" ? PROVIDED : USED}`,
-            "rebuild the module against @michaelthielemann/kestrel-contracts 7: import from @michaelthielemann/kestrel-contracts/insights2; a module that provides the contract also fills requestId and reason of a recent failure, maxMs and groups, and one that reads it drops ratelimit",
+            "rebuild the module against @michaelthielemann/kestrel-contracts 7: import from @michaelthielemann/kestrel-contracts/insights2; a module that provides the contract also fills requestId and reason of a recent failure, maxMs and groups and answers load(), and one that reads it drops ratelimit",
             { module: mod.name, file },
             undefined,
             upgradingDocs("contracts-insights-v2"),

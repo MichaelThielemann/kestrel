@@ -1,6 +1,7 @@
 import type { Detach, GroupEndEvent, Introspection, Manifest, RunEndEvent, RunObserver, Unobserve } from "@michaelthielemann/kestrel";
 import type { EventStats, GroupStats, Insights, PipelineStats, RecentFailure, Stats, StepStats, Timing } from "@michaelthielemann/kestrel-contracts/insights2";
 import { fixedWord } from "@michaelthielemann/kestrel-contracts/helpers/fixed-word";
+import { LoadMonitor, type ProcessReadings } from "./load.ts";
 
 export interface InsightsOptions {
   /** Wall clock in epoch milliseconds for `generatedAt`, a pipeline's `lastAt` and a failure's `at`; `Date.now` by default. */
@@ -10,6 +11,8 @@ export interface InsightsOptions {
   /** Failed runs kept per ring for `stats().recentFailures`: server-side failures (status 500 and above, any non-HTTP run) and the remaining failures each get a ring of this size, so the list holds up to twice this many; 0 turns both off. */
   recentFailureSize?: number;
   processStartedAt?: number;
+  /** What `load()` measures; the running process by default. */
+  readings?: ProcessReadings;
 }
 
 export interface InsightsDefault extends Insights {
@@ -158,8 +161,10 @@ export function createInsights(options: InsightsOptions = {}): InsightsDefault {
   const serverFailures = new RecentFailures(failureSize);
   let failureSeq = 0;
   const runs = { active: 0, total: 0, failed: 0, errors: 0 };
+  const monitor = new LoadMonitor({ now, readings: options.readings });
   let manifest: Manifest | undefined;
   let unobserve: Unobserve | undefined;
+  let stopMonitor: (() => void) | undefined;
 
   const series = (map: Map<string, Series>, key: string): Series => {
     let s = map.get(key);
@@ -209,20 +214,26 @@ export function createInsights(options: InsightsOptions = {}): InsightsDefault {
         groups.set(key, entry);
       }
       entry.record(e);
+      if (e.holdMs !== undefined) monitor.groupEnded(e.holdMs);
     },
+  };
+  const detach: Detach = () => {
+    unobserve?.();
+    unobserve = undefined;
+    stopMonitor?.();
+    stopMonitor = undefined;
   };
 
   return {
     observer,
     attach(kestrel) {
       manifest = kestrel.describe();
-      unobserve?.();
+      detach();
       unobserve = kestrel.observe(observer);
-      return () => {
-        unobserve?.();
-        unobserve = undefined;
-      };
+      stopMonitor = monitor.start(() => kestrel.usage?.() ?? []);
+      return detach;
     },
+    load: () => monitor.load(),
     manifest() {
       if (!manifest) throw new Error("insights/default: not attached to a booted instance");
       return manifest;

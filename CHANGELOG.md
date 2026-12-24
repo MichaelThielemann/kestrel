@@ -689,8 +689,8 @@ section and later are checked against the rule reference.
   `code` of an entry is absent when it is not shaped like a code, as `reason` is. `stats().ratelimit`, which was always
   empty, and the type `RateLimitStats` are gone: remove what reads them. A pipeline and a step have `maxMs`, the longest
   duration since the start, and `stats().groups` says for every atomic group how often it ran, how it ended, how long it
-  held the store and how long it waited for it. A module that provides the contract fills all of these members; one that
-  still provides `insights@1` has no reader.
+  held the store and how long it waited for it. The contract has the new method `load()`. A module that provides the
+  contract fills all of these members and answers `load()`; one that still provides `insights@1` has no reader.
   Upgrade rule: `contracts/insights-v2`
 - `delivery-static`: a withheld page has the new state `withheld` instead of `error`; `PublishStatus`,
   `delivery.readStaleStatus` and `delivery.publishAll` have new `withheld` members. It is not retried and leaves
@@ -834,6 +834,11 @@ section and later are checked against the rule reference.
 - `core`: a module may declare `usage(instance)` and return `ModuleUsage`, counters since its setup: `busyMs`, how long its
   calls ran, and `waits`, how long they waited for their turn. `kestrel.usage()`, also in the view `attach` gets, lists them
   per module. The core only collects them.
+- `insights`: `load()` and the step `insights.readLoad` say what the process uses: its memory and the limit the system sets,
+  its CPU, how busy and how late the event loop was, and how long atomic groups and calls kept a store busy or waited for
+  it. There is one sample a minute for the last hour and up to 360 for the whole time since the start, in a buffer that
+  never grows; a restart empties it. No value is kept per account, address, request or run. Route it behind `insights.read`
+  as `examples/minimal` does with `GET /admin/insights/load`.
 - `persistence-sqlite`: the store declares `usage()`: how long its calls, transactions and checkpoints ran on the event
   loop, and how many calls outside an atomic group waited, waited longer than 10 ms or gave up at `acquireTimeoutMs`.
 - `contracts`: `media-view@1` (`@michaelthielemann/kestrel-contracts/media-view`), what a visitor may see of files

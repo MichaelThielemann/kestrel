@@ -18,11 +18,16 @@ export interface InsightsFixture {
    */
   group(verdict: "commit" | "rollback"): Promise<void>;
   groupPipeline: string;
+  /** Lets the time of the running load sample pass, so that it ends. */
+  endSample(): void;
 }
 
 const STATS_KEYS = ["events", "generatedAt", "groups", "pipelines", "process", "recentFailures", "runs", "steps"];
 const TIMING_KEYS = ["count", "errors", "failed", "maxMs", "p50Ms", "p95Ms"];
 const GROUP_KEYS = ["count", "failed", "group", "holdMaxMs", "holdP50Ms", "holdP95Ms", "pipeline", "rollbacks", "waitMaxMs"];
+const LOAD_KEYS = ["groupShareOver50", "limitBytes", "peakRssBytes", "recent", "sinceStart", "waits"];
+const WAIT_KEYS = ["count", "maxMs", "over10Ms", "timedOut", "totalMs"];
+const SAMPLE_KEYS = ["at", "busyShare", "cpuShare", "externalBytes", "groupShare", "heapUsedBytes", "loopDelayMaxMs", "loopDelayP99Ms", "loopShare", "ms", "rssBytes"];
 const FAILURE_KEYS = ["at", "code", "message", "ms", "pipeline", "reason", "requestId", "runId", "status", "step", "trigger"];
 
 export function insightsContractTests(make: () => Promise<InsightsFixture>) {
@@ -98,6 +103,39 @@ export function insightsContractTests(make: () => Promise<InsightsFixture>) {
       expect(Object.keys(stats.groups[0]!).sort()).toEqual(GROUP_KEYS);
       expect(Object.keys(stats.groups[0]!.failed).sort()).toEqual(["begin", "commit", "rollback", "timeout"]);
       expect(JSON.stringify(stats)).not.toContain("probe-secret");
+    });
+
+    it("answers the load of the process before the first sample has ended", () => {
+      const load = f.insights.load();
+      expect(load).toMatchObject({ groupShareOver50: 0, recent: [], sinceStart: [] });
+      expect(load.peakRssBytes).toBeGreaterThan(0);
+      expect(load.limitBytes === null || load.limitBytes > 0).toBe(true);
+    });
+
+    it("adds one sample to both series each time its time has passed, the newest last", () => {
+      f.endSample();
+      f.endSample();
+      const { recent, sinceStart, peakRssBytes } = f.insights.load();
+      expect(recent).toHaveLength(2);
+      expect(sinceStart).toHaveLength(2);
+      expect(recent[1]!.at).toBeGreaterThanOrEqual(recent[0]!.at);
+      for (const sample of [...recent, ...sinceStart]) {
+        expect(sample.rssBytes).toBeGreaterThan(0);
+        expect(sample.rssBytes).toBeLessThanOrEqual(peakRssBytes);
+        for (const value of Object.values(sample)) expect(Number.isFinite(value) && value >= 0).toBe(true);
+      }
+    });
+
+    it("names no run, no pipeline, no request and no user in the load, and has no further member", async () => {
+      await f.run();
+      await f.group("commit");
+      f.endSample();
+      const load = f.insights.load();
+      expect(Object.keys(load).sort()).toEqual(LOAD_KEYS);
+      expect(Object.keys(load.waits).sort()).toEqual(WAIT_KEYS);
+      expect([...load.recent, ...load.sinceStart].map((sample) => Object.keys(sample).sort())).toEqual([SAMPLE_KEYS, SAMPLE_KEYS]);
+      const values: unknown[] = [load.limitBytes ?? 0, load.peakRssBytes, load.groupShareOver50, ...Object.values(load.waits), ...[...load.recent, ...load.sinceStart].flatMap((sample): unknown[] => Object.values(sample))];
+      expect(values.filter((value) => typeof value !== "number")).toEqual([]);
     });
 
     it("names the request and the reason of a failed run, and leaves the request out where there is none", async () => {

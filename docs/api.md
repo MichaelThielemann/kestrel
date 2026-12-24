@@ -1172,21 +1172,17 @@ offer "dry run" before "apply".
 
 ## Insights (admin, permission `insights.read`)
 
-One view of the running instance for the admin's system page: what is wired (static) and how it
-runs (live). Both routes need a login and `insights.read` (401 anonymous, 403 without the
+One view of the running instance for the admin's system page: what is wired (static), how it
+runs and what it uses (live). The routes need a login and `insights.read` (401 anonymous, 403 without the
 permission; the example's `admin` role has `*`, `editor` does not). The manifest carries the
 *effective* value of every config variable (`value`), so an admin UI can list what every module is
-actually configured with — which is why both routes stay behind `insights.read` and why a secret
+actually configured with — which is why the routes stay behind `insights.read` and why a secret
 never leaves the process: a redacted variable answers `value: null, redacted: true`. The live
 numbers are per process and start at zero on every boot — behind two instances each answers for
 itself. `recentFailures` merges two ring buffers of the last runs that ended with a status of 400 or
 above, newest first: one for server-side failures (status 500 and above, and every run that is not
 HTTP-triggered) and one for the rest. Each ring holds 50 by default (`recentFailures` in the module's
 config, `0` turns both off), so the list has up to twice that many entries.
-`groups` lists the atomic groups of the pipelines: `group` is the ordinal inside the pipeline, `rollbacks` counts the
-groups a failed step rolled back, `failed` those the store failed, by what it failed at, `hold…Ms` is how long a group
-held the store with its commit or rollback, and `waitMaxMs` the longest wait for it. `maxMs` and `holdMaxMs` are the
-longest since the start, where the percentiles cover the newest 1000.
 `requestId` is the `X-Request-Id` of the request the run goes back to, also for a run an event of that request
 started, and `reason` the `details.reason` of the failure; neither names who sent the request, and what to do about
 the cause stands in the server log only.
@@ -1202,10 +1198,22 @@ influences readiness or `health()`. A `module-warning` additionally names the `m
 `write-without-reference-index` and `write-without-link-index` with the `pipeline` that changes documents of a type
 they keep without their step for it (see [Companions of a Content Write](pipelines.md#companions-of-a-content-write)).
 
+`groups` lists the atomic groups of the pipelines: `group` is the ordinal inside the pipeline, `rollbacks` counts the
+groups a failed step rolled back, `failed` those the store failed, by what it failed at, `hold…Ms` is how long a group
+held the store with its commit or rollback, and `waitMaxMs` the longest wait for it. `maxMs` and `holdMaxMs` are the
+longest since the start, where the percentiles cover the newest 1000.
+
+`/admin/insights/load` answers the memory, CPU and event loop of the process: `recent` has one sample a minute for the
+last hour, `sinceStart` the whole time since the start in at most 360 samples, both oldest first and empty in the first
+minute. A share is a part of the sample's length `ms`; `cpuShare` can be over 1 with several threads. `waits` says how long
+the calls outside an atomic group waited for the store, with `count` for all of them, and `groupShareOver50` counts the
+minutes in which atomic groups held it for more than half of the time. The answer has up to 420 samples, so a client asks for it once a minute, not with every `stats`.
+
 | Method | Path | Response |
 |---|---|---|
 | GET | `/admin/insights/manifest` | `{ generatedAt, core: { version }, contracts: ["persistence@2", …], modules: [Module], steps: [Step], pipelines: [Pipeline], triggers: { http: [{ method, path, pipeline }], events: [{ event, pipeline }], crons: [{ expression, pipeline, timezone? }] }, warnings: [BootWarning] }` — computed once at boot, `generatedAt` is the response time; `timezone` is absent without `cron.timezone`: the expression is read in the time zone of the process |
 | GET | `/admin/insights/stats` | `{ generatedAt, process: { pid, startedAt, uptimeMs }, runs: { active, total, failed, errors }, pipelines: [{ name, count, failed, errors, p50Ms, p95Ms, maxMs, lastAt }], steps: [{ pipeline, step, count, failed, errors, p50Ms, p95Ms, maxMs }], events: [{ name, count, lastAt }], groups: [{ pipeline, group, count, rollbacks, failed: { begin, commit, rollback, timeout }, holdP50Ms, holdP95Ms, holdMaxMs, waitMaxMs }], recentFailures: [{ at, runId, requestId?, pipeline, trigger: { kind, name }, status, ms, code?, reason?, step?, message? }] }` |
+| GET | `/admin/insights/load` | `{ limitBytes: number \| null, peakRssBytes, waits: { count, over10Ms, timedOut, totalMs, maxMs }, groupShareOver50, recent: [Sample], sinceStart: [Sample] }`, `Sample` being `{ at, ms, rssBytes, heapUsedBytes, externalBytes, cpuShare, loopShare, loopDelayP99Ms, loopDelayMaxMs, groupShare, busyShare }` |
 
 `Module`: `{ name: "authn/multi", use: "@michaelthielemann/kestrel-authn-multi", version: string | null (null when the package cannot be resolved from the boot root, and for path entries), provides, requires, optional: ["<contract>@<major>"], config: { schema: JsonSchema, variables: [{ path: "bootstrap.passwordHash", type, required, default?, secret, set, status, source?, value, redacted }] }, steps: ["authn.login", …], eventHook: boolean, emits: ["migrations.applied"] (events the module emits from a contract method, its static `emits` followed by the names its `emitsFromConfig` computed from the parsed config, `[]` for most modules) }`.
 `type` is one of `string number integer boolean array object record enum union literal function unknown`. `required` is true only when neither the variable nor any of its ancestors is optional or

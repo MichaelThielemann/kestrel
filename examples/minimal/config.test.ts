@@ -578,16 +578,17 @@ describe("content migrations wiring", () => {
 });
 
 describe("insights wiring", () => {
-  it("declares the module and the two admin routes", async () => {
+  it("declares the module and the three admin routes", async () => {
     const config = await loadConfig(join(root, "kestrel.config.ts"));
     expect(config.modules.map((m) => m.use)).toContain("@michaelthielemann/kestrel-insights");
     const routes = config.triggers.filter((t) => "http" in t).map((t) => [(t as { http: string }).http, t.pipeline]);
-    expect(routes).toEqual(expect.arrayContaining([["GET /admin/insights/manifest", "insightsManifest"], ["GET /admin/insights/stats", "insightsStats"]]));
+    expect(routes).toEqual(expect.arrayContaining([["GET /admin/insights/manifest", "insightsManifest"], ["GET /admin/insights/stats", "insightsStats"], ["GET /admin/insights/load", "insightsLoad"]]));
   });
-  it("guards both pipelines with a login and insights.read", async () => {
+  it("guards the three pipelines with a login and insights.read", async () => {
     const pipelines = new Map((await loadPipelines(root, "pipelines")).map((p) => [p.name, pipelineSteps(p.steps)]));
     expect(pipelines.get("insightsManifest")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:insights.read", "insights.readManifest"]);
     expect(pipelines.get("insightsStats")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:insights.read", "insights.readStats"]);
+    expect(pipelines.get("insightsLoad")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:insights.read", "insights.readLoad"]);
   });
   it("shows the effective config values in the committed manifest and keeps the secrets out", () => {
     const manifest = boundaryCast<{ modules: { name: string; version: string | null; config: { variables: { path: string; secret: boolean; default?: unknown; value: unknown; redacted: boolean }[] } }[] }>(

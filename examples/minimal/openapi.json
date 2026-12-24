@@ -2476,6 +2476,281 @@
         ]
       }
     },
+    "/admin/insights/load": {
+      "get": {
+        "operationId": "insightsLoad",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission insights.read → What this process uses: its memory, CPU and event loop per minute and since the start, and how long calls waited for a store",
+        "tags": [
+          "admin"
+        ],
+        "x-kestrel-pipeline": "insightsLoad",
+        "x-kestrel-steps": [
+          "authn.requireUser",
+          "authz.requireRole",
+          "authz.require:insights.read",
+          "insights.readLoad"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "limitBytes": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "Memory limit of the process; null when the system sets none"
+                    },
+                    "peakRssBytes": {
+                      "type": "number",
+                      "description": "Highest resident memory measured since the start"
+                    },
+                    "waits": {
+                      "type": "object",
+                      "description": "How long calls waited for their turn since the start, over all modules that report their usage, without the waits of atomic groups",
+                      "properties": {
+                        "count": {
+                          "type": "number"
+                        },
+                        "over10Ms": {
+                          "type": "number"
+                        },
+                        "timedOut": {
+                          "type": "number"
+                        },
+                        "totalMs": {
+                          "type": "number"
+                        },
+                        "maxMs": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "count",
+                        "over10Ms",
+                        "timedOut",
+                        "totalMs",
+                        "maxMs"
+                      ]
+                    },
+                    "groupShareOver50": {
+                      "type": "number",
+                      "description": "How many samples since the start had a groupShare over 0.5, counted before they were merged"
+                    },
+                    "recent": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "What the process used in one stretch of time. In a merged one the shares are the mean, memory and delays the highest",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "description": "When it ended, in epoch milliseconds"
+                          },
+                          "ms": {
+                            "type": "number",
+                            "description": "How long it was, as measured"
+                          },
+                          "rssBytes": {
+                            "type": "number",
+                            "description": "Resident memory of the process at its end"
+                          },
+                          "heapUsedBytes": {
+                            "type": "number"
+                          },
+                          "externalBytes": {
+                            "type": "number",
+                            "description": "Memory held outside the heap, such as buffers"
+                          },
+                          "cpuShare": {
+                            "type": "number",
+                            "description": "CPU time of all threads as a share of one core, so it can be over 1"
+                          },
+                          "loopShare": {
+                            "type": "number",
+                            "description": "Share of the time the event loop was not idle"
+                          },
+                          "loopDelayP99Ms": {
+                            "type": "number",
+                            "description": "How late a timer of 20 ms fired, 99th percentile"
+                          },
+                          "loopDelayMaxMs": {
+                            "type": "number"
+                          },
+                          "groupShare": {
+                            "type": "number",
+                            "description": "Share of the time an atomic group held its store, counted where the group ended, so it can be over 1"
+                          },
+                          "busyShare": {
+                            "type": "number",
+                            "description": "Share of the time calls of the modules that report their usage ran, added up"
+                          }
+                        },
+                        "required": [
+                          "at",
+                          "ms",
+                          "rssBytes",
+                          "heapUsedBytes",
+                          "externalBytes",
+                          "cpuShare",
+                          "loopShare",
+                          "loopDelayP99Ms",
+                          "loopDelayMaxMs",
+                          "groupShare",
+                          "busyShare"
+                        ]
+                      },
+                      "description": "The newest samples of about a minute, at most 60, oldest first"
+                    },
+                    "sinceStart": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "What the process used in one stretch of time. In a merged one the shares are the mean, memory and delays the highest",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "description": "When it ended, in epoch milliseconds"
+                          },
+                          "ms": {
+                            "type": "number",
+                            "description": "How long it was, as measured"
+                          },
+                          "rssBytes": {
+                            "type": "number",
+                            "description": "Resident memory of the process at its end"
+                          },
+                          "heapUsedBytes": {
+                            "type": "number"
+                          },
+                          "externalBytes": {
+                            "type": "number",
+                            "description": "Memory held outside the heap, such as buffers"
+                          },
+                          "cpuShare": {
+                            "type": "number",
+                            "description": "CPU time of all threads as a share of one core, so it can be over 1"
+                          },
+                          "loopShare": {
+                            "type": "number",
+                            "description": "Share of the time the event loop was not idle"
+                          },
+                          "loopDelayP99Ms": {
+                            "type": "number",
+                            "description": "How late a timer of 20 ms fired, 99th percentile"
+                          },
+                          "loopDelayMaxMs": {
+                            "type": "number"
+                          },
+                          "groupShare": {
+                            "type": "number",
+                            "description": "Share of the time an atomic group held its store, counted where the group ended, so it can be over 1"
+                          },
+                          "busyShare": {
+                            "type": "number",
+                            "description": "Share of the time calls of the modules that report their usage ran, added up"
+                          }
+                        },
+                        "required": [
+                          "at",
+                          "ms",
+                          "rssBytes",
+                          "heapUsedBytes",
+                          "externalBytes",
+                          "cpuShare",
+                          "loopShare",
+                          "loopDelayP99Ms",
+                          "loopDelayMaxMs",
+                          "groupShare",
+                          "busyShare"
+                        ]
+                      },
+                      "description": "The whole time since the start in at most 360 samples, oldest first"
+                    }
+                  },
+                  "required": [
+                    "limitBytes",
+                    "peakRssBytes",
+                    "waits",
+                    "groupShareOver50",
+                    "recent",
+                    "sinceStart"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission insights.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "the session belongs to another account than the one the request names",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "description": "seconds until the client may retry",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/admin/insights/manifest": {
       "get": {
         "operationId": "insightsManifest",
