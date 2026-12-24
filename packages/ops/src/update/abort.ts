@@ -2,7 +2,7 @@ import { readManifest } from "../backup.ts";
 import { messageOf, notesOf } from "../errors.ts";
 import { failureOf, READY_HINT, recordQuietly, startTarget } from "../context.ts";
 import { Interrupted } from "../interrupt.ts";
-import { placedByRun } from "../placements.ts";
+import { placedSince, refuseUnfinishedPlacement } from "../placements.ts";
 import { confirm } from "../questions.ts";
 import { stableGenerations } from "../replica.ts";
 import { releaseUnfinishedBackups, releaseUpdatePin } from "./cleanup.ts";
@@ -24,10 +24,7 @@ async function placedAfterCutover(ctx: UpdateContext, run: UpdateRun): Promise<b
   const manifest = await readManifest(ctx, run.cutoverBackup);
   const source = manifest?.source.generation ?? null;
   if (source === null || run.records.some((r) => r.step === "re-promote" && r.state === "done")) return true;
-  for (const { name } of await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)) {
-    if (name > source && (await placedByRun(ctx, name, run.cutoverBackup))) return true;
-  }
-  return false;
+  return (await placedSince(ctx, run, source, await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll))) !== null;
 }
 
 async function releasePins(ctx: UpdateContext, run: UpdateRun): Promise<void> {
@@ -55,7 +52,8 @@ async function acceptedUnready(ctx: UpdateContext): Promise<string | null> {
  * `guardRollback` like `update rollback`: the checks of the cutover backup and the replica, the stop, the question when
  * the new release wrote since its start, and a verified `pre-restore` backup; over a replica that cannot be read every
  * question comes before the stop. A generation the run placed after the cutover backup's source, whole or cut off, counts
- * as promoted even when the journal did not record the promotion; one the previous release wrote does not.
+ * as promoted even when the journal did not record the promotion; one the previous release wrote does not, nor one a
+ * restore by hand placed: the abort keeps that state, and refuses while that restore is unfinished.
  */
 export async function abort(ctx: UpdateContext, run: UpdateRun): Promise<UpdateOutcome> {
   if (!OPEN_STATES.has(run.state)) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`run ${literal(run.runId)} is ${literal(run.state)}, not open; there is nothing to abort`, run.state);
@@ -87,7 +85,10 @@ export async function abort(ctx: UpdateContext, run: UpdateRun): Promise<UpdateO
   let unready: string | null = null;
   try {
     started = (await ctx.target.status()).state === "started";
-    if (started && run.records.some((r) => r.step === "stop")) unready = await acceptedUnready(ctx);
+    if (run.records.some((r) => r.step === "stop")) {
+      await refuseUnfinishedPlacement(ctx, await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll));
+      if (started) unready = await acceptedUnready(ctx);
+    }
     if (!started) {
       const current = await ctx.target.currentDroplet();
       if (run.previousDroplet !== null && current !== run.previousDroplet) {

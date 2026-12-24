@@ -1,6 +1,6 @@
 import type { OpsContext } from "../context.ts";
 import { readManifest } from "../manifest.ts";
-import { placedByRun } from "../placements.ts";
+import { placedSince } from "../placements.ts";
 import { fixedText, literal } from "../redact.ts";
 import { namedByTimeAlone, stableGenerations } from "../replica.ts";
 import type { UpdateRun } from "./types.ts";
@@ -14,10 +14,12 @@ export interface StartedByHand {
   startedOn: string | null;
   /** The time up to which {@link StartedByHand.startedOn} holds the state, in epoch milliseconds. */
   since: number;
-  /** Whether the run placed a generation since the cutover ({@link placedByRun}), so that `update abort` rolls back and does not keep what the app saved. */
+  /** Whether the replica holds what the run placed since the cutover ({@link placedSince}), so that `update abort` rolls back and does not keep what the app saved. */
   placed: boolean;
   /** Whether the replica shows a generation of its own. */
   wrote: boolean;
+  /** Whether {@link StartedByHand.startedOn} is a placement the run did not finish and nothing follows it: no release starts on it, so the app saved nothing. */
+  refused: boolean;
 }
 
 /**
@@ -31,16 +33,26 @@ export async function startedByHand(ctx: HandContext, run: UpdateRun): Promise<S
   const runs = status.state !== "stopped" || status.instances > 0;
   const manifest = run.cutoverBackup === null ? null : await readManifest(ctx, run.cutoverBackup);
   const source = manifest?.source.generation ?? null;
-  if (manifest === null || source === null) return runs ? { startedOn: null, since: run.lastAt, placed: false, wrote: false } : null;
+  if (manifest === null || source === null) return runs ? { startedOn: null, since: run.lastAt, placed: false, wrote: false, refused: false } : null;
   const generations = await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll);
-  const placements = generations.filter((g) => g.name > source && namedByTimeAlone(g.name));
-  const base = placements.at(-1);
+  const base = generations.filter((g) => g.name > source && namedByTimeAlone(g.name)).at(-1);
   const startedOn = base?.name ?? source;
   const wrote = generations.some((g) => g.name > startedOn);
   if (!runs && !wrote) return null;
-  let placed = false;
-  for (const { name } of placements) placed ||= await placedByRun(ctx, name, manifest.id);
-  return { startedOn, since: base?.at ?? manifest.source.lastFrameAt ?? manifest.createdAt, placed, wrote };
+  const placed = await placedSince(ctx, run, source, generations);
+  return { startedOn, since: base?.at ?? manifest.source.lastFrameAt ?? manifest.createdAt, placed: placed !== null, wrote, refused: placed === "cut-off" };
+}
+
+/** What {@link endedOnlyBy} found: the `command` that ends the run, and why the run does not go on and what that command does with what the app saved. */
+export interface EndedOnlyBy {
+  command: "abort" | "rollback";
+  text: string;
+}
+
+function byHandText(run: Pick<UpdateRun, "env" | "runId">, { placed, refused }: StartedByHand): string {
+  const next = fixedText`update ${literal(placed ? "rollback" : "abort")} --env ${literal(run.env)} --run ${literal(run.runId)}`;
+  if (refused) return fixedText`the app was started by hand after the run had stopped it, on a placement the run did not finish; no release starts on that one, so it saved nothing; ${next} brings the cutover state back`;
+  return fixedText`the app was started by hand after the run had stopped it, and going on would discard what it saved; ${next} ${placed ? literal("asks before it discards that and takes a safety backup") : literal("ends the run and keeps it")}`;
 }
 
 /**
@@ -49,15 +61,9 @@ export async function startedByHand(ctx: HandContext, run: UpdateRun): Promise<S
  * release, `rollback` asks before it discards it. Null when nothing keeps them, also once the deploy started its release,
  * and for an app that wrote nothing yet once the deploy swapped that release in, which the app then runs.
  */
-export async function endedOnlyBy(ctx: HandContext, run: UpdateRun): Promise<"abort" | "rollback" | null> {
+export async function endedOnlyBy(ctx: HandContext, run: UpdateRun): Promise<EndedOnlyBy | null> {
   if (run.records.some((r) => r.phase === "deploy" && r.step === "start")) return null;
   const hand = await startedByHand(ctx, run);
   if (hand === null || (!hand.wrote && run.records.some((r) => r.phase === "deploy" && r.step === "swap" && r.state === "done"))) return null;
-  return hand.placed ? "rollback" : "abort";
-}
-
-/** Why run `run` does not go on and what `command` of {@link endedOnlyBy} does with what the app saved. */
-export function byHandText(run: Pick<UpdateRun, "env" | "runId">, command: "abort" | "rollback"): string {
-  const next = fixedText`update ${literal(command)} --env ${literal(run.env)} --run ${literal(run.runId)}`;
-  return fixedText`the app was started by hand after the run had stopped it, and going on would discard what it saved; ${next} ${command === "abort" ? literal("ends the run and keeps it") : literal("asks before it discards that and takes a safety backup")}`;
+  return { command: hand.placed ? "rollback" : "abort", text: byHandText(run, hand) };
 }

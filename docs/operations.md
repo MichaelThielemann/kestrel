@@ -1089,9 +1089,14 @@ from its first step, and goes through the same question and backup when the app 
 that ended before it started its release does not go on then, and an automatic rollback does not begin: `update resume`
 refuses and names the command that `update status` shows as well. Before the promotion that is `update abort`, which
 keeps what was saved on that app and ends the run, also when a rollback began and promoted nothing yet; after it, it is
-`update rollback`, which asks and takes the backup. Only an app that was also stopped by hand, before its first sync
-and without its teardown, leaves no trace: what was saved on it is lost with that stop, and no message can name it. A
-rollback that already started the previous release on the promoted cutover state is not promoted again while the app
+`update rollback`, which asks and takes the backup. The same holds for a backup someone restored since the cutover,
+also for the cutover backup itself: while the run promoted nothing, `update abort` keeps the restored state and what
+was saved on it, and while that restore is unfinished it refuses and names it; run the restore again, then the abort.
+When the run ended in the middle of a promotion, no release starts on what it placed: an app started by hand crashes
+then and saved nothing, and `update rollback` and `update abort` roll back without that question. Only an app that was
+also stopped by hand, before its first sync and without its teardown, leaves no trace: what was saved on it is lost
+with that stop, and no message can name it.
+A rollback that already started the previous release on the promoted cutover state is not promoted again while the app
 runs that release: `update resume` waits for its readiness and verifies it again, and when that still fails it refuses
 with exit 1 and leaves the release running, so what editors wrote on it since stays. When the app is stopped, its
 instance has crashed or it runs other code, the rollback runs again through the same stop, question and `pre-restore`

@@ -50,7 +50,7 @@ export async function nextCommandNow(ctx: HandContext, run: UpdateRun, command: 
   if ((run.state !== "down" && run.state !== "rolling-back") || abortStartedPrevious(run)) return next;
   try {
     const action = resumeAction(run);
-    const ends = action === "deploy" || action === "rollback-failed-step" ? await endedOnlyBy(ctx, run) : run.cutoverBackup !== null && (await startedByHand(ctx, run))?.placed === false ? "abort" : null;
+    const ends = action === "deploy" || action === "rollback-failed-step" ? ((await endedOnlyBy(ctx, run))?.command ?? null) : run.cutoverBackup !== null && (await startedByHand(ctx, run))?.placed === false ? "abort" : null;
     return ends === null ? next : fixedText`kestrel update ${literal(ends)} --env ${literal(run.env)} --run ${literal(run.runId)}`;
   } catch (cause) {
     if (cause instanceof Interrupted) throw cause;

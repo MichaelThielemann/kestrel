@@ -8,6 +8,7 @@ import type { ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { jsonBytes } from "../layout.ts";
 import { listGenerations, markerKey } from "../replica.ts";
+import { restoreBackup } from "../restore.ts";
 import type { ObjectStore } from "../store.ts";
 import { runUpdate } from "./command.ts";
 import type { FakeUpdateTarget } from "./fakeUpdateTarget.fixture.ts";
@@ -602,13 +603,25 @@ describe("a signal at any step of an update command", { timeout: 300_000 }, () =
   }
 });
 
-const STOOD: Record<string, { cut: When; fails?: string; loses: "nothing" | "what it asked about"; next: string }> = {
+interface Stood {
+  cut: When;
+  fails?: string;
+  loses: "nothing" | "what it asked about";
+  next: string;
+  placement?: "cut off";
+}
+
+const REPLICA_SNAPSHOT: When = (name, key) => name === "put" && key.startsWith(`${PREFIXES.replica}gen/`) && key.endsWith("/snapshot.db");
+
+const STOOD: Record<string, Stood> = {
   "stopped before its cutover backup": { cut: (name, key) => name === "put" && key.endsWith("-seal-started.json"), loses: "nothing", next: "abort" },
   "finished its cutover backup": { cut: CUTOVER_BACKUP.finished, loses: "nothing", next: "abort" },
   "finished its migrations": { cut: (name, key) => name === "put" && key.endsWith("-migrate-done.json"), loses: "nothing", next: "abort" },
   "failed before its promotion": { fails: "-promote-started.json", cut: (name, key) => name === "put" && key.endsWith("-promote-failed.json"), loses: "nothing", next: "abort" },
   "began a rollback that promoted nothing": { fails: "-promote-started.json", cut: (name, key) => name === "put" && key.endsWith("-rollback-started.json"), loses: "nothing", next: "abort" },
+  "ended in the middle of the promotion of the release": { cut: REPLICA_SNAPSHOT, loses: "nothing", next: "rollback", placement: "cut off" },
   "promoted the release": { cut: (name, key) => name === "put" && key.endsWith("-promote-done.json"), loses: "what it asked about", next: "rollback" },
+  "ended in the middle of a rollback's promotion of the cutover state": { fails: "-promote-started.json", cut: REPLICA_SNAPSHOT, loses: "nothing", next: "resume", placement: "cut off" },
   "began a rollback that promoted the cutover state": { fails: "-promote-started.json", cut: (name, key) => name === "put" && key.endsWith("-re-promote-done.json"), loses: "what it asked about", next: "resume" },
 };
 
@@ -625,6 +638,14 @@ async function syncAgain({ h }: App): Promise<void> {
   await h.target.app.sync();
 }
 
+async function restoreCutover({ h, latest }: App): Promise<void> {
+  const { cutoverBackup } = await latest();
+  if (cutoverBackup === null) throw new Error("the run has no cutover backup");
+  const placedBefore = (await listGenerations(h.store, PREFIXES.replica)).at(-1)?.name;
+  const { promoted } = await restoreBackup(await h.context({ run: { runId: "restore", lastSeq: 0 }, answers: { "unsealed-stop": "accept", "access-changes": "accept" } }), { backupId: cutoverBackup });
+  expect(promoted?.generation).not.toBe(placedBefore);
+}
+
 const BY_HAND: Record<string, (app: App) => Promise<void>> = {
   "that runs": async (app) => {
     await app.h.target.start();
@@ -638,9 +659,22 @@ const BY_HAND: Record<string, (app: App) => Promise<void>> = {
   },
 };
 
+const RESTORED = "that runs on the cutover backup someone restored";
+
+BY_HAND[RESTORED] = async (app) => {
+  const { target } = app.h;
+  await target.start().catch(() => target.endInstance(false));
+  target.app?.run(`INSERT INTO pages VALUES ('draft', 'Draft', '')`);
+  await target.app?.sync();
+  await restoreCutover(app);
+  expect(await savePage(app)).toBe(true);
+};
+
 describe("a start by hand while a run is open", { timeout: 300_000 }, () => {
-  for (const [stood, { cut, fails, loses, next }] of Object.entries(STOOD)) {
+  for (const [stood, { cut, fails, loses, next: after, placement }] of Object.entries(STOOD)) {
     for (const [started, byHand] of Object.entries(BY_HAND)) {
+      if (started === RESTORED ? stood === "stopped before its cutover backup" : placement === "cut off") continue;
+      const next = placement === "cut off" ? "abort" : after;
       it(`of an app ${started}, after the run ${stood}: update status names ${next}, and every command ${loses === "nothing" ? "it names keeps" : "asks before it discards"} what the app saved`, async () => {
         for (const first of ["resume", "rollback", "abort"]) {
           const app = await runningApp();
@@ -669,6 +703,59 @@ describe("a start by hand while a run is open", { timeout: 300_000 }, () => {
       });
     }
   }
+
+  for (const [stood, { cut, fails, next, placement }] of Object.entries(STOOD)) {
+    if (placement !== "cut off") continue;
+    it(`of an app that crashes on that placement, after the run ${stood}: update status names ${next}, and update rollback and update abort roll back without a question`, async () => {
+      for (const first of ["resume", "rollback", "abort"]) {
+        const app = await runningApp();
+        const { h, command, latest, heldPins } = app;
+        app.answer({ "rollback-accepted": "not prod" });
+        if (fails !== undefined) failOnce(app, (key) => key.endsWith(fails));
+        expect((await command("deploy", cut)).code).toBe(1);
+        await expect(h.target.start()).rejects.toThrow();
+        await h.target.endInstance(false);
+        expect(await h.target.status()).toEqual({ state: "started", instances: 0 });
+        expect(await app.statusCommand()).toBe(next);
+        const refused = first === "resume" && next === "rollback";
+        const { code, output } = await command(first);
+        expect(refused ? [1] : first === "resume" ? [3] : [0], output).toContain(code);
+        if (refused) {
+          expect(output).toContain(`it saved nothing; update rollback --env prod --run ${(await latest()).runId} brings the cutover state back`);
+          await expectDone(command("rollback"));
+        }
+        expect((await latest()).state).toBe("rolled-back");
+        expect(await h.target.probeReady()).toEqual({ outcome: "ready", status: 200 });
+        expect(await heldPins()).toEqual([]);
+      }
+    });
+  }
+
+  it("does not follow a restore that was cut off with a start of the previous release in update abort, and names that restore, whose state it keeps once it is complete", async () => {
+    const app = await runningApp();
+    const { h, command, latest } = app;
+    expect((await command("deploy", CUTOVER_BACKUP.finished)).code).toBe(1);
+    await h.target.start();
+    await savePage(app);
+    await h.target.stop();
+    failOnce(app, (key) => key.startsWith(`${PREFIXES.replica}gen/`) && key.endsWith("/origin.json"));
+    await expect(restoreCutover(app)).rejects.toThrow("the connection was reset");
+    const starts = h.target.actions.filter((action) => action === "start").length;
+    const { code, output } = await command("abort");
+    expect(code, output).toBe(1);
+    expect(output).toContain("is an unfinished placement of a restore that failed");
+    expect(output).toContain("run that restore again");
+    expect(h.target.actions.filter((action) => action === "start")).toHaveLength(starts);
+    expect(OPEN_STATES.has((await latest()).state)).toBe(true);
+    await expect(h.target.start()).rejects.toThrow();
+    await h.target.endInstance(false);
+    expect((await command("abort")).output).toContain("run that restore again");
+    await restoreCutover(app);
+    await savePage(app);
+    await expectDone(command("abort"));
+    expect((await latest()).state).toBe("aborted");
+    expect(h.target.app?.rows("pages")).toContainEqual(KEPT);
+  });
 
   it("keeps an automatic rollback from beginning when the app was started in the middle of the deploy, and what it saved is kept", async () => {
     for (const [during, next] of [["-migrate-done.json", "abort"], ["-promote-done.json", "rollback"]] as const) {

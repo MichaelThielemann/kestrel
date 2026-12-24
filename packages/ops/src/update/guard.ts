@@ -51,7 +51,7 @@ function discardOf(run: UpdateRun, manifest: Manifest): Discard | null {
 
 async function discardByHand(ctx: UpdateContext, run: UpdateRun): Promise<Discard | null> {
   const hand = await startedByHand(ctx, run);
-  if (hand === null || hand.startedOn === null) return null;
+  if (hand === null || hand.startedOn === null || hand.refused) return null;
   const { startedOn, since, placed } = hand;
   const kept = placed ? literal("") : fixedText`; update abort ${scopeOf(ctx)} ends the run and keeps it`;
   return { text: fixedText`the app was started by hand on generation ${literal(startedOn)} after run ${literal(run.runId)} had stopped it; rolling back discards what it wrote since then${kept}`, since, startedOn, running: { generation: startedOn, nonce: null }, instanceState: [] };
@@ -249,7 +249,8 @@ async function stoppedState(ctx: UpdateContext, run: UpdateRun, manifest: Manife
  * `reason` of the rollback that follows, the `pre-restore` backup, what that holds and what the release wrote, after
  * which `update resume` runs that rollback, `skipped` when it ends without a rollback and the app runs (again), and
  * `failed` when it ends without a rollback and the app stays stopped. A run whose new release never started needs none
- * of this, unless the app was started by hand after the run had stopped it ({@link startedByHand}).
+ * of this, unless the app was started by hand after the run had stopped it ({@link startedByHand}) on a generation a
+ * release starts on.
  */
 export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest: Manifest, mode: LossMode, reason: RollbackReason): Promise<GuardResult> {
   const discard = discardOf(run, manifest) ?? (await discardByHand(ctx, run));

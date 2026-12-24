@@ -23,7 +23,7 @@ import { outcomeOf } from "./outcome.ts";
 import { UPDATE_PIN_PREFIX, updateKeys } from "./layout.ts";
 import { computePlan, pinsCutover, planHash, releaseContentMigrations, replicaCopy, runtimeOf, sameVersions, versionSet } from "./plan.ts";
 import { sealedBeforeStops } from "./previousStart.ts";
-import { byHandText, endedOnlyBy } from "./startedByHand.ts";
+import { endedOnlyBy } from "./startedByHand.ts";
 import type { RecordedConfiguration } from "./target.ts";
 import { UPDATE_EXIT, type DeployStep, type UpdateContext, type UpdateOutcome, type UpdatePlan, type UpdateReceipt, type UpdateRecord, type UpdateRun, type VerifyResult, type VersionSet } from "./types.ts";
 import { concludeVerify } from "./verify.ts";
@@ -336,12 +336,12 @@ export async function continueDeploy(ctx: UpdateContext, run: UpdateRun): Promis
     if (!startedStep(run, "start")) {
       const newest = (await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)).at(-1);
       if (newest?.name !== flow.promoted.generation) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the promoted generation ${literal(flow.promoted.generation)} is not the newest any more (${newest?.name ?? literal("none")} is); starting the release now would restore other data; update rollback --env ${literal(ctx.envName)} --run ${literal(run.runId)} goes back to the cutover state`);
-      if (ends !== null) return outcomeOf(ctx, UPDATE_EXIT.refused, byHandText(run, ends));
+      if (ends !== null) return outcomeOf(ctx, UPDATE_EXIT.refused, ends.text);
       return afterStop(ctx, flow, doneStep(run, "swap") ? "start" : "swap");
     }
     return afterStop(ctx, flow, doneStep(run, "start") ? "verify" : "start");
   }
-  if (ends !== null) return outcomeOf(ctx, UPDATE_EXIT.refused, byHandText(run, ends));
+  if (ends !== null) return outcomeOf(ctx, UPDATE_EXIT.refused, ends.text);
   if (flow.cutoverBackup !== null) {
     const recorded: unknown = gate?.data.planHash;
     const expected = run.receipt?.split("/")[0] ?? (typeof recorded === "string" ? recorded : null);

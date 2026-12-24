@@ -15,7 +15,7 @@ import { checkMajor } from "./major.ts";
 import { checkSecrets, type SecretMismatch } from "./secrets.ts";
 import { placedUnstarted, recordPlacement, unfinishedPlacements } from "./placements.ts";
 import { buildable, cutWarnings, replicaPoint, type PointTarget } from "./point.ts";
-import { buildDatabase, buildPoint, checkBackupSite, checkPromotable, completeGeneration, markerKey, noGeneration, promote, promotionName, readAcknowledgement, refuseRuntimeBefore6, sealOf, sealOfStop, stableGenerations, type Acknowledgement, type Generation, type Promoted, type SealReport } from "./replica.ts";
+import { buildDatabase, buildPoint, checkBackupSite, checkPromotable, completeGeneration, markerKey, namedByTimeAlone, noGeneration, promote, promotionName, readAcknowledgement, refuseRuntimeBefore6, sealOf, sealOfStop, stableGenerations, type Acknowledgement, type Generation, type Promoted, type SealReport } from "./replica.ts";
 import { updateSettings } from "./environments.ts";
 import { appClock, waitUntilStartable, type ServerClock } from "./serverTime.ts";
 import { describeLoss } from "./lossText.ts";
@@ -256,13 +256,14 @@ async function restoreStopped(ctx: OpsContext, { manifest, restoredDb, blobs, si
   const originals = await restoreOriginals(ctx, blobs, true);
   const delivery = await restoreDelivery(ctx, site, true);
   const unchangedStore = originals.length === 0 && delivery.written.length === 0 && delivery.removed.length === 0;
-  const loss = await reportLoss(ctx, current, restoredDb, manifest.source.lastFrameAt ?? manifest.createdAt, "the backup", (report) => !(report.identical && unchangedStore && current.unfinished.length === 0));
+  const startable = current.unfinished.length === 0 && (current.kind === "unreadable" || !namedByTimeAlone(current.seal.generation) || current.seal.listed.files["origin.json"] !== undefined);
+  const loss = await reportLoss(ctx, current, restoredDb, manifest.source.lastFrameAt ?? manifest.createdAt, "the backup", (report) => !(report.identical && unchangedStore && startable));
 
   const referenced = new Set(blobs.map((b) => b.key));
   const newerOriginals = [...(await listMap(ctx.app, ctx.env.app.mediaPrefix)).keys()].filter((k) => !referenced.has(k));
   if (newerOriginals.length > 0) ctx.out.info(`${newerOriginals.length} original(s) in the store are not in the backup and stay: ${newerOriginals.slice(0, 10).join(", ")}${newerOriginals.length > 10 ? ", …" : ""}`);
   const base: Omit<RestoreResult, "secrets"> = { backupId: manifest.id, noop: false, loss, safetyBackup: null, sessionsDeleted: 0, originalsRestored: originals, newerOriginals, delivery, promoted: null, acknowledgement: null };
-  if (loss?.identical === true && unchangedStore && current.unfinished.length === 0) {
+  if (loss?.identical === true && unchangedStore && startable) {
     ctx.out.info("nothing differs from the backup apart from login sessions, which stay; starting the app again");
     const from = current.kind === "readable" && ctx.target.transport === "promote" && (await isUnacknowledgedPromotion(ctx.app, ctx.env.app.replicaPrefix, current.seal.listed)) ? current.seal.listed : null;
     if (current.kind === "readable" && current.seal.state === "placed") await recordPlacement(ctx, current.seal.generation);

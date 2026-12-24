@@ -44,17 +44,39 @@ export async function placedByUpdate(ctx: Pick<OpsContext, "app" | "env">, gener
   return typeof origin === "object" && origin !== null && Reflect.get(origin, "kind") === "upgrade";
 }
 
-/**
- * Whether an update run with the cutover backup `cutoverBackup` placed `generation`: the release it promoted, that
- * backup again, or a placement cut off before its `origin.json`. Only a placement names a generation by its time alone,
- * and no runtime from 6 on starts on such a one without that file. A restore someone ran by hand is none of them.
- */
-export async function placedByRun(ctx: Pick<OpsContext, "app" | "env">, generation: string, cutoverBackup: string): Promise<boolean> {
-  if (!namedByTimeAlone(generation)) return false;
-  const data = await ctx.app.get(markerKey(ctx.env.app.replicaPrefix, generation, "origin"));
+type PlacementContext = Pick<OpsContext, "app" | "backups" | "envName" | "location" | "poll"> & { env: { app: Pick<OpsContext["env"]["app"], "replicaPrefix"> } };
+type PlacingRun = { runId: string; cutoverBackup: string | null };
+
+async function recordedRuns(ctx: Pick<PlacementContext, "backups" | "envName" | "location" | "poll">, generation: string): Promise<string[]> {
+  const base = `${ctx.location}placements/${ctx.envName}/${generation}/`;
+  const names = (await stableList(ctx.backups, base, ctx.poll)).map((info) => info.key.slice(base.length));
+  return names.filter((name) => name.endsWith(".json") && !name.includes("/")).map((name) => name.slice(0, -".json".length));
+}
+
+async function placementOf(ctx: PlacementContext, generation: Generation, run: PlacingRun): Promise<"whole" | "cut-off" | null> {
+  if (!namedByTimeAlone(generation.name)) return null;
+  const recorded = await recordedRuns(ctx, generation.name);
+  if (recorded.length > 0 && !recorded.includes(run.runId)) return null;
+  const data = await ctx.app.get(markerKey(ctx.env.app.replicaPrefix, generation.name, "origin"));
   const origin: unknown = data === null ? null : parseJsonOrNull(data);
-  if (typeof origin !== "object" || origin === null) return true;
-  return Reflect.get(origin, "kind") === "upgrade" || Reflect.get(origin, "source") === cutoverBackup;
+  if (typeof origin !== "object" || origin === null) return generation.segments.length === 0 ? "cut-off" : null;
+  return Reflect.get(origin, "kind") === "upgrade" || Reflect.get(origin, "source") === run.cutoverBackup ? "whole" : null;
+}
+
+/**
+ * What update run `run` placed into the replica after generation `source`, by the generations `gens` (oldest first):
+ * `cut-off` when the newest one is a placement of the run without its `origin.json`, on which no runtime from 6 on
+ * starts; `whole` when the release it promoted or its cutover backup again is among them; null otherwise. A restore
+ * someone ran by hand is none of the run's, also of that cutover backup: it records its placement under its own run
+ * id, a deploy under the one of its run, and a rollback records none.
+ */
+export async function placedSince(ctx: PlacementContext, run: PlacingRun, source: string, gens: readonly Generation[]): Promise<"whole" | "cut-off" | null> {
+  const since = gens.filter((generation) => generation.name > source).reverse();
+  for (const [index, generation] of since.entries()) {
+    const placed = await placementOf(ctx, generation, run);
+    if (placed === "whole" || (placed === "cut-off" && index === 0)) return placed;
+  }
+  return null;
 }
 
 const JOURNAL_KEY = /(\d{6})-(.+)-(?:started|done|failed|skipped)\.json$/;
@@ -73,8 +95,7 @@ async function startedAfterPromote(ctx: OpsContext, runId: string): Promise<bool
  * started the app afterwards, as their journals show. Only then is a generation without segments the whole database.
  */
 export async function placedUnstarted(ctx: OpsContext, generation: string): Promise<boolean> {
-  const base = `${ctx.location}placements/${ctx.envName}/${generation}/`;
-  const runs = (await stableList(ctx.backups, base, ctx.poll)).map((info) => info.key.slice(base.length)).filter((rest) => rest.endsWith(".json") && !rest.includes("/")).map((rest) => rest.slice(0, -".json".length));
+  const runs = await recordedRuns(ctx, generation);
   if (runs.length === 0) return false;
   for (const runId of runs) if (await startedAfterPromote(ctx, runId)) return false;
   return true;

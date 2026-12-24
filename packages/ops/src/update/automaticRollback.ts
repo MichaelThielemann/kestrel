@@ -11,7 +11,7 @@ import { readUpdateRun } from "./journal.ts";
 import { outcomeOf } from "./outcome.ts";
 import { previousReleaseStart, startedPrevious } from "./previousStart.ts";
 import { replicaLag } from "./replicaLag.ts";
-import { byHandText, endedOnlyBy } from "./startedByHand.ts";
+import { endedOnlyBy } from "./startedByHand.ts";
 import { stoppedAfterRollback } from "./status.ts";
 import { UPDATE_EXIT, type RollbackResult, type UpdateContext, type UpdateOutcome, type UpdatePhase, type UpdateRun, type VerifyResult } from "./types.ts";
 import { rowsOf, type Written } from "./written.ts";
@@ -203,7 +203,7 @@ export async function rollBackAutomatically(ctx: UpdateContext, failed: FailedRu
   let ended: RollbackResult["ended"];
   try {
     const ends = await endedOnlyBy(ctx, run);
-    if (ends !== null) return await outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`${what}, and the automatic rollback did not begin: ${byHandText(run, ends)}`);
+    if (ends !== null) return await outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`${what}, and the automatic rollback did not begin: ${ends.text}`);
     ended = (await ctx.steps.rollback(ctx, run, { kind: "automatic", failure: failed.failure })).ended;
   } catch (caught) {
     return unfinished(ctx, failed, run, await failureOf(ctx, caught), held);
