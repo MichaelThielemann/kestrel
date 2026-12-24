@@ -271,8 +271,8 @@ steps a delete pipeline runs and the warnings for an answer that is not wired co
 `helpers/storage-reason` (`storageReasonOf`, `storageFailure`, `storageErrorText`, `wroteNothing`, `STORAGE_REASONS`,
 `StorageReason` — the cause of a file system, S3 or SQLite error as one of thirteen words, the failure a store answers for
 it, its message with the cause where Node has no name for the error, and whether a failed write left nothing behind for
-certain), `helpers/folder` (`createFolder`, `createFolderSync` — a folder with every missing one above it, where an error
-names the cause that `mkdir` with `recursive` reports as a missing folder),
+certain), `helpers/directory` (`createDirectory`, `createDirectorySync` — a folder with every missing one above it, where
+an error names the cause that `mkdir` with `recursive` reports as a missing folder),
 `helpers/entry-failure` (`createEntryLoop`, `countWrites`, `causedOutsideEntry` — a loop over entries that goes on past one
 entry the store refuses and halts at its place when the store refuses every entry),
 `helpers/paging` (`eachPage` — visits the rows of a collection page by page in `id` order, with an optional

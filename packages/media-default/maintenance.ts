@@ -3,7 +3,7 @@ import { dirname, relative, resolve as resolvePath, sep } from "node:path";
 import type { Document, Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { createEntryLoop } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
-import { createFolder } from "@michaelthielemann/kestrel-contracts/helpers/folder";
+import { createDirectory } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
 import type { Media, MediaError, MediaItem, MetadataStatus, StripStoredOutcome } from "./types.ts";
@@ -302,7 +302,7 @@ export function createMaintenance(rt: Runtime) {
           missing += 1;
           continue;
         }
-        await createFolder(dirname(target));
+        await createDirectory(dirname(target));
         await writeFile(target, blob.value);
         const updated = new Date(item.updatedAt);
         await utimes(target, updated, updated);

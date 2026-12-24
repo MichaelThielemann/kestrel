@@ -143,6 +143,17 @@ describe("storageErrorText", () => {
     expect(storageErrorText(quotaError("numbered", "open 'a.txt'"))).toBe(`no space left (Unknown system error ${QUOTA_ERRNO}: Unknown system error ${QUOTA_ERRNO}, open 'a.txt')`);
   });
 
+  it("keeps the message of an error with a number as its code, such as that of a time limit that ran out", async () => {
+    const signal = AbortSignal.timeout(1);
+    await expect.poll(() => signal.aborted).toBe(true);
+    const aborted = new AbortController();
+    aborted.abort();
+    const thrown = [signal.reason, aborted.signal.reason].map((reason) => boundaryCast<DOMException>(reason, "host"));
+    expect(thrown.map(({ name, code }) => [name, code])).toEqual([["TimeoutError", 23], ["AbortError", 20]]);
+    expect(thrown.map(storageErrorText)).toEqual(["The operation was aborted due to timeout", "This operation was aborted"]);
+    expect(thrown.map(storageReasonOf)).toEqual(["storage-unreachable", "storage-unreachable"]);
+  });
+
   it("answers the message of a failure a module returned", () => {
     expect(storageErrorText(storageFailure("store: could not write the file", quotaError()))).toBe("store: could not write the file: no space left");
     expect(storageErrorText(failure("NOT_FOUND", "no backup at backups/kestrel.db"))).toBe("no backup at backups/kestrel.db");

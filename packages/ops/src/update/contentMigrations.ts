@@ -4,7 +4,7 @@ import { createServer } from "node:net";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { createFolderSync } from "@michaelthielemann/kestrel-contracts/helpers/folder";
+import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { messageOf, OpsError } from "../errors.ts";
 import { fixedText, literal } from "../redact.ts";
 import { tables } from "../sqlite.ts";
@@ -153,7 +153,7 @@ export async function answeredByAnother(start: LocalStart): Promise<string | nul
  * exit 1 when the process ends before it is ready, is not ready in time or finds its port taken at every start.
  */
 export async function startLocally(ctx: UpdateContext, boot: LocalBoot, input: LocalStartInput): Promise<LocalStart> {
-  createFolderSync(input.blobsDir);
+  createDirectorySync(input.blobsDir);
   let port = 0;
   for (let start = 0; start < PORT_TRIES; start += 1) {
     port = await freePort();

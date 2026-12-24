@@ -1,7 +1,7 @@
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { createFolderSync } from "@michaelthielemann/kestrel-contracts/helpers/folder";
+import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { ENVIRONMENTS_FILE, loadEnvironments } from "./environments.ts";
 import { describeFailure, messageOf, OpsError } from "./errors.ts";
 import { fixedText, literal } from "./redact.ts";
@@ -154,7 +154,7 @@ export function writeBundle(projectRoot: string, outDir: string, hostFacts: Host
   const release = releaseVersions(facts.versions);
   const dir = join(outDir, ".kestrel-ops");
   rmSync(dir, { recursive: true, force: true });
-  createFolderSync(join(dir, "node_modules"));
+  createDirectorySync(join(dir, "node_modules"));
   const packages: Record<string, string> = {};
   const adapters = new Set(Object.values(loadEnvironments(projectRoot)).map((env) => env.target.adapter));
   adapters.delete("local");
@@ -184,7 +184,7 @@ export function writeBundle(projectRoot: string, outDir: string, hostFacts: Host
   }
   cpSync(environments, join(dir, ENVIRONMENTS_FILE));
   for (const file of manifests) {
-    createFolderSync(dirname(join(dir, file)));
+    createDirectorySync(dirname(join(dir, file)));
     cpSync(join(projectRoot, file), join(dir, file));
   }
   const info: BundleInfo = {

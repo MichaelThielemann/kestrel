@@ -346,8 +346,8 @@ such an error. For a message of your own, `storageErrorText(error)` puts the cau
 the system has. SQLite reports the same situation as `SQLITE_IOERR`.
 
 `mkdir` with `recursive` hides its cause: a folder that the quota, a read-only mount or a failing disk keeps from being
-created ends with `ENOENT`, which reads as `storage-missing`. `createFolder(path)` and `createFolderSync(path)` of
-`helpers/folder` create the same folders and throw the error that names the cause.
+created ends with `ENOENT`, which reads as `storage-missing`. `createDirectory(path)` and `createDirectorySync(path)` of
+`helpers/directory` create the same folders and throw the error that names the cause.
 
 What a failure means for the stored data stands in the message, since the hint does not leave the log: `storage-io-failed`
 reads "read or write failed; the stored data may be intact", `storage-damaged` "storage damaged; part of the stored data may be
@@ -412,7 +412,7 @@ Not every file under `packages/contracts/src/` is a contract plus its test. The 
 - **`links.ts`** declares the frozen `content@1` underpinning (`INTERNAL_REF`, `InternalRef`,
   `LinkTarget`) at the package's top level; **`helpers/links.ts`**'s `collectInternalRefs` is its
   runtime counterpart and may change independently. **`helpers/persistence.owned`,
-  `helpers/mediaType`, `helpers/storage-reason`, `helpers/folder`, `helpers/entry-failure`, `helpers/completeness`, `helpers/blocks`, `helpers/content-schema`, `helpers/guards`, `helpers/content-locale`, `helpers/step-argument`, `helpers/json-schema`, `helpers/html-allowlist`, `helpers/session-headers`, `helpers/instance-lock`, `helpers/process-lock`, `helpers/restore-sidecar`, `helpers/database-file`, `helpers/prepared-restore`, `helpers/recipient` and `helpers/deleteRefusals`**, documented in
+  `helpers/mediaType`, `helpers/storage-reason`, `helpers/directory`, `helpers/entry-failure`, `helpers/completeness`, `helpers/blocks`, `helpers/content-schema`, `helpers/guards`, `helpers/content-locale`, `helpers/step-argument`, `helpers/json-schema`, `helpers/html-allowlist`, `helpers/session-headers`, `helpers/instance-lock`, `helpers/process-lock`, `helpers/restore-sidecar`, `helpers/database-file`, `helpers/prepared-restore`, `helpers/recipient` and `helpers/deleteRefusals`**, documented in
   `packages/contracts/README.md`, are pure helpers shared by modules — not contracts either.
 - **Content writes in a booted manifest** (`helpers/content-writes.ts`): `isContentWrite` tells a stored document
   from a read by a `content@1` step's `describe()` (`storesDocument: false` marks a step that writes `result` and may answer

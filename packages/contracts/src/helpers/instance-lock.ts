@@ -7,7 +7,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { heartbeatLockFile, instanceLockFile, type InstanceLock, type InstanceLockOptions } from "@michaelthielemann/kestrel/instanceLock";
-import { createFolderSync } from "./folder.ts";
+import { createDirectorySync } from "./directory.ts";
 
 interface HolderRecord {
   instanceId: string;
@@ -143,7 +143,7 @@ function infoPath(lockPath: string): string {
 function take(file: string, lockPath: string, opts: InstanceLockOptions): Holder {
   const legacy = heartbeatLockFile(file);
   if (legacy !== undefined) refuseHeartbeatLock(file, legacy, opts);
-  createFolderSync(dirname(lockPath));
+  createDirectorySync(dirname(lockPath));
   const { connection, identity } = lockExclusively(file, lockPath, opts);
   const record: HolderRecord = { instanceId: randomUUID(), pid: process.pid, host: hostname(), startedAt: new Date().toISOString() };
   writeFileSync(infoPath(lockPath), JSON.stringify(record));

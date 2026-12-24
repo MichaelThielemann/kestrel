@@ -4,7 +4,7 @@ import { closeSync, copyFileSync, existsSync, fsyncSync, openSync, readFileSync,
 import { uptime } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { createFolderSync } from "@michaelthielemann/kestrel-contracts/helpers/folder";
+import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { REPLICATION_PACKAGE } from "./context.ts";
 import { OpsError } from "./errors.ts";
 import { fixedText, literal } from "./redact.ts";
@@ -263,7 +263,7 @@ export const localTarget: TargetFactory = (raw, deps) => {
     },
     async installDatabase(file) {
       if (running() !== null) throw new OpsError("refusing to place a database while the app runs, since the app would write into the replaced file", 1, "target");
-      createFolderSync(dirname(database));
+      createDirectorySync(dirname(database));
       const part = `${database}.restore.${randomBytes(4).toString("hex")}.part`;
       try {
         copyFileSync(file, part);

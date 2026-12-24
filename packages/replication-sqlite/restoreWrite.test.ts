@@ -127,6 +127,15 @@ describe("replication/sqlite prepareRestore and a disk that fills while it write
     expect(error.details).toMatchObject({ reason: "storage-full", diskFull: true });
   });
 
+  it("keeps the error that a file stands where a folder of the target belongs", async () => {
+    const { dir, blobs, repl, insert } = setup();
+    insert(5);
+    expectOk(await repl.sync());
+    fs.writeFileSync(join(dir, "taken"), "");
+    await expect(restoreFromBlobs(blobs, "replica/", {}, join(dir, "taken", "data", "app.db"))).rejects.toThrow(/^ENOTDIR: not a directory, mkdir /);
+    await expect(restoreFromBlobs(blobs, "replica/", {}, join(dir, "taken", "app.db"))).rejects.toThrow(/^EEXIST: file already exists, mkdir /);
+  });
+
   it("can prepare the restore again once the disk has room", async () => {
     const { file, repl, insert } = setup();
     insert(50);

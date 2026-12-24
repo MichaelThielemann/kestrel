@@ -1,4 +1,4 @@
-import { closeSync, existsSync, openSync, readSync, renameSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readSync, renameSync, rmSync, statSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { endianness } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -21,6 +21,17 @@ const LOST = "replication/sqlite: files of the database were removed or replaced
 function identityOf(path: string): string | undefined {
   const stats = statSync(path, { bigint: true, throwIfNoEntry: false });
   return stats === undefined ? undefined : `${stats.dev}:${stats.ino}`;
+}
+
+/** Removes the database `file`, its `-wal` and its `-shm` after a failure. What cannot be removed stays, so the caller reports that failure and not this one. */
+export function discardDatabase(file: string): void {
+  for (const suffix of SUFFIXES) {
+    try {
+      rmSync(file + suffix, { force: true });
+    } catch {
+      continue;
+    }
+  }
 }
 
 /** What {@link guardDatabaseFiles} answers. */

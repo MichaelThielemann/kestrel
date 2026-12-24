@@ -184,7 +184,8 @@ export function storageReasonOf(cause: unknown): StorageReason {
  */
 export function storageErrorText(thrown: unknown): string {
   if (!(thrown instanceof Error)) return isKestrelError(thrown) ? thrown.message : String(thrown);
-  const reason = errorCodeOf(thrown) === Reflect.get(thrown, "code") ? "storage-unknown" : storageReasonOf(thrown);
+  const code = errorCodeOf(thrown);
+  const reason = code === undefined || code === Reflect.get(thrown, "code") ? "storage-unknown" : storageReasonOf(thrown);
   return reason === "storage-unknown" ? thrown.message : `${STORAGE_REASONS[reason].text} (${thrown.message})`;
 }
 

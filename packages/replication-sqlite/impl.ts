@@ -6,7 +6,7 @@ import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { isDatabaseSaved } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
-import { createFolderSync } from "@michaelthielemann/kestrel-contracts/helpers/folder";
+import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { markPreparedRestore, preparedRestoreFiles } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import { storageFailure, storageReasonOf, wroteNothing } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -17,7 +17,7 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { checksumDocument, checksumKey, signingOf, UNSIGNED_RESTORE, type Signing } from "./checksum.ts";
 import { asFailure } from "./causes.ts";
 import { copyBackOnWorker, prepareCopyBack, restartOnWorker, type CopyBack } from "./copyBack.ts";
-import { guardDatabaseFiles, shipAfterLoss } from "./databaseFiles.ts";
+import { discardDatabase, guardDatabaseFiles, shipAfterLoss } from "./databaseFiles.ts";
 import { createListingCache } from "./listingCache.ts";
 import { diverged, findTail, readTail, indexInvalid, sameLog, TailReader, type CommittedTail, type WalPosition } from "./logTail.ts";
 import { applySegments, damagedImage, readVerified, SEGMENT_TARGET_BYTES, type Checks } from "./segmentReads.ts";
@@ -377,16 +377,16 @@ export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target:
   if (isErr(applying)) return applying;
   const part = partFile(outFile);
   try {
-    createFolderSync(dirname(outFile));
+    createDirectorySync(dirname(outFile));
     writeDurably(part, image);
     const verdict = checkImage(part);
     if (verdict !== "ok") {
-      removeImage(part);
+      discardDatabase(part);
       return err(damagedImage(generation, stamp(at), verdict));
     }
     renameSync(part, outFile);
   } catch (e) {
-    removeImage(part);
+    discardDatabase(part);
     if (storageReasonOf(e) === "storage-full") return err(storageFailure(`replication/sqlite: could not write the restored image of generation ${generation} (${image.byteLength} bytes)`, e, { call: `write ${JSON.stringify(outFile)}`, details: { diskFull: true, bytes: image.byteLength } }));
     throw e;
   }
@@ -394,10 +394,6 @@ export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target:
 }
 
 const partFile = (file: string): string => `${file}.part`;
-
-function removeImage(file: string): void {
-  for (const suffix of ["", "-wal", "-shm"]) rmSync(file + suffix, { force: true });
-}
 
 function writeDurably(file: string, data: Uint8Array): void {
   writeFileSync(file, data);
@@ -534,7 +530,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   const blobs = listing.blobs;
   const copyBackBytes = options.copyBackBytes ?? COPY_BACK_BYTES;
   if (Number.isNaN(copyBackBytes) || copyBackBytes < 0) throw new RangeError(`replication/sqlite: copyBackBytes is ${String(copyBackBytes)}, but has to be 0 or more`);
-  createFolderSync(dirname(resolve(config.file)));
+  createDirectorySync(dirname(resolve(config.file)));
   const file = databasePath(config.file);
   const walFile = `${file}-wal`;
   const staged = restoreMarker(resolve(config.file));

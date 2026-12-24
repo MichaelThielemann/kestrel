@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { lstat, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { BlobInfo, Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { createFolder } from "@michaelthielemann/kestrel-contracts/helpers/folder";
+import { createDirectory } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { type Err, err, ok } from "@michaelthielemann/kestrel/result";
@@ -63,7 +63,7 @@ async function sizeUnlessGone(path: string): Promise<number | null> {
 
 async function inFolderOf(path: string, write: () => Promise<void>): Promise<void> {
   const attempt = async (): Promise<void> => {
-    await createFolder(dirname(path));
+    await createDirectory(dirname(path));
     await write();
   };
   try {

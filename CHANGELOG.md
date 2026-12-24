@@ -761,8 +761,8 @@ section and later are checked against the rule reference.
   `STORAGE_REASONS`), builds the failure a store answers (`storageFailure`), gives the message of an error with its cause
   where Node has no name for it (`storageErrorText`) and says whether a failed write left nothing behind (`wroteNothing`).
   `helpers/entry-failure` runs a loop over entries (`createEntryLoop`, with `countWrites` and `causedOutsideEntry`): it
-  goes on past one entry a store refuses and halts when the store refuses the next one too. `helpers/folder` creates a
-  folder with the missing ones above it (`createFolder`, `createFolderSync`) and names the cause when it cannot.
+  goes on past one entry a store refuses and halts when the store refuses the next one too. `helpers/directory` creates
+  a folder with the missing ones above it (`createDirectory`, `createDirectorySync`) and names the cause when it cannot.
   `createFakeBlobstore` fails every call after `failWith(cause)` until `recover()`.
 - `delivery-static`: the outcome of an export in `delivery.readStaleStatus` has `reason`, and an export that stops on an
   unexpected error is recorded as failed, where the last success stayed.

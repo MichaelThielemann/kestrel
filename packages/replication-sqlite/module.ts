@@ -2,7 +2,7 @@ import { existsSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { createFolderSync } from "@michaelthielemann/kestrel-contracts/helpers/folder";
+import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { applyPreparedRestores, describeRestore, takeBackupStart } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import { databaseLossState, withoutRestartWhileUnsaved, type DatabaseLossState } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { lockDatabaseFile, withLockHealth, type ProcessLock } from "@michaelthielemann/kestrel-contracts/helpers/process-lock";
@@ -153,7 +153,7 @@ async function restoreMissingFile(config: Config, blobs: Blobstore, logger: Logg
   const measured: RestoreMeasure = { durationMs: Math.round(performance.now() - restoreStartedAt), segments: appliedSegments, bytes };
   const recorded = await recordRebuild(config, blobs, logger, bootStartedAt, generation, listing.markers.get(generation)?.has("applied") === true, measured, { at: restoredAt, unsealed: generation === newest && segments === null });
   const target = databasePath(config.file);
-  createFolderSync(dirname(target));
+  createDirectorySync(dirname(target));
   for (const suffix of ["-wal", "-shm"]) rmSync(target + suffix, { force: true });
   moveInto(rebuilt, target);
   return recorded === undefined ? startListing : { ...startListing, placed: recorded };

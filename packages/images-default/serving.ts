@@ -1,7 +1,7 @@
 import { stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, extname, relative, resolve as resolvePath, sep } from "node:path";
 import type { ImageView } from "@michaelthielemann/kestrel-contracts/images";
-import { createFolder } from "@michaelthielemann/kestrel-contracts/helpers/folder";
+import { createDirectory } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { noteRead, unobserved } from "@michaelthielemann/kestrel/reads";
 import { err, isErr, ok } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
@@ -68,7 +68,7 @@ export function createServing(rt: Runtime) {
           skipped += 1;
           continue;
         }
-        await createFolder(dirname(target));
+        await createDirectory(dirname(target));
         await writeFile(target, blob.value);
         const updated = new Date(variant.updatedAt);
         await utimes(target, updated, updated);

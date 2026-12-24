@@ -1,6 +1,6 @@
 import { closeSync, existsSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { createFolderSync } from "@michaelthielemann/kestrel-contracts/helpers/folder";
+import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { acceptUnreadableReplica, beforeStop, checkTransport, confirmUnreadable, noTransport } from "./beforeStop.ts";
 import { acceptSeal, createBackup, entryCountMismatch, verifyBackup, type BackupMode } from "./backup.ts";
 import { OTHER_BACKUP_HINT, readManifest } from "./manifest.ts";
@@ -69,7 +69,7 @@ export async function downloadDb(ctx: OpsContext, manifest: Manifest, file: stri
   if (manifest.db === null) throw noDatabase(manifest);
   const data = await ctx.backups.get(ctx.location + keys.db(manifest.id));
   if (data === null || sha256(data) !== manifest.db.sha256) throw new OpsError(`backup ${manifest.id}: db.sqlite is ${data === null ? "missing" : "damaged: it differs from its manifest"}`, 1, "db.sqlite", { hint: OTHER_BACKUP_HINT });
-  createFolderSync(dirname(file));
+  createDirectorySync(dirname(file));
   writeFileSync(file, data);
 }
 
@@ -512,7 +512,7 @@ export async function restoreToLocal(ctx: OpsContext, options: LocalRestoreOptio
   }
   const createdDirs: string[] = [];
   const makeDir = (path: string): void => {
-    const first = createFolderSync(path, { mode: 0o700 });
+    const first = createDirectorySync(path, { mode: 0o700 });
     if (first !== undefined) createdDirs.push(first);
   };
   makeDir(dir);

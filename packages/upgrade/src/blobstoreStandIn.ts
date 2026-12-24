@@ -5,7 +5,7 @@ import type { ModuleDefinition } from "@michaelthielemann/kestrel";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { errorCodeOf } from "@michaelthielemann/kestrel/logger";
 import { err, ok, type Result } from "@michaelthielemann/kestrel/result";
-import { createFolder } from "@michaelthielemann/kestrel-contracts/helpers/folder";
+import { createDirectory } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { STORAGE_REASONS, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { BLOBSTORE, type BlobInfo, type Blobstore, type BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 
@@ -28,7 +28,7 @@ function createStandInBlobstore(root: string): Blobstore {
     async put(key, data) {
       const path = pathOf(key);
       try {
-        await createFolder(dirname(path));
+        await createDirectory(dirname(path));
         await writeFile(path, data);
         return ok();
       } catch (cause) {
@@ -56,7 +56,7 @@ function createStandInBlobstore(root: string): Blobstore {
         return refused(`move ${JSON.stringify(from)}`, cause);
       }
       const target = pathOf(to);
-      await createFolder(dirname(target));
+      await createDirectory(dirname(target));
       await rename(source, target);
       return ok();
     },
@@ -97,7 +97,7 @@ export function blobstoreStandIn(name: string, scratchDir: string, configSchema:
     configSchema,
     async setup() {
       const root = join(scratchDir, "sandbox", "blobstore-standin");
-      await createFolder(root);
+      await createDirectory(root);
       return createStandInBlobstore(root);
     },
   };
