@@ -310,6 +310,21 @@ describe("transfer/default import", () => {
     expect(done.filter((entry) => entry.outcome === "updated").map((entry) => entry.entry)).toEqual(planned.filter((entry) => entry.overwrite?.action === "replace").map((entry) => entry.entry));
   });
 
+  it.each(["direct", "queue"] as const)("runs from the check to the relinked end without its schedule (%s)", async (delivery) => {
+    const kestrel = await boot(delivery);
+    const admin = await seedAdmin(kestrel);
+    const as = { "x-user-id": admin };
+    const id = await staged(kestrel, admin, transferFile([{ id: CLARA, username: "clara", roles: ["editor"], active: true }]));
+    const read = async (): Promise<unknown> => record((await kestrel.run("readJob", { trigger: http, headers: as, params: { id } })).result).phase;
+    expect((await kestrel.run("checkTransfer", { trigger: http, headers: as, params: { id }, body: { mode: "import" } })).status).toBe(200);
+    await expect.poll(read, { interval: 5, timeout: 10_000 }).toBe("checked");
+    expect((await kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: { conflictMode: "skip" } })).status).toBe(200);
+    await expect.poll(read, { interval: 5, timeout: 10_000 }).toBe("finished");
+    const entries = await report(kestrel, admin, id);
+    expect(entries.filter((entry) => entry.outcome === "failed" || entry.outcome === "deferred")).toEqual([]);
+    expect(entries.some((entry) => entry.passes.includes("relink"))).toBe(true);
+  });
+
   it("counts the waves of a running import as steps of the total it planned", async () => {
     const kestrel = await boot();
     const admin = await seedAdmin(kestrel);
@@ -320,8 +335,8 @@ describe("transfer/default import", () => {
     const confirmed = await kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: { conflictMode: "skip" } });
     expect(record(confirmed.result).step).toBeNull();
     const seen: Array<{ phase: unknown; step: unknown }> = [];
-    for (let round = 0; round < 400; round++) {
-      await kestrel.run("advanceTransfers", { trigger: { kind: "cron", name: "test" } });
+    for (let round = 0; round < 4000; round++) {
+      await new Promise((resolve) => setImmediate(resolve));
       const job = record((await kestrel.run("readJob", { trigger: http, headers: as, params: { id } })).result);
       seen.push({ phase: job.phase, step: job.step });
       if (job.phase === "finished") break;

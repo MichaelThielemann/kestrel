@@ -18,11 +18,27 @@ const STOPPED = { outcome: "skipped", reason: "stopped" };
 const UNLINKED = { outcome: "deferred", reason: { in: ["relink-not-run", "target-not-imported"] } };
 const LEFT_WAITING = [{ state: "pending" }, { outcome: "deferred", relink: true, reason: null }];
 
-/** The states of an entry that runs later. */
-export const UNDER_WAY = ["pending", "scheduled", "retrying"];
+const UNDER_WAY = ["pending", "scheduled", "retrying"];
 
-/** The deferred entries with `relink` whose references are still to be filled in. Any other one was run by the relink pass, and its reason says why it was left alone. */
-export const WAITS_FOR_REFERENCES = [{ state: { in: UNDER_WAY } }, { state: "settled", reason: null }, { state: "settled", reason: { in: ["exists-possibly-written-by-this-job", "written-before-lost-outcome"] } }];
+/** The settled deferred entries with `relink` whose references are still to be filled in. Any other one was run by the relink pass, and its reason says why it was left alone. */
+export const UNLINKED_YET = [{ state: "settled", reason: null }, { state: "settled", reason: { in: ["exists-possibly-written-by-this-job", "written-before-lost-outcome"] } }];
+
+/** Settles the entries a cancelled import still has to run: one whose document is written and waits for its references stays `deferred`, any other one is `cancelled`. */
+export async function cancelEntries(db: Persistence, jobId: string, now: () => number): Promise<KestrelError | null> {
+  for (const waiting of [{ state: { in: UNDER_WAY } }, ...UNLINKED_YET]) {
+    const deferred = await db.updateMany<EntryRow>(ENTRIES, { jobId, outcome: "deferred", relink: true, ...waiting }, { state: "settled", reason: "relink-not-run", updatedAt: now() });
+    if (isErr(deferred)) return deferred.error;
+  }
+  const rows = await db.updateMany<EntryRow>(ENTRIES, { jobId, state: { in: UNDER_WAY } }, { state: "settled", outcome: "cancelled", updatedAt: now() });
+  return isErr(rows) ? rows.error : null;
+}
+
+/** Runs {@link cancelEntries} again for work that changed the entries of a job while it was cancelled. */
+export async function settleIfCancelled(db: Persistence, jobId: string, now: () => number): Promise<KestrelError | null> {
+  const job = await db.findOne<JobRow>(JOBS, { id: jobId });
+  if (isErr(job)) return job.error;
+  return job.value?.phase === "cancelled" ? cancelEntries(db, jobId, now) : null;
+}
 
 /** Whether a finished job has an entry or a reference to try again. */
 export async function hasUndone(db: Persistence, jobId: string): Promise<Result<boolean, KestrelError>> {
@@ -36,7 +52,12 @@ export async function hasUndone(db: Persistence, jobId: string): Promise<Result<
 
 const changeWhere = (filter: Record<string, unknown>, patch: Partial<EntryRow>): EntryChange => (db, jobId, at) => db.updateMany<EntryRow>(ENTRIES, { jobId, ...filter }, { ...patch, updatedAt: at });
 const RESET: readonly EntryChange[] = [changeWhere({}, { ...UNSCHEDULED, state: "staged", passes: [] }), (db, jobId) => db.deleteMany(ENTRIES, { jobId, area: { in: ["details", "flag"] } })];
-const REOPEN: readonly EntryChange[] = [changeWhere(FAILED, { ...UNDONE, failure: null }), changeWhere(STOPPED, { ...UNDONE, reason: null }), changeWhere(UNLINKED, { relink: true, reason: null })];
+const REOPEN: readonly EntryChange[] = [
+  changeWhere({ ...FAILED, pass: { ne: "relink" } }, { ...UNDONE, failure: null }),
+  changeWhere(STOPPED, { ...UNDONE, reason: null }),
+  changeWhere(UNLINKED, { relink: true, reason: null }),
+  changeWhere({ ...FAILED, pass: "relink" }, { outcome: "deferred", relink: true, reason: null, failure: null, attempts: 0, runId: null }),
+];
 
 async function firstWave(db: Persistence, jobId: string): Promise<Result<Partial<JobRow>, KestrelError>> {
   const next = await db.findMany<EntryRow>(ENTRIES, { jobId, state: "pending", pass: "import" }, { sort: { wave: "asc" }, limit: 1 });

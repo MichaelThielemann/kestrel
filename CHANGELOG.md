@@ -1602,6 +1602,12 @@ section and later are checked against the rule reference.
 - `upgrade`: a copy that fails `quick_check`, an answers file that cannot be read or holds an answer outside the choices,
   and a failed `git status` name the cause and the fix; the answers of the choices are listed. A command that fails
   outside a rule ends with `<command> failed: …`.
+- `transfer-default`: `transfer.check`, `transfer.confirm` and `transfer.retry` move their job on in the background as soon
+  as they answered, as `transfer.startExport` does, and planning, a new wave, the relink pass and entries that are only
+  skipped lead to the next step at once. Each of them waited for the next scheduled `transfer.advance`, so an import of four
+  entries took two minutes. A project wires nothing; the schedule stays, for a job that a restart or a failure interrupted.
+  `raiseBatch` limits the entries of a job taken at a time, skipped ones included. While an import is planned, its
+  `progress.settled` is 0, where it counted the entries of the check.
 
 ### Fixed
 
@@ -1933,6 +1939,10 @@ section and later are checked against the rule reference.
   handled and ended a server that `kestrel start` runs, so a refused sign-in on a full disk could stop it.
 - `transfer-default`: the same for the end of a run and for the advance of the jobs and exports, which `transfer.advance`
   makes up for. The four lines carry the error with its causes and code, those of a run also `requestId`.
+- `transfer-default`: `transfer.retry` takes an entry up again whose references the relink pass failed to fill in, and an
+  import whose process ended while the relink pass began goes on. Both stayed in phase `importing` for good. A cancel while
+  the import is planned leaves no entry `pending`, and two processes that advance one job neither plan it twice nor raise a
+  reference twice.
 
 ## 6.1.0 – 2026-12-12
 

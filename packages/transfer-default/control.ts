@@ -7,7 +7,7 @@ import type { Persistence } from "@michaelthielemann/kestrel-contracts/persisten
 import type { TransferConfig } from "./config.ts";
 import { chosenBlockFields } from "./hidden-blocks.ts";
 import { BLOCK_FIELDS_HINT } from "./hints.ts";
-import { hasUndone, prepareEntries, UNDER_WAY, WAITS_FOR_REFERENCES, type HeldJob } from "./claims.ts";
+import { cancelEntries, hasUndone, prepareEntries, type HeldJob } from "./claims.ts";
 import { changedMeanwhile, wrongPhase } from "./phase.ts";
 import type { TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { OverwritePlan } from "./plan.ts";
@@ -113,12 +113,8 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       if (isErr(updated)) return updated;
       if (updated.value !== 1) return changedMeanwhile(db, jobId, "this request changed nothing");
       if (phase === "importing" || phase === "relinking") {
-        for (const waiting of WAITS_FOR_REFERENCES) {
-          const deferred = await db.updateMany<EntryRow>(ENTRIES, { jobId, outcome: "deferred", relink: true, ...waiting }, { state: "settled", reason: "relink-not-run", updatedAt: now() });
-          if (isErr(deferred)) return deferred;
-        }
-        const rows = await db.updateMany<EntryRow>(ENTRIES, { jobId, state: { in: UNDER_WAY } }, { state: "settled", outcome: "cancelled", updatedAt: now() });
-        if (isErr(rows)) return rows;
+        const failed = await cancelEntries(db, jobId, now);
+        if (failed !== null) return err(failed);
       }
       const after = await db.findOne<JobRow>(JOBS, { id: jobId });
       return isErr(after) ? after : after.value === null ? err(failure("NOT_FOUND", "transfer/default: no such job")) : ok(after.value);

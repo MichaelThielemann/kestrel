@@ -46,7 +46,7 @@ export const configSchema = z
     jobRetentionDays: z.number().int().positive().default(30).describe("How long a finished job, its entries and its staged files are kept"),
     maxAttempts: z.number().int().positive().default(3).describe("How often an entry is tried before it counts as failed"),
     stuckAfterSeconds: z.number().int().positive().default(900).describe("After how long a claimed entry without an outcome is tried again"),
-    raiseBatch: z.number().int().positive().max(10_000).default(200).describe("The most entries transfer.advance raises in one call"),
+    raiseBatch: z.number().int().positive().max(10_000).default(200).describe("The most entries of a job transfer.advance takes in one call"),
     exportPartBytes: z.number().int().positive().default(8 * MIB).describe("The most bytes of a finished export one download part carries"),
     exports: z.array(exportRouteSchema).default([]).describe("The export pipelines: per pipeline the read pipeline it mirrors, its area and, for content, the collection and the json fields that hold block trees (blockFields), which an export with omitHiddenBlocks leaves the hidden blocks out of; the same list deriveTransferPipelines derives them from"),
     routes: z.array(routeSchema).default([]).describe("The import pipelines: per pipeline the save pipeline it mirrors, what it writes and, for content, the collection; the same list deriveTransferPipelines derives them from"),

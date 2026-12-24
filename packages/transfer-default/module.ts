@@ -397,7 +397,7 @@ export default defineModule({
     },
     check: {
       effect: "write",
-      summary: "Start the check pass of the caller's staged (or already checked) job params.id: mode migration keeps the file's ids, import gives new ones. Every entry runs its check pipeline once, as the caller, and writes nothing; transfer.advance raises the entries. omitHiddenBlocks (default false) drops the hidden blocks of the incoming documents from the blockFields each collection's export route names, as if the file were marked. For a collection the file marks as lacking hidden blocks, or whose hidden blocks omitHiddenBlocks drops, it counts the hidden blocks each stored document holds in those fields",
+      summary: "Start the check pass of the caller's staged (or already checked) job params.id: mode migration keeps the file's ids, import gives new ones. Every entry runs its check pipeline once, as the caller, and writes nothing; the entries are raised in the background once the step has answered. omitHiddenBlocks (default false) drops the hidden blocks of the incoming documents from the blockFields each collection's export route names, as if the file were marked. For a collection the file marks as lacking hidden blocks, or whose hidden blocks omitHiddenBlocks drops, it counts the hidden blocks each stored document holds in those fields",
       reads: ["params.id", "identity", "body"],
       writes: ["result"],
       input: { type: "object", properties: { mode: { type: "string", enum: MODES }, omitHiddenBlocks: { type: "boolean" } }, required: ["mode"], additionalProperties: false },
@@ -406,7 +406,7 @@ export default defineModule({
     },
     confirm: {
       effect: "write",
-      summary: "Start the import of the checked job params.id; only the user who created the job may. conflictMode skip (default) leaves changed and conflicting entries alone, overwrite writes over them, stop refuses to start while the check found any; includeBroken imports entries whose links or media ids point at nothing; removeHiddenBlocks, only with overwrite, lets it write over stored documents whose hidden blocks the file lacks, which it otherwise skips (reason hidden-blocks)",
+      summary: "Start the import of the checked job params.id, which is planned and run in the background once the step has answered; only the user who created the job may. conflictMode skip (default) leaves changed and conflicting entries alone, overwrite writes over them, stop refuses to start while the check found any; includeBroken imports entries whose links or media ids point at nothing; removeHiddenBlocks, only with overwrite, lets it write over stored documents whose hidden blocks the file lacks, which it otherwise skips (reason hidden-blocks)",
       reads: ["params.id", "identity", "body"],
       writes: ["result"],
       input: { type: "object", properties: { conflictMode: { type: "string", enum: CONFLICT_MODES }, includeBroken: { type: "boolean" }, removeHiddenBlocks: { type: "boolean" } }, additionalProperties: false },
@@ -423,7 +423,7 @@ export default defineModule({
     },
     retry: {
       effect: "write",
-      summary: "Schedule the failed entries of the finished job params.id again; only the user who created the job may",
+      summary: "Schedule the failed entries of the finished job params.id again, which run in the background once the step has answered; only the user who created the job may",
       reads: ["params.id", "identity"],
       writes: ["result"],
       output: JOB,
@@ -472,7 +472,7 @@ export default defineModule({
     }),
     advance: {
       effect: "write",
-      summary: "Move every running job on: release entries whose run reported nothing for stuckAfterSeconds, raise up to raiseBatch entries of the current pass and wave through events@1, complete the check pass, plan the import, start the relink pass and finish jobs; raise the next chunk of every export and pack an export whose reads are done",
+      summary: "Move every running job on: release entries whose run reported nothing for stuckAfterSeconds, raise up to raiseBatch entries per job of the current pass and wave through events@1, complete the check pass, plan the import, start the next wave and the relink pass and finish jobs, one step after the other until an entry of the job runs; raise the next chunk of every export and pack an export whose reads are done",
       reads: [],
       writes: ["result"],
       output: { type: "object", properties: { jobs: { type: "integer" } }, required: ["jobs"] },

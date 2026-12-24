@@ -67,7 +67,7 @@ export interface JobView {
   finishedAt: number | null;
   /** The sha256 digest of the file: as declared for an upload, as written for a finished export; `null` before an export is written. */
   sha256: string | null;
-  /** How many entries the job has and how many of them ended their current pass, or for an export how many of its reads are done; absent before staging. */
+  /** How many entries the job has and how many of them ended their current pass (none while the import is planned), or for an export how many of its reads are done; absent before staging. */
   progress?: { total: number; settled: number };
   /** The steps of the save pipelines the check pass does not run, because they are not known to write nothing. */
   notChecked: NotChecked[];
@@ -142,6 +142,10 @@ function isCheckedImport(row: JobRow): boolean {
   return row.kind === "import" && row.phase === "checked";
 }
 
+function isPlanned(row: JobRow): boolean {
+  return row.phase !== "importing" || row.planned;
+}
+
 function stepOf(row: JobRow): JobView["step"] {
   if (row.kind !== "import" || row.phase !== "importing" || row.wave === null || !row.waves) return null;
   const index = row.waves.indexOf(row.wave);
@@ -206,6 +210,10 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
   const exporter = createExporter(config, { ...deps, db, now }, { chunkOf: (pipeline) => attached.chunks.get(pipeline) ?? null, omittedByRead: (pipeline) => attached.omittedByRead.get(pipeline) ?? [], kestrelVersion: () => attached.kestrelVersion });
   const control = createControl(config, { db, now, logger: deps.logger });
   const view = async (row: Result<JobRow, KestrelError>): Promise<Result<JobView, KestrelError>> => (isErr(row) ? row : ok(viewOf(row.value, config.exports, attached.notChecked)));
+  const started = (row: Result<JobRow, KestrelError>): Promise<Result<JobView, KestrelError>> => {
+    if (!isErr(row)) scheduler.nudge();
+    return view(row);
+  };
   for (const [name, schema, options] of [[JOBS, JOBS_SCHEMA, undefined], [ENTRIES, ENTRIES_SCHEMA, { indexes: ENTRIES_INDEXES }]] as const) {
     const ensured = await db.ensureCollection(name, schema, options);
     if (isErr(ensured)) throw new Error(`transfer/default: cannot create ${name}: ${ensured.error.message}`);
@@ -267,10 +275,10 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
     control,
     exporter,
     attached,
-    check: async (jobId, userId, mode, omitHiddenBlocks = false) => view(await control.check(jobId, userId, mode, omitHiddenBlocks)),
-    confirm: async (jobId, userId, conflictMode, includeBroken, removeHiddenBlocks = false) => view(await control.confirm(jobId, userId, conflictMode, includeBroken, removeHiddenBlocks)),
+    check: async (jobId, userId, mode, omitHiddenBlocks = false) => started(await control.check(jobId, userId, mode, omitHiddenBlocks)),
+    confirm: async (jobId, userId, conflictMode, includeBroken, removeHiddenBlocks = false) => started(await control.confirm(jobId, userId, conflictMode, includeBroken, removeHiddenBlocks)),
     cancel: async (jobId, kind) => view(await control.cancel(jobId, kind)),
-    retry: async (jobId, userId) => view(await control.retry(jobId, userId)),
+    retry: async (jobId, userId) => started(await control.retry(jobId, userId)),
 
     async createUpload(userId, size, sha256) {
       if (!Number.isInteger(size) || size <= 0) return err(failure("VALIDATION", "transfer/default: size must be a positive whole number of bytes"));
@@ -358,7 +366,7 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
       if (row.value.kind === "export" && plan !== null) return ok({ ...viewOf(row.value, config.exports, attached.notChecked), progress: { total: plan.tasks.length, settled: Math.min(plan.task, plan.tasks.length) } });
       if (row.value.counts === null) return ok(viewOf(row.value, config.exports, attached.notChecked));
       const progress = await control.progress(jobId);
-      return isErr(progress) ? progress : ok({ ...viewOf(row.value, config.exports, attached.notChecked), progress: progress.value });
+      return isErr(progress) ? progress : ok({ ...viewOf(row.value, config.exports, attached.notChecked), progress: isPlanned(row.value) ? progress.value : { ...progress.value, settled: 0 } });
     },
 
     async running(userId, kind) {

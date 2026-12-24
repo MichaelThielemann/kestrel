@@ -10,7 +10,7 @@ import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { FoundRef, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
-import { isClaimed, resumeClaim } from "./claims.ts";
+import { isClaimed, resumeClaim, settleIfCancelled, UNLINKED_YET } from "./claims.ts";
 import type { TransferConfig } from "./config.ts";
 import { checkPipelineOf, CONTENT_KINDS, scheduledEvent, type RouteKind, type TransferRoute } from "./derive.ts";
 import { documentOf, dropSettledNotes, eventData, givenUp, isStored, LANDED, withLines } from "./entryRun.ts";
@@ -22,6 +22,7 @@ import { createRecorder } from "./record.ts";
 import { judgedRows } from "./rejudge.ts";
 import { compactRows, incomingData, requestOf, storedIdOf, storedKeys, type LoadedEntry } from "./rows.ts";
 import { sinceCheck, staleEnd } from "./sinceCheck.ts";
+import { advanceInSteps, moveJob, stepOf, WAITS, type Step } from "./steps.ts";
 import { ENTRIES, JOBS, UNSCHEDULED, type EntryFailure, type EntryRow, type EntryState, type JobRow, type Outcome, type Pass, type Phase } from "./store.ts";
 import { failedEntries } from "./failed-event.ts";
 
@@ -151,26 +152,27 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     return ok(route);
   };
 
-  const raiseChecks = async (job: JobRow): Promise<Result<number, KestrelError>> => {
-    const batch = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, state: "staged" }, { sort: { n: "asc" }, limit: config.raiseBatch });
+  const raiseChecks = async (job: JobRow, limit: number): Promise<Result<Step, KestrelError>> => {
+    const batch = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, state: "staged" }, { sort: { n: "asc" }, limit });
     if (isErr(batch)) return batch;
+    let raised = false;
     for (const row of batch.value.items) {
       if (stopped) break;
       const route = await checkRoute(job, row);
       if (isErr(route)) return route;
+      raised ||= typeof route.value !== "string";
       const failed = typeof route.value === "string" ? await settle(row, { state: "settled", pass: "check", check: { status: "invalid", reason: route.value } }) : await raise(job, row, route.value.pipeline, "check");
       if (failed !== null) return err(failed);
     }
-    return ok(batch.value.items.length);
+    return ok({ goesOn: !raised, took: batch.value.items.length });
   };
 
-  const busy = async (job: JobRow, phase: Phase): Promise<Result<boolean, KestrelError>> => {
-    const claimed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase, busyAt: { lt: now() - stuckMs } }, { busyAt: now() });
-    return isErr(claimed) ? claimed : ok(claimed.value === 1);
-  };
+  const isHeld = (job: JobRow): boolean => job.busyAt >= now() - stuckMs;
+
+  const busy = (job: JobRow): Promise<Result<boolean, KestrelError>> => moveJob(db, job, { busyAt: now() }, { planned: job.planned, busyAt: { lt: now() - stuckMs } });
 
   const finishCheck = async (job: JobRow): Promise<KestrelError | null> => {
-    const claimed = await busy(job, "checking");
+    const claimed = await busy(job);
     if (isErr(claimed)) return claimed.error;
     if (!claimed.value) return null;
     const rows = await judgedRows(db, deps.content, job, now);
@@ -213,7 +215,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       }
     }
     const summary = summarize(rows.value.map((row) => ({ area: row.area, collection: row.collection, value: (changed.get(row.n) ?? row.check)?.status ?? "invalid" })));
-    const done = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "checking" }, { phase: "checked", summary, hiddenBlocks, overwrite: overwrite.summary, broken: overwrite.broken, incomplete: overwrite.incomplete, busyAt: 0, updatedAt: now() });
+    const done = await moveJob(db, job, { phase: "checked", summary, hiddenBlocks, overwrite: overwrite.summary, broken: overwrite.broken, incomplete: overwrite.incomplete, busyAt: 0, updatedAt: now() });
     return isErr(done) ? done.error : null;
   };
 
@@ -241,7 +243,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   };
 
   const plan = async (job: JobRow): Promise<KestrelError | null> => {
-    const claimed = await busy(job, "importing");
+    const claimed = await busy(job);
     if (isErr(claimed)) return claimed.error;
     if (!claimed.value) return null;
     const removed = await db.deleteMany(ENTRIES, { jobId: job.id, area: { in: ["details", "flag"] } });
@@ -276,18 +278,19 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     const failed = await apply(job, [...rows.value, ...ids.value.items], all, parents);
     if (failed !== null) return failed;
     const waves = [...new Set([...all.values()].flatMap((decision) => (decision.run ? [decision.wave] : [])))].sort((a, b) => a - b);
-    const done = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "importing" }, { planned: true, wave: waves[0] ?? null, waves, busyAt: 0, updatedAt: now() });
-    return isErr(done) ? done.error : null;
+    const done = await moveJob(db, job, { planned: true, wave: waves[0] ?? null, waves, busyAt: 0, updatedAt: now() });
+    if (isErr(done)) return done.error;
+    return done.value ? null : settleIfCancelled(db, job.id, now);
   };
 
-  const finish = async (job: JobRow, from: Phase): Promise<KestrelError | null> => {
+  const finish = async (job: JobRow): Promise<KestrelError | null> => {
     const rows = await compactRows(db, job, false);
     if (isErr(rows)) return rows.error;
     const summary = summarize(rows.value.map((row) => ({ area: row.area, collection: row.collection, value: row.outcome ?? "skipped" })));
     const at = now();
-    const done = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: from }, { phase: "finished", summary, finishedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS, updatedAt: at });
+    const done = await moveJob(db, job, { phase: "finished", summary, finishedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS, updatedAt: at });
     if (isErr(done)) return done.error;
-    if (done.value === 1) {
+    if (done.value) {
       try {
         await events.emit("transfer.finished", { jobId: job.id, userId: job.userId, kind: "import", counts: summary, failed: failedEntries(summary) });
       } catch (error) {
@@ -318,27 +321,30 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     return ok(parent.value?.reason === "own-account" ? "own-account" : "parent-not-imported");
   };
 
-  const raisePass = async (job: JobRow, pass: Pass, wave: number | null): Promise<Result<number, KestrelError>> => {
-    const batch = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, state: "pending", pass, ...(wave === null ? {} : { wave }) }, { sort: { n: "asc" }, limit: config.raiseBatch });
+  const raisePass = async (job: JobRow, pass: Pass, wave: number | null, limit: number): Promise<Result<Step, KestrelError>> => {
+    const batch = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, state: "pending", pass, ...(wave === null ? {} : { wave }) }, { sort: { n: "asc" }, limit });
     if (isErr(batch)) return batch;
+    let raised = false;
     for (const row of batch.value.items) {
       if (stopped) break;
       const missing = await parentMissing(job, row);
       if (isErr(missing)) return missing;
       const route = pass === "relink" ? relinkRoute(row) : row.route;
+      raised ||= missing.value === null && route !== null;
       const failed = missing.value !== null ? await settle(row, { state: "settled", outcome: "skipped", reason: missing.value }) : route === null ? await settle(row, { state: "settled", outcome: "skipped", reason: "no-route" }) : await raise(job, row, route, pass);
       if (failed !== null) return err(failed);
     }
-    return ok(batch.value.items.length);
+    return ok({ goesOn: !raised, took: batch.value.items.length });
   };
 
   const active = async (job: JobRow, filter: Record<string, unknown>): Promise<Result<number, KestrelError>> => db.count(ENTRIES, { jobId: job.id, state: { in: ACTIVE }, ...filter });
 
   const startRelink = async (job: JobRow): Promise<Result<number, KestrelError>> => {
-    const moved = await db.updateMany<EntryRow>(ENTRIES, { jobId: job.id, relink: true, outcome: "deferred" }, { state: "pending", pass: "relink", attempts: 0, updatedAt: now() });
-    if (isErr(moved)) return moved;
-    const pending = await db.count(ENTRIES, { jobId: job.id, state: "pending", pass: "relink" });
-    return pending;
+    for (const waiting of UNLINKED_YET) {
+      const moved = await db.updateMany<EntryRow>(ENTRIES, { jobId: job.id, relink: true, outcome: "deferred", ...waiting }, { state: "pending", pass: "relink", attempts: 0, updatedAt: now() });
+      if (isErr(moved)) return moved;
+    }
+    return db.count(ENTRIES, { jobId: job.id, state: "pending", pass: "relink" });
   };
 
   const holdUnlinked = async (job: JobRow): Promise<KestrelError | null> => {
@@ -351,7 +357,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       if (isErr(entry)) return entry.error;
       const fields = new Set(entry.value?.defer ?? []);
       if (!(row.check?.refs ?? []).some((ref) => fields.has(ref.field) && !landed.has(`${ref.target}:${ref.id}`))) continue;
-      const held = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, outcome: "deferred" }, { relink: false, reason: "target-not-imported", updatedAt: now() });
+      const held = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, state: "settled", outcome: "deferred" }, { relink: false, reason: "target-not-imported", updatedAt: now() });
       if (isErr(held)) return held.error;
     }
     return null;
@@ -362,75 +368,68 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (held !== null) return held;
     const relink = await startRelink(job);
     if (isErr(relink)) return relink.error;
-    if (relink.value === 0) return finish(job, "importing");
-    const moved = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "importing" }, { phase: "relinking", wave: null, updatedAt: now() });
-    return isErr(moved) ? moved.error : null;
+    if (relink.value === 0) return finish(job);
+    const moved = await moveJob(db, job, { phase: "relinking", wave: null, updatedAt: now() });
+    if (isErr(moved)) return moved.error;
+    return moved.value ? null : settleIfCancelled(db, job.id, now);
   };
 
-  const advanceJob = async (job: JobRow): Promise<KestrelError | null> => {
-    if (isClaimed(job)) return resumeClaim(db, job, now, stuckMs);
+  const advanceJob = async (job: JobRow, limit: number): Promise<Result<Step, KestrelError>> => {
+    if (isClaimed(job)) return isHeld(job) ? ok(WAITS) : stepOf(resumeClaim(db, job, now, stuckMs));
     const released = await release(job);
-    if (released !== null) return released;
+    if (released !== null) return err(released);
     if (job.phase === "checking") {
-      const raised = await raiseChecks(job);
-      if (isErr(raised)) return raised.error;
-      if (raised.value > 0) return null;
+      const raised = await raiseChecks(job, limit);
+      if (isErr(raised) || raised.value.took > 0) return raised;
       const left = await active(job, {});
-      if (isErr(left)) return left.error;
-      return left.value === 0 ? finishCheck(job) : null;
+      if (isErr(left)) return left;
+      return left.value > 0 || isHeld(job) ? ok(WAITS) : stepOf(finishCheck(job));
     }
     if (job.phase === "importing") {
-      if (!job.planned) return plan(job);
+      if (!job.planned) return isHeld(job) ? ok(WAITS) : stepOf(plan(job));
       if (job.conflictMode === "stop") {
         const failed = await db.count(ENTRIES, { jobId: job.id, outcome: "failed" });
-        if (isErr(failed)) return failed.error;
+        if (isErr(failed)) return failed;
         if (failed.value > 0) {
-          const stoppedRows = await db.updateMany<EntryRow>(ENTRIES, { jobId: job.id, state: "pending" }, { state: "settled", outcome: "skipped", reason: "stopped", updatedAt: now() });
-          if (isErr(stoppedRows)) return stoppedRows.error;
-          const left = await active(job, {});
-          if (isErr(left)) return left.error;
-          return left.value === 0 ? endImport(job) : null;
+          const stoppedRows = await db.updateMany<EntryRow>(ENTRIES, { jobId: job.id, state: "pending", pass: "import" }, { state: "settled", outcome: "skipped", reason: "stopped", updatedAt: now() });
+          if (isErr(stoppedRows)) return stoppedRows;
+          const left = await active(job, { pass: "import" });
+          if (isErr(left)) return left;
+          return left.value > 0 ? ok(WAITS) : stepOf(endImport(job));
         }
       }
       if (job.wave !== null) {
-        const raised = await raisePass(job, "import", job.wave);
-        if (isErr(raised)) return raised.error;
-        if (raised.value > 0) return null;
+        const raised = await raisePass(job, "import", job.wave, limit);
+        if (isErr(raised) || raised.value.took > 0) return raised;
         const left = await active(job, { pass: "import", wave: job.wave });
-        if (isErr(left)) return left.error;
-        if (left.value > 0) return null;
+        if (isErr(left)) return left;
+        if (left.value > 0) return ok(WAITS);
       }
       const next = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, state: "pending", pass: "import" }, { sort: { wave: "asc" }, limit: 1 });
-      if (isErr(next)) return next.error;
+      if (isErr(next)) return next;
       const wave = next.value.items[0]?.wave ?? null;
       if (wave !== null) {
-        const moved = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "importing" }, { wave, updatedAt: now() });
-        return isErr(moved) ? moved.error : null;
+        const moved = await moveJob(db, job, { wave, updatedAt: now() }, { wave: job.wave });
+        return isErr(moved) ? moved : ok({ goesOn: true, took: 0 });
       }
-      const left = await active(job, {});
-      if (isErr(left)) return left.error;
-      return left.value > 0 ? null : endImport(job);
+      const left = await active(job, { pass: "import" });
+      if (isErr(left)) return left;
+      return left.value > 0 ? ok(WAITS) : stepOf(endImport(job));
     }
     if (job.phase === "relinking") {
-      const raised = await raisePass(job, "relink", null);
-      if (isErr(raised)) return raised.error;
-      if (raised.value > 0) return null;
+      const raised = await raisePass(job, "relink", null, limit);
+      if (isErr(raised) || raised.value.took > 0) return raised;
       const left = await active(job, {});
-      if (isErr(left)) return left.error;
-      return left.value === 0 ? finish(job, "relinking") : null;
+      if (isErr(left)) return left;
+      return left.value > 0 ? ok(WAITS) : stepOf(finish(job));
     }
-    return null;
+    return ok(WAITS);
   };
 
   const advanceAll = async (): Promise<Result<{ jobs: number }, KestrelError>> => {
-    const jobs = await db.findMany<JobRow>(JOBS, { phase: { in: ["checking", "importing", "relinking"] } }, { sort: { updatedAt: "asc" }, limit: 20 });
-    if (isErr(jobs)) return jobs;
-    for (const job of jobs.value.items) {
-      if (stopped) break;
-      const failed = await advanceJob(job);
-      if (failed !== null) return err(failed);
-    }
-    return ok({ jobs: jobs.value.items.length });
+    const advanced = await advanceInSteps(db, config.raiseBatch, () => stopped, advanceJob);
+    if (!isErr(advanced) && advanced.value.cut) nudge();
+    return advanced;
   };
 
   const advance = async (): Promise<Result<{ jobs: number }, KestrelError>> => {
