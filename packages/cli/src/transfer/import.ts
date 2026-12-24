@@ -142,6 +142,20 @@ export async function runImport(client: TransferClient, file: string, choice: Im
   return { job, report: await readReport(client, id).catch(adding(() => `the import ${id} is finished, only its report is missing`)) };
 }
 
+/** How the entries of `report` ended, in one line: the created and updated ones as imported, every other outcome that occurs with its own number. */
+export function outcomeLine(report: readonly unknown[]): string {
+  const ended = (...outcomes: string[]): number => report.filter((line) => isRecord(line) && typeof line.outcome === "string" && outcomes.includes(line.outcome)).length;
+  const deferred = ended("deferred");
+  const others: [number, string][] = [
+    [ended("unchanged"), "unchanged"],
+    [ended("skipped"), "skipped"],
+    [deferred, `written without all of ${deferred === 1 ? "its" : "their"} references`],
+    [ended("cancelled"), "cancelled"],
+    [ended("failed"), "failed"],
+  ];
+  return [`imported ${ended("created", "updated")} of ${report.length} entries`, ...others.filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}`)].join(", ");
+}
+
 /** The notes of `report` as text: how many, then one line each with document, locale and the value not written. */
 export function noteLines(report: readonly unknown[]): string[] {
   const notes = report.filter(isRecord).flatMap((line) => (Array.isArray(line.notes) ? line.notes.filter(isRecord) : []));

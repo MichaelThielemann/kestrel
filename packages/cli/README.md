@@ -149,7 +149,9 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   document has hidden blocks as it is and says how many; `--remove-hidden-blocks` (only with `--conflict overwrite`)
   replaces them too, and the question before the import names how many lose hidden blocks. The server's
   `transfer.advance` moves the jobs on; the command only reads their progress, every `--poll` milliseconds
-  (default 1000), and prints it to standard error. The summary lists the notes of the report, such as a
+  (default 1000), and prints it to standard error. The summary counts the
+  created and updated entries as imported, names how many ended otherwise (unchanged, skipped, written without all of their
+  references, cancelled or failed), and lists the notes of the report, such as a
   workflow state a migration did not keep, with document and locale. `--report` writes the import's report as JSON; `--json` prints
   the result as JSON. When a request gets no answer, the command names the address and why, such as a refused
   connection or a certificate that is not accepted, and for a started import that the server goes on with it: read

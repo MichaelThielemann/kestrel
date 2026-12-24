@@ -86,7 +86,7 @@ const signIn = defineModule({
   }),
 });
 
-const PAGES = { kind: "multi" as const, fields: { title: { type: "text" as const, required: true, localized: true }, parent: { type: "ref" as const, to: "pages" }, related: { type: "ref" as const, to: "pages" } } };
+const PAGES = { kind: "multi" as const, fields: { title: { type: "text" as const, required: true, localized: true }, parent: { type: "ref" as const, to: "pages" }, related: { type: "ref" as const, to: "pages" }, body: { type: "json" as const } } };
 
 const SAVE: PipelineDefinition[] = [
   definePipeline({ name: "createPage", steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.write", "test.note", "test.lock", { atomic: ["references.check:pages", "content.create:pages", "references.index:pages"] }, "test.flaky"] }),
@@ -236,12 +236,12 @@ async function page(kestrel: Kestrel, id: string, locale = "de"): Promise<Record
   return doc.value === null ? null : record(doc.value);
 }
 
-async function run(kestrel: Kestrel, admin: string, file: Uint8Array, mode: "migration" | "import", conflictMode = "skip"): Promise<{ id: string; job: Record<string, unknown>; entries: ReportEntry[] }> {
+async function run(kestrel: Kestrel, admin: string, file: Uint8Array, mode: "migration" | "import", conflictMode = "skip", includeBroken = false): Promise<{ id: string; job: Record<string, unknown>; entries: ReportEntry[] }> {
   const id = await staged(kestrel, admin, file);
   const as = { "x-user-id": admin };
   expect((await kestrel.run("checkTransfer", { trigger: http, headers: as, params: { id }, body: { mode } })).status).toBe(200);
   await until(kestrel, admin, id, "checked");
-  expect((await kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: { conflictMode } })).status).toBe(200);
+  expect((await kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: { conflictMode, includeBroken } })).status).toBe(200);
   const job = await until(kestrel, admin, id, "finished");
   return { id, job, entries: await report(kestrel, admin, id) };
 }
@@ -270,6 +270,23 @@ describe("transfer/default import", () => {
     expect(await page(kestrel, target(B))).toMatchObject({ parent: target(A) });
     expect(await page(kestrel, target(C))).toMatchObject({ parent: target(B), related: target(A) });
     expect(await page(kestrel, target(A))).toMatchObject({ related: target(B) });
+  });
+
+  it("fills a cut reference to an unchanged entry that links to nothing", async () => {
+    const kestrel = await boot();
+    const admin = await seedAdmin(kestrel);
+    const pages = [
+      { id: A, locales: { de: { title: "Start", parent: null, related: B, body: null } } },
+      { id: B, locales: { de: { title: "Team", parent: A, related: null, body: [`kestrel:pages:${C}`] } } },
+    ];
+    const manifest = { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: "2026-12-01T10:00:00.000Z", areas: { content: { pages: { kind: "multi", locales: ["de"], fields: { title: "text", parent: "ref", related: "ref", body: "json" }, count: pages.length } } } };
+    const file = encode(JSON.stringify({ manifest, content: { pages } }));
+    await run(kestrel, admin, file, "migration", "skip", true);
+    expectOk(await kestrel.contracts.get(CONTENT).remove("pages", A));
+    const { entries } = await run(kestrel, admin, file, "migration");
+    expect(entries.map((entry) => [entry.sourceId, entry.outcome, entry.reason, entry.passes])).toEqual([[A, "created", null, ["import", "relink"]], [B, "unchanged", null, []]]);
+    expect(entries[1]?.problems.broken).toMatchObject([{ field: "body", id: C }]);
+    expect(await page(kestrel, A)).toMatchObject({ title: "Start", related: B });
   });
 
   it("leaves unchanged entries alone and skips changed ones unless the job overwrites them", async () => {

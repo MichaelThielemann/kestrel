@@ -6,7 +6,7 @@ import { parseStrict, type StrictArgs } from "../args.ts";
 import { secretReader } from "../password.ts";
 import { parsePathOption, resolveOperations, TransferClient, TransferError, type Operation, type TransferKind, type TransferStep } from "../transfer/client.ts";
 import { runExport } from "../transfer/export.ts";
-import { noteLines, runImport, type ConfirmLoss, type ImportChoice } from "../transfer/import.ts";
+import { noteLines, outcomeLine, runImport, type ConfirmLoss, type ImportChoice } from "../transfer/import.ts";
 import type { Reporter } from "../transfer/jobs.ts";
 import { describedLines, describeThrown } from "../thrown.ts";
 import { COMMAND_USAGE } from "../usage.ts";
@@ -170,7 +170,7 @@ async function importCommand(args: StrictArgs, file: string | undefined, reporte
   const reportFile = args.strings.get("report");
   if (reportFile !== undefined) writeFileSync(resolve(reportFile), `${JSON.stringify(result.report, null, 2)}\n`);
   if (args.booleans.has("json")) process.stdout.write(`${JSON.stringify({ job: result.job.id, summary: result.job.summary ?? null, report: result.report })}\n`);
-  else process.stdout.write([`imported ${result.report.length - failed} of ${result.report.length} entries${failed > 0 ? `, ${failed} failed` : ""}`, ...noteLines(result.report), ""].join("\n"));
+  else process.stdout.write([outcomeLine(result.report), ...noteLines(result.report), ""].join("\n"));
   return failed > 0 ? 1 : 0;
 }
 

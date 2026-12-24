@@ -352,6 +352,7 @@ describe("kestrel transfer", () => {
     expect(kept.stderr).toContain("2 changed or conflicting entries are left as they are.");
     expect(kept.stderr).toContain("1 entries are imported although they point at something neither the file nor the site holds:");
     expect(listed(kept.stderr)).toEqual([`  content.pages Added (de): body → pages ${nowhere}`]);
+    expect(kept.stdout).toBe("imported 1 of 5 entries, 1 unchanged, 3 skipped\n");
     expect(await titles()).toEqual(["Old", "Before", "Added"]);
 
     const replaced = await run("--include-broken", "--conflict", "overwrite", "--yes");
@@ -359,6 +360,7 @@ describe("kestrel transfer", () => {
     expect(replaced.stderr).toContain("2 existing entries will be replaced.");
     expect(replaced.stderr).not.toContain("left as they are");
     expect(listed(replaced.stderr)).toEqual([`  content.pages Edited (de): body → pages ${nowhere}`]);
+    expect(replaced.stdout).toBe("imported 2 of 5 entries, 2 unchanged, 1 skipped\n");
     expect(await titles()).toEqual(["Edited", "Renamed", "Added"]);
   });
 

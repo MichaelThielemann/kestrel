@@ -3,7 +3,7 @@ import { Writable } from "node:stream";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { TransferClient, type TransferStep } from "../src/transfer/client.ts";
-import { runImport, type ImportChoice } from "../src/transfer/import.ts";
+import { outcomeLine, runImport, type ImportChoice } from "../src/transfer/import.ts";
 import { removeDir, tempDir } from "./harness.ts";
 
 const dirs: string[] = [];
@@ -94,5 +94,17 @@ describe("what an import announces before it starts", () => {
     const planless = items.map((entry) => ({ ...entry, overwrite: undefined }));
     expect(await listed({}, planless)).toEqual(["Added"]);
     expect(await listed({ conflictMode: "overwrite" }, planless)).toEqual(["Added", "Edited", "Hidden", "Taken"]);
+  });
+});
+
+describe("what an import says at its end", () => {
+  const ended = (...outcomes: (string | null)[]) => outcomes.map((outcome) => ({ outcome }));
+
+  it("counts only created and updated entries as imported and names every other outcome with its number", () => {
+    expect(outcomeLine(ended("created", "updated"))).toBe("imported 2 of 2 entries");
+    expect(outcomeLine(ended("unchanged", "skipped", "skipped"))).toBe("imported 0 of 3 entries, 1 unchanged, 2 skipped");
+    expect(outcomeLine(ended("failed", "cancelled", "deferred", "skipped", "unchanged", "updated", "created", "created"))).toBe("imported 3 of 8 entries, 1 unchanged, 1 skipped, 1 written without all of its references, 1 cancelled, 1 failed");
+    expect(outcomeLine(ended("deferred", "deferred"))).toBe("imported 0 of 2 entries, 2 written without all of their references");
+    expect(outcomeLine([])).toBe("imported 0 of 0 entries");
   });
 });

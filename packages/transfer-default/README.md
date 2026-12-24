@@ -150,8 +150,8 @@ every other phase. `overwrite` is `null` before the check pass and stays the che
 again. The job's `broken: { total, areas }` counts, from the same planning, the entries an import without
 `includeBroken` skips with reason `broken-reference` (links or media ids in a body that point at nothing), in total and
 per area of `summary`, as `{ skipped, skippedOverwrite }`: by an import with `conflictMode` `skip` or `stop` and by one with
-`overwrite`. An entry that `includeBroken` would not bring in either is not counted and keeps the reason for that, such as
-`changed` or `no-route`. A client offers `includeBroken` and warns about it when the number for the chosen `conflictMode` is
+`overwrite`. An entry that no option would bring in is not counted and keeps the reason for that, such as `changed` or
+`no-route`. A client offers `includeBroken` and warns about it when the number for the chosen `conflictMode` is
 above 0, without paging through the report. Like `overwrite`, it is `null` before the check pass and for an export.
 
 **Drafts with cleared required fields.** An import takes what saving a draft on this site takes: `null` in a localized

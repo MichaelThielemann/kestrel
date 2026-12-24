@@ -1812,12 +1812,15 @@ section and later are checked against the rule reference.
   with a reference to nothing as imported, also one that is unchanged, that it does not overwrite or that the check
   refuses for a missing reference. `--conflict overwrite` counted every changed or conflicting entry as replaced, also a
   medium, which an import never writes over, and an entry it leaves for its broken links or hidden blocks. The numbers
-  now come from the plan of the check, the entries it leaves are named, and it asks only when it replaces something.
+  now come from the plan of the check, the entries it leaves are named, and it asks only when it replaces something. Its
+  last line counted every entry that had not failed as imported; it counts the created and updated ones and names how
+  many ended otherwise.
 - `transfer-default`: the report of an import gives `broken-reference` and `hidden-blocks` only for an entry that
   `includeBroken` and `removeHiddenBlocks` would bring in. An entry with a link to nothing that is unchanged ends as
-  `unchanged`, and one the import would not write either way keeps the reason for that: `changed` or that of its conflict
-  where the import does not overwrite, or `no-route`. Such entries had one of the two reasons, and turning its option on
-  did not import them.
+  `unchanged`, so a reference to it that was cut because of a cycle is filled in, where it stayed empty as
+  `target-not-imported`. One the import would not write either way keeps the reason for that: `changed` or that of its
+  conflict where the import does not overwrite, or `no-route`. Such entries had one of the two reasons, and turning its
+  option on did not import them.
 - `workflow-default`: a process whose claim on a schedule expired during its run no longer overwrites what another
   process stored for that schedule since: a schedule marked `missed` stays so with its reason, where a late failure
   could set it back to pending. Two processes that find the same overdue schedule count it once in `late`.
