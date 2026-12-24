@@ -1,5 +1,6 @@
 import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { errorData } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
 import type { MediaError, MediaItem } from "./types.ts";
 import { COLLECTION, LIVE, MAX_SUFFIX, PUBLIC_COPY_HINT, READY, REMOVING, TRASHED } from "./constants.ts";
@@ -8,6 +9,27 @@ import { publicTreeOf, publishedFileOf, suffixedName } from "./names.ts";
 
 export function createRemoval(rt: Runtime) {
   const { config, blobs, db, logger, now } = rt.env;
+
+  const sweep = async (id: string): Promise<Result<void, MediaError>> => {
+    if (config.publicCopy !== undefined) {
+      const treePrefix = `${publicTreeOf(config)}${id}/`;
+      const listedCopy = await blobs.list(treePrefix);
+      if (isErr(listedCopy)) return listedCopy;
+      for (const info of listedCopy.value) {
+        if (info.key.slice(treePrefix.length).includes("/")) continue;
+        const removed = await blobs.remove(info.key);
+        if (isErr(removed)) return removed;
+      }
+    }
+    const privatePrefix = `${config.prefix}${id}/`;
+    const listedBlob = await blobs.list(privatePrefix);
+    if (isErr(listedBlob)) return listedBlob;
+    for (const info of listedBlob.value) {
+      const removed = await blobs.remove(info.key);
+      if (isErr(removed)) return removed;
+    }
+    return ok();
+  };
 
   const removeItem = async (id: string): Promise<Result<void, MediaError>> => {
     const found = await db.findOne<MediaItem>(COLLECTION, { id });
@@ -27,22 +49,10 @@ export function createRemoval(rt: Runtime) {
       const deleted = await db.deleteOne(COLLECTION, id);
       if (isErr(deleted)) return deleted;
     }
-    if (config.publicCopy !== undefined) {
-      const treePrefix = `${publicTreeOf(config)}${id}/`;
-      const listedCopy = await blobs.list(treePrefix);
-      if (isErr(listedCopy)) return listedCopy;
-      for (const info of listedCopy.value) {
-        if (info.key.slice(treePrefix.length).includes("/")) continue;
-        const removed = await blobs.remove(info.key);
-        if (isErr(removed)) return removed;
-      }
-    }
-    const privatePrefix = `${config.prefix}${id}/`;
-    const listedBlob = await blobs.list(privatePrefix);
-    if (isErr(listedBlob)) return listedBlob;
-    for (const info of listedBlob.value) {
-      const removed = await blobs.remove(info.key);
-      if (isErr(removed)) return removed;
+    const swept = await sweep(id);
+    if (isErr(swept)) {
+      const data = errorData(swept.error);
+      logger.error(`media/default: ${id} is deleted, but files left under its id could not be removed: ${swept.error.message}`, { id, ...data, hint: `${data.hint ?? "remove the cause in the blob store"}, then run media.reconcileDelete and media.syncPublic` });
     }
     return ok();
   };

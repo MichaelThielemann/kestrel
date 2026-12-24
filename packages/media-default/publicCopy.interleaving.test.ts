@@ -135,7 +135,7 @@ describe("media-default publicCopy: syncPublic vs remove", { timeout: 60_000 }, 
       injectOnce(blobs, BLOB_METHODS);
       injectOnce(db, PERSISTENCE_METHODS);
       const firstAttempt = await media.remove(id);
-      expect(firstAttempt.ok).toBe(false);
+      expect(firstAttempt.ok, `call ${failAt}`).toBe(expectOk(await db.findOne("media_items", { id })) === null);
       await media.remove(id);
       await assertConsistent(db, id, copyKey, blobs);
     }

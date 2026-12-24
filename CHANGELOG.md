@@ -1605,6 +1605,9 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `media-default`: a delete whose row is gone counts as done when the store then refuses to list or remove the files left
+  under the item's id: `media.remove`, `media.removeFolder` and `media.purge` succeed, the id is in `ids`, so
+  `images.removeMany` and `media.deleted` cover it, and the refusal is logged.
 - `ops`: `restore` rebuilds and checks what it restores before it stops the app. `restore --at` and `--generation` stopped
   it first, so a damaged object of the replica, or a signature that did not match, ended the command with the app stopped;
   on a disk that is empty at every start the app could not start again, and its sound database was gone. Now the app keeps

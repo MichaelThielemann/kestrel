@@ -35,8 +35,10 @@ async function world() {
   };
   const refused = new Map<string, KestrelError<"TRANSIENT">>();
   const tried: string[] = [];
+  const unlistable: { refusal?: KestrelError<"TRANSIENT"> } = {};
   const blobs: Blobstore = {
     ...store,
+    list: async (prefix) => (unlistable.refusal === undefined ? store.list(prefix) : err(unlistable.refusal)),
     remove: async (key) => {
       const refusal = [...refused].find(([part]) => key.includes(part))?.[1];
       if (refusal === undefined) return store.remove(key);
@@ -57,7 +59,7 @@ async function world() {
   };
   const statusOf = async (id: string): Promise<unknown> => expectOk(await db.findOne<{ id: string; status?: string }>(COLLECTION, { id }))?.status ?? null;
   const listed = async (): Promise<Array<{ id: string; trashedAt: number; expiresAt: number }>> => expectOk(await media.listTrash()).items.map(({ id, trashedAt, expiresAt }) => ({ id, trashedAt, expiresAt }));
-  return { media, store, refused, tried, errors, infos, trashed, statusOf, listed, before, wait: (ms: number) => (clock += ms) };
+  return { media, store, refused, unlistable, tried, errors, infos, trashed, statusOf, listed, before, wait: (ms: number) => (clock += ms) };
 }
 
 describe("media.purge while the store refuses to delete", () => {
@@ -125,6 +127,36 @@ describe("media.purge while the store refuses to delete", () => {
       code: "TRANSIENT",
       details: { reason: "storage-access-denied", skipped: [{ id: first, reason: "referenced" }], failed: [{ id: second, message: DENIED.message, reason: "delete-failed" }] },
     });
+  });
+});
+
+describe("a delete whose row is gone while the store refuses to list what is left", () => {
+  const logged = (id: string): unknown => ({
+    message: `media/default: ${id} is deleted, but files left under its id could not be removed: ${DENIED.message}`,
+    data: expect.objectContaining({ id, reason: "storage-access-denied", hint: expect.stringContaining(", then run media.reconcileDelete and media.syncPublic") as unknown }) as unknown,
+  });
+
+  it("counts every item as deleted, hands it to the later steps and logs what stayed", async () => {
+    const w = await world();
+    const [first = "", second = ""] = await w.trashed("a", "b");
+    w.unlistable.refusal = DENIED;
+    const handed: unknown[] = [];
+    const later = { "test.later": async (ctx: Context) => (handed.push(eventEnvelope("media.deleted", ctx).envelope.ids), ok(ctx)) };
+    const purged = await runPipeline(definePipeline({ name: "test", steps: ["media.selectTrash", "media.purge", "test.later"] }), { body: { ids: [first, second] } }, { modules: [{ module, instance: w.media }], steps: later });
+    expect(purged.status).toBe(200);
+    expect(purged.result).toEqual({ ids: [first, second], skipped: [] });
+    expect(handed).toEqual([[first, second]]);
+    expect([await w.statusOf(first), await w.statusOf(second)]).toEqual([null, null]);
+    expect(w.errors).toEqual([logged(first), logged(second)]);
+  });
+
+  it("answers media.remove with success", async () => {
+    const w = await world();
+    const [id = ""] = await w.trashed("a");
+    w.unlistable.refusal = DENIED;
+    expectOk(await w.media.remove(id));
+    expect(await w.statusOf(id)).toBeNull();
+    expect(w.errors).toEqual([logged(id)]);
   });
 });
 

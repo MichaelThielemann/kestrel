@@ -183,7 +183,9 @@ the name. Only `ready` items are returned by `media.get`,
 otherwise), `media@1` returns `ready` and `trashed` ones (see [Trash](#trash)), and a `failed` row is replaced when the same name is uploaded again, so a
 broken attempt never blocks a filename. `media.remove` and `media.removeFolder` first end the item's
 readiness (`status: "removing"`), then remove the public copy, then the private blob, then the row,
-then sweep the item's own files once more. From the first of these writes on the item is answered by
+then sweep the item's own files once more. Once the row is gone the item counts as deleted: a sweep
+the store refuses is logged, and `media.reconcileDelete` and `media.syncPublic` remove what stayed.
+From the first of these writes on the item is answered by
 nothing: `media.serve` and `media.download` answer 404 while a delete is under way, and no reader
 meets a ready item without its bytes. A failing blob delete fails the step and leaves an item a user
 can no longer see or trip over: its name is free and it counts in no folder. Whatever meets it next
@@ -313,7 +315,7 @@ least `trashRetentionDays` ago) put ids into `result.ids`, `references.dropRefer
 the referenced ones in the trash, and `media.purge` deletes the rest for good, each as `media.remove`.
 Without a selection before it, `media.purge` takes `body.ids`. An item restored between the
 selection and the purge is never deleted. When a purge stops halfway (the blob store fails after the
-item's readiness ended), repeating it finishes the delete: every selection and `media.purge` take
+item's readiness ended and before its row is gone), repeating it finishes the delete: every selection and `media.purge` take
 such an item like a trashed one, so it reaches `images.removeMany` and `media.deleted` as well.
 `media.selectExpiredTrash` takes it before its `expiresAt` too. `media.restore` skips it as
 `delete_started`, since its file may be gone.
