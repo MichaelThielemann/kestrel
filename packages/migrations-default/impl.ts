@@ -20,7 +20,7 @@ const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 export interface Config {
   migrations: Migration[];
   chunk: number;
-  /** Per collection when a document is live; a migration may not open a gap in a live one. */
+  /** Per collection when a document is live; a migration may not open a gap in a live one. A collection with `false` is judged as little as one without an entry. */
   liveWhen?: Record<string, LiveRule>;
 }
 
@@ -128,6 +128,7 @@ export async function createMigrations(
 
   const liveWhen = config.liveWhen ?? {};
   assertLiveRules(content.model(), liveWhen);
+  const liveRules = new Map(Object.entries(liveWhen).flatMap(([collection, rule]) => (rule === false ? [] : [[collection, rule] as const])));
 
   const ledger = await db.ensureCollection(LEDGER, { appliedAt: "number", documents: "number", durationMs: "number" });
   if (isErr(ledger)) throw new Error(`migrations: the ledger collection could not be prepared: ${ledger.error.message}`);
@@ -181,7 +182,7 @@ export async function createMigrations(
           const problems = validate ? validatePatch(migration.collection, validate, patch) : [];
           if (problems.length > 0) return failedOn(migration, doc.id, locale, problems.map((p) => `${p.field} ${p.path} ${p.message}`).join("; "), problems);
           if (!dry || !changedEarlier?.has(`${migration.collection}/${doc.id}`)) {
-            const rule = Object.hasOwn(liveWhen, migration.collection) ? liveWhen[migration.collection] : undefined;
+            const rule = liveRules.get(migration.collection);
             if (dry || rule !== undefined) {
               const checked = content.validate(migration.collection, patch, "update", locale === undefined ? {} : { locale });
               if (dry && !checked.ok) return failedOn(migration, doc.id, locale, `${migration.collection}: ${checked.errors.map((e) => `${e.field} ${e.message}`).join("; ")}`);

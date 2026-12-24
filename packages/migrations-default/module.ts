@@ -24,7 +24,7 @@ export const configSchema = z
     ),
     mode: z.enum(["apply", "check", "off"]).default("apply"),
     chunk: z.number().int().min(1).max(500).default(50),
-    liveWhen: z.record(z.string(), z.union([z.literal(true), z.object({ field: z.string().min(1), equals: z.string().min(1) }).strict()])).default({}).meta({ keys: "names" }).describe("Per collection when a document is live: { field: \"status\", equals: \"published\" }, or true where every stored document is; a migration that would put an empty required place into live content fails"),
+    liveWhen: z.record(z.string(), z.union([z.boolean(), z.object({ field: z.string().min(1), equals: z.string().min(1) }).strict()], "must be { field, equals }, true for a collection that is always live or false for one that never is")).default({}).meta({ keys: "names" }).describe("Per collection when a document is live: { field: \"status\", equals: \"published\" }, true where every stored document is, or false where none ever is, which judges as little as no entry; a migration that would put an empty required place into live content fails"),
   })
   .strict();
 

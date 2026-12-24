@@ -3379,7 +3379,7 @@
               "additionalProperties": {
                 "anyOf": [
                   {
-                    "const": true
+                    "type": "boolean"
                   },
                   {
                     "type": "object",
@@ -3402,7 +3402,7 @@
                 ]
               },
               "default": {},
-              "description": "Per collection when a document is live: { field: \"status\", equals: \"published\" }, or true where every stored document is; a migration that would put an empty required place into live content fails"
+              "description": "Per collection when a document is live: { field: \"status\", equals: \"published\" }, true where every stored document is, or false where none ever is, which judges as little as no entry; a migration that would put an empty required place into live content fails"
             }
           },
           "required": [

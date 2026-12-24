@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import { CONTENT, type Content } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS, type Events } from "@michaelthielemann/kestrel-contracts/events";
@@ -10,10 +11,11 @@ import { createFakePersistence, type FakePersistence } from "@michaelthielemann/
 import { ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { VALIDATE, type Validate, type Validation } from "@michaelthielemann/kestrel-contracts/validate";
+import { boot as bootKestrel } from "@michaelthielemann/kestrel";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createContext, type Context, type Step } from "@michaelthielemann/kestrel/context";
-import type { Deps } from "@michaelthielemann/kestrel/defineModule";
+import type { Deps, ModuleDefinition } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
@@ -97,6 +99,24 @@ describe("migrations/default configSchema", () => {
     const up = () => null;
     const parsed = configSchema.parse({ migrations: [{ id: "m1", collection: "pages", up }] });
     expect(parsed.migrations[0]?.up).toBe(up);
+  });
+
+  it("takes for a collection in liveWhen a field with its value, true for always and false for never", () => {
+    const liveWhen = { pages: { field: "status", equals: "published" }, settings: true, notes: false };
+    expect(configSchema.parse({ migrations: [], liveWhen }).liveWhen).toEqual(liveWhen);
+  });
+
+  it.each([["published"], [1], [null], [[]]])("refuses to boot with %j in liveWhen, naming the three forms", async (rule) => {
+    const db = createFakePersistence();
+    const provider = <T>(name: string, contract: Contract<T>, instance: T): ModuleDefinition => ({ name, provides: [contract], requires: [], configSchema: z.object({}).strict(), setup: async () => instance });
+    const modules = {
+      "./persistence.ts": provider("persistence/test", PERSISTENCE, db),
+      "./content.ts": provider("content/test", CONTENT, await createContentDefault(MIGRATIONS_TEST_MODEL, db)),
+      "./events.ts": provider("events/test", EVENTS, fakeEvents()),
+      "./migrations.ts": module,
+    };
+    const config = { modules: Object.keys(modules).map((use) => ({ use, config: use === "./migrations.ts" ? { migrations: [], liveWhen: { pages: rule } } : {} })), triggers: [], http: null };
+    await expect(bootKestrel({ config, modules, pipelines: [], logger: noLogger })).rejects.toThrow("liveWhen.pages: must be { field, equals }, true for a collection that is always live or false for one that never is");
   });
 });
 

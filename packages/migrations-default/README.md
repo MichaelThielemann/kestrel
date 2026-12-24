@@ -15,16 +15,17 @@ unique, `collection` naming a type in `content.model().types` — otherwise boot
 (`"apply"` default, `"check"` fails boot with the boot error code `pending-migrations`, listing what's pending, `"off"` runs nothing at boot),
 `chunk` (paging size, default 50), `liveWhen` (default `{}`).
 
-`liveWhen: { pages: { field: "status", equals: "published" }, settings: true }` names per collection when a document
-is live: while the field holds the value, or with `true` always, for a single or a collection without a state. A
-migration that would put an empty required place into live content then fails, in the dry run and the real one, and
-`details.problems` name the places (`null`, `""` or `[]` in a required field, and with a `completeness@1` provider the
-places inside a field). What is live is what the document holds after the migration, so one that takes it offline passes
-and a draft may have gaps. A document that was live already may keep the gaps it had and gets no new ones. One the
-migration takes live is judged in all its required places: with a localized state field each language it takes live,
-with a state the languages share the default language and every translation it had. A field the languages share counts
-as long as one of them is live. A collection without an entry is not judged; what `content-default` refuses by itself
-(`rejectNullRequired`) is refused either way.
+`liveWhen: { pages: { field: "status", equals: "published" }, settings: true, notes: false }` names per collection
+when a document is live: while the field holds the value, with `true` always, for a single or a collection without a
+state, and with `false` never, for content no page shows. A migration that would put an empty required place into live
+content then fails, in the dry run and the real one, and `details.problems` name the places (`null`, `""` or `[]` in a
+required field, and with a `completeness@1` provider the places inside a field). What is live is what the document
+holds after the migration, so one that takes it offline passes and a draft may have gaps. A document that was live
+already may keep the gaps it had and gets no new ones. One the migration takes live is judged in all its required
+places: with a localized state field each language it takes live, with a state the languages share the default
+language and every translation it had. A field the languages share counts as long as one of them is live. A collection
+with `false` is not judged, and neither is one without an entry: `false` says that it was left out on purpose. What
+`content-default` refuses by itself (`rejectNullRequired`) is refused either way.
 Boot fails for a collection, field or option the model does not have.
 Steps: `migrations.list` (`{ applied, pending }`), `migrations.apply` (`payload.dry === true` reports
 changes without writing), `migrations.upgrade:<collection>`. The first two write `result` and read nothing. `apply` answers `CONFLICT` (409)

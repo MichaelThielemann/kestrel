@@ -678,15 +678,20 @@ describe("migrations/default liveWhen", () => {
     expect(applied(expectOk(await migrations.apply()))[0]?.documents).toBe(1);
   });
 
-  it("judges no collection without a liveWhen entry", async () => {
-    const { migrations } = await setup("news", emptied, { liveWhen: { events: rule } });
+  it.each([
+    ["without a liveWhen entry", { events: rule }],
+    ["whose liveWhen entry is false", { events: rule, news: false }],
+  ] as const)("judges no collection %s, in the dry run as in the real one", async (_name, liveWhen) => {
+    const { migrations, stored } = await setup("news", emptied, { liveWhen });
 
-    expectOk(await migrations.apply());
+    expect(expectOk(await migrations.apply({ dry: true }))).toMatchObject({ changes: [{ id: "m1", documents: 1 }] });
+    expect(applied(expectOk(await migrations.apply()))[0]?.documents).toBe(1);
+    expect((await stored())?.tags).toEqual([]);
   });
 
   it("refuses to start with a rule the content model does not have", async () => {
     await expect(setup("news", () => null, { liveWhen: { news: { field: "state", equals: "published" } } })).rejects.toThrow('liveWhen.news names unknown field "state"');
     await expect(setup("news", () => null, { liveWhen: { news: { field: "status", equals: "live" } } })).rejects.toThrow('liveWhen.news: "live" is no option of "status" (draft, published)');
-    await expect(setup("news", () => null, { liveWhen: { nothing: rule } })).rejects.toThrow('liveWhen names unknown collection "nothing"');
+    for (const given of [rule, true, false]) await expect(setup("news", () => null, { liveWhen: { nothing: given } })).rejects.toThrow('liveWhen names unknown collection "nothing"');
   });
 });

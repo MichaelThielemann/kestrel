@@ -5,8 +5,8 @@ import { documentGaps, type GapRules } from "@michaelthielemann/kestrel-contract
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import type { Migration, MigrationContext } from "@michaelthielemann/kestrel-contracts/migrations";
 
-/** When a document of a collection is live: while its `field` holds `equals`, or with `true` always. */
-export type LiveRule = true | { field: string; equals: string };
+/** When a document of a collection is live: while its `field` holds `equals`, with `true` always, with `false` never. */
+export type LiveRule = boolean | { field: string; equals: string };
 
 export interface FieldProblem {
   field: string;
@@ -27,7 +27,7 @@ export function assertLiveRules(model: ContentModel, rules: Readonly<Record<stri
   for (const [collection, rule] of Object.entries(rules)) {
     const type = Object.hasOwn(model.types, collection) ? model.types[collection] : undefined;
     if (type === undefined) return refuse(`liveWhen names unknown collection "${collection}"`);
-    if (rule === true) continue;
+    if (typeof rule === "boolean") continue;
     const { field, equals } = rule;
     const declared = Object.hasOwn(type.fields, field) ? type.fields[field] : undefined;
     if (declared === undefined) return refuse(`liveWhen.${collection} names unknown field "${field}"`);
@@ -60,7 +60,7 @@ function moreGaps(model: ContentModel, completeness: Completeness | undefined, c
 
 export interface Write {
   migration: Migration;
-  rule: LiveRule;
+  rule: Exclude<LiveRule, false>;
   documentId: string;
   locale: string | undefined;
   current: ContentDocument;
