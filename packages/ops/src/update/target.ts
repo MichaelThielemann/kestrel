@@ -147,9 +147,11 @@ export interface UpdateTarget extends Target {
    * Checks the configuration {@link UpdateTarget.applyReleaseConfiguration} would apply, without changing the app or
    * keeping a value: every placeholder has a source and, with `resolveSources`, every source resolves. Rejects with
    * exit 2 for a configuration error. Resolves to a fingerprint of the configuration that changes with its text and
-   * its sources but not with their values, or null when the target applies no configuration of the release.
+   * its sources but not with their values, or null when the target applies no configuration of the release. `env` names
+   * the environment variables that configuration sets, true for one that then has a value and false for one that is
+   * then empty or gone; a target that leaves it out does not tell, and the gate only warns about a missing variable.
    */
-  checkReleaseConfiguration?(release: ReleaseSource, options: { resolveSources: boolean }): Promise<{ fingerprint: string | null }>;
+  checkReleaseConfiguration?(release: ReleaseSource, options: { resolveSources: boolean }): Promise<{ fingerprint: string | null; env?: Readonly<Record<string, boolean>> }>;
   /**
    * Compares the app's current variables with `fingerprints`, each a hex sha256 of `salt` followed by the value of the
    * variable of that name, without changing the app. A target without it leaves a restore unable to check the secret

@@ -204,13 +204,16 @@ export interface ReleaseFacts {
 /**
  * Facts the host project contributes through its upgrade plugin, written into `bundle.json`: environment names
  * whose values are secrets, those among them the stored data depends on, environment values (no secrets) of a local start,
- * the ids of the release's content migrations and the tables that hold only instance state.
+ * the variables the release does not start without, the ids of its content migrations and the tables that hold only
+ * instance state.
  */
 export interface HostFacts {
   secretEnvNames?: readonly string[];
   /** Names among `secretEnvNames` whose values the stored data depends on, such as the keys that seal second factors and known devices: a restore of a backup taken with another value asks before it changes anything. */
   storedDataSecretEnvNames?: readonly string[];
   localBootEnv?: Readonly<Record<string, string>>;
+  /** Environment variables the release refuses to start without on the platform, each with the text that says how to set it, or an empty one. A deploy that finds one missing ends before the stop. */
+  requiredEnv?: Readonly<Record<string, string>>;
   /** Ids of the content migrations the release brings; a deploy applies those the database's ledger does not hold. */
   contentMigrations?: readonly string[];
   /** Tables in which the release keeps nothing but instance state: each row is derived from other stored data, the configuration or the build, and the app writes it again after a start on an earlier state. A rollback may discard them without a question; a table that is not listed counts as stored content. An update refuses the tables it knows to hold stored content, but cannot check those of other modules. */

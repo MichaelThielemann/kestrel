@@ -51,6 +51,13 @@ export function appManifest(file: string, app: string): { text: string; vars: st
   return { text, vars };
 }
 
+/** The environment variables an entry reduced by {@link appManifest} to `text` sets, as the manifest writes them, so a value can be a placeholder; empty for an entry without `env`. */
+export function manifestEnv(text: string): Record<string, unknown> {
+  const applications: unknown = Reflect.get(Object(JSON.parse(text)), "applications");
+  const env: unknown = Array.isArray(applications) ? Reflect.get(Object(applications[0]), "env") : undefined;
+  return typeof env === "object" && env !== null ? Object.fromEntries(Object.entries(env)) : {};
+}
+
 const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 /**

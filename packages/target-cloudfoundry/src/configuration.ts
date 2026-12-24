@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import { fingerprintOf as fingerprint, type ConfigurationRestore, type RecordedConfiguration, type SecretComparison } from "@michaelthielemann/kestrel-ops";
 import { curlWithBody } from "./droplets.ts";
-import { appManifest } from "./manifest.ts";
+import { appManifest, manifestEnv } from "./manifest.ts";
 import { get, reads } from "./reads.ts";
 import { CfApiError, type CfSession } from "./session.ts";
 
@@ -18,10 +18,7 @@ async function variables(session: CfSession): Promise<Record<string, string>> {
 function manifestVarNames(session: CfSession): Set<string> {
   if (session.config.manifest === undefined) return new Set();
   const { text } = appManifest(resolve(session.deps.root, session.config.manifest), session.app);
-  const applications: unknown = Reflect.get(Object(JSON.parse(text)), "applications");
-  const env: unknown = Array.isArray(applications) ? Reflect.get(Object(applications[0]), "env") : undefined;
-  if (typeof env !== "object" || env === null) return new Set();
-  return new Set(Object.entries(env).filter(([, value]) => PLACEHOLDER.test(asText(value))).map(([name]) => name));
+  return new Set(Object.entries(manifestEnv(text)).filter(([, value]) => PLACEHOLDER.test(asText(value))).map(([name]) => name));
 }
 
 /**

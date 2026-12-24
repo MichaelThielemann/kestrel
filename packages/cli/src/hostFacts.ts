@@ -3,7 +3,7 @@ import { PLUGIN_API_VERSION, type OpsFacts, type OutdatedHost } from "@michaelth
 import { cliVersion } from "./usage.ts";
 
 /** The facts a project's host plugin contributes to the operations commands. */
-export type HostFacts = Pick<OpsFacts, "localBootEnv" | "secretEnvNames" | "storedDataSecretEnvNames" | "contentMigrations" | "instanceStateTables">;
+export type HostFacts = Pick<OpsFacts, "localBootEnv" | "requiredEnv" | "secretEnvNames" | "storedDataSecretEnvNames" | "contentMigrations" | "instanceStateTables">;
 
 async function inDirectory<T>(dir: string, body: () => Promise<T>): Promise<T> {
   const previous = process.cwd();
@@ -26,7 +26,7 @@ export async function hostFacts(root: string): Promise<{ ok: true; facts: HostFa
     const selection = await selectHostPlugin(loaded, root);
     if (!selection.ok) return selection;
     const facts = (await selection.active?.plugin.ops?.(root)) ?? {};
-    const { localBootEnv, secretEnvNames, storedDataSecretEnvNames, contentMigrations, instanceStateTables } = facts;
-    return { ok: true as const, outdated: hosts.outdated, facts: { ...(localBootEnv === undefined ? {} : { localBootEnv }), ...(secretEnvNames === undefined ? {} : { secretEnvNames }), ...(storedDataSecretEnvNames === undefined ? {} : { storedDataSecretEnvNames }), ...(contentMigrations === undefined ? {} : { contentMigrations }), ...(instanceStateTables === undefined ? {} : { instanceStateTables }) } };
+    const { localBootEnv, requiredEnv, secretEnvNames, storedDataSecretEnvNames, contentMigrations, instanceStateTables } = facts;
+    return { ok: true as const, outdated: hosts.outdated, facts: { ...(localBootEnv === undefined ? {} : { localBootEnv }), ...(requiredEnv === undefined ? {} : { requiredEnv }), ...(secretEnvNames === undefined ? {} : { secretEnvNames }), ...(storedDataSecretEnvNames === undefined ? {} : { storedDataSecretEnvNames }), ...(contentMigrations === undefined ? {} : { contentMigrations }), ...(instanceStateTables === undefined ? {} : { instanceStateTables }) } };
   });
 }

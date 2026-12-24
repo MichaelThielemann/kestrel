@@ -272,10 +272,10 @@ export class FakeUpdateTarget implements UpdateTarget {
     return { schema: "kestrel-ops/configuration@1", recordedAt: Date.now(), droplet: await this.currentDroplet(), revision: revision === undefined ? null : { guid: revision.guid, version: revision.version }, salt, env, healthCheck: { ...this.configuration.healthCheck }, memoryMb: this.configuration.memoryMb, diskMb: this.configuration.diskMb, command: this.configuration.command, instances: this.instances };
   }
 
-  async checkReleaseConfiguration(release: ReleaseSource): Promise<{ fingerprint: string | null }> {
+  async checkReleaseConfiguration(release: ReleaseSource): Promise<{ fingerprint: string | null; env?: Record<string, boolean> }> {
     if (this.configurationProblem !== null) throw new OpsError(this.configurationProblem, 2, "target");
     const found = this.releases.get(release.dir);
-    return { fingerprint: createHash("sha256").update(JSON.stringify(found?.env ?? {})).digest("hex") };
+    return { fingerprint: createHash("sha256").update(JSON.stringify(found?.env ?? {})).digest("hex"), env: Object.fromEntries(Object.entries(found?.env ?? {}).map(([name, value]) => [name, value !== null && value !== ""])) };
   }
 
   async applyReleaseConfiguration(release: ReleaseSource): Promise<void> {

@@ -7,7 +7,7 @@ import { parseConfig, type CloudFoundryConfig } from "./config.ts";
 import { mayShowComplaint, schemaFindings, shownComplaint } from "./complaint.ts";
 import { compareSecrets, readConfiguration, restoreConfiguration } from "./configuration.ts";
 import { deleteDroplet, listDroplets, listRevisions, restoreDroplet, saveDroplet } from "./droplets.ts";
-import { appManifest, withManifestFiles } from "./manifest.ts";
+import { appManifest, manifestEnv, withManifestFiles } from "./manifest.ts";
 import { installedPackages } from "./packages.ts";
 import { get as getRead, reads, runningInstances, type CfRead } from "./reads.ts";
 import { CfApiError, noJsonMessage, splitHeaders, type CfSession } from "./session.ts";
@@ -357,11 +357,11 @@ export async function targetOnRunner(raw: Record<string, unknown>, deps: TargetD
     },
 
     async checkReleaseConfiguration(_release, options) {
-      if (config.manifest === undefined) return { fingerprint: null };
+      if (config.manifest === undefined) return { fingerprint: null, env: {} };
       const { text, vars } = releaseManifest();
       if (options.resolveSources) await resolveVars(vars);
       const sources = Object.fromEntries(vars.map((name) => [name, config.vars[name] ?? null]));
-      return { fingerprint: createHash("sha256").update(JSON.stringify({ manifest: text, sources })).digest("hex") };
+      return { fingerprint: createHash("sha256").update(JSON.stringify({ manifest: text, sources })).digest("hex"), env: Object.fromEntries(Object.entries(manifestEnv(text)).map(([name, value]) => [name, value !== null && value !== ""])) };
     },
 
     async setDroplet(guid) {

@@ -72,6 +72,65 @@ describe("the deploy gate", () => {
     expect((await checkGate(ctx, ordinary, [])).configuration).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  describe("a variable the host names as required for the start", () => {
+    const ordinary = plan({ versions: { from: NEW, to: NEW } });
+    const requiredEnv = { EXAMPLE_SITE: "run setenv EXAMPLE_SITE <name of the site>", EXAMPLE_KEY: "" };
+
+    const required = async (env: Record<string, string>, release: Record<string, string | null> = {}): Promise<{ h: UpdateHarness; ctx: UpdateContext }> => {
+      const h = harness({ to: { env: release } });
+      await h.target.start();
+      const ctx = await h.context();
+      ctx.host = { requiredEnv };
+      Object.assign(h.target.configuration.env, env);
+      h.target.actions.length = 0;
+      return { h, ctx };
+    };
+
+    it("ends the deploy with exit 2 before the stop when neither the app nor the release's configuration sets it, with the fix the host names", async () => {
+      const { h, ctx } = await required({});
+      const ended = await deploy(ctx);
+      expect(ended).toMatchObject({ exitCode: 2, state: "untouched" });
+      expect(ended.message).toBe("the deploy stopped at gate before the app was stopped; production is unchanged: the app has no value for EXAMPLE_SITE, EXAMPLE_KEY, and the configuration of the release sets none, so the release would refuse to start after the stop");
+      expect(ended.notes?.hint).toBe("run setenv EXAMPLE_SITE <name of the site>; set EXAMPLE_KEY on the app of prod, or in the configuration of the release");
+      expect(h.target.actions).toEqual([]);
+      expect((await h.target.status()).state).toBe("started");
+    });
+
+    it("counts an empty value as none, also of a variable kept as a fingerprint, and one the release's configuration empties or removes", async () => {
+      for (const [env, release, missing] of [
+        [{ EXAMPLE_SITE: "", EXAMPLE_KEY: "k" }, {}, "EXAMPLE_SITE"],
+        [{ EXAMPLE_SITE: "main", EXAMPLE_KEY: "" }, {}, "EXAMPLE_KEY"],
+        [{ EXAMPLE_SITE: "main", EXAMPLE_KEY: "k" }, { EXAMPLE_SITE: "" }, "EXAMPLE_SITE"],
+        [{ EXAMPLE_SITE: "main", EXAMPLE_KEY: "k" }, { EXAMPLE_KEY: null }, "EXAMPLE_KEY"],
+      ] as const) {
+        const { h, ctx } = await required(env, release);
+        h.target.vaultNames.add("EXAMPLE_KEY");
+        const error = await refusal(checkGate(ctx, ordinary, []));
+        expect(error.exitCode).toBe(2);
+        expect(error.message).toContain(`the app has no value for ${missing}, and`);
+      }
+    });
+
+    it("lets the deploy through when the app or the release's configuration sets it, and reads nothing for a host that names none", async () => {
+      const { ctx } = await required({ EXAMPLE_KEY: "k" }, { EXAMPLE_SITE: "main" });
+      expect((await checkGate(ctx, ordinary, [])).ordinary).toBe(true);
+      const { h, ctx: plain } = await required({});
+      plain.host = {};
+      h.target.readConfiguration = async () => Promise.reject(new Error("read without a need"));
+      expect((await checkGate(plain, ordinary, [])).ordinary).toBe(true);
+    });
+
+    it("only warns when the target does not tell which variables the release's configuration sets", async () => {
+      const { h, ctx } = await required({ EXAMPLE_KEY: "k" });
+      h.target.checkReleaseConfiguration = async () => ({ fingerprint: "0".repeat(64) });
+      expect((await checkGate(ctx, ordinary, [])).ordinary).toBe(true);
+      expect(h.output.warn).toContain("the app has no value for EXAMPLE_SITE, and the target does not tell whether the configuration of the release sets one; without one the release refuses to start after the stop");
+      expect(h.output.hints).toContain("run setenv EXAMPLE_SITE <name of the site>");
+      h.target.checkReleaseConfiguration = async () => ({ fingerprint: null });
+      expect((await refusal(checkGate(ctx, ordinary, []))).exitCode).toBe(2);
+    });
+  });
+
   it("refuses a pending storage migration without a matching receipt, also when the versions stay", async () => {
     const ctx = await harness().context();
     expect((await refusal(checkGate(ctx, plan({ versions: { from: NEW, to: NEW }, storage: pending }), []))).exitCode).toBe(1);

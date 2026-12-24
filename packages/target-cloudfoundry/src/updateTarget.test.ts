@@ -68,9 +68,18 @@ describe("the Cloud Foundry target as an update target", () => {
     expect(checked?.fingerprint).not.toBe(statically?.fingerprint);
     writeFileSync(join(root, "manifest.yml"), "applications:\n- name: site-api\n  env:\n    KESTREL_DEVICE_KEY: ((device-key))\n    OTHER: value\n");
     expect((await resolving.checkReleaseConfiguration?.({ dir: root }, { resolveSources: true }))?.fingerprint).not.toBe(checked?.fingerprint);
-    expect(await (await target()).checkReleaseConfiguration?.({ dir: root }, { resolveSources: true })).toEqual({ fingerprint: null });
+    expect(await (await target()).checkReleaseConfiguration?.({ dir: root }, { resolveSources: true })).toEqual({ fingerprint: null, env: {} });
     expect(cf.applied).toHaveLength(0);
     expect(cf.actions).toEqual([]);
+  });
+
+  it("names the variables the release's manifest sets and whether each has a value, never the value", async () => {
+    writeFileSync(join(root, "manifest.yml"), "applications:\n- name: site-api\n  env:\n    PLAIN: value\n    COUNT: 0\n    EMPTY: ''\n    UNSET: null\n    DEVICE_KEY: ((device-key))\n- name: other\n  env:\n    ELSEWHERE: value\n");
+    const release = await target({ manifest: "manifest.yml", vars: { "device-key": { env: "DEVICE_KEY" } } });
+    const env = async (): Promise<unknown> => (await release.checkReleaseConfiguration?.({ dir: root }, { resolveSources: false }))?.env;
+    expect(await env()).toEqual({ PLAIN: true, COUNT: true, EMPTY: false, UNSET: false, DEVICE_KEY: true });
+    writeFileSync(join(root, "manifest.yml"), "applications:\n- name: site-api\n");
+    expect(await env()).toEqual({});
   });
 
   it("lets a test add API routes and subcommands to the fake platform, with request bodies read from a file", async () => {

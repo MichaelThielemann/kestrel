@@ -4,6 +4,7 @@ import { stableList } from "../store.ts";
 import { updateKeys } from "./layout.ts";
 import { retirePending } from "./journal.ts";
 import { needsReceipt, planHash as hashOf, sameVersions } from "./plan.ts";
+import { refuseMissingEnv } from "./requiredEnv.ts";
 import { nextCommandNow } from "./status.ts";
 import type { TargetPreflight } from "./target.ts";
 import { OPEN_STATES, type UpdateContext, type UpdatePlan, type UpdateReceipt, type UpdateRun } from "./types.ts";
@@ -66,9 +67,9 @@ export async function findReceipt(ctx: UpdateContext, planHash: string, to: Read
 /**
  * Lets a deploy through or refuses it before anything changes, with exit 1 when the target's preflight throws because
  * the platform does not answer a request the later steps make, with exit 2 for a target that cannot check readiness
- * ({@link TargetPreflight.readinessChecked} false), for pending content migrations without `update.localBoot` and for
- * a release configuration the target refuses (`UpdateTarget.checkReleaseConfiguration`, its sources resolved), and
- * otherwise with exit 1: a running app whose readiness check cannot be made from this machine, with
+ * ({@link TargetPreflight.readinessChecked} false), for pending content migrations without `update.localBoot`, for
+ * a release configuration the target refuses (`UpdateTarget.checkReleaseConfiguration`, its sources resolved) and for
+ * a variable the release needs to start and would not have ({@link refuseMissingEnv}), and otherwise with exit 1: a running app whose readiness check cannot be made from this machine, with
  * `update.refuseUnreachableReadiness` (without it the gate warns), a version change or a pending storage
  * migration without a matching receipt, more than one instance (desired or running), an active deployment of the
  * platform, or any of the `earlier` deploy runs of this environment (oldest first) in an open state (`deploying`,
@@ -82,7 +83,8 @@ export async function checkGate(ctx: UpdateContext, plan: UpdatePlan, earlier: r
   if (preflight.activeDeployment !== null) throw new OpsError(`a deployment of the platform is in progress (${preflight.activeDeployment}), such as a rolling push`, 1, "gate", { hint: fixedText`wait until it has ended` });
   if (preflight.readinessChecked === false) throw new OpsError(UNCHECKED_READINESS, 2, "gate");
   if (plan.content.length > 0 && ctx.update.localBoot === undefined) throw new OpsError(`${plan.content.length} content migration(s) are pending (${plan.content.join(", ")}), but update.localBoot is not set, so the deploy could not apply them after the stop`, 2, "gate", { hint: LOCAL_BOOT_HINT });
-  const configuration = (await ctx.target.checkReleaseConfiguration?.({ dir: ctx.release.dir }, { resolveSources: true }))?.fingerprint ?? null;
+  const release = (await ctx.target.checkReleaseConfiguration?.({ dir: ctx.release.dir }, { resolveSources: true })) ?? null;
+  await refuseMissingEnv(ctx, release);
   const unreachable = await unreachableReadiness(ctx, preflight);
   if (unreachable !== null) {
     if (ctx.update.refuseUnreachableReadiness === true) throw new OpsError(`${unreachable}; update.refuseUnreachableReadiness is set, so the deploy ends before the stop`, 1, "gate");
@@ -100,5 +102,5 @@ export async function checkGate(ctx: UpdateContext, plan: UpdatePlan, earlier: r
     const why = plan.storage.length > 0 ? `${plan.storage.length} storage migration(s) pending` : "the versions change";
     throw new OpsError(fixedText`no receipt of update prepare matches this deploy (${why}, plan ${planHash.slice(0, 12)}), so nothing shows that its migrations run on the stored data`, 1, "gate", { hint: fixedText`run update prepare --env ${literal(ctx.envName)} for this release, then deploy what it was run with` });
   }
-  return { receipt, ordinary, planHash, preflight, accepts: previous?.state === "verified" ? previous.runId : null, configuration };
+  return { receipt, ordinary, planHash, preflight, accepts: previous?.state === "verified" ? previous.runId : null, configuration: release?.fingerprint ?? null };
 }

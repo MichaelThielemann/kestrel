@@ -750,6 +750,13 @@ section and later are checked against the rule reference.
 - `media-default`: the failure of `media.reconcile` and `media.reconcileDelete` has `details.untried`, the number of files
   it did not try to delete.
 - `transfer-default`: `TRANSFER_LIMITS` lists the values of `details.limit` and `failure.limit`.
+- `ops`, `upgrade`, `cli`, `target-cloudfoundry`: the optional `requiredEnv` in what the `ops` hook of a host plugin
+  returns names the variables the project does not start without, each with the text that says how to set it. `kestrel
+  update deploy` ends with exit 2 while the app keeps running when such a variable would have no value after the swap,
+  and shows that text. Until now a variable that was set for the rehearsal and forgotten on the platform showed only
+  after the stop, when the new release refused to start. The optional `env` of what
+  `UpdateTarget.checkReleaseConfiguration` resolves to names the variables the configuration of the release sets; for a
+  target without it the deploy only warns. A project with `replication-sqlite` names the variable it reads `siteId` from.
 - `ops`, `upgrade`, `cli`: the optional `instanceStateTables` in what the `ops` hook of a host plugin returns names the
   tables that hold only instance state, such as the outcome of a render. When an update fails its verification and the new
   release changed nothing but these, login sessions and added audit entries, it goes back on its own, where any such row

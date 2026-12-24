@@ -1047,6 +1047,17 @@ of the blobstore's credentials, since a value stored beside them travels with a 
 nothing. Do not derive it from the site address: the address is the setting that is corrected or moves, and every
 change would stop the start.
 
+Set the value on the platform before the update. `kestrel update deploy` cannot know which variable a project reads it
+from, so a host plugin names that variable in the new `requiredEnv` of its `ops` hook, with the text that says how to
+set it. A deploy that finds it neither on the app nor in the configuration of the release then ends with exit 2 before
+it stops the app; without the entry the app is stopped first, and the new release refuses to start.
+
+```ts
+ops: () => ({
+  requiredEnv: { REPLICA_SITE: "set REPLICA_SITE on the app to a name of this site that no other environment has" },
+});
+```
+
 The first start with `siteId` takes over a replica that has no `<prefix>replica.json`, which includes every replica
 written before 7.0, writes the file and logs one line. From then on a start with another `siteId` fails before it
 restores or writes anything. A deliberate move, such as a new domain, replaces the file with
@@ -2279,7 +2290,9 @@ classification never imports a plugin.
 - `ops?(root): OpsFacts | undefined | Promise<…>` — what the operations tooling (backup, restore,
   update) needs about a project it cannot read from a `kestrel.config.ts`: `readyPath` (the path that
   answers 200 once a started instance serves requests), `localBootEnv` (variables without secrets for
-  a local start of the project), `exportChecks` (paths inside the static export that must exist once
+  a local start of the project), `requiredEnv` (the variables the project refuses to start without on the
+  platform, each with the text that says how to set it, which an update shows when one is missing there and
+  then ends before it stops the app), `exportChecks` (paths inside the static export that must exist once
   the project has rendered again), `blobstoreFromEnv(env)` and `databaseFile(env)` (the blob store
   entry and the database file the project builds from an environment passed as a plain map, never
   `process.env`), `secretEnvNames` (variables the tooling never prints, logs or puts on a command line),
