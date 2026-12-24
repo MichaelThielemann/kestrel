@@ -1700,6 +1700,9 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `core`: when the `attach` hook of a module throws, `boot()` calls the detach functions of the modules attached before it,
+  then tears down. Their timers and observers kept running in a process that went on after the failed boot. A detach
+  function that throws is logged and no longer keeps `stop()` from tearing the modules down.
 - `site-default`: the refusal of a translation that would go live with its own slug while a required translated field is
   empty (`translationIncomplete`) named neither the field nor, for a caller that reads `details.reason`, a cause. It now
   carries `details.reason` `incomplete` with `locale`, `gaps` and `total`, as the refusal of `content.complete` does, for

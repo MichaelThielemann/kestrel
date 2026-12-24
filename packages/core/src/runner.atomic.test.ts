@@ -246,21 +246,21 @@ describe("runPipeline: the end of an atomic group for observers", () => {
   it("reports a commit and a rollback once each, and nothing about the run or its caller", async () => {
     const committed = await groupEnds([pass], realScope([]));
     const rolledBack = await groupEnds([pass, refuse], realScope([]));
-    expect(committed).toEqual([{ pipeline: "p", group: 1, at: expect.any(Number) as unknown, waitMs: expect.any(Number) as unknown, holdMs: expect.any(Number) as unknown, verdict: "commit" }]);
+    expect(committed).toEqual([{ pipeline: "p", group: 1, waitMs: expect.any(Number) as unknown, holdMs: expect.any(Number) as unknown, verdict: "commit" }]);
     expect(rolledBack).toMatchObject([{ verdict: "rollback" }]);
-    expect(Object.keys(rolledBack[0]!).sort()).toEqual(["at", "group", "holdMs", "pipeline", "verdict", "waitMs"]);
+    expect(Object.keys(rolledBack[0]!).sort()).toEqual(["group", "holdMs", "pipeline", "verdict", "waitMs"]);
   });
 
   it("reports the phase a scope failed in, without a hold time when the group never began", async () => {
     for (const phase of ["commit", "rollback", "timeout"] as const) {
       const [event, ...more] = await groupEnds([pass], failing(phase));
       expect(more).toEqual([]);
-      expect(Object.keys(event!).sort()).toEqual(["at", "failed", "group", "holdMs", "pipeline", "waitMs"]);
+      expect(Object.keys(event!).sort()).toEqual(["failed", "group", "holdMs", "pipeline", "waitMs"]);
       expect(event!.failed).toBe(phase);
     }
     const [begin, ...more] = await groupEnds([pass], failing("begin"));
     expect(more).toEqual([]);
-    expect(Object.keys(begin!).sort()).toEqual(["at", "failed", "group", "pipeline", "waitMs"]);
+    expect(Object.keys(begin!).sort()).toEqual(["failed", "group", "pipeline", "waitMs"]);
     expect(begin!.failed).toBe("begin");
   });
 
@@ -270,7 +270,7 @@ describe("runPipeline: the end of an atomic group for observers", () => {
       throw new Error("the provider broke");
     });
     expect(seen).toHaveLength(1);
-    expect(Object.keys(seen[0]!).sort()).toEqual(["at", "group", "holdMs", "pipeline", "waitMs"]);
+    expect(Object.keys(seen[0]!).sort()).toEqual(["group", "holdMs", "pipeline", "waitMs"]);
   });
 
   it("splits the wait for the scope from the time the group held it, the commit included", async () => {
@@ -288,7 +288,7 @@ describe("runPipeline: the end of an atomic group for observers", () => {
       };
       const ends = groupEnds([slow], scope);
       await vi.advanceTimersByTimeAsync(200);
-      expect(await ends).toEqual([{ pipeline: "p", group: 1, at: 1000, waitMs: 30, holdMs: 57, verdict: "commit" }]);
+      expect(await ends).toEqual([{ pipeline: "p", group: 1, waitMs: 30, holdMs: 57, verdict: "commit" }]);
     } finally {
       vi.useRealTimers();
     }

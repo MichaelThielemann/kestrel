@@ -164,7 +164,7 @@ describe("insights aggregation", () => {
 
   it("counts the ends of a group per pipeline and number, by verdict and by the phase the store failed in", () => {
     const insights = createInsights({ now: () => 0, processStartedAt: 0, sampleSize: 3 });
-    const end = (event: Partial<GroupEndEvent>) => insights.observer.groupEnd!({ pipeline: "save", group: 1, at: 0, waitMs: 1, ...event });
+    const end = (event: Partial<GroupEndEvent>) => insights.observer.groupEnd!({ pipeline: "save", group: 1, waitMs: 1, ...event });
     end({ holdMs: 500, verdict: "commit" });
     end({ holdMs: 10, waitMs: 70, verdict: "commit" });
     end({ holdMs: 20, verdict: "rollback" });
@@ -183,7 +183,7 @@ describe("insights aggregation", () => {
 
   it("has times of zero for a group that never began", () => {
     const insights = createInsights({ now: () => 0, processStartedAt: 0 });
-    insights.observer.groupEnd!({ pipeline: "save", group: 1, at: 0, waitMs: 15000, failed: "begin" });
+    insights.observer.groupEnd!({ pipeline: "save", group: 1, waitMs: 15000, failed: "begin" });
     expect(insights.stats().groups).toMatchObject([{ count: 1, holdP50Ms: 0, holdP95Ms: 0, holdMaxMs: 0, waitMaxMs: 15000 }]);
   });
 

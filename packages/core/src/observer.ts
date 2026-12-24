@@ -43,16 +43,11 @@ export interface StepEndEvent extends StepStartEvent {
   outcome: StepLog["outcome"];
 }
 
-/**
- * The end of one atomic group. It names the pipeline and nothing about the run, its request or its caller, so what an
- * observer keeps of it cannot be traced to a person.
- */
+/** The end of one atomic group. It names the pipeline, not the run, its request or its caller. */
 export interface GroupEndEvent {
   pipeline: string;
   /** The 1-based ordinal of the group inside the pipeline. */
   group: number;
-  /** When the runner asked for the scope, in epoch milliseconds. */
-  at: number;
   /** From asking for the scope to the start of the group, or to the answer of a scope that never started it. */
   waitMs: number;
   /** From the start of the group to the answer of the scope, commit or rollback included; absent when the group never started. */

@@ -224,7 +224,7 @@ export interface Introspection {
   health: () => InstanceHealth;
   /**
    * The {@link ModuleUsage} of every module that declares `usage()`, synchronously and with no I/O; a module without the
-   * hook, or whose hook throws, is left out. Optional, so an `Introspection` built by hand still serves as one; the
+   * hook, or whose hook throws or answers something else, is left out. Optional, so an `Introspection` built by hand still serves as one; the
    * core always provides it.
    */
   usage?: () => Array<{ module: string } & ModuleUsage>;

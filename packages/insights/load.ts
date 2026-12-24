@@ -1,6 +1,7 @@
 import { totalmem } from "node:os";
 import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import type { ModuleUsage, ModuleWaits } from "@michaelthielemann/kestrel";
+import { errorCodeOf, errorData, logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { Load, LoadSample } from "@michaelthielemann/kestrel-contracts/insights2";
 
 /** How often a sample ends. */
@@ -164,42 +165,62 @@ export const processReadings: ProcessReadings = {
   watchLoopDelay,
 };
 
-function totalOf(usages: readonly ModuleUsage[]): ModuleUsage {
-  const total: ModuleUsage = { busyMs: 0, waits: { count: 0, over10Ms: 0, timedOut: 0, totalMs: 0, maxMs: 0 } };
-  for (const { busyMs, waits } of usages) {
-    total.busyMs += busyMs;
-    total.waits.count += waits.count;
-    total.waits.over10Ms += waits.over10Ms;
-    total.waits.timedOut += waits.timedOut;
-    total.waits.totalMs += waits.totalMs;
-    total.waits.maxMs = Math.max(total.waits.maxMs, waits.maxMs);
+function totalOf(all: Iterable<ModuleWaits>): ModuleWaits {
+  const total: ModuleWaits = { count: 0, over10Ms: 0, timedOut: 0, totalMs: 0, maxMs: 0 };
+  for (const waits of all) {
+    total.count += waits.count;
+    total.over10Ms += waits.over10Ms;
+    total.timedOut += waits.timedOut;
+    total.totalMs += waits.totalMs;
+    total.maxMs = Math.max(total.maxMs, waits.maxMs);
   }
   return total;
+}
+
+type ModuleUsages = ReadonlyArray<{ module: string } & ModuleUsage>;
+
+interface Counters {
+  ms: number;
+  cpuMs: number;
+  loopActiveMs: number;
+  busyMs: ReadonlyMap<string, number>;
+}
+
+function busyBetween(from: Counters, to: Counters): number {
+  let sum = 0;
+  for (const [module, busyMs] of to.busyMs) sum += Math.max(0, busyMs - (from.busyMs.get(module) ?? busyMs));
+  return sum;
 }
 
 export interface LoadMonitorDeps {
   /** Epoch milliseconds, for the end of a sample. */
   now: () => number;
+  logger: Logger;
   readings?: ProcessReadings | undefined;
 }
 
-/** Measures the process between `start` and the function it returns, one sample per {@link SAMPLE_MS}. */
+/**
+ * Measures the process between `start` and the function it returns, one sample per {@link SAMPLE_MS}. None of its methods
+ * throws: a sample that cannot be taken is left out, and its cause is logged once.
+ */
 export class LoadMonitor {
   private readonly now: () => number;
+  private readonly logger: Logger;
   private readonly readings: ProcessReadings;
   private readonly history = new LoadHistory();
   private readonly limitBytes: number | null;
-  private peakRssBytes: number;
+  private readonly logged = new Set<string>();
+  private readonly waits = new Map<string, ModuleWaits>();
+  private peakRssBytes = 0;
   private groupShareOver50 = 0;
   private heldMs = 0;
-  private waits: ModuleWaits = totalOf([]).waits;
-  private usage: () => readonly ModuleUsage[] = () => [];
+  private usage: () => ModuleUsages = () => [];
 
-  constructor({ now, readings = processReadings }: LoadMonitorDeps) {
+  constructor({ now, logger, readings = processReadings }: LoadMonitorDeps) {
     this.now = now;
+    this.logger = logger;
     this.readings = readings;
     this.limitBytes = readings.limitBytes();
-    this.peakRssBytes = readings.memory().rss;
   }
 
   /** Counts a group in the sample it ends in. */
@@ -207,49 +228,72 @@ export class LoadMonitor {
     this.heldMs += holdMs;
   }
 
-  start(usage: () => readonly ModuleUsage[]): () => void {
+  start(usage: () => ModuleUsages): () => void {
     this.usage = usage;
     const delay = this.readings.watchLoopDelay();
-    let last = this.counters(0);
+    this.attempt(() => this.readMemory());
+    let last = this.attempt(() => this.counters());
     this.heldMs = 0;
     const timer = setInterval(() => {
-      const next = this.counters(last.busyMs);
-      this.endSample(last, next, delay.read());
-      last = next;
+      const from = last;
+      const heldMs = this.heldMs;
+      this.heldMs = 0;
+      last = this.attempt(() => this.counters());
+      const to = last;
+      const late = this.attempt(() => delay.read());
+      if (from !== undefined && to !== undefined && late !== undefined) this.attempt(() => this.addSample(from, to, late, heldMs));
     }, SAMPLE_MS);
     timer.unref();
     return () => {
       clearInterval(timer);
       delay.stop();
-      this.readUsage();
+      this.attempt(() => this.readUsage());
       this.usage = () => [];
     };
   }
 
   load(): Load {
-    this.readUsage();
-    return { limitBytes: this.limitBytes, peakRssBytes: this.peakRssBytes, waits: { ...this.waits }, groupShareOver50: this.groupShareOver50, recent: this.history.recent(), sinceStart: this.history.sinceStart() };
+    this.attempt(() => this.readUsage());
+    return { limitBytes: this.limitBytes, peakRssBytes: this.peakRssBytes, waits: totalOf(this.waits.values()), groupShareOver50: this.groupShareOver50, recent: this.history.recent(), sinceStart: this.history.sinceStart() };
   }
 
-  private readUsage(): number {
+  private attempt<T>(work: () => T): T | undefined {
+    try {
+      return work();
+    } catch (error) {
+      const data = errorData(error);
+      if (!this.logged.has(data.error)) {
+        this.logged.add(data.error);
+        const code = errorCodeOf(error);
+        if (code === "EMFILE" || code === "ENFILE") logWarn(this.logger, "insights/default: a minute is missing in the load, because the process has no file descriptor left to read its memory with", { hint: "raise the limit of open files (ulimit -n), or find what keeps so many open; the next minute is measured again, and this line comes once", ...data });
+        else logWarn(this.logger, "insights/default: a minute is missing in the load, because the process could not be measured", { hint: "the cause is in error and stack; the next minute is measured again, and this line comes once per cause", ...data });
+      }
+      return undefined;
+    }
+  }
+
+  private readMemory(): ReturnType<ProcessReadings["memory"]> {
+    const memory = this.readings.memory();
+    this.peakRssBytes = Math.max(this.peakRssBytes, memory.rss);
+    return memory;
+  }
+
+  private readUsage(): ReadonlyMap<string, number> {
     const usages = this.usage();
-    const { busyMs, waits } = totalOf(usages);
-    if (usages.length > 0) this.waits = waits;
-    return busyMs;
+    for (const { module, waits } of usages) this.waits.set(module, waits);
+    return new Map(usages.map(({ module, busyMs }) => [module, busyMs]));
   }
 
-  private counters(busyBefore: number): { ms: number; cpuMs: number; loopActiveMs: number; busyMs: number } {
-    return { ms: this.readings.now(), cpuMs: this.readings.cpuMs(), loopActiveMs: this.readings.loopActiveMs(), busyMs: Math.max(busyBefore, this.readUsage()) };
+  private counters(): Counters {
+    return { ms: this.readings.now(), cpuMs: this.readings.cpuMs(), loopActiveMs: this.readings.loopActiveMs(), busyMs: this.readUsage() };
   }
 
-  private endSample(last: ReturnType<LoadMonitor["counters"]>, next: ReturnType<LoadMonitor["counters"]>, delay: { p99Ms: number; maxMs: number }): void {
-    const ms = next.ms - last.ms;
+  private addSample(from: Counters, to: Counters, late: { p99Ms: number; maxMs: number }, heldMs: number): void {
+    const ms = to.ms - from.ms;
     if (ms <= 0) return;
-    const { rss, heapUsed, external } = this.readings.memory();
-    const groupShare = this.heldMs / ms;
-    this.heldMs = 0;
-    this.peakRssBytes = Math.max(this.peakRssBytes, rss);
+    const { rss, heapUsed, external } = this.readMemory();
+    const groupShare = heldMs / ms;
     if (groupShare > 0.5) this.groupShareOver50 += 1;
-    this.history.add({ at: this.now(), ms, rssBytes: rss, heapUsedBytes: heapUsed, externalBytes: external, cpuShare: (next.cpuMs - last.cpuMs) / ms, loopShare: (next.loopActiveMs - last.loopActiveMs) / ms, loopDelayP99Ms: delay.p99Ms, loopDelayMaxMs: delay.maxMs, groupShare, busyShare: (next.busyMs - last.busyMs) / ms });
+    this.history.add({ at: this.now(), ms, rssBytes: rss, heapUsedBytes: heapUsed, externalBytes: external, cpuShare: (to.cpuMs - from.cpuMs) / ms, loopShare: (to.loopActiveMs - from.loopActiveMs) / ms, loopDelayP99Ms: late.p99Ms, loopDelayMaxMs: late.maxMs, groupShare, busyShare: busyBetween(from, to) / ms });
   }
 }

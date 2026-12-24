@@ -9,6 +9,7 @@ import { configSchema, type KestrelConfig, type KestrelConfigInput } from "./def
 import { stepPrefix, type ContractLookup, type Deps, type EventEntry, type InstanceHealth, type Introspection, type ModuleDefinition, type StepDescription, type StepDescriptions } from "./defineModule.ts";
 import { moduleWarningChannel, type BootWarning, type UnwrittenOptionalReadWarning } from "./bootWarning.ts";
 import { eventsFromConfig, warnUnemittedEvents } from "./emits.ts";
+import { detachAll } from "./detach.ts";
 import { moduleStateReader } from "./moduleState.ts";
 import { buildManifest, type Manifest } from "./describe.ts";
 import { pipelineSteps, type PipelineDefinition } from "./definePipeline.ts";
@@ -294,6 +295,7 @@ interface EngineState {
   ordered: ModuleDefinition[];
   instances: Map<ModuleDefinition, unknown>;
   notChecked: NotChecked[];
+  stoppers: Array<() => void>;
 }
 
 interface EngineCore {
@@ -310,7 +312,6 @@ interface EngineCore {
   config: KestrelConfig;
   root: string;
   hub: ReturnType<typeof createObserverHub>;
-  stoppers: Array<() => void>;
   runs: ActiveRunTracker;
 }
 
@@ -667,7 +668,6 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
   const channel = moduleWarningChannel(warnings, () => manifest, logger);
 
   const shouldAttach = !sink.collecting || (errors.length === 0 && notSetUp.size === 0);
-  const stoppers: Array<() => void> = [];
   if (shouldAttach) {
     for (const mod of ordered) {
       if (!mod.attach || notSetUp.has(mod)) continue;
@@ -678,7 +678,7 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
         sink.fail("attach-failed", mod.name, `attach() threw: ${thrownMessage(err)}`);
         continue;
       }
-      if (typeof detach === "function") stoppers.push(detach);
+      if (typeof detach === "function") state.stoppers.push(detach);
     }
     channel.close();
   } else {
@@ -687,24 +687,24 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
     }
   }
 
-  return { introspection, contracts, steps, pipelines, routes, crons, events, eventHook, atomicScope, warnings, config, root, hub, stoppers, runs };
+  return { introspection, contracts, steps, pipelines, routes, crons, events, eventHook, atomicScope, warnings, config, root, hub, runs };
 }
 
 export async function boot(input: BootInput): Promise<Kestrel> {
   const logger = input.logger ?? consoleLogger;
-  const state: EngineState = { ordered: [], instances: new Map(), notChecked: [] };
+  const state: EngineState = { ordered: [], instances: new Map(), notChecked: [], stoppers: [] };
   let core: EngineCore | undefined;
   try {
     core = await runEngine(input, throwSink(), "all", [], state);
   } catch (err) {
+    detachAll(state.stoppers, logger);
     await teardownAll(state.ordered, state.instances, logger);
     throw err;
   }
   if (core === undefined) throw new Error("unreachable: boot() always either throws or fully resolves");
 
-  const { introspection, contracts, steps, pipelines, routes, crons, events, eventHook, atomicScope, warnings, config, hub, stoppers, runs } = core;
-  const instances = state.instances;
-  const ordered = state.ordered;
+  const { introspection, contracts, steps, pipelines, routes, crons, events, eventHook, atomicScope, warnings, config, hub, runs } = core;
+  const { instances, ordered, stoppers } = state;
   const validateOutput = input.validateOutput ?? false;
   const run = (name: string, ctxInput: ContextInput): Promise<RunResult> => {
     const pipeline = pipelines.get(name);
@@ -782,7 +782,7 @@ export async function boot(input: BootInput): Promise<Kestrel> {
         s.closeAllConnections();
         await closing;
       }
-      for (const stop of stoppers.splice(0)) stop();
+      detachAll(stoppers, logger);
       if (!torndown) {
         torndown = true;
         await teardownAll(ordered, instances, logger);
@@ -809,16 +809,17 @@ export async function checkBoot(input: BootInput, options: CheckBootOptions): Pr
   const selector: SetupSelector = options.setup === "all" || options.setup === "none" ? options.setup : new Set(options.setup.only);
   const errors: BootProblem[] = [];
   const sink = collectSink(errors);
-  const state: EngineState = { ordered: [], instances: new Map(), notChecked: [] };
+  const state: EngineState = { ordered: [], instances: new Map(), notChecked: [], stoppers: [] };
   let core: EngineCore | undefined;
   try {
     core = await runEngine(input, sink, selector, errors, state);
   } catch (err) {
+    detachAll(state.stoppers, logger);
     await teardownAll(state.ordered, state.instances, logger);
     throw err;
   }
   const manifest = core?.introspection.describe();
-  for (const stop of core?.stoppers ?? []) stop();
+  detachAll(state.stoppers, logger);
   await teardownAll(state.ordered, state.instances, logger);
   return { errors, warnings: core?.warnings ?? [], notChecked: state.notChecked, ...(manifest === undefined ? {} : { manifest }) };
 }

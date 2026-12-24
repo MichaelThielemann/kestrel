@@ -200,7 +200,8 @@ connection. It is synchronous, does no I/O and returns a `ModuleUsage`, counters
 grow: `busyMs`, how long its calls ran on the thread of the event loop, and `waits`
 (`{ count, over10Ms, timedOut, totalMs, maxMs }`), how long the calls outside an atomic group
 waited for their turn. `kestrel.usage()` lists `{ module, ...ModuleUsage }` for every module that
-declares the hook. A hook that throws leaves its module out, and the error is logged once per module.
+declares the hook. A hook that throws, or answers something else than these numbers, leaves its own module out and no
+other, and that is logged once per module.
 The counters say nothing about who caused the calls.
 
 ## Errors loud and cheap – four levels

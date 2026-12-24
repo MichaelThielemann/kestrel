@@ -169,7 +169,7 @@ const LOAD_SAMPLE: JsonSchema = {
   description: "What the process used in one stretch of time. In a merged one the shares are the mean, memory and delays the highest",
   properties: {
     at: described("When it ended, in epoch milliseconds"),
-    ms: described("How long it was, as measured"),
+    ms: described("How long it was, as measured. It began at at - ms; where that is later than the end of the one before, the time between could not be measured"),
     rssBytes: described("Resident memory of the process at its end"),
     heapUsedBytes: NUMBER,
     externalBytes: described("Memory held outside the heap, such as buffers"),
@@ -206,8 +206,8 @@ export default defineModule({
   requires: [],
   configSchema,
 
-  async setup(config): Promise<InsightsDefault> {
-    return createInsights({ recentFailureSize: config.recentFailures });
+  async setup(config, { logger }): Promise<InsightsDefault> {
+    return createInsights({ recentFailureSize: config.recentFailures, logger });
   },
 
   attach: (insights, kestrel) => insights.attach(kestrel),

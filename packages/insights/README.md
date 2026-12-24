@@ -36,7 +36,9 @@ merged, so a busy hour stays visible after it has left `recent`.
 What it leaves out: work in other processes, such as pictures rendered in a process of their own, and statements on a
 connection no module counts, such as the one of `replication/sqlite`. Everything is kept per process; no field names an
 account, a role, an address, a request, a run or a pipeline.
-Measuring costs less than 0.2 % of a core for the event loop and less than 50 µs a minute for a sample.
+A minute the process cannot be measured in, for example because it has no file descriptor left, is missing: the next
+sample begins (`at - ms`) after the end of the one before. The cause is logged once, and the server runs on. A module whose
+`usage()` hook fails is left out of `busyShare` until it answers again, and `waits` keeps what it reported last.
 
 Every config variable in the manifest carries its effective value: `value` is what the config sets,
 otherwise the default, `null` when nothing applies, and `status` says which of the two it is. The

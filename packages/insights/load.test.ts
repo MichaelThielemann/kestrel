@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { boot, defineModule, silentLogger, type Introspection, type ModuleUsage, type ModuleWaits } from "@michaelthielemann/kestrel";
+import { boot, defineModule, silentLogger, type Introspection, type Logger, type ModuleUsage, type ModuleWaits } from "@michaelthielemann/kestrel";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { LoadSample } from "@michaelthielemann/kestrel-contracts/insights2";
 import { z } from "zod";
 import { createInsights } from "./impl.ts";
@@ -32,6 +33,14 @@ describe("the history of the load", () => {
     expect(series[180]).toMatchObject({ at: 361 * MINUTE, ms: MINUTE });
     expect(history.recent()).toHaveLength(60);
     expect(history.recent().every((s) => s.ms === MINUTE)).toBe(true);
+  });
+
+  it("keeps a gap in front of a merged entry that holds the sample after it", () => {
+    const history = new LoadHistory();
+    for (let i = 1; i <= 361; i++) history.add(sample({ at: (i < 100 ? i : i + 5) * MINUTE }));
+    const [before, after] = history.sinceStart().slice(48, 50);
+    expect(before).toMatchObject({ at: 98 * MINUTE });
+    expect(after).toMatchObject({ at: 105 * MINUTE, ms: 2 * MINUTE });
   });
 
   it("weighs the shares of merged samples by their length", () => {
@@ -83,14 +92,19 @@ describe("the readings of the process", () => {
   });
 });
 
+const EMFILE = Object.assign(new Error("EMFILE: too many open files, uv_resident_set_memory"), { code: "EMFILE" });
 const NO_WAITS: ModuleWaits = { count: 0, over10Ms: 0, timedOut: 0, totalMs: 0, maxMs: 0 };
 
 function fakeProcess() {
-  const at = { now: 0, rss: 100, cpuMs: 0, loopActiveMs: 0, p99Ms: 0, maxMs: 0, watching: 0 };
+  const at: { now: number; rss: number | Error; cpuMs: number | Error; loopActiveMs: number; p99Ms: number; maxMs: number; watching: number } = { now: 0, rss: 100, cpuMs: 0, loopActiveMs: 0, p99Ms: 0, maxMs: 0, watching: 0 };
+  const read = (value: number | Error): number => {
+    if (value instanceof Error) throw value;
+    return value;
+  };
   const readings: ProcessReadings = {
     now: () => at.now,
-    memory: () => ({ rss: at.rss, heapUsed: 50, external: 10 }),
-    cpuMs: () => at.cpuMs,
+    memory: () => ({ rss: read(at.rss), heapUsed: 50, external: 10 }),
+    cpuMs: () => read(at.cpuMs),
     loopActiveMs: () => at.loopActiveMs,
     limitBytes: () => 1000,
     watchLoopDelay: () => {
@@ -101,17 +115,20 @@ function fakeProcess() {
   return { at, readings };
 }
 
-function attached(usage?: (now: number) => Array<{ module: string } & ModuleUsage>) {
+function attached(usage?: (now: number) => Array<{ module: string } & ModuleUsage>, before: Partial<ReturnType<typeof fakeProcess>["at"]> = {}) {
   const { at, readings } = fakeProcess();
-  const insights = createInsights({ now: () => at.now, processStartedAt: 0, readings });
+  Object.assign(at, before);
+  const lines: Array<{ message: string } & Record<string, unknown>> = [];
+  const logger: Logger = { ...silentLogger, warn: (message, data) => void lines.push({ message, ...data }) };
+  const insights = createInsights({ now: () => at.now, processStartedAt: 0, readings, logger });
   const kestrel: Introspection = { describe: () => MANIFEST, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }), ...(usage === undefined ? {} : { usage: () => usage(at.now) }) };
   const detach = insights.attach(kestrel);
   const pass = (ms: number) => {
     at.now += ms;
     vi.advanceTimersByTime(SAMPLE_MS);
   };
-  const group = (holdMs: number) => insights.observer.groupEnd!({ pipeline: "save", group: 1, at: 0, waitMs: 0, holdMs, verdict: "commit" });
-  return { at, insights, detach, pass, group };
+  const group = (holdMs: number) => insights.observer.groupEnd!({ pipeline: "save", group: 1, waitMs: 0, holdMs, verdict: "commit" });
+  return { at, insights, detach, pass, group, lines };
 }
 
 const MANIFEST: ReturnType<Introspection["describe"]> = { core: { version: "0.0.0" }, contracts: [], modules: [], steps: [], pipelines: [], triggers: { http: [], events: [], crons: [] }, warnings: [] };
@@ -162,7 +179,7 @@ describe("the samples of the load", () => {
     }
   });
 
-  it("does not count the time of a module again that failed to report it once", () => {
+  it("takes up a module that failed to report once with its second report, so no sample holds the time of two", () => {
     let busyMs = 0;
     let fails = false;
     const { insights, pass } = attached(() => (fails ? [] : [{ module: "store/memory", busyMs, waits: NO_WAITS }]));
@@ -173,7 +190,67 @@ describe("the samples of the load", () => {
     fails = false;
     busyMs = 12_000;
     pass(MINUTE);
-    expect(insights.load().recent.map((s) => s.busyShare)).toEqual([0.1, 0, 0.1]);
+    busyMs = 18_000;
+    pass(MINUTE);
+    expect(insights.load().recent.map((s) => s.busyShare)).toEqual([0.1, 0, 0, 0.1]);
+  });
+
+  it("keeps the share of the other modules and the waits of all when one stops reporting for good", () => {
+    let fails = false;
+    const big = { module: "big/memory", busyMs: 900_000, waits: { ...NO_WAITS, count: 40, maxMs: 90 } };
+    const { insights, pass } = attached((now) => [...(fails ? [] : [big]), { module: "small/memory", busyMs: now / 10, waits: { ...NO_WAITS, count: now / MINUTE } }]);
+    pass(MINUTE);
+    fails = true;
+    pass(MINUTE);
+    pass(MINUTE);
+    expect(insights.load().recent.map((s) => s.busyShare)).toEqual([0.1, 0.1, 0.1]);
+    expect(insights.load().waits).toMatchObject({ count: 43, maxMs: 90 });
+  });
+
+  it("skips a sample it cannot take, leaves a gap where it was and goes on with the next", () => {
+    const { at, insights, pass, group, lines } = attached();
+    pass(MINUTE);
+    Object.assign(at, { rss: EMFILE, cpuMs: 50_000, maxMs: 700 });
+    group(50_000);
+    expect(() => pass(MINUTE)).not.toThrow();
+    Object.assign(at, { rss: 300, cpuMs: 56_000, maxMs: 3 });
+    pass(MINUTE);
+    const { recent, sinceStart, groupShareOver50 } = insights.load();
+    expect(recent.map((s) => [s.at - s.ms, s.at])).toEqual([[0, MINUTE], [2 * MINUTE, 3 * MINUTE]]);
+    expect(recent[1]).toMatchObject({ rssBytes: 300, cpuShare: 0.1, loopDelayMaxMs: 3, groupShare: 0 });
+    expect(sinceStart).toEqual(recent);
+    expect(groupShareOver50).toBe(0);
+    expect(lines).toEqual([
+      {
+        message: "insights/default: a minute is missing in the load, because the process has no file descriptor left to read its memory with",
+        hint: "raise the limit of open files (ulimit -n), or find what keeps so many open; the next minute is measured again, and this line comes once",
+        error: EMFILE.message,
+        stack: expect.stringContaining("EMFILE") as unknown,
+      },
+    ]);
+  });
+
+  it("starts anew after a counter it could not read, and logs every cause once, however long it lasts", () => {
+    const { at, insights, pass, lines } = attached();
+    for (const cause of [EMFILE, new Error("no counters"), EMFILE]) {
+      at.cpuMs = cause;
+      for (let i = 0; i < 5; i++) pass(MINUTE);
+    }
+    at.cpuMs = 90_000;
+    pass(MINUTE);
+    at.cpuMs = 96_000;
+    pass(MINUTE);
+    expect(insights.load().recent).toMatchObject([{ at: 17 * MINUTE, ms: MINUTE, cpuShare: 0.1 }]);
+    expect(lines.map((line) => line.error)).toEqual([EMFILE.message, "no counters"]);
+    expect(lines[1]).toMatchObject({ message: "insights/default: a minute is missing in the load, because the process could not be measured", hint: "the cause is in error and stack; the next minute is measured again, and this line comes once per cause" });
+  });
+
+  it("attaches, answers and detaches when nothing can be measured", () => {
+    const { insights, detach, lines } = attached(() => { throw new Error("no usage"); }, { rss: EMFILE, cpuMs: EMFILE });
+    expect(insights.load()).toMatchObject({ peakRssBytes: 0, waits: NO_WAITS, recent: [], sinceStart: [] });
+    expect(() => detach()).not.toThrow();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(lines.map((line) => line.error)).toEqual([EMFILE.message, "no usage"]);
   });
 
   it("counts since the start how many samples had a group share over a half, also after they were merged", () => {
@@ -204,6 +281,28 @@ describe("the samples of the load", () => {
     detach();
     count = 9;
     expect(insights.load().waits.count).toBe(7);
+  });
+
+  it("leaves no timer and no measurement behind when a module after it cannot be attached", async () => {
+    const { at, readings } = fakeProcess();
+    const insights = createInsights({ readings });
+    const plain = { provides: [], requires: [], configSchema: z.object({}).strict() };
+    const watcher = defineModule({ ...plain, name: "watcher/memory", setup: async () => insights, attach: (instance, kestrel) => instance.attach(kestrel) });
+    const refusing = defineModule({ ...plain, name: "refusing/memory", setup: async () => ({}), attach: () => { expect([vi.getTimerCount(), at.watching]).toEqual([1, 1]); throw new Error("no view"); } });
+    await expect(boot({ config: { modules: [{ use: "watcher", config: {} }, { use: "refusing", config: {} }], triggers: [], http: null }, modules: { watcher, refusing }, pipelines: [], logger: silentLogger })).rejects.toThrow(/no view/);
+    expect([vi.getTimerCount(), at.watching]).toEqual([0, 0]);
+  });
+
+  it("keeps the numbers of the other modules of a booted instance when the hook of one answers something else", async () => {
+    vi.useRealTimers();
+    const plain = { provides: [], requires: [], configSchema: z.object({}).strict(), setup: async () => ({}) };
+    const bare = defineModule({ ...plain, name: "bare/memory", usage: () => boundaryCast<ModuleUsage>({ busyMs: 5 }, "host") });
+    const store = defineModule({ ...plain, name: "store/memory", usage: () => ({ busyMs: 5, waits: { ...NO_WAITS, count: 3 } }) });
+    const insights = createInsights();
+    const watcher = defineModule({ ...plain, name: "watcher/memory", setup: async () => insights, attach: (instance, kestrel) => instance.attach(kestrel) });
+    const kestrel = await boot({ config: { modules: [{ use: "watcher", config: {} }, { use: "bare", config: {} }, { use: "store", config: {} }], triggers: [], http: null }, modules: { watcher, bare, store }, pipelines: [], logger: silentLogger });
+    expect(insights.load().waits.count).toBe(3);
+    await kestrel.stop();
   });
 
   it("reads the counters of the modules of a booted instance", async () => {

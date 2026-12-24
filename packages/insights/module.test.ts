@@ -241,7 +241,7 @@ describe("insights stats schema", () => {
     const insights = createInsights({ now: () => 0, processStartedAt: 0 });
     insights.observer.runEnd!({ runId: "r", pipeline: "p", trigger: { kind: "cron", name: "nightly" }, at: 0, ms: 1, status: 200, outcome: "ok" });
     insights.observer.stepEnd!({ runId: "r", pipeline: "p", step: "s", at: 0, ms: 1, status: 200, outcome: "ok" });
-    insights.observer.groupEnd!({ pipeline: "p", group: 1, at: 0, waitMs: 1, holdMs: 2, verdict: "commit" });
+    insights.observer.groupEnd!({ pipeline: "p", group: 1, waitMs: 1, holdMs: 2, verdict: "commit" });
     const stats = insights.stats();
     expect(membersOf(STATS_SCHEMA)).toEqual(Object.keys(stats).sort());
     for (const list of ["pipelines", "steps", "groups"] as const) expect(membersOf(schemaAt(STATS_SCHEMA, "properties", list, "items"))).toEqual(Object.keys(stats[list][0]!).sort());

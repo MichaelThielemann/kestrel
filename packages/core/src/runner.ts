@@ -397,7 +397,6 @@ export function tornDownResult(pipeline: string, input: ContextInput, logger: Lo
 }
 
 async function runGroup(atomicScope: AtomicScope, info: AtomicScopeInfo, observer: RunObserver, body: () => Promise<AtomicVerdict>): Promise<AtomicOutcome> {
-  const at = Date.now();
   const asked = performance.now();
   let started: number | undefined;
   let outcome: AtomicOutcome | undefined;
@@ -408,7 +407,7 @@ async function runGroup(atomicScope: AtomicScope, info: AtomicScopeInfo, observe
     });
     return outcome;
   } finally {
-    const event: GroupEndEvent = { pipeline: info.pipeline, group: info.group, at, waitMs: elapsed(asked, started) };
+    const event: GroupEndEvent = { pipeline: info.pipeline, group: info.group, waitMs: elapsed(asked, started) };
     if (started !== undefined) event.holdMs = elapsed(started);
     if (outcome?.kind === "settled") event.verdict = outcome.verdict;
     if (outcome?.kind === "failed") event.failed = outcome.phase;

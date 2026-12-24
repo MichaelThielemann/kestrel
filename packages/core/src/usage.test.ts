@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { boundaryCast } from "./cast.ts";
 import { z } from "zod";
 import { boot, type Kestrel } from "./boot.ts";
 import { defineModule, type Introspection, type ModuleUsage } from "./defineModule.ts";
@@ -62,6 +63,25 @@ describe("kestrel.usage()", () => {
     expect(kestrel.usage().map((entry) => entry.module)).toEqual(["first/memory"]);
     expect(kestrel.usage().map((entry) => entry.module)).toEqual(["first/memory"]);
     expect(errors).toEqual([{ message: "broken/memory: usage() threw", module: "broken/memory" }]);
+    await kestrel.stop();
+  });
+
+  it("leaves out a module whose hook answers something else, says once what is wrong with it and keeps the others", async () => {
+    const lines: Array<{ message: string; module: unknown; hint: unknown }> = [];
+    const logger: Logger = { ...silentLogger, error: (message, data) => void lines.push({ message, module: data?.module, hint: data?.hint }) };
+    const answering = (name: string, answer: unknown) => store(name, () => boundaryCast<ModuleUsage>(answer, "host"));
+    const kestrel = await booted(
+      [answering("bare", { busyMs: 1 }), answering("odd", { ...spent, waits: { ...spent.waits, maxMs: Number.NaN } }), answering("late", Promise.resolve(spent)), answering("empty", undefined), store("first", () => spent)],
+      logger,
+    );
+    for (let i = 0; i < 2; i++) expect(kestrel.usage()).toEqual([{ module: "first/memory", ...spent }]);
+    const hint = "return busyMs and waits { count, over10Ms, timedOut, totalMs, maxMs } from the hook, each a finite number of 0 or more";
+    expect(lines).toEqual([
+      { message: "bare/memory: usage() answered no valid waits.count", module: "bare/memory", hint },
+      { message: "odd/memory: usage() answered no valid waits.maxMs", module: "odd/memory", hint },
+      { message: "late/memory: usage() answered no valid busyMs", module: "late/memory", hint },
+      { message: "empty/memory: usage() answered no valid busyMs", module: "empty/memory", hint },
+    ]);
     await kestrel.stop();
   });
 
