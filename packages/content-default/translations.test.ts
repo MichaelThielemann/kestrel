@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
-import { createContentDefault } from "./impl.ts";
+import { createContentDefault, translatedLocales } from "./impl.ts";
 
 const MODEL = {
   locales: ["de", "en"],
@@ -35,6 +35,32 @@ const state = async (content: Awaited<ReturnType<typeof setup>>["content"], id: 
   if (found === null) throw new Error("document missing");
   return found;
 };
+
+describe("translatedLocales", () => {
+  const locales = ["de", "en"];
+  const required = {
+    fields: {
+      slug: { type: "slug" as const, required: true, localized: true },
+      title: { type: "text" as const, required: true, localized: true },
+      teaser: { type: "text" as const, localized: true },
+      code: { type: "text" as const, required: true },
+    },
+  };
+
+  it("counts a locale that holds every required localized field, an empty text included", () => {
+    expect(translatedLocales(required, { slug__de: "a", title__de: "A", slug__en: "a-en", title__en: "" }, locales)).toEqual({ de: true, en: true });
+    expect(translatedLocales(required, { slug__de: "a", title__de: "A", slug__en: "a-en", title__en: null, teaser__en: "x" }, locales)).toEqual({ de: true, en: false });
+  });
+
+  it("asks for every localized field where none is required", () => {
+    const optional = { fields: { cards: { type: "json" as const, localized: true }, note: { type: "text" as const, localized: true } } };
+    expect(translatedLocales(optional, { cards__de: [], note__de: "", cards__en: [] }, locales)).toEqual({ de: true, en: false });
+  });
+
+  it("counts no locale of a collection without localized fields", () => {
+    expect(translatedLocales({ fields: { name: "text" as const } }, { name: "a" }, locales)).toEqual({ de: false, en: false });
+  });
+});
 
 describe("translation state", () => {
   it("records when the default locale changed and leaves a locale without content unstale", async () => {

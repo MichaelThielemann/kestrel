@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { Content, ContentDocument, ContentError, ContentModel, FieldDefinition, FieldError, FieldType, LocaleOptions, TypeDefinition, Validation } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
-import { BASED_ON, CHANGED, decisiveFields, numberOrNull, stampColumn, stampsOf, stateOf, type TranslationStates } from "./state.ts";
+import { BASED_ON, CHANGED, numberOrNull, stampColumn, stampsOf, stateOf, translatedLocales, type TranslationStates } from "./state.ts";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { noteRead } from "@michaelthielemann/kestrel/reads";
 import type { Err } from "@michaelthielemann/kestrel/result";
@@ -20,7 +20,7 @@ import type { ContentReason } from "./reasons.ts";
 export { CONTENT_REASONS, type ContentReason } from "./reasons.ts";
 
 export { LOCALE_CODE, RESERVED_FIELDS, SYSTEM_FIELDS, validateModel } from "./modelRules.ts";
-export { FIELD_STORAGE };
+export { FIELD_STORAGE, translatedLocales };
 
 function fieldFailure(type: string, errors: FieldError[]): Err<KestrelError<"VALIDATION">> {
   return err(failure("VALIDATION", `${type}: ${errors.map((e) => `${e.field} ${e.message}`).join("; ")}`, { details: { fields: errors } }));
@@ -181,12 +181,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     return row;
   };
 
-  const translatedLocales = (typeName: string, row: Document): Record<string, boolean> => {
-    const decisive = decisiveFields(typeOf(typeName).fields);
-    const translations: Record<string, boolean> = {};
-    for (const l of locales) translations[l] = decisive.length > 0 && decisive.every((f) => (row[localizedColumn(f, l)] ?? null) !== null);
-    return translations;
-  };
+  const translationsOf = (typeName: string, row: Document): Record<string, boolean> => translatedLocales(typeOf(typeName), row, locales);
 
   const stampPatch = (typeName: string, existing: Document | null, fields: Record<string, unknown>, locale: string | undefined, at: number, replace: boolean): Record<string, unknown> => {
     if (locale === undefined || defaultLocale === undefined || !isTracked(typeName)) return {};
@@ -216,7 +211,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       if (fallback && inherited !== undefined && inherited !== null && defaultLocale !== undefined) origins[field] = defaultLocale;
     }
     if (fallback) doc._locales = origins;
-    if (locales.length > 0) doc._translations = translatedLocales(typeName, row);
+    if (locales.length > 0) doc._translations = translationsOf(typeName, row);
     return boundaryCast<ContentDocument>(doc, "host");
   };
 
@@ -464,7 +459,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       if (refused) return refused;
       const row = await locate(typeName, id);
       if (isErr(row)) return row;
-      return ok(row.value ? stateOf(row.value, locales, defaultLocale ?? "", translatedLocales(typeName, row.value)) : null);
+      return ok(row.value ? stateOf(row.value, locales, defaultLocale ?? "", translationsOf(typeName, row.value)) : null);
     },
     async states(typeName, ids) {
       const refused = untracked(typeName);
@@ -475,7 +470,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       const byId = new Map(page.value.items.map((row) => [row.id, row]));
       return ok(ids.flatMap((id) => {
         const row = byId.get(id);
-        return row === undefined ? [] : [stateOf(row, locales, defaultLocale ?? "", translatedLocales(typeName, row))];
+        return row === undefined ? [] : [stateOf(row, locales, defaultLocale ?? "", translationsOf(typeName, row))];
       }));
     },
     async markCurrent(typeName, id, locale, options) {
@@ -488,11 +483,11 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       if (existing.value === null) return err(failure("NOT_FOUND", `${typeName}${id === undefined ? "" : `/${id}`} not found`));
       const expected = options?.expectedUpdatedAt;
       if (expected !== undefined && existing.value.updatedAt !== expected) return stale(typeName, existing.value.id, existing.value.updatedAt);
-      if (translatedLocales(typeName, existing.value)[locale] !== true) return err(failure("NOT_FOUND", `${typeName}${id === undefined ? "" : `/${id}`} has no ${locale} translation`));
+      if (translationsOf(typeName, existing.value)[locale] !== true) return err(failure("NOT_FOUND", `${typeName}${id === undefined ? "" : `/${id}`} has no ${locale} translation`));
       const patch = { [stampColumn(BASED_ON, locale)]: numberOrNull(existing.value[stampColumn(CHANGED, defaultLocale ?? "")]) };
       const row = await write(typeName, existing.value, patch, expected);
       if (isErr(row)) return row;
-      return ok(stateOf({ ...existing.value, ...patch }, locales, defaultLocale ?? "", translatedLocales(typeName, existing.value)));
+      return ok(stateOf({ ...existing.value, ...patch }, locales, defaultLocale ?? "", translationsOf(typeName, existing.value)));
     },
   };
 

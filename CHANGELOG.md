@@ -728,6 +728,8 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `content-default`: `translatedLocales(type, row, locales)` in the `./impl` entry says which locales a stored row
+  has, the rule behind `_translations`, for code that reads rows from persistence itself.
 - `media-default`: each entry of `failed` of `media.purge` has a `reason`, `delete-failed` or `not-tried`, and
   `PURGE_FAILURE_REASONS` lists the two. `TRASH_SKIP_REASONS` lists the reasons of a skipped id, and the type
   `TrashSkipReason` follows it.

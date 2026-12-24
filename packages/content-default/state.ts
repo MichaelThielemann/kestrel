@@ -16,6 +16,16 @@ export function decisiveFields(fields: Readonly<Record<string, FieldType | Field
   return (required.length > 0 ? required : localized).map(({ name }) => name);
 }
 
+/**
+ * Which of `locales` a stored row of a collection really has, the rule behind `_translations`: every required localized
+ * field, or every localized field where none is required, holds something other than `null`. An empty text counts. A
+ * collection without localized fields has no locale. `row` is the row as persistence holds it, one column per locale.
+ */
+export function translatedLocales(type: { fields: Readonly<Record<string, FieldType | FieldDefinition>> }, row: Readonly<Record<string, unknown>>, locales: readonly string[]): Record<string, boolean> {
+  const decisive = decisiveFields(type.fields);
+  return Object.fromEntries(locales.map((locale) => [locale, decisive.length > 0 && decisive.every((name) => (row[localizedColumn(name, locale)] ?? null) !== null)]));
+}
+
 /** The column of `kind` (`CHANGED` or `BASED_ON`) for `locale`. */
 export function stampColumn(kind: string, locale: string): string {
   return localizedColumn(kind, locale);

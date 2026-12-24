@@ -274,6 +274,10 @@ field, such as a per-locale status, does not count as content: workflow transiti
 and it is a heuristic, so a type whose enum carries translated wording is not marked stale by a change of it. Boot refuses these steps for a type without a localized field. The same operations are on the instance as
 `translations` (`TranslationStates` in `@michaelthielemann/kestrel-content-default/impl`).
 
+Which locales a stored row has, the rule behind `_translations`, is `translatedLocales(type, row, locales)` in the
+same entry, for code that reads rows from persistence itself: a locale counts when every required localized field, or
+every localized field where none is required, holds something other than `null`; an empty text counts.
+
 **What removing a translation would refuse.** `content.removeTranslation` answers `CONFLICT` with
 `details.reason: "lastTranslation"` for the last translation of a document. `content.translationRefusals:<t>?deletedBy=<pipeline>`
 says so beforehand. It runs in the pipeline that answers referrers, after that step: with `?locale=`, for a
