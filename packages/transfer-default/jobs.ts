@@ -13,7 +13,7 @@ import type { FoundRef, TransferReportLine } from "@michaelthielemann/kestrel-co
 import { cancelledImports, closeCancelled, isClaimed, resumeClaim, stopEntries, UNLINKED_YET } from "./claims.ts";
 import type { TransferConfig } from "./config.ts";
 import { checkPipelineOf, CONTENT_KINDS, scheduledEvent, type RouteKind, type TransferRoute } from "./derive.ts";
-import { documentOf, dropSettledNotes, eventData, givenUp, isStored, LANDED, putBack, withLines, withoutLostRun } from "./entryRun.ts";
+import { documentOf, dropSettledNotes, eventData, givenUp, isStored, isSuperseded, LANDED, putBack, withLines, withoutLostRun } from "./entryRun.ts";
 import { failureLine } from "./failureLine.ts";
 import { omittedFields, storedHiddenBlocks } from "./hidden-blocks.ts";
 import { createAdvancing } from "./advancing.ts";
@@ -506,14 +506,16 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       if (event === null || (event.pass === "check") !== isCheck) return forged("the event carries no entry of a job");
       const job = await db.findOne<JobRow>(JOBS, { id: event.jobId });
       if (isErr(job)) return job;
-      if (job.value === null || job.value.nonce !== event.nonce) return forged("no such job");
+      if (job.value === null || job.value.kind !== "import" || job.value.nonce !== event.nonce) return forged("no such job");
       if (job.value.phase === "cancelled") return ok({ skipped: "cancelled" });
       const found = await db.findOne<EntryRow>(ENTRIES, { jobId: event.jobId, n: event.entry });
       if (isErr(found)) return found;
       const row = found.value;
-      const expectedRoute = row === null ? null : event.pass === "relink" ? relinkRoute(row) : row.route;
-      if (row === null || row.pass !== event.pass || expectedRoute !== route.pipeline) return forged("the entry is not scheduled for this pass");
+      if (row === null) return forged("the job has no such entry");
       if (row.state === "settled") return ok({ skipped: "settled" });
+      if (isSuperseded(row, event)) return ok({ skipped: "superseded" });
+      const expectedRoute = event.pass === "relink" ? relinkRoute(row) : row.route;
+      if (row.pass !== event.pass || expectedRoute !== route.pipeline) return forged("the entry is not scheduled for this pass");
       const expected: Record<Pass, Phase> = { check: "checking", import: "importing", relink: "relinking" };
       if (job.value.phase !== expected[event.pass]) return forged(`the job is not in its ${event.pass} pass`);
       if (row.state === "retrying" && row.attempts >= config.maxAttempts) {

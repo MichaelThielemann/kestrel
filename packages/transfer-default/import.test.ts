@@ -14,7 +14,7 @@ import contentModule from "@michaelthielemann/kestrel-content-default";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { PERSISTENCE, type Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
@@ -122,7 +122,7 @@ const TRANSFER: PipelineDefinition[] = [
 
 const LOOKUP = { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require"] }]) };
 
-type Delivery = "direct" | "queue";
+type Delivery = "direct" | "queue" | "queue that retries on call";
 const booted: Kestrel[] = [];
 
 afterEach(async () => {
@@ -147,7 +147,7 @@ async function boot(delivery: Delivery = "direct", save: PipelineDefinition[] = 
         { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
         { use: "./signIn.ts", config: {} },
         { use: "@michaelthielemann/kestrel-events-inmemory", config: {} },
-        delivery === "direct" ? { use: "@michaelthielemann/kestrel-events-direct", config: {} } : { use: "@michaelthielemann/kestrel-events-queue", config: { pollMs: 5, relayMs: 0, backoffSeconds: [0] } },
+        delivery === "direct" ? { use: "@michaelthielemann/kestrel-events-direct", config: {} } : { use: "@michaelthielemann/kestrel-events-queue", config: { pollMs: 5, relayMs: 0, backoffSeconds: [delivery === "queue" ? 0 : 3600] } },
         { use: "@michaelthielemann/kestrel-transfer-default", config: { routes: ROUTES, stuckAfterSeconds: 60 } },
       ],
       triggers,
@@ -228,6 +228,29 @@ async function report(kestrel: Kestrel, user: string, id: string): Promise<Repor
   const read = await kestrel.run("readReport", { trigger: http, headers: { "x-user-id": user }, params: { id }, query: { limit: "500" } });
   expect(read.status).toBe(200);
   return boundaryCast<{ items: ReportEntry[] }>(read.result, "json").items;
+}
+
+interface Delivered extends Document {
+  pipeline: string;
+  state: string;
+  attempts: number;
+  error: string | null;
+}
+
+async function failedOnce(kestrel: Kestrel): Promise<Delivered[]> {
+  const rows = await kestrel.contracts.get(PERSISTENCE).findMany<Delivered>("events_queue", { state: "pending", attempts: { gt: 0 } }, { sort: { createdAt: "asc" }, limit: 50 });
+  return expectOk(rows).items;
+}
+
+async function retryNow(kestrel: Kestrel, { id, attempts }: Delivered): Promise<Delivered> {
+  const db = kestrel.contracts.get(PERSISTENCE);
+  expectOk(await db.updateMany("events_queue", { id, state: "pending" }, { availableAt: 0 }));
+  for (let round = 0; round < 400; round++) {
+    const row = expectOk(await db.findOne<Delivered>("events_queue", { id }));
+    if (row !== null && (row.state === "done" || row.state === "dead" || (row.state === "pending" && row.attempts > attempts))) return row;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error("the retry never ran");
 }
 
 async function page(kestrel: Kestrel, id: string, locale = "de"): Promise<Record<string, unknown> | null> {
@@ -432,6 +455,87 @@ describe("transfer/default import", () => {
     const { entries } = await run(kestrel, admin, transferFile([]), "migration");
     expect(entries.filter((entry) => entry.area === "content").map((entry) => entry.outcome)).toEqual(["created", "updated", "created", "created"]);
     expect(await page(kestrel, B)).toMatchObject({ parent: A });
+  });
+
+  describe("the retry of a run whose entry has moved on", () => {
+    const LATE = "queue that retries on call";
+    const CLARA_IN_FILE = { id: CLARA, username: "clara", roles: ["editor"], active: true };
+    const giveRole = async (kestrel: Kestrel, user: string, role: string): Promise<void> => void expectOk(await kestrel.contracts.get(PERSISTENCE).updateMany("authn_users", { id: user }, { roles: [role] }));
+    const jobOf = async (kestrel: Kestrel, user: string, id: string): Promise<unknown> => (await kestrel.run("readJob", { trigger: http, headers: { "x-user-id": user }, params: { id } })).result;
+    const entriesOf = async (kestrel: Kestrel): Promise<EntryRow[]> => expectOk(await kestrel.contracts.get(PERSISTENCE).findMany<EntryRow>(ENTRIES, {}, { sort: { n: "asc" }, limit: 50 })).items;
+    const check = async (kestrel: Kestrel, user: string, id: string): Promise<void> => {
+      expect((await kestrel.run("checkTransfer", { trigger: http, headers: { "x-user-id": user }, params: { id }, body: { mode: "migration" } })).status).toBe(200);
+      await until(kestrel, user, id, "checked");
+    };
+
+    it("is left out when a refused check comes again after the import was confirmed, and changes nothing", async () => {
+      const kestrel = await boot(LATE);
+      const admin = await seedAdmin(kestrel);
+      const id = await staged(kestrel, admin, transferFile([CLARA_IN_FILE]));
+      await giveRole(kestrel, admin, "editor");
+      await check(kestrel, admin, id);
+      const [refused, ...others] = await failedOnce(kestrel);
+      expect([refused?.pipeline, others]).toEqual(["checkUser", []]);
+      expect((await kestrel.run("confirmTransfer", { trigger: http, headers: { "x-user-id": admin }, params: { id }, body: { conflictMode: "skip", includeBroken: false } })).status).toBe(200);
+      const job = await until(kestrel, admin, id, "finished");
+      const rows = await entriesOf(kestrel);
+      expect(rows.find((row) => row.area === "users")).toMatchObject({ pass: "import", outcome: "skipped", check: { status: "invalid" } });
+      expect(await retryNow(kestrel, refused!)).toMatchObject({ state: "done", error: null, attempts: 1 });
+      expect(await entriesOf(kestrel)).toEqual(rows);
+      expect(await jobOf(kestrel, admin, id)).toEqual(job);
+    });
+
+    it("is left out when a refused check comes again after a second check", async () => {
+      const kestrel = await boot(LATE);
+      const admin = await seedAdmin(kestrel);
+      const id = await staged(kestrel, admin, transferFile([CLARA_IN_FILE]));
+      await giveRole(kestrel, admin, "editor");
+      await check(kestrel, admin, id);
+      const [refused] = await failedOnce(kestrel);
+      await giveRole(kestrel, admin, "admin");
+      await check(kestrel, admin, id);
+      const [rows, job] = [await entriesOf(kestrel), await jobOf(kestrel, admin, id)];
+      expect(rows.find((row) => row.area === "users")).toMatchObject({ state: "settled", check: { status: "new" } });
+      expect(await retryNow(kestrel, refused!)).toMatchObject({ state: "done", error: null, attempts: 1 });
+      expect(await entriesOf(kestrel)).toEqual(rows);
+      expect(await jobOf(kestrel, admin, id)).toEqual(job);
+    });
+
+    it("is left out when a write whose answer was lost comes again after the relink pass", async () => {
+      const kestrel = await boot(LATE);
+      const admin = await seedAdmin(kestrel);
+      const id = await staged(kestrel, admin, transferFile([]));
+      await check(kestrel, admin, id);
+      FLAKY.add("Team");
+      expect((await kestrel.run("confirmTransfer", { trigger: http, headers: { "x-user-id": admin }, params: { id }, body: { conflictMode: "skip", includeBroken: false } })).status).toBe(200);
+      let lost: Delivered | undefined;
+      for (let round = 0; lost === undefined && round < 400; round++) {
+        await kestrel.run("advanceTransfers", { trigger: { kind: "cron", name: "test" } });
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        [lost] = await failedOnce(kestrel);
+      }
+      const known = await retryNow(kestrel, lost!);
+      expect(known).toMatchObject({ pipeline: "importCreatePage", state: "pending", attempts: 2 });
+      const job = await until(kestrel, admin, id, "finished");
+      const rows = await entriesOf(kestrel);
+      expect(rows.find((row) => row.sourceId === B)).toMatchObject({ passes: ["import", "relink"], state: "settled" });
+      expect(await retryNow(kestrel, known)).toMatchObject({ state: "done", error: null, attempts: 2 });
+      expect(await entriesOf(kestrel)).toEqual(rows);
+      expect(await jobOf(kestrel, admin, id)).toEqual(job);
+    });
+
+    it("is refused when the event carries another nonce", async () => {
+      const kestrel = await boot(LATE);
+      const admin = await seedAdmin(kestrel);
+      const id = await staged(kestrel, admin, transferFile([CLARA_IN_FILE]));
+      await check(kestrel, admin, id);
+      await check(kestrel, admin, id);
+      const rows = await entriesOf(kestrel);
+      const user = rows.find((row) => row.area === "users");
+      const event = { jobId: id, entry: user?.n, pass: "check", nonce: randomUUID(), generation: 1 };
+      expect((await kestrel.run("checkUser", { trigger: { kind: "event", name: scheduledEvent("checkUser") }, payload: event })).status).toBe(403);
+      expect(await entriesOf(kestrel)).toEqual(rows);
+    });
   });
 
   it("reports a locked entry with its reason, stops at it, holds the reference it leaves unlinked, and finishes on retry", async () => {

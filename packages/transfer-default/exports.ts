@@ -425,7 +425,8 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       if (job.value.generation !== event.generation) return ok({ skipped: "superseded" });
       const plan = job.value.plan;
       const task = plan?.tasks[plan.task];
-      if (plan === null || task === undefined || task.pipeline !== pipeline) return forged("the chunk is not this pipeline's");
+      if (plan === null) return forged("the export has no plan");
+      if (task?.pipeline !== pipeline) return plan.scheduledAt === null ? ok({ skipped: "superseded" }) : forged("the chunk is not this pipeline's");
       const claimed = await db.updateMany<JobRow>(JOBS, { id: job.value.id, phase: "exporting", generation: event.generation, runId: null }, { runId, claimedAt: now(), attempts: job.value.attempts + 1, updatedAt: now() });
       if (isErr(claimed)) return claimed;
       if (claimed.value !== 1) return ok({ skipped: "claimed by another run" });

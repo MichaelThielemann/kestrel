@@ -233,6 +233,7 @@ export interface JobRow extends Document {
   omitHiddenBlockFields: Record<string, string[]> | null;
   /** Per marked collection, how many entries the check found overwriting stored hidden blocks; `null` before the check pass. */
   hiddenBlocks: Record<string, number> | null;
+  /** Known only to the job and its events, which prove by it that they are the job's own; set by the first check or when an export starts, and never changed. */
   nonce: string | null;
   generation: number;
   wave: number | null;
@@ -280,6 +281,7 @@ export interface EntryRow extends Document {
   state: EntryState;
   route: string | null;
   pass: Pass | null;
+  /** Goes up each time the entry is raised or taken back, and a new check keeps it: an event of the job with another generation belongs to an earlier run. */
   generation: number;
   runId: string | null;
   claimedAt: number | null;
@@ -305,11 +307,10 @@ export interface EntryRow extends Document {
   updatedAt: number;
 }
 
-/** The members of a new entry row that only a pass sets. */
-export const UNSCHEDULED = {
+/** What a pass sets on an entry row, as it is before the first one; a new check sets an entry back to it. */
+export const UNJUDGED = {
   route: null,
   pass: null,
-  generation: 0,
   runId: null,
   claimedAt: null,
   attempts: 0,
@@ -327,6 +328,9 @@ export const UNSCHEDULED = {
   targetId: null,
   overwrite: null,
 } as const satisfies Partial<EntryRow>;
+
+/** The members of a new entry row that only a pass sets. */
+export const UNSCHEDULED = { ...UNJUDGED, generation: 0 } as const satisfies Partial<EntryRow>;
 
 /** The version of a document that is not stored, as `content.set` takes it for `expectedUpdatedAt`; older than any stored one. */
 export const NOTHING_STORED = 0;

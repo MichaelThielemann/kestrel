@@ -25,6 +25,15 @@ export function eventData(value: Record<string, unknown>): { jobId: string; entr
   return { jobId, entry, pass, nonce, generation };
 }
 
+/**
+ * Whether an event of the entry's job was raised for an earlier run of the entry than the one it is at: each time the
+ * entry is raised its generation goes up by one, and an entry that waits to be raised has no run under way. It proves
+ * nothing about an event whose nonce is not the job's.
+ */
+export function isSuperseded(row: EntryRow, event: { generation: number }): boolean {
+  return row.generation !== event.generation || row.state === "staged" || row.state === "pending";
+}
+
 const WRITTEN: Record<Pass, string> = { check: "", import: ", so whether it was written is not known", relink: ", so whether its cut references were filled in is not known" };
 
 /** The reason of an entry whose run was lost, until it gets its outcome. */

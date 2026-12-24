@@ -3,7 +3,7 @@ import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { givenUp, LOST_RUN } from "./entryRun.ts";
 import type { HoldOptions } from "./hold.ts";
-import { ENTRIES, JOBS, UNSCHEDULED, type EntryRow, type JobRow } from "./store.ts";
+import { ENTRIES, JOBS, UNJUDGED, type EntryRow, type JobRow } from "./store.ts";
 
 /**
  * A request claims a job with one write, which moves the phase and holds the job, and only then changes its entries. One
@@ -87,7 +87,7 @@ export async function hasUndone(db: Persistence, jobId: string): Promise<Result<
 }
 
 const changeWhere = (filter: Record<string, unknown>, patch: Partial<EntryRow>): EntryChange => (db, jobId, at) => db.updateMany<EntryRow>(ENTRIES, { jobId, ...filter }, { ...patch, updatedAt: at });
-const RESET: readonly EntryChange[] = [changeWhere({}, { ...UNSCHEDULED, state: "staged", passes: [] }), (db, jobId) => db.deleteMany(ENTRIES, { jobId, area: { in: ["details", "flag"] } })];
+const RESET: readonly EntryChange[] = [changeWhere({}, { ...UNJUDGED, state: "staged", passes: [] }), (db, jobId) => db.deleteMany(ENTRIES, { jobId, area: { in: ["details", "flag"] } })];
 const REOPEN: readonly EntryChange[] = [
   changeWhere({ ...FAILED, pass: { ne: "relink" } }, { ...UNDONE, failure: null }),
   changeWhere(STOPPED, { ...UNDONE, reason: null }),

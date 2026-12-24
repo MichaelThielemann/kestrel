@@ -10,7 +10,7 @@ import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
-import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { configSchema } from "./config.ts";
 import { createExporter } from "./exports.ts";
 import { createTransferDefault } from "./impl.ts";
@@ -428,4 +428,29 @@ it("fails an export whose read was refused, and does not promise another try whe
   expect(await on.row(id)).toMatchObject({ phase: "failed", failure: { reason: "forbidden" } });
   expect(on.errors).toEqual(["transfer/default: the export failed, and removing what it left behind failed; transfer.sweep removes it after exportTtlSeconds"]);
   expect(on.failed).toHaveLength(1);
+});
+
+describe("the event of a chunk that runs again", () => {
+  const load = (exporter: ReturnType<typeof createExporter>, jobId: string, nonce: string) => exporter.load("exportUsers", { kind: "event", name: "transfer.exportUsers.scheduled" }, { jobId, nonce, generation: 1 }, "run-again");
+
+  it.each([
+    ["the chunk is read and the next one belongs to another pipeline", [USERS, MEDIA]],
+    ["the last chunk is read", [USERS]],
+  ])("is left out once %s", async (_when, tasks) => {
+    const db = await store();
+    const exported = await job(db, { generation: 1, runId: "run-1", claimedAt: 0, plan: { tasks, task: 0, offset: 0, scheduledAt: 0, rows: 0 } });
+    const exporter = createExporter(inParts, { db, blobs: createFakeBlobstore(), events, now: Date.now }, info);
+    expectOk(await exporter.append("run-1", []));
+    const read = expectOk(await db.findOne<JobRow>(JOBS, { id: exported.id }));
+    expect(expectOk(await load(exporter, exported.id, "n"))).toEqual({ skipped: "superseded" });
+    expectErr(await load(exporter, exported.id, "invented"), "FORBIDDEN");
+    expect(expectOk(await db.findOne<JobRow>(JOBS, { id: exported.id }))).toEqual(read);
+  });
+
+  it("is refused while a chunk of another pipeline is raised", async () => {
+    const db = await store();
+    const exported = await job(db, { generation: 1, plan: { tasks: [USERS, MEDIA], task: 1, offset: 0, scheduledAt: 0, rows: 0 } });
+    const exporter = createExporter(inParts, { db, blobs: createFakeBlobstore(), events, now: Date.now }, info);
+    expectErr(await load(exporter, exported.id, "n"), "FORBIDDEN");
+  });
 });

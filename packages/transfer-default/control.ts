@@ -76,7 +76,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
         return err(failure("VALIDATION", `transfer/default: omitHiddenBlocks has nothing to leave out, because ${cause}`, { details: { reason: "omit-hidden-blocks" }, ...(content.length === 0 ? {} : { hint: BLOCK_FIELDS_HINT }) }));
       }
       const at = now();
-      const nonce = randomUUID();
+      const nonce = job.value.nonce ?? randomUUID();
       const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: job.value.phase }, { phase: "checking", mode, nonce, generation: job.value.generation + 1, summary: null, hiddenBlocks: null, overwrite: null, broken: null, incomplete: null, planned: false, wave: null, waves: null, conflictMode: null, removeHiddenBlocks: false, omitHiddenBlockFields: chosen === null ? null : Object.fromEntries(chosen), busyAt: at, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS });
       if (isErr(updated)) return updated;
       if (updated.value !== 1) return changedMeanwhile(db, jobId, "this request started no check");

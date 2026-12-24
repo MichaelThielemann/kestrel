@@ -183,6 +183,70 @@ describe("a check that starts while the job changes", () => {
   });
 });
 
+describe("an event whose entry may have moved on", () => {
+  const check = { pass: "check", generation: 1 } as const;
+  const load = async (h: Awaited<ReturnType<typeof harness>>, event: { pass: string; generation: number; nonce?: string; entry?: number }) =>
+    h.transfer.scheduler.load("importUser", { kind: "event", name: event.pass === "check" ? "transfer.checkUser.scheduled" : "transfer.importUser.scheduled" }, { jobId: h.jobId, nonce: "first", entry: 0, ...event }, "run-late");
+
+  const moved = [
+    { what: "a check, once the import has settled the entry", event: check, phase: "importing", row: { state: "settled", pass: "import", generation: 1, outcome: "skipped" }, skipped: "settled" },
+    { what: "a check, once the entry waits for its wave", event: check, phase: "importing", row: { state: "pending", pass: "import", route: "importUpdateUser", generation: 1 }, skipped: "superseded" },
+    { what: "a check, once the import has raised the entry", event: check, phase: "importing", row: { state: "scheduled", pass: "import", route: "importUpdateUser", generation: 2 }, skipped: "superseded" },
+    { what: "a check, once a second check waits to raise the entry", event: check, phase: "checking", row: { state: "staged", pass: null, route: null, generation: 1 }, skipped: "superseded" },
+    { what: "a check, once a second check has raised the entry", event: check, phase: "checking", row: { state: "scheduled", pass: "check", generation: 2 }, skipped: "superseded" },
+    { what: "an import, once the entry is out of attempts in a later run", event: { pass: "import", generation: 2 }, phase: "importing", row: { state: "retrying", pass: "import", generation: 3, attempts: 99 }, skipped: "superseded" },
+    { what: "an import, once the relink pass has raised the entry", event: { pass: "import", generation: 2 }, phase: "relinking", row: { state: "scheduled", pass: "relink", generation: 3 }, skipped: "superseded" },
+    { what: "a relink, once a retry has given the entry back to the relink pass that is still to start", event: { pass: "relink", generation: 3 }, phase: "importing", row: { state: "pending", pass: "relink", generation: 3 }, skipped: "superseded" },
+  ] as const;
+
+  it.each(moved.map((one) => [one.what, one] as const))("leaves out %s, and changes nothing", async (_what, { event, phase, row, skipped }) => {
+    const h = await harness();
+    await h.set({ phase, planned: true });
+    const before = await h.entryRow(await h.entry({ route: "importUser", ...row }));
+    expect(expectOk(await load(h, event))).toEqual({ skipped });
+    expect(await h.rows()).toEqual([before]);
+  });
+
+  it.each(moved.map((one) => [one.what, one] as const))("refuses %s, when the nonce is not the job's", async (_what, { event, phase, row }) => {
+    const h = await harness();
+    await h.set({ phase, planned: true });
+    const before = await h.entryRow(await h.entry({ route: "importUser", ...row }));
+    expectErr(await load(h, { ...event, nonce: "invented" }), "FORBIDDEN");
+    expect(await h.rows()).toEqual([before]);
+  });
+
+  it.each([
+    ["another pass", { event: { pass: "import", generation: 1 }, phase: "checking", row: {} }],
+    ["another pipeline", { event: check, phase: "checking", row: { route: "importUpdateUser" } }],
+    ["an entry the job does not have", { event: { ...check, entry: 7 }, phase: "checking", row: {} }],
+    ["a pass the job is not in", { event: check, phase: "finished", row: {} }],
+  ] as const)("refuses an event for %s, though its nonce is the job's", async (_what, { event, phase, row }) => {
+    const h = await harness();
+    await h.set({ phase, planned: true });
+    const before = await h.entryRow(await h.entry({ state: "scheduled", pass: "check", route: "importUser", generation: 1, ...row }));
+    expectErr(await load(h, event), "FORBIDDEN");
+    expect(await h.rows()).toEqual([before]);
+  });
+
+  it("refuses an event for the entry of an export", async () => {
+    const h = await harness();
+    await h.set({ kind: "export", phase: "exporting" });
+    await h.entry({ state: "settled" });
+    expectErr(await load(h, check), "FORBIDDEN");
+  });
+
+  it("knows the event of an earlier check by its generation, since a second check keeps the nonce", async () => {
+    const h = await harness();
+    await h.entry({ ...JUDGED, pass: "check", route: "importUser", generation: 1 });
+    expectOk(await h.transfer.check(h.jobId, ANNA, "import"));
+    expect(expectOk(await load(h, check))).toEqual({ skipped: "superseded" });
+    expectOk(await h.transfer.scheduler.advance());
+    expect(h.raised).toMatchObject([{ nonce: "first", pass: "check", generation: 2 }]);
+    expect(expectOk(await load(h, check))).toEqual({ skipped: "superseded" });
+    expect(expectOk(await load(h, { ...check, generation: 2 }))).toMatchObject({ actor: { userId: ANNA } });
+  });
+});
+
 describe("a retry that starts while the job changes", () => {
   const FAILED = { state: "settled", pass: "import", route: "importUser", wave: 0, outcome: "failed", failure: BUSY } as const;
   const UNLINKED = { state: "settled", pass: "import", wave: 0, outcome: "deferred", reason: "target-not-imported" } as const;
