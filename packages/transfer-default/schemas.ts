@@ -69,7 +69,7 @@ const INCOMPLETE_CHOICES: JsonSchema = {
 };
 const INCOMPLETE_SUMMARY: JsonSchema = {
   type: ["object", "null"],
-  description: "After the check pass of an import: how many entries would put an empty required field into live content, under each choice of includeBroken and removeHiddenBlocks (neither, includeBroken alone, removeHiddenBlocks alone, both), in total and per area of summary; null before it and for an export. Under one choice an entry counts at most once among broken, skipped and offline. The entry's problems.incomplete names the fields",
+  description: "After the check pass of an import: how many entries would put an empty required field into live content, under each choice of includeBroken and removeHiddenBlocks (neither, includeBroken alone, removeHiddenBlocks alone, both), in total and per area of summary; null before it and for an export. Under one choice an entry counts at most once among broken, skipped and offline. Where the languages of a type share the state, an entry is not counted when its gap is filled only by a language this choice leaves out: it is written offline and the report names it. The entry's problems.incomplete names the fields",
   properties: { total: INCOMPLETE_CHOICES, areas: { type: "object", additionalProperties: INCOMPLETE_CHOICES } },
   required: ["total", "areas"],
 };

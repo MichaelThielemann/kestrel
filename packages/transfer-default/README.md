@@ -224,7 +224,9 @@ many are written offline, each by an import with `conflictMode` `skip` or `stop`
 under one choice no entry is counted twice: it is skipped as `broken-reference` (the job's `broken`, which holds for the two
 choices without `includeBroken`), left out as `incomplete` or written offline, never two of them. An entry with a dead link
 and an empty required field thus counts in `broken` under `neither` and in `offline` under `includeBroken`; one that would
-put the gap into live content counts in `skipped` under every choice.
+put the gap into live content counts in `skippedOverwrite`, and in `skipped` too when it is not stored yet. Where the
+languages of a type share the state, an entry is not counted when its gap is filled only by a language this choice leaves
+out: it is written offline, and the report names it.
 No option imports them live. Each run judges the entry again over what is stored by then: an entry whose document went live
 after the check is skipped as `incomplete` too, unless it is left out as `changed-since-check` or `version-not-noted` before that.
 

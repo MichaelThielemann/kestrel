@@ -78,9 +78,13 @@ function brokenLines(report: readonly unknown[], choice: ImportChoice): string[]
   });
 }
 
+function totalOf(counts: unknown): Record<string, unknown> {
+  return isRecord(counts) && isRecord(counts.total) ? counts.total : {};
+}
+
 function overwriteCounts(job: Record<string, unknown>, choice: ImportChoice): { replaced: number; hidden: number } {
   if (choice.conflictMode !== "overwrite") return { replaced: 0, hidden: 0 };
-  const total = isRecord(job.overwrite) && isRecord(job.overwrite.total) ? job.overwrite.total : {};
+  const total = totalOf(job.overwrite);
   const without = total[choice.includeBroken ? "includeBroken" : "neither"];
   const removing = total[choice.includeBroken ? "both" : "removeHiddenBlocks"];
   if (typeof without === "number" && typeof removing === "number") return { replaced: choice.removeHiddenBlocks ? removing : without, hidden: removing - without };
@@ -88,13 +92,33 @@ function overwriteCounts(job: Record<string, unknown>, choice: ImportChoice): { 
   return { replaced: count(job.summary, ["changed", "conflict"]), hidden };
 }
 
-function incompleteCounts(job: Record<string, unknown>, choice: ImportChoice): { skipped: number; stored: number; offline: number } {
-  const alone = choice.removeHiddenBlocks ? "removeHiddenBlocks" : "neither";
-  const including = choice.removeHiddenBlocks ? "both" : "includeBroken";
-  const counts = isRecord(job.incomplete) && isRecord(job.incomplete.total) ? job.incomplete.total[choice.includeBroken ? including : alone] : undefined;
+interface LeftOut {
+  skipped: number;
+  stored: number;
+  offline: number;
+}
+
+function leftOut(counts: unknown, choice: ImportChoice): LeftOut {
   const of = (name: string): number => (isRecord(counts) && typeof counts[name] === "number" ? counts[name] : 0);
   if (choice.conflictMode !== "overwrite") return { skipped: of("skipped"), stored: 0, offline: of("offline") };
   return { skipped: of("skippedOverwrite"), stored: of("skippedOverwrite") - of("skipped"), offline: of("offlineOverwrite") };
+}
+
+function incompleteCounts(job: Record<string, unknown>, choice: ImportChoice): LeftOut {
+  const alone = choice.removeHiddenBlocks ? "removeHiddenBlocks" : "neither";
+  const including = choice.removeHiddenBlocks ? "both" : "includeBroken";
+  return leftOut(totalOf(job.incomplete)[choice.includeBroken ? including : alone], choice);
+}
+
+function brokenCounts(job: Record<string, unknown>, choice: ImportChoice): { skipped: number; stored: number; hidden: number } {
+  if (choice.includeBroken) return { skipped: 0, stored: 0, hidden: 0 };
+  const including = overwriteCounts(job, { ...choice, includeBroken: true }).hidden;
+  const hidden = choice.removeHiddenBlocks ? 0 : including - overwriteCounts(job, choice).hidden;
+  return { ...leftOut(totalOf(job.broken), choice), hidden };
+}
+
+function counted(n: number, one: string, many: string): string {
+  return n === 1 ? `1 ${one}` : `${n} ${many}`;
 }
 
 function adding(effect: (error: TransferError) => string): (error: unknown) => never {
@@ -127,25 +151,35 @@ export async function runImport(client: TransferClient, file: string, choice: Im
   out.write(["check:", ...overview(checked.summary), ""].join("\n"));
   const { replaced, hidden } = overwriteCounts(checked, choice);
   const incomplete = incompleteCounts(checked, choice);
-  const left = count(checked.summary, ["changed", "conflict"]) - replaced - (choice.removeHiddenBlocks ? 0 : hidden) - incomplete.stored;
+  const broken = brokenCounts(checked, choice);
+  const refused = choice.conflictMode === "stop" && checked.stopBlocked === true;
+  const left = count(checked.summary, ["changed", "conflict"]) - replaced - (choice.removeHiddenBlocks ? 0 : hidden) - incomplete.stored - broken.stored;
   const notices = ["The import is not undone automatically. Cancelling keeps what was imported so far."];
   if (choice.mode === "migration") {
     notices.push("Creation, change and upload dates are set to the time of the import. Version history and the audit log are not transferred.");
     notices.push("With a workflow, a new document keeps the state of the file only where it is the initial state or your account may make a transition into it; otherwise it starts in the initial state and the report names it. A stored document keeps its stored state.");
   }
-  if (left > 0 && choice.conflictMode !== "stop") notices.push(`${left} changed or conflicting entries are left as they are.`);
+  if (left > 0 && choice.conflictMode !== "stop") notices.push(counted(left, "changed or conflicting entry is left as it is.", "changed or conflicting entries are left as they are."));
   const lacking = choice.omitHiddenBlocks ? "the import leaves out the hidden blocks" : "the file lacks the hidden blocks";
-  if (hidden > 0 && !choice.removeHiddenBlocks) notices.push(`${hidden} entries are left as they are because ${lacking} their stored documents have; --remove-hidden-blocks replaces them as well.`);
-  if (incomplete.skipped > 0) notices.push(`${incomplete.skipped} entries are left out because they would put an empty required field into live content.`);
-  if (incomplete.offline > 0) notices.push(`${incomplete.offline} entries are imported offline because of an empty required field.`);
+  if (hidden > 0 && !choice.removeHiddenBlocks) notices.push(counted(hidden, `entry is left as it is because ${lacking} its stored document has; --remove-hidden-blocks replaces it as well.`, `entries are left as they are because ${lacking} their stored documents have; --remove-hidden-blocks replaces them as well.`));
+  if (!refused) {
+    const also = broken.hidden > 0 ? `, ${broken.hidden === broken.skipped ? "" : `${broken.hidden} of them `}only together with --remove-hidden-blocks` : "";
+    if (broken.skipped > 0) notices.push(counted(broken.skipped, `entry is left out because a link or media id in it points at nothing; --include-broken imports it${also}.`, `entries are left out because a link or media id in them points at nothing; --include-broken imports them${also}.`));
+    if (incomplete.skipped > 0) notices.push(counted(incomplete.skipped, "entry is left out because it would put an empty required field into live content.", "entries are left out because they would put an empty required field into live content."));
+    if (incomplete.offline > 0) notices.push(`${counted(incomplete.offline, "entry is", "entries are")} imported offline because of an empty required field.`);
+  }
   out.write(`${notices.join("\n")}\n`);
-  if (choice.includeBroken) {
-    const broken = brokenLines(await readReport(client, id), choice);
-    if (broken.length > 0) out.write([`${broken.length} entries are imported although they point at something neither the file nor the site holds:`, ...broken, ""].join("\n"));
+  if (choice.includeBroken && !refused) {
+    const lines = brokenLines(await readReport(client, id), choice);
+    if (lines.length > 0) out.write([counted(lines.length, "entry is imported although it points at something neither the file nor the site holds:", "entries are imported although they point at something neither the file nor the site holds:"), ...lines, ""].join("\n"));
   }
   if (replaced > 0) {
-    const risk = [`${replaced} existing entries will be replaced. Their current content is lost unless the site's version history keeps it.`, "Saves by editors to the same entries while the import runs can be replaced as well."];
-    if (hidden > 0 && choice.removeHiddenBlocks) risk.push(`${hidden} of them lose the hidden blocks of their stored documents, which ${choice.omitHiddenBlocks ? "the import leaves out" : "the file does not carry"}.`);
+    const risk = [
+      counted(replaced, "existing entry will be replaced. Its current content is lost unless the site's version history keeps it.", "existing entries will be replaced. Their current content is lost unless the site's version history keeps it."),
+      `Saves by editors to the same ${replaced === 1 ? "entry" : "entries"} while the import runs can be replaced as well.`,
+    ];
+    const absent = choice.omitHiddenBlocks ? "the import leaves out" : "the file does not carry";
+    if (hidden > 0 && choice.removeHiddenBlocks) risk.push(counted(hidden, `entry loses the hidden blocks of its stored document, which ${absent}.`, `of them lose the hidden blocks of their stored documents, which ${absent}.`));
     if (!(await confirmLoss(risk))) throw new TransferError(`nothing was imported; the checked job ${id} stays until the server removes it`);
   }
   await client.call("transfer.confirm", { params: { id }, json: { conflictMode: choice.conflictMode, ...(choice.includeBroken ? { includeBroken: true } : {}), ...(choice.removeHiddenBlocks ? { removeHiddenBlocks: true } : {}) } }).catch(adding((error) => (error.uncertain ? `it is not known whether the import ${id} began` : `the import ${id} did not begin, and nothing was imported`)));

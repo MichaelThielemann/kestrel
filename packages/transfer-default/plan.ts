@@ -317,7 +317,9 @@ function addCounts<K extends string>(found: Record<K, number>, total: Record<K, 
  * each choice of `includeBroken` and `removeHiddenBlocks`, so the plan of a confirmed import and this answer cannot
  * differ. `broken` counts the entries skipped with reason `broken-reference` without `includeBroken` the same way, per
  * conflict mode, and `incomplete` the entries with empty required fields, per choice and conflict mode. Under one choice
- * an entry is skipped for its references, left out for its gaps or written offline, never two of them.
+ * an entry is skipped for its references, left out for its gaps or written offline, never two of them. Where the languages
+ * of a type share the state, an entry is not counted when its gap is filled only by a language this choice leaves out: the
+ * import writes it offline and its report names it.
  */
 export function planOverwrite(rows: readonly PlanRow[], routes: readonly TransferRoute[]): { entries: Map<number, OverwritePlan>; summary: OverwriteSummary; broken: BrokenSummary; incomplete: IncompleteSummary } {
   const under = (includeBroken: boolean, removeHiddenBlocks: boolean) => planImport(rows, routes, { conflictMode: "overwrite", includeBroken, removeHiddenBlocks }).decisions;

@@ -37,12 +37,13 @@ async function imported(checked: Record<string, unknown>, items: unknown[], choi
   return { progress, risk };
 }
 
-const left = (progress: string): string[] => progress.split("\n").filter((line) => line.includes("left as they are"));
+const each = (n: number, one: string, many: string): string => (n === 1 ? `1 ${one}` : `${n} ${many}`);
+const left = (progress: string): string[] => progress.split("\n").filter((line) => /left as (they are|it is)/.test(line));
 
 describe("what an import announces before it starts", () => {
   const checked = { summary: { "content.pages": { new: 1, changed: 6 }, media: { conflict: 1 } }, hiddenBlocks: { pages: 4 }, overwrite: { total: { neither: 1, includeBroken: 3, removeHiddenBlocks: 2, both: 5 }, areas: {} } };
-  const hidden = (n: number): string => `${n} entries are left as they are because the file lacks the hidden blocks their stored documents have; --remove-hidden-blocks replaces them as well.`;
-  const others = (n: number): string => `${n} changed or conflicting entries are left as they are.`;
+  const hidden = (n: number): string => each(n, "entry is left as it is because the file lacks the hidden blocks its stored document has; --remove-hidden-blocks replaces it as well.", "entries are left as they are because the file lacks the hidden blocks their stored documents have; --remove-hidden-blocks replaces them as well.");
+  const others = (n: number): string => each(n, "changed or conflicting entry is left as it is.", "changed or conflicting entries are left as they are.");
 
   it.each([
     [{}, 1, [others(5), hidden(1)], 0],
@@ -52,8 +53,11 @@ describe("what an import announces before it starts", () => {
   ])("counts what an overwrite with %o replaces and leaves from the plan of the check", async (options, replaced, notices, losing) => {
     const { progress, risk } = await imported(checked, [], { conflictMode: "overwrite", ...options });
     expect(left(progress)).toEqual(notices);
-    expect(risk[0]).toMatch(new RegExp(`^${replaced} existing entries will be replaced\\.`));
-    expect(risk.filter((line) => line.includes("lose the hidden blocks"))).toEqual(losing === 0 ? [] : [`${losing} of them lose the hidden blocks of their stored documents, which the file does not carry.`]);
+    expect(risk.slice(0, 2)).toEqual([
+      each(replaced, "existing entry will be replaced. Its current content is lost unless the site's version history keeps it.", "existing entries will be replaced. Their current content is lost unless the site's version history keeps it."),
+      `Saves by editors to the same ${replaced === 1 ? "entry" : "entries"} while the import runs can be replaced as well.`,
+    ]);
+    expect(risk.slice(2)).toEqual(losing === 0 ? [] : [each(losing, "entry loses the hidden blocks of its stored document, which the file does not carry.", "of them lose the hidden blocks of their stored documents, which the file does not carry.")]);
   });
 
   it("leaves every changed or conflicting entry without overwriting, and does not ask", async () => {
@@ -78,8 +82,8 @@ describe("what an import announces before it starts", () => {
     const counts = (skipped: number, skippedOverwrite: number, offline: number, offlineOverwrite: number) => ({ skipped, skippedOverwrite, offline, offlineOverwrite });
     const incomplete = { total: { neither: counts(1, 3, 1, 2), includeBroken: counts(1, 3, 4, 5), removeHiddenBlocks: counts(1, 3, 1, 6), both: counts(1, 3, 4, 7) }, areas: {} };
     const about = (progress: string): string[] => progress.split("\n").filter((line) => line.includes("empty required field"));
-    const out = (n: number): string => `${n} entries are left out because they would put an empty required field into live content.`;
-    const offline = (n: number): string => `${n} entries are imported offline because of an empty required field.`;
+    const out = (n: number): string => each(n, "entry is left out because it would put an empty required field into live content.", "entries are left out because they would put an empty required field into live content.");
+    const offline = (n: number): string => `${each(n, "entry is", "entries are")} imported offline because of an empty required field.`;
 
     it.each([
       [{}, 1, 1],
@@ -102,6 +106,45 @@ describe("what an import announces before it starts", () => {
       const none = counts(0, 0, 0, 0);
       for (const given of [undefined, null, { total: { neither: none, includeBroken: none, removeHiddenBlocks: none, both: none }, areas: {} }]) expect(about((await imported({ ...checked, incomplete: given }, [], { conflictMode: "overwrite" })).progress)).toEqual([]);
     });
+  });
+
+  describe("about entries with a link to nothing", () => {
+    const broken = { total: { skipped: 1, skippedOverwrite: 4 }, areas: {} };
+    const about = (progress: string): string[] => progress.split("\n").filter((line) => line.includes("points at nothing"));
+    const several = (n: number, also = ""): string => `${n} entries are left out because a link or media id in them points at nothing; --include-broken imports them${also}.`;
+    const single = "1 entry is left out because a link or media id in it points at nothing; --include-broken imports it.";
+
+    it.each([
+      [{}, [single], [others(7)]],
+      [{ conflictMode: "stop" }, [single], []],
+      [{ conflictMode: "overwrite" }, [several(4, ", 1 of them only together with --remove-hidden-blocks")], [others(2), hidden(1)]],
+      [{ conflictMode: "overwrite", removeHiddenBlocks: true }, [several(4)], [others(2)]],
+      [{ includeBroken: true }, [], [others(7)]],
+      [{ conflictMode: "overwrite", includeBroken: true }, [], [others(2), hidden(2)]],
+    ] as const)("says for %o how many are left out, and counts none of them among the changed ones too", async (choice, notices, stay) => {
+      const { progress } = await imported({ ...checked, broken }, [], choice);
+      expect(about(progress)).toEqual(notices);
+      expect(left(progress)).toEqual(stay);
+    });
+
+    it("names --remove-hidden-blocks where no left out entry comes without it", async () => {
+      const total = { neither: 1, includeBroken: 1, removeHiddenBlocks: 1 };
+      const told = async (n: number) => about((await imported({ ...checked, overwrite: { total: { ...total, both: 1 + n }, areas: {} }, broken: { total: { skipped: 0, skippedOverwrite: n }, areas: {} } }, [], { conflictMode: "overwrite" })).progress);
+      expect(await told(2)).toEqual([several(2, ", only together with --remove-hidden-blocks")]);
+      expect(await told(1)).toEqual([single.replace("imports it.", "imports it, only together with --remove-hidden-blocks.")]);
+    });
+  });
+
+  it("names nothing the import leaves out or writes where the server refuses to start it because of conflictMode stop", async () => {
+    const counts = { skipped: 1, skippedOverwrite: 1, offline: 1, offlineOverwrite: 1 };
+    const found = { ...checked, broken: { total: { skipped: 1, skippedOverwrite: 1 }, areas: {} }, incomplete: { total: { neither: counts, includeBroken: counts, removeHiddenBlocks: counts, both: counts }, areas: {} } };
+    const items = [{ area: "content", collection: "pages", locale: "de", sourceId: "Added", label: "Added", check: "new", problems: { broken: [{ field: "body", target: "pages", id: "gone", via: "body" }] }, overwrite: { action: "write", reason: null, requires: ["includeBroken"] } }];
+    const lines = async (stopBlocked: boolean, choice: Partial<ImportChoice>): Promise<number> => (await imported({ ...found, stopBlocked }, items, choice)).progress.split("\n").filter((line) => /left out|imported offline|is imported although/.test(line)).length;
+    expect(await lines(true, { conflictMode: "stop" })).toBe(0);
+    expect(await lines(true, { conflictMode: "stop", includeBroken: true })).toBe(0);
+    expect(await lines(false, { conflictMode: "stop" })).toBe(3);
+    expect(await lines(true, { conflictMode: "skip" })).toBe(3);
+    expect(await lines(true, { conflictMode: "skip", includeBroken: true })).toBe(3);
   });
 
   it("lists an entry with a link to nothing only where the chosen options write it", async () => {

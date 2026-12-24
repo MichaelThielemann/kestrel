@@ -193,7 +193,7 @@ describe("kestrel transfer", () => {
 
     const refused = await runWithInput(["transfer", "import", file, "--url", source.url, "--user", "ada", "--mode", "migration", "--conflict", "overwrite", "--openapi", source.description, "--poll", "20"], `${PASSWORD}\n`, dir);
     expect(refused.code).toBe(1);
-    expect(refused.stderr).toContain("1 existing entries will be replaced");
+    expect(refused.stderr).toContain("1 existing entry will be replaced. Its current content is lost");
     expect(refused.stderr).toContain("--yes");
     expect(await title()).toBe("Changed");
 
@@ -343,14 +343,15 @@ describe("kestrel transfer", () => {
 
     const refused = await run("--conflict", "overwrite");
     expect(refused.code).toBe(1);
-    expect(refused.stderr).toContain("1 existing entries will be replaced.");
-    expect(refused.stderr).toContain("1 changed or conflicting entries are left as they are.");
+    expect(refused.stderr).toContain("1 existing entry will be replaced.");
+    expect(refused.stderr).toContain("2 entries are left out because a link or media id in them points at nothing; --include-broken imports them.");
+    expect(refused.stderr).not.toMatch(/left as (they are|it is)/);
     expect(listed(refused.stderr)).toEqual([]);
 
     const kept = await run("--include-broken");
     expect(kept.code, kept.stderr).toBe(0);
     expect(kept.stderr).toContain("2 changed or conflicting entries are left as they are.");
-    expect(kept.stderr).toContain("1 entries are imported although they point at something neither the file nor the site holds:");
+    expect(kept.stderr).toContain("1 entry is imported although it points at something neither the file nor the site holds:");
     expect(listed(kept.stderr)).toEqual([`  content.pages Added (de): body → pages ${nowhere}`]);
     expect(kept.stdout).toBe("imported 1 of 5 entries, 1 unchanged, 3 skipped\n");
     expect(await titles()).toEqual(["Old", "Before", "Added"]);
@@ -381,12 +382,12 @@ describe("kestrel transfer", () => {
 
     const kept = await runWithInput(args, `${PASSWORD}\n`, dir);
     expect(kept.code, kept.stderr).toBe(0);
-    expect(kept.stderr).toContain("1 entries are left as they are because the file lacks the hidden blocks their stored documents have; --remove-hidden-blocks replaces them as well.");
+    expect(kept.stderr).toContain("1 entry is left as it is because the file lacks the hidden blocks its stored document has; --remove-hidden-blocks replaces it as well.");
     expect(await body()).toEqual(stored);
 
     const removed = await runWithInput([...args, "--remove-hidden-blocks"], `${PASSWORD}\n`, dir);
     expect(removed.code, removed.stderr).toBe(0);
-    expect(removed.stderr).toContain("1 of them lose the hidden blocks of their stored documents");
+    expect(removed.stderr).toContain("1 entry loses the hidden blocks of its stored document");
     expect(await body()).toEqual([visible]);
 
     expect((await runWithInput(["transfer", "import", file, "--url", source.url, "--user", "ada", "--mode", "migration", "--remove-hidden-blocks"], "", dir)).code).toBe(2);
@@ -442,12 +443,12 @@ describe("kestrel transfer", () => {
     const body = async (): Promise<unknown> => expectOk(await target.kestrel.contracts.get(CONTENT).get("pages", id, { locale: "de" }))?.body;
     const kept = await runWithInput(importArgs(target.url, target.description, ["--conflict", "overwrite"]), `${PASSWORD}\n`, dir);
     expect(kept.code, kept.stderr).toBe(0);
-    expect(kept.stderr).toContain("1 entries are left as they are because the import leaves out the hidden blocks their stored documents have; --remove-hidden-blocks replaces them as well.");
+    expect(kept.stderr).toContain("1 entry is left as it is because the import leaves out the hidden blocks its stored document has; --remove-hidden-blocks replaces it as well.");
     expect(kept.stderr).not.toContain("the file lacks");
     expect(await body()).toEqual(stored);
     const removed = await runWithInput(importArgs(target.url, target.description, ["--conflict", "overwrite", "--remove-hidden-blocks"]), `${PASSWORD}\n`, dir);
     expect(removed.code, removed.stderr).toBe(0);
-    expect(removed.stderr).toContain("1 of them lose the hidden blocks of their stored documents, which the import leaves out.");
+    expect(removed.stderr).toContain("1 entry loses the hidden blocks of its stored document, which the import leaves out.");
     expect(await body()).toEqual([visible]);
   });
 

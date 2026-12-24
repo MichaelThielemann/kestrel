@@ -142,8 +142,10 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   `skip`). Before it replaces stored entries (`--conflict overwrite`) it says how many and asks; without a terminal it
   needs `--yes` and otherwise imports nothing. The numbers follow the plan of the check, so a changed or conflicting entry
   that the chosen options leave alone counts as left, and there is no question when nothing is replaced. It also says how
-  many entries are left out because they would put an empty required field into live content, and how many are imported
-  offline because of one; an entry left out for that does not count as left once more. On import,
+  many entries are left out because a link or media id in them points at nothing (without `--include-broken`) or because
+  they would put an empty required field into live content, and how many are imported offline because of one; an entry left
+  out for either does not count as left once more. With `--conflict stop` it says none of this when the server refuses to
+  start the import. On import,
   `--omit-hidden-blocks` sends `omitHiddenBlocks` with the check: the server drops the hidden blocks of the file's
   documents from the block fields its export routes name, as if the file were marked, and refuses when no collection
   of the file names block fields. When the file lacks the hidden blocks of a collection (`hiddenBlocksOmitted` in its

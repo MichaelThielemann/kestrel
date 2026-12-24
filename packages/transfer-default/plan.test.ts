@@ -34,7 +34,7 @@ const UNDER = {
 };
 
 function countsWhatTheImportDoes(rows: readonly PlanRow[], routes: readonly TransferRoute[]): void {
-  const { broken, incomplete } = planOverwrite(rows, routes);
+  const { broken, incomplete, summary } = planOverwrite(rows, routes);
   const areaOf = (row: PlanRow): string => (row.area === "content" ? `content.${row.collection ?? ""}` : row.area);
   for (const choice of ["neither", "includeBroken", "removeHiddenBlocks", "both"] as const) {
     for (const conflictMode of MODES) {
@@ -59,8 +59,15 @@ function countsWhatTheImportDoes(rows: readonly PlanRow[], routes: readonly Tran
       expect(told(broken.total, incomplete.total[choice]), of).toEqual(done(rows));
       for (const area of new Set(rows.map(areaOf))) expect(told(broken.areas[area], incomplete.areas[area]?.[choice]), of).toEqual(done(rows.filter((row) => areaOf(row) === area)));
       if (conflictMode !== "overwrite") continue;
-      const stored = rows.filter((row) => groupOf(row) === "skipped" && (row.check?.status === "changed" || row.check?.status === "conflict"));
-      expect(incomplete.total[choice].skippedOverwrite - incomplete.total[choice].skipped, of).toBe(stored.length);
+      const stored = (group: string): number => rows.filter((row) => groupOf(row) === group && (row.check?.status === "changed" || row.check?.status === "conflict")).length;
+      expect(incomplete.total[choice].skippedOverwrite - incomplete.total[choice].skipped, of).toBe(stored("skipped"));
+      if (UNDER[choice].includeBroken) continue;
+      expect(broken.total.skippedOverwrite - broken.total.skipped, of).toBe(stored("broken"));
+      const knownDocument = (row: PlanRow): boolean => rows.find((other) => other.sourceId === row.sourceId && other.collection === row.collection)?.check?.existingId !== undefined;
+      if (rows.some((row) => row.check?.existingId !== undefined && !knownDocument(row))) continue;
+      const including = planImport(rows, routes, { conflictMode, ...UNDER.includeBroken }).decisions;
+      const { neither, includeBroken, removeHiddenBlocks, both } = summary.total;
+      expect(both - includeBroken - removeHiddenBlocks + neither, of).toBe(rows.filter((row) => groupOf(row) === "broken" && including.get(row.n)?.run === false).length);
     }
   }
 }
@@ -453,7 +460,7 @@ describe("entries with empty required fields", () => {
       const entry = (n: number, check: Partial<EntryCheck>, locale: string): PlanRow => ({ ...page(n, 1, [], check, locale), collection, ...(collection === "settings" ? { sourceId: null } : {}) });
       for (const check of checks) {
         countsWhatTheImportDoes([entry(0, check, "de")], routes);
-        for (const first of [{}, { broken }, { incomplete: gaps("de") }, { incomplete: gaps("de", "skip") }, { status: "changed" as const, existingId: id(1), hiddenBlocks }]) countsWhatTheImportDoes([entry(0, first, "de"), entry(1, check, "en")], routes);
+        for (const first of [{}, { broken }, { incomplete: gaps("de") }, { incomplete: gaps("de", "skip") }, { status: "changed" as const, existingId: id(1), hiddenBlocks }, { status: "changed" as const, existingId: id(1), broken }]) countsWhatTheImportDoes([entry(0, first, "de"), entry(1, check, "en")], routes);
       }
     }
   });

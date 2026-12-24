@@ -1814,8 +1814,9 @@ section and later are checked against the rule reference.
   with a reference to nothing as imported, also one that is unchanged, that it does not overwrite or that the check
   refuses for a missing reference. `--conflict overwrite` counted every changed or conflicting entry as replaced, also a
   medium, which an import never writes over, and an entry it leaves for its broken links or hidden blocks. The numbers
-  now come from the plan of the check, the entries it leaves are named, and it asks only when it replaces something. Its
-  last line counted every entry that had not failed as imported; it counts the created and updated ones and names how
+  now come from the plan of the check, the entries it leaves are named, and it asks only when it replaces something.
+  Without `--include-broken` it says how many entries it leaves out because a link or media id in them points at nothing.
+  Its last line counted every entry that had not failed as imported; it counts the created and updated ones and names how
   many ended otherwise.
 - `transfer-default`: the report of an import gives `broken-reference` and `hidden-blocks` only for an entry that
   `includeBroken` and `removeHiddenBlocks` would bring in. An entry with a link to nothing that is unchanged ends as

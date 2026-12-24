@@ -65,6 +65,7 @@ const TYPES = {
   articles: { kind: "multi" as const, fields: { title, status } },
   news: { kind: "multi" as const, fields: { title, status: { ...status, localized: true } } },
   stories: { kind: "multi" as const, fields: { title, status: { ...status, localized: true }, body: { type: "json" as const, localized: true } } },
+  essays: { kind: "multi" as const, fields: { title, status, body: { type: "json" as const, localized: true } } },
   settings: { kind: "single" as const, fields: { title } },
   posts: { kind: "multi" as const, fields: { title, slug: { type: "slug" as const, unique: true }, status: { ...status, localized: true } }, completeWhen: { field: "status", equals: "published" } },
   events: { kind: "multi" as const, fields: { title, status: { ...status, localized: true } }, completeWhen: { field: "status", equals: "published" } },
@@ -81,8 +82,10 @@ const SAVE: PipelineDefinition[] = [
     definePipeline({ name: `create${upper(type)}`, steps: ["authn.requireUser", "authz.requireRole", "test.accept", { atomic: [`content.complete:${type}?${STATE}&origin=new`, `content.create:${type}`] }] }),
     definePipeline({ name: `update${upper(type)}`, steps: ["authn.requireUser", "authz.requireRole", "test.accept", { atomic: [`content.complete:${type}?${STATE}`, `content.update:${type}`] }] }),
   ]),
-  definePipeline({ name: "createStory", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["references.check:stories", `content.complete:stories?${STATE}&origin=new`, "content.create:stories", "references.index:stories"] }] }),
-  definePipeline({ name: "updateStory", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["references.check:stories", `content.complete:stories?${STATE}`, "content.update:stories", "references.index:stories"] }] }),
+  ...["stories", "essays"].flatMap((type) => [
+    definePipeline({ name: `create${upper(type)}`, steps: ["authn.requireUser", "authz.requireRole", { atomic: [`references.check:${type}`, `content.complete:${type}?${STATE}&origin=new`, `content.create:${type}`, `references.index:${type}`] }] }),
+    definePipeline({ name: `update${upper(type)}`, steps: ["authn.requireUser", "authz.requireRole", { atomic: [`references.check:${type}`, `content.complete:${type}?${STATE}`, `content.update:${type}`, `references.index:${type}`] }] }),
+  ]),
   definePipeline({ name: "createPost", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.create:posts", "references.index:posts"] }] }),
   definePipeline({ name: "updatePost", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.update:posts", "references.index:posts"] }] }),
   definePipeline({ name: "createEvent", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["references.check:events", "workflow.guard:events", "content.create:events", "references.index:events"] }] }),
@@ -96,12 +99,10 @@ const SAVE: PipelineDefinition[] = [
 const ROUTES: TransferRoute[] = [
   { pipeline: "importCreatePage", save: "createPage", kind: "create", collection: "pages" },
   { pipeline: "importUpdatePage", save: "updatePage", kind: "update", collection: "pages" },
-  ...["articles", "news"].flatMap((collection): TransferRoute[] => [
+  ...["articles", "news", "stories", "essays"].flatMap((collection): TransferRoute[] => [
     { pipeline: `importCreate${upper(collection)}`, save: `create${upper(collection)}`, kind: "create", collection },
     { pipeline: `importUpdate${upper(collection)}`, save: `update${upper(collection)}`, kind: "update", collection },
   ]),
-  { pipeline: "importCreateStory", save: "createStory", kind: "create", collection: "stories" },
-  { pipeline: "importUpdateStory", save: "updateStory", kind: "update", collection: "stories" },
   { pipeline: "importCreatePost", save: "createPost", kind: "create", collection: "posts" },
   { pipeline: "importUpdatePost", save: "updatePost", kind: "update", collection: "posts" },
   { pipeline: "importCreateEvent", save: "createEvent", kind: "create", collection: "events" },
@@ -143,7 +144,7 @@ async function boot(content: Record<string, unknown> = {}): Promise<Kestrel> {
         { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
         { use: "./blobstore.ts", config: {} },
         { use: "@michaelthielemann/kestrel-content-default", config: { locales: ["de", "en"], defaultLocale: "de", types: TYPES, ...content } },
-        { use: "@michaelthielemann/kestrel-references-default", config: { targets: { pages: { content: "pages" }, events: { content: "events" }, posts: { content: "posts" }, links: { content: "links" }, stories: { content: "stories" } } } },
+        { use: "@michaelthielemann/kestrel-references-default", config: { targets: { pages: { content: "pages" }, events: { content: "events" }, posts: { content: "posts" }, links: { content: "links" }, stories: { content: "stories" }, essays: { content: "essays" } } } },
         { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { publisher: ["pages.*", "events.*"] } } },
         { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
         { use: "./signIn.ts", config: {} },
@@ -180,6 +181,7 @@ interface File {
   articles?: Record<string, Locales>;
   news?: Record<string, Locales>;
   stories?: Record<string, Locales>;
+  essays?: Record<string, Locales>;
   posts?: Record<string, Locales>;
   events?: Record<string, Locales>;
   links?: Record<string, Locales>;
@@ -187,7 +189,7 @@ interface File {
   settings?: Locales;
 }
 
-const FILE_FIELDS: Record<string, Record<string, string>> = { posts: { title: "text", slug: "slug", status: "enum" }, notes: { title: "text", owner: "text" }, links: { title: "text", post: "ref" }, stories: { title: "text", status: "enum", body: "json" } };
+const FILE_FIELDS: Record<string, Record<string, string>> = { posts: { title: "text", slug: "slug", status: "enum" }, notes: { title: "text", owner: "text" }, links: { title: "text", post: "ref" }, stories: { title: "text", status: "enum", body: "json" }, essays: { title: "text", status: "enum", body: "json" } };
 
 function transferFile({ settings, order = ["de", "en"], ...collections }: File): Uint8Array {
   const multi = Object.entries(collections).map(([name, documents]) => [name, Object.entries(documents).map(([id, locales]) => ({ id, locales }))] as const);
@@ -440,6 +442,20 @@ describe("transfer/default completing a stored draft whose languages share the s
     const entries = await job.confirm("overwrite");
     expect(entries.map((entry) => [entry.locale, entry.outcome, entry.notes])).toEqual([["de", "updated", []], ["en", "updated", []]]);
     expect(await job.stored("articles", ONE, "en")).toMatchObject({ title: "New", status: "published" });
+  });
+
+  it.each([
+    [false, ["updated", "skipped: broken-reference"], [{ ...HELD, locale: "de" }], "draft"],
+    [true, ["updated", "updated"], [], "published"],
+  ])("names in the report, not in the counts, the entry that stays offline where the options leave out the language that fills the gap: includeBroken %s", async (includeBroken, ended, notes, state) => {
+    const kestrel = await boot();
+    await (await Job.checked(kestrel, { essays: { [ONE]: { de: { title: "Alt", status: "draft" }, en: { title: "", status: "draft" } } } })).confirm();
+    const job = await Job.checked(kestrel, { essays: { [ONE]: { de: text("Neu"), en: { ...text("New"), body: [{ type: "text", text: `kestrel:pages:${THREE}` }] } } } });
+    expect(await job.counts(includeBroken ? "includeBroken" : "neither")).toEqual({ skipped: 0, skippedOverwrite: 0, offline: 0, offlineOverwrite: 0 });
+    const entries = await job.confirm("overwrite", { includeBroken });
+    expect(outcomes(entries)).toEqual(ended);
+    expect(entries.flatMap((entry) => entry.notes)).toEqual(notes);
+    expect(await job.stored("essays", ONE)).toMatchObject({ title: "Neu", status: state });
   });
 
   it.each(ORDERS)("keeps it offline and says so when the entry with the missing text fails, listed %s, %s", async (...order) => {
