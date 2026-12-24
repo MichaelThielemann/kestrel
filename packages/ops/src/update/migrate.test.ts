@@ -79,6 +79,7 @@ if (!db.prepare("SELECT 1 AS hit FROM content_migrations WHERE id = 'count-hits'
   db.exec("INSERT INTO content_migrations VALUES ('count-hits', 0, 1, 0)");
 }
 db.close();
+writeFileSync(process.env.KESTREL_BOOT_REPORT, JSON.stringify({ schema: 1, localStart: true, warnings: [] }));
 createServer((req, res) => {
   res.statusCode = req.url === "/ready" ? 200 : 404;
   res.end();

@@ -3,11 +3,8 @@ import { join } from "node:path";
 import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { OpsError } from "../errors.ts";
 import { fixedText, literal } from "../redact.ts";
-import { answeredByAnother, LOCAL_BOOT_HINT, startLocally, type LocalStart } from "./contentMigrations.ts";
+import { answeredByAnother, BOOT_REPORT_ENV, LOCAL_BOOT_HINT, startLocally, type LocalStart } from "./contentMigrations.ts";
 import type { DatabaseCheck, DatabaseCheckResult, DatabaseProblem, UpdateContext } from "./types.ts";
-
-/** The variable that makes a host write the report of its boot into the file it names. */
-export const BOOT_REPORT_ENV = "KESTREL_BOOT_REPORT";
 
 /** The refusal of a command that needs `update.localBoot` and finds none. */
 export function noLocalBoot(envName: string): OpsError {
@@ -56,17 +53,16 @@ export function localBootCheck(context: () => UpdateContext): DatabaseCheck {
     createDirectorySync(dir);
     const copy = join(dir, "db.sqlite");
     copyFileSync(database, copy);
-    const report = join(dir, "boot-report.json");
     let start: LocalStart;
     try {
-      start = await startLocally(ctx, boot, { database: copy, blobsDir: join(dir, "blobs"), extraEnv: { [BOOT_REPORT_ENV]: report }, element: "database-check" });
+      start = await startLocally(ctx, boot, { database: copy, blobsDir: join(dir, "blobs"), element: "database-check" });
     } catch (error) {
       if (error instanceof OpsError && error.exitCode === 1) return { problems: [], refusal: error.message };
       throw error;
     }
     let written: string;
     try {
-      written = readFileSync(report, "utf8");
+      written = readFileSync(start.report, "utf8");
     } catch {
       const foreign = await answeredByAnother(start);
       if (foreign !== null) return { problems: [], refusal: `the release ended without writing its boot report: ${foreign}; run the command again, which starts the release on another port; when it fails the same way, its host must write the report (kestrel 7 hosts do)` };

@@ -3,8 +3,8 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BOOT_REPORT_ENV as CORE_ENV, LOCAL_START_ENV as CORE_LOCAL } from "@michaelthielemann/kestrel";
-import { LOCAL_START_ENV } from "./contentMigrations.ts";
-import { localBootCheck, BOOT_REPORT_ENV } from "./databaseBoot.ts";
+import { BOOT_REPORT_ENV, LOCAL_START_ENV } from "./contentMigrations.ts";
+import { localBootCheck } from "./databaseBoot.ts";
 import { createUpdateHarness, type UpdateHarness } from "./harness.fixture.ts";
 
 const harnesses: UpdateHarness[] = [];
@@ -18,8 +18,8 @@ ${body}
 createServer((req, res) => { res.statusCode = req.url === "/ready" ? 200 : 404; res.end(); }).listen(Number(process.env.PORT), "127.0.0.1");
 `;
 
-async function check(script: string) {
-  const h = createUpdateHarness({ update: { localBoot: { command: ["node", "server.mjs"], dir: ".", env: { DB: "{database}", PORT: "{port}" }, readyPath: "/ready", timeoutSeconds: 30 } } });
+async function check(script: string, timeoutSeconds = 30) {
+  const h = createUpdateHarness({ update: { localBoot: { command: ["node", "server.mjs"], dir: ".", env: { DB: "{database}", PORT: "{port}" }, readyPath: "/ready", timeoutSeconds } } });
   harnesses.push(h);
   mkdirSync(h.releaseDir, { recursive: true });
   writeFileSync(join(h.releaseDir, "server.mjs"), script);
@@ -55,7 +55,7 @@ describe("the check of a database copy by the local start of the release", { tim
   });
 
   it("refuses when the release becomes ready without a report", async () => {
-    const { run, database } = await check(SERVER(""));
+    const { run, database } = await check(SERVER(""), 10);
     expect((await run(database)).refusal).toContain("without writing its boot report");
   });
 
@@ -68,7 +68,7 @@ describe("the check of a database copy by the local start of the release", { tim
   });
 
   it("names another process that answered in place of the release as the cause of a missing report", async () => {
-    const { run, database, portFile } = await check(`import { writeFileSync } from "node:fs"; writeFileSync("port.txt", process.env.PORT + "\\n"); setTimeout(() => process.exit(9), 60_000);`);
+    const { run, database, portFile } = await check(`import { writeFileSync } from "node:fs"; writeFileSync("port.txt", process.env.PORT + "\\n"); setTimeout(() => process.exit(9), 60_000);`, 10);
     const checked = run(database);
     const port = await vi.waitFor(() => Number(/^(\d+)\n/.exec(readFileSync(portFile, "utf8"))?.[1] ?? expect.unreachable("the port is not written yet")), { timeout: 20_000, interval: 10 });
     const foreign = createServer((_req, res) => res.end());

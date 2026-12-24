@@ -1012,30 +1012,34 @@ port on 127.0.0.1 and `{build}` a build identity of the local start's own. Pass 
 project reads its build id from, so the production start sees a new build and renders every output again. The
 command runs in `dir`, relative to `update.release.dir`; `node` is the Node that runs the tool.
 
-Another process can take the port before the release listens on it. When the release says so in one line on stderr, as the
-`listen EADDRINUSE` of Node or the `listen-failed` line of `kestrel start` with the port in it, the tool stops it and starts
-it again on another port, up to 5 starts. A content migration that was finished by then does not run again; one that was
-still running 10 s after `SIGTERM` is cut off and runs again on every document, which its `up` must allow (it must be
-[idempotent](../packages/migrations-default/README.md)). A command that keeps the server's stderr to itself ends the step
-with exit 1 in that case. When a migration or the boot report is missing and the ready path still answers after the release
-was stopped, the refusal names that address: another process answers there, one that took the port or a server the start
-command left running.
+Another process can take the port before the release listens on it. When the release says so in one line on stderr, as
+the `listen EADDRINUSE` of Node or the `listen-failed` line of `kestrel start` with the port in it, the tool stops it
+and starts it again on another port, up to 5 starts. A content migration that was finished by then does not run again;
+one that was still running 10 s after `SIGTERM` is cut off and runs again on every document, which its `up` must allow
+(it must be [idempotent](../packages/migrations-default/README.md)). A command that keeps the server's stderr to itself
+ends the step with exit 1 in that case. The tool takes a 200 as the answer of the release only once the release has
+written its boot report (`KESTREL_BOOT_REPORT`, below); before that another process answers on the port, and the tool
+goes on waiting. When there is no report after `timeoutSeconds` although the ready path answers, the tool stops the
+release; when a migration or the report is missing then and the path still answers, the refusal names that address:
+another process answers there, one that took the port or a server the start command left running.
 
 A local start leaves no process behind, also when the tool itself is killed: the release and the processes it started in
 its process group get `SIGTERM`, and `SIGKILL` 10 s later. A process between the tool and the release sees to that; only
 when both are killed with `SIGKILL`, the release goes on, with its port and the database copy open, until it is ended by
 hand.
 
-`localBoot` is required for `update prepare` and `update deploy`: besides the content migrations, the release is started
-through it on a throw-away copy of the data to check what is stored against what the release declares. The start gets
-the variable `KESTREL_BOOT_REPORT`, the path of a file. A kestrel 7 host (`kestrel start`, and the server of a host package)
-writes into that file whether the start is a local one and the warnings of its boot, with module, check, text, what to do about it and whether the warning stops a deploy, before
-it answers its ready path; a host of your own calls `writeBootReport(kestrel)` after `boot()`; the tool reads the file once the start is ready and asks the question `database-check` about
-each warning that stops a deploy, and shows what to do instead of accepting it below the question. An accepted warning is
-recorded and compared by module, check and text. A start that ends before it is ready refuses the check, as it does for the content
-migrations; a release that becomes ready without writing the report does too, and so does a report
-whose `localStart` is not `true`, since the host then did not pass the switch below to `boot()`. `kestrel check --db <copy>` stays the
-check for developers and CI.
+`localBoot` is required for `update prepare` and `update deploy`: besides the content migrations, the release is
+started through it on a throw-away copy of the data to check what is stored against what the release declares. Every
+local start gets the variable `KESTREL_BOOT_REPORT`, the path of a file. A kestrel 7 host (`kestrel start`, and the
+server of a host package) writes into that file whether the start is a local one and the warnings of its boot, with
+module, check, text, what to do about it and whether the warning stops a deploy, before it answers its ready path with
+200; a host of your own calls `writeBootReport(kestrel)` after `boot()`. For the check the tool reads the file once the
+start is ready and asks the question `database-check` about each warning that stops a deploy, and shows what to do
+instead of accepting it below the question. An accepted warning is recorded and compared by module, check and text. A
+start that ends before it is ready refuses the check, as it does for the content migrations; a release that answers its
+ready path without writing the report does too, after `timeoutSeconds`, and so does a report whose `localStart` is not
+`true`, since the host then did not pass the switch below to `boot()`. `kestrel check --db <copy>` stays the check for
+developers and CI.
 
 Every local start of the release, for the content migrations and for the check, gets `KESTREL_LOCAL_START=1`, set by
 the tool after `localBoot.env`. A host reads it with `localStartRequested()` and passes it on as

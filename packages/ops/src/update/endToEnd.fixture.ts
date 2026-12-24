@@ -17,7 +17,8 @@ export interface ScenarioStore {
   close(): void;
 }
 
-const NON_IDEMPOTENT = `import { DatabaseSync } from "node:sqlite";
+const NON_IDEMPOTENT = `import { writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { createServer } from "node:http";
 const db = new DatabaseSync(process.env.DB);
 db.exec('CREATE TABLE IF NOT EXISTS content_migrations ("id" TEXT PRIMARY KEY, "appliedAt" REAL)');
@@ -26,6 +27,7 @@ if (!db.prepare("SELECT 1 AS hit FROM content_migrations WHERE id = 'pages-mark-
   db.exec("INSERT INTO content_migrations VALUES ('pages-mark-migrated', 1)");
 }
 db.close();
+writeFileSync(process.env.KESTREL_BOOT_REPORT, JSON.stringify({ schema: 1, localStart: true, warnings: [] }));
 createServer((req, res) => {
   res.statusCode = req.url === "/ready" ? 200 : 404;
   res.end();

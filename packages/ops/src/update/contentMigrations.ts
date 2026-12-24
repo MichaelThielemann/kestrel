@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
-import { delimiter, isAbsolute, join, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
@@ -14,6 +14,9 @@ import type { UpdateContext } from "./types.ts";
 
 /** The variable every local start of the release gets, which makes the release start no scheduler and no event consumer. */
 export const LOCAL_START_ENV = "KESTREL_LOCAL_START";
+
+/** The variable that makes a host write the report of its boot into the file it names, after the boot and before it answers its ready path with 200. */
+export const BOOT_REPORT_ENV = "KESTREL_BOOT_REPORT";
 
 /** The table the content migrations record each applied migration in. */
 export const CONTENT_LEDGER = "content_migrations";
@@ -104,6 +107,7 @@ const MISSING_HINT = fixedText`check that update.localBoot.env switches the cont
 interface LocalProcess {
   ended: () => string | null;
   portTaken: () => boolean;
+  booted: () => boolean;
   outputRead: Promise<void>;
 }
 
@@ -114,8 +118,9 @@ async function ready(url: string, started: number, timeoutSeconds: number, local
     if (local.portTaken()) return false;
     if (ended !== null) throw new OpsError(`the local start of the release ended before it was ready (${ended})`, 1, element);
     const status = await statusOf(url);
-    if (status === 200) return !local.portTaken();
-    if (Date.now() > started + timeoutSeconds * 1000) throw new OpsError(`the local start of the release did not answer ${url} with 200 within ${timeoutSeconds} s (update.localBoot.timeoutSeconds); its last answer was ${status === null ? "none" : `status ${status}`}`, 1, element, { hint: fixedText`look at what the release logs at its start; when it only takes longer, raise update.localBoot.timeoutSeconds` });
+    const late = Date.now() > started + timeoutSeconds * 1000;
+    if (status === 200 && (late || local.booted())) return !local.portTaken();
+    if (late) throw new OpsError(`the local start of the release did not answer ${url} with 200 within ${timeoutSeconds} s (update.localBoot.timeoutSeconds); its last answer was ${status === null ? "none" : `status ${status}`}`, 1, element, { hint: fixedText`look at what the release logs at its start; when it only takes longer, raise update.localBoot.timeoutSeconds` });
     await wait(200);
   }
 }
@@ -127,8 +132,6 @@ export interface LocalStartInput {
   database: string;
   /** A local directory that stands in for the blob store. */
   blobsDir: string;
-  /** Variables added after `localBoot.env`, for the start only. */
-  extraEnv?: Readonly<Record<string, string>>;
   /** The journal element a refusal names. */
   element: string;
 }
@@ -139,6 +142,8 @@ export interface LocalStart {
   bootMs: number;
   /** The address that answered with 200. */
   url: string;
+  /** The file {@link BOOT_REPORT_ENV} named, which is missing when the release wrote no report. */
+  report: string;
 }
 
 /** The statement that another process answers the ready path of `start`, whose release is stopped; `null` when its address does not answer with 200 any more. */
@@ -149,22 +154,26 @@ export async function answeredByAnother(start: LocalStart): Promise<string | nul
 /**
  * Starts the release on this machine through `update.localBoot`, with an environment of exactly the host's
  * `localBootEnv` and the `localBoot.env` values (placeholders `{database}`, `{blobs}`, `{port}` and `{build}` filled
- * in, `localBoot.env` winning, `extraEnv` after it and {@link LOCAL_START_ENV} last), never a variable of this process's environment, waits until it
- * answers its ready path with 200 and stops it. A release that says another process took its port meanwhile is started
- * again on another one, up to 5 starts in all. Returns the start that became ready; refuses with
- * exit 1 when the process ends before it is ready, is not ready in time or finds its port taken at every start, and
- * throws `Interrupted` when a signal arrives. No process of the release is left afterwards, also when this process is
- * killed: a process in between holds the release in a process group of its own and ends it, with `SIGTERM` and after
- * 10 s with `SIGKILL`, as soon as the connection to this process closes.
+ * in, `localBoot.env` winning, {@link BOOT_REPORT_ENV} and {@link LOCAL_START_ENV} last), never a variable of this
+ * process's environment, waits until it answers its ready path with 200 and stops it. A 200 counts once the release
+ * wrote its boot report, since before that another process answers on the port; without a report it counts when
+ * `localBoot.timeoutSeconds` are over, and `answeredByAnother` tells the causes apart. A release that says another
+ * process took its port meanwhile is started again on another one, up to 5 starts in all. Returns the start that became
+ * ready; refuses with exit 1 when the process ends before it is ready, is not ready in time or finds its port taken at
+ * every start, and throws `Interrupted` when a signal arrives. No process of the release is left afterwards, also when
+ * this process is killed: a process in between holds the release in a process group of its own and ends it, with
+ * `SIGTERM` and after 10 s with `SIGKILL`, as soon as the connection to this process closes.
  */
 export async function startLocally(ctx: UpdateContext, boot: LocalBoot, input: LocalStartInput): Promise<LocalStart> {
   createDirectorySync(input.blobsDir);
+  const report = join(dirname(input.database), "boot-report.json");
   let port = 0;
   for (let start = 0; start < PORT_TRIES; start += 1) {
     port = await freePort();
     const url = `http://127.0.0.1:${port}${boot.readyPath}`;
-    const bootMs = await startOn(port, url, ctx, boot, input);
-    if (bootMs !== null) return { bootMs, url };
+    rmSync(report, { force: true });
+    const bootMs = await startOn(port, url, report, ctx, boot, input);
+    if (bootMs !== null) return { bootMs, url, report };
   }
   throw new OpsError(`the local start of the release found its port taken by another process ${PORT_TRIES} times in a row, the last time port ${port}`, 1, input.element, { hint: fixedText`run the command again; when it fails the same way, look for a program that opens many ports on this machine` });
 }
@@ -177,12 +186,12 @@ function endGroup(pid: number): void {
   }
 }
 
-async function startOn(port: number, url: string, ctx: UpdateContext, boot: LocalBoot, input: LocalStartInput): Promise<number | null> {
+async function startOn(port: number, url: string, report: string, ctx: UpdateContext, boot: LocalBoot, input: LocalStartInput): Promise<number | null> {
   const dir = resolve(ctx.release.dir, boot.dir);
   const places = { database: input.database, blobs: input.blobsDir, port: String(port), build: `kestrel-ops-local-${ctx.runId}` };
   const env: Record<string, string> = { ...ctx.host.localBootEnv };
   for (const [name, value] of Object.entries(boot.env)) env[name] = fill(value, places);
-  Object.assign(env, input.extraEnv, { [LOCAL_START_ENV]: "1" });
+  Object.assign(env, { [BOOT_REPORT_ENV]: report, [LOCAL_START_ENV]: "1" });
   const [command = "", ...args] = boot.command;
   const started = Date.now();
   const release: HeldRelease = { command: executable(command, dir), args: args.map((arg) => fill(arg, places)), dir, env };
@@ -219,7 +228,7 @@ async function startOn(port: number, url: string, ctx: UpdateContext, boot: Loca
     });
   });
   try {
-    const answered = ready(url, started, boot.timeoutSeconds, { ended: () => ended, portTaken: () => portTaken, outputRead }, input.element);
+    const answered = ready(url, started, boot.timeoutSeconds, { ended: () => ended, portTaken: () => portTaken, booted: () => existsSync(report), outputRead }, input.element);
     const listens = await (ctx.interrupt?.race(answered) ?? answered);
     return listens ? Date.now() - started : null;
   } catch (error) {

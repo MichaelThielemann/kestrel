@@ -17,10 +17,11 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-const RELEASE = `import { appendFileSync } from "node:fs";
+const RELEASE = `import { appendFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 setTimeout(() => process.exit(9), 50_000);
 if (process.env.ON_SIGTERM === "goes on") process.on("SIGTERM", () => undefined);
+writeFileSync(process.env.KESTREL_BOOT_REPORT, JSON.stringify({ schema: 1, localStart: true, warnings: [] }));
 if (process.env.READY === "yes") await new Promise((done) => createServer((_req, res) => res.end()).listen(Number(process.env.PORT), "127.0.0.1", done));
 appendFileSync("pids.txt", process.pid + " " + process.ppid + "\\n");
 `;

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -32,6 +32,7 @@ if (!db.prepare("SELECT 1 AS hit FROM content_migrations WHERE id = 'count-hits'
   if (process.env.EXTRA === "yes") db.exec("INSERT INTO content_migrations VALUES ('unplanned', 0, 0, 0)");
 }
 db.close();
+writeFileSync(process.env.KESTREL_BOOT_REPORT, JSON.stringify({ schema: 1, localStart: true, warnings: [] }));
 createServer((req, res) => {
   res.statusCode = req.url === "/ready" ? 200 : 404;
   res.end();
@@ -74,6 +75,13 @@ createServer().listen(metrics.address().port, "127.0.0.1");
 await import("./release.mjs");
 `;
 
+const MIGRATES_SLOWLY = `import { appendFileSync, existsSync } from "node:fs";
+setTimeout(() => process.exit(9), 60_000).unref();
+appendFileSync(process.env.STARTS, process.env.PORT + "\\n");
+while (!existsSync(process.env.STARTS + ".go")) await new Promise((done) => setTimeout(done, 20));
+await import("./release.mjs");
+`;
+
 const NEVER_LISTENS = `import { appendFileSync } from "node:fs";
 appendFileSync(process.env.STARTS, process.env.PORT + "\\n");
 setTimeout(() => process.exit(9), 60_000);
@@ -89,8 +97,8 @@ function counterDatabase(file: string): void {
   db.close();
 }
 
-function standInBoot(out: string, extra: Record<string, string> = {}): LocalBootConfig {
-  return { command: ["node", "stand-in.mjs"], dir: ".", env: { DB: "{database}", PORT: "{port}", BLOBS: "{blobs}", BUILD: "{build}", OUT: out, ...extra }, readyPath: "/ready", timeoutSeconds: 120 };
+function standInBoot(out: string, extra: Record<string, string> = {}, timeoutSeconds = 120): LocalBootConfig {
+  return { command: ["node", "stand-in.mjs"], dir: ".", env: { DB: "{database}", PORT: "{port}", BLOBS: "{blobs}", BUILD: "{build}", OUT: out, ...extra }, readyPath: "/ready", timeoutSeconds };
 }
 
 function counter(file: string): number {
@@ -108,10 +116,10 @@ function workDir(): string {
   return work;
 }
 
-function setup(extra: Record<string, string> = {}) {
+function setup(extra: Record<string, string> = {}, timeoutSeconds?: number) {
   const work = workDir();
   const out = join(work, "env.json");
-  const h = createUpdateHarness({ update: { localBoot: standInBoot(out, extra) } });
+  const h = createUpdateHarness({ update: { localBoot: standInBoot(out, extra, timeoutSeconds) } });
   harnesses.push(h);
   writeFileSync(join(h.releaseDir, "stand-in.mjs"), STAND_IN);
   const database = join(work, "copy.sqlite");
@@ -119,12 +127,12 @@ function setup(extra: Record<string, string> = {}) {
   return { h, out, database, blobsDir: join(work, "blobs") };
 }
 
-function setupTaken(taken: number, onTaken = "ends", script = PORT_TAKEN) {
+function setupTaken(taken: number, onTaken = "ends", script = PORT_TAKEN, timeoutSeconds?: number) {
   const starts = join(workDir(), "starts.txt");
-  const prepared = setup({ STARTS: starts, TAKEN: String(taken), ON_TAKEN: onTaken });
+  const prepared = setup({ STARTS: starts, TAKEN: String(taken), ON_TAKEN: onTaken }, timeoutSeconds);
   writeFileSync(join(prepared.h.releaseDir, "release.mjs"), STAND_IN);
   writeFileSync(join(prepared.h.releaseDir, "stand-in.mjs"), script);
-  return { ...prepared, ports: () => (existsSync(starts) ? readFileSync(starts, "utf8").trim().split("\n") : []) };
+  return { ...prepared, starts, ports: () => (existsSync(starts) ? readFileSync(starts, "utf8").trim().split("\n") : []) };
 }
 
 describe("content migrations through a local start of the release", () => {
@@ -139,7 +147,7 @@ describe("content migrations through a local start of the release", () => {
       expect(result).toMatchObject({ ran: true, applied: ["count-hits"] });
       expect(result.bootMs).toBeGreaterThan(0);
       const seen = boundaryCast<Record<string, string>>(JSON.parse(readFileSync(out, "utf8")), "json");
-      expect(Object.keys(seen).filter((k) => k !== "__CF_USER_TEXT_ENCODING").sort()).toEqual(["BLOBS", "BUILD", "DB", "KESTREL_LOCAL_START", "MODE", "OUT", "PORT", "SITE_MODE"]);
+      expect(Object.keys(seen).filter((k) => k !== "__CF_USER_TEXT_ENCODING").sort()).toEqual(["BLOBS", "BUILD", "DB", "KESTREL_BOOT_REPORT", "KESTREL_LOCAL_START", "MODE", "OUT", "PORT", "SITE_MODE"]);
       expect(seen).toMatchObject({ DB: database, BLOBS: blobsDir, MODE: "local", SITE_MODE: "static", BUILD: `kestrel-ops-local-${ctx.runId}` });
       expect(Number(seen.PORT)).toBeGreaterThan(0);
       expect(JSON.stringify(seen)).not.toMatch(/parent-process|another-parent-secret/);
@@ -170,6 +178,29 @@ describe("content migrations through a local start of the release", () => {
     expect(error instanceof OpsError ? [error.exitCode, error.element] : []).toEqual([1, "content-migrations"]);
     expect(error instanceof Error ? error.message : "").toBe(`the local start of the release found its port taken by another process 5 times in a row, the last time port ${ports().at(-1)}`);
     expect(notesOf(error).hint).toBe("run the command again; when it fails the same way, look for a program that opens many ports on this machine");
+  });
+
+  it("does not take the answer of another process, which had the port for a moment, for the one of a release that still migrates", async () => {
+    const { h, database, blobsDir, starts, ports } = setupTaken(0, "ends", MIGRATES_SLOWLY);
+    writeFileSync(join(dirname(database), "boot-report.json"), "of an earlier start");
+    const run = runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"] }).catch((caught: unknown) => caught);
+    const port = await vi.waitFor(() => {
+      expect(ports()).toHaveLength(1);
+      return Number(ports()[0]);
+    }, { timeout: 20_000, interval: 10 });
+    let answers = 0;
+    const foreign = createServer((_req, res) => {
+      answers += 1;
+      res.end();
+    });
+    await new Promise<void>((resolve) => foreign.listen(port, "127.0.0.1", resolve));
+    await vi.waitFor(() => expect(answers).toBeGreaterThan(0), { timeout: 20_000, interval: 10 });
+    foreign.closeAllConnections();
+    await new Promise((resolve) => foreign.close(resolve));
+    writeFileSync(`${starts}.go`, "");
+    expect(await run).toMatchObject({ ran: true, applied: ["count-hits"] });
+    expect(ports()).toHaveLength(1);
+    expect(counter(database)).toBe(1);
   });
 
   it("accepts a release that goes on when a second listener of it finds its own port in use", async () => {
@@ -211,7 +242,7 @@ describe("content migrations through a local start of the release", () => {
   });
 
   it("names another process that answered in place of the release as the cause of a migration that is missing", async () => {
-    const { h, database, blobsDir, ports } = setupTaken(0, "ends", NEVER_LISTENS);
+    const { h, database, blobsDir, ports } = setupTaken(0, "ends", NEVER_LISTENS, 10);
     const run = runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"] }).catch((caught: unknown) => caught);
     const port = await vi.waitFor(() => {
       expect(ports()).toHaveLength(1);
