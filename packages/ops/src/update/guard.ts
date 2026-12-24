@@ -8,7 +8,7 @@ import { refuseUnfinishedPlacement, unfinishedPlacements } from "../placements.t
 import { confirm } from "../questions.ts";
 import { rebuildOnce } from "../rebuilt.ts";
 import { fixedLines, fixedText, literal } from "../redact.ts";
-import { completeGeneration, markerKey, readAcknowledgement, stableGenerations, type SealReport } from "../replica.ts";
+import { completeGeneration, markerKey, namedByTimeAlone, readAcknowledgement, stableGenerations, type SealReport } from "../replica.ts";
 import { checkClockForPromotion } from "../serverTime.ts";
 import { hasAccessChanges, integrityProblem, type LossReport } from "../sqlite.ts";
 import { readBeforeStop, stopTarget, type Stopped } from "../stop.ts";
@@ -296,23 +296,42 @@ export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest
 
 const finishedGuards = (records: readonly UpdateRecord[]): UpdateRecord[] => records.filter((r) => r.step === ROLLBACK_GUARD_STEP && r.state === "done");
 
-/** The stopped app as every {@link guardRollback} in `records` that ended `done` recorded it, oldest first, without those that name no backup. */
+/**
+ * The stopped app as every attempt in `records` to roll back found it, oldest first: what a {@link guardRollback} that
+ * ended `done` recorded, and for a verified `pre-restore` backup that no such record names only its id, as after an
+ * attempt whose journal holds no such step or that ended right after its backup.
+ */
 export function stoppedBefore(records: readonly UpdateRecord[]): StoppedApp[] {
-  return finishedGuards(records).flatMap(({ data }) => (typeof data.backupId === "string" ? [{ backupId: data.backupId, holds: backupHoldsFrom(data.holds), rows: writtenRowsFrom(data.rows) }] : []));
+  const guards = finishedGuards(records);
+  const guarded = new Set(guards.map((r) => r.data.backupId));
+  const taken = new Set(records.filter((r) => r.step === "backup" && r.state === "started" && r.data.kind === "pre-restore").map((r) => r.data.backupId));
+  return records.flatMap((r) => {
+    const { backupId, holds, rows } = r.data;
+    if (typeof backupId !== "string") return [];
+    if (guards.includes(r)) return [{ backupId, holds: backupHoldsFrom(holds), rows: writtenRowsFrom(rows) }];
+    return r.step === "backup" && r.state === "done" && taken.has(backupId) && !guarded.has(backupId) ? [{ backupId, holds: null, rows: null }] : [];
+  });
+}
+
+function onlyFoundStopped(records: readonly UpdateRecord[], since: number): boolean {
+  const later = records.filter((r) => r.seq > since && ((r.step === ROLLBACK_GUARD_STEP && r.state === "started") || (r.step === "stop" && r.state === "done")));
+  return later.every((r, i) => (r.step === "stop" ? r.data.wasRunning === false : later[i + 1]?.step === "stop"));
 }
 
 /**
  * Whether a stopped app still holds the state the last {@link guardRollback} of run `run` that ended `done` backed up:
- * the newest generation of the replica is the one it backed up or the cutover backup a rollback placed since, which no
- * release acknowledged. A start by hand in between shows as a generation of its own, also when a later guard stopped it.
+ * every later one recorded that it found the app stopped, and the newest generation of the replica is the one that was
+ * backed up, or the cutover backup as a rollback placed it since, which no release acknowledged. An app started by hand
+ * in between shows as a generation of its own, or, while it shipped nothing, only by the stop of a later guard, and not
+ * at all when it was stopped by hand before.
  */
 export async function guardStillHolds(ctx: UpdateContext, run: UpdateRun): Promise<boolean> {
   const guard = finishedGuards(run.records).at(-1);
-  if (guard === undefined) return false;
+  if (guard === undefined || !onlyFoundStopped(run.records, guard.seq)) return false;
   const prefix = ctx.env.app.replicaPrefix;
   const gens = await stableGenerations(ctx.app, prefix, ctx.poll);
   const newest = gens[gens.length - (await unfinishedPlacements(ctx, gens)).length - 1];
   if (newest === undefined || newest.name === guard.data.generation) return newest !== undefined;
-  if (newest.segments.length > 0 || (await ctx.app.get(markerKey(prefix, newest.name, "applied"))) !== null) return false;
+  if (!namedByTimeAlone(newest.name) || newest.segments.length > 0 || (await ctx.app.get(markerKey(prefix, newest.name, "applied"))) !== null) return false;
   return placedCutover(ctx, run, newest.name);
 }

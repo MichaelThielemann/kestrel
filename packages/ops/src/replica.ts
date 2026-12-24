@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { BlobHead } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
-import { checksumDocument, checksumKey, markerKey, readSiteId, restoreFromBlobs, siteMarkerKey, snapshotTime, SYNCED_PROOF_MS, type Applied, type Origin, type Seal, type SyncedProof } from "@michaelthielemann/kestrel-replication-sqlite/impl";
+import { checksumDocument, checksumKey, markerKey, namedByTimeAlone, readSiteId, restoreFromBlobs, siteMarkerKey, snapshotTime, SYNCED_PROOF_MS, type Applied, type Origin, type Seal, type SyncedProof } from "@michaelthielemann/kestrel-replication-sqlite/impl";
 import { failure, isKestrelError, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { REPLICATION_PACKAGE, type OpsContext } from "./context.ts";
@@ -213,7 +213,7 @@ async function rebuild(store: ObjectStore, prefix: string, generation: Generatio
   return { generation: result.value.generation, at: result.value.at, segments: result.value.segments, unverified: result.value.unverified.length };
 }
 
-export { markerKey };
+export { markerKey, namedByTimeAlone };
 export type { Applied, Origin, Seal };
 
 /** The seal check of a stopped replica. */
@@ -363,10 +363,8 @@ export async function completeUntil(store: ObjectStore, prefix: string, generati
   }
 }
 
-const PLAIN_TIME_NAME = /^\d{8}T\d{6}Z$/;
-
 async function isPlacedOnly(store: ObjectStore, prefix: string, generation: Generation, placedUnstarted: ((generation: string) => Promise<boolean>) | undefined): Promise<boolean> {
-  if (placedUnstarted === undefined || !PLAIN_TIME_NAME.test(generation.name) || generation.segments.length > 0) return false;
+  if (placedUnstarted === undefined || !namedByTimeAlone(generation.name) || generation.segments.length > 0) return false;
   if (generation.files["origin.json"] === undefined && (await store.get(markerKey(prefix, generation.name, "origin"))) === null) return false;
   if (generation.files["applied.json"] !== undefined || (await store.get(markerKey(prefix, generation.name, "applied"))) !== null) return false;
   return placedUnstarted(generation.name);

@@ -1027,7 +1027,9 @@ of the Kestrel version the seal names, or, when the seal names none, neither, wi
 migration starts again from the cutover backup, a promotion whose generation is no longer the newest is refused, after `promote` it swaps and starts, after `start` it verifies. A rollback that
 ended before it stopped the app goes through the checks, the stop, the `rollback-accepted` question and the `pre-restore`
 backup of `update rollback` first; one that ended after the stop and before it started the previous release runs again
-from its first step, and goes through the same question and backup when the app was started by hand since. A rollback that already started the
+from its first step, and goes through the same question and backup when the app was started by hand since. Only an app
+that was also stopped by hand, before its first sync and without its teardown, leaves no trace: what was saved on it is
+lost with that stop, and no message can name it. A rollback that already started the
 previous release on the promoted cutover state is not promoted again while the app runs that release: `update
 resume` waits for its readiness and verifies it again, and when that still fails it refuses with exit 1 and leaves the release
 running, so what editors wrote on it since stays. When the app is stopped, its instance has crashed or it runs other

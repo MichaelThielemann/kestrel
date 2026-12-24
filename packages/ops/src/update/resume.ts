@@ -78,8 +78,8 @@ async function guardAgain(ctx: UpdateContext, run: UpdateRun): Promise<{ ok: tru
  * `update resume`: continues an interrupted run where its journal ended, after a `resume` record. A deploy continues
  * through `continueDeploy`; a rollback that did not finish runs again from its first step (every rollback step can be
  * repeated). It goes through `guardRollback` in mode `ask` first when the app runs, since that rollback ended before its
- * stop, and when the stopped replica is not the one the last backup holds (`guardStillHolds`), since the app was
- * started by hand meanwhile. When the rollback already started the previous release on the generation it promoted, while
+ * stop, and when the stopped app can hold more than the last backup (`guardStillHolds`), since it was started by hand
+ * meanwhile. When the rollback already started the previous release on the generation it promoted, while
  * the app runs that release's droplet, only its verification runs again (`finishStartedRollback`), and a failed
  * verification refuses with the release left running; otherwise the rollback runs again through `guardRollback` in mode
  * `ask`, which compares the stopped replica with that generation. A run whose verification failed before its rollback

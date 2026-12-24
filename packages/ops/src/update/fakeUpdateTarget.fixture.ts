@@ -94,6 +94,8 @@ export class FakeUpdateTarget implements UpdateTarget {
   reported: Record<string, string> | null = null;
   /** The directory `describe` names as the one it read the packages from. */
   packagesFrom: string | undefined = undefined;
+  /** Whether the boot run of the next start fails, so the release acknowledges no generation. */
+  failNextBoot: boolean = false;
   app: FakeApp | null = null;
   #state: "started" | "stopped" = "stopped";
   #crashed = false;
@@ -181,6 +183,8 @@ export class FakeUpdateTarget implements UpdateTarget {
       return;
     }
     const app = new FakeApp({ store: this.options.store, dir: this.options.dir, prefixes: this.options.prefixes, runtime: release.runtime, kestrelVersion: release.kestrelVersion === undefined ? (release.versions["@michaelthielemann/kestrel"] ?? release.runtime) : release.kestrelVersion, syncs: release.syncs });
+    app.failNextBoot = this.failNextBoot;
+    this.failNextBoot = false;
     await app.start();
     this.app = app;
     if (release.renders) {

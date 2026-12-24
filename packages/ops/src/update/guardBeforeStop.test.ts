@@ -14,7 +14,7 @@ import { resume } from "./resume.ts";
 import { rollbackCommand } from "./rollback.ts";
 import { continueRun, createScenario, deployUntil, runOf, type Scenario } from "./scenario.fixture.ts";
 import { nextCommand } from "./status.ts";
-import { UPDATE_EXIT, type UpdateContext, type UpdateOutcome, type UpdateRun, type VerifyResult } from "./types.ts";
+import { UPDATE_EXIT, type UpdateContext, type UpdateOutcome, type UpdateRecord, type UpdateRun, type VerifyResult } from "./types.ts";
 import { verifyCommand } from "./verify.ts";
 
 const scenarios: Scenario[] = [];
@@ -559,6 +559,73 @@ describe("update resume of a rollback that ended after it stopped the release", 
     expect(outcome.message).toContain("; the stop left no seal, so what the release saved after that is not known and in no backup");
   });
 
+  for (const [end, change] of [
+    ["was refused and could not start the app again", (ctx: UpdateContext) => ctx],
+    ["was killed after its stop", (ctx: UpdateContext) => {
+      const record = ctx.journal.record.bind(ctx.journal);
+      ctx.journal.record = async (name, state, data) => (name === ROLLBACK_GUARD_STEP && state !== "started" ? Promise.reject(new Error("the process was killed")) : record(name, state, data));
+      return ctx;
+    }],
+  ] as const) {
+    it(`asks update resume about an app started by hand on the placed cutover state, when another update rollback ${end}`, async () => {
+      const run = await broken("re-promote");
+      const backups = await safety(run.s);
+      const { target } = run.s.h;
+      Object.assign(target.release, { syncs: 0, seals: false });
+      await target.start();
+      await writeRow(run.s, "unsynced", false);
+      const start = target.start.bind(target);
+      target.start = () => Promise.reject(new Error("the platform answered 500"));
+      const down = await rollBackOnceMore(run, {}, change);
+      expect(down.message).toContain('"unsealed-stop" needs an answer');
+      expect(down.message).toContain("the app may be down");
+      target.start = start;
+      Object.assign(target.release, { syncs: Number.POSITIVE_INFINITY, seals: true });
+      const next = await continueRun(run.s, run.runId, "update resume", { answers: {}, yes: false });
+      const asked = await resume(next.ctx, next.run);
+      expect(asked, asked.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
+      expect(asked.message).toContain('"unsealed-stop" needs an answer');
+      expect(await safety(run.s)).toEqual(backups);
+    });
+  }
+
+  it("asks update resume about an app that the rollback itself found running after its guard", async () => {
+    const run = await broken("re-promote");
+    const { target } = run.s.h;
+    await rollBackOnceMore(run, { "unsealed-stop": "accept" }, (ctx) => {
+      const { steps } = ctx;
+      ctx.steps = { ...steps, rollback: async (...input) => {
+        const { release } = target;
+        Object.assign(release, { syncs: 0, seals: false });
+        await target.start();
+        await writeRow(run.s, "unsynced", false);
+        const record = ctx.journal.record.bind(ctx.journal);
+        ctx.journal.record = async (name, state, data) => (name === "re-promote" ? Promise.reject(new Error("the store answered 500")) : record(name, state, data));
+        return steps.rollback(...input).finally(() => Object.assign(release, { syncs: Number.POSITIVE_INFINITY, seals: true }));
+      } };
+      return ctx;
+    });
+    const next = await continueRun(run.s, run.runId, "update resume", { answers: {}, yes: false });
+    const asked = await resume(next.ctx, next.run);
+    expect(asked, asked.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
+    expect(asked.message).toContain('"unsealed-stop" needs an answer');
+  });
+
+  it("names the backup of a first attempt whose journal holds no rollback-guard step", async () => {
+    const run = await broken("re-promote", { page: "during" });
+    const { records } = await runOf(run.s, run.runId);
+    const key = (r: UpdateRecord): string => LOCATION + keys.journal(run.runId, r.seq, r.step, r.state);
+    for (const r of records) await run.s.h.store.delete(key(r));
+    const kept = records.filter((r) => r.step !== ROLLBACK_GUARD_STEP).map((r, i) => ({ ...r, runId: run.runId, seq: i + 1 }));
+    for (const r of kept) await run.s.h.store.put(key(r), jsonBytes(r));
+    const [first] = await safety(run.s);
+    const outcome = await run.begin();
+    expect(outcome, outcome.message).toMatchObject({ state: "rolled-back" });
+    const second = (await safety(run.s)).find((id) => id !== first);
+    expect(outcome.message).toContain(`; the pre-restore backup of an earlier attempt is ${first}; of `);
+    expect(outcome.message).toContain(`the pre-restore backup ${second} holds that state`);
+  });
+
   it("asks nothing about the cutover state an earlier attempt placed, and names the backup of every attempt, when another update rollback finishes itself", async () => {
     const run = await broken("re-promote", { page: "during" });
     const until = await placedAgain(run);
@@ -663,7 +730,7 @@ describe("update resume of a rollback that ended after it stopped the release", 
     ["names no rows", ({ backupId, generation, holds }) => ({ backupId, generation, holds }), (backup) => `; the pre-restore backup ${backup} holds the stopped state`],
     ["names rows that cannot be read", (data) => ({ ...data, rows: { content: { pages: "many" }, bookkeeping: {} } }), (backup) => `; the pre-restore backup ${backup} holds the stopped state`],
     ["names no content", (data) => ({ ...data, rows: { bookkeeping: {} } }), (backup) => `; the pre-restore backup ${backup} holds the stopped state`],
-    ["names no backup", ({ generation }) => ({ generation }), () => ""],
+    ["names no backup in the step", ({ generation }) => ({ generation }), (backup) => `; the pre-restore backup of the stopped app is ${backup}`],
   ])("claims nothing about the stopped state when the journal %s", async (_what, change, end) => {
     const run = await broken("re-promote");
     const { records } = await runOf(run.s, run.runId);
