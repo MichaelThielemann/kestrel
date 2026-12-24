@@ -881,6 +881,26 @@ in the project's own code.
 A host package's plugin returns `LoadedProject.input` in the same shape. `PLUGIN_API_VERSION` is `9` and
 `PLUGIN_API_MIN` is `9`, so a host that declares a lower `pluginApi` is reported as outdated and not run.
 
+### A host that calls `boot()` itself passes `localStart`
+
+Every `kestrel update prepare` and `update deploy` starts the release on a copy of the data, also when no content
+migration is pending. `kestrel start` and the server of a host package say so to `boot()`. A server entry of your own
+does it itself, and writes the report the tool reads:
+
+```ts
+import { boot, localStartRequested, writeBootReport } from "@michaelthielemann/kestrel";
+
+const kestrel = await boot({ config, modules, pipelines, localStart: localStartRequested() });
+writeBootReport(kestrel);
+await kestrel.start();
+```
+
+Without `localStart` the copy behaves as the deployed app: it runs the cron pipelines and the queue, and with a
+configuration that names the blob store directly it writes there, a new replica generation included. `kestrel update`
+refuses such a release after its first start, naming the host. `KESTREL_LOCAL_START` belongs to the tool: when it is set
+on the deployed app, a start without a database file ends with `local-start-without-database`. `kestrel upgrade` has no
+rule for this: it is the call in the project's own code.
+
 ### Host plugins: `readyPath`, `exportChecks` and `migrationSwitches` are gone
 
 The members of `OpsFacts` (the answer of a host plugin's `ops` hook) were deprecated in 6.1.0 and are removed in 7.0,

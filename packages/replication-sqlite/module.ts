@@ -12,6 +12,7 @@ import type { Manifest } from "@michaelthielemann/kestrel";
 import { first, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type Deps } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
+import { requireLocalStartDatabase } from "@michaelthielemann/kestrel/localStart";
 import { errorData, logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, signingOf, UNSIGNED_RESTORE, unplacedNewerGenerations, REPLICATION_NOTE_SCHEMA, type Config, type GenerationMarker, type ReplicationNote, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
@@ -196,6 +197,7 @@ function reportingSteps(manifest: Manifest): Set<string> {
 }
 
 function startLocally(config: Config, deps: Deps, lock: ProcessLock): ReplicationInstance {
+  requireLocalStartDatabase("replication/sqlite", config.file);
   const replication = createLocalReplication(config);
   deps.logger.info("replication/sqlite: local start, the database is neither restored from the replica nor replicated into it", { file: config.file });
   return { ...replication, loss: databaseLossState(config.file), logger: deps.logger, lock, reportedRestoreAt: () => reportedRestoreAt(config.file), reportRuns: null, useKestrelVersion: () => {}, behindBackup: false };

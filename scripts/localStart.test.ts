@@ -56,8 +56,8 @@ type Store = ReturnType<typeof recordedStore>;
 
 const STEPS = ["sync", "snapshot", "listPoints", "readStatus", "prepareRestore", "checkRestored"].map((step) => `replication.${step}`).concat(["run", "listVersions", "restore", "checkRestored"].map((step) => `backup.${step}`));
 
-async function started(store: Store, file: string, options: { localStart?: boolean; siteId?: string; logger?: Logger } = {}): Promise<Kestrel> {
-  const { localStart, siteId = "this-site", logger = silentLogger } = options;
+async function started(store: Store, file: string, options: { localStart?: boolean; siteId?: string; without?: readonly string[]; logger?: Logger } = {}): Promise<Kestrel> {
+  const { localStart, siteId = "this-site", without = [], logger = silentLogger } = options;
   const kestrel = await boot({
     config: {
       modules: [
@@ -65,12 +65,12 @@ async function started(store: Store, file: string, options: { localStart?: boole
         { use: "replication", config: { file, siteId } },
         { use: "backup", config: { file, source: file, key: "backups/site.db" } },
         { use: "persistence", config: { file } },
-      ],
+      ].filter(({ use }) => !without.includes(use)),
       triggers: [],
       http: null,
     },
     modules: { blobs: store.module, replication: replicationSqlite, backup: backupBlobstore, persistence: persistenceSqlite },
-    pipelines: STEPS.map((step) => definePipeline({ name: step, steps: [step] })),
+    pipelines: STEPS.filter((step) => !without.includes(step.slice(0, step.indexOf(".")))).map((step) => definePipeline({ name: step, steps: [step] })),
     logger,
     ...(localStart === undefined ? {} : { localStart }),
   });
@@ -123,7 +123,11 @@ describe("a local start of the storage modules", () => {
     expect(await store.keys()).toEqual([MARKER]);
   });
 
-  it("starts empty without the database file instead of restoring the replica or the backup of the deployed app", async () => {
+  it.each([
+    ["both modules", [], "replication/sqlite"],
+    ["the replication alone", ["backup"], "replication/sqlite"],
+    ["the backup alone", ["replication"], "backup/blobstore"],
+  ])("refuses to start without the database file, which the deployed app would bring back at its next start, with %s", async (_name, without, module) => {
     const store = recordedStore();
     const deployed = join(tempDir("kestrel-local-start-"), "site.db");
     databaseWith(deployed, 3);
@@ -134,16 +138,33 @@ describe("a local start of the storage modules", () => {
     store.calls.length = 0;
 
     const file = join(tempDir("kestrel-local-start-"), "site.db");
-    const kestrel = await started(store, file, { localStart: true });
-    await stopped(kestrel);
+    for (let start = 0; start < 2; start++) {
+      const refusal: unknown = await started(store, file, { localStart: true, without }).then(() => null, (error: unknown) => error);
+      expect(refusal).toMatchObject({ module, code: "local-start-without-database" });
+      expect(String(refusal)).toContain(`KESTREL_LOCAL_START is set and there is no database at ${file}`);
+      expect(String(refusal)).toContain("unset KESTREL_LOCAL_START on the deployed app");
+      expect(existsSync(file)).toBe(false);
+    }
     expect(store.calls).toEqual([]);
+
+    const restored = await started(store, file);
+    await stopped(restored);
     const db = new DatabaseSync(file);
-    expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 't'").all()).toEqual([]);
+    expect(db.prepare("SELECT count(*) AS n FROM t").get()).toEqual({ n: 3 });
     db.close();
+  });
+
+  it("starts without a database file when no module keeps a copy of it, as an ordinary start does", async () => {
+    const file = join(tempDir("kestrel-local-start-"), "site.db");
+    const kestrel = await started(recordedStore(), file, { localStart: true, without: ["replication", "backup"] });
+    await write(kestrel);
+    await stopped(kestrel);
+    expect(existsSync(file)).toBe(true);
   });
 
   it("says in the status and the health that nothing is replicated, and carries no boot warning about it", async () => {
     const file = join(tempDir("kestrel-local-start-"), "site.db");
+    databaseWith(file, 1);
     const kestrel = await started(recordedStore(), file, { localStart: true });
     const status = await kestrel.run("replication.readStatus", { trigger });
     expect(status.result).toMatchObject({ generation: null, lastSyncAt: null, lastSnapshotAt: null, segmentsSinceSnapshot: 0, notes: [{ code: "local-start" }] });
@@ -156,6 +177,7 @@ describe("a local start of the storage modules", () => {
 
   it.each(["replication.sync", "replication.snapshot", "replication.listPoints", "replication.prepareRestore", "backup.run", "backup.restore", "backup.listVersions"])("refuses %s as not running, without asking for a retry", async (step) => {
     const file = join(tempDir("kestrel-local-start-"), "site.db");
+    databaseWith(file, 1);
     const kestrel = await started(recordedStore(), file, { localStart: true });
     const answer = await kestrel.run(step, { trigger });
     expect([answer.status, answer.code, answer.details?.reason]).toEqual([503, "TRANSIENT", "local-start"]);

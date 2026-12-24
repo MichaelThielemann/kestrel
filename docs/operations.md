@@ -739,7 +739,7 @@ ends the update command with exit 2, and the error names the package, the platfo
 | `stop` | **down** | After the `update-stop` answer. From here on the run is never cancelled, only resumed or aborted. When the stop itself fails after it stopped the app, the app is started again; if that fails too, the run stays open with exit 1 and `update abort` starts the previous release. A hard failure before the cutover backup is written makes the previous release current again and starts it on the unchanged replica; exit 3. A signal (SIGINT, SIGTERM) after the stop ends the process with exit 1 and a message that says what state the app is in and which command continues or ends the run; so does Ctrl-C while a program of the platform runs, such as `cf`, which the terminal ends as well, and what that program was doing is done again when the run goes on; never start the app by hand while the run is open. |
 | `seal` | down | Waits until the stopped replica's newest generation shows its seal, at most `update.sealTimeoutSeconds`. A replica without a seal, left by a stop that went without the release's teardown, needs the `unsealed-stop` answer; so does one whose seal was there before the stop, since the release had then shipped nothing since its start. Without the answer the previous release starts again; exit 3. |
 | `cutover-backup` | down | A verified backup of the stopped state. Its manifest records the running versions; when they are unknown, the major of the Kestrel version the seal names (`kestrelVersion` in `sealed.json`), or 6 for a seal that names none, as a 6.0 release writes it, so `backup prune` keeps the newest backup of that major, up to `backups.retention.maxAgeDays` when that is set; a replica without a seal records neither, with a warning. A deploy that changes the major of Kestrel, runs on unknown versions or has a storage migration pending pins it for this run until `update cleanup`; otherwise the retention of `cutover` backups keeps it, and with `backups.retention.maxAgeDays` only until that age, after which `update rollback` of the run is refused. |
-| `database-check` | down | Starts the release through `update.localBoot` on a throw-away copy of the cutover database, with the variable `KESTREL_BOOT_REPORT` naming a file the release writes the warnings of its boot into, and fails on a finding the gate did not accept, and when the release ends before it is ready; the automatic rollback follows (exit 3). Without storage migrations pending the copy is the cutover database, before `migrate`; with them it is the storage-migrated copy, inside `migrate`, after the storage migrations and before the content migrations. The copy that is promoted is never started. |
+| `database-check` | down | Starts the release through `update.localBoot` on a throw-away copy of the cutover database, with the variable `KESTREL_BOOT_REPORT` naming a file the release writes the warnings of its boot into, and fails on a finding the gate did not accept, when the release ends before it is ready, and when the report does not say that the start is a local one; the automatic rollback follows (exit 3). Without storage migrations pending the copy is the cutover database, before `migrate`; with them it is the storage-migrated copy, inside `migrate`, after the storage migrations and before the content migrations. The copy that is promoted is never started. |
 | `migrate` | down | The migration of a copy of the cutover database, see below. |
 | `promote`, `swap`, `start` | down | The migrated copy becomes the newest replica generation, the staged release becomes the app's code with its own configuration, and the app starts; one step with no question between them, so no old release starts on converted data. Without a migration, the database of the cutover backup is promoted as it was written and verified, without another `VACUUM INTO`; a migrated copy is copied with `VACUUM INTO` first. The snapshot is read back and checked either way. |
 | `verify` | serving once the start became ready | See below. The new release serves editors and visitors while the deploy waits for its checks. The downtime ends with a start that became ready, or with a verification that passed after a start that was not ready yet. |
@@ -1027,11 +1027,12 @@ hand.
 `localBoot` is required for `update prepare` and `update deploy`: besides the content migrations, the release is started
 through it on a throw-away copy of the data to check what is stored against what the release declares. The start gets
 the variable `KESTREL_BOOT_REPORT`, the path of a file. A kestrel 7 host (`kestrel start`, and the server of a host package)
-writes the warnings of its boot into that file, with module, check, text, what to do about it and whether the warning stops a deploy, before
-it answers its ready path; the tool reads the file once the start is ready and asks the question `database-check` about
+writes into that file whether the start is a local one and the warnings of its boot, with module, check, text, what to do about it and whether the warning stops a deploy, before
+it answers its ready path; a host of your own calls `writeBootReport(kestrel)` after `boot()`; the tool reads the file once the start is ready and asks the question `database-check` about
 each warning that stops a deploy, and shows what to do instead of accepting it below the question. An accepted warning is
 recorded and compared by module, check and text. A start that ends before it is ready refuses the check, as it does for the content
-migrations; a release that becomes ready without writing the report does too. `kestrel check --db <copy>` stays the
+migrations; a release that becomes ready without writing the report does too, and so does a report
+whose `localStart` is not `true`, since the host then did not pass the switch below to `boot()`. `kestrel check --db <copy>` stays the
 check for developers and CI.
 
 Every local start of the release, for the content migrations and for the check, gets `KESTREL_LOCAL_START=1`, set by
@@ -1055,8 +1056,10 @@ What is due stays recorded in the database, and the next ordinary start does it.
 taken as usual. A pipeline that is called during a local start still runs with all its steps, so an upload or a publish
 reaches the store the configuration names; the tool calls the ready path only.
 
-Never set the variable for the deployed app: its database is then neither restored nor replicated nor backed up, and on
-an ephemeral disk every change is lost with the next restart. The warning at the start and the notes of the health show it.
+Never set the variable for the deployed app: its database is then neither restored nor replicated nor backed up. Without a
+database file, as on every start with an ephemeral disk, `replication-sqlite` and `backup-blobstore` refuse the start with
+`local-start-without-database`, so the app does not run empty beside a replica that a later start would bring back. On a
+disk that lasts the app runs on its file; the warning at the start and the notes of the health show that nothing leaves it.
 
 ### Interrupted runs
 

@@ -4,7 +4,8 @@ import { causeChain, memberOf, stringMember } from "./causes.ts";
  * One member per throw-site family in the boot engine (`boot.ts`, `sort.ts`, `dataflow.ts`,
  * `registry.ts`, `load.ts`), plus `instance-locked`, which a module's `setup()` throws when
  * another process holds its database file, `pending-migrations`, which the migrations module throws when it is set
- * to check and a migration is still pending, and `listen-failed`, which `start()` throws when the HTTP server cannot
+ * to check and a migration is still pending, `local-start-without-database`, which a module that restores the database
+ * throws in a local start without its file, and `listen-failed`, which `start()` throws when the HTTP server cannot
  * open its address. Covered by semver from 6.0.0: a minor release may add a
  * code, so code reading it must handle one it does not recognize instead of assuming today's set is complete.
  * `KestrelBootError.reason` and every message text stay uncovered and may change in any release.
@@ -24,6 +25,7 @@ export type BootErrorCode =
   | "setup-failed"
   | "instance-locked"
   | "pending-migrations"
+  | "local-start-without-database"
   | "missing-methods"
   | "steps-threw"
   | "invalid-read-path"

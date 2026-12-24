@@ -68,6 +68,8 @@ export interface Kestrel extends Introspection {
   pipelines: ReadonlyMap<string, ResolvedPipeline>;
   triggers: Triggers;
   warnings: readonly BootWarning[];
+  /** Whether this is a local start: `boot()` got {@link BootInput.localStart}. */
+  localStart: boolean;
   run(pipeline: string, input: ContextInput): Promise<RunResult>;
   start(): Promise<{ http?: AddressInfo }>;
   stop(options?: StopOptions): Promise<StopResult>;
@@ -727,6 +729,7 @@ export async function boot(input: BootInput): Promise<Kestrel> {
     pipelines,
     triggers,
     warnings,
+    localStart: input.localStart === true,
     describe: introspection.describe,
     observe: introspection.observe,
     health: introspection.health,

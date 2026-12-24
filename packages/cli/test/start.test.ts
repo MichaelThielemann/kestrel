@@ -48,16 +48,18 @@ describe("kestrel start loads the project's core and nothing else", { timeout: 1
     const report = join(dir, "out", "boot-report.json");
     const result = await startAndStop([], { cwd: dir, env: { KESTREL_BOOT_REPORT: report } });
     expect(result.started, result.stderr).toBe(true);
-    expect(boundaryCast<{ schema: number; warnings: unknown[] }>(JSON.parse(readFileSync(report, "utf8")), "json")).toEqual({ schema: 1, warnings: [] });
+    expect(boundaryCast<{ schema: number; warnings: unknown[] }>(JSON.parse(readFileSync(report, "utf8")), "json")).toEqual({ schema: 1, localStart: false, warnings: [] });
   });
 
   it("starts no scheduler and no event consumer and says so when KESTREL_LOCAL_START is 1", async () => {
     const dir = minimalCopy();
-    const result = await startAndStop([], { cwd: dir, env: { KESTREL_LOCAL_START: "1" } });
-    expect(result.started, result.stderr).toBe(true);
-    expect(result.stdout + result.stderr).toContain("scheduled and event-triggered pipelines are off");
     const quiet = await startAndStop([], { cwd: dir, env: {} });
     expect(quiet.stdout + quiet.stderr).not.toContain("scheduled and event-triggered pipelines are off");
+    const report = join(dir, "boot-report.json");
+    const result = await startAndStop([], { cwd: dir, env: { KESTREL_LOCAL_START: "1", KESTREL_BOOT_REPORT: report } });
+    expect(result.started, result.stderr).toBe(true);
+    expect(boundaryCast<{ localStart: unknown }>(JSON.parse(readFileSync(report, "utf8")), "json").localStart).toBe(true);
+    expect(result.stdout + result.stderr).toContain("scheduled and event-triggered pipelines are off");
   });
 
   it("fails a broken boot with exit 1, names the host package that starts the project, and never imports its plugin", async () => {

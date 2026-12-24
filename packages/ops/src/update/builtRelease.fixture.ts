@@ -7,15 +7,15 @@ import type { FakeApp } from "../fakeApp.fixture.ts";
 const PACKAGES = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const url = (...parts: string[]): string => pathToFileURL(join(PACKAGES, ...parts)).href;
 
-export const BUILT_RELEASE = `import { boot, writeBootReport } from ${JSON.stringify(url("core", "src", "index.ts"))};
+export const BUILT_RELEASE = `import { boot, localStartRequested, writeBootReport } from ${JSON.stringify(url("core", "src", "index.ts"))};
 import persistence from ${JSON.stringify(url("persistence-sqlite", "module.ts"))};
 import content from ${JSON.stringify(url("content-default", "module.ts"))};
 import { createServer } from "node:http";
 const PERSISTENCE = "@michaelthielemann/kestrel-persistence-sqlite";
 const CONTENT = "@michaelthielemann/kestrel-content-default";
 const config = { modules: [{ use: PERSISTENCE, config: { file: process.env.DB } }, { use: CONTENT, config: { types: { article: { kind: "multi", fields: JSON.parse(process.env.MODEL_FIELDS ?? '{"title":"text"}') } } } }], triggers: [] };
-const kestrel = await boot({ config, modules: { [PERSISTENCE]: persistence, [CONTENT]: content }, pipelines: [] });
-writeBootReport([...kestrel.warnings, ...(process.env.EXTRA_WARNING === undefined ? [] : [{ code: "module-warning", module: "probe/host", check: "from-env", message: process.env.EXTRA_WARNING, stopsDeploy: true }])]);
+const kestrel = await boot({ config, modules: { [PERSISTENCE]: persistence, [CONTENT]: content }, pipelines: [], localStart: localStartRequested() });
+writeBootReport({ localStart: kestrel.localStart, warnings: [...kestrel.warnings, ...(process.env.EXTRA_WARNING === undefined ? [] : [{ code: "module-warning", module: "probe/host", check: "from-env", message: process.env.EXTRA_WARNING, stopsDeploy: true }])] });
 if (process.env.PORT === undefined) await kestrel.stop();
 else {
   createServer((req, res) => {

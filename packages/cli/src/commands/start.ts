@@ -92,7 +92,7 @@ export async function run(argv: readonly string[]): Promise<number | undefined> 
     const modules = await core.loadModules(root, config);
     const pipelines = await core.loadPipelines(root, config.pipelinesDir ?? "./pipelines");
     const kestrel = await core.boot({ config, modules, pipelines, logger: core.consoleLogger, root, localStart: core.localStartRequested?.() === true });
-    core.writeBootReport?.(kestrel.warnings);
+    core.writeBootReport?.(kestrel);
     await kestrel.start();
     installFatalHandlers(core, kestrel);
     installShutdown(core, kestrel);

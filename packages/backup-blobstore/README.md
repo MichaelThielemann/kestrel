@@ -42,7 +42,7 @@ instead, or render everything again yourself (for delivery-static, `delivery.mar
 delivered type).
 
 In a local start (`boot({ localStart: true })`, a start of the release on a copy of the data) the module neither reads nor
-writes the blobstore: a missing file stays missing, a prepared restore is left for the next ordinary start, `health()`
+writes the blobstore: a missing file refuses the start with `local-start-without-database`, a prepared restore is left for the next ordinary start, `health()`
 carries a note, and `backup.run`, `backup.restore` and `backup.listVersions` answer `TRANSIENT`, not retryable, with
 `details.reason: "local-start"`.
 

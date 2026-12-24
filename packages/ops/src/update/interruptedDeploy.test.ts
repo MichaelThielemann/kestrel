@@ -103,7 +103,7 @@ const SECOND_START_WAITS = `import { appendFileSync, readFileSync, writeFileSync
 import { createServer } from "node:http";
 setTimeout(() => process.exit(9), 60_000).unref();
 appendFileSync("starts.txt", "started\\n");
-writeFileSync(process.env.KESTREL_BOOT_REPORT, JSON.stringify({ schema: 1, warnings: [] }));
+writeFileSync(process.env.KESTREL_BOOT_REPORT, JSON.stringify({ schema: 1, localStart: true, warnings: [] }));
 if (readFileSync("starts.txt", "utf8").split("\\n").length === 3) setInterval(() => undefined, 1000);
 else createServer((_req, res) => res.end()).listen(Number(process.env.PORT), "127.0.0.1");
 `;

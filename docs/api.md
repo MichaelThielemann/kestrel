@@ -38,7 +38,7 @@ set `http: null` in the config (Nuxt is the server). Then:
 
 ```ts
 // server/plugins/kestrel.ts – boots once per process
-import { boot } from "@michaelthielemann/kestrel";
+import { boot, localStartRequested, writeBootReport } from "@michaelthielemann/kestrel";
 import { createKestrelHandler } from "@michaelthielemann/kestrel-h3";
 import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
 import eventsDirect from "@michaelthielemann/kestrel-events-direct";
@@ -64,7 +64,9 @@ export const kestrel = await boot({
     "@michaelthielemann/kestrel-site-default": siteDefault,
   },
   pipelines: [login, resolvePage /* … */],
+  localStart: localStartRequested(),       // kestrel update starts the release on a copy of the data
 });
+writeBootReport(kestrel);                  // what kestrel update reads of that start
 await kestrel.start();                     // event and cron triggers; no HTTP because of http: null
 export const kestrelHandler = createKestrelHandler(kestrel, { mountPath: "/api", trustProxy: false });
 export default defineNitroPlugin(() => {});

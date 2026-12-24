@@ -1,7 +1,7 @@
 export { cronSyntaxProblems } from "./triggers/cronMatch.ts";
 export { boot, checkBoot, type Kestrel, type BootInput, type BootWarning, type UnemittedEventWarning, type UnwrittenOptionalReadWarning, type ModuleWarning, type Triggers, type CheckBootOptions, type BootCheck, type BootProblem, type NotChecked } from "./boot.ts";
 export { BOOT_REPORT_ENV, writeBootReport, type BootReport } from "./bootReport.ts";
-export { LOCAL_START_ENV, localStartRequested } from "./localStart.ts";
+export { LOCAL_START_ENV, localStartRequested, requireLocalStartDatabase } from "./localStart.ts";
 export { handleHttp, matchRoute, hasDotSegment, routePattern, parseRequestBody, readRequestBody, isMultipart, multipartRefusal, bodyRefusal, httpLogLine, logHttpLine, logHttpCrash, DEFAULT_MULTIPART_LIMITS, parseQuery, buildResponse, responseForRun, errorResponse, clientIp, clientIpResolver, forwardingWarner, LOOPBACK_PROXIES, BodyTooLarge, DEFAULT_MAX_JSON_BODY_BYTES, DEFAULT_MAX_BODY_BYTES, jsonBodyLimit, UnsupportedMediaType, type Route, type ParsedBody, type ConditionalRequest, type HttpResponse, type HttpTimeouts, type ClientIpOptions, type MultipartLimits, type ClientAddress, type ForwardingWarnerOptions, type PeerRequest, type ResponseMeta, type BodyRefusal, type BodyRequest, type HttpLogEntry, type HttpRequestInput, type HttpHandled } from "./triggers/http.ts";
 export { defineConfig, type KestrelConfig, type KestrelConfigInput } from "./defineConfig.ts";
 export { defineContract, type Contract } from "./defineContract.ts";

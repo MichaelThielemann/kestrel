@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { createApp, createRouter, eventHandler, toNodeListener } from "h3";
-import { boot } from "@michaelthielemann/kestrel";
+import { boot, localStartRequested, writeBootReport } from "@michaelthielemann/kestrel";
 import { createKestrelHandler } from "@michaelthielemann/kestrel-h3";
 import config from "../embedded/kestrel.config.ts";
 import modules from "../embedded/modules.ts";
@@ -9,7 +9,8 @@ import createPage from "../embedded/pipelines/createPage.ts";
 import login from "../embedded/pipelines/login.ts";
 import resolvePage from "../embedded/pipelines/resolvePage.ts";
 
-const kestrel = await boot({ config, modules, pipelines: [login, createPage, resolvePage, countPages] });
+const kestrel = await boot({ config, modules, pipelines: [login, createPage, resolvePage, countPages], localStart: localStartRequested() });
+writeBootReport(kestrel);
 await kestrel.start();
 
 const app = createApp();

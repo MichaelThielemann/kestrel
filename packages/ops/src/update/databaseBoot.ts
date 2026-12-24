@@ -14,7 +14,9 @@ export function noLocalBoot(envName: string): OpsError {
   return new OpsError(fixedText`update.localBoot of ${literal(envName)} names no local start of the release, which update prepare and deploy need to check the stored data against what the release declares`, 2, "update.localBoot", { hint: LOCAL_BOOT_HINT });
 }
 
-function problemsOf(report: string): DatabaseProblem[] | null {
+const NOT_LOCAL = "the boot report of the release does not say that this is a local start: its host does not pass localStart to boot(), so the scheduler, the event consumers and the modules ran as on the deployed app and may have written to the stores the configuration names; pass localStart: localStartRequested() to boot() in the host";
+
+function problemsOf(report: string): DatabaseProblem[] | "not-local" | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(report);
@@ -23,6 +25,7 @@ function problemsOf(report: string): DatabaseProblem[] | null {
   }
   const warnings: unknown = Reflect.get(Object(parsed), "warnings");
   if (Reflect.get(Object(parsed), "schema") !== 1 || !Array.isArray(warnings)) return null;
+  if (Reflect.get(Object(parsed), "localStart") !== true) return "not-local";
   const out: DatabaseProblem[] = [];
   for (const warning of warnings) {
     if (Reflect.get(Object(warning), "stopsDeploy") !== true) continue;
@@ -40,7 +43,8 @@ function problemsOf(report: string): DatabaseProblem[] | null {
  * The check of a database copy by the release itself: starts the release through `update.localBoot` on a throw-away
  * copy of `database`, with the variable {@link BOOT_REPORT_ENV} naming the file its host writes the warnings of its
  * boot into, and reads that file once the start is ready. The copy that is promoted is never started. A start that
- * ends before it is ready, or a release that wrote no report, is the refusal.
+ * ends before it is ready, a release that wrote no report, or a report that does not say that the start is a local one
+ * is the refusal.
  */
 export function localBootCheck(context: () => UpdateContext): DatabaseCheck {
   return async (database): Promise<DatabaseCheckResult> => {
@@ -69,6 +73,7 @@ export function localBootCheck(context: () => UpdateContext): DatabaseCheck {
       return { problems: [], refusal: `the release became ready without writing its boot report to the file ${BOOT_REPORT_ENV} names; its host must write the report (kestrel 7 hosts do)` };
     }
     const problems = problemsOf(written);
+    if (problems === "not-local") return { problems: [], refusal: NOT_LOCAL };
     return problems === null ? { problems: [], refusal: `the boot report of the release is not a report of schema 1` } : { problems, refusal: null };
   };
 }

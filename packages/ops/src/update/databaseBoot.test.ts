@@ -36,12 +36,12 @@ describe("the check of a database copy by the local start of the release", { tim
 
   it("starts the release with the switch that keeps its scheduler and event consumers off", async () => {
     expect(LOCAL_START_ENV).toBe(CORE_LOCAL);
-    const { run, database } = await check(SERVER(`writeFileSync(process.env.${BOOT_REPORT_ENV}, JSON.stringify({ schema: 1, warnings: [{ module: "probe", check: "env", message: String(process.env.${LOCAL_START_ENV}), stopsDeploy: true }] }));`));
+    const { run, database } = await check(SERVER(`writeFileSync(process.env.${BOOT_REPORT_ENV}, JSON.stringify({ schema: 1, localStart: true, warnings: [{ module: "probe", check: "env", message: String(process.env.${LOCAL_START_ENV}), stopsDeploy: true }] }));`));
     expect((await run(database)).problems).toEqual([{ module: "probe", check: "env", message: "1" }]);
   });
 
   it("reads the warnings that stop a deploy from the report once the start is ready, and starts a copy", async () => {
-    const report = SERVER(`const report = process.env.${BOOT_REPORT_ENV}; writeFileSync(process.env.DB + ".seen", "yes"); writeFileSync(report, JSON.stringify({ schema: 1, warnings: [{ module: "a/b", check: "c", message: "m", hint: "h", stopsDeploy: true }, { module: "a/b", check: "e", message: "o", stopsDeploy: true }, { module: "a/b", check: "d", message: "n", stopsDeploy: false }] }));`);
+    const report = SERVER(`const report = process.env.${BOOT_REPORT_ENV}; writeFileSync(process.env.DB + ".seen", "yes"); writeFileSync(report, JSON.stringify({ schema: 1, localStart: true, warnings: [{ module: "a/b", check: "c", message: "m", hint: "h", stopsDeploy: true }, { module: "a/b", check: "e", message: "o", stopsDeploy: true }, { module: "a/b", check: "d", message: "n", stopsDeploy: false }] }));`);
     const { run, database } = await check(report);
     expect(await run(database)).toEqual({ problems: [{ module: "a/b", check: "c", message: "m", hint: "h" }, { module: "a/b", check: "e", message: "o" }], refusal: null });
   });
@@ -59,6 +59,14 @@ describe("the check of a database copy by the local start of the release", { tim
     expect((await run(database)).refusal).toContain("without writing its boot report");
   });
 
+  it.each([
+    ["false", "localStart: false, "],
+    ["missing", ""],
+  ])("refuses when the report does not say that the start is a local one: localStart %s", async (_state, member) => {
+    const { run, database } = await check(SERVER(`writeFileSync(process.env.${BOOT_REPORT_ENV}, JSON.stringify({ schema: 1, ${member}warnings: [{ module: "a/b", check: "c", message: "m", stopsDeploy: true }] }));`));
+    expect(await run(database)).toEqual({ problems: [], refusal: "the boot report of the release does not say that this is a local start: its host does not pass localStart to boot(), so the scheduler, the event consumers and the modules ran as on the deployed app and may have written to the stores the configuration names; pass localStart: localStartRequested() to boot() in the host" });
+  });
+
   it("names another process that answered in place of the release as the cause of a missing report", async () => {
     const { run, database, portFile } = await check(`import { writeFileSync } from "node:fs"; writeFileSync("port.txt", process.env.PORT + "\\n"); setTimeout(() => process.exit(9), 60_000);`);
     const checked = run(database);
@@ -74,7 +82,7 @@ describe("the check of a database copy by the local start of the release", { tim
   });
 
   it("never starts the file it was given", async () => {
-    const { run, database } = await check(SERVER(`writeFileSync(process.env.DB, "changed"); writeFileSync(process.env.${BOOT_REPORT_ENV}, JSON.stringify({ schema: 1, warnings: [] }));`));
+    const { run, database } = await check(SERVER(`writeFileSync(process.env.DB, "changed"); writeFileSync(process.env.${BOOT_REPORT_ENV}, JSON.stringify({ schema: 1, localStart: true, warnings: [] }));`));
     await run(database);
     expect((await import("node:fs")).readFileSync(database, "utf8")).toBe("not touched");
   });

@@ -1,4 +1,4 @@
-import { boot, matchRoute } from "@michaelthielemann/kestrel";
+import { boot, localStartRequested, matchRoute, writeBootReport } from "@michaelthielemann/kestrel";
 import config from "./kestrel.config.ts";
 import modules from "./modules.ts";
 import countPages from "./pipelines/countPages.ts";
@@ -11,7 +11,9 @@ const kestrel = await boot({
   config,
   modules,
   pipelines: [login, createPage, resolvePage, countPages, listMigrations],
+  localStart: localStartRequested(),
 });
+writeBootReport(kestrel);
 await kestrel.start();
 
 const session = await kestrel.run("login", { trigger: { kind: "http", name: "embedded" }, payload: { username: "editor", password: "kestrel-demo" } });

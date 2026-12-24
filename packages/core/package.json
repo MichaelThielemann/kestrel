@@ -21,6 +21,7 @@
     "./errors": "./src/errors.ts",
     "./instanceLock": "./src/instanceLock.ts",
     "./load": "./src/load.ts",
+    "./localStart": "./src/localStart.ts",
     "./logger": "./src/logger.ts",
     "./reads": "./src/reads.ts",
     "./result": "./src/result.ts",
@@ -77,6 +78,10 @@
       "./load": {
         "types": "./dist/load.d.ts",
         "default": "./dist/load.js"
+      },
+      "./localStart": {
+        "types": "./dist/localStart.d.ts",
+        "default": "./dist/localStart.js"
       },
       "./logger": {
         "types": "./dist/logger.d.ts",

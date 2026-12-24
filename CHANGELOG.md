@@ -9,6 +9,12 @@ section and later are checked against the rule reference.
 
 ### Breaking
 
+- `core`, `ops`: a host that calls `boot()` itself passes `localStart: localStartRequested()` to it and calls
+  `writeBootReport(kestrel)` after it. `kestrel update prepare` and `update deploy` now start every release on a copy of
+  the data, and refuse one whose report does not say that the start is a local one: without the option that start runs
+  cron pipelines and the queue, and writes to the blob store its configuration names. `kestrel start` and the server of a
+  host package do it already. See `docs/upgrading.md` § A host that calls `boot()` itself passes `localStart`.
+  Upgrade rule: none, by hand
 - `workflow-default`: every transition into the live state is refused with `409` and the code `incomplete` while a
   required place of the document is empty, also `approve` of the template `review` and a transition whose `when` does not
   name `"complete"`. `""` and `[]` count as empty, where only a missing value and `null` did. With a `completeness@1`
@@ -964,7 +970,11 @@ section and later are checked against the rule reference.
   up; `persistence-sqlite` keeps their values and does not report their columns as unexpected.
 - `core`: `boot()` takes `localStart: true` for a start of the release on a copy of the data. `Kestrel.start()` then starts neither the scheduler nor the event consumers and logs a warning that says so, and every module reads `localStart` in the dependencies of its `setup()` ([Local starts](docs/submodule-template.md#local-starts)). `LOCAL_START_ENV` (`KESTREL_LOCAL_START`) and `localStartRequested()` name the variable a host reads to pass it. `kestrel start` and the server of a host package do; `kestrel update` sets the variable for every local start of the release, so the start for content migrations and for the check of the stored data no longer runs queue workers, cron pipelines or event-triggered pipelines on the copy.
 - `replication-sqlite`: `replication.readStatus` has the note code `local-start` while the process is a local start.
-- `core`: `writeBootReport()` and `BOOT_REPORT_ENV` write the module warnings of a boot into the file the variable `KESTREL_BOOT_REPORT` names; `kestrel start` calls it after the boot, and `kestrel update` sets the variable for the local start of the release.
+- `replication-sqlite`, `backup-blobstore`: a local start without the database file is refused with the boot error code
+  `local-start-without-database`. `KESTREL_LOCAL_START` is then set on the deployed app by mistake, which would start empty
+  on a new disk, and the next ordinary start would bring the replica or the backup back over what was saved.
+  `requireLocalStartDatabase(module, file)` of `@michaelthielemann/kestrel/localStart` does the same for a module of your own.
+- `core`: `writeBootReport(kestrel)` and `BOOT_REPORT_ENV` write whether a boot was a local start, and its module warnings, into the file the variable `KESTREL_BOOT_REPORT` names; `kestrel start` calls it after the boot, and `kestrel update` sets the variable for the local start of the release.
 - `core`: a boot warning has an optional field `hint`, which says what to do about it, while `message` says what is wrong
   and why. A module passes it with `kestrel.warn({ check, message, hint })`. It is in `kestrel.warnings`, in the
   manifest, in the data of the log line and in the boot report; `insights.readManifest` answers it as `warnings[].hint`,

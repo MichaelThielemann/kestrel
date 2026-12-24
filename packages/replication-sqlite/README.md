@@ -287,6 +287,8 @@ the start works beside the deployed app whose replica the configuration names, w
 `replication.readStatus` answers with `generation: null` and the note `local-start`, and `health()` stays `ok` with that
 note. `replication.sync`, `replication.snapshot`, `replication.listPoints` and `replication.prepareRestore` answer
 `TRANSIENT`, not retryable, with `details.reason: "local-start"`. The instance lock on the database file is taken as usual.
+Without the database file the start is refused with `local-start-without-database`, whatever `restoreOnStart` says: the
+variable is then set on the deployed app, which would start empty.
 
 The optional `databaseSizeNoteBytes` has no default. When set, the size of the database file is measured after
 each successful sync, and `health()` adds a note, still `ok: true`, while it is larger than that many bytes:
