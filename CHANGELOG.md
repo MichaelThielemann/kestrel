@@ -2081,7 +2081,9 @@ section and later are checked against the rule reference.
   last three lines were shown, for a crash of Node the end of its dump. An answer of such a process counts as the
   release's no more: the tool waits for the boot report of the release (`KESTREL_BOOT_REPORT`), which every local start
   now asks for. It took the first 200 on the port, ended the release, also in the middle of a content migration, and
-  reported a migration that was not applied.
+  reported a migration that was not applied. A server entry of your own writes the report with
+  `writeBootReport(kestrel)` after `boot()`, as `examples/h3` does; without it every local start waits for
+  `update.localBoot.timeoutSeconds`, and `update prepare` refuses after the first one, with a message that names the call.
 - `kestrel-ops`: a local start of a release (`update.localBoot`) leaves no process behind. The release went on, with its port
   and the database copy open, when the tool was killed or a CI job was cut off, and the server behind a start script that
   does not pass `SIGTERM` on went on after every start. A signal to the tool ends the release and then the run, and after the

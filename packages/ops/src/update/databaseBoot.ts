@@ -11,6 +11,8 @@ export function noLocalBoot(envName: string): OpsError {
   return new OpsError(fixedText`update.localBoot of ${literal(envName)} names no local start of the release, which update prepare and deploy need to check the stored data against what the release declares`, 2, "update.localBoot", { hint: LOCAL_BOOT_HINT });
 }
 
+const REPORT_FIX = "its host must write the report: kestrel start and the server of a host package of kestrel 7 do, and a server entry of your own passes localStart: localStartRequested() to boot() and calls writeBootReport(kestrel) of @michaelthielemann/kestrel after it";
+
 const NOT_LOCAL = "the boot report of the release does not say that this is a local start: its host does not pass localStart to boot(), so the scheduler, the event consumers and the modules ran as on the deployed app. When the configuration names the store of the deployed app, the replica there can hold a newer generation made from the copy, which a start of the deployed app on an empty disk restores; run a pipeline with the step replication.snapshot on the deployed app before it restarts, then pass localStart: localStartRequested() to boot() in the host";
 
 function problemsOf(report: string): DatabaseProblem[] | "not-local" | null {
@@ -65,8 +67,8 @@ export function localBootCheck(context: () => UpdateContext): DatabaseCheck {
       written = readFileSync(start.report, "utf8");
     } catch {
       const foreign = await answeredByAnother(start);
-      if (foreign !== null) return { problems: [], refusal: `the release ended without writing its boot report: ${foreign}; run the command again, which starts the release on another port; when it fails the same way, its host must write the report (kestrel 7 hosts do)` };
-      return { problems: [], refusal: `the release became ready without writing its boot report to the file ${BOOT_REPORT_ENV} names; its host must write the report (kestrel 7 hosts do)` };
+      if (foreign !== null) return { problems: [], refusal: `the release ended without writing its boot report: ${foreign}; run the command again, which starts the release on another port; when it fails the same way, ${REPORT_FIX}` };
+      return { problems: [], refusal: `the release became ready without writing its boot report to the file ${BOOT_REPORT_ENV} names; ${REPORT_FIX}` };
     }
     const problems = problemsOf(written);
     if (problems === "not-local") return { problems: [], refusal: NOT_LOCAL };

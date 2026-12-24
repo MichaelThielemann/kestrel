@@ -1,11 +1,12 @@
-import { mkdirSync, symlinkSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { err, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { storageMigrationFailed, type ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
-import { OpsError } from "../errors.ts";
+import { messageOf, OpsError } from "../errors.ts";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { Interrupt, Interrupted } from "../interrupt.ts";
+import { localBootCheck } from "./databaseBoot.ts";
 import { checkGate } from "./gate.ts";
 import { createUpdateHarness, type UpdateHarness, type UpdateHarnessOptions } from "./harness.fixture.ts";
 import { readUpdateRun } from "./journal.ts";
@@ -14,6 +15,7 @@ import { planHash, versionSet } from "./plan.ts";
 import { prepare } from "./prepare.ts";
 import type { ReadyProbe } from "./target.ts";
 import type * as Storages from "./storages.ts";
+import type { DatabaseCheck } from "./types.ts";
 
 const storages = vi.hoisted(() => ({ list: [] as ModuleStorage[] }));
 vi.mock("./storages.ts", async (importOriginal) => ({ ...(await importOriginal<typeof Storages>()), releaseStorages: async () => storages.list }));
@@ -140,6 +142,42 @@ describe("preparing an update", { timeout: 30_000 }, () => {
     const run = await readUpdateRun(ctx, ctx.run.id);
     expect(run.state).toBe("untouched");
     expect(run.records.find((r) => r.step === "rehearsal" && r.state === "failed")).toBeDefined();
+  });
+});
+
+describe("the local starts of the release in prepare", { timeout: 60_000 }, () => {
+  const server = (report: string): string => `import { appendFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+appendFileSync("starts.txt", "started\\n");
+${report}
+createServer((_req, res) => res.end()).listen(Number(process.env.PORT), "127.0.0.1");
+`;
+
+  async function prepared(report: string): Promise<{ message: string; starts: number }> {
+    const { h } = await seeded({ update: { localBoot: { command: ["node", "server.mjs"], dir: ".", env: { PORT: "{port}" }, readyPath: "/ready", timeoutSeconds: 3 } } });
+    writeFileSync(join(h.releaseDir, "server.mjs"), server(report));
+    const check: { of: DatabaseCheck | null } = { of: null };
+    const ctx = { ...(await h.context({ command: "update prepare", checkDatabase: async (file) => check.of?.(file) ?? expect.unreachable("no check") })), host: { contentMigrations: ["count-hits"] } };
+    check.of = localBootCheck(() => ctx);
+    const message = await prepare(ctx, { fullMedia: false }).then(() => "", messageOf);
+    return { message, starts: readFileSync(join(h.releaseDir, "starts.txt"), "utf8").trim().split("\n").length };
+  }
+
+  it.each([
+    ["writes no boot report", "", "without writing its boot report"],
+    ["does not report the start as a local one", `writeFileSync(process.env.KESTREL_BOOT_REPORT, JSON.stringify({ schema: 1, localStart: false, warnings: [] }));`, "its host does not pass localStart to boot()"],
+  ])("starts a release that %s once, and rehearses no content migration with it", async (_state, report, refusal) => {
+    const { message, starts } = await prepared(report);
+    expect(message).toContain(refusal);
+    expect(message).toContain("; content-migrations: not rehearsed, since the release did not pass the start for the database-check");
+    expect(starts).toBe(1);
+  });
+
+  it("rehearses the content migrations also when a finding of the check is not accepted", async () => {
+    const { message, starts } = await prepared(`writeFileSync(process.env.KESTREL_BOOT_REPORT, JSON.stringify({ schema: 1, localStart: true, warnings: [{ module: "a/b", check: "c", message: "m", stopsDeploy: true }] }));`);
+    expect(message).toContain("a/b c: m");
+    expect(message).toContain("; content-migrations: the local start became ready without applying count-hits");
+    expect(starts).toBe(2);
   });
 });
 

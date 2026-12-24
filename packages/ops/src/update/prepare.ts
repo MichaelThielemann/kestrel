@@ -180,8 +180,13 @@ async function rehearse(ctx: UpdateContext, plan: UpdatePlan, copy: string, opti
     }
   };
   checks.push(await timed("migrate", () => rehearseStorage(ctx, plan, database, store)).catch(thrown("storage-migrations")));
-  checks.push(await timed("database-check", () => rehearseDatabase(ctx, database)).catch(thrown("database-check")));
-  if (plan.content.length > 0) {
+  let starts = true;
+  checks.push(await timed("database-check", () => rehearseDatabase(ctx, database)).then((check) => {
+    starts = check.ok;
+    return check;
+  }, thrown("database-check")));
+  if (plan.content.length > 0 && !starts) checks.push({ name: "content-migrations", ok: false, detail: "not rehearsed, since the release did not pass the start for the database-check" });
+  else if (plan.content.length > 0) {
     const blobsDir = ctx.workspace.path("rehearsal-blobs");
     createDirectorySync(blobsDir);
     checks.push(
@@ -230,8 +235,8 @@ async function failed(ctx: UpdateContext, step: PrepareStep, message: string, ex
  * source, with exit 2 otherwise (`UpdateTarget.checkReleaseConfiguration` without resolving the sources, which may
  * exist only in the deploy job), the health check's type, and the clock skew against the store, measured with a probe written into the backup
  * location), plan on a copy of the newest replica generation, rehearsal of the migrations on that copy (with a local
- * start of the release when content migrations are pending), and the receipt with the version change
- * and the plan hash, written once into the backup location. The plan step refuses running versions that name a release
+ * start of the release when content migrations are pending, unless the start for the database check was refused), and the
+ * receipt with the version change and the plan hash, written once into the backup location. The plan step refuses running versions that name a release
  * before 6, and warns when they are unknown; it refuses a host that names stored content as instance state ({@link refuseNamedContent}). Journal steps: `preflight`, `plan`, `rehearsal`,
  * `receipt`. A failed rehearsal check writes no receipt and ends with exit 1.
  */

@@ -1033,13 +1033,15 @@ started through it on a throw-away copy of the data to check what is stored agai
 local start gets the variable `KESTREL_BOOT_REPORT`, the path of a file. A kestrel 7 host (`kestrel start`, and the
 server of a host package) writes into that file whether the start is a local one and the warnings of its boot, with
 module, check, text, what to do about it and whether the warning stops a deploy, before it answers its ready path with
-200; a host of your own calls `writeBootReport(kestrel)` after `boot()`. For the check the tool reads the file once the
-start is ready and asks the question `database-check` about each warning that stops a deploy, and shows what to do
-instead of accepting it below the question. An accepted warning is recorded and compared by module, check and text. A
-start that ends before it is ready refuses the check, as it does for the content migrations; a release that answers its
-ready path without writing the report does too, after `timeoutSeconds`, and so does a report whose `localStart` is not
-`true`, since the host then did not pass the switch below to `boot()`. `kestrel check --db <copy>` stays the check for
-developers and CI.
+200. A server entry of your own calls `writeBootReport(kestrel)` of `@michaelthielemann/kestrel` after `boot()` and
+before it listens, as [examples/h3](../examples/h3/main.ts) does; without the variable the call does nothing. For the
+check the tool reads the file once the start is ready and asks the question `database-check` about each warning that
+stops a deploy, and shows what to do instead of accepting it below the question. An accepted warning is recorded and
+compared by module, check and text. A start that ends before it is ready refuses the check, as it does for the content
+migrations; a release that answers its ready path without writing the report does too, after `timeoutSeconds`, and so
+does a report whose `localStart` is not `true`, since the host then did not pass the switch below to `boot()`. `update
+prepare` then rehearses no content migration, which would start the release the same way a second time. `kestrel check
+--db <copy>` stays the check for developers and CI.
 
 Every local start of the release, for the content migrations and for the check, gets `KESTREL_LOCAL_START=1`, set by
 the tool after `localBoot.env`. A host reads it with `localStartRequested()` and passes it on as

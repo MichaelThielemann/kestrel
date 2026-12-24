@@ -12,6 +12,8 @@ afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.dispose();
 });
 
+const REPORT_FIX = "its host must write the report: kestrel start and the server of a host package of kestrel 7 do, and a server entry of your own passes localStart: localStartRequested() to boot() and calls writeBootReport(kestrel) of @michaelthielemann/kestrel after it";
+
 const SERVER = (body: string): string => `import { createServer } from "node:http";
 import { writeFileSync } from "node:fs";
 ${body}
@@ -56,7 +58,7 @@ describe("the check of a database copy by the local start of the release", { tim
 
   it("refuses when the release becomes ready without a report", async () => {
     const { run, database } = await check(SERVER(""), 10);
-    expect((await run(database)).refusal).toContain("without writing its boot report");
+    expect((await run(database)).refusal).toBe(`the release became ready without writing its boot report to the file ${BOOT_REPORT_ENV} names; ${REPORT_FIX}`);
   });
 
   it.each([
@@ -74,7 +76,7 @@ describe("the check of a database copy by the local start of the release", { tim
     const foreign = createServer((_req, res) => res.end());
     await new Promise<void>((resolve) => foreign.listen(port, "127.0.0.1", resolve));
     try {
-      expect(await checked).toEqual({ problems: [], refusal: `the release ended without writing its boot report: http://127.0.0.1:${port}/ready still answers with 200 after the release was stopped, so another process answers there: one that took the port, or a server the start command left running; run the command again, which starts the release on another port; when it fails the same way, its host must write the report (kestrel 7 hosts do)` });
+      expect(await checked).toEqual({ problems: [], refusal: `the release ended without writing its boot report: http://127.0.0.1:${port}/ready still answers with 200 after the release was stopped, so another process answers there: one that took the port, or a server the start command left running; run the command again, which starts the release on another port; when it fails the same way, ${REPORT_FIX}` });
     } finally {
       foreign.closeAllConnections();
       await new Promise((resolve) => foreign.close(resolve));
