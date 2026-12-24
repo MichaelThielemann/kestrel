@@ -21,7 +21,7 @@ import persistenceModule from "@michaelthielemann/kestrel-persistence-sqlite";
 import workflowModule from "@michaelthielemann/kestrel-workflow-default";
 import { deriveTransferPipelines, moduleOfSteps, type TransferRoute } from "./derive.ts";
 import type { ReportEntry } from "./control.ts";
-import type { IncompleteCounts } from "./plan.ts";
+import type { BrokenSummary, IncompleteCounts, IncompleteSummary, OverwriteCounts } from "./plan.ts";
 import module from "./module.ts";
 
 const blobstore = defineModule({
@@ -64,6 +64,7 @@ const TYPES = {
   pages: { kind: "multi" as const, fields: { title, status: { ...status, localized: true } } },
   articles: { kind: "multi" as const, fields: { title, status } },
   news: { kind: "multi" as const, fields: { title, status: { ...status, localized: true } } },
+  stories: { kind: "multi" as const, fields: { title, status: { ...status, localized: true }, body: { type: "json" as const, localized: true } } },
   settings: { kind: "single" as const, fields: { title } },
   posts: { kind: "multi" as const, fields: { title, slug: { type: "slug" as const, unique: true }, status: { ...status, localized: true } }, completeWhen: { field: "status", equals: "published" } },
   events: { kind: "multi" as const, fields: { title, status: { ...status, localized: true } }, completeWhen: { field: "status", equals: "published" } },
@@ -80,6 +81,8 @@ const SAVE: PipelineDefinition[] = [
     definePipeline({ name: `create${upper(type)}`, steps: ["authn.requireUser", "authz.requireRole", "test.accept", { atomic: [`content.complete:${type}?${STATE}&origin=new`, `content.create:${type}`] }] }),
     definePipeline({ name: `update${upper(type)}`, steps: ["authn.requireUser", "authz.requireRole", "test.accept", { atomic: [`content.complete:${type}?${STATE}`, `content.update:${type}`] }] }),
   ]),
+  definePipeline({ name: "createStory", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["references.check:stories", `content.complete:stories?${STATE}&origin=new`, "content.create:stories", "references.index:stories"] }] }),
+  definePipeline({ name: "updateStory", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["references.check:stories", `content.complete:stories?${STATE}`, "content.update:stories", "references.index:stories"] }] }),
   definePipeline({ name: "createPost", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.create:posts", "references.index:posts"] }] }),
   definePipeline({ name: "updatePost", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.update:posts", "references.index:posts"] }] }),
   definePipeline({ name: "createEvent", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["references.check:events", "workflow.guard:events", "content.create:events", "references.index:events"] }] }),
@@ -97,6 +100,8 @@ const ROUTES: TransferRoute[] = [
     { pipeline: `importCreate${upper(collection)}`, save: `create${upper(collection)}`, kind: "create", collection },
     { pipeline: `importUpdate${upper(collection)}`, save: `update${upper(collection)}`, kind: "update", collection },
   ]),
+  { pipeline: "importCreateStory", save: "createStory", kind: "create", collection: "stories" },
+  { pipeline: "importUpdateStory", save: "updateStory", kind: "update", collection: "stories" },
   { pipeline: "importCreatePost", save: "createPost", kind: "create", collection: "posts" },
   { pipeline: "importUpdatePost", save: "updatePost", kind: "update", collection: "posts" },
   { pipeline: "importCreateEvent", save: "createEvent", kind: "create", collection: "events" },
@@ -138,7 +143,7 @@ async function boot(content: Record<string, unknown> = {}): Promise<Kestrel> {
         { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
         { use: "./blobstore.ts", config: {} },
         { use: "@michaelthielemann/kestrel-content-default", config: { locales: ["de", "en"], defaultLocale: "de", types: TYPES, ...content } },
-        { use: "@michaelthielemann/kestrel-references-default", config: { targets: { pages: { content: "pages" }, events: { content: "events" }, posts: { content: "posts" }, links: { content: "links" } } } },
+        { use: "@michaelthielemann/kestrel-references-default", config: { targets: { pages: { content: "pages" }, events: { content: "events" }, posts: { content: "posts" }, links: { content: "links" }, stories: { content: "stories" } } } },
         { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { publisher: ["pages.*", "events.*"] } } },
         { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
         { use: "./signIn.ts", config: {} },
@@ -174,6 +179,7 @@ interface File {
   pages?: Record<string, Locales>;
   articles?: Record<string, Locales>;
   news?: Record<string, Locales>;
+  stories?: Record<string, Locales>;
   posts?: Record<string, Locales>;
   events?: Record<string, Locales>;
   links?: Record<string, Locales>;
@@ -181,11 +187,11 @@ interface File {
   settings?: Locales;
 }
 
-const FILE_FIELDS: Record<string, Record<string, string>> = { posts: { title: "text", slug: "slug", status: "enum" }, notes: { title: "text", owner: "text" }, links: { title: "text", post: "ref" } };
+const FILE_FIELDS: Record<string, Record<string, string>> = { posts: { title: "text", slug: "slug", status: "enum" }, notes: { title: "text", owner: "text" }, links: { title: "text", post: "ref" }, stories: { title: "text", status: "enum", body: "json" } };
 
 function transferFile({ settings, order = ["de", "en"], ...collections }: File): Uint8Array {
   const multi = Object.entries(collections).map(([name, documents]) => [name, Object.entries(documents).map(([id, locales]) => ({ id, locales }))] as const);
-  const areas = Object.fromEntries(multi.map(([name, documents]) => [name, { kind: "multi", locales: order, fields: FILE_FIELDS[name] ?? { title: "text", status: "enum" }, count: documents.length }]));
+  const areas = Object.fromEntries(multi.map(([name, documents]) => [name, { kind: "multi", locales: order, fields: FILE_FIELDS[name] ?? { title: "text", status: "enum" }, count: documents.length, ...(name === "stories" ? { hiddenBlocksOmitted: ["body"] } : {}) }]));
   const content: Record<string, unknown> = { ...Object.fromEntries(multi), ...(settings === undefined ? {} : { settings: [{ locales: settings }] }) };
   const single = settings === undefined ? {} : { settings: { kind: "single", locales: ["de", "en"], fields: { title: "text" }, count: 1 } };
   const manifest = { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: "2026-12-01T10:00:00.000Z", areas: { content: { ...areas, ...single }, users: { count: 0 } } };
@@ -231,8 +237,8 @@ class Job {
     throw new Error(`the job never reached ${phase}`);
   }
 
-  async confirm(conflictMode = "skip"): Promise<ReportEntry[]> {
-    await this.run("confirmTransfer", { body: { conflictMode } });
+  async confirm(conflictMode = "skip", options: { includeBroken?: boolean; removeHiddenBlocks?: boolean } = {}): Promise<ReportEntry[]> {
+    await this.run("confirmTransfer", { body: { conflictMode, ...options } });
     await this.until("finished");
     return this.report();
   }
@@ -257,8 +263,12 @@ class Job {
     return boundaryCast<ReportEntry[]>((await this.run("readReport", { query: { limit: "500" } })).items, "json");
   }
 
-  async counts(): Promise<IncompleteCounts> {
-    return boundaryCast<{ total: IncompleteCounts }>((await this.run("readJob")).incomplete, "json").total;
+  async job(): Promise<{ broken: BrokenSummary; incomplete: IncompleteSummary }> {
+    return boundaryCast<{ broken: BrokenSummary; incomplete: IncompleteSummary }>(await this.run("readJob"), "json");
+  }
+
+  async counts(choice: keyof OverwriteCounts = "neither"): Promise<IncompleteCounts> {
+    return (await this.job()).incomplete.total[choice];
   }
 
   async stored(type: string, id?: string, locale = "de"): Promise<ContentDocument | null> {
@@ -340,6 +350,31 @@ describe("transfer/default importing entries with empty required fields", () => 
     expect(await job.counts()).toEqual({ skipped: 0, skippedOverwrite: 0, offline: 0, offlineOverwrite: 1 });
     expect(outcomes(await job.confirm("overwrite"))).toEqual(["updated"]);
     expect(await job.stored("news", ONE)).toMatchObject({ status: "draft", title: "" });
+  });
+
+  it.each([
+    ["skip", "neither", { includeBroken: false }, { broken: 2, skipped: 0, offline: 1 }],
+    ["skip", "includeBroken", { includeBroken: true }, { broken: 0, skipped: 0, offline: 2 }],
+    ["overwrite", "neither", { includeBroken: false, removeHiddenBlocks: false }, { broken: 4, skipped: 2, offline: 1 }],
+    ["overwrite", "includeBroken", { includeBroken: true, removeHiddenBlocks: false }, { broken: 0, skipped: 2, offline: 2 }],
+    ["overwrite", "removeHiddenBlocks", { includeBroken: false, removeHiddenBlocks: true }, { broken: 4, skipped: 2, offline: 2 }],
+    ["overwrite", "both", { includeBroken: true, removeHiddenBlocks: true }, { broken: 0, skipped: 2, offline: 4 }],
+  ] as const)("counts for conflictMode %s with %s what the report of that import then says, every entry once", async (conflictMode, choice, options, expected) => {
+    const kestrel = await boot();
+    const uuid = (n: number): string => `1d1d1d1d-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const dead = { body: [{ type: "text", text: `kestrel:pages:${THREE}` }] };
+    const hidden = { body: [{ type: "text", hidden: true }] };
+    const stories = (entries: Record<string, unknown>[]) => ({ stories: Object.fromEntries(entries.map((entry, n) => [uuid(n), { de: entry }])) });
+    const draft = { title: "Alt", status: "draft" };
+    await (await Job.checked(kestrel, stories([LIVE, { ...LIVE, ...hidden }, { ...draft, ...hidden }, { ...draft, ...hidden }, draft]))).confirm();
+    const job = await Job.checked(kestrel, stories([GAP, { ...GAP, ...dead }, GAP, { ...GAP, ...dead }, { ...draft, ...dead }, { ...GAP, ...dead }, GAP, { ...LIVE, ...dead }, LIVE]));
+    const { broken, incomplete } = await job.job();
+    const counts = incomplete.total[choice];
+    const entries = await job.confirm(conflictMode, options);
+    const ended = (test: (entry: ReportEntry) => boolean): number => entries.filter(test).length;
+    expect({ broken: ended(({ reason }) => reason === "broken-reference"), skipped: ended(({ reason }) => reason === "incomplete"), offline: ended(({ notes }) => notes.some(({ reason }) => reason === "incomplete")) }).toEqual(expected);
+    const counted = conflictMode === "overwrite" ? { broken: broken.total.skippedOverwrite, skipped: counts.skippedOverwrite, offline: counts.offlineOverwrite } : { broken: broken.total.skipped, skipped: counts.skipped, offline: counts.offline };
+    expect({ ...counted, ...(options.includeBroken ? { broken: 0 } : {}) }).toEqual(expected);
   });
 
   it("holds a document offline as a whole, with all its languages, when they share the state", async () => {

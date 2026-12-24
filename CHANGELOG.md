@@ -831,16 +831,18 @@ section and later are checked against the rule reference.
   With `&origin=revision` the message says that the revision stays in the history. Boot refuses a pipeline in which the
   step does not judge what is stored, such as one with `workflow.guard` between the step and the write. A pipeline without
   the step saves as before.
-- `transfer-default`, `content-default`: where the save pipelines run `content.complete`, an import puts no empty required
-  field into live content. An entry that would go live with a gap is written in the initial state, with the note
-  `incomplete` in its report; one that would replace live content, or whose type has no state that is not live, is
-  `skipped` with reason `incomplete`, or with the reason that keeps it out without the gap too, such as `changed` where the
-  import does not overwrite. The check pass names both before anything is written, per entry in `problems.incomplete` and
-  as counts per `conflictMode` in the job's `incomplete: { total, areas }`. A document whose languages share the state goes
-  live with the entry that fills its last gap, and stays in the initial state when that entry fails or the job is
-  cancelled; the default language of a document is written first. The derived pipelines run `content.complete` with
-  `origin=import` and the new step `content.planComplete`; `contracts` declares what they pass on as `importGaps` and
-  `importedDocument` (`@michaelthielemann/kestrel-contracts/importGaps`).
+- `transfer-default`, `content-default`, `cli`: where the save pipelines run `content.complete`, an import puts no empty
+  required field into live content. An entry that would go live with a gap is written in the initial state, with the
+  note `incomplete` in its report; one that would replace live content, or whose type has no state that is not live, is
+  `skipped` with reason `incomplete`, or with the reason that keeps it out without the gap too, such as `changed` where
+  the import does not overwrite. The check pass names both before anything is written, per entry in
+  `problems.incomplete` and as counts in the job's `incomplete: { total, areas }`, per choice of `includeBroken` and
+  `removeHiddenBlocks` and per `conflictMode`; under one choice no entry counts both there and in `broken`.
+  `kestrel transfer import` says how many entries it leaves out and how many it imports offline. A document whose
+  languages share the state goes live with the entry that fills its last gap, and stays in the initial state when that
+  entry fails or the job is cancelled; the default language of a document is written first. The derived pipelines run
+  `content.complete` with `origin=import` and the new step `content.planComplete`; `contracts` declares what they pass
+  on as `importGaps` and `importedDocument` (`@michaelthielemann/kestrel-contracts/importGaps`).
 - `replication-sqlite`, `backup-blobstore`: with both on one database file and both restoring on start,
   `backup-blobstore` set up first now raises the boot warning `restore-order`, since after a lost disk the server would
   start from the backup and not from the replica. When that happens while the replica holds data, the start logs an

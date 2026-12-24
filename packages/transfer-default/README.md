@@ -216,10 +216,15 @@ does:
   for that instead: that of its verdict, such as `changed`, over a stored entry the import does not overwrite, or `no-route`.
   `broken-reference` and `hidden-blocks` come after the gaps, since no option imports the entry.
 
-The job's `incomplete: { total, areas }` counts them before anything is written, in total and per area of `summary`, as
-`{ skipped, skippedOverwrite, offline, offlineOverwrite }`: left out as `incomplete` and written offline, each by an import
-with `conflictMode` `skip` or `stop` and by one with `overwrite`. The entries are counted as if `includeBroken` and
-`removeHiddenBlocks` were on.
+The job's `incomplete: { total, areas }` counts them before anything is written, in total and per area of `summary`, under
+each choice as `overwrite` does: `{ neither, includeBroken, removeHiddenBlocks, both }`, each
+`{ skipped, skippedOverwrite, offline, offlineOverwrite }`. That is how many entries are left out as `incomplete` and how
+many are written offline, each by an import with `conflictMode` `skip` or `stop` and by one with `overwrite`.
+`removeHiddenBlocks` changes only the numbers for `overwrite`. The counts come from the planning the import itself uses, and
+under one choice no entry is counted twice: it is skipped as `broken-reference` (the job's `broken`, which holds for the two
+choices without `includeBroken`), left out as `incomplete` or written offline, never two of them. An entry with a dead link
+and an empty required field thus counts in `broken` under `neither` and in `offline` under `includeBroken`; one that would
+put the gap into live content counts in `skipped` under every choice.
 No option imports them live. Each run judges the entry again over what is stored by then: an entry whose document went live
 after the check is skipped as `incomplete` too, unless it is left out as `changed-since-check` or `version-not-noted` before that.
 

@@ -291,29 +291,33 @@ export interface IncompleteCounts {
   offlineOverwrite: number;
 }
 
-/** {@link IncompleteCounts} for a whole job and per area, the areas named as in {@link summarize}. */
-export interface IncompleteSummary {
-  total: IncompleteCounts;
-  areas: Record<string, IncompleteCounts>;
+/** {@link IncompleteCounts} per choice of `includeBroken` and `removeHiddenBlocks`; the latter changes only the numbers of `overwrite`. */
+export interface IncompleteChoices {
+  neither: IncompleteCounts;
+  includeBroken: IncompleteCounts;
+  removeHiddenBlocks: IncompleteCounts;
+  both: IncompleteCounts;
 }
 
-function addCounts<K extends string>(summary: { total: Record<K, number>; areas: Record<string, Record<K, number>> }, area: string, found: Record<K, number>): void {
+/** {@link IncompleteChoices} for a whole job and per area, the areas named as in {@link summarize}. */
+export interface IncompleteSummary {
+  total: IncompleteChoices;
+  areas: Record<string, IncompleteChoices>;
+}
+
+const CHOICES = ["neither", "includeBroken", "removeHiddenBlocks", "both"] as const;
+
+function addCounts<K extends string>(found: Record<K, number>, total: Record<K, number>, ofArea: () => Record<K, number>): void {
   if (Object.values<number>(found).every((n) => n === 0)) return;
-  const add = (counts: Record<K, number>): void => {
-    for (const name in found) counts[name] += found[name];
-  };
-  add(summary.total);
-  const counts = summary.areas[area];
-  if (counts === undefined) summary.areas[area] = { ...found };
-  else add(counts);
+  for (const counts of [total, ofArea()]) for (const name in found) counts[name] += found[name];
 }
 
 /**
  * What an import with `conflictMode` `overwrite` does with every entry, decided by {@link planImport} itself under
  * each choice of `includeBroken` and `removeHiddenBlocks`, so the plan of a confirmed import and this answer cannot
  * differ. `broken` counts the entries skipped with reason `broken-reference` without `includeBroken` the same way, per
- * conflict mode, and `incomplete` the entries with empty required fields, with `includeBroken` and `removeHiddenBlocks`
- * on, without which the import writes fewer.
+ * conflict mode, and `incomplete` the entries with empty required fields, per choice and conflict mode. Under one choice
+ * an entry is skipped for its references, left out for its gaps or written offline, never two of them.
  */
 export function planOverwrite(rows: readonly PlanRow[], routes: readonly TransferRoute[]): { entries: Map<number, OverwritePlan>; summary: OverwriteSummary; broken: BrokenSummary; incomplete: IncompleteSummary } {
   const under = (includeBroken: boolean, removeHiddenBlocks: boolean) => planImport(rows, routes, { conflictMode: "overwrite", includeBroken, removeHiddenBlocks }).decisions;
@@ -332,19 +336,25 @@ export function planOverwrite(rows: readonly PlanRow[], routes: readonly Transfe
   const empty = (): OverwriteCounts => ({ neither: 0, includeBroken: 0, removeHiddenBlocks: 0, both: 0 });
   const summary: OverwriteSummary = { total: empty(), areas: {} };
   const broken: BrokenSummary = { total: { skipped: 0, skippedOverwrite: 0 }, areas: {} };
-  const incomplete: IncompleteSummary = { total: { skipped: 0, skippedOverwrite: 0, offline: 0, offlineOverwrite: 0 }, areas: {} };
+  const noGaps = (): IncompleteCounts => ({ skipped: 0, skippedOverwrite: 0, offline: 0, offlineOverwrite: 0 });
+  const underNone = (): IncompleteChoices => ({ neither: noGaps(), includeBroken: noGaps(), removeHiddenBlocks: noGaps(), both: noGaps() });
+  const incomplete: IncompleteSummary = { total: underNone(), areas: {} };
   const keeping = (includeBroken: boolean) => planImport(rows, routes, { conflictMode: "skip", includeBroken }).decisions;
-  const kept = { without: keeping(false), includeBroken: keeping(true) };
+  const [without, including] = [keeping(false), keeping(true)];
+  const kept = { neither: without, includeBroken: including, removeHiddenBlocks: without, both: including };
   for (const row of rows) {
     const area = row.area === "content" ? `content.${row.collection ?? ""}` : row.area;
-    addCounts(broken, area, { skipped: leftFor("broken-reference", kept.without, row.n), skippedOverwrite: leftFor("broken-reference", plans.neither, row.n) });
+    addCounts({ skipped: leftFor("broken-reference", kept.neither, row.n), skippedOverwrite: leftFor("broken-reference", plans.neither, row.n) }, broken.total, () => (broken.areas[area] ??= { skipped: 0, skippedOverwrite: 0 }));
     const offline = row.check?.incomplete?.action === "offline";
-    addCounts(incomplete, area, {
-      skipped: leftFor("incomplete", kept.includeBroken, row.n),
-      skippedOverwrite: leftFor("incomplete", both, row.n),
-      offline: offline && runs(kept.includeBroken, row.n) ? 1 : 0,
-      offlineOverwrite: offline && runs(both, row.n) ? 1 : 0,
-    });
+    for (const choice of CHOICES) {
+      const found = {
+        skipped: leftFor("incomplete", kept[choice], row.n),
+        skippedOverwrite: leftFor("incomplete", plans[choice], row.n),
+        offline: offline && runs(kept[choice], row.n) ? 1 : 0,
+        offlineOverwrite: offline && runs(plans[choice], row.n) ? 1 : 0,
+      };
+      addCounts(found, incomplete.total[choice], () => (incomplete.areas[area] ??= underNone())[choice]);
+    }
     const decision = both.get(row.n);
     if (decision === undefined) continue;
     const requires: OverwriteOption[] = [];
@@ -352,7 +362,7 @@ export function planOverwrite(rows: readonly PlanRow[], routes: readonly Transfe
     if (decision.run && !runs(plans.includeBroken, row.n)) requires.push("removeHiddenBlocks");
     entries.set(row.n, decision.run ? { action: decision.replaces === true ? "replace" : "write", reason: null, requires } : { action: decision.outcome === "unchanged" ? "unchanged" : "skip", reason: decision.reason ?? null, requires });
     const counts = summary.areas[area] ?? empty();
-    for (const choice of ["neither", "includeBroken", "removeHiddenBlocks", "both"] as const) {
+    for (const choice of CHOICES) {
       if (!replaces(plans[choice], row.n)) continue;
       counts[choice] += 1;
       summary.total[choice] += 1;

@@ -74,6 +74,36 @@ describe("what an import announces before it starts", () => {
     expect(risk[0]).toContain("7 existing entries will be replaced.");
   });
 
+  describe("about entries with an empty required field", () => {
+    const counts = (skipped: number, skippedOverwrite: number, offline: number, offlineOverwrite: number) => ({ skipped, skippedOverwrite, offline, offlineOverwrite });
+    const incomplete = { total: { neither: counts(1, 3, 1, 2), includeBroken: counts(1, 3, 4, 5), removeHiddenBlocks: counts(1, 3, 1, 6), both: counts(1, 3, 4, 7) }, areas: {} };
+    const about = (progress: string): string[] => progress.split("\n").filter((line) => line.includes("empty required field"));
+    const out = (n: number): string => `${n} entries are left out because they would put an empty required field into live content.`;
+    const offline = (n: number): string => `${n} entries are imported offline because of an empty required field.`;
+
+    it.each([
+      [{}, 1, 1],
+      [{ conflictMode: "stop" }, 1, 1],
+      [{ includeBroken: true }, 1, 4],
+      [{ conflictMode: "overwrite" }, 3, 2],
+      [{ conflictMode: "overwrite", includeBroken: true }, 3, 5],
+      [{ conflictMode: "overwrite", removeHiddenBlocks: true }, 3, 6],
+      [{ conflictMode: "overwrite", includeBroken: true, removeHiddenBlocks: true }, 3, 7],
+    ] as const)("says for %o how many are left out and how many arrive offline", async (choice, skipped, drafts) => {
+      expect(about((await imported({ ...checked, incomplete }, [], choice)).progress)).toEqual([out(skipped), offline(drafts)]);
+    });
+
+    it("counts a stored entry that is left out for its gaps not once more among the changed ones", async () => {
+      expect(left((await imported({ ...checked, incomplete }, [], { conflictMode: "overwrite" })).progress)).toEqual([others(3), hidden(1)]);
+      expect(left((await imported({ ...checked, incomplete }, [], {})).progress)).toEqual([others(7)]);
+    });
+
+    it("says nothing where there is none or the server names no counts", async () => {
+      const none = counts(0, 0, 0, 0);
+      for (const given of [undefined, null, { total: { neither: none, includeBroken: none, removeHiddenBlocks: none, both: none }, areas: {} }]) expect(about((await imported({ ...checked, incomplete: given }, [], { conflictMode: "overwrite" })).progress)).toEqual([]);
+    });
+  });
+
   it("lists an entry with a link to nothing only where the chosen options write it", async () => {
     const item = (label: string, check: string, overwrite: unknown) => ({ area: "content", collection: "pages", locale: "de", sourceId: label, label, check, problems: { broken: [{ field: "body", target: "pages", id: "gone", via: "body" }] }, overwrite });
     const plan = (action: string, requires: string[] = ["includeBroken"], reason: string | null = null) => ({ action, reason, requires });

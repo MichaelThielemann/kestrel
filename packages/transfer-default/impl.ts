@@ -58,7 +58,7 @@ export interface JobView {
   overwrite: OverwriteSummary | null;
   /** After the check pass of an import: how many entries an import without `includeBroken` skips with reason `broken-reference` (references to nothing), per `conflictMode`, in total and per area; `null` before it and for an export. */
   broken: BrokenSummary | null;
-  /** After the check pass of an import: how many entries it leaves out or writes offline because a required field is empty, in total and per area; `null` before it and for an export. */
+  /** After the check pass of an import: how many entries it leaves out or writes offline because a required field is empty, per choice of `includeBroken` and `removeHiddenBlocks` and per `conflictMode`, in total and per area; `null` before it and for an export. */
   incomplete: IncompleteSummary | null;
   /** In phase `checked`: how many entries the check pass found conflicting, changed or invalid; `null` in every other phase and for an export. */
   blocking: number | null;

@@ -62,10 +62,15 @@ const INCOMPLETE_COUNTS: JsonSchema = {
   },
   required: ["skipped", "skippedOverwrite", "offline", "offlineOverwrite"],
 };
+const INCOMPLETE_CHOICES: JsonSchema = {
+  type: "object",
+  properties: { neither: INCOMPLETE_COUNTS, includeBroken: INCOMPLETE_COUNTS, removeHiddenBlocks: INCOMPLETE_COUNTS, both: INCOMPLETE_COUNTS },
+  required: ["neither", "includeBroken", "removeHiddenBlocks", "both"],
+};
 const INCOMPLETE_SUMMARY: JsonSchema = {
   type: ["object", "null"],
-  description: "After the check pass of an import: how many entries would put an empty required field into live content, in total and per area of summary, counted with includeBroken and removeHiddenBlocks on; null before it and for an export. The entry's problems.incomplete names the fields",
-  properties: { total: INCOMPLETE_COUNTS, areas: { type: "object", additionalProperties: INCOMPLETE_COUNTS } },
+  description: "After the check pass of an import: how many entries would put an empty required field into live content, under each choice of includeBroken and removeHiddenBlocks (neither, includeBroken alone, removeHiddenBlocks alone, both), in total and per area of summary; null before it and for an export. Under one choice an entry counts at most once among broken, skipped and offline. The entry's problems.incomplete names the fields",
+  properties: { total: INCOMPLETE_CHOICES, areas: { type: "object", additionalProperties: INCOMPLETE_CHOICES } },
   required: ["total", "areas"],
 };
 const INCOMPLETE: JsonSchema = {

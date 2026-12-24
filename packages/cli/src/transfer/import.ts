@@ -88,6 +88,15 @@ function overwriteCounts(job: Record<string, unknown>, choice: ImportChoice): { 
   return { replaced: count(job.summary, ["changed", "conflict"]), hidden };
 }
 
+function incompleteCounts(job: Record<string, unknown>, choice: ImportChoice): { skipped: number; stored: number; offline: number } {
+  const alone = choice.removeHiddenBlocks ? "removeHiddenBlocks" : "neither";
+  const including = choice.removeHiddenBlocks ? "both" : "includeBroken";
+  const counts = isRecord(job.incomplete) && isRecord(job.incomplete.total) ? job.incomplete.total[choice.includeBroken ? including : alone] : undefined;
+  const of = (name: string): number => (isRecord(counts) && typeof counts[name] === "number" ? counts[name] : 0);
+  if (choice.conflictMode !== "overwrite") return { skipped: of("skipped"), stored: 0, offline: of("offline") };
+  return { skipped: of("skippedOverwrite"), stored: of("skippedOverwrite") - of("skipped"), offline: of("offlineOverwrite") };
+}
+
 function adding(effect: (error: TransferError) => string): (error: unknown) => never {
   return (error) => {
     if (!(error instanceof TransferError)) throw error;
@@ -117,7 +126,8 @@ export async function runImport(client: TransferClient, file: string, choice: Im
   const out = reporter.progress;
   out.write(["check:", ...overview(checked.summary), ""].join("\n"));
   const { replaced, hidden } = overwriteCounts(checked, choice);
-  const left = count(checked.summary, ["changed", "conflict"]) - replaced - (choice.removeHiddenBlocks ? 0 : hidden);
+  const incomplete = incompleteCounts(checked, choice);
+  const left = count(checked.summary, ["changed", "conflict"]) - replaced - (choice.removeHiddenBlocks ? 0 : hidden) - incomplete.stored;
   const notices = ["The import is not undone automatically. Cancelling keeps what was imported so far."];
   if (choice.mode === "migration") {
     notices.push("Creation, change and upload dates are set to the time of the import. Version history and the audit log are not transferred.");
@@ -126,6 +136,8 @@ export async function runImport(client: TransferClient, file: string, choice: Im
   if (left > 0 && choice.conflictMode !== "stop") notices.push(`${left} changed or conflicting entries are left as they are.`);
   const lacking = choice.omitHiddenBlocks ? "the import leaves out the hidden blocks" : "the file lacks the hidden blocks";
   if (hidden > 0 && !choice.removeHiddenBlocks) notices.push(`${hidden} entries are left as they are because ${lacking} their stored documents have; --remove-hidden-blocks replaces them as well.`);
+  if (incomplete.skipped > 0) notices.push(`${incomplete.skipped} entries are left out because they would put an empty required field into live content.`);
+  if (incomplete.offline > 0) notices.push(`${incomplete.offline} entries are imported offline because of an empty required field.`);
   out.write(`${notices.join("\n")}\n`);
   if (choice.includeBroken) {
     const broken = brokenLines(await readReport(client, id), choice);
