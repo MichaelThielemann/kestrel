@@ -1519,6 +1519,11 @@ section and later are checked against the rule reference.
   the document that holds a unique value ask the store for at most two documents instead of one, so `persistence-sqlite`
   answers them without counting the matches. A save and a delivery run one statement less per document and locale they
   check.
+- `site-default`: a save takes the stored paths from memory and reads only what changed since, and it recomputes only the
+  document, those below it and, when it frees a path, those that wait for one. `site.indexPath` read and recomputed every
+  path of the site on each save. The paths a save stores or refuses are the same. `site.announcePaths` and
+  `site.resumePaths` also bring in the paths another process stored on the same database, which a running process did not
+  see before. The collection of path runs has two indexes, created at the first start.
 - The boot warnings of the core and of every module name the fix in the new field `hint` and no longer in `message`, so
   a filter that compares the whole `message` has to be adapted; `code`, `module` and `check` are the same.
 - `insights`: the output schema of `insights.readManifest` describes `hint` and `stopsDeploy` of a boot warning.

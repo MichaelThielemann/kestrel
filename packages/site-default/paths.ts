@@ -1,18 +1,22 @@
 import { randomUUID } from "node:crypto";
 import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { satisfiesFilter } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
-import { err, failure, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { failure, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
-import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { blockedRemoval, blockersIn, type PathBlockers, claimedConcurrently } from "./blockers.ts";
 import { collectionNewlyOnHome, limitHint, treeRefusal } from "./parentRules.ts";
-import { descendants, liveWithoutSlug, lostRows, needsTranslation, translationBlockers, type TranslationBlockers } from "./translationRemoval.ts";
+import { liveWithoutSlug, lostRows, needsTranslation, translationBlockers, type TranslationBlockers } from "./translationRemoval.ts";
 import { untitledRefusal } from "./untitledRefusal.ts";
+import { createPathStock, RUN_RETENTION_MS } from "./stock.ts";
+import { Abort, all, byIds, chunks, guarded, need, type PathsError } from "./store.ts";
 import { defaultLocaleKey, localeKeys, PATHS_MOVED, routesHash, tailOf, type Mounts, type Move, type Route, type RoutesConfig } from "./routes.ts";
 import {
-  baseOfRows,
+  baseOf,
   derive,
+  deriveWithin,
+  descendants,
   prefixSource,
   claimOf,
   CLAIM_SCHEMA,
@@ -30,6 +34,7 @@ import {
   RUN_SCHEMA,
   sameClaim,
   sameRow,
+  splitKey,
   violation,
   type Base,
   type ClaimRow,
@@ -39,11 +44,12 @@ import {
   type PathFieldError,
   type PathRefusal,
   type PathReasonDetail,
+  type PathRows,
   type RebuildConflict,
   type RunRow,
 } from "./table.ts";
 
-export type PathsError = KestrelError<"CONFLICT" | "VALIDATION" | "TRANSIENT">;
+export type { PathsError } from "./store.ts";
 
 /** One document a path conflict names: the occupant, and the document of the save that collides with it. */
 export interface PathConflict {
@@ -105,7 +111,7 @@ export interface SitePaths {
    * when the document passes `liveWhen` there, has a translation there and no slug of its own.
    */
   index(type: string, id: string, runId: string, locale?: string): Promise<Result<{ moves: Move[] }, PathsError>>;
-  /** Patches memory from committed rows and raises the run's moves; never fails. */
+  /** Brings memory up to the committed rows and raises the run's moves; never fails. */
   announce(runId: string | null): Promise<void>;
   resume(): Promise<Result<{ announced: number; pruned: number }, PathsError>>;
   planRebuild(): Promise<Result<RebuildPlan, PathsError>>;
@@ -130,40 +136,8 @@ export interface SitePathsDeps {
   bootedAt?: number;
 }
 
-const CHUNK = 500;
 const PAGE = 200;
 const ANNOUNCE_GRACE_MS = 5_000;
-const RUN_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
-
-class Abort extends Error {
-  readonly error: PathsError;
-
-  constructor(error: PathsError) {
-    super(error.message);
-    this.error = error;
-  }
-}
-
-function need<T>(result: Result<T, KestrelError>, from: string): T {
-  if (result.ok) return result.value;
-  if (result.error.code === "TRANSIENT") throw new Abort(failure("TRANSIENT", "site/default: could not read or write the paths", { cause: result.error }));
-  throw new Error(`site/default: unexpected ${from} error ${result.error.code}: ${result.error.message}`);
-}
-
-async function guarded<T>(body: () => Promise<T>): Promise<Result<T, PathsError>> {
-  try {
-    return ok(await body());
-  } catch (e) {
-    if (e instanceof Abort) return err(e.error);
-    throw e;
-  }
-}
-
-function chunks<T>(values: readonly T[]): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < values.length; i += CHUNK) out.push(values.slice(i, i + CHUNK));
-  return out;
-}
 
 function slugValue(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null;
@@ -189,6 +163,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
   const defaultLocale = defaultLocaleKey(model);
   const format: Formatter = { defaultLocale, locales: model.locales ?? [], config };
   const table = new PathTable();
+  const stock = createPathStock({ db, table, locales, readMounts, now });
   const inFlight = new Set<string>();
   const routeOf = (type: string): Route => {
     const route = config.routes[type];
@@ -196,21 +171,6 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     return route;
   };
   const localeOption = (locale: string) => (locale === "" ? {} : { locale });
-
-  async function all<T extends Document>(collection: string, filter: Filter): Promise<T[]> {
-    const out: T[] = [];
-    for (let offset = 0; ; offset += CHUNK) {
-      const page = need(await db.findMany<T>(collection, filter, { sort: { id: "asc" }, limit: CHUNK, offset }), "persistence@2");
-      out.push(...page.items);
-      if (page.items.length < CHUNK) return out;
-    }
-  }
-
-  async function byIds<T extends Document>(collection: string, ids: readonly string[]): Promise<T[]> {
-    const out: T[] = [];
-    for (const part of chunks(ids)) out.push(...need(await db.findMany<T>(collection, { id: { in: part } }, { limit: part.length }), "persistence@2").items);
-    return out;
-  }
 
   async function replaceRows<T extends Document>(collection: string, removed: readonly string[], created: readonly T[]): Promise<void> {
     for (const part of chunks(removed)) need(await db.deleteMany(collection, { id: { in: part } }), "persistence@2");
@@ -239,6 +199,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const existing = runId === null ? null : need(await db.findOne<RunRow>(RUNS, { id }), "persistence@2");
     if (!existing) {
       need(await db.createOne<RunRow>(RUNS, { id, runId, seq, touched: [...touched], moves: [...moves], announced: false, at: now() }), "persistence@2");
+      if (runId === null) await renumberWhenOvertaken(id, seq, moves);
       return;
     }
     const merged = new Map<string, Move>();
@@ -249,6 +210,14 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     }
     const combined = [...merged.values()].filter((m) => m.from !== m.to);
     need(await db.updateOne<RunRow>(RUNS, id, { seq, touched: [...new Set([...existing.touched, ...touched])], moves: combined, announced: false }), "persistence@2");
+  }
+
+  async function renumberWhenOvertaken(id: string, taken: number, moves: readonly Move[]): Promise<void> {
+    let seq = taken;
+    while (need(await db.findMany<RunRow>(RUNS, { seq: { gte: seq }, id: { ne: id } }, { limit: 1 }), "persistence@2").items.length > 0) {
+      seq = await takeSeq();
+      need(await db.updateOne<RunRow>(RUNS, id, { seq, moves: moves.map((move) => ({ ...move, seq })) }), "persistence@2");
+    }
   }
 
   async function readBases(type: string, id: string): Promise<Base[] | null> {
@@ -314,13 +283,6 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     if (!route) return id;
     const doc = need(await content.get(type, id, { ...localeOption(locale), fallback: true }), "content@1");
     return label(doc, route, id);
-  }
-
-  async function patchMemory(keys: readonly string[]): Promise<void> {
-    if (keys.length === 0) return;
-    const ids = keys.flatMap((key) => locales.map((locale) => `${key}/${locale}`));
-    table.replace(keys, await byIds<DocRow>(DOCS, ids));
-    table.mounts = await readMounts();
   }
 
   async function readMounts(): Promise<Mounts> {
@@ -413,25 +375,25 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     return new Abort(failure("VALIDATION", message, { details: { fields: [refusal], ...extra.details }, ...limitHint(reason), ...(extra.hint === undefined ? {} : { hint: extra.hint }) }));
   }
 
-  function ancestorWithoutSlug(rows: ReadonlyMap<string, DocRow>, row: DocRow, mounts: Mounts): { type: string; id: string } | undefined {
+  function ancestorWithoutSlug(rowOf: (id: string) => DocRow | undefined, row: DocRow, mounts: Mounts): { type: string; id: string } | undefined {
     for (let at: DocRow | undefined = row, guard = 0; at && guard <= config.maxDepth; guard++) {
       const source = prefixSource(format, at, mounts);
       if (source === undefined) break;
-      const above = rows.get(`${source}/${row.locale}`);
-      if (!above || above.own === null) return { type: source.slice(0, source.indexOf("/")), id: source.slice(source.indexOf("/") + 1) };
+      const above = rowOf(`${source}/${row.locale}`);
+      if (!above || above.own === null) return splitKey(source);
       at = above;
     }
     return undefined;
   }
 
-  function refuseLostPaths(rows: readonly DocRow[], current: readonly DocRow[], mounts: Mounts, moving: ReadonlySet<string>, saved: { key: string; locale: string; field: string } | undefined, field: string): void {
+  function refuseLostPaths(rows: readonly DocRow[], stored: PathRows, mounts: Mounts, moving: ReadonlySet<string>, saved: { key: string; locale: string; field: string } | undefined, field: string): void {
     const byId = new Map(rows.map((r) => [r.id, r]));
-    const lost = lostRows(rows, current, moving, saved);
+    const lost = lostRows(rows, stored, moving, saved);
     if (lost.length === 0) return;
     const self = saved === undefined ? undefined : lost.find((r) => docKey(r.type, r.docId) === saved.key);
     if (self && saved) {
       const where = self.locale === "" ? "" : ` in "${self.locale}"`;
-      const ancestor = ancestorWithoutSlug(byId, self, mounts);
+      const ancestor = ancestorWithoutSlug((id) => byId.get(id) ?? stored.byId(id), self, mounts);
       throw fieldError(saved.field, `publishing${where} needs a slug${where} on ${ancestor === undefined ? "a page above it" : `the ${ancestor.type} document above it`}; a path takes its segments only from slugs of its own locale`, "parentWithoutSlug", { locale: self.locale, ...(ancestor === undefined ? {} : { ancestor }) });
     }
     const named = lost.map((r) => `${r.type} (${r.locale === "" ? "no locale" : r.locale})`);
@@ -445,8 +407,19 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     return counted.size;
   }
 
-  async function settleMoving(current: DocRow[], bases: Base[], mounts: Mounts, moving: Set<string>, field: (key: string) => string, cascade: { field: string; publishing: boolean }, runId: string, saved?: { key: string; locale: string; field: string }): Promise<Move[]> {
-    const { rows, conflicts } = derive(format, bases, current, mounts);
+  function recompute(stored: PathRows, changed: ReadonlyMap<string, readonly Base[]>, mounts: Mounts, reach: ReadonlySet<string>): { rows: DocRow[]; conflicts: RebuildConflict[]; change: Diff } {
+    const held = [...reach].sort().flatMap((key) => stored.rowsOf(splitKey(key).type, splitKey(key).id));
+    const bases = [...held.filter((row) => !changed.has(docKey(row.type, row.docId))).map(baseOf), ...[...changed.values()].flat()];
+    const derived = deriveWithin(format, bases, reach, stored, mounts);
+    return { ...derived, change: diff(held, held.flatMap((row) => claimOf(row) ?? []), derived.rows) };
+  }
+
+  async function settleMoving(stored: PathRows, changed: ReadonlyMap<string, readonly Base[]>, mounts: Mounts, moving: ReadonlySet<string>, field: (key: string) => string, cascade: { field: string; publishing: boolean }, runId: string, saved?: { key: string; locale: string; field: string }): Promise<Move[]> {
+    const reach = new Set([...moving, ...changed.keys()]);
+    let settled = recompute(stored, changed, mounts, reach);
+    const waiting = settled.change.removedClaims.length > 0 ? stored.waiting() : [];
+    if (waiting.length > 0) settled = recompute(stored, changed, mounts, new Set([...reach, ...descendants(format, stored, mounts, waiting)]));
+    const { rows, conflicts, change } = settled;
     const pathConflicts: PathConflict[] = [];
     const fieldErrors: PathFieldError[] = [];
     for (const conflict of conflicts) {
@@ -470,8 +443,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const text = [...new Set(fieldErrors.map((e) => e.message))].join("; ");
     if (pathConflicts.length > 0) throw new Abort(failure("CONFLICT", text, { details: { fields: fieldErrors, conflicts: pathConflicts } }));
     if (fieldErrors.length > 0) throw new Abort(failure("VALIDATION", text, { details: { fields: fieldErrors } }));
-    refuseLostPaths(rows, current, mounts, moving, saved, saved === undefined ? cascade.field : field(saved.key));
-    const change = diff(current, current.flatMap((r) => claimOf(r) ?? []), rows);
+    refuseLostPaths(rows, stored, mounts, moving, saved, saved === undefined ? cascade.field : field(saved.key));
     const cost = cascadeCost(change, rows, saved);
     if (cost > config.maxCascade) {
       const stall = `this change moves ${cost} paths (documents × locales), more than the limit of ${config.maxCascade}; a larger change blocks every request while it runs`;
@@ -502,8 +474,8 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     throw fieldError(route.slugField, `publishing${where} needs a slug of its own${base.locale === "" ? "" : " in that locale"}`, "ownSlugMissing", { locale: base.locale });
   }
 
-  async function refuseLiveWithoutTitle(type: string, id: string, fresh: readonly Base[], written: string, current: readonly DocRow[], route: Route): Promise<void> {
-    const stored = new Map(current.filter((r) => r.type === type && r.docId === id).map((r) => [r.locale, r.live]));
+  async function refuseLiveWithoutTitle(type: string, id: string, fresh: readonly Base[], written: string, held: readonly DocRow[], route: Route): Promise<void> {
+    const stored = new Map(held.map((r) => [r.locale, r.live]));
     const candidates = fresh.filter((b) => needsTranslation(b, defaultLocale) && (b.locale === written || stored.get(b.locale) !== true));
     const refusal = await untitledRefusal({ type, fields: model.types[type]?.fields ?? {} }, candidates.map((b) => b.locale), async (locale) => need(await content.get(type, id, localeOption(locale)), "content@1"), defaultLocale, (locale) => stored.get(locale) === true, route.slugField);
     if (refusal === null) return;
@@ -514,43 +486,41 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
   async function index(type: string, id: string, runId: string, written: string): Promise<{ moves: Move[] }> {
     const route = routeOf(type);
     const fresh = await readBases(type, id);
-    const current = await all<DocRow>(DOCS, {});
+    const stored = await stock.current();
     const mounts = await readMounts();
     const key = docKey(type, id);
-    const rowOf = (t: string, docId: string, locale = defaultLocale): DocRow | undefined => current.find((r) => r.type === t && r.docId === docId && r.locale === locale);
-    const before = rowOf(type, id);
+    const before = stored.row(type, id, defaultLocale);
 
-    const blocked = fresh ? undefined : blockedRemoval(type, id, blockersIn(type, current, mounts, config.mountTarget, [id]).get(id));
+    const blocked = fresh ? undefined : blockedRemoval(type, id, blockersIn(type, stored.childrenOf(type, id).sort().flatMap((child) => stored.rowsOf(type, child)), mounts, config.mountTarget, [id]).get(id));
     if (blocked) throw new Abort(blocked);
 
     const parent = fresh?.[0]?.parent ?? null;
     if (fresh) {
-      const refused = treeRefusal({ type, id, parent, ownDefault: fresh.find((b) => b.locale === defaultLocale)?.own ?? null, route, rows: current, mounts, mountTarget: config.mountTarget, defaultLocale, maxDepth: config.maxDepth });
+      const refused = treeRefusal({ type, id, parent, ownDefault: fresh.find((b) => b.locale === defaultLocale)?.own ?? null, route, rows: stored, mounts, mountTarget: config.mountTarget, defaultLocale, maxDepth: config.maxDepth });
       if (refused) throw fieldError((refused.on === "parent" ? route.parentField : null) ?? route.slugField, refused.message, refused.reason, refused.values);
     }
 
     if (fresh) await refuseLiveWithoutSlug(type, id, fresh, written, route);
-    if (fresh && route.requireTranslatedFields) await refuseLiveWithoutTitle(type, id, fresh, written, current, route);
+    if (fresh && route.requireTranslatedFields) await refuseLiveWithoutTitle(type, id, fresh, written, stored.rowsOf(type, id), route);
 
-    const bases = [...baseOfRows(current.filter((r) => docKey(r.type, r.docId) !== key)), ...(fresh ?? [])];
-    const moving = fresh ? descendants(format, bases, mounts, [key]) : new Set<string>();
-    const slugChanged = fresh !== null && fresh.some((b) => (current.find((r) => r.id === rowId(type, id, b.locale))?.own ?? null) !== b.own);
+    const moving = fresh ? descendants(format, stored, mounts, [key]) : new Set<string>();
+    const slugChanged = fresh !== null && fresh.some((b) => (stored.row(type, id, b.locale)?.own ?? null) !== b.own);
     const parentChanged = fresh !== null && before !== undefined && before.parent !== parent;
     const liveField = Object.keys(route.liveWhen)[0];
-    const liveChanged = fresh !== null && fresh.some((b) => current.find((r) => r.id === rowId(type, id, b.locale))?.live !== b.live);
+    const liveChanged = fresh !== null && fresh.some((b) => stored.row(type, id, b.locale)?.live !== b.live);
     const structural = parentChanged && route.parentField !== null ? route.parentField : route.slugField;
     const publishing = !slugChanged && !parentChanged && liveChanged && liveField !== undefined;
     const cascade = { field: publishing ? liveField : structural, publishing };
     const aboveField = route.parentField !== null && parent !== null ? route.parentField : route.slugField;
     const saved = fresh ? { key, locale: written, field: aboveField } : undefined;
-    return { moves: await settleMoving(current, bases, mounts, moving, () => structural, cascade, runId, saved) };
+    return { moves: await settleMoving(stored, new Map([[key, fresh ?? []]]), mounts, moving, () => structural, cascade, runId, saved) };
   }
 
   async function indexMounts(runId: string): Promise<{ moves: Move[] }> {
     const settings = config.mounts;
     if (!settings) throw new Error("site/default: site.indexMounts needs \"mounts\" in the site/default config");
     const raw = await storedMounts();
-    const current = await all<DocRow>(DOCS, {});
+    const stored = await stock.current();
     const problems: PathRefusal[] = [];
     const refuse = (message: string, reason: PathRefusal["reason"], values: Pick<PathRefusal, "collection" | "collections">) => problems.push({ field: settings.field, message, reason, ...values });
     for (const [type, value] of Object.entries(raw)) {
@@ -562,7 +532,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const seen = new Map<string, string>();
     for (const [type, page] of Object.entries(next)) {
       if (page === null) continue;
-      const row = current.find((r) => r.type === config.mountTarget && r.docId === page && r.locale === defaultLocale);
+      const row = stored.row(config.mountTarget, page, defaultLocale);
       const home = row?.parent === null && row.tail === "";
       if (!row) refuse(`${type}: the page it is assigned to does not exist`, "mountTargetMissing", { collection: type });
       else if (collectionNewlyOnHome({ before: home, after: home }, { before: previous[type] === page ? [type] : [], after: [type] }) !== undefined) refuse(`${type}: the home page cannot hold a mounted collection`, "homeHoldsMount", { collection: type });
@@ -573,9 +543,8 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     if (problems.length > 0) throw new Abort(failure("VALIDATION", `mounts: ${problems.map((p) => p.message).join("; ")}`, { details: { fields: problems } }));
     const changedTypes = Object.keys(next).filter((t) => next[t] !== previous[t]);
     if (changedTypes.length === 0) return { moves: [] };
-    const bases = baseOfRows(current);
-    const moving = new Set(bases.filter((b) => changedTypes.includes(b.type)).map((b) => docKey(b.type, b.docId)));
-    const moves = await settleMoving(current, bases, next, moving, () => settings.field, { field: settings.field, publishing: false }, runId);
+    const moving = descendants(format, stored, next, changedTypes.flatMap((type) => stored.childrenOf(type, null).map((id) => docKey(type, id))));
+    const moves = await settleMoving(stored, new Map(), next, moving, () => settings.field, { field: settings.field, publishing: false }, runId);
     await writeMounts(next);
     return { moves };
   }
@@ -584,7 +553,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     if (inFlight.has(row.id)) return false;
     inFlight.add(row.id);
     try {
-      await patchMemory(row.touched);
+      await stock.catchUp();
       if (events && row.moves.length > 0) for (const part of chunks(row.moves)) await events.emit(PATHS_MOVED, { moves: part });
       need(await db.updateOne<RunRow>(RUNS, row.id, { announced: true }), "persistence@2");
       return true;
@@ -615,11 +584,10 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     }
   }
 
-
   async function write(plan: RebuildPlan, runId: string | null): Promise<RebuildReport> {
     const { rows, conflicts } = derive(format, plan.bases, plan.docs, plan.mounts);
-    await apply(diff(plan.docs, plan.claims, rows), runId, plan.previous);
     await writeMounts(plan.mounts);
+    await apply(diff(plan.docs, plan.claims, rows), runId, plan.previous);
     const hash = routesHash(config, model);
     const meta = need(await db.findOne<MetaRow>(META, { id: "routes" }), "persistence@2");
     if (meta) need(await db.updateOne<MetaRow>(META, "routes", { hash }), "persistence@2");
@@ -629,8 +597,8 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
 
   async function plan(): Promise<RebuildPlan> {
     const baseSeq = await readSeq();
-    const docs = await all<DocRow>(DOCS, {});
-    const claims = await all<ClaimRow>(PATHS, {});
+    const docs = await all<DocRow>(db, DOCS);
+    const claims = await all<ClaimRow>(db, PATHS);
     const previous = need(await db.findOne<MetaRow>(META, { id: "routes" }), "persistence@2") !== null;
     const bases = await readAllBases();
     const mounts = contentMounts(await storedMounts());
@@ -644,13 +612,12 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const inKeys = (type: string, docId: string) => keys.has(docKey(type, docId));
     const bases = stale.bases.filter((b) => !inKeys(b.type, b.docId));
     for (const key of keys) {
-      const at = key.indexOf("/");
-      const type = key.slice(0, at);
+      const { type, id } = splitKey(key);
       if (!config.routes[type]) continue;
-      bases.push(...((await readBases(type, key.slice(at + 1))) ?? []));
+      bases.push(...((await readBases(type, id)) ?? []));
     }
-    const docs = [...stale.docs.filter((r) => !inKeys(r.type, r.docId)), ...(await byIds<DocRow>(DOCS, [...keys].flatMap((k) => locales.map((l) => `${k}/${l}`))))];
-    const docIds = [...new Set([...keys].map((k) => k.slice(k.indexOf("/") + 1)))];
+    const docs = [...stale.docs.filter((r) => !inKeys(r.type, r.docId)), ...(await byIds<DocRow>(db, DOCS, [...keys].flatMap((k) => locales.map((l) => `${k}/${l}`))))];
+    const docIds = [...new Set([...keys].map((k) => splitKey(k).id))];
     const fresh: ClaimRow[] = [];
     for (const part of chunks(docIds)) fresh.push(...need(await db.findMany<ClaimRow>(PATHS, { docId: { in: part } }), "persistence@2").items);
     const claims = [...stale.claims.filter((c) => !inKeys(c.type, c.docId)), ...fresh.filter((c) => inKeys(c.type, c.docId))];
@@ -659,7 +626,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
 
   async function drifted(): Promise<boolean> {
     const stored = new Map<string, number>();
-    for (const row of await all<DocRow>(DOCS, {})) stored.set(docKey(row.type, row.docId), row.updatedAt);
+    for (const row of await all<DocRow>(db, DOCS)) stored.set(docKey(row.type, row.docId), row.updatedAt);
     let seen = 0;
     for (const type of Object.keys(config.routes)) {
       for (let offset = 0; ; offset += PAGE) {
@@ -678,13 +645,13 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
   }
 
   async function start(): Promise<void> {
-    for (const [name, schema] of [
-      [DOCS, DOC_SCHEMA],
-      [PATHS, CLAIM_SCHEMA],
-      [RUNS, RUN_SCHEMA],
-      [META, META_SCHEMA],
+    for (const [name, schema, indexes] of [
+      [DOCS, DOC_SCHEMA, []],
+      [PATHS, CLAIM_SCHEMA, []],
+      [RUNS, RUN_SCHEMA, [["announced", "seq"], ["seq"]]],
+      [META, META_SCHEMA, []],
     ] as const) {
-      need(await db.ensureCollection(name, schema), "persistence@2");
+      need(await db.ensureCollection(name, schema, { indexes }), "persistence@2");
     }
     const meta = need(await db.findOne<MetaRow>(META, { id: "routes" }), "persistence@2");
     if (meta?.hash !== routesHash(config, model) || (await drifted())) {
@@ -692,8 +659,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
       if (report.conflicts.length > 0) logger.error("site/default: paths rebuilt with conflicts; each losing document keeps no path until its slug changes", { conflicts: report.conflicts });
       else logger.info("site/default: paths rebuilt", { indexed: report.indexed });
     }
-    table.load(await all<DocRow>(DOCS, {}));
-    table.mounts = await readMounts();
+    await stock.load();
   }
 
   const booted = await guarded(start);
@@ -715,9 +681,9 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
       return out;
     },
 
-    translationBlockers: (type, id, locale) => guarded(async () => translationBlockers({ content, format, route: routeOf(type), current: await all<DocRow>(DOCS, {}), mounts: await readMounts(), mountTarget: config.mountTarget, defaultLocale, maxDepth: config.maxDepth }, { type, id, locale })),
+    translationBlockers: (type, id, locale) => guarded(async () => translationBlockers({ content, format, route: routeOf(type), rows: await stock.current(), mounts: await readMounts(), mountTarget: config.mountTarget, defaultLocale, maxDepth: config.maxDepth }, { type, id, locale })),
 
-    blockersOf: (type, ids) => guarded(async () => blockersIn(type, await all<DocRow>(DOCS, { type, parent: { in: [...ids] } }), await readMounts(), config.mountTarget, ids)),
+    blockersOf: (type, ids) => guarded(async () => blockersIn(type, await all<DocRow>(db, DOCS, { type, parent: { in: [...ids] } }), await readMounts(), config.mountTarget, ids)),
 
     index: (type, id, runId, locale) => guarded(() => index(type, id, runId, locale !== undefined && locales.includes(locale) ? locale : defaultLocale)),
 
@@ -732,6 +698,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     resume: () =>
       guarded(async () => {
         const announced = await announceDue(null);
+        await stock.catchUp();
         const pruned = need(await db.deleteMany(RUNS, { announced: true, at: { lt: now() - RUN_RETENTION_MS } }), "persistence@2");
         return { announced, pruned };
       }),
@@ -751,11 +718,11 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
         const known = input.id === undefined ? undefined : table.row(type, input.id, locale);
         const parent = input.parent !== undefined ? input.parent : (known?.parent ?? null);
         const sourceKey = prefixSource(format, { type, parent }, table.mounts);
-        const source = sourceKey === undefined ? undefined : table.row(sourceKey.slice(0, sourceKey.indexOf("/")), sourceKey.slice(sourceKey.indexOf("/") + 1), locale);
+        const source = sourceKey === undefined ? undefined : table.byId(`${sourceKey}/${locale}`);
         const prefix = sourceKey === undefined ? undefined : (source?.tail ?? null);
         const tail = prefix === undefined ? tailOf(input.slug, route) : prefix === null ? null : prefix === "" ? input.slug : `${prefix}/${input.slug}`;
         if (tail === null) {
-          const missing = sourceKey !== undefined && table.rowsOf(sourceKey.slice(0, sourceKey.indexOf("/")), sourceKey.slice(sourceKey.indexOf("/") + 1)).length === 0;
+          const missing = sourceKey !== undefined && table.rowsOf(splitKey(sourceKey).type, splitKey(sourceKey).id).length === 0;
           if (missing) return { path: "", reachable: false, reason: "the page above is not stored", reasonDetail: { code: "parentMissing" }, conflict: null, shadows: [], exposesParentSlug: null };
           return { path: "", reachable: false, reason: "a page above has no slug in this locale", reasonDetail: { code: "parentWithoutSlug" }, conflict: null, shadows: [], exposesParentSlug: null };
         }
@@ -776,7 +743,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
             break;
           }
           const next = prefixSource(format, at, table.mounts);
-          at = next === undefined ? undefined : table.row(next.slice(0, next.indexOf("/")), next.slice(next.indexOf("/") + 1), locale);
+          at = next === undefined ? undefined : table.byId(`${next}/${locale}`);
         }
         const reason = bad ? bad.message : conflict ? "taken" : null;
         const reasonDetail: PathReasonDetail | null = bad?.reason === "locale" ? { code: "locale", segment: bad.segment } : bad?.reason === "reserved" ? { code: "reserved", reservedPath: bad.reservedPath } : conflict ? { code: "taken" } : null;

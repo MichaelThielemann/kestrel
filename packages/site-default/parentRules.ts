@@ -1,6 +1,6 @@
 import { mountedOn } from "./blockers.ts";
 import type { Mounts, Route } from "./routes.ts";
-import type { DocRow, PathRefusal } from "./table.ts";
+import type { DocRow, PathRefusal, PathRows } from "./table.ts";
 
 /** Why the place a document would be stored at is refused, under the `reason` of the field error. */
 export interface TreeRefusal {
@@ -20,7 +20,7 @@ export interface TreeCheck {
   ownDefault: string | null;
   route: Route;
   /** The stored path rows. */
-  rows: readonly DocRow[];
+  rows: PathRows;
   mounts: Mounts;
   mountTarget: string;
   defaultLocale: string;
@@ -40,31 +40,22 @@ export function collectionNewlyOnHome(home: { before: boolean; after: boolean },
  * rows already hold is not refused: only a save that newly reaches it, or makes a too deep tree deeper, is.
  */
 export function treeRefusal({ type, id, parent, ownDefault, route, rows, mounts, mountTarget, defaultLocale, maxDepth }: TreeCheck): TreeRefusal | undefined {
-  const stored = new Map<string, DocRow>();
-  const children = new Map<string, string[]>();
-  for (const row of rows) {
-    if (row.type !== type || row.locale !== defaultLocale) continue;
-    stored.set(row.docId, row);
-    if (row.parent === null) continue;
-    const siblings = children.get(row.parent);
-    if (siblings === undefined) children.set(row.parent, [row.docId]);
-    else siblings.push(row.docId);
-  }
-  const before = stored.get(id);
+  const stored = (docId: string): DocRow | undefined => rows.row(type, docId, defaultLocale);
+  const before = stored(id);
   const isHome = (slug: string | null): boolean => route.home !== null && slug === route.home;
   const home = { before: before !== undefined && isHome(before.own), after: isHome(ownDefault) };
   const parentChanged = before === undefined || before.parent !== parent;
 
   const chain = (from: string | null): Set<string> => {
     const above = new Set<string>();
-    for (let at = from; at !== null && !above.has(at); at = stored.get(at)?.parent ?? null) above.add(at);
+    for (let at = from; at !== null && !above.has(at); at = stored(at)?.parent ?? null) above.add(at);
     return above;
   };
 
   if (parent !== null) {
     const parentRef = { type, id: parent };
     if (parent === id) return { on: "parent", reason: "ownParent", message: "a page cannot be its own parent", values: {} };
-    const parentRow = stored.get(parent);
+    const parentRow = stored(parent);
     if (!parentRow) return { on: "parent", reason: "parentMissing", message: "the parent does not exist or has no path", values: { parent: parentRef } };
     if (parentChanged && parentRow.parent === null && parentRow.tail === "") return { on: "parent", reason: "homeHasNoChildren", message: "the home page cannot have subpages", values: { parent: parentRef } };
     if (home.after && !(home.before && before?.parent !== null)) return { on: "parent", reason: "homeHasNoParent", message: "the home page cannot have a parent", values: {} };
@@ -72,7 +63,7 @@ export function treeRefusal({ type, id, parent, ownDefault, route, rows, mounts,
   }
 
   if (home.after && !home.before) {
-    const count = children.get(id)?.length ?? 0;
+    const count = rows.childrenOf(type, id).length;
     if (count > 0) return { on: "slug", reason: "homeHasSubpages", message: `the home page cannot have subpages, and ${count} ${count === 1 ? "page lies" : "pages lie"} directly below this one`, values: { count } };
   }
   const mounted = mountedOn(type, id, mounts, mountTarget);
@@ -84,7 +75,7 @@ export function treeRefusal({ type, id, parent, ownDefault, route, rows, mounts,
   let count = 0;
   const seen = new Set([id]);
   for (let level = [id], below = depth + 1; level.length > 0; below++) {
-    level = level.flatMap((above) => children.get(above) ?? []).filter((child) => !seen.has(child));
+    level = level.flatMap((above) => rows.childrenOf(type, above)).filter((child) => !seen.has(child));
     for (const child of level) seen.add(child);
     if (below > maxDepth) count += level.length;
   }

@@ -6,39 +6,17 @@ import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Mounts, Route } from "./routes.ts";
 import { treeRefusal } from "./parentRules.ts";
-import { baseOfRows, derive, docKey, prefixSource, rowId, type Base, type DocRow, type Formatter } from "./table.ts";
-
-/** The documents of `roots` and every document whose path starts with one of theirs, as `type/id` keys. */
-export function descendants(format: Formatter, bases: readonly Base[], mounts: Mounts, roots: readonly string[]): Set<string> {
-  const children = new Map<string, Set<string>>();
-  for (const base of bases) {
-    const source = prefixSource(format, base, mounts);
-    if (source === undefined) continue;
-    const key = docKey(base.type, base.docId);
-    children.set(source, (children.get(source) ?? new Set<string>()).add(key));
-  }
-  const out = new Set<string>(roots);
-  const queue = [...roots];
-  while (queue.length > 0) {
-    for (const child of children.get(queue.pop()!) ?? []) {
-      if (out.has(child)) continue;
-      out.add(child);
-      queue.push(child);
-    }
-  }
-  return out;
-}
+import { baseOf, deriveWithin, descendants, docKey, rowId, splitKey, type Base, type DocRow, type Formatter, type PathRows } from "./table.ts";
 
 /**
  * The rows among `moving` that are published, have a slug of their own and would be left without a path: those
- * that hold one in `current`, and the row `saved` names whether it held one or not.
+ * that hold one in `stored`, and the row `saved` names whether it held one or not.
  */
-export function lostRows(rows: readonly DocRow[], current: readonly DocRow[], moving: ReadonlySet<string>, saved: { key: string; locale: string } | undefined): DocRow[] {
-  const before = new Map(current.map((r) => [r.id, r]));
+export function lostRows(rows: readonly DocRow[], stored: PathRows, moving: ReadonlySet<string>, saved: { key: string; locale: string } | undefined): DocRow[] {
   return rows.filter((r) => {
     if (!moving.has(docKey(r.type, r.docId)) || !r.live || r.own === null || r.tail !== null) return false;
     const own = saved !== undefined && docKey(r.type, r.docId) === saved.key && r.locale === saved.locale;
-    return own || (before.get(r.id)?.tail ?? null) !== null;
+    return own || (stored.byId(r.id)?.tail ?? null) !== null;
   });
 }
 
@@ -90,7 +68,7 @@ export interface TranslationRemovalState {
   content: Content;
   format: Formatter;
   route: Route;
-  current: readonly DocRow[];
+  rows: PathRows;
   mounts: Mounts;
   mountTarget: string;
   defaultLocale: string;
@@ -107,30 +85,29 @@ async function liveAfterRemoval(content: Content, type: string, id: string, loca
 }
 
 /** What `site.indexPath` would refuse once the translation is gone, derived from the stored rows with that slug taken away. */
-export async function translationBlockers({ content, format, route, current, mounts, mountTarget, defaultLocale, maxDepth }: TranslationRemovalState, target: { type: string; id: string; locale: string }): Promise<TranslationBlockers> {
+export async function translationBlockers({ content, format, route, rows: known, mounts, mountTarget, defaultLocale, maxDepth }: TranslationRemovalState, target: { type: string; id: string; locale: string }): Promise<TranslationBlockers> {
   const { type, id, locale } = target;
   const key = docKey(type, id);
-  const stored = current.find((r) => r.type === type && r.docId === id && r.locale === locale);
+  const stored = known.row(type, id, locale);
   if (stored === undefined) return { ownSlugMissing: false, translationIncomplete: false, parent: null, unusable: [], losing: [] };
   const emptied = localizedFields(content, type);
   const own = emptied.has(route.slugField) ? null : stored.own;
   const live = await liveAfterRemoval(content, type, id, locale, route.liveWhen, emptied);
-  const bases = baseOfRows(current).map((base) => (docKey(base.type, base.docId) === key && base.locale === locale ? { ...base, own, slug: own, live } : base));
-  const moving = descendants(format, bases, mounts, [key]);
-  const { rows, conflicts } = derive(format, bases, current, mounts);
+  const moving = descendants(format, known, mounts, [key]);
+  const bases = [...moving].sort().flatMap((at) => known.rowsOf(splitKey(at).type, splitKey(at).id)).map(baseOf).map((base) => (docKey(base.type, base.docId) === key && base.locale === locale ? { ...base, own, slug: own, live } : base));
+  const { rows, conflicts } = deriveWithin(format, bases, moving, known, mounts);
   const unusable = conflicts.flatMap((conflict) => {
     const reason = conflict.winner === null ? conflict.reason : "taken";
     return conflict.losers.filter((loser) => moving.has(docKey(loser.type, loser.id))).map((loser) => ({ reason, type: loser.type, id: loser.id, locale: conflict.locale }));
   });
   const conflicted = new Set(unusable.map((u) => rowId(u.type, u.id, u.locale)));
-  const pathBefore = new Map(current.map((r) => [r.id, r.tail ?? ""]));
   const inPathOrder = <T extends { type: string; id: string; locale: string }>(documents: T[]): T[] => {
-    const keyOf = (d: T): string => `${pathBefore.get(rowId(d.type, d.id, d.locale)) ?? ""}\u0000${d.id}`;
+    const keyOf = (d: T): string => `${known.row(d.type, d.id, d.locale)?.tail ?? ""}\u0000${d.id}`;
     return documents.sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0));
   };
-  const lost = lostRows(rows, current, moving, { key, locale }).filter((row) => !conflicted.has(row.id)).map((row) => ({ reason: "publishedBelowLosePath", type: row.type, id: row.docId, locale: row.locale }));
-  const ownDefault = locale === defaultLocale ? own : (current.find((r) => r.type === type && r.docId === id && r.locale === defaultLocale)?.own ?? null);
-  const refused = treeRefusal({ type, id, parent: route.parentField === null ? null : stored.parent, ownDefault, route, rows: current, mounts, mountTarget, defaultLocale, maxDepth });
+  const lost = lostRows(rows, known, moving, { key, locale }).filter((row) => !conflicted.has(row.id)).map((row) => ({ reason: "publishedBelowLosePath", type: row.type, id: row.docId, locale: row.locale }));
+  const ownDefault = locale === defaultLocale ? own : (known.row(type, id, defaultLocale)?.own ?? null);
+  const refused = treeRefusal({ type, id, parent: route.parentField === null ? null : stored.parent, ownDefault, route, rows: known, mounts, mountTarget, defaultLocale, maxDepth });
   return {
     ownSlugMissing: locale === defaultLocale && liveWithoutSlug({ own, live }),
     translationIncomplete: route.requireTranslatedFields && needsTranslation({ live, own, locale }, defaultLocale),

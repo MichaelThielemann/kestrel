@@ -53,9 +53,9 @@ default none, so a route without it, such as a mounted collection, has no home a
 reachable there; default `{}`), `labelField` (default `title`, names documents in `details.conflicts` and the preview),
 `parentField` (see below) and `requireTranslatedFields` (default `true`, see below). Routed mode needs a `persistence@2` and an `events@1` provider; setup fails
 without them. `maxDepth` (default 16) bounds a parent chain, `maxCascade` (default 1000) the rows one
-save may change. The in-memory table is updated only in the process that saved, so one process
-serves one database: a second process on the same store would keep answering with the paths it loaded
-at its own start.
+save may change. The in-memory table answers requests, so one process serves one database: a second
+process on the same store answers with the paths of its last `site.announcePaths` or `site.resumePaths`
+until the next one. Its saves are right at once: a save reads what other processes stored since then.
 
 **Subpages.** With `parentField` (a non-localized `ref` to the same type, only on the type named by
 `mountTarget`, default `pages`) a document's path is its parent's path plus its own slug:
@@ -187,7 +187,7 @@ default locale is never checked, and a row stored in that state before keeps wor
 of the document is not blocked by it. With `requireTranslatedFields: false` the save is accepted and the locale
 is served with the default locale's title as described above; the check adds one `content.get` per
 checked locale to a save and changes nothing else, and it does not change the stored paths. A rejection rolls the whole group back. `site.announcePaths` runs right after the
-group: it updates the in-memory table from the committed rows and raises `site.pathsMoved` with
+group: it brings the in-memory table up to the committed rows, those of other processes included, and raises `site.pathsMoved` with
 `{ moves: [{ type, id, locale, from, to, seq }] }`, one entry per document and locale whose reachable
 path changed (`null` for none). `seq` increases with every run. The announce never fails the run; what
 it could not finish, `site.resumePaths` (on a cron, every minute) finishes, so the table lags by at most
@@ -285,15 +285,18 @@ unheld one goes to its oldest claimant; the answer `{ indexed, conflicts }` list
 lost a path, and such a document cannot be saved with that slug until the holder gives it up. Run it
 after migrations, for example on `migrations.applied`.
 
-**Cost.** A save reads the stored path table and recomputes it in memory inside its group, and writes
-only the rows that changed, in bulk calls of up to 500 rows. The group holds the store's write lock, so
+**Cost.** A save takes the stored paths from the in-memory table, reads inside its group only the rows that
+changed since that table was last brought up to date, and recomputes the document and those below it. It
+writes only the rows that changed, in bulk calls of up to 500 rows. The group holds the store's write lock, so
 public requests wait for it. A save that would change more than `maxCascade` rows is rejected with a
 field error before anything is written; raising the limit lets larger sections move in one save, at
-the price of every request waiting for that long. The cost of a save therefore grows with the total number of stored rows (documents × locales), not with
-the size of the change: roughly 4 ms per 1000 rows. Measured on SQLite in memory with the default
-persistence settings:
-- 200 pages in 5 locales (1000 rows): a whole save run (content write, index, announce) takes about
-  4 ms, and a full rebuild about 15 ms;
+the price of every request waiting for that long. The cost of a save grows with the size of the change and
+not with the number of stored rows (documents × locales). Only a save that frees a path also recomputes the
+documents that have a slug and no path. A process that brought its table up to date more than 3.5 days ago
+reads every row again. Measured on SQLite in memory with the default persistence settings:
+- a whole save run (content write, index, announce) takes about 1 ms, with 1000 rows (200 pages in 5
+  locales) and with 10 000;
+- a full rebuild of 1000 rows takes about 15 ms;
 - a cascade of exactly `maxCascade` rows (renaming the mount page of 199 posts, 200 documents in
   5 locales): the atomic group takes about 42 ms and the announce afterwards about 8 ms, well inside
   the 5000 ms `scopeTimeoutMs`. Public requests wait for the duration of such a group.

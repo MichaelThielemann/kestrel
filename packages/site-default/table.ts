@@ -136,6 +136,13 @@ export const META_SCHEMA = { hash: "string", value: "number", ref: "string" } as
 export const docKey = (type: string, docId: string): string => `${type}/${docId}`;
 export const rowId = (type: string, docId: string, locale: string): string => `${type}/${docId}/${locale}`;
 export const claimId = (locale: string, tail: string, strength: "s" | "w", docId: string): string => (strength === "s" ? `${locale}/${tail}/s` : `${locale}/${tail}/w/${docId}`);
+
+/** The type and document id of a `docKey`; a type name holds no slash. */
+export function splitKey(key: string): { type: string; id: string } {
+  const at = key.indexOf("/");
+  return { type: key.slice(0, at), id: key.slice(at + 1) };
+}
+
 const claimKey = (locale: string, tail: string): string => `${locale}\u0000${tail}`;
 
 export function claimOf(row: DocRow): ClaimRow | null {
@@ -186,13 +193,46 @@ export function prefixSource(f: Formatter, base: Pick<Base, "type" | "parent">, 
 }
 
 /** The base a stored row stands for, so a save can recompute every other document without reading content. */
-export function baseOfRows(rows: readonly DocRow[]): Base[] {
-  return rows.map((row) => ({ type: row.type, docId: row.docId, locale: row.locale, own: row.own, slug: row.own, live: row.live, parent: row.parent, createdAt: row.createdAt, updatedAt: row.updatedAt }));
+export function baseOf(row: DocRow): Base {
+  return { type: row.type, docId: row.docId, locale: row.locale, own: row.own, slug: row.own, live: row.live, parent: row.parent, createdAt: row.createdAt, updatedAt: row.updatedAt };
 }
 
 interface Claim {
   strong?: DocRow;
   weak?: DocRow;
+}
+
+/** Path rows by what a change needs of them, so that it reads the documents it reaches and not every one. */
+export interface PathRows {
+  byId(id: string): DocRow | undefined;
+  row(type: string, docId: string, locale: string): DocRow | undefined;
+  rowsOf(type: string, docId: string): DocRow[];
+  /** Who holds a tail. */
+  claim(locale: string, tail: string): { strong: DocRow | undefined; weak: DocRow[] };
+  /** The ids of the documents of `type` directly below `parent`, for `null` those without a parent. */
+  childrenOf(type: string, parent: string | null): string[];
+  /** The documents that have a slug in a locale and hold no path there, as `type/id`. */
+  waiting(): string[];
+}
+
+/** The documents of `roots` and every document whose path starts with one of theirs, as `type/id` keys. */
+export function descendants(f: Formatter, rows: PathRows, mounts: Mounts, roots: Iterable<string>): Set<string> {
+  const mounted = Object.entries(f.config.routes).flatMap(([type, route]) => {
+    const page = route.mount === true ? mounts[type] : undefined;
+    return page === undefined || page === null ? [] : [{ type, page: docKey(f.config.mountTarget, page) }];
+  });
+  const out = new Set<string>(roots);
+  for (const key of out) {
+    const { type, id } = splitKey(key);
+    for (const child of rows.childrenOf(type, id)) out.add(docKey(type, child));
+    for (const mount of mounted) if (mount.page === key) for (const child of rows.childrenOf(mount.type, null)) out.add(docKey(mount.type, child));
+  }
+  return out;
+}
+
+interface Known {
+  holder(locale: string, tail: string, strength: "s" | "w"): string | undefined;
+  settled(id: string): DocRow | undefined;
 }
 
 /**
@@ -203,14 +243,37 @@ interface Claim {
  * rows below it and is never valid itself.
  */
 export function derive(f: Formatter, bases: readonly Base[], current: readonly DocRow[], mounts: Mounts): { rows: DocRow[]; conflicts: RebuildConflict[] } {
+  const holders = new Map<string, string>();
+  for (const row of current) if (row.tail !== null) holders.set(`${claimKey(row.locale, row.tail)}\u0000${row.strong ? "s" : "w"}`, row.id);
+  return settle(f, bases, mounts, { holder: (locale, tail, strength) => holders.get(`${claimKey(locale, tail)}\u0000${strength}`), settled: () => undefined });
+}
+
+/**
+ * The rows of the documents in `reach`, as `derive` gives them over all documents. `reach` must hold every document
+ * whose base changed and be closed under `descendants`; `bases` are those of its documents that still exist. A
+ * document outside it can change only when a tail becomes free that it waits for.
+ */
+export function deriveWithin(f: Formatter, bases: readonly Base[], reach: ReadonlySet<string>, stored: PathRows, mounts: Mounts): { rows: DocRow[]; conflicts: RebuildConflict[] } {
+  return settle(f, bases, mounts, {
+    holder(locale, tail, strength) {
+      const { strong, weak } = stored.claim(locale, tail);
+      return (strength === "s" ? strong : weak[0])?.id;
+    },
+    settled: (id) => (reach.has(id.slice(0, id.lastIndexOf("/"))) ? undefined : stored.byId(id)),
+  });
+}
+
+function settle(f: Formatter, bases: readonly Base[], mounts: Mounts, known: Known): { rows: DocRow[]; conflicts: RebuildConflict[] } {
   const byRow = new Map<string, Base>();
   for (const base of bases) if (f.config.routes[base.type]) byRow.set(rowId(base.type, base.docId, base.locale), base);
   const tails = new Map<string, string | null>();
   const visiting = new Set<string>();
   const tailFor = (id: string): string | null => {
-    const known = tails.get(id);
-    if (known !== undefined) return known;
-    const base = byRow.get(id);
+    const found = tails.get(id);
+    if (found !== undefined) return found;
+    const stored = byRow.has(id) ? undefined : known.settled(id);
+    if (stored !== undefined && stored.tail !== null) return stored.tail;
+    const base = byRow.get(id) ?? (stored === undefined ? undefined : baseOf(stored));
     if (!base || base.slug === null) return null;
     const route = f.config.routes[base.type]!;
     const source = prefixSource(f, base, mounts);
@@ -227,8 +290,6 @@ export function derive(f: Formatter, bases: readonly Base[], current: readonly D
     return tail;
   };
 
-  const holders = new Map<string, string>();
-  for (const row of current) if (row.tail !== null) holders.set(`${claimKey(row.locale, row.tail)}\u0000${row.strong ? "s" : "w"}`, row.id);
   const rows = new Map<string, DocRow>();
   const groups = new Map<string, { strong: DocRow[]; weak: DocRow[] }>();
   const conflicts: RebuildConflict[] = [];
@@ -250,10 +311,11 @@ export function derive(f: Formatter, bases: readonly Base[], current: readonly D
     groups.set(key, group);
   }
   const claims = new Map<string, Claim>();
-  const pick = (claimants: DocRow[], strength: "s" | "w", key: string): DocRow | undefined => {
-    if (claimants.length === 0) return undefined;
-    const held = holders.get(`${key}\u0000${strength}`);
-    const winner = claimants.find((r) => r.id === held) ?? [...claimants].sort((a, b) => a.createdAt - b.createdAt || (a.docId < b.docId ? -1 : a.docId > b.docId ? 1 : 0))[0]!;
+  const pick = (claimants: DocRow[], strength: "s" | "w"): DocRow | undefined => {
+    const first = claimants[0];
+    if (first === undefined || first.tail === null) return undefined;
+    const held = known.holder(first.locale, first.tail, strength);
+    const winner = claimants.find((r) => r.id === held) ?? (held === undefined ? undefined : known.settled(held)) ?? [...claimants].sort((a, b) => a.createdAt - b.createdAt || (a.docId < b.docId ? -1 : a.docId > b.docId ? 1 : 0))[0]!;
     const losers = claimants.filter((r) => r !== winner);
     if (losers.length > 0) {
       conflicts.push({ path: pathOfTail(f, winner.tail ?? "", winner.locale), locale: winner.locale, winner: { type: winner.type, id: winner.docId }, losers: losers.map((r) => ({ type: r.type, id: r.docId })), reason: "taken" });
@@ -266,8 +328,8 @@ export function derive(f: Formatter, bases: readonly Base[], current: readonly D
   };
   for (const [key, group] of groups) {
     const claim: Claim = {};
-    const strong = pick(group.strong, "s", key);
-    const weak = pick(group.weak, "w", key);
+    const strong = pick(group.strong, "s");
+    const weak = pick(group.weak, "w");
     if (strong) claim.strong = strong;
     if (weak) claim.weak = weak;
     claims.set(key, claim);
@@ -276,11 +338,12 @@ export function derive(f: Formatter, bases: readonly Base[], current: readonly D
   const placement = new Map<string, boolean>();
   const placed = (row: DocRow | undefined): boolean => {
     if (row === undefined || row.tail === null) return false;
-    const known = placement.get(row.id);
-    if (known !== undefined) return known;
+    const found = placement.get(row.id);
+    if (found !== undefined) return found;
     placement.set(row.id, false);
     const source = prefixSource(f, row, mounts);
-    const result = source === undefined || placed(rows.get(`${source}/${row.locale}`));
+    const above = `${source}/${row.locale}`;
+    const result = source === undefined || placed(rows.get(above) ?? known.settled(above));
     placement.set(row.id, result);
     return result;
   };
@@ -294,15 +357,19 @@ export function derive(f: Formatter, bases: readonly Base[], current: readonly D
 }
 
 /** The in-memory mirror of the committed rows, patched only from committed state. */
-export class PathTable {
+export class PathTable implements PathRows {
   mounts: Mounts = {};
   private readonly rows = new Map<string, DocRow>();
   private readonly byDoc = new Map<string, Set<string>>();
+  private readonly byParent = new Map<string, Set<string>>();
+  private readonly pathless = new Set<string>();
   private readonly claims = new Map<string, { strong: string | null; weak: Set<string> }>();
 
   load(rows: readonly DocRow[]): void {
     this.rows.clear();
     this.byDoc.clear();
+    this.byParent.clear();
+    this.pathless.clear();
     this.claims.clear();
     for (const row of rows) this.add(row);
   }
@@ -315,8 +382,20 @@ export class PathTable {
     for (const row of rows) this.add(row);
   }
 
+  byId(id: string): DocRow | undefined {
+    return this.rows.get(id);
+  }
+
   row(type: string, docId: string, locale: string): DocRow | undefined {
     return this.rows.get(rowId(type, docId, locale));
+  }
+
+  childrenOf(type: string, parent: string | null): string[] {
+    return this.documents(this.byParent.get(docKey(type, parent ?? "")) ?? []).map((row) => row.docId);
+  }
+
+  waiting(): string[] {
+    return this.documents(this.pathless).map((row) => docKey(row.type, row.docId));
   }
 
   rowsOf(type: string, docId: string): DocRow[] {
@@ -332,9 +411,22 @@ export class PathTable {
     };
   }
 
+  /** One row of each document the rows belong to. */
+  private documents(ids: Iterable<string>): DocRow[] {
+    const found = new Map<string, DocRow>();
+    for (const id of ids) {
+      const row = this.rows.get(id);
+      if (row !== undefined) found.set(docKey(row.type, row.docId), row);
+    }
+    return [...found.values()];
+  }
+
   private add(row: DocRow): void {
     this.remove(row.id);
     this.rows.set(row.id, row);
+    const parent = docKey(row.type, row.parent ?? "");
+    this.byParent.set(parent, (this.byParent.get(parent) ?? new Set<string>()).add(row.id));
+    if (row.own !== null && row.tail === null) this.pathless.add(row.id);
     const key = docKey(row.type, row.docId);
     const ids = this.byDoc.get(key) ?? new Set<string>();
     ids.add(row.id);
@@ -351,6 +443,11 @@ export class PathTable {
     const row = this.rows.get(id);
     if (!row) return;
     this.rows.delete(id);
+    this.pathless.delete(id);
+    const parent = docKey(row.type, row.parent ?? "");
+    const siblings = this.byParent.get(parent);
+    siblings?.delete(id);
+    if (siblings?.size === 0) this.byParent.delete(parent);
     if (row.tail === null) return;
     const ck = claimKey(row.locale, row.tail);
     const entry = this.claims.get(ck);
