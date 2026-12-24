@@ -18,7 +18,7 @@ import { buildDatabase, buildPoint, checkBackupSite, checkPromotable, completeGe
 import { updateSettings } from "./environments.ts";
 import { appClock, type ServerClock } from "./serverTime.ts";
 import { describeLoss } from "./lossText.ts";
-import { readBeforeStop, stopTarget, type BeforeStop, type Stopped } from "./stop.ts";
+import { prepareStop, stopTarget, type BeforeStop, type Stopped } from "./stop.ts";
 import { deleteSessions, hasAccessChanges, integrityProblem, lossReport, scrubAccounts, sha256, vacuumInto, type LossReport, type ScrubbedRows } from "./sqlite.ts";
 import { listMap, stableList, transfer, type ObjectInfo, type ObjectStore } from "./store.ts";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -183,7 +183,7 @@ async function prepareBackup(ctx: OpsContext, backupId: string): Promise<Prepare
   const unreadableAccepted = await acceptUnreadableReplica(ctx);
   await ctx.journal.record("restore", "started", { backupId: manifest.id });
   await confirm(ctx.answers, "confirm", fixedText`restore ${literal(manifest.id)} (${literal(new Date(manifest.createdAt).toISOString())}) over ${literal(ctx.envName)}: the app stops now`);
-  return { manifest, secrets, restoredDb, blobs, site, unreadableAccepted, before: await readBeforeStop(ctx) };
+  return { manifest, secrets, restoredDb, blobs, site, unreadableAccepted, before: await prepareStop(ctx) };
 }
 
 /** The way out of a restore that failed after it was accepted over a replica nobody can read, so the app may not start from it. */

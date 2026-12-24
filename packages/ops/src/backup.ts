@@ -15,7 +15,7 @@ import { confirm } from "./questions.ts";
 import { recordSecrets } from "./secrets.ts";
 import { rebuildOnce } from "./rebuilt.ts";
 import { kestrelMajor, majorOf, noGeneration, readReplicaSite, refuseRuntimeBefore6, sealOf, sealOfStop, stableGenerations, type SealReport } from "./replica.ts";
-import { readBeforeStop, stopTarget } from "./stop.ts";
+import { prepareStop, stopTarget } from "./stop.ts";
 import { UPDATE_PIN_PREFIX } from "./update/layout.ts";
 import { obsoleteSavedCode } from "./update/savedCode.ts";
 import { integrityCheck, referencedBlobs, sha256, sha256File, tableCounts, vacuumInto } from "./sqlite.ts";
@@ -152,7 +152,7 @@ export async function createBackup(ctx: OpsContext, options: BackupOptions): Pro
   const before = await beforeStop("the backup", async () => {
     const pre = await precopy(ctx, [ctx.env.app.mediaPrefix, ctx.env.app.deliveryPrefix]);
     ctx.out.info(`precopied ${pre} object(s) while the app runs`);
-    return readBeforeStop(ctx);
+    return prepareStop(ctx);
   }, fixedText`the app was not stopped`);
   const stop = await stopTarget(ctx, { before });
   let result: BackupResult;

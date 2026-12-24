@@ -10,7 +10,7 @@ import { rebuildOnce } from "./rebuilt.ts";
 import { buildPoint, markerKey, refuseRuntimeBefore6, segmentsUntil, type Acknowledgement, type Generation, type Promoted } from "./replica.ts";
 import { SAME_RESTORE_HINT, placeAndStart, readCurrent, reportLoss, transportClock, whileStopped, writeSafetyBackup, type RestoreState } from "./restore.ts";
 import { integrityProblem, type LossReport } from "./sqlite.ts";
-import { readBeforeStop, stopTarget, type BeforeStop, type Stopped } from "./stop.ts";
+import { prepareStop, stopTarget, type BeforeStop, type Stopped } from "./stop.ts";
 import { listUpdateRuns, readUpdateRun } from "./update/journal.ts";
 import type { VersionSet } from "./update/types.ts";
 
@@ -165,7 +165,7 @@ async function preparePoint(ctx: OpsContext, target: PointTarget): Promise<Prepa
   await ctx.journal.record("restore", "started", { generation: chosen.generation.name, at: chosen.at });
   const upTo = chosen.at === null ? literal("with every segment it holds") : fixedText`up to ${literal(new Date(chosen.at).toISOString())}`;
   await confirm(ctx.answers, "confirm", fixedLines([...warnings, fixedText`restore generation ${literal(chosen.generation.name)} ${upTo} over ${literal(ctx.envName)}: the app stops now`]));
-  return { rebuilt, warnings, unreadableAccepted, before: await readBeforeStop(ctx) };
+  return { rebuilt, warnings, unreadableAccepted, before: await prepareStop(ctx) };
 }
 
 const AGAIN_HINT = fixedText`run the restore again, which shows the new point before it asks`;

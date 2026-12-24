@@ -11,7 +11,7 @@ import { UPDATE_EXIT, type UpdateContext } from "./types.ts";
 
 vi.setConfig({ maxConcurrency: 20 });
 
-const GUARDS = ["none", "done", "failed", "killed before its stop", "killed after its stop"] as const;
+const GUARDS = ["none", "done", "failed", "killed before its stop", "killed inside its stop", "killed after its stop"] as const;
 const APPS = ["not started", "the previous release", "the new release"] as const;
 const SAVED = ["nothing", "a synced page", "an unsynced page", "an unsynced page after a first sync", "an unsynced page and a clean stop"] as const;
 const SEALS = ["fresh", "old", "none"] as const;
@@ -31,29 +31,29 @@ const UNSEEN = "does not mention the page";
 const EXPECTED: Partial<Record<"not started" | "started", Partial<Record<Saved, Partial<Record<Seal, Record<Guard, string>>>>>>> = {
   "not started": {
     nothing: {
-      old: { none: NOTHING, done: NOTHING, failed: NOTHING, "killed before its stop": NOTHING, "killed after its stop": NOTHING },
-      none: { none: NOTHING, done: `${UNSEALED}, then ${UNKNOWN}`, failed: NOTHING, "killed before its stop": UNSEALED, "killed after its stop": NOTHING },
+      old: { none: NOTHING, done: NOTHING, failed: NOTHING, "killed before its stop": NOTHING, "killed inside its stop": NOTHING, "killed after its stop": NOTHING },
+      none: { none: NOTHING, done: `${UNSEALED}, then ${UNKNOWN}`, failed: NOTHING, "killed before its stop": UNSEALED, "killed inside its stop": NOTHING, "killed after its stop": NOTHING },
     },
   },
   started: {
     nothing: {
-      fresh: { none: NOTHING, done: NOTHING, failed: NOTHING, "killed before its stop": NOTHING, "killed after its stop": NOTHING },
-      old: { none: NOTHING, done: `${UNSEALED}, then ${UNKNOWN}`, failed: UNSEALED, "killed before its stop": UNSEALED, "killed after its stop": UNSEALED },
-      none: { none: NOTHING, done: `${UNSEALED}, then ${UNKNOWN}`, failed: UNSEALED, "killed before its stop": UNSEALED, "killed after its stop": UNSEALED },
+      fresh: { none: NOTHING, done: NOTHING, failed: NOTHING, "killed before its stop": NOTHING, "killed inside its stop": NOTHING, "killed after its stop": NOTHING },
+      old: { none: NOTHING, done: `${UNSEALED}, then ${UNKNOWN}`, failed: UNSEALED, "killed before its stop": UNSEALED, "killed inside its stop": UNSEALED, "killed after its stop": UNSEALED },
+      none: { none: NOTHING, done: `${UNSEALED}, then ${UNKNOWN}`, failed: UNSEALED, "killed before its stop": UNSEALED, "killed inside its stop": UNSEALED, "killed after its stop": UNSEALED },
     },
     "a synced page": {
-      fresh: { none: WRITTEN, done: `${WRITTEN}, then ${NAMED}`, failed: WRITTEN, "killed before its stop": WRITTEN, "killed after its stop": WRITTEN },
-      none: { none: UNSEALED, done: `${UNSEALED}, ${WRITTEN}, then ${NAMED}`, failed: UNSEALED, "killed before its stop": UNSEALED, "killed after its stop": UNSEALED },
+      fresh: { none: WRITTEN, done: `${WRITTEN}, then ${NAMED}`, failed: WRITTEN, "killed before its stop": WRITTEN, "killed inside its stop": WRITTEN, "killed after its stop": WRITTEN },
+      none: { none: UNSEALED, done: `${UNSEALED}, ${WRITTEN}, then ${NAMED}`, failed: UNSEALED, "killed before its stop": UNSEALED, "killed inside its stop": UNSEALED, "killed after its stop": UNSEALED },
     },
     "an unsynced page": {
-      old: { none: UNSEEN, done: `${UNSEALED}, then ${UNKNOWN}`, failed: UNSEALED, "killed before its stop": UNSEALED, "killed after its stop": UNSEALED },
-      none: { none: UNSEEN, done: `${UNSEALED}, then ${UNKNOWN}`, failed: UNSEALED, "killed before its stop": UNSEALED, "killed after its stop": UNSEALED },
+      old: { none: UNSEEN, done: `${UNSEALED}, then ${UNKNOWN}`, failed: UNSEALED, "killed before its stop": UNSEALED, "killed inside its stop": UNSEALED, "killed after its stop": UNSEALED },
+      none: { none: UNSEEN, done: `${UNSEALED}, then ${UNKNOWN}`, failed: UNSEALED, "killed before its stop": UNSEALED, "killed inside its stop": UNSEALED, "killed after its stop": UNSEALED },
     },
     "an unsynced page after a first sync": {
-      none: { none: UNSEALED, done: `${UNSEALED}, then ${UNKNOWN}`, failed: UNSEALED, "killed before its stop": UNSEALED, "killed after its stop": UNSEALED },
+      none: { none: UNSEALED, done: `${UNSEALED}, then ${UNKNOWN}`, failed: UNSEALED, "killed before its stop": UNSEALED, "killed inside its stop": UNSEALED, "killed after its stop": UNSEALED },
     },
     "an unsynced page and a clean stop": {
-      fresh: { none: WRITTEN, done: `${WRITTEN}, then ${NAMED}`, failed: WRITTEN, "killed before its stop": WRITTEN, "killed after its stop": WRITTEN },
+      fresh: { none: WRITTEN, done: `${WRITTEN}, then ${NAMED}`, failed: WRITTEN, "killed before its stop": WRITTEN, "killed inside its stop": WRITTEN, "killed after its stop": WRITTEN },
     },
   },
 };
@@ -120,6 +120,14 @@ async function secondAttempt(s: Scenario, runId: string, guard: Exclude<Guard, "
     return await rollBackOnce(s, runId, (ctx) => {
       if (guard === "done") return breakRollback(ctx, seal);
       const record = ctx.journal.record.bind(ctx.journal);
+      if (guard === "killed inside its stop") {
+        let dead = false;
+        ctx.journal.record = async (step, state, data) => {
+          dead ||= step === "stop" && state === "done";
+          return dead ? killed() : record(step, state, data);
+        };
+        return;
+      }
       if (guard === "killed before its stop") ctx.journal.record = async (step, state, data) => record(step, state, data).then(() => (step === ROLLBACK_GUARD_STEP ? killed() : undefined));
       else ctx.steps = { ...ctx.steps, waitForSeal: killed };
       if (guard === "killed after its stop") ctx.journal.record = async (step, state, data) => (step === ROLLBACK_GUARD_STEP && state !== "started" ? killed() : record(step, state, data));

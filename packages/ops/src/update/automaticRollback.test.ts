@@ -2,12 +2,13 @@ import { writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { listBackups } from "../backup.ts";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { Interrupted } from "../interrupt.ts";
 import { jsonBytes, keys } from "../layout.ts";
 import { MemoryBucket, memoryStore } from "../memoryStore.ts";
-import { listGenerations } from "../replica.ts";
+import { listGenerations, markerKey, type Seal } from "../replica.ts";
 import { sha256File } from "../sqlite.ts";
 import type { ObjectStore } from "../store.ts";
 import { deploy } from "./deploy.ts";
@@ -75,6 +76,14 @@ async function pagesIn(h: UpdateHarness, backupId: string): Promise<string[]> {
 
 async function safetyBackups(h: UpdateHarness): Promise<string[]> {
   return (await listBackups({ envName: "prod", backups: h.store, location: LOCATION })).filter((b) => b.kind === "pre-restore").map((b) => b.id);
+}
+
+async function sealTime(h: UpdateHarness, backupId: string | undefined): Promise<string> {
+  const generation = (await listGenerations(h.store, PREFIXES.replica)).filter((g) => g.files["sealed.json"] !== undefined).at(-1)?.name ?? "";
+  const seal = await h.store.get(markerKey(PREFIXES.replica, generation, "sealed"));
+  const manifest = await h.store.get(LOCATION + keys.manifest(backupId ?? ""));
+  expect(manifest === null ? null : JSON.parse(new TextDecoder().decode(manifest))).toMatchObject({ source: { generation, seal: "unsealed", sealAt: null } });
+  return new Date(boundaryCast<Seal>(JSON.parse(new TextDecoder().decode(seal ?? new Uint8Array())), "json").at).toISOString();
 }
 
 const stops = (h: UpdateHarness): number => h.target.actions.filter((action) => action === "stop").length;
@@ -251,6 +260,36 @@ describe("the automatic rollback inside the deploy that started the release", { 
     expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.rolledBack, state: "rolled-back" });
     expect(outcome.message).toContain("what it saved before its first sync is in no backup");
     expect(h.target.release.runtime).toBe("6.0.0");
+  });
+
+  it("goes back from a release that stopped in order while the deploy verified, and names the seal and what a later instance can have saved", async () => {
+    const { h, ctx } = await deploying(async (harness) => {
+      await harness.target.endInstance(true);
+      return FAILED;
+    });
+    const outcome = await deploy(ctx);
+    const [safety] = await safetyBackups(h);
+    const until = await sealTime(h, safety);
+    expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.rolledBack, state: "rolled-back", message: `verification failed (ready: answers 503); rolled back to the cutover state; of what the replica shows up to ${until} it discarded nothing but login sessions, and the pre-restore backup ${safety} holds that state; the release had stopped in order at that time and no instance ran, so what an instance that started after that saved before its first sync is not known and in no backup` });
+    expect(h.target.release.runtime).toBe("6.0.0");
+  });
+
+  it("names what the backup of such a release lacks also when that rollback did not finish, and once another attempt did", async () => {
+    const { h, ctx } = await deploying(async (harness) => {
+      await harness.target.endInstance(true);
+      return FAILED;
+    });
+    const unfinished = await deploy({ ...ctx, steps: { ...ctx.steps, rollback: async () => Promise.reject(new Error("the store answered 500")) } });
+    const [safety] = await safetyBackups(h);
+    const until = await sealTime(h, safety);
+    expect(unfinished.message.endsWith(`; the pre-restore backup ${safety} holds what the replica shows up to ${until}; the release had stopped in order at that time and no instance ran, so what an instance that started after that saved before its first sync is not known and in no backup`), unfinished.message).toBe(true);
+    const run = await readUpdateRun(ctx, ctx.run.id);
+    const refused = await rollbackCommand(await h.context({ run, answers: {} }), run);
+    expect(refused.message).toContain('"unsealed-stop" needs an answer');
+    const again = await readUpdateRun(ctx, ctx.run.id);
+    const finished = await rollbackCommand(await h.context({ run: again, answers: { "unsealed-stop": "accept" } }), again);
+    expect(finished, finished.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "rolled-back" });
+    expect(finished.message).toContain(`the pre-restore backup ${safety} holds that state; the release had stopped in order at that time and no instance ran, so this backup lacks what an instance that started after that saved before its first sync; `);
   });
 
   it("holds the run when a release saved a page and ended, and names the way that keeps the page first", async () => {

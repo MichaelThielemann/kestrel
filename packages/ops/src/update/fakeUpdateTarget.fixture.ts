@@ -169,6 +169,21 @@ export class FakeUpdateTarget implements UpdateTarget {
     this.#state = "stopped";
   }
 
+  /** Ends the running instance while the app stays started, as a platform does with an unhealthy one or after a crash: with `teardown` it ships and seals first. No instance runs until {@link startInstance} or a start. */
+  async endInstance(teardown: boolean): Promise<void> {
+    const app = this.app;
+    this.app = null;
+    this.#crashed = true;
+    if (teardown) await app?.stop();
+    else app?.kill();
+  }
+
+  /** Starts an instance of the current droplet after {@link endInstance}, as the platform does on its own. */
+  async startInstance(): Promise<void> {
+    this.#crashed = false;
+    await this.boot();
+  }
+
   async start(): Promise<void> {
     if (this.#state === "started") throw new OpsError("the app is already running", 1, "target");
     this.actions.push("start");
@@ -182,6 +197,11 @@ export class FakeUpdateTarget implements UpdateTarget {
       this.crashes.push({ at: Date.now(), type: "audit.app.process.crash", reason: "APP/PROC/WEB: Exited with status 1" });
       return;
     }
+    await this.boot();
+  }
+
+  private async boot(): Promise<void> {
+    const { release } = this;
     const app = new FakeApp({ store: this.options.store, dir: this.options.dir, prefixes: this.options.prefixes, runtime: release.runtime, kestrelVersion: release.kestrelVersion === undefined ? (release.versions["@michaelthielemann/kestrel"] ?? release.runtime) : release.kestrelVersion, syncs: release.syncs });
     app.failNextBoot = this.failNextBoot;
     this.failNextBoot = false;

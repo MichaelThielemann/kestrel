@@ -11,9 +11,9 @@ import { fixedLines, fixedText, literal } from "../redact.ts";
 import { completeGeneration, markerKey, namedByTimeAlone, readAcknowledgement, stableGenerations, type SealReport } from "../replica.ts";
 import { checkClockForPromotion } from "../serverTime.ts";
 import { hasAccessChanges, integrityProblem, type LossReport } from "../sqlite.ts";
-import { readBeforeStop, stopTarget, type Stopped } from "../stop.ts";
+import { prepareStop, stopTarget, type Stopped } from "../stop.ts";
 import { cutoverDatabase, cutoverEntries, recordedConfiguration } from "./cutover.ts";
-import { ROLLBACK_GUARD_STEP } from "./journal.ts";
+import { ROLLBACK_GUARD_STEP, RUN_STEP } from "./journal.ts";
 import { sealedBeforeStops, startedPrevious, stoppedVersions } from "./previousStart.ts";
 import { replicaLag, type StartedOn } from "./replicaLag.ts";
 import type { UpdateContext, UpdateRecord, UpdateRun } from "./types.ts";
@@ -163,12 +163,20 @@ interface StoppedState {
 async function refuseUnsealed(ctx: UpdateContext, seal: SealReport): Promise<void> {
   if (seal.state !== "unsealed") return;
   for (const line of (await ctx.target.stopEvidence?.()) ?? []) ctx.out.warn(line);
-  throw new OpsError(fixedText`the release left no seal when it stopped, so what it saved after its last shipped segment of ${isoOf(seal.lastFrameAt)} is not known and in no backup`, 1, `gen/${seal.generation}`);
+  const why = seal.seal === null ? fixedText`the release left no seal when it stopped, so what it saved after its last shipped segment of ${isoOf(seal.lastFrameAt)}` : fixedText`the replica still shows the seal of ${isoOf(seal.seal.at)}, which was there before this stop, and the release left no other, so what it saved after that`;
+  throw new OpsError(fixedText`${why} is not known and in no backup`, 1, `gen/${seal.generation}`);
 }
 
 async function showsNoSync(ctx: UpdateContext, run: UpdateRun, seal: SealReport): Promise<boolean> {
   const { promoted } = run;
   return promoted !== null && seal.state === "unsealed" && seal.generation === promoted.generation && seal.listed.segments.length === 0 && (await readAcknowledgement(ctx.app, ctx.env.app.replicaPrefix, promoted)) === "unconfirmed";
+}
+
+function endedInOrder(run: UpdateRun, seal: SealReport): number | null {
+  const start = run.records.find((r) => r.phase === "deploy" && r.step === "start");
+  if (seal.state !== "unsealed" || seal.seal === null || run.promoted === null || start === undefined) return null;
+  const startedByThisCommand = !run.records.some((r) => r.seq > start.seq && r.step === RUN_STEP);
+  return startedByThisCommand && seal.generation > run.promoted.generation ? seal.seal.at : null;
 }
 
 async function stoppedState(ctx: UpdateContext, run: UpdateRun, manifest: Manifest, discard: Discard, before: ReplicaCheck, { stoppedAt, sealedBefore }: Stopped, mode: LossMode): Promise<StoppedState> {
@@ -185,11 +193,14 @@ async function stoppedState(ctx: UpdateContext, run: UpdateRun, manifest: Manife
     open = fixedText`the replica could not be read again after the stop, so the loss report and the pre-restore backup hold the state rebuilt before it, which ends at ${isoOf(seal.lastFrameAt)}; what the app saved after that can be neither listed nor backed up: ${messageOf(cause)}`;
     ctx.out.warn(open, notesOf(cause));
   }
-  const unsynced = mode === "backup" && before.unreadable === null && !before.running && (await showsNoSync(ctx, run, seal));
-  if (open === null && before.unreadable === null && !unsynced) await (mode === "backup" ? refuseUnsealed(ctx, seal) : acceptSeal(ctx, seal, stoppedAt));
+  const ended = mode === "backup" && before.unreadable === null && !before.running;
+  const unsynced = ended && (await showsNoSync(ctx, run, seal));
+  const inOrderAt = ended ? endedInOrder(run, seal) : null;
+  if (open === null && before.unreadable === null && !unsynced && inOrderAt === null) await (mode === "backup" ? refuseUnsealed(ctx, seal) : acceptSeal(ctx, seal, stoppedAt));
   const written = await lossSince(ctx, run, manifest, discard, file);
   const cause = open !== null ? "unread" : seal.state === "unsealed" ? "unsealed" : null;
-  return { neverSynced: unsynced, backup: { kind: "stopped", seal, stoppedAt }, written, report: written === null || written.content.length > 0 || discard.startedOn === null || open !== null, open, holds: cause === null ? { state: "complete" } : { state: "until", since: seal.lastFrameAt, cause }, unreadable: open !== null };
+  const holds: BackupHolds = inOrderAt !== null ? { state: "until", since: inOrderAt, cause: "ended" } : cause === null ? { state: "complete" } : { state: "until", since: seal.lastFrameAt, cause };
+  return { neverSynced: unsynced, backup: { kind: "stopped", seal, stoppedAt }, written, report: written === null || written.content.length > 0 || discard.startedOn === null || open !== null, open, holds, unreadable: open !== null };
 }
 
 /**
@@ -210,7 +221,11 @@ async function stoppedState(ctx: UpdateContext, run: UpdateRun, manifest: Manife
  * is started again and the result names why. Mode `backup` starts the app again and refuses, also when the comparison
  * cannot be made; when the app does not start or is not ready, it takes the backup all the same and names it. A replica
  * without a seal needs the answer to `unsealed-stop` in mode `ask`; mode `backup` refuses it, whatever was answered for
- * the stop before the update, unless it found no running instance and no sync of the new release since its start. When the replica can no longer be read after the stop, mode `ask` goes on with the
+ * the stop before the update, with two exceptions, both only when it found no running instance: the replica shows no
+ * sync of the new release since its start, or it ends with a seal the new release wrote as it stopped in order and no
+ * other command of the run was opened since the deploy started that release. A seal that was there before the stop is
+ * no proof after that, since the app can have been started by hand, and such a start shows in neither the journal nor
+ * the replica before its first sync. When the replica can no longer be read after the stop, mode `ask` goes on with the
  * state rebuilt before it and names where that ends, and mode `backup` refuses. A rollback that goes on always has a
  * verified `pre-restore` backup of the stopped app, which holds no database when the replica could be read neither
  * before nor after the stop.
@@ -265,7 +280,7 @@ export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest
       const checked = await checkRollback(ctx, run, manifest, discard, mode);
       await ctx.journal.record(ROLLBACK_GUARD_STEP, "started", { phase: "rollback", mode });
       opened = true;
-      return { replica: checked, before: await readBeforeStop(ctx) };
+      return { replica: checked, before: await prepareStop(ctx) };
     });
     unreadable = replica.unreadable !== null;
     stopping = true;
@@ -314,8 +329,8 @@ export function stoppedBefore(records: readonly UpdateRecord[]): StoppedApp[] {
 }
 
 function onlyFoundStopped(records: readonly UpdateRecord[], since: number): boolean {
-  const later = records.filter((r) => r.seq > since && ((r.step === ROLLBACK_GUARD_STEP && r.state === "started") || (r.step === "stop" && r.state === "done")));
-  return later.every((r, i) => (r.step === "stop" ? r.data.wasRunning === false : later[i + 1]?.step === "stop"));
+  const later = records.filter((r) => r.seq > since && ((r.step === ROLLBACK_GUARD_STEP && r.state === "started") || (r.step === "stop" && typeof r.data.wasRunning === "boolean")));
+  return later.every((r, i) => (r.step === "stop" ? !r.data.wasRunning : later[i + 1]?.step === "stop"));
 }
 
 /**

@@ -44,10 +44,11 @@ export function rowsOf(loss: Pick<LossReport, "tables">, tables: readonly string
 
 /**
  * What the `pre-restore` backup of a rollback holds of the stopped release: everything (`complete`), the state the
- * replica shows up to `since`, after which nothing is known because the stop left no seal (`unsealed`) or the replica
- * could not be read again after it (`unread`), or no database (`none`), since the replica could not be read at all.
+ * replica shows up to `since`, after which nothing is known because the stop left no seal (`unsealed`), the replica
+ * could not be read again after it (`unread`) or no instance ran any more after the release had stopped in order at that
+ * time (`ended`), or no database (`none`), since the replica could not be read at all.
  */
-export type BackupHolds = { state: "complete" } | { state: "until"; since: number; cause: "unsealed" | "unread" } | { state: "none" };
+export type BackupHolds = { state: "complete" } | { state: "until"; since: number; cause: "unsealed" | "unread" | "ended" } | { state: "none" };
 
 /** What a journal records as {@link BackupHolds}, null when `value` is none. */
 export function backupHoldsFrom(value: unknown): BackupHolds | null {
@@ -56,7 +57,7 @@ export function backupHoldsFrom(value: unknown): BackupHolds | null {
   if (state === "complete" || state === "none") return { state };
   const since: unknown = Reflect.get(value, "since");
   const cause: unknown = Reflect.get(value, "cause");
-  if (state !== "until" || typeof since !== "number" || Number.isNaN(new Date(since).getTime()) || (cause !== "unsealed" && cause !== "unread")) return null;
+  if (state !== "until" || typeof since !== "number" || Number.isNaN(new Date(since).getTime()) || (cause !== "unsealed" && cause !== "unread" && cause !== "ended")) return null;
   return { state, since, cause };
 }
 
@@ -103,7 +104,11 @@ export interface StoppedApp {
   rows: WrittenRows | null;
 }
 
-const unknownAfter = (cause: "unsealed" | "unread", earlier: boolean): string => {
+const unknownAfter = (cause: "unsealed" | "unread" | "ended", earlier: boolean): string => {
+  if (cause === "ended") {
+    const saved = fixedText`what an instance that started after that saved before its first sync`;
+    return fixedText`; the release had stopped in order at that time and no instance ran, so ${earlier ? fixedText`this backup lacks ${saved}` : fixedText`${saved} is not known and in no backup`}`;
+  }
   const why = cause === "unsealed" ? fixedText`${literal(earlier ? "that" : "the")} stop left no seal` : fixedText`the replica could not be read again after ${literal(earlier ? "that" : "the")} stop`;
   return earlier ? fixedText`; ${why}, so this backup lacks what the release saved between that time and the stop` : fixedText`; ${why}, so what the release saved after that is not known and in no backup`;
 };

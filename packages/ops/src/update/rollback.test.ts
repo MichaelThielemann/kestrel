@@ -158,7 +158,7 @@ describe("rolling an update back", () => {
 
     const steps = await journalSteps(s, deployed.runId);
     const tail = steps.slice(steps.indexOf("rollback started"));
-    expect(tail).toEqual(["rollback started", "stop done", "seal done", "re-promote done", "restore-originals done", "restore-delivery done", "restore-configuration done", "restore-droplet done", "start started", "start done", "rollback-verify done", "unpin done", "rollback done"]);
+    expect(tail).toEqual(["rollback started", "stop started", "stop done", "seal done", "re-promote done", "restore-originals done", "restore-delivery done", "restore-configuration done", "restore-droplet done", "start started", "start done", "rollback-verify done", "unpin done", "rollback done"]);
     expect((await runOf(s, deployed.runId)).state).toBe("rolled-back");
     const verifyRecord = (await runOf(s, deployed.runId)).records.find((r) => r.step === "rollback-verify");
     expect(verifyRecord?.data).toMatchObject({ provenance: "applied" });

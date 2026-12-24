@@ -114,7 +114,10 @@ its first successful `replication.sync`, and reports `applied` or `unconfirmed`;
 runs less often than once a minute or its first boot run takes long. Schedule `backup create --kind scheduled` and
 `backup prune` in the pipeline. `backup create --freeze` rebuilds the newest generation of the replica before it stops
 the app too, and refuses with `nothing was stopped or changed` when that fails: take a new snapshot of the running app
-with `replication.snapshot`, then run it again.
+with `replication.snapshot`, then run it again. When it stopped the app, asked `unsealed-stop`, got no answer and could
+not start the app again, a second `backup create --freeze` or a `restore` finds the app stopped and asks nothing: it
+takes a seal of an earlier stop for that of the app, so its backup reads `sealed` although it lacks what the app had
+saved since its last start. Only the output of the first command names that.
 
 A restore takes back only a backup of the Kestrel major the environment runs. Before it stops the app it compares
 the major that wrote the backup (from the versions its manifest records) with the running one: the one the newest
@@ -895,9 +898,16 @@ holds what the release wrote. When the app does not start, the run stays `rollin
 A release that ends during its boot leaves a replica without a seal. When no instance ran at the check and the replica
 shows no sync of the release since its start, the automatic rollback goes on without the `unsealed-stop` answer. What
 such a release saved before its first sync is in no backup: the message says so, and the `pre-restore` backup holds the
-state the release started on. After any other stop without a seal nobody can tell what the release saved last, so it is
-started again and the run is held, also when the answers of the deploy hold `unsealed-stop` for the stop of the previous
-release.
+state the release started on.
+
+A platform that ends an instance because it fails its health check lets it stop in order, so the replica ends with the
+seal of the release. When no instance ran at the check, the command that started the release goes back on that seal. The
+message names its time: the `pre-restore` backup holds the state up to then, and what another instance saved after it,
+before its own first sync, is not known and in no backup. A later `update resume` or `update verify` does not go back on
+such a seal, since the app can have been started by hand in between.
+
+After any other stop without a seal of its own nobody can tell what the release saved last, so it is started again and
+the run is held, also when the answers of the deploy hold `unsealed-stop` for the stop of the previous release.
 
 For a script that deploys: exit 1 with the state `halted` can mean that a release that failed its verification still
 serves.

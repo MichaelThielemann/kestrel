@@ -40,7 +40,7 @@ export interface OpsContext {
   /** Versions of the project's packages and the lockfile hash, recorded in each manifest. */
   project: { versions: Record<string, string>; lockfileSha256: string | null };
   poll: PollOptions;
-  /** The signals this run listens to; `readBeforeStop` raises one that arrived since the last store operation. */
+  /** The signals this run listens to; `prepareStop` raises one that arrived since the last store operation. */
   interrupt?: Interrupt;
   /** How long a start waits for the app's readiness check: `update.readyTimeoutSeconds` of the environment. */
   readyTimeoutMs: number;

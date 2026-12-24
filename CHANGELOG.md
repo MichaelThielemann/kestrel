@@ -1660,7 +1660,10 @@ section and later are checked against the rule reference.
   and the state `halted` while the new release serves; up to 6.1.0 it ended with exit 3 and the previous release.
 - `ops`: a write that shows only after the stop of an automatic rollback is kept. `update verify` and `update resume`
   printed it and went on; now the app is started again and the run is held. The same happens when the release leaves no
-  seal, also when the answers hold `unsealed-stop`: that answer no longer counts for an automatic rollback.
+  seal, also when the answers hold `unsealed-stop`: that answer no longer counts for an automatic rollback. A release that
+  stopped in order while the deploy verified it, as a platform ends an instance that fails its health check, is still
+  rolled back; the message names the time of its seal and says that what another instance saved after it, before its
+  first sync, is in no backup.
 - `ops`: a clock more than 30 s off or a damaged cutover backup holds a run whose verification failed as `halted`. The run
   read `rolling-back`: no command could end it while the backup stayed damaged, and every later deploy was refused. Now
   `update resume` verifies the release again, and a release that passes can be accepted. The hint for a missing or damaged
@@ -1675,8 +1678,10 @@ section and later are checked against the rule reference.
   nothing since its start, because it was just started or because it could not write to the blobstore, and then ended
   without its teardown, the newest generation still carried the seal of the stop before. `backup create --freeze`,
   `restore`, `update deploy` and `update rollback` took that for the state of the app: what had been saved since the
-  start was missing from the backup, without a word. They now wait for a seal of their own stop and ask `unsealed-stop`
-  when none comes; the manifest of the backup then reads `unsealed`.
+  start was missing from the backup, without a word. They now ask `unsealed-stop` unless the replica shows a seal of their
+  own stop, for which the update commands wait up to `update.sealTimeoutSeconds` and the other two do not; the manifest of
+  the backup then reads `unsealed`. The journal names the earlier seal before the stop, so `update resume` and another
+  `update rollback` ask as well when the first process was killed while the app stopped.
 - `target-cloudfoundry`: a crashed instance no longer counts as running, so `kestrel status` and the preflight of an update
   show 0 instances until the platform starts it again, and a release that crashes during its boot is rolled back
   automatically.

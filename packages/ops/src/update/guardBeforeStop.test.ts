@@ -589,7 +589,7 @@ describe("update resume of a rollback that ended after it stopped the release", 
     });
   }
 
-  it("asks update resume about an app that the rollback itself found running after its guard", async () => {
+  for (const [end, dies] of [["and broke after its stop", "re-promote"], ["and was killed inside its stop", "stop"]] as const) it(`asks update resume about an app that the rollback itself found running after its guard, ${end}`, async () => {
     const run = await broken("re-promote");
     const { target } = run.s.h;
     await rollBackOnceMore(run, { "unsealed-stop": "accept" }, (ctx) => {
@@ -600,8 +600,16 @@ describe("update resume of a rollback that ended after it stopped the release", 
         await target.start();
         await writeRow(run.s, "unsynced", false);
         const record = ctx.journal.record.bind(ctx.journal);
-        ctx.journal.record = async (name, state, data) => (name === "re-promote" ? Promise.reject(new Error("the store answered 500")) : record(name, state, data));
-        return steps.rollback(...input).finally(() => Object.assign(release, { syncs: Number.POSITIVE_INFINITY, seals: true }));
+        let dead = false;
+        ctx.journal.record = async (name, state, data) => {
+          dead ||= name === dies && (dies !== "stop" || state === "done");
+          return dead ? Promise.reject(new Error("the process was killed")) : record(name, state, data);
+        };
+        const start = target.start.bind(target);
+        target.start = () => Promise.reject(new Error("the process was killed"));
+        return steps.rollback(...input).finally(() => {
+          target.start = start;
+        }).finally(() => Object.assign(release, { syncs: Number.POSITIVE_INFINITY, seals: true }));
       } };
       return ctx;
     });

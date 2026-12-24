@@ -126,7 +126,6 @@ async function runSteps(ctx: UpdateContext, scenario: Scenario, run: UpdateRun |
       await ctx.journal.record("precopy", "done", { ...deploy, copied });
     },
     stop: async () => {
-      await ctx.journal.record("stop", "started", deploy);
       stoppedAt = (await stopTarget(ctx)).stoppedAt;
     },
     seal: async () => {

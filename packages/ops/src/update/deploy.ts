@@ -10,7 +10,7 @@ import { confirm } from "../questions.ts";
 import { checkReadableSite, majorOf, promote, refuseRuntimeBefore6, stableGenerations } from "../replica.ts";
 import { appClock, checkClockForPromotion, type ServerClock } from "../serverTime.ts";
 import { sha256File } from "../sqlite.ts";
-import { readBeforeStop, stopTarget } from "../stop.ts";
+import { prepareStop, stopTarget } from "../stop.ts";
 import { rollBackAutomatically } from "./automaticRollback.ts";
 import { releaseUpdatePin } from "./cleanup.ts";
 import { checkAtCutover, checkAtGate, gateAccepted } from "./databaseCheck.ts";
@@ -157,8 +157,7 @@ export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
     step = "stop";
     await checkReadableSite(ctx);
     await confirm(ctx.answers, "update-stop", stopQuestion(ctx, plan));
-    await record(ctx, "stop", "started");
-    const before = await readBeforeStop(ctx);
+    const before = await prepareStop(ctx);
     stopBegun = true;
     const { stoppedAt, sealedBefore } = await stopTarget(ctx, { before });
     flow = { plan, from: plan.versions.from, pin: pinsCutover(plan), staged: staged.droplet, stoppedAt, sealedBefore, cutoverBackup: null, promoted: null, startedAt: null };

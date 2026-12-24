@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createHarness, PREFIXES, type Harness } from "./harness.fixture.ts";
+import { createHarness, LOCATION, PREFIXES, type Harness } from "./harness.fixture.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 import { listGenerations } from "./replica.ts";
 
@@ -63,6 +63,39 @@ describe("the seal of an earlier stop, while the app that ran since has shipped 
       expect(taken.code, taken.stderr).toBe(0);
       expect(taken.json).toMatchObject({ manifest: { source: { generation: sealed, seal: "unsealed", sealAt: null } } });
     });
+  });
+
+  it("is named in the journal, with the state of the app, before the app is asked to stop", async () => {
+    await withHarness("earlier-seal-journal", async (h) => {
+      const { sealed } = await sealedThenStarted(h);
+      const stop = h.app.stop.bind(h.app);
+      let known: unknown = null;
+      h.app.stop = async () => {
+        const entry = (await h.store.list(`${LOCATION}runs/`)).find((info) => info.key.endsWith("-stop-started.json"));
+        const data = entry === undefined ? null : await h.store.get(entry.key);
+        known = data === null ? null : JSON.parse(new TextDecoder().decode(data));
+        return stop();
+      };
+      const taken = await h.run(["backup", "create", "--freeze", "--yes", "--json"]);
+      expect(taken.code, taken.stderr).toBe(0);
+      expect(known).toMatchObject({ step: "stop", state: "started", data: { wasRunning: true, sealedBefore: [sealed] } });
+    });
+  });
+
+  it("stops nothing when the journal cannot take it", async () => {
+    const store = memoryStore(new MemoryBucket("earlier-seal-journal-refused"));
+    const h = createHarness({ store: { ...store, put: (key, data, options) => (key.endsWith("-stop-started.json") ? Promise.reject(new Error("the store answered 500")) : store.put(key, data, options)) } });
+    try {
+      await sealedThenStarted(h);
+      const { starts } = h.app;
+      const refused = await h.run(["backup", "create", "--freeze", "--yes"]);
+      expect(refused.code, refused.stderr).toBe(1);
+      expect(refused.stderr).toContain("; the app was not stopped");
+      expect((await h.app.status()).state).toBe("started");
+      expect(h.app.starts).toBe(starts);
+    } finally {
+      await h.dispose();
+    }
   });
 
   it("counts when the app was stopped already", async () => {
