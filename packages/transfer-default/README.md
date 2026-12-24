@@ -223,14 +223,15 @@ in the initial state. A migration onto a stored document keeps the stored state.
 report of the entry as a note (`state-not-kept`) with the document, the locale, the file's state and the state
 written. An import keeps the workflow's ordinary rules.
 
-**The report.** `transfer.report` pages through one line per entry: area, source and target id, a label, the
-check verdict, the outcome (`created`, `updated`, `unchanged`, `skipped`, `failed`, `cancelled` or `deferred`), why,
-the passes it ran, its attempts, the failure and the notes. A failure names the step and its `details.reason`; one of an
-entry that was started and left no outcome has the `reason` `no-outcome` or `attempts`. An
-entry whose write landed before its outcome was recorded counts as created, and in a migration says it may have
-been written by this job. After a cancel, or once an import with `conflictMode` `stop` has stopped, nobody looks whether
-such a write landed: an entry that had lost a run and was still to get its outcome ends as `cancelled` or `skipped` with
-the `reason` `no-outcome`, and its document may be written.
+**The report.** `transfer.report` pages through one line per entry: area, source and target id, a label, the check
+verdict, the outcome (`created`, `updated`, `unchanged`, `skipped`, `failed`, `cancelled` or `deferred`), why, the
+passes it ran, its attempts, the failure and the notes. A failure names the step and its `details.reason`; one of an
+entry that was started and left no outcome has the `reason` `no-outcome` or `attempts`, or `links-no-outcome` when the
+entry was written and the run that fills in its cut references left none. An entry whose write landed before its outcome
+was recorded counts as created, and in a migration says it may have been written by this job. After a cancel, or once an
+import with `conflictMode` `stop` has stopped, nobody looks whether such a write landed: an entry that had lost a run
+and was still to get its outcome ends as `cancelled` or `skipped` with the `reason` `no-outcome`, and its document may
+be written.
 `transfer.retry` schedules the failed entries of a finished job again.
 
 `transfer.check` and `transfer.retry` take the job first and change its entries only then. When two requests meet, or one
@@ -442,6 +443,7 @@ entry's `failure` is the `details.reason` of the step that failed.
 | `references-not-rewritten` | the entry needs new ids, and the import pipeline of its collection does not rewrite references |
 | `check-failed` | the check of the entry failed; `failure` says at which step and why |
 | `no-outcome` | the entry was started and no outcome of the run was recorded |
+| `links-no-outcome` | the entry was written, and whether its cut references were filled in is not known, since no outcome of that run was recorded |
 | `attempts` | the work was started `maxAttempts` times without success, and no cause was recorded |
 | `invalid` | the check found the entry invalid and named no reason |
 | `conflict` | the entry collides with a stored one, and the check named no reason |

@@ -53,6 +53,7 @@ export const TRANSFER_ENTRY_REASONS = {
   "references-not-rewritten": "the entry needs new ids, and the import pipeline of its collection does not rewrite references",
   "check-failed": "the check of the entry failed; `failure` says at which step and why",
   "no-outcome": "the entry was started and no outcome of the run was recorded",
+  "links-no-outcome": "the entry was written, and whether its cut references were filled in is not known, since no outcome of that run was recorded",
   attempts: ATTEMPTS,
   invalid: "the check found the entry invalid and named no reason",
   conflict: "the entry collides with a stored one, and the check named no reason",

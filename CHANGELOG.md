@@ -76,6 +76,8 @@ section and later are checked against the rule reference.
   | | | `read`: a run left a cause, which `failure.message` and, when the run named a reason, `failure.cause` carry |
   | `reason` of an entry after the check | `no-outcome`, `attempts` | `no-outcome`: the last run left no outcome; `attempts`: no run left a cause |
   | | | `check-failed`: the last run reported a failure, which `failure` carries |
+  | `failure.reason` of an entry that failed because its runs left no outcome | none | `no-outcome`: whether the entry was written is not known |
+  | | | `links-no-outcome`: the entry was written, and whether its cut references were filled in is not known; `transfer.retry` fills them in |
   | `reason` of an entry with the outcome `deferred` | `relink-not-run` | `relink-not-run`: the job was cancelled before its references were filled in |
   | | | `target-not-imported`: the import did not write the entry it refers to; `transfer.retry` fills it in |
 

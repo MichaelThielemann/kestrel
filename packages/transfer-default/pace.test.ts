@@ -563,6 +563,33 @@ it("leaves the reason of an entry as it is when a run of its check or of its rel
   expect(await on.phase()).toBe("finished");
 });
 
+it.each(["skip", "stop"] as const)("says that the entry was written when the runs that fill in its references are lost, and fills them in with a retry (%s)", async (mode) => {
+  const on = await site([[HOME, [ref("related", TEAM)]], [TEAM, [ref("parent", HOME)]]]);
+  await checked(on);
+  const process = await on.host();
+  expectOk(await process.transfer.confirm(on.job, ANNA, mode, false));
+  await on.quiet(process);
+  for (let next = on.queue.shift(); next !== undefined; next = on.queue.shift()) {
+    if ((await on.phase()) === "relinking" && next.data.entry === 0) {
+      expect(expectOk(await process.transfer.scheduler.load("importUpdatePage", { kind: "event", name: next.name }, next.data, randomUUID()))).not.toHaveProperty("skipped");
+      on.wait(STUCK_MS + 1);
+      expectOk(await process.transfer.scheduler.advance());
+    } else await on.deliver(process, next);
+    await on.quiet(process);
+  }
+  expect(await on.phase()).toBe("finished");
+  expect(await on.rows()).toMatchObject([
+    { state: "settled", pass: "relink", outcome: "failed", reason: null, attempts: 3, failure: { code: "TRANSIENT", reason: "links-no-outcome", message: "the entry was started and no outcome was recorded (attempts: 3), so whether its cut references were filled in is not known" } },
+    { state: "settled", pass: "relink", outcome: "created", reason: null, failure: null },
+  ]);
+  expect(on.updated).toHaveLength(1);
+  expectOk(await process.transfer.retry(on.job, ANNA));
+  await on.drain(process);
+  expect(await on.phase()).toBe("finished");
+  expect(await on.rows()).toMatchObject([{ outcome: "created", reason: null, failure: null }, { outcome: "created", reason: null, failure: null }]);
+  expect([on.created.length, on.updated.length, new Set(on.updated).size]).toEqual([2, 2, 2]);
+});
+
 describe("an import that stops at the first failed entry", () => {
   const WRITTEN_BEFORE = { outcome: "created", reason: "written-before-lost-outcome" };
 

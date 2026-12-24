@@ -41,10 +41,11 @@ export function withoutLostRun(row: EntryRow): Partial<Pick<EntryRow, "reason">>
   return row.reason === LOST_RUN ? { reason: null } : {};
 }
 
-/** How an entry is settled that is not run again: with the failure a run recorded, else with the reason that none did. */
+/** How an entry is settled that is not run again: with the failure a run recorded, else with the reason that none did, which for the relink pass is one of its own. */
 export function givenUp(row: EntryRow): Partial<EntryRow> {
-  const reason = row.state === "running" ? "no-outcome" : "attempts";
-  const message = reason === "no-outcome" ? `the entry was started and no outcome was recorded (attempts: ${row.attempts})${WRITTEN[row.pass ?? "import"]}` : `the entry was started ${row.attempts} times without success, and no cause was recorded`;
+  const lost = row.pass === "relink" ? "links-no-outcome" : "no-outcome";
+  const reason = row.state === "running" ? lost : "attempts";
+  const message = reason === "attempts" ? `the entry was started ${row.attempts} times without success, and no cause was recorded` : `the entry was started and no outcome was recorded (attempts: ${row.attempts})${WRITTEN[row.pass ?? "import"]}`;
   const failure = row.failure ?? { code: "TRANSIENT", reason, message };
   if (row.pass !== "check") return { state: "settled", outcome: "failed", ...withoutLostRun(row), failure };
   const verdict = row.state === "running" || row.failure === null ? reason : "check-failed";
