@@ -76,8 +76,9 @@ export async function findReceipt(ctx: UpdateContext, planHash: string, to: Read
  * platform, or any of the `earlier` deploy runs of this environment (oldest first) in an open state (`deploying`,
  * `down`, `verifying`, `halted`, `rolling-back`) or verified or accepted with its retire of the previous releases not
  * ended ({@link retirePending}). The newest earlier run that got past its gate, when it is `verified`,
- * is accepted implicitly; the gate names it in {@link GateResult.accepts}. A deploy it would let through is asked
- * `missing-env` for a variable the release needs to start and seems not to have ({@link askMissingEnv}).
+ * is accepted implicitly; the gate names it in {@link GateResult.accepts}. When none of these refuses, it asks
+ * `missing-env` for a variable the release needs to start and seems not to have ({@link askMissingEnv}); what `deploy`
+ * checks after it, such as the clock and the stored data, can still end the run before the stop.
  */
 export async function checkGate(ctx: UpdateContext, plan: UpdatePlan, earlier: readonly UpdateRun[]): Promise<GateResult> {
   const preflight = await ctx.target.preflight();

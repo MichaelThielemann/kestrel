@@ -1053,7 +1053,8 @@ set it. A deploy that finds it neither among the app's own variables nor in the 
 `missing-env` before it stops the app, which `--yes` does not answer, and `kestrel update prepare` warns about it; without
 the entry the app is stopped first, and the new release refuses to start. When the app gets the value in another way,
 such as from a variable group of the platform or a bound service, answer `"missing-env": "accept"` in the file for
-`--answers`.
+`--answers`. The answer names no variable: in a file that is kept for later updates it also accepts one a later release
+starts to need, so remove it after this update.
 
 ```ts
 ops: () => ({
