@@ -17,7 +17,7 @@ import { placedUnstarted, recordPlacement, unfinishedPlacements } from "./placem
 import { buildable, cutWarnings, replicaPoint, type PointTarget } from "./point.ts";
 import { buildDatabase, buildPoint, checkBackupSite, checkPromotable, completeGeneration, markerKey, noGeneration, promote, promotionName, readAcknowledgement, refuseRuntimeBefore6, sealOf, sealOfStop, stableGenerations, type Acknowledgement, type Generation, type Promoted, type SealReport } from "./replica.ts";
 import { updateSettings } from "./environments.ts";
-import { appClock, type ServerClock } from "./serverTime.ts";
+import { appClock, waitUntilStartable, type ServerClock } from "./serverTime.ts";
 import { describeLoss } from "./lossText.ts";
 import { prepareStop, stopTarget, type BeforeStop, type Stopped } from "./stop.ts";
 import { deleteSessions, hasAccessChanges, integrityProblem, lossReport, scrubAccounts, sha256, vacuumInto, type LossReport, type ScrubbedRows } from "./sqlite.ts";
@@ -407,13 +407,6 @@ export async function placeAndStart(ctx: OpsContext, restoredDb: string, clock: 
 async function isUnacknowledgedPromotion(store: ObjectStore, prefix: string, generation: Generation): Promise<boolean> {
   if (generation.files["origin.json"] === undefined && (await store.get(markerKey(prefix, generation.name, "origin"))) === null) return false;
   return generation.files["applied.json"] === undefined && (await store.get(markerKey(prefix, generation.name, "applied"))) === null;
-}
-
-async function waitUntilStartable(ctx: OpsContext, at: number, clock: ServerClock): Promise<void> {
-  const sleep = ctx.poll.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
-  const startable = at + 1000;
-  const behind = (): number => startable - Math.min(clock.now(), ctx.clock());
-  while (behind() > 0) await sleep(Math.min(1000, behind()));
 }
 
 async function awaitAcknowledgement(ctx: OpsContext, promoted: Promoted): Promise<Acknowledgement> {

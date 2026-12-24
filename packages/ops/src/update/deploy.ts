@@ -8,7 +8,7 @@ import { recordPlacement } from "../placements.ts";
 import { fixedText, literal, type Redactor } from "../redact.ts";
 import { confirm } from "../questions.ts";
 import { checkReadableSite, majorOf, promote, refuseRuntimeBefore6, stableGenerations } from "../replica.ts";
-import { appClock, checkClockForPromotion, type ServerClock } from "../serverTime.ts";
+import { appClock, checkClockForPromotion, waitUntilStartable } from "../serverTime.ts";
 import { sha256File } from "../sqlite.ts";
 import { prepareStop, stopTarget } from "../stop.ts";
 import { rollBackAutomatically } from "./automaticRollback.ts";
@@ -41,8 +41,6 @@ interface Flow {
 }
 
 const record = (ctx: UpdateContext, step: DeployStep, state: "started" | "done" | "failed" | "skipped", data: Record<string, unknown> = {}): Promise<void> => ctx.journal.record(step, state, { phase: "deploy", ...data });
-
-const sleeper = (ctx: UpdateContext) => ctx.poll.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
 
 async function cutoverCopy(ctx: UpdateContext, backupId: string, file: string): Promise<{ file: string; sha256: string; siteId: string | undefined }> {
   const manifest = await readManifest(ctx, backupId);
@@ -84,12 +82,6 @@ function fingerprintSecrets(redactor: Redactor, recorded: RecordedConfiguration,
 async function putOnce(ctx: UpdateContext, key: string, text: string): Promise<void> {
   if ((await ctx.backups.head(key)) !== null) throw new OpsError(`refusing to overwrite ${key}: this run recorded the configuration already`, 1, key);
   await ctx.backups.put(key, new TextEncoder().encode(text), { contentType: "application/json" });
-}
-
-async function waitUntilStartable(ctx: UpdateContext, at: number, clock: ServerClock): Promise<void> {
-  const sleep = sleeper(ctx);
-  const behind = (): number => at + 1000 - Math.min(clock.now(), ctx.clock());
-  while (behind() > 0) await sleep(Math.min(1000, behind()));
 }
 
 function withReceiptVersions(plan: UpdatePlan, receipt: UpdateReceipt | null): UpdatePlan {

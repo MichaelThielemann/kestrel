@@ -5,7 +5,7 @@ import { messageOf, notesOf, OpsError } from "../errors.ts";
 import { hex, parseJsonOrNull, type Manifest, type SealState, type SiteEntry } from "../layout.ts";
 import { checkBackupSite, markerKey, promote, readAcknowledgement, refuseRuntimeBefore6, stableGenerations, type Promoted } from "../replica.ts";
 import { restoreDelivery, restoreOriginals } from "../restore.ts";
-import { appClock, checkClockForPromotion, type ServerClock } from "../serverTime.ts";
+import { appClock, checkClockForPromotion, waitUntilStartable, type ServerClock } from "../serverTime.ts";
 import { deleteSessions, sha256 } from "../sqlite.ts";
 import { stopTarget } from "../stop.ts";
 import { stableList, type ObjectInfo } from "../store.ts";
@@ -34,12 +34,6 @@ const record = (ctx: UpdateContext, step: RollbackJournalStep, state: UpdateReco
 const recordFailure = (ctx: UpdateContext, step: RollbackJournalStep, data: Record<string, unknown>): Promise<void> => recordQuietly(ctx, step, "failed", data);
 
 const sleepOf = (ctx: UpdateContext): ((ms: number) => Promise<void>) => ctx.poll.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
-
-async function waitUntilStartable(ctx: UpdateContext, at: number, clock: ServerClock): Promise<void> {
-  const sleep = sleepOf(ctx);
-  const behind = (): number => at + 1000 - Math.min(clock.now(), ctx.clock());
-  while (behind() > 0) await sleep(Math.min(1000, behind()));
-}
 
 async function holdsEntry(ctx: UpdateContext, info: ObjectInfo, entry: SiteEntry): Promise<boolean> {
   if (info.size !== entry.size) return false;

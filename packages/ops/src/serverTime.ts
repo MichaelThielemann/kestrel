@@ -84,6 +84,16 @@ export async function checkClockForPromotion(ctx: Pick<OpsContext, "app" | "env"
   return clock;
 }
 
+/**
+ * Waits until this machine and the store (`clock`) are both a second past `at`, the time that names the generation the
+ * app starts from next, so that everything the app writes is dated after it.
+ */
+export async function waitUntilStartable(ctx: Pick<OpsContext, "clock" | "poll">, at: number, clock: ServerClock): Promise<void> {
+  const sleep = ctx.poll.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const behind = (): number => at + 1000 - Math.min(clock.now(), ctx.clock());
+  while (behind() > 0) await sleep(Math.min(1000, behind()));
+}
+
 /** True for a refusal of {@link checkClockForPromotion}, or of a promotion for the same reasons. */
 export function isClockRefusal(error: unknown): boolean {
   return error instanceof OpsError && (error.element === "clock" || error.element?.startsWith("gen/") === true);

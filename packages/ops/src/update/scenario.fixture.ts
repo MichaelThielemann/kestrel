@@ -11,6 +11,7 @@ import { appClock } from "../serverTime.ts";
 import { sha256File, tables } from "../sqlite.ts";
 import { stopTarget } from "../stop.ts";
 import type { ObjectStore } from "../store.ts";
+import type { Target } from "../target.ts";
 import { createUpdateHarness, type ContextOptions, type UpdateHarness, type UpdateHarnessOptions } from "./harness.fixture.ts";
 import { readUpdateRun, RUN_STEP } from "./journal.ts";
 import { UPDATE_PIN_PREFIX, updateKeys } from "./layout.ts";
@@ -297,11 +298,11 @@ export const storeAhead = (ahead: number): ObjectStore => memoryStore(new Memory
  * Wraps the target's `start` and collects, for every start, the milliseconds since the time that names the newest
  * generation, by the earlier of this machine's clock and that of a store `ahead` ms ahead of it.
  */
-export function startsAfterNewest(h: UpdateHarness, ahead: number): number[] {
+export function startsAfterNewest({ target, store }: { target: Pick<Target, "start">; store: ObjectStore }, ahead: number): number[] {
   const after: number[] = [];
-  const start = h.target.start.bind(h.target);
-  h.target.start = async () => {
-    const newest = (await listGenerations(h.store, PREFIXES.replica)).at(-1);
+  const start = target.start.bind(target);
+  target.start = async () => {
+    const newest = (await listGenerations(store, PREFIXES.replica)).at(-1);
     after.push(Date.now() + Math.min(0, ahead) - (newest?.at ?? 0));
     return start();
   };
