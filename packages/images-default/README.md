@@ -27,9 +27,10 @@ the next start picks up what is left. An item that is
 not ready — still uploading, failed, or being deleted — is never planned, rendered, served,
 exported or counted, and `images.generate` or `images.retryFailed` with its id answers `NOT_FOUND`.
 An item in the trash is still `file(id)`'s: it keeps its rows and renders, without public copies. When
-an event started the run, an id that `file(id)` does not answer is no failure: the file the event is
-about was removed meanwhile. `images.generate` and `images.refresh` then answer `{ items: [] }`, as
-for such an id in `ids`, and `images.retryFailed` answers `{ variants: 0, media: 0, job: null }`.
+an event started the run, an id that `file(id)` does not answer is no failure: it names no ready file,
+as after the file's removal, and never will again. `images.generate` and `images.refresh` then answer
+`{ items: [] }`, as for such an id in `ids`, and `images.retryFailed` answers
+`{ variants: 0, media: 0, job: null }`. The steps after them still run and find no `id` in `result`.
 Which types get variants is one rule, `ELIGIBLE` in `generate.ts`: `image/*` except `image/gif` and
 `image/*+xml` (SVG and every other XML image type, which a browser would open as a document that can
 run script). The module evaluates it with `mediaTypeAllowed` and hands the same filter to the
@@ -108,13 +109,13 @@ see "Rendering in a process of its own").
 Steps: `images.register` (`VALIDATION` on an empty or malformed list, `CONFLICT` on a config
 collision), `images.listSizes`, `images.plan` (id from params/payload/event; places without
 rendering), `images.generate` (id from params/payload/event; `VALIDATION` without an id, `NOT_FOUND`
-for an id `media@1` does not report as ready), `images.refresh` (same input; see below), `images.sync` (`CONFLICT` while a fresh job runs), `images.resume` (cron: also
+for an id `media@1` does not report as ready, except in a run an event started), `images.refresh` (same input; see below), `images.sync` (`CONFLICT` while a fresh job runs), `images.resume` (cron: also
 places and renders any item whose lease ran out, with a request left open for longer than
 `staleAfterMs`, with a row that already had a render at its path and was left `pending` for longer
 than `staleAfterMs`, with a row left `planned` or in `error` for longer than `staleAfterMs`, with a
 row of a declared size planned with another spec than the size now has and untouched for longer than
 `staleAfterMs` while no sync job runs, and any recent item with no rows at all; `CONFLICT` once `close()` has begun), `images.retryFailed`
-(`NOT_FOUND` for an id `media@1` does not report as ready), `images.prune` (`VALIDATION` for a name that is still declared or
+(`NOT_FOUND` for an id `media@1` does not report as ready, except in a run an event started), `images.prune` (`VALIDATION` for a name that is still declared or
 has neither variants nor retired paths; deletes the variants with their paths), `images.readStatus`, `images.remove`
 (`VALIDATION` without an id), `images.removeMany` (after `media.listFolderItems` or
 `media.removeFolder`, reads `result.ids`), `images.setFraming` (see "Focus and crop"),
