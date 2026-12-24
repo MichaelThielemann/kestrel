@@ -2336,7 +2336,7 @@ classification never imports a plugin.
   own routes. Absent, or when it returns `undefined`, the built-in heuristic runs unchanged.
 - `hostChecks?(project, bootCheck): readonly HostProblem[] | Promise<…>` — the checks the host's own
   server start runs beyond `boot()`, given the loaded project and its boot check. `kestrel check`
-  lists what it returns (`code`, `severity` `error` or `warning`, `owner`, `reason`, optionally
+  lists what it returns (`code`, `severity` `error` or `warning`, `owner`, `reason`, optionally `hint`,
   `pipeline`, `module`, `file`) next to the boot problems; an `error` fails the check. The upgrade
   commands do not call it.
 - `ops?(root): OpsFacts | undefined | Promise<…>` — what the operations tooling (backup, restore,

@@ -763,6 +763,8 @@ section and later are checked against the rule reference.
 - `core`: `BootInput.warnings` takes what a host found before the boot, as `{ check, message, hint?, pipeline? }`. Each
   is logged once before any module is set up and is a `host-warning` in `kestrel.warnings`, in the manifest and in
   `checkBoot()`. A client of `GET /admin/insights/manifest` or of `kestrel check --json` sees the new code.
+- `upgrade`, `cli`: a `HostProblem` of a host package's `hostChecks` takes a `hint`, which `kestrel check` prints as a line
+  `hint: …` below the reason and `--json` carries in the field `hint`.
 - `migrations-default`: the option `liveWhen` names per collection when a document is live, `{ field, equals }`,
   `true` for always or `false` for never. With it a migration that would put an empty required place into live content
   fails with `MIGRATION_FAILED`, in the dry run too: a new gap in what is live, and any gap in what the migration takes

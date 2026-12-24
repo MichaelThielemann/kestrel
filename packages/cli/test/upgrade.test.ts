@@ -116,6 +116,16 @@ describe("host plugin discovery", { timeout: 60_000 }, () => {
     expect(human.stdout).toContain("plugins: example-host 3.0.0");
   });
 
+  it("prints the fix of a host problem as a line of its own and carries it as hint in --json", async () => {
+    const dir = hostProject("discovery-hint");
+    installHost(dir, "example-host", FIELD, pluginSource().replace('owner: "example-host",', 'owner: "example-host", hint: "change the setting",'));
+    writeProject(dir, { "example-host": "3.0.0" });
+    const check = await runCli(["check", "--json", "--root", dir]);
+    expect(boundaryCast<CheckReport>(JSON.parse(check.stdout), "json").host).toEqual([expect.objectContaining({ code: "example-host-check", hint: "change the setting" })]);
+    const human = await runCli(["check", "--root", dir]);
+    expect(human.stdout).toMatch(/^warning +example-host-check.*\n +checked by the host, api \d+\n +hint: change the setting$/m);
+  });
+
   it("never loads a declaring package that is only a transitive dependency", async () => {
     const dir = hostProject("discovery-transitive");
     const host = installHost(dir, "example-host", FIELD);

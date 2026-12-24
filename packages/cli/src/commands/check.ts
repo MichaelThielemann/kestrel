@@ -79,6 +79,7 @@ export function renderHuman(report: CheckReport): string {
   for (const problem of report.host) {
     lines.push(`${problem.severity.padEnd(8)} ${problem.code.padEnd(17)} ${where({ pipeline: problem.pipeline, module: problem.module ?? problem.owner, file: problem.file })}`);
     lines.push(`         ${problem.reason}`);
+    if (problem.hint !== undefined) lines.push(`         hint: ${problem.hint}`);
   }
   for (const warning of report.warnings) {
     const record: Record<string, unknown> = { ...warning };

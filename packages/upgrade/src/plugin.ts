@@ -380,6 +380,8 @@ export interface HostProblem {
   severity: "error" | "warning";
   owner: string;
   reason: string;
+  /** What to do about it, printed by `kestrel check` as a line of its own; absent when no fix is certain. */
+  hint?: string;
   pipeline?: string;
   module?: string;
   file?: string;
