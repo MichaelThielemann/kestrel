@@ -45,8 +45,9 @@ export function startCron(entries: readonly CronEntry[], run: Runner, logger: Lo
       logWarn(logger, `cron: skipped ${skippedMinutes} minute${skippedMinutes === 1 ? "" : "s"} from ${from} to ${to}; they are not made up`, { skippedMinutes, from, to });
     }
     lastMinute = minute;
+    const wallClock = clock(date);
     for (const entry of entries) {
-      if (!cronMatches(entry.spec, date, clock)) continue;
+      if (!cronMatches(entry.spec, date, () => wallClock)) continue;
       const startedAt = running.get(entry.pipeline);
       if (startedAt !== undefined) {
         const runningMs = date.getTime() - startedAt;

@@ -25,7 +25,7 @@ export interface GraphPipeline {
   name: string;
   checked: boolean;
   because?: string;
-  triggers: { http: { method: string; path: string }[]; events: string[]; crons: string[] };
+  triggers: { http: { method: string; path: string }[]; events: string[]; crons: string[]; cronTimeZone?: string };
   steps: GraphStep[];
   moduleEmits: { module: string; events: string[] }[];
 }
@@ -61,6 +61,8 @@ export interface GraphInput {
   triggers: readonly ({ http: string; pipeline: string } | { event: string; pipeline: string } | { cron: string; pipeline: string })[];
   problems: readonly BootProblem[];
   notChecked: readonly NotChecked[];
+  /** `cron.timezone` of the config. */
+  cronTimeZone?: string | undefined;
 }
 
 const EMIT = "events.emit";
@@ -201,7 +203,8 @@ class GraphBuilder {
         else crons.push(t.cron);
       }
     }
-    return { http, events, crons };
+    const zone = this.input.cronTimeZone;
+    return { http, events, crons, ...(zone === undefined || crons.length === 0 ? {} : { cronTimeZone: zone }) };
   }
 
   pipeline(name: string): GraphPipeline {

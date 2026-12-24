@@ -104,7 +104,7 @@ export const MANIFEST_SCHEMA: JsonSchema = {
       properties: {
         http: { type: "array", items: { type: "object", properties: { method: { type: "string" }, path: { type: "string" }, pipeline: { type: "string" } }, required: ["method", "path", "pipeline"] } },
         events: { type: "array", items: TRIGGER("event") },
-        crons: { type: "array", items: { type: "object", properties: { expression: { type: "string" }, pipeline: { type: "string" }, timezone: { type: "string", description: "The time zone the expression is read in" } }, required: ["expression", "pipeline"] } },
+        crons: { type: "array", items: { type: "object", properties: { expression: { type: "string" }, pipeline: { type: "string" }, timezone: { type: "string", description: "The time zone the expression is read in; absent without `cron.timezone`: read in the time zone of the process" } }, required: ["expression", "pipeline"] } },
       },
       required: ["http", "events", "crons"],
     },

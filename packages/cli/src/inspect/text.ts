@@ -7,7 +7,8 @@ export function deliveryText(delivery: Delivery): string {
 }
 
 function triggerText(pipeline: GraphPipeline): string {
-  const parts = [...pipeline.triggers.http.map((t) => `${t.method} ${t.path}`), ...pipeline.triggers.events.map((e) => `on ${e}`), ...pipeline.triggers.crons.map((c) => `cron ${c}`)];
+  const zone = pipeline.triggers.cronTimeZone === undefined ? "" : ` (${pipeline.triggers.cronTimeZone})`;
+  const parts = [...pipeline.triggers.http.map((t) => `${t.method} ${t.path}`), ...pipeline.triggers.events.map((e) => `on ${e}`), ...pipeline.triggers.crons.map((c) => `cron ${c}${zone}`)];
   return parts.join(", ");
 }
 

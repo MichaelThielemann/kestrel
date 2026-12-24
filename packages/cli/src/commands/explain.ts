@@ -33,7 +33,7 @@ export async function run(argv: readonly string[]): Promise<number> {
     return 2;
   }
   const root = event === undefined ? { kind: "pipeline" as const, name: pipeline ?? "" } : { kind: "event" as const, name: event };
-  const built = buildGraph({ manifest: bootCheck.manifest, pipelines: prepared.project.input.pipelines, triggers: prepared.project.input.config.triggers, problems: bootCheck.errors, notChecked: bootCheck.notChecked }, root, depth);
+  const built = buildGraph({ manifest: bootCheck.manifest, pipelines: prepared.project.input.pipelines, triggers: prepared.project.input.config.triggers, problems: bootCheck.errors, notChecked: bootCheck.notChecked, cronTimeZone: prepared.project.input.config.cron?.timezone }, root, depth);
   if (!built.ok) {
     process.stderr.write(`kestrel explain: ${built.message}\n`);
     return 2;

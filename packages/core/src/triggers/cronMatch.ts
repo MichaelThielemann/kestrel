@@ -121,10 +121,8 @@ const processClock: CronClock = (date) => ({ minute: date.getMinutes(), hour: da
 
 /** Whether `name` is an IANA time zone of this runtime; a fixed offset such as `+01:00` is none. */
 export function isTimeZone(name: string): boolean {
-  if (/^[+-]/.test(name)) return false;
   try {
-    new Intl.DateTimeFormat("en-US", { timeZone: name });
-    return true;
+    return !/^[+-]/.test(new Intl.DateTimeFormat("en-US", { timeZone: name }).resolvedOptions().timeZone);
   } catch {
     return false;
   }

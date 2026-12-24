@@ -2988,7 +2988,7 @@
                               },
                               "timezone": {
                                 "type": "string",
-                                "description": "The time zone the expression is read in"
+                                "description": "The time zone the expression is read in; absent without `cron.timezone`: read in the time zone of the process"
                               }
                             },
                             "required": [

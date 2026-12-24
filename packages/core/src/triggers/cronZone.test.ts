@@ -90,6 +90,18 @@ describe("startCron with a time zone", () => {
     expect(await runs("2027-03-27T22:00:00Z", 6)).toEqual([]);
   });
 
+  it("reads the clock once per tick, however many schedules there are", async () => {
+    const reads = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts");
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2027-01-15T02:19:00Z"));
+    const entries = ["a", "b", "c"].map((pipeline) => createCronEntry("0 0 1 1 *", pipeline));
+    const stop = startCron(entries, async () => ({ runId: "r", status: 200 }), silentLogger, undefined, undefined, "Europe/Berlin");
+    await vi.advanceTimersByTimeAsync(120_000);
+    stop();
+    expect(reads).toHaveBeenCalledTimes(2);
+    reads.mockRestore();
+  });
+
   it("runs twice in the repeated hour", async () => {
     expect(await runs("2027-10-30T22:00:00Z", 6)).toEqual(["2027-10-31T00:30:00.000Z", "2027-10-31T01:30:00.000Z"]);
   });
@@ -128,8 +140,8 @@ describe("cron.timezone at boot", () => {
     expect(check.errors).toEqual([expect.objectContaining({ code: "unknown-time-zone" })]);
   });
 
-  it("refuses a fixed offset, which is no zone name", async () => {
-    await expect(boot(input({ timezone: "+01:00" }))).rejects.toMatchObject({ code: "unknown-time-zone" });
+  it.each(["+01:00", "+0100", "\u221201:00"])("refuses the fixed offset %s, which is no zone name", async (timezone) => {
+    await expect(boot(input({ timezone }))).rejects.toMatchObject({ code: "unknown-time-zone" });
   });
 
   it("names the configured zone beside the expression in the manifest", async () => {

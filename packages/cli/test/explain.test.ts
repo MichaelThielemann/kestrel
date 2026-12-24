@@ -55,6 +55,12 @@ describe("kestrel explain", { timeout: 60_000 }, () => {
     expect(chart.stdout.startsWith("flowchart LR")).toBe(true);
   });
 
+  it("names the zone beside a cron trigger when the config sets one", async () => {
+    const dir = withConfig("explain-zone", (source) => source.replace("triggers: [", 'cron: { timezone: "Europe/Berlin" },\n  triggers: [{ cron: "0 3 * * *", pipeline: "makeThing" }, '));
+    const result = await runCli(["explain", "makeThing", "--root", dir, ...CONSENT]);
+    expect(result.stdout).toContain("cron 0 3 * * * (Europe/Berlin)");
+  });
+
   it("reads the queue's lanes and relayed pipelines from the effective config, defaults included", async () => {
     const dir = withConfig("explain-defaults", (source) => source.replace('config: { lanes: { slow: ["onB"] }, relayPipelines: ["onA"] }', "config: {}"));
     const graph = await explainJson(dir, ["makeThing"]);

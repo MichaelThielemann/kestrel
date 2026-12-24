@@ -741,7 +741,8 @@ section and later are checked against the rule reference.
   read in the time zone of the process, as before. A name the runtime does not know stops the boot with
   `unknown-time-zone`. In a zone with daylight saving time, a time in the skipped hour does not run that day and a time
   in the repeated hour runs twice. With the key, each cron trigger of the manifest names its `timezone`, also in the answer of
-  the insights manifest route; the table of `kestrel manifest` has a `time zone` column.
+  the insights manifest route; the table of `kestrel manifest` has a `time zone` column, and `kestrel explain` names the zone
+  beside a cron trigger.
 - `migrations-default`: the option `liveWhen` names per collection when a document is live, `{ field, equals }`,
   `true` for always or `false` for never. With it a migration that would put an empty required place into live content
   fails with `MIGRATION_FAILED`, in the dry run too: a new gap in what is live, and any gap in what the migration takes

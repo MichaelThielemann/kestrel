@@ -183,9 +183,10 @@ Three forms, all equal-standing inputs to the same runner:
   down. When the system clock steps back, the scheduler logs a warning and evaluates the minutes
   from the new time on, so a minute can run again. The fields are read in the time zone of
   `cron: { timezone: "Europe/Berlin" }`, and without that key in the local time zone of the
-  process. In a zone with daylight saving time, a time in the hour the clock skips does not run on
-  that day, and a time in the hour the clock repeats runs twice. A name the runtime does not know,
-  a fixed offset such as `+01:00` included, stops the boot with `unknown-time-zone`.
+  process. In a zone with daylight saving time, a time the clock skips does not run on that day,
+  and a time the clock repeats runs twice; read the expressions in `UTC`, or choose a time outside the change, to
+  avoid that. A name the runtime does not know, a fixed offset such as `+01:00` included, stops the boot with
+  `unknown-time-zone`.
 
 Only a pipeline with a trigger is reachable from outside. A pipeline without one can still be run
 through `kestrel.run(name, input)` — that is how an embedded host calls it.
