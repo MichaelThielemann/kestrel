@@ -204,6 +204,15 @@ the process as well, although the database is intact**: SQLite answers them, `ED
 (`IOERR_WRITE`), so the reason is `storage-io-failed`. The restart cures that only on a disk that starts empty, and there the
 rows written since the last sync are lost; on a lasting disk it repeats with the next write.
 
+**Usage counters.** The module declares `usage()`, read through `kestrel.usage()` (see the core's `architecture.md`):
+counters since the start of the store that only grow. `busyMs` is how long its calls ran on the thread of the event
+loop, from the start of their turn to its end, so it holds building the statement and decoding the rows, and `BEGIN`,
+`COMMIT`, `ROLLBACK`, `checkpoint()` and `snapshot()`. `waits` is about the calls outside an atomic group: `count` of
+them all, `over10Ms` of those that waited longer than 10 ms for their turn, `timedOut` of those that outlasted
+`acquireTimeoutMs`, and the sum and the longest wait. How long a group waited for the connection is in the `groupEnd`
+event of the runner. The connection of `replication-sqlite` is its own and not counted here. A call costs three
+readings of the clock, one inside a group two.
+
 Not included: migrations beyond adding columns, savepoints or nested groups, full-text search.
 
 <!-- kestrel-docs:start -->

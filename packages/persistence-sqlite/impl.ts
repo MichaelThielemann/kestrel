@@ -5,7 +5,7 @@ import { dirname } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { AtomicOutcome, AtomicScopeInfo, AtomicVerdict } from "@michaelthielemann/kestrel/atomic";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
+import type { ModuleHealth, ModuleUsage } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
@@ -15,6 +15,7 @@ import type { CollectionOptions, Document, FieldDefinition, FieldType, Filter, F
 import { beginGroup, commitGroup, commitOwn, groupTimedOut, groupUnusable, rollback, ROLLBACK_LEFT_UNUSABLE, rollbackData, runReporting, waitedTooLong, type FaultReporter } from "./failures.ts";
 import { quote } from "./identifiers.ts";
 import { reconcileIndexes } from "./indexes.ts";
+import { Meter } from "./meter.ts";
 import { refusalsOf, StoreRefused, unusableError } from "./refusal.ts";
 import { incompatibleColumns, incompatibleError, warnSchemaDrift, type IncompatibleColumn, type TableColumn } from "./schemaDrift.ts";
 import { RESTART_REASONS, storageFaultOf } from "./storageFault.ts";
@@ -76,10 +77,17 @@ export interface PersistenceSqlite extends Persistence {
    * Unless `reportStorageFaults` is `false`, also `ok: false` for the rest of the process after a call failed with a full disk, an I/O error, a corrupt or foreign file or a read-only database; `restartRequired` is `true` for an I/O error or a corrupt or foreign file with `restartOnStorageFault`, `false` otherwise.
    */
   health(): ModuleHealth;
+  /**
+   * `busyMs` is the time from the start of a call's turn to its end, so it holds building the statement and decoding the rows;
+   * `BEGIN`, `COMMIT`, `ROLLBACK`, `checkpoint()` and `snapshot()` count too. `waits` counts every call outside a group.
+   */
+  usage(): ModuleUsage;
 }
 
 export interface PersistenceSqliteDeps {
   logger?: Logger;
+  /** Milliseconds that never go back, for `usage()`; `performance.now` by default. */
+  now?: () => number;
 }
 
 export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteDeps = {}): PersistenceSqlite {
@@ -103,6 +111,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     );
   }
   const als = new AsyncLocalStorage<ScopeStore>();
+  const meter = new Meter(deps.now);
   let unusable = false;
   const refusal = refusalsOf(config.file, () => unusable);
   let storageFault: StorageReason | null = null;
@@ -154,21 +163,24 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     return Promise.race([run, abandoned]);
   };
 
-  const routed = <T>(collection: string, fn: () => Result<T, PersistenceError> | Promise<Result<T, PersistenceError>>, reads = false): Promise<Result<T, PersistenceError>> => {
+  const routed = <T>(collection: string, fn: () => Result<T, PersistenceError>, reads = false): Promise<Result<T, PersistenceError>> => {
     const store = als.getStore();
     if (store?.state === "rolled-back") {
       throw new Error(`persistence/sqlite: the atomic scope was rolled back; this call was not executed (collection "${collection}")`);
     }
-    if (store?.state === "open") return Promise.resolve(fn());
+    if (store?.state === "open") return Promise.resolve(meter.busy(fn));
     const refused = refusal(reads);
     if (refused !== null) return Promise.resolve(err(refused));
     if (store?.state === "committed") logWarn(logger, "persistence/sqlite: call after the atomic scope committed; it runs on its own, so the group is stored even if this call fails", { collection, hint: "await the call inside its step" });
-    return enqueue(() => {
+    const queued = meter.now();
+    const turn = (): Result<T, PersistenceError> => {
       const late = refusal(reads);
       return late === null ? fn() : err(late);
-    }, acquireTimeoutMs).catch((cause: unknown) => {
-      if (cause instanceof AcquireTimeout) return err(waitedTooLong(acquireTimeoutMs));
-      throw cause;
+    };
+    return enqueue(() => meter.turn(queued, turn), acquireTimeoutMs).catch((cause: unknown) => {
+      if (!(cause instanceof AcquireTimeout)) throw cause;
+      meter.gaveUp(queued);
+      return err(waitedTooLong(acquireTimeoutMs));
     });
   };
   const rollbackOrFail = (): PersistenceError | null => {
@@ -292,7 +304,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
   const runScope = async (info: AtomicScopeInfo, body: () => Promise<AtomicVerdict>): Promise<AtomicOutcome> => {
     const refused = refusal();
     if (refused !== null) return { kind: "failed", phase: "begin", error: refused };
-    const beginError = beginGroup(db, noteFault);
+    const beginError = meter.busy(() => beginGroup(db, noteFault));
     if (beginError) return { kind: "failed", phase: "begin", error: beginError };
 
     const store: ScopeStore = { state: "open" };
@@ -316,12 +328,12 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     }
 
     if (verdict === "commit") {
-      const commitError = commitGroup(db, noteFault);
+      const commitError = meter.busy(() => commitGroup(db, noteFault));
       if (commitError === null) {
         store.state = "committed";
         return { kind: "settled", verdict: "commit" };
       }
-      const rollbackError = rollback(db);
+      const rollbackError = meter.busy(() => rollback(db));
       store.state = "rolled-back";
       if (rollbackError) {
         unusable = true;
@@ -331,7 +343,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
       return { kind: "failed", phase: "commit", error: commitError };
     }
 
-    const rollbackError = rollback(db);
+    const rollbackError = meter.busy(() => rollback(db));
     store.state = "rolled-back";
     if (rollbackError) {
       unusable = true;
@@ -355,10 +367,20 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     });
   };
 
-  const whenUsable = (fn: () => void) => (): void => {
+  const maintain = (work: () => void): Promise<void> => {
+    if (als.getStore()?.state === "open") {
+      meter.busy(work);
+      return Promise.resolve();
+    }
     const refused = refusal();
-    if (refused !== null) throw new StoreRefused(refused);
-    fn();
+    if (refused !== null) return Promise.reject(new StoreRefused(refused));
+    const queued = meter.now();
+    const turn = (): void => {
+      const late = refusal();
+      if (late !== null) throw new StoreRefused(late);
+      work();
+    };
+    return enqueue(() => meter.turn(queued, turn));
   };
 
   function findMany<T extends Document>(collection: string, filter: Filter, options: FindManyOptions & { withTotal: true }): Promise<Result<Page<T>, PersistenceError>>;
@@ -391,26 +413,17 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
   }
 
   return {
-    checkpoint() {
-      const run = () => {
+    checkpoint: () =>
+      maintain(() => {
         try {
           db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
         } catch (cause) {
           noteFault(cause);
           throw cause;
         }
-      };
-      const store = als.getStore();
-      if (store?.state === "open") {
-        run();
-        return Promise.resolve();
-      }
-      const refused = refusal();
-      if (refused !== null) return Promise.reject(new StoreRefused(refused));
-      return enqueue(whenUsable(run));
-    },
-    snapshot(file) {
-      const run = () => {
+      }),
+    snapshot: (file) =>
+      maintain(() => {
         try {
           createDirectorySync(dirname(file));
           rmSync(file, { force: true });
@@ -419,16 +432,8 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
           if (storageFaultOf(cause) !== "storage-full") noteFault(cause);
           throw cause;
         }
-      };
-      const store = als.getStore();
-      if (store?.state === "open") {
-        run();
-        return Promise.resolve();
-      }
-      const refused = refusal();
-      if (refused !== null) return Promise.reject(new StoreRefused(refused));
-      return enqueue(whenUsable(run));
-    },
+      }),
+    usage: () => meter.usage(),
     close() {
       statements.clear();
       db.close();

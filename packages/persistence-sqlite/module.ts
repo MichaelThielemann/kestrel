@@ -88,6 +88,8 @@ export default defineModule({
     return held === undefined ? db.health() : withoutRestartWhileUnsaved(held.loss, withLockHealth(held.lock, db.health()));
   },
 
+  usage: (db) => db.usage(),
+
   steps: (db) => ({
     checkpoint: async (ctx: Context) => (await guard(ctx, () => db.checkpoint())) ?? ok(ctx),
     snapshot: stepFactory((file: string) => async (ctx: Context) => (await guard(ctx, () => db.snapshot(file))) ?? ok({ ...ctx, result: { file } })),

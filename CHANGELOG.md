@@ -831,6 +831,8 @@ section and later are checked against the rule reference.
 - `core`: a module may declare `usage(instance)` and return `ModuleUsage`, counters since its setup: `busyMs`, how long its
   calls ran, and `waits`, how long they waited for their turn. `kestrel.usage()`, also in the view `attach` gets, lists them
   per module. The core only collects them.
+- `persistence-sqlite`: the store declares `usage()`: how long its calls, transactions and checkpoints ran on the event
+  loop, and how many calls outside an atomic group waited, waited longer than 10 ms or gave up at `acquireTimeoutMs`.
 - `contracts`: `media-view@1` (`@michaelthielemann/kestrel-contracts/media-view`), what a visitor may see of files
   in one language: `viewsOf(ids, { locale? })` answers the public path, the texts, and whether a person or an AI made
   the file and each text, without the tool and the model; it leaves out a file in the trash. `media-default` provides
