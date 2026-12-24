@@ -1,13 +1,18 @@
-import { writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import { tempDir } from "../../../../test-fixtures/tempDir.ts";
 import { listBackups } from "../backup.ts";
 import { LOCATION } from "../harness.fixture.ts";
 import { jsonBytes, keys } from "../layout.ts";
 import { sha256File } from "../sqlite.ts";
 import { abort } from "./abort.ts";
+import { BUILT_RELEASE } from "./builtRelease.fixture.ts";
 import { deploy } from "./deploy.ts";
 import { createUpdateHarness, type UpdateHarness } from "./harness.fixture.ts";
+import { contentTables } from "./instanceStateTables.ts";
 import { readUpdateRun } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
 import { planHash, versionSet } from "./plan.ts";
@@ -29,6 +34,7 @@ const PAGE = `INSERT INTO pages VALUES ('during', 'Saved by an editor', 'Kept')`
 const SUBTITLE = `ALTER TABLE pages ADD COLUMN "subtitle" TEXT`;
 const FEATURED = `ALTER TABLE pages ADD COLUMN "featured" INTEGER NOT NULL DEFAULT 0`;
 const NAMED = ["render_status", "search_index"];
+const modelOf = (type: string): string[] => [`CREATE TABLE content_model ("id" TEXT PRIMARY KEY, "type" TEXT UNIQUE)`, `INSERT INTO content_model VALUES ('m1', '${type}')`];
 
 interface Case {
   h: UpdateHarness;
@@ -99,6 +105,45 @@ function expectHeld(h: UpdateHarness, outcome: UpdateOutcome, rows: string): voi
   expect(outcome.message).toContain(`but the new release wrote since its start: ${rows}; nothing was rolled back automatically`);
   expect(h.target.release.runtime).toBe("7.0.0");
 }
+
+describe("a host that names a table with stored content as instance state", { timeout: 60_000 }, () => {
+  it.each([
+    ["the documents of a content type", ["render_status", "pages"], modelOf("pages"), "pages (documents of a content type)"],
+    ["the originals of the media library", ["media_items"], [], "media_items (the media library)"],
+    ["accounts and second factors", ["authn_users", "mfa_factors"], [], "authn_users (user accounts), mfa_factors (second factors)"],
+    ["the audit log", ["audit_entries"], [], "audit_entries (the audit log)"],
+  ])("ends the deploy before the stop when it holds %s", async (_what, tables, before, named) => {
+    const { h, ctx } = await deploying([], { tables, before });
+    const refused = await deploy(ctx);
+    expect(refused).toMatchObject({ exitCode: 2, state: "untouched" });
+    expect(refused.message).toBe(`the deploy stopped at gate before the app was stopped; production is unchanged: instanceStateTables of the ops hook names ${named}: a rollback of the update would discard what is saved there without a question`);
+    expect(refused.notes?.hint).toBe(`take ${tables.filter((table) => named.includes(table)).join(", ")} out of instanceStateTables of the ops hook in the host plugin`);
+    expect(h.target.actions).not.toContain("stop");
+    expect(h.target.release.runtime).toBe("6.0.0");
+  });
+
+  it("goes on when the content model holds other types than the named tables", async () => {
+    const { h, ctx } = await deploying([RENDERED], { tables: NAMED, before: modelOf("pages") });
+    expectBack(h, await deploy(ctx), UPDATE_EXIT.rolledBack);
+  });
+
+  it("counts the table as stored content when only the content model of the new release shows it", async () => {
+    const { h, ctx } = await deploying([...modelOf("pages"), PAGE], { tables: ["pages"] });
+    expectHeld(h, await deploy(ctx), "content_model (1 added), pages (1 added)");
+  });
+
+  it("reads the content model that content/default stores", () => {
+    const dir = tempDir("kestrel-ops-model-");
+    try {
+      const script = join(dir, "release.mjs");
+      writeFileSync(script, BUILT_RELEASE);
+      execFileSync(process.execPath, [script], { env: { DB: join(dir, "live.db"), PATH: process.env.PATH ?? "" }, stdio: "pipe" });
+      expect([...contentTables(join(dir, "live.db"))]).toEqual(["article"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("the automatic rollback of a release that wrote its own bookkeeping", { timeout: 60_000 }, () => {
   it("goes back when only tables the host names as instance state changed, and names the rows and the backup", async () => {

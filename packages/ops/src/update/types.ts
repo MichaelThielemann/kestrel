@@ -213,7 +213,7 @@ export interface HostFacts {
   localBootEnv?: Readonly<Record<string, string>>;
   /** Ids of the content migrations the release brings; a deploy applies those the database's ledger does not hold. */
   contentMigrations?: readonly string[];
-  /** Tables in which the release keeps nothing but instance state: each row is derived from other stored data, the configuration or the build, and the app writes it again after a start on an earlier state. A rollback may discard them without a question; a table that is not listed counts as stored content. */
+  /** Tables in which the release keeps nothing but instance state: each row is derived from other stored data, the configuration or the build, and the app writes it again after a start on an earlier state. A rollback may discard them without a question; a table that is not listed counts as stored content. An update refuses the tables it knows to hold stored content, but cannot check those of other modules. */
   instanceStateTables?: readonly string[];
 }
 

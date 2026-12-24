@@ -733,7 +733,8 @@ section and later are checked against the rule reference.
   release changed nothing but these, login sessions and added audit entries, it goes back on its own, where any such row
   held it. `update rollback`, `update abort` and `update resume` judge by the same rule and then ask nothing. The message
   names the rows per table and the backup that holds them. A table that nobody names, or that only one side has, still
-  counts as stored content. See `docs/operations.md` § What counts as stored content.
+  counts as stored content. `update prepare` and `update deploy` end with exit 2 when a named table holds the media library,
+  accounts, second factors, the audit log or a recorded content type. See `docs/operations.md` § What counts as stored content.
 - `replication-sqlite`, `ops`: for 24 hours after a start on a promoted or restored generation, every complete sync overwrites
   the new object `gen/<generation>/synced.json`, also one that ships nothing. An update whose verification fails now goes back
   on its own from a release on which nobody saved anything, where the run was held because the replica did not show whether

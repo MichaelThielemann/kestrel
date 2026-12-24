@@ -109,6 +109,20 @@ describe("preparing an update", { timeout: 30_000 }, () => {
     expect(await h.store.list(`${LOCATION}updates/prod/receipts/`)).toEqual([]);
   });
 
+  it("writes no receipt and ends with exit 2 when the host names a table with stored content as instance state", async () => {
+    const { h } = await seeded();
+    const ctx = await h.context({ command: "update prepare" });
+    ctx.host = { instanceStateTables: ["render_status", "media_items"] };
+    const error = await prepare(ctx, { fullMedia: false }).then(
+      () => null,
+      (cause: unknown) => cause,
+    );
+    if (!(error instanceof OpsError)) throw new Error("a refusal expected");
+    expect(error.exitCode).toBe(2);
+    expect(error.message).toContain("instanceStateTables of the ops hook names media_items (the media library): ");
+    expect(await h.store.list(`${LOCATION}updates/prod/receipts/`)).toEqual([]);
+  });
+
   it("writes no receipt and ends with exit 1 when the rehearsal fails", async () => {
     const { h, mark } = await seeded();
     storages.list = [movingOriginals(true)];

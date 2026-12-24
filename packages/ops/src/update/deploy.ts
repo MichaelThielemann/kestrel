@@ -16,6 +16,7 @@ import { releaseUpdatePin } from "./cleanup.ts";
 import { checkAtCutover, checkAtGate, gateAccepted } from "./databaseCheck.ts";
 import { cutoverDatabase } from "./cutover.ts";
 import { checkGate } from "./gate.ts";
+import { refuseNamedContent } from "./instanceStateTables.ts";
 import { continueJournal, listUpdateRuns, readUpdateRun } from "./journal.ts";
 import { outcomeOf } from "./outcome.ts";
 import { UPDATE_PIN_PREFIX, updateKeys } from "./layout.ts";
@@ -96,7 +97,7 @@ function withReceiptVersions(plan: UpdatePlan, receipt: UpdateReceipt | null): U
 
 function stopQuestion(ctx: UpdateContext, plan: UpdatePlan): string {
   const migrations = plan.storage.length + plan.content.length;
-  return fixedText`stop ${literal(ctx.envName)} now for the cutover backup${migrations > 0 ? fixedText`, ${migrations} migration(s)` : literal("")} and the start of the new release; the app stays down until the new release starts, and serves on it while the deploy verifies it; a failed verification rolls back only when the new release wrote nothing but login sessions`;
+  return fixedText`stop ${literal(ctx.envName)} now for the cutover backup${migrations > 0 ? fixedText`, ${migrations} migration(s)` : literal("")} and the start of the new release; the app stays down until the new release starts, and serves on it while the deploy verifies it; a failed verification rolls back only when the new release wrote no stored content`;
 }
 
 /**
@@ -106,7 +107,8 @@ function stopQuestion(ctx: UpdateContext, plan: UpdatePlan): string {
  * location; a plain variable whose value holds a secret of the tool is kept only as a fingerprint, while a start
  * command or health check endpoint that holds one ends the run with exit 2, since a rollback restores both verbatim), `precopy`. The gate refuses
  * running versions that name a release before 6; they are those of `runningVersions`, or when it knows none, the
- * `versions.from` of the receipt the gate matched. Then `stop` (after the `update-stop` answer), `seal` (waits for the
+ * `versions.from` of the receipt the gate matched; it refuses a host that names stored content as instance state too
+ * ({@link refuseNamedContent}). Then `stop` (after the `update-stop` answer), `seal` (waits for the
  * seal after STOPPED), `cutover-backup` (verified; it records the running versions, or without them the major of the
  * Kestrel version the seal names, 6 for a seal that names none, and no major for a replica without a seal, with a
  * warning; pinned for this run until `update cleanup` when {@link pinsCutover} says so), `migrate` (on a copy of the cutover
@@ -122,6 +124,7 @@ export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
   try {
     await record(ctx, "gate", "started");
     const planned = await computePlan(ctx, await replicaCopy(ctx, ctx.workspace.path("plan.db")));
+    refuseNamedContent(ctx, ctx.workspace.path("plan.db"));
     const gate = await checkGate(ctx, planned, await earlierDeploys(ctx));
     await checkClockForPromotion(ctx);
     const plan = withReceiptVersions(planned, gate.receipt);

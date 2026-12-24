@@ -927,8 +927,10 @@ ops: () => ({
 
 A module of your own belongs in the list only when every row of the table comes from other stored data, the configuration
 or the build and the module writes it again after a start on an earlier state. A table in which one row is there because a
-person entered or decided something does not: a rollback discards named tables without a question. A host that names nothing
-changes nothing: every table but the login sessions and added audit entries holds the rollback.
+person entered or decided something does not: a rollback discards named tables without a question. `update prepare` and the
+gate of a deploy refuse the media library, the accounts, the second factors, the audit log and every content type that is
+recorded in the database; a release before 7 records none. They cannot check a table of your own module. A host that names
+nothing changes nothing: every table but the login sessions and added audit entries holds the rollback.
 
 ### Restores need a checksum
 

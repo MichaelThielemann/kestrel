@@ -11,6 +11,7 @@ import { rehearseDatabase } from "./databaseCheck.ts";
 import { runContentMigrations } from "./contentMigrations.ts";
 import { updateKeys } from "./layout.ts";
 import { UNCHECKED_READINESS, unreachableReadiness } from "./gate.ts";
+import { refuseNamedContent } from "./instanceStateTables.ts";
 import { computePlan, openDatabase, pendingStorage, planHash, replicaCopy, runtimeOf } from "./plan.ts";
 import { releaseStorages } from "./storages.ts";
 import { UPDATE_EXIT, type PREPARE_STEPS, type Rehearsal, type RehearsalCheck, type UpdateContext, type UpdateOutcome, type UpdatePlan, type UpdateReceipt } from "./types.ts";
@@ -226,7 +227,7 @@ async function failed(ctx: UpdateContext, step: PrepareStep, message: string, ex
  * location), plan on a copy of the newest replica generation, rehearsal of the migrations on that copy (with a local
  * start of the release when content migrations are pending), and the receipt with the version change
  * and the plan hash, written once into the backup location. The plan step refuses running versions that name a release
- * before 6, and warns when they are unknown. Journal steps: `preflight`, `plan`, `rehearsal`,
+ * before 6, and warns when they are unknown; it refuses a host that names stored content as instance state ({@link refuseNamedContent}). Journal steps: `preflight`, `plan`, `rehearsal`,
  * `receipt`. A failed rehearsal check writes no receipt and ends with exit 1.
  */
 export async function prepare(ctx: UpdateContext, options: PrepareOptions): Promise<PrepareResult> {
@@ -247,6 +248,7 @@ export async function prepare(ctx: UpdateContext, options: PrepareOptions): Prom
     await record(ctx, "plan", "started");
     const copy = await replicaCopy(ctx, ctx.workspace.path("plan.db"));
     const plan = await computePlan(ctx, ctx.workspace.path("plan.db"));
+    refuseNamedContent(ctx, ctx.workspace.path("plan.db"));
     checkRunningRelease(ctx, plan);
     const hash = planHash(plan);
     await record(ctx, "plan", "done", { planHash: hash, storage: plan.storage.map((m) => m.id), content: plan.content, questions: plan.questions });

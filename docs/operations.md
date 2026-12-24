@@ -938,7 +938,9 @@ counts as one. A changed table counts as stored content unless it is one of thes
   instance state: each row comes from other stored data, the configuration or the build, and the app writes it again after
   a start on the earlier state.
 
-The gate of the deploy records the names in the journal, so every later command judges by those of the release it rolls
+`update prepare` and the gate of the deploy end with exit 2 when the names include the media library, the accounts, the
+second factors, the audit log or a content type that the stored content model shows. A table of another module they
+cannot judge. The gate records the names in the journal, so every later command judges by those of the release it rolls
 back. Without the hook, for a table nobody named and for a table that only one of the two compared databases has, any
 difference counts as stored content. So does everything the previous release wrote after a rollback started it, apart
 from login sessions and added audit entries.

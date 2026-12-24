@@ -7,8 +7,10 @@ import { describeFailure, LocalDiskFull, OpsError } from "./errors.ts";
 
 /** The persistence collection that holds login sessions; a restore empties it. */
 export const SESSIONS_TABLE = "authn_sessions";
-const USERS_TABLE = "authn_users";
-const FACTORS_TABLE = "mfa_factors";
+/** The persistence collection that holds the user accounts. */
+export const USERS_TABLE = "authn_users";
+/** The persistence collection that holds the second factors. */
+export const FACTORS_TABLE = "mfa_factors";
 /** The table the audit log lives in. */
 export const AUDIT_TABLE = "audit_entries";
 const QUEUE_TABLE = "events_queue";
