@@ -35,12 +35,13 @@ describe("the history of the load", () => {
     expect(history.recent().every((s) => s.ms === MINUTE)).toBe(true);
   });
 
-  it("keeps a gap in front of a merged entry that holds the sample after it", () => {
+  it("keeps the length of a gap inside a merged entry, as the time since the entry before it that `ms` does not cover", () => {
     const history = new LoadHistory();
     for (let i = 1; i <= 361; i++) history.add(sample({ at: (i < 100 ? i : i + 5) * MINUTE }));
     const [before, after] = history.sinceStart().slice(48, 50);
     expect(before).toMatchObject({ at: 98 * MINUTE });
     expect(after).toMatchObject({ at: 105 * MINUTE, ms: 2 * MINUTE });
+    expect(after!.at - before!.at - after!.ms).toBe(5 * MINUTE);
   });
 
   it("weighs the shares of merged samples by their length", () => {

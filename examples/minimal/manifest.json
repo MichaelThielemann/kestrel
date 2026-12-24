@@ -23246,7 +23246,7 @@
                   },
                   "ms": {
                     "type": "number",
-                    "description": "How long it was, as measured. It began at at - ms; where that is later than the end of the one before, the time between could not be measured"
+                    "description": "How much time it measured. Where that is less than the time since the end of the one before, the rest could not be measured: in recent before the sample, in sinceStart anywhere in between"
                   },
                   "rssBytes": {
                     "type": "number",
@@ -23311,7 +23311,7 @@
                   },
                   "ms": {
                     "type": "number",
-                    "description": "How long it was, as measured. It began at at - ms; where that is later than the end of the one before, the time between could not be measured"
+                    "description": "How much time it measured. Where that is less than the time since the end of the one before, the rest could not be measured: in recent before the sample, in sinceStart anywhere in between"
                   },
                   "rssBytes": {
                     "type": "number",
@@ -32444,7 +32444,7 @@
                       },
                       "ms": {
                         "type": "number",
-                        "description": "How long it was, as measured. It began at at - ms; where that is later than the end of the one before, the time between could not be measured"
+                        "description": "How much time it measured. Where that is less than the time since the end of the one before, the rest could not be measured: in recent before the sample, in sinceStart anywhere in between"
                       },
                       "rssBytes": {
                         "type": "number",
@@ -32509,7 +32509,7 @@
                       },
                       "ms": {
                         "type": "number",
-                        "description": "How long it was, as measured. It began at at - ms; where that is later than the end of the one before, the time between could not be measured"
+                        "description": "How much time it measured. Where that is less than the time since the end of the one before, the rest could not be measured: in recent before the sample, in sinceStart anywhere in between"
                       },
                       "rssBytes": {
                         "type": "number",

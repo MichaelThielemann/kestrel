@@ -51,13 +51,13 @@ describe("the detach functions of attached modules", () => {
   it("keep neither each other nor the teardown from running when one throws, and leave the boot problem as the answer", async () => {
     const seen: string[] = [];
     const lines: unknown[] = [];
-    const logger: Logger = { ...silentLogger, error: (message, data) => void lines.push([message, data?.error]) };
+    const logger: Logger = { ...silentLogger, error: (message, data) => void lines.push([message, data?.module, data?.error]) };
     const stuck = watching("stuck", seen, () => {
       throw new Error("still busy");
     });
     await expect(boot(input([stuck, watching("second", seen), refusing], logger))).rejects.toThrow(/no view/);
     expect(seen).toEqual(["detach stuck", "detach second", "teardown second", "teardown stuck"]);
-    expect(lines).toEqual([["a module's detach function threw", "still busy"]]);
+    expect(lines).toEqual([['detach failed for module "stuck/memory"', "stuck/memory", "still busy"]]);
 
     const kestrel = await boot(input([stuck, watching("second", seen)], logger));
     seen.length = 0;

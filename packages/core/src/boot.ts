@@ -9,7 +9,7 @@ import { configSchema, type KestrelConfig, type KestrelConfigInput } from "./def
 import { stepPrefix, type ContractLookup, type Deps, type EventEntry, type InstanceHealth, type Introspection, type ModuleDefinition, type StepDescription, type StepDescriptions } from "./defineModule.ts";
 import { moduleWarningChannel, type BootWarning, type UnwrittenOptionalReadWarning } from "./bootWarning.ts";
 import { eventsFromConfig, warnUnemittedEvents } from "./emits.ts";
-import { detachAll } from "./detach.ts";
+import { detachAll, type Stopper } from "./detach.ts";
 import { moduleStateReader } from "./moduleState.ts";
 import { buildManifest, type Manifest } from "./describe.ts";
 import { pipelineSteps, type PipelineDefinition } from "./definePipeline.ts";
@@ -295,7 +295,7 @@ interface EngineState {
   ordered: ModuleDefinition[];
   instances: Map<ModuleDefinition, unknown>;
   notChecked: NotChecked[];
-  stoppers: Array<() => void>;
+  stoppers: Stopper[];
 }
 
 interface EngineCore {
@@ -678,7 +678,7 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
         sink.fail("attach-failed", mod.name, `attach() threw: ${thrownMessage(err)}`);
         continue;
       }
-      if (typeof detach === "function") state.stoppers.push(detach);
+      if (typeof detach === "function") state.stoppers.push({ module: mod.name, stop: detach });
     }
     channel.close();
   } else {
@@ -736,7 +736,7 @@ export async function boot(input: BootInput): Promise<Kestrel> {
       const started: { http?: AddressInfo } = {};
       const background = input.localStart !== true;
       if (!background) logWarn(logger, "local start: scheduled and event-triggered pipelines are off, and the modules leave stores shared with the deployed app alone, so the database is neither replicated nor backed up", { hint: "unset KESTREL_LOCAL_START when this is the deployed app" });
-      if (background && events.length > 0 && eventHook?.triggers?.event) stoppers.push(eventHook.triggers.event(instances.get(eventHook), events, run, logger));
+      if (background && events.length > 0 && eventHook?.triggers?.event) stoppers.push({ module: eventHook.name, stop: eventHook.triggers.event(instances.get(eventHook), events, run, logger) });
       if (background && crons.length > 0) cronStoppers.push(startCron(crons, run, logger, undefined, config.longRunThresholdMs, config.cron?.timezone));
       const http = config.http;
       if (http !== null) {

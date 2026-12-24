@@ -97,8 +97,10 @@ export interface LoadSample {
   /** When the sample ended, in epoch milliseconds. */
   at: number;
   /**
-   * How long it was, as measured; about a minute, or a multiple of it once merged. The sample began at `at - ms`; where
-   * that is later than the `at` of the one before, the time between could not be measured and no sample stands for it.
+   * How much time it measured: about a minute, or a multiple of it once merged. Where that is less than the time since the
+   * `at` of the sample before it, the rest could not be measured and no value stands for it. In `recent` that gap lies
+   * before the sample, which began at `at - ms`. In `sinceStart` a merged sample may hold it anywhere between the two
+   * `at`: its length is known, its place is not, so `at - ms` is not where such a sample began.
    */
   ms: number;
   /** The memory of the process at the end of the sample: the resident set, the used heap, and what is held outside the heap. */

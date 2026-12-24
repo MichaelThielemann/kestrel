@@ -1205,8 +1205,10 @@ longest since the start, where the percentiles cover the newest 1000.
 
 `/admin/insights/load` answers the memory, CPU and event loop of the process: `recent` has one sample a minute for the
 last hour, `sinceStart` the whole time since the start in at most 360 samples, both oldest first and empty in the first
-minute. A minute that could not be measured is missing, so the next sample begins, at
-`at - ms`, after the end of the one before. A share is a part of the sample's length `ms`; `cpuShare` can be over 1 with several threads. `waits` says how long
+minute. A minute that could not be measured is missing: the time since the `at` of the sample before is then
+longer than `ms`. In `recent` that gap lies before the sample, which began at `at - ms`. In `sinceStart` a merged sample
+may hold it anywhere between the two `at`; only its length is known, so a chart marks that whole stretch as incomplete.
+A share is a part of the sample's length `ms`; `cpuShare` can be over 1 with several threads. `waits` says how long
 the calls outside an atomic group waited for the store, with `count` for all of them, and `groupShareOver50` counts the
 minutes in which atomic groups held it for more than half of the time. The answer has up to 420 samples, so a client asks for it once a minute, not with every `stats`.
 
