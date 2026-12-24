@@ -3,7 +3,7 @@ import { listBackups, readManifest } from "../backup.ts";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { Interrupt } from "../interrupt.ts";
 import { jsonBytes, keys } from "../layout.ts";
-import type { UpdateHarnessOptions } from "./harness.fixture.ts";
+import { passTime, useVirtualTime, type UpdateHarnessOptions } from "./harness.fixture.ts";
 import { ROLLBACK_GUARD_STEP } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
 import { listGenerations } from "../replica.ts";
@@ -16,6 +16,8 @@ import { continueRun, createScenario, deployUntil, runOf, type Scenario } from "
 import { nextCommand } from "./status.ts";
 import { UPDATE_EXIT, type UpdateContext, type UpdateOutcome, type UpdateRecord, type UpdateRun, type VerifyResult } from "./types.ts";
 import { verifyCommand } from "./verify.ts";
+
+useVirtualTime();
 
 const scenarios: Scenario[] = [];
 afterEach(async () => {
@@ -348,8 +350,6 @@ describe("update resume of a rollback that ended before it stopped the release",
   });
 });
 
-const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
-
 const PAGE_AND_SESSIONS = "login sessions and pages (1 added)";
 const ONLY_SESSIONS = "nothing but login sessions";
 const unknownSince = (backup: string | undefined, until: string): string => `the pre-restore backup ${backup} holds what the replica shows up to ${until}; the stop left no seal, so what the release saved after that is not known and in no backup`;
@@ -364,7 +364,7 @@ describe("a rollback by hand of a release whose replica is not current", { timeo
   async function stale(command: Command, syncs: number): Promise<Started> {
     const run = await started(command, { to: { syncs, seals: false }, update: { syncWindowSeconds: 1 } });
     await writeRow(run.s, "unsynced");
-    await pause(1200);
+    await passTime(1200);
     return run;
   }
 
@@ -408,7 +408,7 @@ describe("a rollback by hand of a release whose replica is not current", { timeo
       if (app === null) throw new Error("no release runs");
       app.options.syncs = 0;
       await writeRow(run.s, "unsynced");
-      await pause(1200);
+      await passTime(1200);
       const until = await shownUntil(run.s);
       const outcome = await run.begin({ "stale-replica": "accept", "rollback-accepted": "prod" });
       expect(outcome, outcome.message).toMatchObject({ state: "rolled-back" });
@@ -438,7 +438,7 @@ describe("a rollback by hand of a release whose replica is not current", { timeo
 
   it("names no unknown part when the stop left a seal after all", async () => {
     const run = await started("update rollback", { to: { syncs: 1 }, update: { syncWindowSeconds: 1 } });
-    await pause(1200);
+    await passTime(1200);
     const outcome = await run.begin({ "stale-replica": "accept" });
     expect(outcome, outcome.message).toMatchObject({ state: "rolled-back" });
     expect(outcome.message).toContain(`; it discarded nothing but login sessions, and the pre-restore backup ${(await safety(run.s))[0]} holds the stopped state`);
@@ -466,7 +466,7 @@ describe("a rollback by hand of a release whose replica is not current", { timeo
     expect(await accept(last.ctx, last.run)).toMatchObject({ state: "accepted" });
     const promoted = (await runOf(run.s, run.runId)).promoted?.generation ?? "";
     run.s.h.bucket?.objects.delete(`${PREFIXES.replica}gen/${promoted}/applied.json`);
-    await pause(1200);
+    await passTime(1200);
     const before = stops(run.s);
     const back = await continueRun(run.s, run.runId, "update rollback", { answers: { "rollback-accepted": "prod" } });
     const refused = await rollbackCommand(back.ctx, back.run);

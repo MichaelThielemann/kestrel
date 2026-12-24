@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import { useVirtualTime } from "./harness.fixture.ts";
 import { readUpdateRun } from "./journal.ts";
 import { resume } from "./resume.ts";
 import { rollbackCommand } from "./rollback.ts";
@@ -7,7 +8,7 @@ import { nextCommand } from "./status.ts";
 import { UPDATE_EXIT, type VerifyResult } from "./types.ts";
 import { concludeVerify } from "./verify.ts";
 
-vi.setConfig({ maxConcurrency: 20 });
+useVirtualTime();
 
 const COMMANDS = ["update deploy", "update resume"] as const;
 const RELEASES = ["still runs", "stopped in order", "crashed", "stopped in order, then runs again", "stopped in order twice", "stopped in order, then crashed", "never started"] as const;
@@ -148,14 +149,14 @@ describe("the automatic rollback after a failed verification, by the command tha
     for (const { release, saved } of inOrder) expect(EXPECTED[release][saved]?.["update resume"]).toBe(EARLIER);
   });
 
-  it.concurrent.each(combinations.filter(({ release, saved }) => impossible(release, saved) === null))("$command, release $release, saved $saved", { timeout: 60_000 }, async ({ command, release, saved }) => {
+  it.each(combinations.filter(({ release, saved }) => impossible(release, saved) === null))("$command, release $release, saved $saved", async ({ command, release, saved }) => {
     expect(await outcomeOf(command, release, saved)).toBe(EXPECTED[release][saved]?.[command]);
   });
 
   it.each([
     ["keeps stopping in order", true, /the replica still shows the seal of \S+Z, which was there before this stop, and the release left no other, so what it saved after that is not known and in no backup$/],
     ["keeps crashing", false, /the release left no seal when it stopped, so what it saved after its last shipped segment of \S+Z is not known and in no backup$/],
-  ])("names update rollback and the answer it needs first for a release that %s, and goes back with it", { timeout: 60_000 }, async (_what, teardown, why) => {
+  ])("names update rollback and the answer it needs first for a release that %s, and goes back with it", async (_what, teardown, why) => {
     const s = await createScenario({ from: { renders: false }, to: { renders: false }, update: { syncWindowSeconds: 30, sealTimeoutSeconds: 1 } });
     try {
       const { ctx, runId } = await deployUntil(s, "start");

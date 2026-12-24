@@ -1,5 +1,6 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { afterEach, beforeEach, vi } from "vitest";
 import { updateSettings, loadEnvironments, type UpdateSettings } from "../environments.ts";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { Journal } from "../journal.ts";
@@ -7,6 +8,7 @@ import { hex } from "../layout.ts";
 import { MemoryBucket, memoryStore } from "../memoryStore.ts";
 import type { FailureNotes } from "../errors.ts";
 import type { Output } from "../output.ts";
+import type { PollOptions } from "../replica.ts";
 import { Redactor } from "../redact.ts";
 import type { ObjectStore } from "../store.ts";
 import { createWorkspace } from "../workspace.ts";
@@ -27,6 +29,26 @@ export interface UpdateHarnessOptions {
   production?: boolean;
   /** The `update` block of the environment, merged over the defaults; the waits default to one second. */
   update?: Partial<UpdateSettings>;
+}
+
+/**
+ * Lets every test of the file run on a `Date` that only waits move: the contexts of an {@link UpdateHarness} wait with
+ * {@link passTime}, so a window of the tool ends after the waits it counts, never because the machine is slow, and takes
+ * no time. A test of a wait that something else ends calls `vi.useRealTimers()` before it builds its harness.
+ */
+export function useVirtualTime(): void {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+}
+
+/** Moves the `Date` of {@link useVirtualTime} on by `ms`. */
+export async function passTime(ms: number): Promise<void> {
+  vi.advanceTimersByTime(Math.ceil(ms));
+  await new Promise((done) => setImmediate(done));
 }
 
 /** What {@link UpdateHarness.context} varies per command. */
@@ -60,6 +82,8 @@ export interface UpdateHarness {
   /** The directory the update stages; the target knows it as the `to` release. */
   releaseDir: string;
   output: CollectedOutput;
+  /** How the contexts read the store again. */
+  poll: PollOptions;
   /** A context for one command; for a new run it records the opening `run` record first. */
   context(options?: ContextOptions): Promise<UpdateContext>;
   dispose(): Promise<void>;
@@ -90,6 +114,7 @@ export function createUpdateHarness(options: UpdateHarnessOptions = {}): UpdateH
   writeFileSync(join(root, "kestrel.environments.json"), JSON.stringify(environments, null, 2));
   const output: CollectedOutput = { info: [], warn: [], error: [], hints: [] };
   const workspaces: Array<{ dispose(): void }> = [];
+  const poll: PollOptions = { delayMs: 5, attempts: 200, ...(vi.isFakeTimers() ? { sleep: passTime } : {}) };
   return {
     root,
     bucket,
@@ -97,6 +122,7 @@ export function createUpdateHarness(options: UpdateHarnessOptions = {}): UpdateH
     target,
     releaseDir,
     output,
+    poll,
     async context(ctxOptions = {}) {
       const env = loadEnvironments(root).prod;
       if (env === undefined) throw new Error("the harness environment is missing");
@@ -127,7 +153,7 @@ export function createUpdateHarness(options: UpdateHarnessOptions = {}): UpdateH
         journal,
         tool: { name: "@michaelthielemann/kestrel-ops", version: "0.0.0-test" },
         project: { versions: {}, lockfileSha256: null },
-        poll: { delayMs: 5, attempts: 200 },
+        poll,
         readyTimeoutMs: 1000,
         update: updateSettings(env),
         release: { dir: releaseDir, projectDir: root, versions: toRelease.versions, lockfileSha256: null },

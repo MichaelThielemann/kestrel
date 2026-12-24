@@ -85,6 +85,7 @@ async function migrateCopy(ctx: UpdateContext, cutover: string, file: string): P
   await downloadDb(ctx, manifest, file);
   const db = new DatabaseSync(file);
   try {
+    db.exec("PRAGMA synchronous = OFF");
     const rows = boundaryCast<Array<{ id: string; key: string; filename: string }>>(db.prepare(`SELECT "id", "key", "filename" FROM media_items ORDER BY "id"`).all(), "host");
     for (const row of rows) {
       const to = `${CONVERTED_PREFIX}${row.id}/${row.filename}`;
@@ -202,7 +203,7 @@ export async function deployUntil(scenario: Scenario, until: DeployStep, options
 
 /** Update run `runId` as its journal in the scenario's store shows it. */
 export function runOf(scenario: Scenario, runId: string): Promise<UpdateRun> {
-  return readUpdateRun({ backups: scenario.h.store, location: LOCATION, poll: { delayMs: 5, attempts: 200 } }, runId);
+  return readUpdateRun({ backups: scenario.h.store, location: LOCATION, poll: scenario.h.poll }, runId);
 }
 
 /**

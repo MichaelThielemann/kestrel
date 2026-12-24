@@ -160,6 +160,7 @@ export class FakeApp implements Target {
     if (this.sealing) await this.startThroughModule();
     else await this.startOnImpl();
     this.db = new DatabaseSync(this.file);
+    this.db.exec("PRAGMA synchronous = OFF");
     this.db.exec("PRAGMA journal_mode = WAL");
     for (const sql of TABLES) this.db.exec(sql);
     if (this.sealing) await this.boot();

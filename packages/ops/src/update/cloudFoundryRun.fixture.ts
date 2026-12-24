@@ -333,7 +333,7 @@ export class CloudFoundryRun {
       storage: { bucket: "kestrel-test", ...(credentials ? { credentials: { accessKeyId: { env: "RUN_ACCESS_KEY" }, secretAccessKey: { env: "RUN_SECRET_KEY" } } } : {}) },
       app: { replicaPrefix: RUN_PREFIXES.replica, mediaPrefix: RUN_PREFIXES.media, deliveryPrefix: RUN_PREFIXES.delivery, derivedPrefixes: [RUN_PREFIXES.derived] },
       backups: { prefix: RUN_LOCATION },
-      update: { release: { dir: `releases/${release}` }, sealTimeoutSeconds: 2, syncWindowSeconds: 3, renderTimeoutSeconds: 3, readyTimeoutSeconds: 4, ...update },
+      update: { release: { dir: `releases/${release}` }, sealTimeoutSeconds: 2, syncWindowSeconds: 30, renderTimeoutSeconds: 3, readyTimeoutSeconds: 4, ...update },
     };
     writeFileSync(join(this.root, "kestrel.environments.json"), JSON.stringify({ environments: { prod: environment } }, null, 2));
   }

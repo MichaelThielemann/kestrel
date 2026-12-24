@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { listBackups } from "../backup.ts";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { fromJsonl, keys, type SiteEntry } from "../layout.ts";
@@ -8,6 +8,7 @@ import { listGenerations, markerKey } from "../replica.ts";
 import { sha256 } from "../sqlite.ts";
 import { stableList, type ObjectStore } from "../store.ts";
 import { accept } from "./accept.ts";
+import { useVirtualTime } from "./harness.fixture.ts";
 import { reportOf, ROLLBACK_GUARD_STEP, RUN_STEP } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
 import { resume } from "./resume.ts";
@@ -16,6 +17,8 @@ import { previousReleaseStart, rollback, rollbackCommand } from "./rollback.ts";
 import { nextCommand } from "./status.ts";
 import { acceptRun, blobsOf, continueRun, createScenario, deployUntil, guardStarts, newestOrigin, rowsOf, runOf, type Scenario, type ScenarioOptions } from "./scenario.fixture.ts";
 import { UPDATE_EXIT, type UpdateRecord } from "./types.ts";
+
+useVirtualTime();
 
 const scenarios: Scenario[] = [];
 afterEach(async () => {
@@ -179,7 +182,8 @@ describe("rolling an update back", () => {
   });
 
   it("waits for the seal of the stopped release before it promotes the cutover backup again", async () => {
-    const s = await scenario({ from: { runtime: "6.0.0", renders: false }, to: { runtime: "6.1.0" } });
+    vi.useRealTimers();
+    const s = await scenario({ from: { runtime: "6.0.0", renders: false }, to: { runtime: "6.1.0" }, update: { sealTimeoutSeconds: 10 } });
     const deployed = await deployUntil(s, "verify");
     expect(deployed.end.verdict).toBe("passed");
     s.h.target.sealDelayMs = 300;
@@ -200,7 +204,8 @@ describe("rolling an update back", () => {
   });
 
   it("waits for the seal of the started release although the target reports an older installation", async () => {
-    const s = await scenario({ from: { runtime: "6.0.0", renders: false }, to: { runtime: "6.1.0" } });
+    vi.useRealTimers();
+    const s = await scenario({ from: { runtime: "6.0.0", renders: false }, to: { runtime: "6.1.0" }, update: { sealTimeoutSeconds: 10 } });
     const deployed = await deployUntil(s, "verify");
     expect(deployed.end.verdict).toBe("passed");
     s.h.target.sealDelayMs = 300;
@@ -214,7 +219,8 @@ describe("rolling an update back", () => {
   });
 
   it("asks no unsealed-stop question in update rollback when the target reports an older installation than the started release", async () => {
-    const s = await scenario({ from: { runtime: "6.0.0", renders: false }, to: { runtime: "6.1.0" } });
+    vi.useRealTimers();
+    const s = await scenario({ from: { runtime: "6.0.0", renders: false }, to: { runtime: "6.1.0" }, update: { sealTimeoutSeconds: 10 } });
     const deployed = await deployUntil(s, "verify");
     s.h.target.sealDelayMs = 300;
     s.h.target.reported = { "@michaelthielemann/kestrel": "5.8.1", "@michaelthielemann/kestrel-replication-sqlite": "5.8.1" };

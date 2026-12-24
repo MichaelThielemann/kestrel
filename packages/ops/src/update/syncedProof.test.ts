@@ -7,13 +7,15 @@ import { MemoryBucket, memoryStore } from "../memoryStore.ts";
 import { listGenerations } from "../replica.ts";
 import { sha256File } from "../sqlite.ts";
 import { deploy } from "./deploy.ts";
-import { createUpdateHarness, type UpdateHarness } from "./harness.fixture.ts";
+import { createUpdateHarness, passTime, useVirtualTime, type UpdateHarness } from "./harness.fixture.ts";
 import { readUpdateRun } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
 import { planHash, versionSet } from "./plan.ts";
 import { replicaLag } from "./replicaLag.ts";
 import { rollbackCommand } from "./rollback.ts";
 import { UPDATE_EXIT, type MigrateInput, type MigrateResult, type UpdateContext, type UpdatePlan, type UpdateReceipt, type VerifyResult } from "./types.ts";
+
+useVirtualTime();
 
 const harnesses: UpdateHarness[] = [];
 afterEach(async () => {
@@ -200,7 +202,7 @@ describe("an update whose release syncs while nobody saves anything", { timeout:
         migrateCopy,
         verify: async () => {
           await h.target.app?.sync();
-          await new Promise((done) => setTimeout(done, 1200));
+          await passTime(1200);
           await verify(h);
           return FAILED;
         },

@@ -5,10 +5,12 @@ import { ROLLBACK_GUARD_STEP } from "./journal.ts";
 import { resume } from "./resume.ts";
 import { rollbackCommand } from "./rollback.ts";
 import { waitForSeal } from "./seal.ts";
-import type { UpdateHarnessOptions } from "./harness.fixture.ts";
+import { useVirtualTime, type UpdateHarnessOptions } from "./harness.fixture.ts";
 import { continueRun, createScenario, deployUntil, guardStarts, rowsOf, runOf, scenarioContinue, type Scenario } from "./scenario.fixture.ts";
 import { nextCommand } from "./status.ts";
 import { UPDATE_EXIT, type DeployStep, type VerifyResult, type VerifyVerdict } from "./types.ts";
+
+useVirtualTime();
 
 const scenarios: Scenario[] = [];
 afterEach(async () => {

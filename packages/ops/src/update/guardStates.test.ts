@@ -1,15 +1,16 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { listBackups } from "../backup.ts";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { keys } from "../layout.ts";
 import { listGenerations, type Generation } from "../replica.ts";
+import { useVirtualTime } from "./harness.fixture.ts";
 import { ROLLBACK_GUARD_STEP } from "./journal.ts";
 import { resume } from "./resume.ts";
 import { rollbackCommand } from "./rollback.ts";
 import { continueRun, createScenario, deployUntil, type Scenario } from "./scenario.fixture.ts";
 import { UPDATE_EXIT, type UpdateContext } from "./types.ts";
 
-vi.setConfig({ maxConcurrency: 20 });
+useVirtualTime();
 
 const GUARDS = ["none", "done", "failed", "killed before its stop", "killed inside its stop", "killed after its stop"] as const;
 const APPS = ["not started", "the previous release", "the new release"] as const;
@@ -192,7 +193,7 @@ describe("update resume after a rollback that broke, by the second attempt, the 
     expect(unseen.map(({ guard, saved }) => `${guard} | ${saved}`).filter((row, i, rows) => rows.indexOf(row) === i)).toEqual(["none | an unsynced page"]);
   });
 
-  it.concurrent.each(combinations.filter(({ app, saved, seal }) => impossible(app, saved, seal) === null))("second attempt $guard, app $app, saved $saved, seal $seal", { timeout: 60_000 }, async ({ guard, app, saved, seal }) => {
+  it.each(combinations.filter(({ app, saved, seal }) => impossible(app, saved, seal) === null))("second attempt $guard, app $app, saved $saved, seal $seal", async ({ guard, app, saved, seal }) => {
     expect(await outcomeOf(guard, app, saved, seal)).toBe(expected(guard, app, saved, seal));
   });
 });

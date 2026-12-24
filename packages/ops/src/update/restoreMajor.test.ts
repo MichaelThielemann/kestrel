@@ -2,9 +2,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createBackup, listBackups, readManifest } from "../backup.ts";
 import { OpsError } from "../errors.ts";
 import { restoreBackup } from "../restore.ts";
+import { useVirtualTime } from "./harness.fixture.ts";
 import { rollbackCommand } from "./rollback.ts";
 import { continueRun, createScenario, deployUntil, runOf, type Scenario } from "./scenario.fixture.ts";
 import { UPDATE_EXIT } from "./types.ts";
+
+useVirtualTime();
 
 const scenarios: Scenario[] = [];
 afterEach(async () => {

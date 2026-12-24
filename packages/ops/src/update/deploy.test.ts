@@ -17,7 +17,7 @@ import { abort } from "./abort.ts";
 import { accept } from "./accept.ts";
 import { continueDeploy, deploy } from "./deploy.ts";
 import { fakeRelease } from "./fakeUpdateTarget.fixture.ts";
-import { createUpdateHarness, type UpdateHarness, type UpdateHarnessOptions } from "./harness.fixture.ts";
+import { createUpdateHarness, passTime, useVirtualTime, type UpdateHarness, type UpdateHarnessOptions } from "./harness.fixture.ts";
 import { latestDeployRun, readUpdateRun } from "./journal.ts";
 import { resume } from "./resume.ts";
 import { rollback, rollbackCommand } from "./rollback.ts";
@@ -47,6 +47,8 @@ vi.mock("../sqlite.ts", async (importOriginal) => {
     },
   };
 });
+
+useVirtualTime();
 
 const harnesses: UpdateHarness[] = [];
 afterEach(async () => {
@@ -561,6 +563,7 @@ describe("the versions the cutover backup records", { timeout: 30_000 }, () => {
   });
 
   it("records no major and warns when the running versions are unknown and the stopped replica carries no seal", async () => {
+    vi.useRealTimers();
     const s = await scenario({ update: { sealTimeoutSeconds: 1 } }, false);
     await receiptFor(s.ctx);
     const describe = s.h.target.describe.bind(s.h.target);
@@ -578,6 +581,7 @@ describe("the versions the cutover backup records", { timeout: 30_000 }, () => {
   const later: ModuleStorage = { module: "media/default", version: "6.1.0", convertsFrom: "5.0.0", migrations: [{ id: "media-default:later-layout", introducedIn: "6.1.0", kind: "auto", blobWrites: false, summary: "rewrites rows", detect: async () => ok({ pending: 2, sample: [] }), plan: async () => ok({ counts: {}, notes: [] }), apply: async () => ok({ counts: {}, notes: [] }) }] };
 
   async function runningSixWithUnknownVersions(stored: string | null, kestrelVersion: string | null = null): Promise<Scenario> {
+    vi.useRealTimers();
     storages.list = [later];
     const s = await scenario({ from: { runtime: "6.0.0", kestrelVersion }, update: { sealTimeoutSeconds: 10 } }, false);
     if (stored !== null) {
@@ -709,7 +713,7 @@ describe("continuing an interrupted deploy", { timeout: 30_000 }, () => {
     const run = await readUpdateRun(s.ctx, s.ctx.run.id);
     expect(run.state).toBe("verifying");
     expect((await s.h.target.status()).state).toBe("started");
-    await new Promise((done) => setTimeout(done, 1500));
+    await passTime(1500);
     const ctx = await s.h.context({ run, answers: ANSWERS, steps: { rollback: s.steps.rollback, retire: s.steps.retire } });
     const outcome = await continueDeploy(ctx, run);
     expect(outcome.exitCode, outcome.message).toBe(0);

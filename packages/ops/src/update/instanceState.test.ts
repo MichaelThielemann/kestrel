@@ -11,7 +11,7 @@ import { sha256File } from "../sqlite.ts";
 import { abort } from "./abort.ts";
 import { BUILT_RELEASE } from "./builtRelease.fixture.ts";
 import { deploy } from "./deploy.ts";
-import { createUpdateHarness, type UpdateHarness } from "./harness.fixture.ts";
+import { createUpdateHarness, useVirtualTime, type UpdateHarness } from "./harness.fixture.ts";
 import { contentTables } from "./instanceStateTables.ts";
 import { readUpdateRun } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
@@ -19,6 +19,8 @@ import { planHash, versionSet } from "./plan.ts";
 import { resume } from "./resume.ts";
 import { rollbackCommand } from "./rollback.ts";
 import { UPDATE_EXIT, type MigrateInput, type MigrateResult, type UpdateContext, type UpdateOutcome, type UpdatePlan, type UpdateReceipt, type UpdateRun, type VerifyResult } from "./types.ts";
+
+useVirtualTime();
 
 const harnesses: UpdateHarness[] = [];
 afterEach(async () => {
