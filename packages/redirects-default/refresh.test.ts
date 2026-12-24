@@ -137,21 +137,22 @@ describe("redirects/default: exports at the same time", () => {
 describe("redirects/default: wiring of the requests", () => {
   const empty = z.object({}).strict();
   const provider = (name: string, contract: ModuleDefinition["provides"][number], instance: () => unknown): ModuleDefinition => ({ name, provides: [contract], requires: [], configSchema: empty, setup: async () => instance() });
+  const raised: string[] = [];
   const bus: ModuleDefinition = {
     name: "events/recording",
     provides: [EVENTS],
     requires: [],
     configSchema: empty,
-    setup: async () => ({ emit: async () => {}, on: () => () => {} }),
+    setup: async () => ({ emit: async (name: string) => void raised.push(name), on: () => () => {} }),
     triggers: { event: () => () => {} },
   };
   const REQUEST = definePipeline({ name: "pathsMovedRedirects", steps: ["redirects.recordMoves", "redirects.requestRefresh"] });
   const REFRESH = definePipeline({ name: "refreshRedirects", steps: ["redirects.skipCurrent", "redirects.export"] });
 
-  function bootWith(options: { events: boolean; triggers: TriggerConfig[] }): Promise<Kestrel> {
+  function bootWith(options: { events: boolean; triggers: TriggerConfig[]; blobs?: Blobstore }): Promise<Kestrel> {
     const modules: Record<string, ModuleDefinition> = {
       "./content": provider("content/default", CONTENT, () => contentWith([])),
-      "./blobs": provider("blobstore/memory", BLOBSTORE, memoryBlobs),
+      "./blobs": provider("blobstore/memory", BLOBSTORE, () => options.blobs ?? memoryBlobs()),
       "./db": provider("persistence/memory", PERSISTENCE, createFakePersistence),
       ...(options.events ? { "./events": bus } : {}),
       "./redirects": module,
@@ -182,6 +183,28 @@ describe("redirects/default: wiring of the requests", () => {
     const trigger = { kind: "cron", name: "test" } as const;
     expect((await kestrel.run("refreshRedirects", { trigger })).result).toEqual({ redirects: { rules: 0, skipped: [], skippedRules: [] } });
     expect((await kestrel.run("refreshRedirects", { trigger })).result).toEqual({ skipped: "current" });
+    await kestrel.stop();
+  });
+
+  it("writes the file on the next cron run after a write that failed, without another request", async () => {
+    const blobs = memoryBlobs();
+    const kestrel = await bootWith({ events: true, triggers: [STALE, CRON], blobs });
+    const cron = { trigger: { kind: "cron", name: "*/5 * * * *" } } as const;
+    expect((await kestrel.run("refreshRedirects", cron)).status).toBe(200);
+    expect((await kestrel.run("refreshRedirects", cron)).result).toEqual({ skipped: "current" });
+    raised.length = 0;
+    expect((await kestrel.run("pathsMovedRedirects", { trigger: { kind: "event", name: "site.pathsMoved" }, payload: { moves: [moved("p1", "/a", "/b", 1)] } })).status).toBe(200);
+
+    const put = blobs.put.bind(blobs);
+    blobs.put = async () => err(failure("TRANSIENT", "blobstore: timeout"));
+    expect((await kestrel.run("refreshRedirects", { trigger: { kind: "event", name: REDIRECTS_STALE } })).status).toBe(503);
+    expect(blobs.text()).toBe("[]");
+    blobs.put = put;
+
+    expect((await kestrel.run("refreshRedirects", cron)).status).toBe(200);
+    expect(blobs.text()).toContain('"/b"');
+    expect(raised).toEqual([REDIRECTS_STALE]);
+    expect((await kestrel.run("refreshRedirects", cron)).result).toEqual({ skipped: "current" });
     await kestrel.stop();
   });
 });

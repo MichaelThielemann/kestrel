@@ -671,11 +671,12 @@ for (const redirectedFiles of ["keep", "remove"] as const) {
 }
 
 describe.each(["direct", "queue"] as const)("minimal example: a new page under a path a rule redirects (%s)", (mode) => {
-  it("stays withheld", async () => {
+  it("stays withheld, and the rule is in redirects.json when its save is answered", async () => {
     const example = await bootExample({ mode });
     try {
       const { token } = await seed(example);
       await call(example, "setRedirects", { token, body: { rules: [{ from: "/neu", to: "/programm" }] } });
+      expect(JSON.parse(readFileSync(join(example.site, "redirects.json"), "utf8"))).toContainEqual(expect.objectContaining({ from: "/neu", target: "/programm" }));
       await call(example, "createPage", { token, body: { slug: "neu", title: "Neu", status: "published" } });
       await settled(example);
       expect(page(example, "/neu")).toBeNull();
