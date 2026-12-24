@@ -582,12 +582,13 @@ outputs (ids, hashes, counts) under `runs/<run>/`, mirrored into the local worki
 mode 0700, removed after the run unless `--keep`.
 
 SIGINT or SIGTERM (Ctrl-C, or a CI job that is cancelled or times out) ends a writing command at its next
-store operation, or at once while it waits at a question or for the local start of a release, with exit 1 and
-`interrupted by <signal>`. What a
+store operation, or at once while it waits at a question, with exit 1 and `interrupted by <signal>`. While it waits for
+the local start of a release it ends that release first, which takes 10 s when the release ignores `SIGTERM`. What a
 failure at that point does then happens: a frozen backup, or a restore that has not changed the store yet,
 starts the app again, and the run releases its lock and ends its journal. A command that stops the app looks for a
 signal once more right before the stop, so one that arrived until then stops nothing, and the message says so. A second
-signal ends the process at once.
+signal ends the process at once, with exit 130 after SIGINT and 143 after SIGTERM: none of that happens then, and the
+lock stays, so the next command needs `--break-lock`.
 
 ## Testing
 `@michaelthielemann/kestrel-ops/testing` exports `MemoryBucket` and `memoryStore`, an in-memory object store

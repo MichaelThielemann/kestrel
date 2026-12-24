@@ -13,10 +13,12 @@ export type HolderMessage = { pid: number } | { ended: string };
  * The script of the process that holds a local start, for `node -e` with an IPC channel. It starts the
  * {@link HeldRelease} it gets in a process group of its own, whose stderr is its own, and reports a
  * {@link HolderMessage}. Once the channel closes or the release ended, it ends the release with `SIGTERM`, then what is
- * left of the group, all of it with `SIGKILL` after 10 s, and exits.
+ * left of the group, all of it with `SIGKILL` after 10 s, and exits. A process of the group that ended and is not
+ * reaped, as in a container whose first process reaps nothing, does not count as left where `/proc` shows it.
  */
 export const HOLDER_SCRIPT = `
 const { spawn } = require("node:child_process");
+const { readdirSync, readFileSync } = require("node:fs");
 const GRACE_MS = 10000;
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const tell = (message) => new Promise((done) => (process.connected ? process.send(message, () => done()) : done()));
@@ -26,6 +28,22 @@ process.once("message", ({ command, args, dir, env }) => {
   const signalGroup = (signal) => {
     try {
       return process.kill(-release.pid, signal);
+    } catch {
+      return false;
+    }
+  };
+  const statOf = (pid) => {
+    try {
+      const stat = readFileSync("/proc/" + pid + "/stat", "utf8");
+      return stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    } catch {
+      return [];
+    }
+  };
+  const onlyZombies = () => {
+    try {
+      const states = readdirSync("/proc").filter((name) => Number(name) > 0).map(statOf).filter((stat) => Number(stat[2]) === release.pid).map((stat) => stat[0]);
+      return states.length > 0 && states.every((state) => state === "Z");
     } catch {
       return false;
     }
@@ -41,7 +59,7 @@ process.once("message", ({ command, args, dir, env }) => {
     setTimeout(() => signalGroup("SIGKILL"), GRACE_MS);
     await ended;
     signalGroup("SIGTERM");
-    while (signalGroup(0) && Date.now() < until) await wait(20);
+    while (signalGroup(0) && !onlyZombies() && Date.now() < until) await wait(20);
     process.exit();
   };
   let ending;

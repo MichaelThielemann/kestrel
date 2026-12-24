@@ -1020,7 +1020,9 @@ was stopped, the refusal names that address: another process answers there, one 
 command left running.
 
 A local start leaves no process behind, also when the tool itself is killed: the release and the processes it started in
-its process group get `SIGTERM`, and `SIGKILL` 10 s later.
+its process group get `SIGTERM`, and `SIGKILL` 10 s later. A process between the tool and the release sees to that; only
+when both are killed with `SIGKILL`, the release goes on, with its port and the database copy open, until it is ended by
+hand.
 
 `localBoot` is required for `update prepare` and `update deploy`: besides the content migrations, the release is started
 through it on a throw-away copy of the data to check what is stored against what the release declares. The start gets

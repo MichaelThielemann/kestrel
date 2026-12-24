@@ -36,6 +36,16 @@ const { ctx, boot, input } = JSON.parse(process.argv[2]);
 await startLocally({ ...ctx, redactor: new Redactor() }, boot, input);
 `;
 
+const UNREAPED = `sleep 0.3 &
+echo "$$ $!" > unreaped.txt
+exec setsid sleep 40
+`;
+
+const UNREAPED_SCRIPT = `/bin/sh unreaped.sh &
+while ! [ -s unreaped.txt ]; do :; done
+exec /bin/sh start.sh
+`;
+
 const COMMANDS = { "the release itself": ["node", "release.mjs"], "a start script": ["/bin/sh", "start.sh"] } as const;
 
 function release(env: Record<string, string> = {}, command: readonly string[] = COMMANDS["the release itself"], timeoutSeconds = 40) {
@@ -43,10 +53,12 @@ function release(env: Record<string, string> = {}, command: readonly string[] = 
   dirs.push(dir);
   writeFileSync(join(dir, "release.mjs"), RELEASE);
   writeFileSync(join(dir, "start.sh"), START_SCRIPT);
+  writeFileSync(join(dir, "unreaped.sh"), UNREAPED);
+  writeFileSync(join(dir, "start-unreaped.sh"), UNREAPED_SCRIPT);
   writeFileSync(join(dir, "tool.mjs"), TOOL);
   const boot: LocalBootConfig = { command: [...command], dir: ".", env: { PORT: "{port}", NODE: process.execPath, ...env }, readyPath: "/", timeoutSeconds };
   const input = { database: join(dir, "db.sqlite"), blobsDir: join(dir, "blobs"), element: "content-migrations" };
-  const ctx = { release: { dir }, host: {}, runId: "run-1" };
+  const ctx = { release: { dir }, host: {}, update: {}, runId: "run-1" };
   const processes = (): Array<{ pid: number; parent: number }> =>
     existsSync(join(dir, "pids.txt")) ? readFileSync(join(dir, "pids.txt"), "utf8").trim().split("\n").map((line) => ({ pid: Number(line.split(" ")[0]), parent: Number(line.split(" ")[1]) })) : [];
   return {
@@ -102,6 +114,21 @@ describe("a local start of the release", () => {
       await gone(processes, 15_000);
     });
     await Promise.all([...ready, ...waiting]);
+  });
+
+  it.runIf(process.platform === "linux").each(["ends", "goes on"])("waits for no process of the release that ended and is not reaped, as in a container whose first process reaps nothing (the server %s at SIGTERM)", async (onSigterm) => {
+    const { dir, start, started } = release({ READY: "yes", ON_SIGTERM: onSigterm }, ["/bin/sh", "start-unreaped.sh"]);
+    const from = Date.now();
+    await start();
+    const took = Date.now() - from;
+    const [parent = 0, ended = 0] = readFileSync(join(dir, "unreaped.txt"), "utf8").split(" ").map(Number);
+    try {
+      expect(readFileSync(`/proc/${ended}/stat`, "utf8")).toMatch(/\) Z /);
+      expect((await started(2)).filter(alive)).toEqual([]);
+      if (onSigterm === "ends") expect(took).toBeLessThan(8000);
+    } finally {
+      process.kill(parent, "SIGKILL");
+    }
   });
 
   it("ends at once when the run is interrupted", async () => {

@@ -6,7 +6,8 @@ import { DatabaseSync } from "node:sqlite";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { messageOf, OpsError } from "../errors.ts";
-import { fixedText, literal } from "../redact.ts";
+import { fixedText, literal, Redactor } from "../redact.ts";
+import { secretEnvNames, secretValues } from "../secrets.ts";
 import { tables } from "../sqlite.ts";
 import { HOLDER_SCRIPT, type HeldRelease, type HolderMessage } from "./localStartHolder.ts";
 import type { UpdateContext } from "./types.ts";
@@ -219,7 +220,9 @@ async function startOn(port: number, url: string, ctx: UpdateContext, boot: Loca
     const listens = await (ctx.interrupt?.race(answered) ?? answered);
     return listens ? Date.now() - started : null;
   } catch (error) {
-    const last = ctx.redactor.apply(lastOutput(stderr));
+    const secrets = new Redactor();
+    for (const value of secretValues(env, secretEnvNames(ctx.host, ctx.update))) secrets.add(value);
+    const last = ctx.redactor.apply(secrets.apply(lastOutput(stderr)));
     if (last !== "" && error instanceof OpsError) throw new OpsError(`${error.message}; its last output: ${last}`, error.exitCode, error.element, { cause: error });
     throw error;
   } finally {

@@ -2029,8 +2029,11 @@ section and later are checked against the rule reference.
   shown, for a crash of Node the end of its dump.
 - `kestrel-ops`: a local start of a release (`update.localBoot`) leaves no process behind. The release went on, with its port
   and the database copy open, when the tool was killed or a CI job was cut off, and the server behind a start script that
-  does not pass `SIGTERM` on went on after every start. A `SIGTERM` to the tool ends a run that waits for the local start at
-  once, as Ctrl-C does.
+  does not pass `SIGTERM` on went on after every start. A signal to the tool ends the release and then the run, and after the
+  stop of the app `kestrel update resume` continues that run. Ctrl-C, which ended the release too, counted as a failed step
+  there, so `update resume` rolled back, and a `SIGTERM` took effect only once the local start was over.
+- `kestrel-ops`: the refusal that quotes the last output of a local start masks the values of its secret variables, those
+  the host or `update.secretEnvNames` lists and those whose name contains `SECRET`, `TOKEN`, `PASSWORD`, `KEY` or `HASH`.
 
 ## 6.1.0 – 2026-12-12
 

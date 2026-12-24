@@ -189,6 +189,14 @@ describe("content migrations through a local start of the release", () => {
     expect(ports()).not.toContain(taken);
   });
 
+  it("masks the secrets of the local start in the output it quotes, and nothing else", async () => {
+    const { h, database, blobsDir } = setup({ SESSION_SECRET: "of-the-environment" });
+    writeFileSync(join(h.releaseDir, "stand-in.mjs"), 'console.error(["SESSION_SECRET", "SITE_LOGIN", "SITE_MODE"].map((name) => name + "=" + process.env[name]).join(" ")); process.exit(1);');
+    const ctx = { ...(await h.context()), host: { secretEnvNames: ["SITE_LOGIN"], localBootEnv: { SITE_LOGIN: "of-the-host", SITE_MODE: "static" } } };
+    await expect(runContentMigrations(ctx, { database, blobsDir, expected: ["count-hits"] })).rejects.toThrow("; its last output: SESSION_SECRET=[redacted] SITE_LOGIN=[redacted] SITE_MODE=static");
+    expect(ctx.redactor.apply("of-the-environment of-the-host")).toBe("of-the-environment of-the-host");
+  });
+
   it("names another process that answered in place of the release as the cause of a migration that is missing", async () => {
     const { h, database, blobsDir, ports } = setupTaken(0, "ends", NEVER_LISTENS);
     const run = runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"] }).catch((caught: unknown) => caught);

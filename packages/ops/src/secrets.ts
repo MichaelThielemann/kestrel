@@ -18,10 +18,17 @@ export function secretEnvNames(host: HostFacts | undefined, update: UpdateSettin
   return new Set([...(host?.secretEnvNames ?? []), ...(host?.storedDataSecretEnvNames ?? []), ...(update.secretEnvNames ?? [])]);
 }
 
+const isSecretName = (name: string, secretNames: ReadonlySet<string>): boolean => secretNames.has(name) || SECRET_NAME_PATTERN.test(name);
+
+/** The values of the variables in `env` that are secret by name, by the rule of {@link maskSecretEnv}. */
+export function secretValues(env: Readonly<Record<string, string>>, secretNames: ReadonlySet<string>): string[] {
+  return Object.entries(env).filter(([name]) => isSecretName(name, secretNames)).map(([, value]) => value);
+}
+
 /** Replaces the value of every secret variable in `env` by its fingerprint; a variable is secret by name, by a name the target already fingerprinted, or when it holds a credential of the tool. */
 export function maskSecretEnv(redactor: Redactor, recorded: Pick<RecordedConfiguration, "salt" | "env">, secretNames: ReadonlySet<string>): RecordedConfiguration["env"] {
   const env: RecordedConfiguration["env"] = {};
-  for (const [name, value] of Object.entries(recorded.env)) env[name] = "value" in value && (redactor.holds(value.value) || secretNames.has(name) || SECRET_NAME_PATTERN.test(name)) ? { fingerprint: fingerprintOf(recorded.salt, value.value) } : value;
+  for (const [name, value] of Object.entries(recorded.env)) env[name] = "value" in value && (redactor.holds(value.value) || isSecretName(name, secretNames)) ? { fingerprint: fingerprintOf(recorded.salt, value.value) } : value;
   return env;
 }
 
