@@ -15,7 +15,7 @@ export const SITE_REASONS = {
   publishedBelowLosePath: "published documents below would lose their path",
   cascadeTooLarge: "the save would move more paths than maxCascade",
   ownSlugMissing: "the document has no slug in the locale to publish",
-  translationIncomplete: "a required translated field is empty in the locale to publish",
+  translationIncomplete: "a translated field the locale needs is empty",
   incomplete: "a locale would go live with empty required translated fields; `gaps` names them",
   translationFieldsEmpty: "a locale would go live with empty translated fields, none of them required; the message names them",
   notMountable: "the collection cannot be mounted",

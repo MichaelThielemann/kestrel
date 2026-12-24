@@ -35,6 +35,11 @@ const ALL_OPTIONAL: ContentModel = {
   types: { pages: { kind: "multi", fields: { ...SHARED_STATUS.types.pages!.fields, slug: { type: "slug", localized: true }, title: { type: "text", localized: true }, summary: { type: "text", localized: true } } } },
 };
 
+const SHARED_SLUG: ContentModel = {
+  ...SHARED_STATUS,
+  types: { pages: { kind: "multi", fields: { ...SHARED_STATUS.types.pages!.fields, slug: { type: "slug", required: true }, summary: { type: "text", required: true, localized: true } } } },
+};
+
 const OPTIONAL_TITLE: ContentModel = {
   ...MODEL,
   types: { pages: { kind: "multi", fields: { ...MODEL.types.pages!.fields, title: { type: "text", localized: true } } } },
@@ -94,6 +99,8 @@ describe("site/default routed paths with requireTranslatedFields (the default): 
       total: 3,
     });
     expect(error.details?.fields).toHaveLength(1);
+    expect(error.message).toContain("empty: title, summary (en); summary (fr);");
+    expect(error.message).not.toContain("title among them");
   });
 
   it("refuses the save with a field error on the slug field that says how to fix it, and keeps the document as it was", async () => {
@@ -175,5 +182,46 @@ describe("site/default routed paths with requireTranslatedFields: false", () => 
     const off = await reads({ requireTranslatedFields: false });
     const on = await reads({ requireTranslatedFields: true });
     expect(on).toBe(off + 1);
+  });
+});
+
+describe("site/default a live language under the shared address that has none of its texts", () => {
+  async function published() {
+    const site = await routedSite({ model: SHARED_SLUG, routes });
+    const page = expectOk(await site.content.create("pages", { slug: "seite", title: "Seite", summary: "Kurz", status: "draft" }, { locale: "de" }));
+    expectOk(await site.content.update("pages", page.id, { title: "Page", summary: "Short" }, { locale: "en" }));
+    expectOk(await site.content.update("pages", page.id, { status: "published" }, { locale: "de" }));
+    return { ...site, id: page.id };
+  }
+
+  const gone = {
+    fields: [{ field: "slug", message: expect.stringContaining('"en" would stay live') as unknown, reason: "translationIncomplete", locale: "en" }],
+  };
+
+  it("refuses removing the translation without gaps and without asking to fill anything in", async () => {
+    const { content, id } = await published();
+    const error = expectErr(await content.removeTranslation("pages", id, "en"), "VALIDATION");
+    expect(error.details).toEqual(gone);
+    expect(error.message).not.toContain("required");
+    expect(error.hint).toBe("take the document offline first");
+  });
+
+  it("treats a save that empties every translated field as that removal", async () => {
+    const { content, id } = await published();
+    const error = expectErr(await content.update("pages", id, { title: null, summary: null }, { locale: "en" }), "VALIDATION");
+    expect(error.details).toEqual(gone);
+  });
+
+  it("names the gaps of a save that empties one of the fields", async () => {
+    const { content, id } = await published();
+    const error = expectErr(await content.update("pages", id, { summary: null }, { locale: "en" }), "VALIDATION");
+    expect(error.details).toMatchObject({ reason: "incomplete", gaps: [{ locale: "en", paths: ["/summary"], total: 1 }] });
+  });
+
+  it("names the gaps when a language that was never translated is published", async () => {
+    const { content } = await routedSite({ model: SHARED_SLUG, routes });
+    const page = expectOk(await content.create("pages", { slug: "seite", title: "Seite", summary: "Kurz", status: "draft" }, { locale: "de" }));
+    const error = expectErr(await content.update("pages", page.id, { status: "published" }, { locale: "de" }), "VALIDATION");
+    expect(error.details).toMatchObject({ reason: "incomplete", gaps: [{ locale: "en", paths: ["/title", "/summary"], total: 2 }] });
   });
 });

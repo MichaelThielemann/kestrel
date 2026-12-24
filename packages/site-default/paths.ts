@@ -2,14 +2,13 @@ import { randomUUID } from "node:crypto";
 import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { satisfiesFilter } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { err, failure, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { incompleteHint, incompleteIn, type JudgedDocument } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { blockedRemoval, blockersIn, type PathBlockers, claimedConcurrently } from "./blockers.ts";
 import { collectionNewlyOnHome, limitHint, treeRefusal } from "./parentRules.ts";
 import { descendants, liveWithoutSlug, lostRows, needsTranslation, translationBlockers, type TranslationBlockers } from "./translationRemoval.ts";
-import type { SiteReason } from "./reasons.ts";
+import { untitledRefusal } from "./untitledRefusal.ts";
 import { defaultLocaleKey, localeKeys, PATHS_MOVED, routesHash, tailOf, type Mounts, type Move, type Route, type RoutesConfig } from "./routes.ts";
 import {
   baseOfRows,
@@ -506,30 +505,10 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
   async function refuseLiveWithoutTitle(type: string, id: string, fresh: readonly Base[], written: string, current: readonly DocRow[], route: Route): Promise<void> {
     const stored = new Map(current.filter((r) => r.type === type && r.docId === id).map((r) => [r.locale, r.live]));
     const candidates = fresh.filter((b) => needsTranslation(b, defaultLocale) && (b.locale === written || stored.get(b.locale) !== true));
-    const fields = model.types[type]?.fields ?? {};
-    const untitled: JudgedDocument[] = [];
-    for (const base of candidates) {
-      const document = need(await content.get(type, id, localeOption(base.locale)), "content@1");
-      if (document?._translations?.[base.locale] !== false) continue;
-      const empty = Object.entries(fields).flatMap(([name, field]) => (typeof field === "object" && field.localized === true && (document[name] ?? null) === null ? [name] : []));
-      untitled.push({ locale: base.locale, document, only: empty });
-    }
-    const [first] = untitled;
-    if (first?.locale === undefined) return;
-    throw untitledRefusal(type, route, fields, first.locale, untitled, defaultLocale);
-  }
-
-  function untitledRefusal(type: string, route: Route, fields: Parameters<typeof incompleteIn>[0]["fields"], first: string, untitled: readonly JudgedDocument[], defaultLocale: string): Abort {
-    const locales = untitled.flatMap(({ locale }) => (locale === undefined ? [] : [`"${locale}"`])).join(" and ");
-    const those = untitled.length === 1 ? "that locale" : "those locales";
-    const incomplete = incompleteIn({ type, fields }, untitled);
-    if (incomplete === null) {
-      const reason: SiteReason = "translationFieldsEmpty";
-      const empty = untitled.map(({ locale, only }) => `${(only ?? []).join(", ")} (${locale})`).join("; ");
-      return fieldError(route.slugField, `publishing in ${locales} with its own slug needs every translated field of ${those} filled; empty: ${empty}`, "translationIncomplete", { locale: first }, { details: { reason }, hint: `fill those fields, or remove the slug in ${those}` });
-    }
-    const reason: SiteReason = "incomplete";
-    return fieldError(route.slugField, `publishing in ${locales} with its own slug needs the required translated fields of ${those}, the title among them; add them or remove the slug there`, "translationIncomplete", { locale: first }, { details: { reason, ...incomplete }, hint: `${incompleteHint(incomplete, [defaultLocale])}; or remove the slug in ${those}` });
+    const refusal = await untitledRefusal({ type, fields: model.types[type]?.fields ?? {} }, candidates.map((b) => b.locale), async (locale) => need(await content.get(type, id, localeOption(locale)), "content@1"), defaultLocale, (locale) => stored.get(locale) === true);
+    if (refusal === null) return;
+    const { message, locale, ...beside } = refusal;
+    throw fieldError(route.slugField, message, "translationIncomplete", { locale }, beside);
   }
 
   async function index(type: string, id: string, runId: string, written: string): Promise<{ moves: Move[] }> {
