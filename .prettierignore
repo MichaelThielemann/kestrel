@@ -1,0 +1,13 @@
+*
+!*/
+!*.ts
+!*.mts
+!*.js
+!*.mjs
+node_modules/
+dist/
+**/__fixtures__/
+**/fixtures/
+test-fixtures/
+examples/nginx-njs/
+packages/contracts/src/*.ts

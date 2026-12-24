@@ -9,6 +9,8 @@
   "scripts": {
     "start": "pnpm --filter kestrel-example-minimal start",
     "lint": "node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "zap": "node scripts/zap-scan.mjs",
@@ -27,7 +29,9 @@
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.5.0",
     "eslint": "^10.9.1",
+    "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-regexp": "^3.3.3",
+    "prettier": "^3.10.3",
     "typescript": "^5.5.4",
     "typescript-eslint": "^8.68.0",
     "vite": "^8.3.5",

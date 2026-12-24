@@ -98,7 +98,7 @@ config/pipeline files) and pnpm 11 (`corepack enable`).
 
 ```
 pnpm install
-pnpm lint && pnpm typecheck && pnpm test
+pnpm format:check && pnpm lint && pnpm typecheck && pnpm test
 pnpm start            # boots examples/minimal
 pnpm build            # emits dist/ (js + d.ts) for every package via tsc -b
 pnpm docs:generate    # rewrites the generated README sections and examples/minimal/manifest.json; CI runs docs:check

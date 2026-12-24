@@ -1,4 +1,5 @@
 import js from "@eslint/js";
+import prettier from "eslint-config-prettier";
 import regexp from "eslint-plugin-regexp";
 import tseslint from "typescript-eslint";
 
@@ -289,4 +290,5 @@ export default tseslint.config(
       ],
     },
   },
+  prettier,
 );
