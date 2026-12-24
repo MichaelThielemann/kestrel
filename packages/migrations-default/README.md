@@ -13,7 +13,19 @@ document count.
 Config: `migrations` (`{ id, collection, up }[]`, `id` matching `^[A-Za-z0-9][A-Za-z0-9._-]*$`,
 unique, `collection` naming a type in `content.model().types` — otherwise boot fails), `mode`
 (`"apply"` default, `"check"` fails boot with the boot error code `pending-migrations`, listing what's pending, `"off"` runs nothing at boot),
-`chunk` (paging size, default 50).
+`chunk` (paging size, default 50), `liveWhen` (default `{}`).
+
+`liveWhen: { pages: { field: "status", equals: "published" }, settings: true }` names per collection when a document
+is live: while the field holds the value, or with `true` always, for a single or a collection without a state. A
+migration that would put an empty required place into live content then fails, in the dry run and the real one, and
+`details.problems` name the places (`null`, `""` or `[]` in a required field, and with a `completeness@1` provider the
+places inside a field). What is live is what the document holds after the migration, so one that takes it offline passes
+and a draft may have gaps. A document that was live already may keep the gaps it had and gets no new ones. One the
+migration takes live is judged in all its required places: with a localized state field each language it takes live,
+with a state the languages share the default language and every translation it had. A field the languages share counts
+as long as one of them is live. A collection without an entry is not judged; what `content-default` refuses by itself
+(`rejectNullRequired`) is refused either way.
+Boot fails for a collection, field or option the model does not have.
 Steps: `migrations.list` (`{ applied, pending }`), `migrations.apply` (`payload.dry === true` reports
 changes without writing), `migrations.upgrade:<collection>`. The first two write `result` and read nothing. `apply` answers `CONFLICT` (409)
 while another `apply()` is already running, `MIGRATION_FAILED` (500) with the failing migration's
@@ -77,13 +89,14 @@ discovery of migration modules, a CLI — all a consumer concern.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-migrations-default` – module `migrations/default`: provides `migrations@1`; requires `content@1`, `persistence@2`, `events@1`; optional `validate@1`, `revisions@1`.
+`@michaelthielemann/kestrel-migrations-default` – module `migrations/default`: provides `migrations@1`; requires `content@1`, `persistence@2`, `events@1`; optional `completeness@1`, `validate@1`, `revisions@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|
 | `migrations` | array | yes | – |
 | `mode` | enum | no | `"apply"` |
 | `chunk` | integer | no | `50` |
+| `liveWhen` | record | no | `{}` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|

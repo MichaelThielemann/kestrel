@@ -9,10 +9,11 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { isKestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import type { Validate, Validation } from "@michaelthielemann/kestrel-contracts/validate";
+import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { defineMigration, mapBlocks, omit, renameBlock, type Block } from "./helpers.ts";
-import { createMigrations, type MigrationsDefault } from "./impl.ts";
+import { createMigrations, type Config, type MigrationsDefault } from "./impl.ts";
 
 const noLogger: Logger = { step() {}, info() {}, error() {} };
 
@@ -522,5 +523,145 @@ describe("migrations/default worked example (helpers)", () => {
 
     const after = expectOk(await content.get("pages", created.id));
     expect(boundaryCast<Block[]>(after?.body, "host")[0]?.type).toBe("apartments");
+  });
+});
+
+describe("migrations/default liveWhen", () => {
+  const completeness: Completeness = {
+    targets: () => ["news.body"],
+    gaps: (_target, value) => {
+      const paths = Array.isArray(value) ? value.flatMap((row, i) => (boundaryCast<{ name?: string }>(row, "host").name ? [] : [`/${i}/name`])) : [];
+      return { paths, total: paths.length };
+    },
+  };
+  const fields = { title: { type: "text", required: true, localized: true }, seats: { type: "number", required: true }, tags: { type: "json", required: true }, body: { type: "json" } } as const;
+  const MODEL: ContentModel = {
+    locales: ["de", "en"],
+    defaultLocale: "de",
+    types: {
+      news: { kind: "multi", fields: { ...fields, status: { type: "enum", options: ["draft", "published"] } } },
+      team: { kind: "multi", fields },
+      site: { kind: "single", fields },
+      events: { kind: "multi", fields: { ...fields, status: { type: "enum", options: ["draft", "published"], localized: true } } },
+    },
+  };
+  const rule = { field: "status", equals: "published" };
+  const WHEN = { news: rule, events: rule };
+
+  async function setup(collection: "news" | "events" | "team" | "site", up: Migration["up"], options: { status?: string; en?: string; before?: Record<string, unknown>; breakEn?: boolean; liveWhen?: Config["liveWhen"] } = {}) {
+    const db = createFakePersistence();
+    const content = await createContentDefault(MODEL, db, Date.now, { rejectNullRequired: false });
+    const status = options.status ?? "published";
+    const values = { title: "Secret title", seats: 1, tags: ["a"], body: [{ name: "x" }], ...(collection === "news" || collection === "events" ? { status } : {}) };
+    const { id } = expectOk(collection === "site" ? await content.set(collection, values, { locale: "de" }) : await content.create(collection, values, { locale: "de" }));
+    if (options.en !== undefined) expectOk(await content.update(collection, id, { title: "Secret title", status: options.en }, { locale: "en" }));
+    if (options.before !== undefined) expectOk(await content.update(collection, id, options.before, { locale: "de" }));
+    if (options.breakEn === true) expectOk(await content.update(collection, id, { title: "" }, { locale: "en" }));
+    const liveWhen = options.liveWhen ?? WHEN;
+    const migrations = await createMigrations({ migrations: [{ id: "m1", collection, up }], chunk: 50, liveWhen }, { content, db, events: fakeEvents(), logger: noLogger, completeness });
+    const stored = async (locale = "de") => expectOk(await content.get(collection, id, { locale }));
+    return { migrations, id, stored };
+  }
+
+  const emptied: Migration["up"] = (ctx) => ({ ...ctx.document, title: "", tags: [], body: [{ name: "x" }, { name: "" }] });
+
+  it("lets a draft take gaps, empty texts, empty lists and places inside a field", async () => {
+    const { migrations, stored } = await setup("news", emptied, { status: "draft" });
+
+    expect(applied(expectOk(await migrations.apply()))[0]?.documents).toBe(1);
+    expect((await stored())?.tags).toEqual([]);
+  });
+
+  it("refuses the same on a live document, in the dry run as in the real one, and writes nothing", async () => {
+    const { migrations, id, stored } = await setup("news", emptied);
+
+    const dry = expectErr(await migrations.apply({ dry: true }), "MIGRATION_FAILED");
+    const real = expectErr(await migrations.apply(), "MIGRATION_FAILED");
+    expect(real.message).toBe(`migrations: "m1" failed on news/${id} locale de: it leaves required places of a live document empty: title, tags, body/1/name`);
+    expect(dry.message).toBe(real.message);
+    expect(real.hint).toBe("return a value for these places from up, or take the document offline in it");
+    expect(real.details).toMatchObject({ migration: "m1", document: id, locale: "de" });
+    expect((await stored())?.tags).toEqual(["a"]);
+  });
+
+  it("lets a migration that takes the document offline pass", async () => {
+    const { migrations, stored } = await setup("news", (ctx) => ({ ...ctx.document, seats: null, status: "draft" }), { en: "published" });
+
+    expectOk(await migrations.apply());
+    expect((await stored())?.seats).toBeNull();
+  });
+
+  it("lets a migration pass over a place a live document had empty before", async () => {
+    const { migrations } = await setup("news", (ctx) => ({ ...ctx.document, body: [{ name: "y" }] }), { before: { seats: null } });
+
+    expect(applied(expectOk(await migrations.apply()))[0]?.documents).toBe(1);
+  });
+
+  it("judges each language by its own state where the state is localized", async () => {
+    const draftOnly = await setup("events", (ctx) => (ctx.locale === "en" ? { ...ctx.document, title: "" } : null), { en: "draft" });
+    expectOk(await draftOnly.migrations.apply());
+
+    const live = await setup("events", (ctx) => (ctx.locale === "en" ? { ...ctx.document, title: "" } : null), { en: "published" });
+    expect(expectErr(await live.migrations.apply(), "MIGRATION_FAILED").message).toContain("locale en: ");
+  });
+
+  it("refuses to empty a shared field while another language is live", async () => {
+    const { migrations, id, stored } = await setup("events", (ctx) => ({ ...ctx.document, seats: null }), { status: "draft", en: "published" });
+
+    expect(expectErr(await migrations.apply(), "MIGRATION_FAILED").message).toBe(`migrations: "m1" failed on events/${id} locale en: it leaves required places of a live document empty: seats`);
+    expect((await stored())?.seats).toBe(1);
+  });
+
+  it("lets a shared field be emptied where the migration takes every language offline", async () => {
+    const { migrations, stored } = await setup("events", (ctx) => ({ ...ctx.document, seats: null, status: "draft" }), { en: "published" });
+
+    expectOk(await migrations.apply());
+    expect((await stored("en"))?.status).toBe("draft");
+  });
+
+  it.each(["team", "site"] as const)("treats every entry of %s as live where its rule is true", async (collection) => {
+    const { migrations, stored } = await setup(collection, (ctx) => ({ ...ctx.document, seats: null }), { liveWhen: { [collection]: true } });
+
+    expect(expectErr(await migrations.apply(), "MIGRATION_FAILED").message).toContain("seats");
+    expect((await stored())?.seats).toBe(1);
+  });
+
+  it("judges every required place of a document the migration takes live, also the ones it left alone", async () => {
+    const { migrations, id, stored } = await setup("news", (ctx) => ({ ...ctx.document, status: "published" }), { status: "draft", before: { seats: null } });
+
+    expect(expectErr(await migrations.apply(), "MIGRATION_FAILED").message).toBe(`migrations: "m1" failed on news/${id} locale de: it leaves required places of a live document empty: seats`);
+    expect((await stored())?.status).toBe("draft");
+  });
+
+  it("judges every language in use where a shared state takes the document live", async () => {
+    const publish: Migration["up"] = (ctx) => ({ ...ctx.document, status: "published" });
+    const { migrations, id } = await setup("news", publish, { status: "draft", en: "draft", breakEn: true });
+
+    expect(expectErr(await migrations.apply(), "MIGRATION_FAILED").message).toBe(`migrations: "m1" failed on news/${id} locale en: it leaves required places of a live document empty: title`);
+  });
+
+  it("judges a language a localized state takes live, and no other", async () => {
+    const publish: Migration["up"] = (ctx) => (ctx.locale === "en" ? { ...ctx.document, status: "published" } : null);
+    const { migrations } = await setup("events", publish, { status: "draft", en: "draft", breakEn: true });
+
+    expect(expectErr(await migrations.apply(), "MIGRATION_FAILED").message).toContain("locale en: it leaves required places of a live document empty: title");
+  });
+
+  it("lets a migration take a complete draft live", async () => {
+    const { migrations } = await setup("news", (ctx) => ({ ...ctx.document, status: "published" }), { status: "draft" });
+
+    expectOk(await migrations.apply());
+  });
+
+  it("judges no collection without a liveWhen entry", async () => {
+    const { migrations } = await setup("news", emptied, { liveWhen: { events: rule } });
+
+    expectOk(await migrations.apply());
+  });
+
+  it("refuses to start with a rule the content model does not have", async () => {
+    await expect(setup("news", () => null, { liveWhen: { news: { field: "state", equals: "published" } } })).rejects.toThrow('liveWhen.news names unknown field "state"');
+    await expect(setup("news", () => null, { liveWhen: { news: { field: "status", equals: "live" } } })).rejects.toThrow('liveWhen.news: "live" is no option of "status" (draft, published)');
+    await expect(setup("news", () => null, { liveWhen: { nothing: rule } })).rejects.toThrow('liveWhen names unknown collection "nothing"');
   });
 });

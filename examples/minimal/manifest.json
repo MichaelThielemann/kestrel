@@ -3328,6 +3328,7 @@
         "events@1"
       ],
       "optional": [
+        "completeness@1",
         "validate@1",
         "revisions@1"
       ],
@@ -3372,6 +3373,36 @@
               "minimum": 1,
               "maximum": 500,
               "default": 50
+            },
+            "liveWhen": {
+              "type": "object",
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "const": true
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "field": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "equals": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "field",
+                      "equals"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "default": {},
+              "description": "Per collection when a document is live: { field: \"status\", equals: \"published\" }, or true where every stored document is; a migration that would put an empty required place into live content fails"
             }
           },
           "required": [
@@ -3417,6 +3448,17 @@
             "value": 50,
             "redacted": false,
             "default": 50
+          },
+          {
+            "path": "liveWhen",
+            "type": "record",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": {},
+            "redacted": false,
+            "default": {}
           }
         ]
       },

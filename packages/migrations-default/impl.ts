@@ -1,5 +1,6 @@
+import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { Content, ContentDocument, ContentError } from "@michaelthielemann/kestrel-contracts/content";
-import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { customFailure, err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import { migrationFailed } from "@michaelthielemann/kestrel-contracts/helpers/migrations";
 import type { ApplyResult, LedgerEntry, Migration, MigrationContext, Migrations, MigrationsError, PendingMigration } from "@michaelthielemann/kestrel-contracts/migrations";
@@ -10,6 +11,7 @@ import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import type { Err } from "@michaelthielemann/kestrel/result";
 import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { assertLiveRules, openedGaps, type FieldProblem, type LiveRule } from "./gaps.ts";
 
 export const LEDGER = "content_migrations";
 
@@ -18,6 +20,8 @@ const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 export interface Config {
   migrations: Migration[];
   chunk: number;
+  /** Per collection when a document is live; a migration may not open a gap in a live one. */
+  liveWhen?: Record<string, LiveRule>;
 }
 
 export interface MigrationsDefault extends Migrations {
@@ -35,12 +39,6 @@ interface LedgerRow extends Document {
   appliedAt: number;
   documents: number;
   durationMs: number;
-}
-
-interface FieldProblem {
-  field: string;
-  path: string;
-  message: string;
 }
 
 function causeOf(value: unknown): string {
@@ -103,19 +101,20 @@ function validatePatch(collection: string, validate: Validate, patch: Record<str
   return problems;
 }
 
-function failedOn(migration: Migration, docId: string, locale: string | undefined, cause: string, problems?: FieldProblem[]): Err<MigrationsError> {
+function failedOn(migration: Migration, docId: string, locale: string | undefined, cause: string, problems?: FieldProblem[], hint?: string): Err<MigrationsError> {
   const details: { migration: string; document: string; locale?: string; problems?: unknown } = { migration: migration.id, document: docId };
   if (locale !== undefined) details.locale = locale;
   if (problems !== undefined) details.problems = problems;
   const where = `${migration.collection}/${docId}${locale === undefined ? "" : ` locale ${locale}`}`;
-  return err(migrationFailed(`migrations: "${migration.id}" failed on ${where}: ${cause}`, details));
+  const message = `migrations: "${migration.id}" failed on ${where}: ${cause}`;
+  return err(hint === undefined ? migrationFailed(message, details) : customFailure("MIGRATION_FAILED", 500, message, { details, hint }));
 }
 
 export async function createMigrations(
   config: Config,
-  deps: { content: Content; db: Persistence; events: Events; validate?: Validate; logger: Logger; now?: () => number },
+  deps: { content: Content; db: Persistence; events: Events; completeness?: Completeness; validate?: Validate; logger: Logger; now?: () => number },
 ): Promise<MigrationsDefault> {
-  const { content, db, events, validate, logger } = deps;
+  const { content, db, events, completeness, validate, logger } = deps;
   const now = deps.now ?? Date.now;
 
   const seen = new Set<string>();
@@ -126,6 +125,9 @@ export async function createMigrations(
     seen.add(migration.id);
     if (!types[migration.collection]) throw new Error(`migrations: migration "${migration.id}" names unknown collection "${migration.collection}"`);
   }
+
+  const liveWhen = config.liveWhen ?? {};
+  assertLiveRules(content.model(), liveWhen);
 
   const ledger = await db.ensureCollection(LEDGER, { appliedAt: "number", documents: "number", durationMs: "number" });
   if (isErr(ledger)) throw new Error(`migrations: the ledger collection could not be prepared: ${ledger.error.message}`);
@@ -176,9 +178,20 @@ export async function createMigrations(
           if (Object.keys(patch).length === 0) continue;
           const problems = validate ? validatePatch(migration.collection, validate, patch) : [];
           if (problems.length > 0) return failedOn(migration, doc.id, locale, problems.map((p) => `${p.field} ${p.path} ${p.message}`).join("; "), problems);
-          if (dry && !changedEarlier?.has(`${migration.collection}/${doc.id}`)) {
-            const checked = content.validate(migration.collection, patch, "update", locale === undefined ? {} : { locale });
-            if (!checked.ok) return failedOn(migration, doc.id, locale, `${migration.collection}: ${checked.errors.map((e) => `${e.field} ${e.message}`).join("; ")}`);
+          if (!dry || !changedEarlier?.has(`${migration.collection}/${doc.id}`)) {
+            const rule = Object.hasOwn(liveWhen, migration.collection) ? liveWhen[migration.collection] : undefined;
+            if (dry || rule !== undefined) {
+              const checked = content.validate(migration.collection, patch, "update", locale === undefined ? {} : { locale });
+              if (dry && !checked.ok) return failedOn(migration, doc.id, locale, `${migration.collection}: ${checked.errors.map((e) => `${e.field} ${e.message}`).join("; ")}`);
+              if (checked.ok && rule !== undefined) {
+                const opened = await openedGaps(content, completeness, { migration, rule, documentId: doc.id, locale, current: current.value, patch });
+                if (isErr(opened)) return err(fromContent(opened.error));
+                if (opened.value !== null) {
+                  const places = opened.value.problems.map((problem) => problem.path.slice(1)).join(", ");
+                  return failedOn(migration, doc.id, opened.value.locale, `it leaves required places of a live document empty: ${places}`, opened.value.problems, "return a value for these places from up, or take the document offline in it");
+                }
+              }
+            }
           }
           if (!dry) {
             const updated = await content.update(migration.collection, doc.id, patch, locale === undefined ? {} : { locale });

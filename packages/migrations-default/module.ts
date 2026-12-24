@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { COMPLETENESS } from "@michaelthielemann/kestrel-contracts/completeness";
 import { CONTENT, type Content } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { MIGRATIONS, type Migration } from "@michaelthielemann/kestrel-contracts/migrations";
@@ -23,6 +24,7 @@ export const configSchema = z
     ),
     mode: z.enum(["apply", "check", "off"]).default("apply"),
     chunk: z.number().int().min(1).max(500).default(50),
+    liveWhen: z.record(z.string(), z.union([z.literal(true), z.object({ field: z.string().min(1), equals: z.string().min(1) }).strict()])).default({}).meta({ keys: "names" }).describe("Per collection when a document is live: { field: \"status\", equals: \"published\" }, or true where every stored document is; a migration that would put an empty required place into live content fails"),
   })
   .strict();
 
@@ -41,19 +43,21 @@ export default defineModule({
   name: "migrations/default",
   provides: [MIGRATIONS],
   requires: [CONTENT, PERSISTENCE, EVENTS],
-  optional: [VALIDATE, REVISIONS],
+  optional: [COMPLETENESS, VALIDATE, REVISIONS],
   configSchema,
   emits: ["migrations.applied"],
 
   async setup(config, deps): Promise<MigrationsInstance> {
     const validate = deps.find(VALIDATE);
     const revisions = deps.find(REVISIONS);
+    const completeness = deps.find(COMPLETENESS);
     const content = deps.get(CONTENT);
     const instance = await createMigrations(config, {
       content,
       db: deps.get(PERSISTENCE),
       events: deps.get(EVENTS),
       logger: deps.logger,
+      ...(completeness === undefined ? {} : { completeness }),
       ...(validate === undefined ? {} : { validate }),
     });
     await instance.runBoot(config.mode);

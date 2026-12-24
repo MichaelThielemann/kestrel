@@ -728,6 +728,10 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `migrations-default`: the option `liveWhen` names per collection when a document is live, `{ field, equals }` or
+  `true` for always. With it a migration that would put an empty required place into live content fails with
+  `MIGRATION_FAILED`, in the dry run too: a new gap in what is live, and any gap in what the migration takes live.
+  Drafts and migrations that take a document offline pass. Without it nothing changes.
 - `content-default`: `translatedLocales(type, row, locales)` in the `./impl` entry says which locales a stored row
   has, the rule behind `_translations`, for code that reads rows from persistence itself.
 - `media-default`: each entry of `failed` of `media.purge` has a `reason`, `delete-failed` or `not-tried`, and
