@@ -56,6 +56,7 @@
     "@michaelthielemann/kestrel-persistence-sqlite": "workspace:*",
     "@michaelthielemann/kestrel-references-default": "workspace:*",
     "@michaelthielemann/kestrel-revisions-default": "workspace:*",
+    "@michaelthielemann/kestrel-site-default": "workspace:*",
     "@michaelthielemann/kestrel-validate-jsonschema": "workspace:*",
     "@michaelthielemann/kestrel-workflow-default": "workspace:*",
     "vitest": "^4.1.12"

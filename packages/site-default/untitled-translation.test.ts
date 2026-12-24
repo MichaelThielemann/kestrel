@@ -30,6 +30,11 @@ const THREE_LOCALES: ContentModel = {
   types: { pages: { kind: "multi", fields: { ...SHARED_STATUS.types.pages!.fields, summary: { type: "text", required: true, localized: true }, note: { type: "text", localized: true } } } },
 };
 
+const ALL_OPTIONAL: ContentModel = {
+  ...SHARED_STATUS,
+  types: { pages: { kind: "multi", fields: { ...SHARED_STATUS.types.pages!.fields, slug: { type: "slug", localized: true }, title: { type: "text", localized: true }, summary: { type: "text", localized: true } } } },
+};
+
 const OPTIONAL_TITLE: ContentModel = {
   ...MODEL,
   types: { pages: { kind: "multi", fields: { ...MODEL.types.pages!.fields, title: { type: "text", localized: true } } } },
@@ -51,6 +56,29 @@ describe("site/default routed paths with requireTranslatedFields (the default): 
       gaps: [{ locale: "en", paths: ["/title"], total: 1 }],
       total: 1,
     });
+  });
+
+  it("says in the hint how to get the save through, and names every locale concerned in the message", async () => {
+    const { content } = await routedSite({ model: THREE_LOCALES, routes });
+    const page = expectOk(await content.create("pages", { slug: "seite", title: "Seite", summary: "Kurz", status: "draft" }, { locale: "de" }));
+    expectOk(await content.update("pages", page.id, { slug: "page" }, { locale: "en" }));
+    expectOk(await content.update("pages", page.id, { slug: "page" }, { locale: "fr" }));
+    const error = expectErr(await content.update("pages", page.id, { status: "published" }, { locale: "de" }), "VALIDATION");
+    expect(error.message).toContain('publishing in "en" and "fr" ');
+    expect(error.hint).toMatch(/^fill the fields named under gaps.*remove the slug/);
+  });
+
+  it("gives its own reason where only optional translated fields are empty, and names them without calling them gaps", async () => {
+    const { content } = await routedSite({ model: ALL_OPTIONAL, routes });
+    const page = expectOk(await content.create("pages", { slug: "seite", title: "Seite", summary: "Kurz", status: "draft" }, { locale: "de" }));
+    expectOk(await content.update("pages", page.id, { slug: "page" }, { locale: "en" }));
+    const error = expectErr(await content.update("pages", page.id, { status: "published" }, { locale: "de" }), "VALIDATION");
+    expect(error.details).toEqual({
+      fields: [{ field: "slug", message: expect.stringContaining("title, summary") as unknown, reason: "translationIncomplete", locale: "en" }],
+      reason: "translationFieldsEmpty",
+    });
+    expect(error.message).not.toContain("required");
+    expect(error.hint).toContain("remove the slug");
   });
 
   it("names every empty required translated field of every locale that would go live without it, and no optional one", async () => {

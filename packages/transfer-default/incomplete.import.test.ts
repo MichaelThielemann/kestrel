@@ -17,6 +17,7 @@ import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testin
 import eventsDirect from "@michaelthielemann/kestrel-events-direct";
 import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
 import referencesModule from "@michaelthielemann/kestrel-references-default";
+import siteModule from "@michaelthielemann/kestrel-site-default";
 import persistenceModule from "@michaelthielemann/kestrel-persistence-sqlite";
 import workflowModule from "@michaelthielemann/kestrel-workflow-default";
 import { deriveTransferPipelines, moduleOfSteps, type TransferRoute } from "./derive.ts";
@@ -71,6 +72,7 @@ const TYPES = {
   events: { kind: "multi" as const, fields: { title, status: { ...status, localized: true } }, completeWhen: { field: "status", equals: "published" } },
   links: { kind: "multi" as const, fields: { title: { type: "text" as const, required: true }, post: { type: "ref" as const, to: "posts", required: true } } },
   notes: { kind: "multi" as const, fields: { title, owner: { type: "text" as const, required: true } } },
+  guides: { kind: "multi" as const, fields: { title, slug: { type: "slug" as const, localized: true }, status } },
 };
 
 const upper = (name: string): string => `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
@@ -93,6 +95,8 @@ const SAVE: PipelineDefinition[] = [
   definePipeline({ name: "createLink", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["references.check:links", "content.create:links", "references.index:links"] }] }),
   definePipeline({ name: "createNote", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.create:notes"] }] }),
   definePipeline({ name: "updateNote", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.update:notes"] }] }),
+  definePipeline({ name: "createGuide", steps: ["authn.requireUser", "authz.requireRole", { atomic: [`content.complete:guides?${STATE}&origin=new`, "content.create:guides", "site.indexPath:guides"] }, "site.announcePaths"] }),
+  definePipeline({ name: "updateGuide", steps: ["authn.requireUser", "authz.requireRole", { atomic: [`content.complete:guides?${STATE}`, "content.update:guides", "site.indexPath:guides"] }, "site.announcePaths"] }),
   definePipeline({ name: "setSettings", steps: ["authn.requireUser", "authz.requireRole", { atomic: ["content.complete:settings", "content.set:settings"] }] }),
 ];
 
@@ -110,6 +114,8 @@ const ROUTES: TransferRoute[] = [
   { pipeline: "importCreateLink", save: "createLink", kind: "create", collection: "links" },
   { pipeline: "importCreateNote", save: "createNote", kind: "create", collection: "notes" },
   { pipeline: "importUpdateNote", save: "updateNote", kind: "update", collection: "notes" },
+  { pipeline: "importCreateGuide", save: "createGuide", kind: "create", collection: "guides" },
+  { pipeline: "importUpdateGuide", save: "updateGuide", kind: "update", collection: "guides" },
   { pipeline: "importSetSettings", save: "setSettings", kind: "set", collection: "settings" },
 ];
 
@@ -145,6 +151,7 @@ async function boot(content: Record<string, unknown> = {}): Promise<Kestrel> {
         { use: "./blobstore.ts", config: {} },
         { use: "@michaelthielemann/kestrel-content-default", config: { locales: ["de", "en"], defaultLocale: "de", types: TYPES, ...content } },
         { use: "@michaelthielemann/kestrel-references-default", config: { targets: { pages: { content: "pages" }, events: { content: "events" }, posts: { content: "posts" }, links: { content: "links" }, stories: { content: "stories" }, essays: { content: "essays" } } } },
+        { use: "@michaelthielemann/kestrel-site-default", config: { routes: { guides: { liveWhen: { status: "published" } } } } },
         { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { publisher: ["pages.*", "events.*"] } } },
         { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
         { use: "./signIn.ts", config: {} },
@@ -156,7 +163,7 @@ async function boot(content: Record<string, unknown> = {}): Promise<Kestrel> {
       triggers: derived.triggers,
       http: null,
     },
-    modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistenceModule, "./blobstore.ts": blobstore, "@michaelthielemann/kestrel-content-default": contentModule, "@michaelthielemann/kestrel-references-default": referencesModule, "@michaelthielemann/kestrel-authz-roles": authzModule, "@michaelthielemann/kestrel-authn-multi": authnModule, "./signIn.ts": signIn, "@michaelthielemann/kestrel-events-inmemory": eventsInmemory, "@michaelthielemann/kestrel-events-direct": eventsDirect, "@michaelthielemann/kestrel-workflow-default": workflowModule, "@michaelthielemann/kestrel-transfer-default": module },
+    modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistenceModule, "./blobstore.ts": blobstore, "@michaelthielemann/kestrel-content-default": contentModule, "@michaelthielemann/kestrel-references-default": referencesModule, "@michaelthielemann/kestrel-site-default": siteModule, "@michaelthielemann/kestrel-authz-roles": authzModule, "@michaelthielemann/kestrel-authn-multi": authnModule, "./signIn.ts": signIn, "@michaelthielemann/kestrel-events-inmemory": eventsInmemory, "@michaelthielemann/kestrel-events-direct": eventsDirect, "@michaelthielemann/kestrel-workflow-default": workflowModule, "@michaelthielemann/kestrel-transfer-default": module },
     pipelines: [...SAVE, ...derived.pipelines, ...TRANSFER],
     logger: silentLogger,
   });
@@ -186,10 +193,11 @@ interface File {
   events?: Record<string, Locales>;
   links?: Record<string, Locales>;
   notes?: Record<string, Locales>;
+  guides?: Record<string, Locales>;
   settings?: Locales;
 }
 
-const FILE_FIELDS: Record<string, Record<string, string>> = { posts: { title: "text", slug: "slug", status: "enum" }, notes: { title: "text", owner: "text" }, links: { title: "text", post: "ref" }, stories: { title: "text", status: "enum", body: "json" }, essays: { title: "text", status: "enum", body: "json" } };
+const FILE_FIELDS: Record<string, Record<string, string>> = { guides: { title: "text", slug: "slug", status: "enum" }, posts: { title: "text", slug: "slug", status: "enum" }, notes: { title: "text", owner: "text" }, links: { title: "text", post: "ref" }, stories: { title: "text", status: "enum", body: "json" }, essays: { title: "text", status: "enum", body: "json" } };
 
 function transferFile({ settings, order = ["de", "en"], ...collections }: File): Uint8Array {
   const multi = Object.entries(collections).map(([name, documents]) => [name, Object.entries(documents).map(([id, locales]) => ({ id, locales }))] as const);
@@ -523,6 +531,19 @@ describe("transfer/default completing a stored draft whose languages share the s
     expect(outcomes(entries)).toEqual(outcome);
     expect(entries.flatMap((entry) => entry.notes)).toEqual([]);
     expect((await job.stored("articles", ONE))?.status).toBe(state);
+  });
+});
+
+describe("transfer/default importing over a stored draft whose translation has a path and no title", () => {
+  it("fails the entry the site refuses, so that no language goes live with the stored text and a retry runs it again", async () => {
+    const kestrel = await boot();
+    await (await Job.checked(kestrel, { guides: { [ONE]: { de: { title: "Alt", slug: "alt", status: "draft" }, en: { slug: "about", status: "draft" } } } })).confirm();
+    const job = await Job.checked(kestrel, { guides: { [ONE]: { de: { title: "Neu", slug: "alt", status: "published" }, en: { title: "About", slug: "about", status: "published" } } } });
+    const entries = await job.confirm("overwrite");
+    expect(outcomes(entries)).toEqual(["failed: differs", "skipped: parent-not-imported"]);
+    expect(entries[0]?.failure).toMatchObject({ reason: "incomplete" });
+    expect(await job.stored("guides", ONE)).toMatchObject({ title: "Alt", status: "draft" });
+    expect(outcomes(await job.retry())).toEqual(["failed: differs", "skipped: parent-not-imported"]);
   });
 });
 

@@ -12,7 +12,7 @@ import type { Persistence } from "@michaelthielemann/kestrel-contracts/persisten
 import type { FoundRef, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { cancelledImports, closeCancelled, isClaimed, resumeClaim, stopEntries, UNLINKED_YET } from "./claims.ts";
 import type { TransferConfig } from "./config.ts";
-import { checkPipelineOf, CONTENT_KINDS, scheduledEvent, type RouteKind, type TransferRoute } from "./derive.ts";
+import { checkPipelineOf, CONTENT_KINDS, scheduledEvent, type RouteKind, type TransferRoute, isCompletenessStep } from "./derive.ts";
 import { documentOf, dropSettledNotes, eventData, givenUp, isStored, isSuperseded, LANDED, putBack, withLines, withoutLostRun } from "./entryRun.ts";
 import { failureLine } from "./failureLine.ts";
 import { omittedFields, storedHiddenBlocks } from "./hidden-blocks.ts";
@@ -444,7 +444,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     const retryable = event.retryable === true || (route?.kind === "framing" && event.status === 404);
     const written: Outcome = route !== undefined && (CREATES.includes(route.kind) || (route.kind === "set" && row.check?.status === "new")) ? "created" : "updated";
     const passes: Pass[] = [...row.passes, row.pass ?? "import"];
-    const refused = refusedGaps(event.details);
+    const refused = isCompletenessStep(event.step) ? refusedGaps(event.details) : null;
     const stale = await staleEnd(db, row, event, config.maxAttempts);
     if (isErr(stale)) return stale.error;
     let patch: Partial<EntryRow>;

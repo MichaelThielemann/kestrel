@@ -83,6 +83,11 @@ function nameOf(spec: string): string {
   return spec.split(/[:?]/, 1)[0] ?? spec;
 }
 
+/** Whether a failed run ended in the step that judges the entry's own document for empty required places. */
+export function isCompletenessStep(step: string | undefined): boolean {
+  return step !== undefined && nameOf(step) === "content.complete";
+}
+
 function argOf(spec: string): string | undefined {
   const colon = spec.indexOf(":");
   if (colon < 0) return undefined;

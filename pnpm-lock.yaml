@@ -1004,6 +1004,9 @@ importers:
       '@michaelthielemann/kestrel-revisions-default':
         specifier: workspace:*
         version: link:../revisions-default
+      '@michaelthielemann/kestrel-site-default':
+        specifier: workspace:*
+        version: link:../site-default
       '@michaelthielemann/kestrel-validate-jsonschema':
         specifier: workspace:*
         version: link:../validate-jsonschema

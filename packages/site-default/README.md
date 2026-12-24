@@ -175,7 +175,8 @@ field, a save that leaves a locale other than the default locale passing `liveWh
 title is still empty there: the public page of such a locale answers 404 while the document counts as
 published for delivery and the API, so the render fails for good. Beside `details.fields`, the refusal carries
 `details.reason` `incomplete` with `locale`, `gaps` and `total` in the shape of the `content.complete` refusal (`Incomplete` of
-`kestrel-contracts/helpers/completeness`): for every locale concerned, the required localized fields that are `null`. The remedy is to add the missing
+`kestrel-contracts/helpers/completeness`): for every locale concerned, the required localized fields that are `null`, and a `hint`. Where
+only optional localized fields are empty, `details.reason` is `translationFieldsEmpty` instead, without `gaps`, and the message names them. The remedy is to add the missing
 fields or to remove the slug in that locale. The check covers the written locale and every locale
 that the save turns live (a status field that is not localized turns every locale live at once). The
 default locale is never checked, and a row stored in that state before keeps working: saving another locale
@@ -356,7 +357,8 @@ storage reason in `details.reason`, which is none of these.
 | `cascadeTooLarge` | the save would move more paths than maxCascade |
 | `ownSlugMissing` | the document has no slug in the locale to publish |
 | `translationIncomplete` | a required translated field is empty in the locale to publish |
-| `incomplete` | `details.reason` of the refusal whose field error is `translationIncomplete`: `details.gaps` names the empty fields of each locale, as `content.complete` does |
+| `incomplete` | a locale would go live with empty required translated fields; `gaps` names them |
+| `translationFieldsEmpty` | a locale would go live with empty translated fields, none of them required; the message names them |
 | `notMountable` | the collection cannot be mounted |
 | `mountNotAPageId` | the mount assignment is no page id |
 | `mountTargetMissing` | the page a collection is assigned to does not exist |

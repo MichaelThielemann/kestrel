@@ -80,7 +80,7 @@ export interface PathFieldError {
 }
 
 /** The reason codes of a refused save that is not about a taken, reserved or locale-shadowed path. */
-export type PathRefusalCode = Exclude<SiteReason, "taken" | "reserved" | "locale" | "claimed-concurrently" | "child" | "mount" | "unknown">;
+export type PathRefusalCode = Exclude<SiteReason, "taken" | "reserved" | "locale" | "claimed-concurrently" | "child" | "mount" | "incomplete" | "translationFieldsEmpty" | "unknown">;
 
 /**
  * A field error of a save that cannot be indexed for another reason than a path that cannot be claimed: the `reason`

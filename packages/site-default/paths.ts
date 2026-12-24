@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { satisfiesFilter } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { err, failure, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { incompleteIn, type JudgedDocument } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
+import { incompleteHint, incompleteIn, type JudgedDocument } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
@@ -409,9 +409,9 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     return moves;
   }
 
-  function fieldError(field: string, message: string, reason: PathRefusal["reason"], values: Omit<PathRefusal, "field" | "message" | "reason"> = {}, beside: Readonly<Record<string, unknown>> = {}): Abort {
+  function fieldError(field: string, message: string, reason: PathRefusal["reason"], values: Omit<PathRefusal, "field" | "message" | "reason"> = {}, extra: { details?: Readonly<Record<string, unknown>>; hint?: string } = {}): Abort {
     const refusal: PathRefusal = { field, message, reason, ...values };
-    return new Abort(failure("VALIDATION", message, { details: { fields: [refusal], ...beside }, ...limitHint(reason) }));
+    return new Abort(failure("VALIDATION", message, { details: { fields: [refusal], ...extra.details }, ...limitHint(reason), ...(extra.hint === undefined ? {} : { hint: extra.hint }) }));
   }
 
   function ancestorWithoutSlug(rows: ReadonlyMap<string, DocRow>, row: DocRow, mounts: Mounts): { type: string; id: string } | undefined {
@@ -516,9 +516,20 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     }
     const [first] = untitled;
     if (first?.locale === undefined) return;
+    throw untitledRefusal(type, route, fields, first.locale, untitled, defaultLocale);
+  }
+
+  function untitledRefusal(type: string, route: Route, fields: Parameters<typeof incompleteIn>[0]["fields"], first: string, untitled: readonly JudgedDocument[], defaultLocale: string): Abort {
+    const locales = untitled.flatMap(({ locale }) => (locale === undefined ? [] : [`"${locale}"`])).join(" and ");
+    const those = untitled.length === 1 ? "that locale" : "those locales";
     const incomplete = incompleteIn({ type, fields }, untitled);
+    if (incomplete === null) {
+      const reason: SiteReason = "translationFieldsEmpty";
+      const empty = untitled.map(({ locale, only }) => `${(only ?? []).join(", ")} (${locale})`).join("; ");
+      return fieldError(route.slugField, `publishing in ${locales} with its own slug needs every translated field of ${those} filled; empty: ${empty}`, "translationIncomplete", { locale: first }, { details: { reason }, hint: `fill those fields, or remove the slug in ${those}` });
+    }
     const reason: SiteReason = "incomplete";
-    throw fieldError(route.slugField, `publishing in "${first.locale}" with its own slug needs the required translated fields of that locale, the title among them; add them or remove the slug there`, "translationIncomplete", { locale: first.locale }, incomplete === null ? {} : { reason, ...incomplete });
+    return fieldError(route.slugField, `publishing in ${locales} with its own slug needs the required translated fields of ${those}, the title among them; add them or remove the slug there`, "translationIncomplete", { locale: first }, { details: { reason, ...incomplete }, hint: `${incompleteHint(incomplete, [defaultLocale])}; or remove the slug in ${those}` });
   }
 
   async function index(type: string, id: string, runId: string, written: string): Promise<{ moves: Move[] }> {
