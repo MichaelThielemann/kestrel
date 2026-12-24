@@ -135,8 +135,9 @@ Rules:
 - A contended or timed-out group answers 503 `TRANSIENT`, which is retryable; the runner never
   retries a group itself, because steps before it (validation, sanitizing) already ran and would
   re-run against a context they already mutated.
-- Nothing inside a group can tell it is inside one: no step function, no logging line, no
-  observer event and no validation rule changes because of grouping.
+- Nothing inside a group can tell it is inside one: no step function, no logging line, no step
+  event of an observer and no validation rule changes because of grouping. An observer gets one
+  `groupEnd` when the scope has ended.
 
 ### Required Fields of Live Content
 
@@ -453,7 +454,10 @@ For every run:
 8. Independently of the logger, every observer registered with `kestrel.observe()` (or through
    a module's `attach` hook) sees `runStart`, `stepStart`, `stepEnd` (duration, status,
    `ok | fail(<code>) | error`) and `runEnd` (duration, status, `ok | fail | error`, code, `retryable`, step,
-   message and details of a failure, the client `ip` and the `identityId` known at the end) — the
+   message and details of a failure, the client `ip` and the `identityId` known at the end), and
+   `groupEnd` once per [atomic group](#atomic-groups) (pipeline, number of the group, `waitMs` until
+   it began, `holdMs` until its scope ended with the commit or rollback, `verdict`, or the phase in
+   `failed`; no run, request or caller) — the
    source of `insights` stats and of `audit-persistence`'s security entries. A throwing observer is logged and never touches
    the run.
 

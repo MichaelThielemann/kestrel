@@ -185,7 +185,31 @@ export interface InstanceHealth {
   modules: Array<{ module: string } & ModuleHealth>;
 }
 
-/** The read-only view of the booted instance a module's `attach` hook receives: the static manifest, the run observer registration and the aggregate health. */
+/** How long the calls of a module waited for their turn, counted from when the module was set up. */
+export interface ModuleWaits {
+  /** Every call that had to take a turn, also one that got it at once. */
+  count: number;
+  /** The calls of `count` that waited longer than 10 milliseconds. */
+  over10Ms: number;
+  /** The calls of `count` the module gave up on before their turn came. */
+  timedOut: number;
+  totalMs: number;
+  /** The longest single wait. */
+  maxMs: number;
+}
+
+/**
+ * What a module that runs its calls one after another has spent since it was set up. Every number only ever grows, so
+ * the difference of two readings is what a period cost. It counts calls and says nothing about who caused them.
+ */
+export interface ModuleUsage {
+  /** How long the module's calls ran on the thread of the event loop, in milliseconds, without the time they waited. */
+  busyMs: number;
+  /** The waits of the calls outside an atomic group; the wait of a group for its scope is in {@link GroupEndEvent.waitMs}. */
+  waits: ModuleWaits;
+}
+
+/** The read-only view of the booted instance a module's `attach` hook receives: the static manifest, the run observer registration, the aggregate health and the usage of the modules. */
 export interface Introspection {
   describe: () => Manifest;
   observe: (observer: RunObserver) => Unobserve;
@@ -198,6 +222,12 @@ export interface Introspection {
    * and needs a restart, not a retry.
    */
   health: () => InstanceHealth;
+  /**
+   * The {@link ModuleUsage} of every module that declares `usage()`, synchronously and with no I/O; a module without the
+   * hook, or whose hook throws, is left out. Optional, so an `Introspection` built by hand still serves as one; the
+   * core always provides it.
+   */
+  usage?: () => Array<{ module: string } & ModuleUsage>;
 }
 
 /** A condition a module found while it attached and reports as a boot warning; see {@link AttachContext.warn}. */
@@ -271,6 +301,8 @@ export interface ModuleDefinition<N extends string = string, T extends StepMap =
   atomicScope?(instance: unknown, info: AtomicScopeInfo, body: () => Promise<AtomicVerdict>): Promise<AtomicOutcome>;
   /** Reads the instance's own state, synchronously and with no I/O, for {@link Kestrel.health}. A module without this hook is left out of the aggregate. */
   health?(instance: unknown): ModuleHealth;
+  /** Reads the counters of a module that runs its calls one after another, synchronously and with no I/O, for {@link Kestrel.usage}. */
+  usage?(instance: unknown): ModuleUsage;
 }
 
 type WithSteps<P, T extends StepMap> = { steps(instance: P): T; describe(instance: P): StepDescriptions<T> };
@@ -292,6 +324,7 @@ export type ModuleInput<N extends string, S extends ZodTypeAny, P, T extends Ste
   teardown?(instance: P): void | Promise<void>;
   atomicScope?(instance: P, info: AtomicScopeInfo, body: () => Promise<AtomicVerdict>): Promise<AtomicOutcome>;
   health?(instance: P): ModuleHealth;
+  usage?(instance: P): ModuleUsage;
 } & (WithSteps<P, T> | WithoutSteps);
 
 export function defineModule<const N extends string, S extends ZodTypeAny, P, T extends StepMap = Record<never, never>>(def: ModuleInput<N, S, P, T>): ModuleDefinition<N, T> {

@@ -134,12 +134,13 @@ In both cases: only pipelines with a trigger are reachable from outside.
    `triggers.event` — the core ships none and therefore knows no contract name for it. An event
    trigger whose event no pipeline emits (`events.emit:<name>`) and no module declares in
    `emits` or `emitsFromConfig` is logged as a warning, not a boot error.
-7. Call every module's `attach(instance, { describe, observe, health, warn })` with the read-only
+7. Call every module's `attach(instance, { describe, observe, health, usage, warn })` with the read-only
    view of the booted instance: `describe()` is the static manifest (`kestrel.describe()`),
    `observe()` registers a run observer that sees every run and step start and end
    (`kestrel.observe()`), `health()` is the aggregate instance health (`kestrel.health()`, see
-   below), and `warn()` adds a `module-warning` to the boot warnings; a returned function runs on
-   `stop()`. `insights/default` is the module that uses `describe`/`observe`; `authz/roles`
+   below), `usage()` is what the modules have spent (`kestrel.usage()`, see below), and `warn()`
+   adds a `module-warning` to the boot warnings; a returned function runs on
+   `stop()`. `insights/default` is the module that uses `describe`/`observe`/`usage`; `authz/roles`
    checks there that every pipeline running an `anonymous: "required"` step lets anonymous callers
    through, and that every pipeline an anonymous caller reaches over HTTP ends with `authz.fields`
    and fits the field grants, and that no HTTP pipeline its `publicWrites` does not name lets a
@@ -158,7 +159,7 @@ If any step fails: abort with `KestrelBootError { module, reason }`.
 A module registers with `defineModule`, which accepts a fixed set of lifecycle hooks next to
 `setup`: `steps`/`describe` for pipeline steps, `triggers.event` for the event bus,
 `atomicScope` for the transaction boundary, `attach`/`quiesce`/`teardown` around the instance's
-lifetime, and `health` for its own state.
+lifetime, `health` for its own state, and `usage` for what it has spent.
 
 `quiesce(instance)` is synchronous and runs once, at the very start of `stop()`, before the
 in-flight runs drain, in reverse boot order. It is where a module stops starting work of its own:
@@ -193,6 +194,14 @@ process cannot recover on its own and needs a restart, not a retry. The built-in
 A `health()` hook that throws does not make `kestrel.health()` throw: the module is listed as
 `{ ok: false, reason: "health() threw <ErrorName>; the server log has the error", restartRequired: false }`,
 and the error is logged once per module. A broken hook thus takes the instance out of rotation without restarting it in a loop.
+
+`usage(instance)` is for a module that runs its calls one after another, such as a store with one
+connection. It is synchronous, does no I/O and returns a `ModuleUsage`, counters that only ever
+grow: `busyMs`, how long its calls ran on the thread of the event loop, and `waits`
+(`{ count, over10Ms, timedOut, totalMs, maxMs }`), how long the calls outside an atomic group
+waited for their turn. `kestrel.usage()` lists `{ module, ...ModuleUsage }` for every module that
+declares the hook. A hook that throws leaves its module out, and the error is logged once per module.
+The counters say nothing about who caused the calls.
 
 ## Errors loud and cheap – four levels
 

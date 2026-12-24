@@ -825,6 +825,12 @@ section and later are checked against the rule reference.
 - `core`: `runEnd` of a run observer says in `retryable` whether a failed run can succeed without a change.
 - `core`: lines of a throwing observer, `quiesce`, `health` or `teardown` hook carry the causes and the stack, and a run
   refused after `stop()` leaves a line.
+- `core`: a run observer may implement `groupEnd`, called once for every atomic group with the pipeline, the number of the
+  group, `waitMs` until it began, `holdMs` until its scope ended, and the verdict or the phase that failed. The event
+  names no run, no request and no caller.
+- `core`: a module may declare `usage(instance)` and return `ModuleUsage`, counters since its setup: `busyMs`, how long its
+  calls ran, and `waits`, how long they waited for their turn. `kestrel.usage()`, also in the view `attach` gets, lists them
+  per module. The core only collects them.
 - `contracts`: `media-view@1` (`@michaelthielemann/kestrel-contracts/media-view`), what a visitor may see of files
   in one language: `viewsOf(ids, { locale? })` answers the public path, the texts, and whether a person or an AI made
   the file and each text, without the tool and the model; it leaves out a file in the trash. `media-default` provides

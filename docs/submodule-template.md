@@ -89,9 +89,14 @@ export default defineModule({
   // teardown: (authn) => authn.close(),
 
   // Optional: runs once at the end of boot with the read-only view of the booted instance —
-  // describe() is the manifest, observe(observer) sees every run and step start/end; the returned
+  // describe() is the manifest, observe(observer) sees every run and step start/end and the end of every
+  // atomic group, usage() lists the counters of the modules with a usage hook; the returned
   // function runs on stop(). For modules that watch the instance (insights), never for wiring.
   // attach: (instance, kestrel) => kestrel.observe(instance.observer),
+
+  // Optional: for a submodule that runs its calls one after another. Returns counters since setup() that only
+  // grow, synchronously and with no I/O: busyMs and waits { count, over10Ms, timedOut, totalMs, maxMs }.
+  // usage: (instance) => instance.usage(),
 
   // Steps that pipelines may use. The name becomes "authn.<key>". Every step returns
   // Result<Context, KestrelError>: success is ok(ctx)/ok({ ...ctx, ... }), an expected failure

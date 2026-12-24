@@ -1,3 +1,4 @@
+import type { AtomicOutcome, AtomicVerdict } from "./atomic.ts";
 import type { Trigger } from "./context.ts";
 import { errorData, thrownName } from "./errorData.ts";
 import type { Logger, StepLog } from "./logger.ts";
@@ -42,6 +43,26 @@ export interface StepEndEvent extends StepStartEvent {
   outcome: StepLog["outcome"];
 }
 
+/**
+ * The end of one atomic group. It names the pipeline and nothing about the run, its request or its caller, so what an
+ * observer keeps of it cannot be traced to a person.
+ */
+export interface GroupEndEvent {
+  pipeline: string;
+  /** The 1-based ordinal of the group inside the pipeline. */
+  group: number;
+  /** When the runner asked for the scope, in epoch milliseconds. */
+  at: number;
+  /** From asking for the scope to the start of the group, or to the answer of a scope that never started it. */
+  waitMs: number;
+  /** From the start of the group to the answer of the scope, commit or rollback included; absent when the group never started. */
+  holdMs?: number;
+  /** How the scope ended the group; absent when it failed to, or threw. */
+  verdict?: AtomicVerdict;
+  /** What the scope failed at; absent when it settled the group, or threw. */
+  failed?: Extract<AtomicOutcome, { kind: "failed" }>["phase"];
+}
+
 /** Every method is optional and synchronous; a throwing observer is logged and never touches the run. */
 export interface RunObserver {
   runStart?(event: RunStartEvent): void;
@@ -50,6 +71,8 @@ export interface RunObserver {
   stepStart?(event: StepStartEvent): void;
   /** Called once for every `stepStart`, whatever the step ends in: `Ok`, an `Err`, a throw, an input that fails its schema, or an undeclared write. */
   stepEnd?(event: StepEndEvent): void;
+  /** Called once for every atomic group a run reaches, after its scope ended, whatever it ended in. */
+  groupEnd?(event: GroupEndEvent): void;
 }
 
 export type Unobserve = () => void;
@@ -60,14 +83,15 @@ export interface ObserverHub {
 }
 
 interface ObservedRun {
-  runId: string;
+  runId?: string;
   requestId?: string;
   pipeline: string;
   step?: string;
+  group?: number;
 }
 
-function threwLine(method: keyof RunObserver, { runId, requestId, pipeline, step }: ObservedRun, thrown: unknown): [string, Record<string, unknown>] {
-  return [`run observer ${method} threw ${thrownName(thrown)}`, { runId, ...(requestId === undefined ? {} : { requestId }), pipeline, ...(step === undefined ? {} : { step }), ...errorData(thrown) }];
+function threwLine(method: keyof RunObserver, { runId, requestId, pipeline, step, group }: ObservedRun, thrown: unknown): [string, Record<string, unknown>] {
+  return [`run observer ${method} threw ${thrownName(thrown)}`, { ...(runId === undefined ? {} : { runId }), ...(requestId === undefined ? {} : { requestId }), pipeline, ...(step === undefined ? {} : { step }), ...(group === undefined ? {} : { group }), ...errorData(thrown) }];
 }
 
 export function createObserverHub(logger: Logger): ObserverHub {
@@ -87,6 +111,7 @@ export function createObserverHub(logger: Logger): ObserverHub {
       runEnd: (e) => fanout("runEnd", e, (o) => o.runEnd?.(e)),
       stepStart: (e) => fanout("stepStart", e, (o) => o.stepStart?.(e)),
       stepEnd: (e) => fanout("stepEnd", e, (o) => o.stepEnd?.(e)),
+      groupEnd: (e) => fanout("groupEnd", e, (o) => o.groupEnd?.(e)),
     },
     observe: (observer) => {
       observers.add(observer);

@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { AtomicScope } from "./atomic.ts";
+import type { AtomicOutcome, AtomicScope, AtomicScopeInfo, AtomicVerdict } from "./atomic.ts";
 import { createContext, DONE, requestIdOf, type Context, type ContextInput, type Trigger } from "./context.ts";
 import { isError } from "./causes.ts";
 import { errorData, thrownName } from "./errorData.ts";
 import { logWarn, type Logger, type StepLog } from "./logger.ts";
-import type { RunEndEvent, RunObserver, RunStartEvent, StepStartEvent } from "./observer.ts";
+import type { GroupEndEvent, RunEndEvent, RunObserver, RunStartEvent, StepStartEvent } from "./observer.ts";
 import type { ResolvedStep } from "./registry.ts";
 import { failure, isKestrelError, type KestrelError } from "./errors.ts";
 import { isErr, type Result } from "./result.ts";
@@ -396,6 +396,26 @@ export function tornDownResult(pipeline: string, input: ContextInput, logger: Lo
   return { ...ids, status: error.status, error: error.message, code: error.code, retryable: error.retryable };
 }
 
+async function runGroup(atomicScope: AtomicScope, info: AtomicScopeInfo, observer: RunObserver, body: () => Promise<AtomicVerdict>): Promise<AtomicOutcome> {
+  const at = Date.now();
+  const asked = performance.now();
+  let started: number | undefined;
+  let outcome: AtomicOutcome | undefined;
+  try {
+    outcome = await atomicScope(info, () => {
+      started = performance.now();
+      return body();
+    });
+    return outcome;
+  } finally {
+    const event: GroupEndEvent = { pipeline: info.pipeline, group: info.group, at, waitMs: elapsed(asked, started) };
+    if (started !== undefined) event.holdMs = elapsed(started);
+    if (outcome?.kind === "settled") event.verdict = outcome.verdict;
+    if (outcome?.kind === "failed") event.failed = outcome.phase;
+    observer.groupEnd?.(event);
+  }
+}
+
 const requestOfRun = new Map<string, string>();
 
 export function runPipeline(pipeline: ResolvedPipeline, input: ContextInput, logger: Logger, observer: RunObserver = {}, options: RunPipelineOptions = {}): Promise<RunResult> {
@@ -482,7 +502,7 @@ async function execute(pipeline: ResolvedPipeline, input: ContextInput, initial:
     let doneResult: RunResult | undefined;
     let cause: { kind: "err" | "throw"; result: RunResult; thrownMessage?: string } | undefined;
 
-    const outcome = await atomicScope({ pipeline: pipeline.name, group: groupOrdinal }, async () => {
+    const outcome = await runGroup(atomicScope, { pipeline: pipeline.name, group: groupOrdinal }, observer, async () => {
       for (const s of groupSteps) {
         runningStep = s.name;
         const stepOutcome = await runOne(s, groupCtx);
@@ -539,6 +559,6 @@ async function execute(pipeline: ResolvedPipeline, input: ContextInput, initial:
   return finish(trace(done));
 }
 
-function elapsed(since: number): number {
-  return Math.round((performance.now() - since) * 100) / 100;
+function elapsed(since: number, until: number = performance.now()): number {
+  return Math.round((until - since) * 100) / 100;
 }

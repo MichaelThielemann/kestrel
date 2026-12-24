@@ -6,13 +6,14 @@ import type { ContextInput, StepMap } from "./context.ts";
 import { missingMethods, type Contract } from "./defineContract.ts";
 import { checkDataflow, checkDataflowCollecting } from "./dataflow.ts";
 import { configSchema, type KestrelConfig, type KestrelConfigInput } from "./defineConfig.ts";
-import { stepPrefix, type ContractLookup, type Deps, type EventEntry, type InstanceHealth, type Introspection, type ModuleDefinition, type ModuleHealth, type StepDescription, type StepDescriptions } from "./defineModule.ts";
+import { stepPrefix, type ContractLookup, type Deps, type EventEntry, type InstanceHealth, type Introspection, type ModuleDefinition, type StepDescription, type StepDescriptions } from "./defineModule.ts";
 import { moduleWarningChannel, type BootWarning, type UnwrittenOptionalReadWarning } from "./bootWarning.ts";
 import { eventsFromConfig, warnUnemittedEvents } from "./emits.ts";
+import { moduleStateReader } from "./moduleState.ts";
 import { buildManifest, type Manifest } from "./describe.ts";
 import { pipelineSteps, type PipelineDefinition } from "./definePipeline.ts";
 import { resolveEntries } from "./resolveEntries.ts";
-import { errorData, thrownMessage, thrownName } from "./errorData.ts";
+import { errorData, thrownMessage } from "./errorData.ts";
 import { KestrelBootError, isKestrelBootError } from "./errors.ts";
 import { isRecord } from "./guards.ts";
 import { consoleLogger, logWarn, type Logger } from "./logger.ts";
@@ -69,6 +70,8 @@ export interface Kestrel extends Introspection {
   pipelines: ReadonlyMap<string, ResolvedPipeline>;
   triggers: Triggers;
   warnings: readonly BootWarning[];
+  /** What {@link Introspection.usage} answers; always present here. */
+  usage: NonNullable<Introspection["usage"]>;
   /** Whether this is a local start: `boot()` got {@link BootInput.localStart}. */
   localStart: boolean;
   run(pipeline: string, input: ContextInput): Promise<RunResult>;
@@ -294,7 +297,7 @@ interface EngineState {
 }
 
 interface EngineCore {
-  introspection: Introspection;
+  introspection: Introspection & Pick<Kestrel, "usage">;
   contracts: Kestrel["contracts"];
   steps: StepRegistry;
   pipelines: Map<string, ResolvedPipeline>;
@@ -650,28 +653,17 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
     manifest ??= buildManifest({ root, modules, uses: modules.map((m) => useByModule.get(m) ?? ""), rawConfigs: configByModule, parsedConfigs: parsedByModule, computedEmits, configDefaults: defaultsByModule, contracts: contracts.names(), steps, pipelines, triggers: { http: routes, events, crons }, timeZone: config.cron?.timezone, warnings });
     return manifest;
   };
-  const healthThrew = new Set<ModuleDefinition>();
-  const moduleHealth = (mod: ModuleDefinition): ModuleHealth => {
-    try {
-      return mod.health?.(instances.get(mod)) ?? { ok: true };
-    } catch (error) {
-      if (!healthThrew.has(mod)) {
-        healthThrew.add(mod);
-        logger.error(`${mod.name}: health() threw`, { module: mod.name, ...errorData(error) });
-      }
-      return { ok: false, reason: `health() threw ${thrownName(error)}; the server log has the error`, restartRequired: false };
-    }
-  };
+  const read = moduleStateReader(ordered.filter((mod) => !notSetUp.has(mod)), instances, logger);
   const runs = createRunTracker();
   const health = (): InstanceHealth => {
-    const modules: InstanceHealth["modules"] = ordered.flatMap((mod) => (mod.health && !notSetUp.has(mod) ? [{ module: mod.name, ...moduleHealth(mod) }] : []));
+    const modules = read.health();
     const ok = modules.every((m) => m.ok);
     const restartRequired = modules.some((m) => m.ok === false && m.restartRequired);
     const note = longRunsNote(runs, config.longRunThresholdMs);
     if (note !== undefined) modules.push({ module: CORE, ok: true, note });
     return { ok, restartRequired, modules };
   };
-  const introspection: Introspection = { describe, observe: hub.observe, health };
+  const introspection: Introspection & Pick<Kestrel, "usage"> = { describe, observe: hub.observe, health, usage: read.usage };
   const channel = moduleWarningChannel(warnings, () => manifest, logger);
 
   const shouldAttach = !sink.collecting || (errors.length === 0 && notSetUp.size === 0);
@@ -738,6 +730,7 @@ export async function boot(input: BootInput): Promise<Kestrel> {
     describe: introspection.describe,
     observe: introspection.observe,
     health: introspection.health,
+    usage: introspection.usage,
     run,
     async start() {
       const started: { http?: AddressInfo } = {};
