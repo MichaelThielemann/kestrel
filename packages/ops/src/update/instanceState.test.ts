@@ -205,6 +205,21 @@ describe("a rollback by hand of a release that wrote its own bookkeeping", { tim
       expect(outcome.message).toContain(`; it discarded nothing but login sessions and audit_entries (2 added), render_status (1 added), and the pre-restore backup ${(await safetyBackup(run.h)).id} holds the stopped state`);
     });
 
+    it(`names the rows once update resume finishes a rollback that ${name} broke off`, async () => {
+      const run = await deploying([RENDERED, LOGIN_FAILED], { tables: NAMED, verdict: UNVERIFIABLE });
+      expect((await deploy(run.ctx)).state).toBe("halted");
+      const broken = await later(run, (ctx, read) => {
+        const record = ctx.journal.record.bind(ctx.journal);
+        ctx.journal.record = async (step, state, data) => (step === "re-promote" && state === "done" ? Promise.reject(new Error("the store answered 500")) : record(step, state, data));
+        return command(ctx, read);
+      });
+      expect(broken, broken.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
+      expect(broken.message).not.toContain("discarded");
+      const outcome = await later(run, resume);
+      expectBack(run.h, outcome, UPDATE_EXIT.done);
+      expect(outcome.message).toContain(`; it discarded nothing but login sessions and audit_entries (2 added), render_status (1 added), and the pre-restore backup ${(await safetyBackup(run.h)).id} holds the stopped state`);
+    });
+
     it(`asks for ${name} when a page changed as well, and keeps it without the answer`, async () => {
       const run = await deploying([RENDERED, PAGE], { tables: NAMED, verdict: UNVERIFIABLE });
       expect((await deploy(run.ctx)).state).toBe("halted");

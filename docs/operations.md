@@ -838,25 +838,27 @@ it: run the command again within the window, and it does not ask. After a snapsh
 sync before you run the command again: what was saved during the snapshot is not in it.
 
 Then the command stops the app and waits for the seal, so nothing is written between the report and the stop. It
-compares the stopped state with the promoted generation, after `accept` with the cutover backup. When the new
-release wrote [stored content](#what-counts-as-stored-content), or after `accept` always, it shows what would be lost and
-needs the environment's name as the answer to `rollback-accepted`; without it the app is started again and the run stays
-as it was. Otherwise it asks nothing, and its message names what it discarded and the backup that holds it. When the
-replica can no longer be read after the stop, the report and the backup take the state rebuilt before it, and a warning
-names the time where that ends. In that case, and when the stop left no seal and `unsealed-stop` was accepted, the
-message says up to which time the replica shows the state: what the release saved after that is not known and in no
-backup. The message of a rollback that did not finish names the backup and that time too, and so does `update resume`
-once it has finished that rollback, also when the first process was killed. Every such rollback takes a verified
-`pre-restore` backup of the stopped app before it changes the store; once the command ended, its retention keeps it like
-any other `pre-restore` backup.
+compares the stopped state with the promoted generation, and with the cutover backup after `accept` or once an earlier
+attempt placed the cutover state again. When the new release wrote [stored content](#what-counts-as-stored-content), or
+after `accept` always, it shows what would be lost and needs the environment's name as the answer to
+`rollback-accepted`; without it the app is started again and the run stays as it was. Otherwise it asks nothing, and its
+message names what it discarded and the backup that holds it. When the replica can no longer be read after the stop, the
+report and the backup take the state rebuilt before it, and a warning names the time where that ends. In that case, and
+when the stop left no seal and `unsealed-stop` was accepted, the message says up to which time the replica shows the
+state: what the release saved after that is not known and in no backup. The message of a rollback that did not finish
+names the backup and that time too, but nothing as discarded. Once `update resume` has finished that rollback, its
+message names both and how many rows of which tables were discarded, also when the first process was killed. When a run
+took more than one attempt, the message names the backup of each attempt and what it holds. Every such rollback takes a
+verified `pre-restore` backup of the stopped app before it changes the store; once the command ended, its retention
+keeps it like any other `pre-restore` backup.
 `kestrel update abort` of a run whose new release started goes through the same steps.
 
 Right before the stop the command records the step `rollback-guard` as started, so the run reads `rolling-back` from
 then on: a process that ends between the stop and the start of the rollback leaves a stopped app and a run that
 `update status` shows as `rolling-back` with `update rollback` as the next command, which `update accept` and
-`update resume` refuse. The step ends as `done` with the `pre-restore` backup and what that holds, as `skipped` when no
-rollback follows and the app runs, which lets the run read as it did before, and as `failed` when the app does not start
-again, which keeps it `rolling-back`.
+`update resume` refuse. The step ends as `done` with the `pre-restore` backup, what that holds and how many rows of
+which tables the release wrote, as `skipped` when no rollback follows and the app runs, which lets the run read as it
+did before, and as `failed` when the app does not start again, which keeps it `rolling-back`.
 
 #### Automatic rollback
 

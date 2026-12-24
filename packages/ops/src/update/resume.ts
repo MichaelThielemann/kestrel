@@ -3,12 +3,13 @@ import { messageOf, notesOf } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
 import { readUpdateRun, reportOf } from "./journal.ts";
 import { begunRollback, failedAfterStop, resumeAction } from "./resumeAction.ts";
-import { guardRollback, guardStillHolds, heldByGuard } from "./guard.ts";
+import { guardRollback, guardStillHolds, stoppedBefore } from "./guard.ts";
 import { startedPrevious, type StartedPrevious } from "./previousStart.ts";
 import { finishStartedRollback } from "./rollback.ts";
 import { stoppedAfterRollback } from "./status.ts";
 import { retireStep, verifyCommand } from "./verify.ts";
 import { UPDATE_EXIT, type RollbackReason, type UpdateContext, type UpdateExitCode, type UpdateOutcome, type UpdateRecord, type UpdateRun, type UpdateRunState } from "./types.ts";
+import { discardedText, heldText } from "./written.ts";
 import { fixedText, literal } from "../redact.ts";
 
 async function outcome(ctx: UpdateContext, runId: string, exitCode: UpdateExitCode, message: string, fallback: UpdateRunState, cause?: unknown): Promise<UpdateOutcome> {
@@ -36,14 +37,16 @@ async function rollBackAgain(ctx: UpdateContext, run: UpdateRun, reason: Rollbac
 
 async function finishOrGuard(ctx: UpdateContext, run: UpdateRun, started: StartedPrevious, reason: RollbackReason): Promise<UpdateOutcome> {
   const scope = fixedText`--env ${literal(ctx.envName)} --run ${literal(run.runId)}`;
+  const begun = begunRollback(run)?.seq ?? Number.POSITIVE_INFINITY;
+  const stopped = stoppedBefore(run.records.filter((r) => r.seq < begun));
   try {
     const finished = await finishStartedRollback(ctx, run, started);
     if (finished !== null) {
       if (reason.kind === "abort") await ctx.journal.record("abort", "done", { phase: "abort", promoted: true, ended: finished.ended });
-      return outcome(ctx, run.runId, reason.kind === "automatic" ? UPDATE_EXIT.rolledBack : UPDATE_EXIT.done, fixedText`rolled back: the previous release runs verified on generation ${literal(finished.generation)}${heldByGuard(run)}`, "rolled-back");
+      return outcome(ctx, run.runId, reason.kind === "automatic" ? UPDATE_EXIT.rolledBack : UPDATE_EXIT.done, fixedText`rolled back: the previous release runs verified on generation ${literal(finished.generation)}${discardedText(stopped, false)}`, "rolled-back");
     }
   } catch (error) {
-    return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the previous release runs on generation ${literal(started.generation)} since the rollback started it, but it could not be verified: ${messageOf(error)}; update resume ${scope} verifies it again, update rollback ${scope} rolls back again and asks before it discards what the previous release wrote${heldByGuard(run)}`, "rolling-back", error);
+    return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the previous release runs on generation ${literal(started.generation)} since the rollback started it, but it could not be verified: ${messageOf(error)}; update resume ${scope} verifies it again, update rollback ${scope} rolls back again and asks before it discards what the previous release wrote${heldText(stopped)}`, "rolling-back", error);
   }
   return guardedAgain(ctx, run, reason);
 }
@@ -75,7 +78,7 @@ async function guardAgain(ctx: UpdateContext, run: UpdateRun): Promise<{ ok: tru
  * `update resume`: continues an interrupted run where its journal ended, after a `resume` record. A deploy continues
  * through `continueDeploy`; a rollback that did not finish runs again from its first step (every rollback step can be
  * repeated). It goes through `guardRollback` in mode `ask` first when the app runs, since that rollback ended before its
- * stop, and when the stopped replica is not the one the last guard backed up (`guardStillHolds`), since the app was
+ * stop, and when the stopped replica is not the one the last backup holds (`guardStillHolds`), since the app was
  * started by hand meanwhile. When the rollback already started the previous release on the generation it promoted, while
  * the app runs that release's droplet, only its verification runs again (`finishStartedRollback`), and a failed
  * verification refuses with the release left running; otherwise the rollback runs again through `guardRollback` in mode
@@ -99,8 +102,8 @@ export async function resume(ctx: UpdateContext, run: UpdateRun): Promise<Update
       const started = startedPrevious(run);
       if (started !== null) return finishOrGuard(ctx, run, started, reason);
       if (!(await rollbackPrepared(ctx, run))) return guardedAgain(ctx, run, reason);
-      const held = heldByGuard(run);
-      return rollBackAgain(ctx, run, reason, { discarded: held, held });
+      const stopped = stoppedBefore(run.records);
+      return rollBackAgain(ctx, run, reason, { discarded: discardedText(stopped, false), held: heldText(stopped) });
     }
     case "rollback-failed-verify":
     case "rollback-failed-step": {

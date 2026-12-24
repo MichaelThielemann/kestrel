@@ -1668,6 +1668,9 @@ section and later are checked against the rule reference.
 - `ops`: `update resume` of a rollback that ended before it stopped the app checks, asks and backs up like
   `update rollback`. It went back at once, although the new release had kept running and editors could have saved. It
   asks and backs up as well when the app was started by hand and stopped again after that rollback had stopped it.
+- `ops`: another `update rollback` or `update abort` after one that ended once it had placed the cutover state again
+  compares the stopped app with that state. It compared it with the state the new release had started on, so it listed
+  what the update itself had migrated as lost, and asked `rollback-accepted` about it.
 - `target-cloudfoundry`: a crashed instance no longer counts as running, so `kestrel status` and the preflight of an update
   show 0 instances until the platform starts it again, and a release that crashes during its boot is rolled back
   automatically.

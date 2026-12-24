@@ -34,7 +34,7 @@ export function compareWritten(current: string, start: string, since: number, in
 const listed = (parts: readonly string[]): string => parts.reduce((text, part) => (text === "" ? part : fixedText`${text}, ${part}`), "");
 
 /** `tables` of `loss` with the number of rows that were added, changed and removed. */
-export function rowsOf(loss: LossReport, tables: readonly string[]): string {
+export function rowsOf(loss: Pick<LossReport, "tables">, tables: readonly string[]): string {
   return listed(tables.map((table) => {
     const diff = loss.tables[table] ?? { added: 0, changed: 0, removed: 0 };
     const counts = (["added", "changed", "removed"] as const).filter((what) => diff[what] > 0);
@@ -60,27 +60,94 @@ export function backupHoldsFrom(value: unknown): BackupHolds | null {
   return { state, since, cause };
 }
 
-const shownUntil = (since: number): string => fixedText`what the replica shows up to ${literal(new Date(since).toISOString())}`;
-
-const unknownAfter = (cause: "unsealed" | "unread"): string => fixedText`; ${cause === "unsealed" ? literal("the stop left no seal") : literal("the replica could not be read again after the stop")}, so what the release saved after that is not known and in no backup`;
-
-/** The `pre-restore` backup of a rollback and what it holds, as the end of a message that says nothing about what was discarded; only the backup when that is not known (`holds` null). */
-export function backupText(holds: BackupHolds | null, backupId: string): string {
-  if (holds === null) return fixedText`; the pre-restore backup of the stopped app is ${literal(backupId)}`;
-  const backup = fixedText`; the pre-restore backup ${literal(backupId)} holds`;
-  if (holds.state === "complete") return fixedText`${backup} the stopped state`;
-  if (holds.state === "none") return fixedText`${backup} the originals and delivery keys but no database, since the replica could not be read`;
-  return fixedText`${backup} ${shownUntil(holds.since)}${unknownAfter(holds.cause)}`;
+/** The row counts of each table in {@link Written}, split like there into `content` and `bookkeeping`. */
+export interface WrittenRows {
+  content: LossReport["tables"];
+  bookkeeping: LossReport["tables"];
 }
 
+/** The rows of `written` as the journal records them. */
+export function writtenRows({ loss, content, bookkeeping }: Written): WrittenRows {
+  const of = (tables: readonly string[]): LossReport["tables"] => Object.fromEntries(Object.entries(loss.tables).filter(([table]) => tables.includes(table)));
+  return { content: of(content), bookkeeping: of(bookkeeping) };
+}
+
+function tablesFrom(value: unknown): LossReport["tables"] | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const tables: LossReport["tables"] = {};
+  const entries: Array<[string, unknown]> = Object.entries(value);
+  for (const [table, diff] of entries) {
+    if (typeof diff !== "object" || diff === null) return null;
+    const [added, changed, removed] = ["added", "changed", "removed"].map((what): unknown => Reflect.get(diff, what));
+    if (typeof added !== "number" || typeof changed !== "number" || typeof removed !== "number") return null;
+    tables[table] = { added, changed, removed };
+  }
+  return tables;
+}
+
+/** What a journal records as {@link WrittenRows}, null when `value` is none. */
+export function writtenRowsFrom(value: unknown): WrittenRows | null {
+  if (typeof value !== "object" || value === null) return null;
+  const content = tablesFrom(Reflect.get(value, "content"));
+  const bookkeeping = tablesFrom(Reflect.get(value, "bookkeeping"));
+  return content === null || bookkeeping === null ? null : { content, bookkeeping };
+}
+
+/** The app as one attempt of a rollback found it once it was stopped. */
+export interface StoppedApp {
+  /** The `pre-restore` backup the attempt took of it. */
+  backupId: string;
+  /** What that backup holds, null when it is not known. */
+  holds: BackupHolds | null;
+  /** What the release wrote since its start, null when it is not known. */
+  rows: WrittenRows | null;
+}
+
+const unknownAfter = (cause: "unsealed" | "unread", earlier: boolean): string => {
+  const why = cause === "unsealed" ? fixedText`${literal(earlier ? "that" : "the")} stop left no seal` : fixedText`the replica could not be read again after ${literal(earlier ? "that" : "the")} stop`;
+  return earlier ? fixedText`; ${why}, so this backup lacks what the release saved between that time and the stop` : fixedText`; ${why}, so what the release saved after that is not known and in no backup`;
+};
+
+function heldBy({ backupId, holds }: StoppedApp, earlier: boolean): string {
+  if (holds === null) return fixedText`; the pre-restore backup of ${literal(earlier ? "an earlier attempt" : "the stopped app")} is ${literal(backupId)}`;
+  const backup = fixedText`; the pre-restore backup ${literal(backupId)}${literal(earlier ? " of an earlier attempt" : "")} holds`;
+  if (holds.state === "complete") return fixedText`${backup} the ${literal(earlier ? "state at its stop" : "stopped state")}`;
+  if (holds.state === "none") return fixedText`${backup} the originals and delivery keys but no database, since the replica could not be read`;
+  return fixedText`${backup} what the replica ${literal(earlier ? "showed" : "shows")} up to ${literal(new Date(holds.since).toISOString())}${unknownAfter(holds.cause, earlier)}`;
+}
+
+function discardedOf(app: StoppedApp, earlier: boolean, only: boolean): string {
+  const { backupId, holds, rows } = app;
+  if (holds === null || holds.state === "none" || rows === null) return heldBy(app, earlier);
+  const content = Object.keys(rows.content);
+  const tables = [...content, ...Object.keys(rows.bookkeeping)];
+  const discarded = fixedText`${literal(content.length === 0 ? "nothing but login sessions" : "login sessions")}${tables.length === 0 ? literal("") : fixedText` and ${rowsOf({ tables: { ...rows.content, ...rows.bookkeeping } }, tables)}`}`;
+  const backup = fixedText`and the pre-restore backup ${literal(backupId)} holds`;
+  if (holds.state === "complete") {
+    if (only) return fixedText`; it discarded ${discarded}, ${backup} the stopped state`;
+    return fixedText`; of the ${literal(earlier ? "state at the stop of an earlier attempt" : "stopped state")} it discarded ${discarded}, ${backup} that state`;
+  }
+  const until = literal(new Date(holds.since).toISOString());
+  const shown = earlier ? fixedText`what the replica showed up to ${until}, before the stop of an earlier attempt,` : fixedText`what the replica shows up to ${until}`;
+  return fixedText`; of ${shown} it discarded ${discarded}, ${backup} that state${unknownAfter(holds.cause, earlier)}`;
+}
+
+const joined = (parts: readonly string[]): string => parts.reduce((text, part) => fixedText`${text}${part}`, "");
+
 /**
- * What a finished rollback discarded, as the end of a message: the rows nobody was `asked` about, with the backup that
- * holds them, and since when it is not known what the release saved. Without such rows it is the unknown part with the
- * backup, or empty when the stopped state is complete or its database could not be read, which the operator accepted.
+ * The end of the message of a rollback that did not finish: the backup of every attempt in `stopped`, oldest first, and
+ * what it holds. It says nothing about what was discarded, since that may be nothing yet.
  */
-export function discardedText(written: Written | null, asked: boolean, holds: BackupHolds, backupId: string): string {
-  if (asked || written === null) return holds.state === "until" ? backupText(holds, backupId) : "";
-  const others = written.bookkeeping.length === 0 ? literal("") : fixedText` and ${rowsOf(written.loss, written.bookkeeping)}`;
-  const rows = fixedText`discarded nothing but login sessions${others}, and the pre-restore backup ${literal(backupId)} holds`;
-  return holds.state === "until" ? fixedText`; of ${shownUntil(holds.since)} it ${rows} that state${unknownAfter(holds.cause)}` : fixedText`; it ${rows} the stopped state`;
+export const heldText = (stopped: readonly StoppedApp[]): string => joined(stopped.map((app, i) => heldBy(app, i < stopped.length - 1)));
+
+/**
+ * The end of the message of a finished rollback: for every attempt in `stopped`, oldest first, the rows the rollback
+ * discarded of what the attempt found, the backup that holds them, and since when it is not known what the release
+ * saved. An attempt whose rows are not known has its backup named as in {@link heldText}. With `reported`, the operator
+ * saw what the only attempt discards in the same command, so the text names only the unknown part.
+ */
+export function discardedText(stopped: readonly StoppedApp[], reported: boolean): string {
+  const [first] = stopped;
+  if (reported && stopped.length === 1) return first?.holds?.state === "until" ? heldText(stopped) : "";
+  return joined(stopped.map((app, i) => discardedOf(app, i < stopped.length - 1, stopped.length === 1)));
 }

@@ -289,7 +289,7 @@ describe("update resume", () => {
     expect(records.slice(-3)).toEqual(["rollback-verify done", "unpin done", "rollback done"]);
     expect(await listBackups(ctx)).toHaveLength(backups);
     const safety = (await listBackups(ctx)).find((b) => b.kind === "pre-restore")?.id;
-    expect(outcome.message).toMatch(new RegExp(`the previous release runs verified on generation \\S+; the pre-restore backup ${safety} holds `));
+    expect(outcome.message).toMatch(new RegExp(`the previous release runs verified on generation \\S+; it discarded nothing but login sessions, and the pre-restore backup ${safety} holds the stopped state$`));
     expect(nextCommand(await runOf(s, runId), "update deploy")).toBeNull();
   });
 
@@ -304,7 +304,25 @@ describe("update resume", () => {
     const outcome = await resume(ctx, run);
     expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "rolled-back" });
     const safety = (await listBackups(ctx)).find((b) => b.kind === "pre-restore")?.id;
-    expect(outcome.message).toContain(`; the pre-restore backup ${safety} holds `);
+    expect(outcome.message).toContain(`; it discarded nothing but login sessions, and the pre-restore backup ${safety} holds the stopped state`);
+  });
+
+  it("does not say that it discarded what the previous release wrote when the next rollback ended before it began", async () => {
+    const { s, runId } = await previousReleaseStarted();
+    const first = (await listBackups((await continueRun(s, runId, "update resume")).ctx)).find((b) => b.kind === "pre-restore")?.id;
+    s.h.target.release.ready = "ready";
+    const again = await continueRun(s, runId, "update rollback", { answers: { "unsealed-stop": "accept", "rollback-accepted": "prod" } });
+    again.ctx.steps = { ...again.ctx.steps, rollback: async () => Promise.reject(new Error("the process was killed")) };
+    const failed = await rollbackCommand(again.ctx, again.run);
+    expect(failed, failed.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
+    await s.h.target.start();
+    const { ctx, run } = await continueRun(s, runId, "update resume");
+    const outcome = await resume(ctx, run);
+    expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "rolled-back" });
+    expect(outcome.message).toContain("the previous release runs verified on generation ");
+    expect(JSON.stringify(rowsOf(s.h.target.app?.file ?? ""))).toContain("Written on the previous release");
+    expect(outcome.message).toContain(`; it discarded nothing but login sessions, and the pre-restore backup ${first} holds the stopped state`);
+    expect(outcome.message).not.toContain("pages (");
   });
 
   it("keeps the previous release running and refuses when a resumed rollback still cannot verify it", async () => {
