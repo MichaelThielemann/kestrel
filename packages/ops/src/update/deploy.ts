@@ -1,6 +1,5 @@
 import { copyFileSync } from "node:fs";
 import { acceptSeal, createBackup, precopy, readManifest } from "../backup.ts";
-import { runsBeforeStop, stopTarget } from "../context.ts";
 import { describeFailure, messageOf, notesOf, OpsError } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
 import { hex, unstamp } from "../layout.ts";
@@ -11,6 +10,7 @@ import { confirm } from "../questions.ts";
 import { checkReadableSite, majorOf, promote, refuseRuntimeBefore6, stableGenerations } from "../replica.ts";
 import { appClock, checkClockForPromotion, type ServerClock } from "../serverTime.ts";
 import { sha256File } from "../sqlite.ts";
+import { readBeforeStop, stopTarget } from "../stop.ts";
 import { rollBackAutomatically } from "./automaticRollback.ts";
 import { releaseUpdatePin } from "./cleanup.ts";
 import { checkAtCutover, checkAtGate, gateAccepted } from "./databaseCheck.ts";
@@ -21,6 +21,7 @@ import { continueJournal, listUpdateRuns, readUpdateRun } from "./journal.ts";
 import { outcomeOf } from "./outcome.ts";
 import { UPDATE_PIN_PREFIX, updateKeys } from "./layout.ts";
 import { computePlan, pinsCutover, planHash, releaseContentMigrations, replicaCopy, runtimeOf, sameVersions, versionSet } from "./plan.ts";
+import { sealedBeforeStops } from "./previousStart.ts";
 import type { RecordedConfiguration } from "./target.ts";
 import { UPDATE_EXIT, type DeployStep, type UpdateContext, type UpdateOutcome, type UpdatePlan, type UpdateReceipt, type UpdateRecord, type UpdateRun, type VerifyResult, type VersionSet } from "./types.ts";
 import { concludeVerify } from "./verify.ts";
@@ -33,6 +34,7 @@ interface Flow {
   pin: boolean;
   staged: string;
   stoppedAt: number;
+  sealedBefore: readonly string[];
   cutoverBackup: string | null;
   promoted: { generation: string; nonce: string; at: number } | null;
   startedAt: number | null;
@@ -156,10 +158,10 @@ export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
     await checkReadableSite(ctx);
     await confirm(ctx.answers, "update-stop", stopQuestion(ctx, plan));
     await record(ctx, "stop", "started");
-    const running = await runsBeforeStop(ctx);
+    const before = await readBeforeStop(ctx);
     stopBegun = true;
-    const { stoppedAt } = await stopTarget(ctx, { running });
-    flow = { plan, from: plan.versions.from, pin: pinsCutover(plan), staged: staged.droplet, stoppedAt, cutoverBackup: null, promoted: null, startedAt: null };
+    const { stoppedAt, sealedBefore } = await stopTarget(ctx, { before });
+    flow = { plan, from: plan.versions.from, pin: pinsCutover(plan), staged: staged.droplet, stoppedAt, sealedBefore, cutoverBackup: null, promoted: null, startedAt: null };
   } catch (error) {
     if (error instanceof Interrupted && stopBegun) throw new Interrupted(error.signal, fixedText`the stop began, so the app may be stopped; ${abortEndsRun(ctx)}`);
     if (stopBegun) return failedStop(ctx, error);
@@ -206,7 +208,7 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
     if (at("seal")) {
       step = "seal";
       await record(ctx, "seal", "started");
-      const seal = await ctx.steps.waitForSeal(ctx, flow.stoppedAt, flow.from);
+      const seal = await ctx.steps.waitForSeal(ctx, flow.stoppedAt, flow.from, flow.sealedBefore);
       await acceptSeal(ctx, seal, flow.stoppedAt);
       await record(ctx, "seal", "done", { state: seal.state, generation: seal.generation });
       step = "cutover-backup";
@@ -335,7 +337,7 @@ export async function continueDeploy(ctx: UpdateContext, run: UpdateRun): Promis
   const mismatch = releaseMismatch(ctx, run, gate) ?? (doneStep(run, "swap") ? null : await configurationMismatch(ctx, gate));
   if (mismatch !== null) return outcomeOf(ctx, UPDATE_EXIT.usage, fixedText`refusing to continue update run ${literal(run.runId)}: ${mismatch}; the bundle or checkout that started it continues it (node .kestrel-ops/run.mjs update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)}), and update rollback goes back to the previous release`);
   const pin = gate?.data.pin;
-  const flow: Flow = { plan: null, from: run.versions?.from ?? null, pin: pin !== false, staged: run.stagedDroplet, stoppedAt, cutoverBackup: run.cutoverBackup, promoted: run.promoted === null ? null : { ...run.promoted, at: unstamp(run.promoted.generation) }, startedAt: typeof recordedStart === "number" ? recordedStart : null };
+  const flow: Flow = { plan: null, from: run.versions?.from ?? null, pin: pin !== false, staged: run.stagedDroplet, stoppedAt, sealedBefore: sealedBeforeStops(run), cutoverBackup: run.cutoverBackup, promoted: run.promoted === null ? null : { ...run.promoted, at: unstamp(run.promoted.generation) }, startedAt: typeof recordedStart === "number" ? recordedStart : null };
   if (flow.promoted !== null) {
     if (!startedStep(run, "start")) {
       const newest = (await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)).at(-1);

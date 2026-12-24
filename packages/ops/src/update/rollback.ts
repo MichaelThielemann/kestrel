@@ -1,12 +1,13 @@
 import { copyFileSync, writeFileSync } from "node:fs";
 import { readManifest, readSeal } from "../backup.ts";
-import { READY_HINT, recordQuietly, startTarget, stopTarget } from "../context.ts";
+import { READY_HINT, recordQuietly, startTarget } from "../context.ts";
 import { messageOf, notesOf, OpsError } from "../errors.ts";
 import { hex, parseJsonOrNull, type Manifest, type SealState, type SiteEntry } from "../layout.ts";
 import { checkBackupSite, markerKey, promote, readAcknowledgement, refuseRuntimeBefore6, stableGenerations, type Promoted } from "../replica.ts";
 import { restoreDelivery, restoreOriginals } from "../restore.ts";
 import { appClock, checkClockForPromotion, type ServerClock } from "../serverTime.ts";
 import { deleteSessions, sha256 } from "../sqlite.ts";
+import { stopTarget } from "../stop.ts";
 import { stableList, type ObjectInfo } from "../store.ts";
 import { releaseUpdatePin } from "./cleanup.ts";
 import { cutoverDatabase, cutoverEntries, recordedConfiguration } from "./cutover.ts";
@@ -14,7 +15,7 @@ import { guardRollback } from "./guard.ts";
 import { holdsUpdatePin } from "./savedCode.ts";
 import { continueJournal, listUpdateRuns, readUpdateRun, reportOf } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
-import { stoppedVersions, type StartedPrevious } from "./previousStart.ts";
+import { sealedBeforeStops, stoppedVersions, type StartedPrevious } from "./previousStart.ts";
 import { runtimeOf } from "./plan.ts";
 import { stoppedAfterRollback } from "./status.ts";
 import type { ConfigurationRestore, ReadyProbe, RecordedConfiguration } from "./target.ts";
@@ -100,7 +101,7 @@ async function stopAndSeal(ctx: UpdateContext, run: UpdateRun): Promise<SealStat
   const before = await ctx.target.status();
   if (before.state !== "stopped" || before.instances > 0) {
     const stop = await stopTarget(ctx);
-    const seal = await ctx.steps.waitForSeal(ctx, stop.stoppedAt, running).catch((cause: unknown) => {
+    const seal = await ctx.steps.waitForSeal(ctx, stop.stoppedAt, running, stop.sealedBefore).catch((cause: unknown) => {
       ctx.out.warn(`the stopped replica could not be read, so it is not known whether the app shipped its last changes: ${messageOf(cause)}`, notesOf(cause));
       return null;
     });
@@ -108,7 +109,7 @@ async function stopAndSeal(ctx: UpdateContext, run: UpdateRun): Promise<SealStat
     return seal?.state ?? "unreadable";
   }
   await record(ctx, "stop", "skipped", { reason: "the app is stopped" });
-  const seal = await readSeal(ctx, runtimeOf(running)).catch(() => null);
+  const seal = await readSeal(ctx, runtimeOf(running), sealedBeforeStops(run)).catch(() => null);
   const state = seal?.state ?? "unreadable";
   await record(ctx, "seal", state === "sealed" ? "skipped" : "done", seal === null ? { state } : { state, generation: seal.generation });
   return state;

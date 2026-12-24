@@ -1671,6 +1671,12 @@ section and later are checked against the rule reference.
 - `ops`: another `update rollback` or `update abort` after one that ended once it had placed the cutover state again
   compares the stopped app with that state. It compared it with the state the new release had started on, so it listed
   what the update itself had migrated as lost, and asked `rollback-accepted` about it.
+- `ops`: a seal that the replica showed before a stop no longer counts for that stop. When the running app had shipped
+  nothing since its start, because it was just started or because it could not write to the blobstore, and then ended
+  without its teardown, the newest generation still carried the seal of the stop before. `backup create --freeze`,
+  `restore`, `update deploy` and `update rollback` took that for the state of the app: what had been saved since the
+  start was missing from the backup, without a word. They now wait for a seal of their own stop and ask `unsealed-stop`
+  when none comes; the manifest of the backup then reads `unsealed`.
 - `target-cloudfoundry`: a crashed instance no longer counts as running, so `kestrel status` and the preflight of an update
   show 0 instances until the platform starts it again, and a release that crashes during its boot is rolled back
   automatically.

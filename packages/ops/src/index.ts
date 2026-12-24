@@ -1,6 +1,6 @@
 export { acceptSeal, createBackup, listBackups, precopy, prune, readManifest, readSeal, sampleSize, unpin, verifyBackup, PRUNE_MIN_AGE_MS, type BackupMode, type BackupOptions, type BackupResult, type BackupSummary, type Problem, type PruneResult, type Verification } from "./backup.ts";
 export { writeBundle, OPS_PACKAGE, type BundleInfo } from "./bundle.ts";
-export { REPLICATION_PACKAGE, runtimeVersion, startTarget, stopTarget, type OpsContext, type UncheckedRebuild } from "./context.ts";
+export { REPLICATION_PACKAGE, runtimeVersion, startTarget, type OpsContext, type UncheckedRebuild } from "./context.ts";
 export { commandRunner, resolveCredential, withSecretFile, type CommandRunner, type CredentialSource } from "./credentials.ts";
 export { ENVIRONMENTS_FILE, environmentProblems, loadEnvironments, overlaps, UPDATE_DEFAULTS, updateSettings, type CredentialConfig, type Environment, type LocalBootConfig, type StorageConfig, type UpdateSettings } from "./environments.ts";
 export { OpsError, type OpsErrorOptions } from "./errors.ts";
@@ -22,6 +22,7 @@ export { appClock, serverClock, type ServerClock } from "./serverTime.ts";
 export { deleteSessions, hasAccessChanges, integrityCheck, lossReport, SESSIONS_TABLE, type AccessChanges, type LossReport, type TableDiff } from "./sqlite.ts";
 export { recordPlacement, refuseUnfinishedPlacement, unfinishedMessage, unfinishedPlacements } from "./placements.ts";
 export { probeProtection, status, type Protection, type StatusReport } from "./status.ts";
+export { stopTarget, type BeforeStop, type Stopped, type StopOptions } from "./stop.ts";
 export { ObjectMissing, PreconditionFailed, StoreError, transfer, type CopyOptions, type ObjectInfo, type ObjectStore } from "./store.ts";
 export { localTarget, type LocalTargetConfig, type Target, type TargetDeps, type TargetFacts, type TargetFactory, type TargetStatus } from "./target.ts";
 export { createWorkspace, stateDir, type Workspace } from "./workspace.ts";

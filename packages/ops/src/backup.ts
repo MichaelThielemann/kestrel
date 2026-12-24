@@ -1,5 +1,5 @@
 import { readFileSync, statSync, writeFileSync } from "node:fs";
-import { REPLICATION_PACKAGE, runsBeforeStop, runtimeVersion, startAfterFailure, startTarget, stopTarget, type OpsContext } from "./context.ts";
+import { REPLICATION_PACKAGE, runtimeVersion, startAfterFailure, startTarget, type OpsContext } from "./context.ts";
 import { beforeStop, checkFreeze, liveSeal, refuseDamaged, refuseLiveReplica } from "./beforeStop.ts";
 import { messageOf, OpsError } from "./errors.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
@@ -14,7 +14,8 @@ import { expiredRunTrails } from "./runTrails.ts";
 import { confirm } from "./questions.ts";
 import { recordSecrets } from "./secrets.ts";
 import { rebuildOnce } from "./rebuilt.ts";
-import { kestrelMajor, majorOf, noGeneration, readReplicaSite, refuseRuntimeBefore6, sealOf, stableGenerations, type SealReport } from "./replica.ts";
+import { kestrelMajor, majorOf, noGeneration, readReplicaSite, refuseRuntimeBefore6, sealOf, sealOfStop, stableGenerations, type SealReport } from "./replica.ts";
+import { readBeforeStop, stopTarget } from "./stop.ts";
 import { UPDATE_PIN_PREFIX } from "./update/layout.ts";
 import { obsoleteSavedCode } from "./update/savedCode.ts";
 import { integrityCheck, referencedBlobs, sha256, sha256File, tableCounts, vacuumInto } from "./sqlite.ts";
@@ -67,12 +68,11 @@ export async function acceptSeal(ctx: OpsContext, seal: SealReport, stoppedAt: n
     ctx.out.info(`generation ${seal.generation} is a complete placement of an earlier restore that no app started from yet; its snapshot is the whole database`);
     return;
   }
-  const evidence = (await ctx.target.stopEvidence?.()) ?? [];
-  const lastFrame = new Date(seal.lastFrameAt).toISOString();
+  const why = seal.seal === null ? literal("has no seal; the stop went without teardown") : fixedText`carries a seal of ${literal(new Date(seal.seal.at).toISOString())} that was there before the stop; the app that was stopped left none`;
   const lines = [
-    fixedText`unsealed: generation ${literal(seal.generation)} has no seal; the stop went without teardown`,
-    fixedText`last shipped segment ${literal(lastFrame)}, stopped ${literal(new Date(stoppedAt).toISOString())}`,
-    ...evidence,
+    fixedText`unsealed: generation ${literal(seal.generation)} ${why}`,
+    fixedText`last shipped segment ${literal(new Date(seal.lastFrameAt).toISOString())}, stopped ${literal(new Date(stoppedAt).toISOString())}`,
+    ...((await ctx.target.stopEvidence?.()) ?? []),
   ];
   for (const line of lines) ctx.out.warn(line);
   await confirm(ctx.answers, "unsealed-stop", fixedLines(lines));
@@ -80,15 +80,15 @@ export async function acceptSeal(ctx: OpsContext, seal: SealReport, stoppedAt: n
 
 /**
  * Reads the newest generation of the stopped replica and classifies its seal, for the replication runtime version
- * `runtime` (null when it is unknown), or by default the one the target reports.
+ * `runtime` (null when unknown, by default the one the target reports), after a stop that named `sealedBefore` ({@link sealOfStop}).
  */
-export async function readSeal(ctx: OpsContext, runtime?: string | null): Promise<SealReport> {
+export async function readSeal(ctx: OpsContext, runtime?: string | null, sealedBefore: readonly string[] = []): Promise<SealReport> {
   const gens = await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll);
   const newest = gens.at(-1);
   if (!newest) throw noGeneration(ctx.env.app.replicaPrefix);
   await refuseUnfinishedPlacement(ctx, gens);
   const known = runtime === undefined ? runtimeVersion(await ctx.target.describe()) : runtime;
-  return sealOf(ctx.app, ctx.env.app.replicaPrefix, newest, known, ctx.poll, (generation) => placedUnstarted(ctx, generation));
+  return sealOfStop(await sealOf(ctx.app, ctx.env.app.replicaPrefix, newest, known, ctx.poll, (generation) => placedUnstarted(ctx, generation)), sealedBefore);
 }
 
 type CopiedEntry = { key: string; size: number; etag: string; object: string; objectEtag: string };
@@ -149,15 +149,15 @@ export async function createBackup(ctx: OpsContext, options: BackupOptions): Pro
     refuseRuntimeBefore6(runtimeVersion(await ctx.target.describe()));
     await checkFreeze(ctx);
   });
-  const running = await beforeStop("the backup", async () => {
+  const before = await beforeStop("the backup", async () => {
     const pre = await precopy(ctx, [ctx.env.app.mediaPrefix, ctx.env.app.deliveryPrefix]);
     ctx.out.info(`precopied ${pre} object(s) while the app runs`);
-    return runsBeforeStop(ctx);
+    return readBeforeStop(ctx);
   }, fixedText`the app was not stopped`);
-  const stop = await stopTarget(ctx, { running });
+  const stop = await stopTarget(ctx, { before });
   let result: BackupResult;
   try {
-    const seal = await readSeal(ctx);
+    const seal = await readSeal(ctx, undefined, stop.sealedBefore);
     await acceptSeal(ctx, seal, stop.stoppedAt);
     result = await writeBackup(ctx, options, { kind: "stopped", seal, stoppedAt: stop.stoppedAt });
   } catch (error) {
@@ -247,7 +247,7 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
     createdAt: ctx.clock(),
     frozen: mode.kind !== "live",
     tool: ctx.tool,
-    source: seal === null ? { generation: null, lastFrameAt: null, seal: "unreadable", sealAt: null } : { generation: seal.generation, lastFrameAt: seal.lastFrameAt, seal: seal.state, sealAt: seal.seal?.at ?? null },
+    source: seal === null ? { generation: null, lastFrameAt: null, seal: "unreadable", sealAt: null } : { generation: seal.generation, lastFrameAt: seal.lastFrameAt, seal: seal.state, sealAt: seal.state === "sealed" ? (seal.seal?.at ?? null) : null },
     versions,
     ...(replicaSite.state === "named" ? { siteId: replicaSite.siteId } : {}),
     ...(major === null ? {} : { major }),

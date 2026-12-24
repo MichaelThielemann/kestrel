@@ -476,14 +476,14 @@ describe("a rollback by hand of a release whose replica is not current", { timeo
 });
 
 describe("update resume of a rollback that ended after it stopped the release", { timeout: 60_000 }, () => {
-  async function broken(step: "re-promote" | "restore-originals", options: { to?: UpdateHarnessOptions["to"]; killed?: boolean; page?: string } = {}): Promise<Started> {
+  async function broken(step: "stop" | "re-promote" | "restore-originals", options: { to?: UpdateHarnessOptions["to"]; killed?: boolean; page?: string } = {}): Promise<Started> {
     const run = await started("update rollback", options.to === undefined ? {} : { to: options.to });
     if (options.page !== undefined) await writeRow(run.s, options.page);
     const { ctx, run: read } = await continueRun(run.s, run.runId, "update rollback", { answers: { "unsealed-stop": "accept", "rollback-accepted": "prod" } });
     const record = ctx.journal.record.bind(ctx.journal);
     let killed = false;
     ctx.journal.record = async (name, state, data) => {
-      if (killed || (name === step && state === "done")) {
+      if (killed || (name === step && state === (step === "stop" ? "skipped" : "done"))) {
         killed = options.killed === true;
         throw new Error("the store answered 500");
       }
@@ -534,6 +534,29 @@ describe("update resume of a rollback that ended after it stopped the release", 
     expect(outcome, outcome.message).toMatchObject({ state: "rolled-back" });
     expect(await safety(run.s)).toEqual(backups);
     expect(outcome.message.endsWith(`; it discarded ${PAGE_AND_SESSIONS}, and the pre-restore backup ${backups[0]} holds the stopped state`), outcome.message).toBe(true);
+  });
+
+  it("asks unsealed-stop each time when an app started by hand shipped nothing, so that only the seal of the first stop shows", async () => {
+    const run = await broken("stop");
+    const { target } = run.s.h;
+    Object.assign(target.release, { syncs: 0, seals: false });
+    await target.start();
+    await writeRow(run.s, "unsynced", false);
+    const refused = await rollBackOnceMore(run, {});
+    expect(refused.message).toContain('"unsealed-stop" needs an answer');
+    expect(refused.message).toContain("the app was started again");
+    await writeRow(run.s, "unsynced-again", false);
+    const start = target.start.bind(target);
+    target.start = () => Promise.reject(new Error("the platform answered 500"));
+    const down = await rollBackOnceMore(run, {});
+    expect(down.message).toContain('"unsealed-stop" needs an answer');
+    expect(down.message).toContain("the app may be down");
+    target.start = start;
+    Object.assign(target.release, { syncs: Number.POSITIVE_INFINITY, seals: true });
+    expect((await rollBackOnceMore(run, {})).message).toContain('"unsealed-stop" needs an answer');
+    const outcome = await rollBackOnceMore(run, { "unsealed-stop": "accept" });
+    expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "rolled-back" });
+    expect(outcome.message).toContain("; the stop left no seal, so what the release saved after that is not known and in no backup");
   });
 
   it("asks nothing about the cutover state an earlier attempt placed, and names the backup of every attempt, when another update rollback finishes itself", async () => {

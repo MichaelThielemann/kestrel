@@ -50,3 +50,11 @@ export function stoppedVersions(run: UpdateRun): Readonly<Record<string, string>
   const start = run.records.filter((r) => r.step === "start" && r.state === "started").at(-1);
   return start?.phase === "deploy" ? (run.versions?.to ?? null) : (run.versions?.from ?? null);
 }
+
+/** The generations whose seal was there before a stop of run `run` ended a running app: while such a generation is the newest, what that app saved was never shipped. */
+export function sealedBeforeStops(run: UpdateRun): string[] {
+  return run.records.filter((r) => r.step === "stop" && r.state === "done").flatMap((r) => {
+    const names: unknown[] = Array.isArray(r.data.sealedBefore) ? r.data.sealedBefore : [];
+    return names.filter((name) => typeof name === "string");
+  });
+}

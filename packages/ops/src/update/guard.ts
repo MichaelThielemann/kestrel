@@ -1,6 +1,6 @@
 import { acceptSeal, createBackup, type BackupMode } from "../backup.ts";
 import { beforeStop, readReplica, warnUnreadable, type ReplicaCheck } from "../beforeStop.ts";
-import { runsBeforeStop, startTarget, stopTarget } from "../context.ts";
+import { startTarget } from "../context.ts";
 import { describeFailure, messageOf, notesOf, OpsError } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
 import { parseJsonOrNull, type Manifest } from "../layout.ts";
@@ -11,9 +11,10 @@ import { fixedLines, fixedText, literal } from "../redact.ts";
 import { completeGeneration, markerKey, readAcknowledgement, stableGenerations, type SealReport } from "../replica.ts";
 import { checkClockForPromotion } from "../serverTime.ts";
 import { hasAccessChanges, integrityProblem, type LossReport } from "../sqlite.ts";
+import { readBeforeStop, stopTarget, type Stopped } from "../stop.ts";
 import { cutoverDatabase, cutoverEntries, recordedConfiguration } from "./cutover.ts";
 import { ROLLBACK_GUARD_STEP } from "./journal.ts";
-import { startedPrevious, stoppedVersions } from "./previousStart.ts";
+import { sealedBeforeStops, startedPrevious, stoppedVersions } from "./previousStart.ts";
 import { replicaLag, type StartedOn } from "./replicaLag.ts";
 import type { UpdateContext, UpdateRecord, UpdateRun } from "./types.ts";
 import { backupHoldsFrom, compareWritten, discardedText, heldText, rowsOf, writtenRows, writtenRowsFrom, type BackupHolds, type StoppedApp, type Written } from "./written.ts";
@@ -170,12 +171,12 @@ async function showsNoSync(ctx: UpdateContext, run: UpdateRun, seal: SealReport)
   return promoted !== null && seal.state === "unsealed" && seal.generation === promoted.generation && seal.listed.segments.length === 0 && (await readAcknowledgement(ctx.app, ctx.env.app.replicaPrefix, promoted)) === "unconfirmed";
 }
 
-async function stoppedState(ctx: UpdateContext, run: UpdateRun, manifest: Manifest, discard: Discard, before: ReplicaCheck, stoppedAt: number, mode: LossMode): Promise<StoppedState> {
+async function stoppedState(ctx: UpdateContext, run: UpdateRun, manifest: Manifest, discard: Discard, before: ReplicaCheck, { stoppedAt, sealedBefore }: Stopped, mode: LossMode): Promise<StoppedState> {
   let seal: SealReport;
   let file: string;
   let open: string | null = null;
   try {
-    seal = await ctx.steps.waitForSeal(ctx, stoppedAt, stoppedVersions(run));
+    seal = await ctx.steps.waitForSeal(ctx, stoppedAt, stoppedVersions(run), [...sealedBeforeStops(run), ...sealedBefore]);
     ({ file } = await rebuildOnce(ctx, seal.listed));
   } catch (cause) {
     if (!(cause instanceof OpsError) || mode === "backup") throw cause;
@@ -260,17 +261,17 @@ export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest
     return id;
   };
   try {
-    const { replica, running } = await beforeStop("the rollback", async () => {
+    const { replica, before } = await beforeStop("the rollback", async () => {
       const checked = await checkRollback(ctx, run, manifest, discard, mode);
       await ctx.journal.record(ROLLBACK_GUARD_STEP, "started", { phase: "rollback", mode });
       opened = true;
-      return { replica: checked, running: await runsBeforeStop(ctx) };
+      return { replica: checked, before: await readBeforeStop(ctx) };
     });
     unreadable = replica.unreadable !== null;
     stopping = true;
-    const stop = await stopTarget(ctx, { running, restartHint: unreadable ? againHint : undefined });
+    const stop = await stopTarget(ctx, { before, restartHint: unreadable ? againHint : undefined });
     stopped = stop.wasRunning;
-    const state = await stoppedState(ctx, run, manifest, discard, replica, stop.stoppedAt, mode);
+    const state = await stoppedState(ctx, run, manifest, discard, replica, stop, mode);
     unreadable ||= state.unreadable;
     if (state.report && mode === "backup") {
       const why = state.written === null ? fixedText`what the new release wrote until the stop could not be read` : fixedText`the new release wrote between the check and the stop: ${rowsOf(state.written.loss, state.written.content)}`;

@@ -221,7 +221,7 @@ export interface SealReport {
   state: SealState;
   generation: string;
   lastFrameAt: number;
-  /** The content of `sealed.json` as far as it is known: its counts, its time and, when it names one, the Kestrel version of the app that wrote it. */
+  /** The content of `sealed.json` as far as it is known: its counts, its time and, when it names one, the Kestrel version of the app that wrote it. With the state `unsealed` it is the seal of an earlier stop ({@link sealOfStop}). */
   seal: Seal | null;
   runtime: string | null;
   /** The generation as listed; for a seal, a listing that shows every segment it counts. */
@@ -390,6 +390,11 @@ export async function sealOf(store: ObjectStore, prefix: string, generation: Gen
   }
   const listed = await listUntilComplete(store, prefix, generation, () => seal.segments, (missing, listings) => `generation ${generation.name} is sealed with ${seal.segments} segment(s), the listing shows ${seal.segments - missing.length} after ${listings} listings`, poll, "newest");
   return { generation: generation.name, lastFrameAt: listed.lastFrameAt, runtime, state: "sealed", seal, listed };
+}
+
+/** `report` of the replica after a stop of a running app: `unsealed` when its seal is that of a generation in `sealedBefore`, which showed it before the stop already, so that the app that was stopped wrote none and shipped nothing since. */
+export function sealOfStop(report: SealReport, sealedBefore: readonly string[]): SealReport {
+  return report.state === "sealed" && sealedBefore.includes(report.generation) ? { ...report, state: "unsealed" } : report;
 }
 
 /** What {@link promote} needs. */

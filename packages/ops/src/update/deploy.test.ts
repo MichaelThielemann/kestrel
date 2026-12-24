@@ -612,6 +612,27 @@ describe("the versions the cutover backup records", { timeout: 30_000 }, () => {
     expect((await cutoverManifest(s)).major).toBe(6);
   });
 
+  for (const resumed of [false, true]) {
+    it(`asks unsealed-stop${resumed ? " when it is resumed after the stop" : ""} when the running release shipped nothing since the seal of an earlier stop`, async () => {
+      const s = await scenario({ from: { runtime: "6.2.0" }, update: { sealTimeoutSeconds: 1 } });
+      await s.h.target.stop();
+      Object.assign(s.h.target.release, { syncs: 0, seals: false });
+      await s.h.target.start();
+      s.h.target.app?.run("INSERT INTO pages VALUES ('news', 'News', 'saved after the start')");
+      s.ctx.answers = { answers: { "update-stop": "accept" }, yes: false };
+      const { steps } = s.ctx;
+      if (resumed) {
+        s.ctx.steps = { ...steps, waitForSeal: () => Promise.reject(new Interrupted("SIGTERM")) };
+        await expect(deploy(s.ctx)).rejects.toBeInstanceOf(Interrupted);
+        s.ctx.steps = steps;
+      }
+      const outcome = await (resumed ? continueDeploy(s.ctx, await readUpdateRun(s.ctx, s.ctx.run.id)) : deploy(s.ctx));
+      expect(outcome).toMatchObject({ exitCode: UPDATE_EXIT.rolledBack });
+      expect(outcome.message).toContain('"unsealed-stop" needs an answer');
+      expect((await readUpdateRun(s.ctx, s.ctx.run.id)).cutoverBackup).toBeNull();
+    });
+  }
+
   it("waits for the seal and records major 6 for a seal that names no Kestrel version, whatever the stored data and its pending migrations tell", async () => {
     const s = await runningSixWithUnknownVersions(null);
     const outcome = await deploy(s.ctx);

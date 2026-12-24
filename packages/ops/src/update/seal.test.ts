@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { PREFIXES } from "../harness.fixture.ts";
+import { listGenerations } from "../replica.ts";
 import { createUpdateHarness, type UpdateHarness } from "./harness.fixture.ts";
 import { waitForSeal } from "./seal.ts";
 
@@ -60,6 +62,31 @@ describe("waiting for the seal after a stop", () => {
     const before = Date.now();
     const seal = await waitForSeal(await h.context(), before - 4_000);
     expect(seal.state).toBe("unsealed");
+    expect(Date.now() - before).toBeLessThan(4_000);
+  });
+
+  it("waits past a seal that was there before the stop for the one a late teardown writes", async () => {
+    const h = await seeded("6.0.0", 0);
+    await h.target.stop();
+    const earlier = (await listGenerations(h.store, PREFIXES.replica)).at(-1)?.name ?? "";
+    h.target.release.syncs = 0;
+    await h.target.start();
+    h.target.app?.run("INSERT INTO pages VALUES ('news', 'News', 'saved after the start')");
+    h.target.sealDelayMs = 300;
+    const { stoppedAt } = await h.target.stop();
+    const seal = await waitForSeal(await h.context(), stoppedAt, null, [earlier]);
+    expect(seal.state).toBe("sealed");
+    expect(seal.generation > earlier).toBe(true);
+  });
+
+  it("reports a stop as unsealed once the timeout has passed when only a seal from before it shows, and keeps what that seal names", async () => {
+    const h = await seeded("6.0.0", 0, "6.2.0");
+    await h.target.stop();
+    const earlier = (await listGenerations(h.store, PREFIXES.replica)).at(-1)?.name ?? "";
+    const before = Date.now();
+    const seal = await waitForSeal(await h.context(), before - 4_000, null, [earlier]);
+    expect(seal).toMatchObject({ state: "unsealed", generation: earlier, seal: { kestrelVersion: "6.2.0" } });
+    expect(Date.now() - before).toBeGreaterThanOrEqual(900);
     expect(Date.now() - before).toBeLessThan(4_000);
   });
 

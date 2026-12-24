@@ -253,7 +253,9 @@ listing that keeps lacking one stops the backup with exit 1. A seal can also nam
 when the versions a backup records tell no Kestrel major, its manifest takes `major` from that field. A seal
 without the field, as 6.0 releases write it, still reads `sealed`, and its backup then records `major` 6. Without a
 seal the backup reads `unsealed` (the process stopped without teardown, so frames written after its last sync may
-be missing); it shows the time of the last shipped segment and needs the answer `unsealed-stop`. Backups that
+be missing); it shows the time of the last shipped segment and needs the answer `unsealed-stop`. The same holds when
+the seal of the newest generation was there before the stop: the app that was stopped had shipped nothing since its
+start, and the seal is that of the stop before. Backups that
 earlier releases of the tool wrote may read `unsupported` or `unknown`; they restore like any other. A frozen
 backup of an app whose target reports a replication runtime before 6 is refused with exit 1 before the app stops:
 such a runtime seals nothing; back it up live, or finish its update to 6 with the 6.x CLI first. A newest generation reads `placed` when a restore of this environment recorded its placement,
@@ -498,7 +500,7 @@ migrations through `update.localBoot` with an environment of exactly its configu
 | Id | Asked | `--yes` |
 |---|---|---|
 | `confirm` | before a restore stops the app, before `--with-media` downloads | answers yes |
-| `unsealed-stop` | a stopped replica without a seal | never |
+| `unsealed-stop` | a stopped replica without a seal, or with one that was there before the stop | never |
 | `access-changes` | a restore of a production environment that changes something, one that brings back revoked access, or one whose access changes cannot be listed; before the stop when the replica of the running app cannot be rebuilt | never |
 | `unreadable-current` | a restore over a replica without a generation or with one that cannot be rebuilt; before the stop when an instance of the app runs. `update rollback`, `update abort` and an `update resume` that rolls back a started release ask it over such a replica too, always before the stop | never |
 | `stale-replica` | `update rollback`, `update abort` or an `update resume` that rolls back a started release, before it stops a running release whose replica shows neither an object nor a proof of a sync younger than `update.syncWindowSeconds`: a stop without a seal would lose what the replica lacks | never |

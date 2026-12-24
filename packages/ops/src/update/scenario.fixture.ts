@@ -1,13 +1,14 @@
 import { DatabaseSync } from "node:sqlite";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { acceptSeal, createBackup, precopy, readManifest } from "../backup.ts";
-import { startTarget, stopTarget } from "../context.ts";
+import { startTarget } from "../context.ts";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { fromJsonl, jsonBytes, keys, parseJsonOrNull, type BlobEntry } from "../layout.ts";
 import { listGenerations, markerKey, promote, type Origin } from "../replica.ts";
 import { downloadDb } from "../restore.ts";
 import { appClock } from "../serverTime.ts";
 import { sha256File, tables } from "../sqlite.ts";
+import { stopTarget } from "../stop.ts";
 import type { ObjectStore } from "../store.ts";
 import { createUpdateHarness, type ContextOptions, type UpdateHarness, type UpdateHarnessOptions } from "./harness.fixture.ts";
 import { readUpdateRun, RUN_STEP } from "./journal.ts";

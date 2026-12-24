@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { acceptUnreadableReplica, beforeStop, checkTransport, confirmUnreadable, noTransport } from "./beforeStop.ts";
 import { acceptSeal, createBackup, entryCountMismatch, verifyBackup, type BackupMode } from "./backup.ts";
 import { OTHER_BACKUP_HINT, readManifest } from "./manifest.ts";
-import { recordQuietly, reportUnchecked, runsBeforeStop, runtimeVersion, startAfterFailure, startTarget, stopTarget, type OpsContext } from "./context.ts";
+import { recordQuietly, reportUnchecked, runtimeVersion, startAfterFailure, startTarget, type OpsContext } from "./context.ts";
 import { describeFailure, messageOf, notesOf, OpsError } from "./errors.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
 import { rebuildOnce } from "./rebuilt.ts";
@@ -14,10 +14,11 @@ import { checkMajor } from "./major.ts";
 import { checkSecrets, type SecretMismatch } from "./secrets.ts";
 import { placedUnstarted, recordPlacement, unfinishedPlacements } from "./placements.ts";
 import { buildable, cutWarnings, replicaPoint, type PointTarget } from "./point.ts";
-import { buildDatabase, buildPoint, checkBackupSite, checkPromotable, completeGeneration, markerKey, noGeneration, promote, promotionName, readAcknowledgement, refuseRuntimeBefore6, sealOf, stableGenerations, type Acknowledgement, type Generation, type Promoted, type SealReport } from "./replica.ts";
+import { buildDatabase, buildPoint, checkBackupSite, checkPromotable, completeGeneration, markerKey, noGeneration, promote, promotionName, readAcknowledgement, refuseRuntimeBefore6, sealOf, sealOfStop, stableGenerations, type Acknowledgement, type Generation, type Promoted, type SealReport } from "./replica.ts";
 import { updateSettings } from "./environments.ts";
 import { appClock, type ServerClock } from "./serverTime.ts";
 import { describeLoss } from "./lossText.ts";
+import { readBeforeStop, stopTarget, type BeforeStop, type Stopped } from "./stop.ts";
 import { deleteSessions, hasAccessChanges, integrityProblem, lossReport, scrubAccounts, sha256, vacuumInto, type LossReport, type ScrubbedRows } from "./sqlite.ts";
 import { listMap, stableList, transfer, type ObjectInfo, type ObjectStore } from "./store.ts";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -148,7 +149,7 @@ export async function restoreDelivery(ctx: OpsContext, site: readonly SiteEntry[
 export async function restoreBackup(ctx: OpsContext, options: RestoreOptions): Promise<RestoreResult> {
   const prepared = await beforeStop("the restore", () => prepareBackup(ctx, options.backupId));
   const restartHint = prepared.unreadableAccepted ? SAME_RESTORE_HINT : undefined;
-  const stop = await stopTarget(ctx, { running: prepared.running, restartHint });
+  const stop = await stopTarget(ctx, { before: prepared.before, restartHint });
   return { ...(await whileStopped(ctx, { ...stop, restartHint }, (state) => restoreStopped(ctx, prepared, stop, state, options))), secrets: prepared.secrets };
 }
 
@@ -159,7 +160,7 @@ interface PreparedBackup {
   blobs: BlobEntry[];
   site: SiteEntry[];
   unreadableAccepted: boolean;
-  running: boolean;
+  before: BeforeStop;
 }
 
 async function prepareBackup(ctx: OpsContext, backupId: string): Promise<PreparedBackup> {
@@ -182,7 +183,7 @@ async function prepareBackup(ctx: OpsContext, backupId: string): Promise<Prepare
   const unreadableAccepted = await acceptUnreadableReplica(ctx);
   await ctx.journal.record("restore", "started", { backupId: manifest.id });
   await confirm(ctx.answers, "confirm", fixedText`restore ${literal(manifest.id)} (${literal(new Date(manifest.createdAt).toISOString())}) over ${literal(ctx.envName)}: the app stops now`);
-  return { manifest, secrets, restoredDb, blobs, site, unreadableAccepted, running: await runsBeforeStop(ctx) };
+  return { manifest, secrets, restoredDb, blobs, site, unreadableAccepted, before: await readBeforeStop(ctx) };
 }
 
 /** The way out of a restore that failed after it was accepted over a replica nobody can read, so the app may not start from it. */
@@ -221,7 +222,7 @@ export async function whileStopped<T>(ctx: OpsContext, stop: { wasRunning: boole
 export type Current = ({ kind: "readable"; seal: SealReport; file: string } | { kind: "unreadable"; reason: string; accepted: boolean }) & { unfinished: string[] };
 
 /** Reads the stopped replica: skips and names unfinished placements on top, classifies the seal of the newest generation and rebuilds it, asking about an unsealed stop when it can be read. */
-export async function readCurrent(ctx: OpsContext, stoppedAt: number, accepted: boolean): Promise<Current> {
+export async function readCurrent(ctx: OpsContext, stop: Stopped, accepted: boolean): Promise<Current> {
   const prefix = ctx.env.app.replicaPrefix;
   let unfinished: string[] = [];
   let seal: SealReport;
@@ -231,7 +232,7 @@ export async function readCurrent(ctx: OpsContext, stoppedAt: number, accepted: 
     for (const name of unfinished) ctx.out.warn(`generation ${name} is an unfinished placement of an earlier restore (a snapshot without origin.json); this restore reads the generation before it and places a complete one after it`);
     const newest = gens[gens.length - unfinished.length - 1];
     if (!newest) return { kind: "unreadable", reason: `the replica under ${prefix} has no generation${unfinished.length > 0 ? " besides the unfinished placement" : ""}`, accepted, unfinished };
-    seal = await sealOf(ctx.app, prefix, newest, runtimeVersion(await ctx.target.describe()), ctx.poll, (generation) => placedUnstarted(ctx, generation));
+    seal = sealOfStop(await sealOf(ctx.app, prefix, newest, runtimeVersion(await ctx.target.describe()), ctx.poll, (generation) => placedUnstarted(ctx, generation)), stop.sealedBefore);
   } catch (cause) {
     if (cause instanceof OpsError) return { kind: "unreadable", reason: cause.message, accepted, unfinished };
     throw cause;
@@ -243,12 +244,12 @@ export async function readCurrent(ctx: OpsContext, stoppedAt: number, accepted: 
     if (cause instanceof OpsError) return { kind: "unreadable", reason: cause.message, accepted, unfinished };
     throw cause;
   }
-  await acceptSeal(ctx, seal, stoppedAt);
+  await acceptSeal(ctx, seal, stop.stoppedAt);
   return { kind: "readable", seal, file, unfinished };
 }
 
-async function restoreStopped(ctx: OpsContext, { manifest, restoredDb, blobs, site, unreadableAccepted }: PreparedBackup, stop: { stoppedAt: number }, state: RestoreState, options: RestoreOptions): Promise<Omit<RestoreResult, "secrets">> {
-  const current = await readCurrent(ctx, stop.stoppedAt, unreadableAccepted);
+async function restoreStopped(ctx: OpsContext, { manifest, restoredDb, blobs, site, unreadableAccepted }: PreparedBackup, stop: Stopped, state: RestoreState, options: RestoreOptions): Promise<Omit<RestoreResult, "secrets">> {
+  const current = await readCurrent(ctx, stop, unreadableAccepted);
   const originals = await restoreOriginals(ctx, blobs, true);
   const delivery = await restoreDelivery(ctx, site, true);
   const unchangedStore = originals.length === 0 && delivery.written.length === 0 && delivery.removed.length === 0;
