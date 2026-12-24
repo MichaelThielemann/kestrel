@@ -1997,6 +1997,9 @@ section and later are checked against the rule reference.
 - `kestrel-cli`: every command finishes when the reader of its output closes the pipe, as in `kestrel manifest | head`, and
   ends with its own exit code; `kestrel update`, `backup` and `restore` could end in the middle of their work. When stdout
   cannot be written for another reason, the command names the cause on stderr and ends with 1.
+- `kestrel-ops`: when another process takes the port of the local start of a release (`update.localBoot`) before the release
+  listens on it, the tool starts the release again on another port, up to 5 starts. The step failed, for a host that goes
+  on without listening only after `update.localBoot.timeoutSeconds`.
 
 ## 6.1.0 – 2026-12-12
 

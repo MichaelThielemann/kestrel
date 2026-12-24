@@ -37,6 +37,30 @@ createServer((req, res) => {
 }).listen(Number(process.env.PORT), "127.0.0.1");
 `;
 
+const PORT_TAKEN = `import { appendFileSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { boot, consoleLogger } from ${JSON.stringify(new URL("../../../core/src/index.ts", import.meta.url).href)};
+setTimeout(() => process.exit(9), 60_000).unref();
+const port = Number(process.env.PORT);
+appendFileSync(process.env.STARTS, port + "\\n");
+if (readFileSync(process.env.STARTS, "utf8").trim().split("\\n").length <= Number(process.env.TAKEN)) {
+  const other = createServer((_req, res) => {
+    res.statusCode = 503;
+    res.end();
+  });
+  await new Promise((done) => other.listen(port, "127.0.0.1", done));
+  if (process.env.ON_TAKEN === "goes on") process.on("uncaughtException", (error) => console.error("[uncaughtException]", error));
+  if (process.env.ON_TAKEN === "kestrel") {
+    const kestrel = await boot({ config: { modules: [], triggers: [], http: { port, host: "127.0.0.1" } }, modules: {}, pipelines: [] });
+    await kestrel.start().catch((error) => {
+      consoleLogger.error("boot failed", { module: error.module, code: error.code, reason: error.reason });
+      process.exit(1);
+    });
+  }
+}
+await import("./release.mjs");
+`;
+
 function counterDatabase(file: string): void {
   const db = new DatabaseSync(file);
   db.exec(`CREATE TABLE counters ("id" TEXT PRIMARY KEY, "n" INTEGER);
@@ -77,6 +101,14 @@ function setup(extra: Record<string, string> = {}) {
   return { h, out, database, blobsDir: join(work, "blobs") };
 }
 
+function setupTaken(taken: number, onTaken = "ends") {
+  const starts = join(workDir(), "starts.txt");
+  const prepared = setup({ STARTS: starts, TAKEN: String(taken), ON_TAKEN: onTaken });
+  writeFileSync(join(prepared.h.releaseDir, "release.mjs"), STAND_IN);
+  writeFileSync(join(prepared.h.releaseDir, "stand-in.mjs"), PORT_TAKEN);
+  return { ...prepared, ports: () => readFileSync(starts, "utf8").trim().split("\n") };
+}
+
 describe("content migrations through a local start of the release", () => {
   it("starts the release with exactly the configured environment, none of this process's credentials, and stops it", async () => {
     const { h, out, database, blobsDir } = setup({ MODE: "local" });
@@ -101,6 +133,25 @@ describe("content migrations through a local start of the release", () => {
       for (const key of Object.keys(process.env)) if (!(key in saved)) Reflect.deleteProperty(process.env, key);
       Object.assign(process.env, saved);
     }
+  });
+
+  for (const [onTaken, how] of [["ends", "ends with the error of Node"], ["goes on", "goes on without listening"], ["kestrel", "ends as kestrel start does"]] as const) {
+    it(`starts the release on another port when another process took its port and the release ${how}`, async () => {
+      const { h, database, blobsDir, ports } = setupTaken(2, onTaken);
+      expect(await runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"] })).toMatchObject({ ran: true, applied: ["count-hits"] });
+      expect(ports()).toHaveLength(3);
+      expect(new Set(ports()).size).toBe(3);
+      expect(counter(database)).toBe(1);
+    });
+  }
+
+  it("refuses with exit 1 and names the cause when the port is taken at every start", async () => {
+    const { h, database, blobsDir, ports } = setupTaken(100);
+    const error = await runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"] }).catch((caught: unknown) => caught);
+    expect(ports()).toHaveLength(5);
+    expect(error instanceof OpsError ? [error.exitCode, error.element] : []).toEqual([1, "content-migrations"]);
+    expect(error instanceof Error ? error.message : "").toBe(`the local start of the release found its port taken by another process 5 times in a row, the last time port ${ports().at(-1)}`);
+    expect(notesOf(error).hint).toBe("run the command again; when it fails the same way, look for a program that opens many ports on this machine");
   });
 
   it("starts nothing when no content migration is pending", async () => {

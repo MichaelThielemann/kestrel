@@ -71,9 +71,23 @@ function executable(command: string, dir: string): string {
 
 const fill = (value: string, places: Readonly<Record<string, string>>): string => value.replace(/\{(database|blobs|port|build)\}/g, (_, name: string) => places[name] ?? "");
 
-async function ready(url: string, started: number, timeoutSeconds: number, exited: () => string | null, element: string): Promise<void> {
+const PORT_TRIES = 5;
+
+const saysTaken = (text: string, port: number): boolean => /EADDRINUSE|port in use/.test(text) && new RegExp(`:${port}(?!\\d)`).test(text);
+
+const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+interface LocalProcess {
+  ended: () => string | null;
+  portTaken: () => boolean;
+  outputRead: Promise<void>;
+}
+
+async function ready(url: string, started: number, timeoutSeconds: number, local: LocalProcess, element: string): Promise<boolean> {
   for (;;) {
-    const ended = exited();
+    const ended = local.ended();
+    if (ended !== null) await Promise.race([local.outputRead, wait(1000)]);
+    if (local.portTaken()) return false;
     if (ended !== null) throw new OpsError(`the local start of the release ended before it was ready (${ended})`, 1, element);
     const status = await fetch(url, { signal: AbortSignal.timeout(2000) }).then(
       async (response) => {
@@ -82,11 +96,13 @@ async function ready(url: string, started: number, timeoutSeconds: number, exite
       },
       () => null,
     );
-    if (status === 200) return;
+    if (status === 200) return !local.portTaken();
     if (Date.now() > started + timeoutSeconds * 1000) throw new OpsError(`the local start of the release did not answer ${url} with 200 within ${timeoutSeconds} s (update.localBoot.timeoutSeconds); its last answer was ${status === null ? "none" : `status ${status}`}`, 1, element, { hint: fixedText`look at what the release logs at its start; when it only takes longer, raise update.localBoot.timeoutSeconds` });
-    await new Promise((done) => setTimeout(done, 200));
+    await wait(200);
   }
 }
+
+type LocalBoot = NonNullable<UpdateContext["update"]["localBoot"]>;
 
 /** What {@link startLocally} runs the release on. */
 export interface LocalStartInput {
@@ -103,13 +119,23 @@ export interface LocalStartInput {
  * Starts the release on this machine through `update.localBoot`, with an environment of exactly the host's
  * `localBootEnv` and the `localBoot.env` values (placeholders `{database}`, `{blobs}`, `{port}` and `{build}` filled
  * in, `localBoot.env` winning, `extraEnv` after it and {@link LOCAL_START_ENV} last), never a variable of this process's environment, waits until it
- * answers its ready path with 200 and stops it. Returns the milliseconds until ready; refuses with exit 1 when the
- * process ends before it is ready or is not ready in time.
+ * answers its ready path with 200 and stops it. A release that says another process took its port meanwhile is started
+ * again on another one, up to 5 starts in all. Returns the milliseconds the last start took until ready; refuses with
+ * exit 1 when the process ends before it is ready, is not ready in time or finds its port taken at every start.
  */
-export async function startLocally(ctx: UpdateContext, boot: NonNullable<UpdateContext["update"]["localBoot"]>, input: LocalStartInput): Promise<number> {
+export async function startLocally(ctx: UpdateContext, boot: LocalBoot, input: LocalStartInput): Promise<number> {
   mkdirSync(input.blobsDir, { recursive: true });
+  let port = 0;
+  for (let start = 0; start < PORT_TRIES; start += 1) {
+    port = await freePort();
+    const bootMs = await startOn(port, ctx, boot, input);
+    if (bootMs !== null) return bootMs;
+  }
+  throw new OpsError(`the local start of the release found its port taken by another process ${PORT_TRIES} times in a row, the last time port ${port}`, 1, input.element, { hint: fixedText`run the command again; when it fails the same way, look for a program that opens many ports on this machine` });
+}
+
+async function startOn(port: number, ctx: UpdateContext, boot: LocalBoot, input: LocalStartInput): Promise<number | null> {
   const dir = resolve(ctx.release.dir, boot.dir);
-  const port = await freePort();
   const places = { database: input.database, blobs: input.blobsDir, port: String(port), build: `kestrel-ops-local-${ctx.runId}` };
   const env: Record<string, string> = { ...ctx.host.localBootEnv };
   for (const [name, value] of Object.entries(boot.env)) env[name] = fill(value, places);
@@ -119,10 +145,14 @@ export async function startLocally(ctx: UpdateContext, boot: NonNullable<UpdateC
   const child = spawn(executable(command, dir), args.map((arg) => fill(arg, places)), { cwd: dir, env, stdio: ["ignore", "ignore", "pipe"] });
   let ended: string | null = null;
   let stderr = "";
+  let portTaken = false;
   child.stderr?.setEncoding("utf8");
   child.stderr?.addListener("data", (chunk: string) => {
-    stderr = (stderr + chunk).slice(-2000);
+    stderr += chunk;
+    portTaken ||= saysTaken(stderr, port);
+    stderr = stderr.slice(-2000);
   });
+  const outputRead = new Promise<void>((done) => child.once("close", () => done()));
   const exited = new Promise<void>((done) => {
     child.once("exit", (code, signal) => {
       ended = signal === null ? `exit code ${code ?? "?"}` : `signal ${signal}`;
@@ -134,8 +164,8 @@ export async function startLocally(ctx: UpdateContext, boot: NonNullable<UpdateC
     });
   });
   try {
-    await ready(`http://127.0.0.1:${port}${boot.readyPath}`, started, boot.timeoutSeconds, () => ended, input.element);
-    return Date.now() - started;
+    const listens = await ready(`http://127.0.0.1:${port}${boot.readyPath}`, started, boot.timeoutSeconds, { ended: () => ended, portTaken: () => portTaken, outputRead }, input.element);
+    return listens ? Date.now() - started : null;
   } catch (error) {
     const last = ctx.redactor.apply(stderr.trim().split("\n").slice(-3).join(" | "));
     if (last !== "" && error instanceof OpsError) throw new OpsError(`${error.message}; its last output: ${last}`, error.exitCode, error.element, { cause: error });

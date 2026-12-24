@@ -1010,6 +1010,11 @@ port on 127.0.0.1 and `{build}` a build identity of the local start's own. Pass 
 project reads its build id from, so the production start sees a new build and renders every output again. The
 command runs in `dir`, relative to `update.release.dir`; `node` is the Node that runs the tool.
 
+Another process can take the port before the release listens on it. When the release says so on stderr, as the
+`listen EADDRINUSE` of Node or the `listen-failed` line of `kestrel start` with the port in it, the tool stops it and starts
+it again on another port, up to 5 starts; content migrations it has applied do not run again. A command that
+keeps the server's stderr to itself ends the step with exit 1 in that case.
+
 `localBoot` is required for `update prepare` and `update deploy`: besides the content migrations, the release is started
 through it on a throw-away copy of the data to check what is stored against what the release declares. The start gets
 the variable `KESTREL_BOOT_REPORT`, the path of a file. A kestrel 7 host (`kestrel start`, and the server of a host package)
