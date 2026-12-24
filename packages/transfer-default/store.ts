@@ -235,6 +235,7 @@ export interface JobRow extends Document {
   hiddenBlocks: Record<string, number> | null;
   /** Known only to the job and its events, which prove by it that they are the job's own; set by the first check or when an export starts, and never changed. */
   nonce: string | null;
+  /** For an import: goes up with each check and retry. For an export: goes up each time a chunk is raised or read, so an event with another generation belongs to an earlier chunk or an earlier run of the same one. */
   generation: number;
   wave: number | null;
   /** The waves the import planned, in the order it runs them; `null` before it planned and for an export. */

@@ -153,7 +153,7 @@ afterEach(async () => {
   for (const kestrel of booted.splice(0)) await kestrel.stop();
 });
 
-async function boot(options: { partBytes?: number; exports?: ExportRoute[]; read?: PipelineDefinition[] } = {}): Promise<Kestrel> {
+async function boot(options: { partBytes?: number; exports?: ExportRoute[]; read?: PipelineDefinition[]; delayMs?: Record<string, number> } = {}): Promise<Kestrel> {
   const exports = options.exports ?? EXPORTS;
   const read = [...READ, ...(options.read ?? [])];
   const derived = deriveTransferPipelines([...SAVE, ...read], ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require"] }]) }, exports);
@@ -171,7 +171,7 @@ async function boot(options: { partBytes?: number; exports?: ExportRoute[]; read
         { use: "./signIn.ts", config: {} },
         { use: "./site/stub.ts", config: {} },
         { use: "@michaelthielemann/kestrel-events-inmemory", config: {} },
-        { use: "@michaelthielemann/kestrel-events-queue", config: { pollMs: 5, relayMs: 0, backoffSeconds: [0] } },
+        { use: "@michaelthielemann/kestrel-events-queue", config: { pollMs: 5, relayMs: 0, backoffSeconds: [0], delayMs: options.delayMs ?? {} } },
         { use: "@michaelthielemann/kestrel-transfer-default", config: { routes: ROUTES, exports, stuckAfterSeconds: 60, ...(options.partBytes === undefined ? {} : { exportPartBytes: options.partBytes }) } },
       ],
       triggers: [...derived.triggers, { cron: "0 0 1 1 *", pipeline: "resumeImages" }],
@@ -478,6 +478,21 @@ describe("transfer/default export", () => {
     for (const body of [{}, { content: ["news"] }, { content: ["pages"], locales: ["fr"] }, { media: "yes" }]) {
       expect((await source.run("startExport", { trigger: http, headers, body })).status).toBe(400);
     }
+  });
+
+  it("leaves no dead event behind when a cancelled export is swept before its chunk is read", async () => {
+    const source = await boot({ delayMs: { exportUsers: 3_600_000 } });
+    const headers = { "x-user-id": await user(source, "admin", ["admin"]) };
+    const id = String((await run(source, "startExport", { headers, body: { users: true } })).id);
+    const db = source.contracts.get(PERSISTENCE);
+    const delivered = async () => expectOk(await db.findOne("events_queue", { pipeline: "exportUsers" }));
+    await expect.poll(delivered).toMatchObject({ state: "pending", attempts: 0 });
+    await run(source, "cancelTransfer", { headers, params: { id } });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(await run(source, "sweepTransfers", { trigger: { kind: "cron", name: "test" } })).toMatchObject({ removed: 1 });
+    expectOk(await db.updateMany("events_queue", { pipeline: "exportUsers" }, { availableAt: 0 }));
+    await expect.poll(async () => (await delivered())?.state).not.toMatch(/pending|running/);
+    expect(await delivered()).toMatchObject({ state: "done", attempts: 0, error: null });
   });
 
   it("refuses a chunk run that its own export did not raise", async () => {

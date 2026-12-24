@@ -2068,9 +2068,14 @@ section and later are checked against the rule reference.
   settles such an entry at once, and `events-queue` still runs its event again after the backoff. When the import was
   confirmed or the check repeated by then, `transfer.loadEntry` answered `FORBIDDEN`, and the row ended `dead` although the
   import was right. An import event whose retry came after the relink pass had begun ended the same way. Such a run now
-  ends at once and changes neither the entry nor the report, and so does the event of an export chunk that is delivered
-  again after the chunk was read. An event that does not carry the job's nonce is refused as before. A repeated check
-  keeps the nonce of the job, so the new ids an import gives are the same in every check of one job.
+  ends at once and changes neither the entry nor the report, and so does one whose job is gone, as after the cancel and
+  the sweep of an export. An event that does not carry the nonce of its job is refused as before. A repeated check keeps
+  that nonce, so the new ids an import gives are the same in every check of one job.
+- `transfer-default`: an export no longer leaves out a chunk or reads one twice when an event is delivered again. Of two
+  deliveries at the same time, the second could read the chunk once more and count it as the next one, whose entries were
+  then missing from the file without a warning. An event delivered after its chunk was read started the next one, or was
+  refused when that one belonged to another pipeline. An advance that spent longer than `stuckAfterSeconds` on one export
+  could also set another one back to a chunk it had read.
 
 ## 6.1.0 – 2026-12-12
 

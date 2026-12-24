@@ -484,12 +484,12 @@ export default defineModule({
     },
     loadEntry: (route: string) => ({
       effect: "write" as const,
-      summary: `Load the entry the event of import route ${route} names (data jobId, entry, pass, nonce, generation) into body, payload, query, params and files as a request would carry it, claim it for this run, and write the job's creator to actor, the job's mode and its report to transferJob and the ids to rewrite to remap. Refuses any trigger but the route's own events; ends the run at once with an empty answer, which any field grant covers, for a cancelled job, a settled entry, an event of the job for an earlier run of the entry, a claim another run holds and a change to the importing account itself; the job's entries and report tell why`,
+      summary: `Load the entry the event of import route ${route} names (data jobId, entry, pass, nonce, generation) into body, payload, query, params and files as a request would carry it, claim it for this run, and write the job's creator to actor, the job's mode and its report to transferJob and the ids to rewrite to remap. Refuses any trigger but the route's own events; ends the run at once with an empty answer, which any field grant covers, for a job that is gone or cancelled, a settled entry, an event of the job for an earlier run of the entry, a claim another run holds and a change to the importing account itself; the job's entries and report tell why`,
       reads: ["payload"],
       writes: ROUTE_WRITES,
       input: { type: "object", properties: { jobId: { type: "string" }, entry: { type: "integer" }, pass: { type: "string" }, nonce: { type: "string" }, generation: { type: "integer" } }, additionalProperties: true },
       terminalOutput: { type: "object", properties: {}, required: [], additionalProperties: false },
-      errors: { 403: "not an event of this route, an unknown job or entry, a wrong nonce, or an entry not scheduled for this pass" },
+      errors: { 403: "not an event of this route, a wrong nonce, the job of an export, an entry the job does not have, or one not scheduled for this pass" },
     }),
     startExport: {
       effect: "write",
@@ -520,12 +520,12 @@ export default defineModule({
     },
     loadExportChunk: (pipeline: string) => ({
       effect: "write" as const,
-      summary: `Load the chunk of an export the event of export pipeline ${pipeline} names (data jobId, nonce, generation), claim it for this run, and write the export's creator to actor and the chunk's limit, offset and locale to query and payload, as a list request would carry them. Refuses any trigger but the pipeline's own events; ends the run at once with an empty answer, which any field grant covers, for a cancelled or finished export, an event another one replaced or whose chunk is read, and a claim another run holds`,
+      summary: `Load the chunk of an export the event of export pipeline ${pipeline} names (data jobId, nonce, generation), claim it for this run, and write the export's creator to actor and the chunk's limit, offset and locale to query and payload, as a list request would carry them. Refuses any trigger but the pipeline's own events; ends the run at once with an empty answer, which any field grant covers, for an export that is gone, cancelled or finished, an event another one replaced or whose chunk is read, and a claim another run holds`,
       reads: ["payload"],
       writes: ["actor", "query", "payload", "result?"],
       input: { type: "object", properties: { jobId: { type: "string" }, nonce: { type: "string" }, generation: { type: "integer" } }, additionalProperties: true },
       terminalOutput: { type: "object", properties: {}, required: [], additionalProperties: false },
-      errors: { 403: "not an event of this pipeline, an unknown export, a wrong nonce, or a chunk of another pipeline" },
+      errors: { 403: "not an event of this pipeline, a wrong nonce, the job of an import, or a chunk of another pipeline" },
     }),
     appendExport: {
       effect: "write",

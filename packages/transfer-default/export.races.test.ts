@@ -431,26 +431,81 @@ it("fails an export whose read was refused, and does not promise another try whe
 });
 
 describe("the event of a chunk that runs again", () => {
-  const load = (exporter: ReturnType<typeof createExporter>, jobId: string, nonce: string) => exporter.load("exportUsers", { kind: "event", name: "transfer.exportUsers.scheduled" }, { jobId, nonce, generation: 1 }, "run-again");
+  const ADA = { id: "0a0a0a0a-0000-4000-8000-00000000000a", username: "ada", roles: ["admin"], active: true };
+  const inChunks = { ...info, chunkOf: () => 1 };
+  const event = (jobId: string, patch: { nonce?: string; generation?: number } = {}) => ["exportUsers", { kind: "event", name: "transfer.exportUsers.scheduled" }, { jobId, nonce: "n", generation: 1, ...patch }] as const;
+  const raised = { generation: 1, plan: { tasks: [USERS], task: 0, offset: 0, scheduledAt: 0, rows: 0 } };
+  const rowOf = async (db: Persistence, id: string): Promise<JobRow | null> => expectOk(await db.findOne<JobRow>(JOBS, { id }));
 
   it.each([
-    ["the chunk is read and the next one belongs to another pipeline", [USERS, MEDIA]],
-    ["the last chunk is read", [USERS]],
-  ])("is left out once %s", async (_when, tasks) => {
+    ["the next one belongs to another pipeline", [USERS, MEDIA], 1],
+    ["the next one belongs to the same pipeline", [USERS], 2],
+    ["there is no next one", [USERS], 1],
+  ])("is left out once the chunk is read and %s", async (_next, tasks, total) => {
     const db = await store();
-    const exported = await job(db, { generation: 1, runId: "run-1", claimedAt: 0, plan: { tasks, task: 0, offset: 0, scheduledAt: 0, rows: 0 } });
-    const exporter = createExporter(inParts, { db, blobs: createFakeBlobstore(), events, now: Date.now }, info);
-    expectOk(await exporter.append("run-1", []));
-    const read = expectOk(await db.findOne<JobRow>(JOBS, { id: exported.id }));
-    expect(expectOk(await load(exporter, exported.id, "n"))).toEqual({ skipped: "superseded" });
-    expectErr(await load(exporter, exported.id, "invented"), "FORBIDDEN");
-    expect(expectOk(await db.findOne<JobRow>(JOBS, { id: exported.id }))).toEqual(read);
+    const { id } = await job(db, { ...raised, plan: { ...raised.plan, tasks } });
+    const exporter = createExporter(inParts, { db, blobs: createFakeBlobstore(), events, now: Date.now }, inChunks);
+    expect(expectOk(await exporter.load(...event(id), "run-1"))).toMatchObject({ query: { offset: "0" } });
+    expectOk(await exporter.append("run-1", { items: [ADA], total }));
+    const read = await rowOf(db, id);
+    expect(read?.plan).toMatchObject(total === 2 ? { task: 0, offset: 1 } : { task: 1, offset: 0 });
+    expect(expectOk(await exporter.load(...event(id), "run-again"))).toEqual({ skipped: "superseded" });
+    expectErr(await exporter.load(...event(id, { nonce: "invented" }), "run-again"), "FORBIDDEN");
+    expect(await rowOf(db, id)).toEqual(read);
+  });
+
+  it("does not take the next chunk for its own when both deliveries read the job before one of them read the chunk", async () => {
+    const db = await store();
+    const { id } = await job(db, raised);
+    const first = createExporter(inParts, { db, blobs: createFakeBlobstore(), events, now: Date.now }, inChunks);
+    let read: JobRow | null = null;
+    const slow: Persistence = {
+      ...db,
+      async updateMany(...args) {
+        expectOk(await first.load(...event(id), "run-1"));
+        expectOk(await first.append("run-1", { items: [ADA], total: 2 }));
+        read = await rowOf(db, id);
+        return db.updateMany(...args);
+      },
+    };
+    const second = createExporter(inParts, { db: slow, blobs: createFakeBlobstore(), events, now: Date.now }, inChunks);
+    expect(expectOk(await second.load(...event(id), "run-2"))).toEqual({ skipped: "claimed by another run" });
+    expect(await rowOf(db, id)).toEqual(read);
   });
 
   it("is refused while a chunk of another pipeline is raised", async () => {
     const db = await store();
-    const exported = await job(db, { generation: 1, plan: { tasks: [USERS, MEDIA], task: 1, offset: 0, scheduledAt: 0, rows: 0 } });
+    const { id } = await job(db, { ...raised, plan: { ...raised.plan, tasks: [USERS, MEDIA], task: 1 } });
     const exporter = createExporter(inParts, { db, blobs: createFakeBlobstore(), events, now: Date.now }, info);
-    expectErr(await load(exporter, exported.id, "n"), "FORBIDDEN");
+    expectErr(await exporter.load(...event(id), "run-1"), "FORBIDDEN");
+  });
+
+  it("is refused for a job that is no export, and left out for one that is gone", async () => {
+    const db = await store();
+    const { id } = await job(db, { ...raised, kind: "import", phase: "checking" });
+    const exporter = createExporter(inParts, { db, blobs: createFakeBlobstore(), events, now: Date.now }, info);
+    expectErr(await exporter.load(...event(id), "run-1"), "FORBIDDEN");
+    expect(expectOk(await exporter.load(...event(randomUUID()), "run-1"))).toEqual({ skipped: "gone" });
+  });
+
+  it("is not raised again by an advance that read the export before its chunk was read and packed another one in the meantime", async () => {
+    const on = await packing();
+    await on.add(1);
+    const { id } = await job(on.db, { ...raised, updatedAt: 2, plan: { ...raised.plan, scheduledAt: on.wait(0) } });
+    const reader = createExporter(inParts, { db: on.db, blobs: on.blobs, events, now: () => on.wait(0) }, inChunks);
+    let read: JobRow | null = null;
+    const advancing = on.exporter({
+      before: async (operation) => {
+        if (operation !== 1) return;
+        expectOk(await reader.load(...event(id), "run-1"));
+        expectOk(await reader.append("run-1", { items: [ADA], total: 2 }));
+        read = await rowOf(on.db, id);
+        on.wait(STUCK_MS + 1);
+      },
+    });
+    expectOk(await advancing.advance());
+    expect(on.finished).toHaveLength(1);
+    expect(read).toMatchObject({ plan: { offset: 1, rows: 1 } });
+    expect(await rowOf(on.db, id)).toEqual(read);
   });
 });

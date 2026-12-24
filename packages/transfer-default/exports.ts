@@ -420,13 +420,13 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       if (event === null) return forged("the event carries no chunk of an export");
       const job = await db.findOne<JobRow>(JOBS, { id: event.jobId });
       if (isErr(job)) return job;
-      if (job.value === null || job.value.kind !== "export" || job.value.nonce !== event.nonce) return forged("no such export");
+      if (job.value === null) return ok({ skipped: "gone" });
+      if (job.value.kind !== "export" || job.value.nonce !== event.nonce) return forged("the event is not one of this export's");
       if (job.value.phase !== "exporting") return ok({ skipped: job.value.phase });
       if (job.value.generation !== event.generation) return ok({ skipped: "superseded" });
       const plan = job.value.plan;
       const task = plan?.tasks[plan.task];
-      if (plan === null) return forged("the export has no plan");
-      if (task?.pipeline !== pipeline) return plan.scheduledAt === null ? ok({ skipped: "superseded" }) : forged("the chunk is not this pipeline's");
+      if (plan === null || task === undefined || task.pipeline !== pipeline) return forged("the chunk is not this pipeline's");
       const claimed = await db.updateMany<JobRow>(JOBS, { id: job.value.id, phase: "exporting", generation: event.generation, runId: null }, { runId, claimedAt: now(), attempts: job.value.attempts + 1, updatedAt: now() });
       if (isErr(claimed)) return claimed;
       if (claimed.value !== 1) return ok({ skipped: "claimed by another run" });
@@ -449,7 +449,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       const step = info.chunkOf(task.pipeline) ?? items.length;
       const more = total !== null && items.length > 0 && plan.offset + step < total;
       const next: ExportPlan = { ...plan, task: more ? plan.task : plan.task + 1, offset: more ? plan.offset + step : 0, scheduledAt: null, rows: rows.value, progressAt: now(), failed: null };
-      const moved = await db.updateMany<JobRow>(JOBS, { id: job.id, runId, phase: "exporting" }, { plan: next, runId: null, claimedAt: null, attempts: 0, updatedAt: now() });
+      const moved = await db.updateMany<JobRow>(JOBS, { id: job.id, runId, phase: "exporting" }, { plan: next, generation: job.generation + 1, runId: null, claimedAt: null, attempts: 0, updatedAt: now() });
       if (isErr(moved)) return moved;
       if (moved.value === 1) return ok({ items: items.length });
       const after = await db.findOne<JobRow>(JOBS, { id: job.id });

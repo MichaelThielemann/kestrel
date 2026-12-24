@@ -506,7 +506,8 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       if (event === null || (event.pass === "check") !== isCheck) return forged("the event carries no entry of a job");
       const job = await db.findOne<JobRow>(JOBS, { id: event.jobId });
       if (isErr(job)) return job;
-      if (job.value === null || job.value.kind !== "import" || job.value.nonce !== event.nonce) return forged("no such job");
+      if (job.value === null) return ok({ skipped: "gone" });
+      if (job.value.kind !== "import" || job.value.nonce !== event.nonce) return forged("the event is not one of this job's");
       if (job.value.phase === "cancelled") return ok({ skipped: "cancelled" });
       const found = await db.findOne<EntryRow>(ENTRIES, { jobId: event.jobId, n: event.entry });
       if (isErr(found)) return found;

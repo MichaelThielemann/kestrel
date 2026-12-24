@@ -185,7 +185,7 @@ describe("a check that starts while the job changes", () => {
 
 describe("an event whose entry may have moved on", () => {
   const check = { pass: "check", generation: 1 } as const;
-  const load = async (h: Awaited<ReturnType<typeof harness>>, event: { pass: string; generation: number; nonce?: string; entry?: number }) =>
+  const load = async (h: Awaited<ReturnType<typeof harness>>, event: { pass: string; generation: number; jobId?: string; nonce?: string; entry?: number }) =>
     h.transfer.scheduler.load("importUser", { kind: "event", name: event.pass === "check" ? "transfer.checkUser.scheduled" : "transfer.importUser.scheduled" }, { jobId: h.jobId, nonce: "first", entry: 0, ...event }, "run-late");
 
   const moved = [
@@ -226,6 +226,11 @@ describe("an event whose entry may have moved on", () => {
     const before = await h.entryRow(await h.entry({ state: "scheduled", pass: "check", route: "importUser", generation: 1, ...row }));
     expectErr(await load(h, event), "FORBIDDEN");
     expect(await h.rows()).toEqual([before]);
+  });
+
+  it("leaves out an event whose job is gone", async () => {
+    const h = await harness();
+    expect(expectOk(await load(h, { ...check, jobId: randomUUID() }))).toEqual({ skipped: "gone" });
   });
 
   it("refuses an event for the entry of an export", async () => {
