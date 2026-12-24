@@ -3,6 +3,7 @@ import type { FoundRef, ImportCheckStatus, ImportPathCheck, TransferReportLine }
 import type { ImportGaps } from "@michaelthielemann/kestrel-contracts/importGaps";
 import type { BrokenSummary, IncompleteSummary, OverwritePlan, OverwriteSummary } from "./plan.ts";
 import type { Part } from "./source.ts";
+import type { TransferLimit } from "./reasons.ts";
 
 export const JOBS = "transfer_jobs";
 export const ENTRIES = "transfer_entries";
@@ -195,7 +196,7 @@ export interface Refusal {
   message: string;
   member?: string;
   line?: number;
-  limit?: string;
+  limit?: TransferLimit;
   /** For an export that could not read an area: the `details.reason` of the failed run, e.g. `storage-busy`, when it named one. */
   cause?: string;
   /** For an export whose time was over: when it last finished a read, when that is known. */

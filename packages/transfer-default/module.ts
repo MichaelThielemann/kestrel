@@ -19,7 +19,7 @@ import { CONFLICT_MODES, EXPORT_REQUEST, EXPORT_REQUEST_MALFORMED, EXPORT_REQUES
 import type { JobKind } from "./store.ts";
 import type { Manifest } from "@michaelthielemann/kestrel";
 
-export { TRANSFER_ENTRY_REASONS, TRANSFER_JOB_REASONS, TRANSFER_REQUEST_REASONS, type TransferEntryReason, type TransferJobReason, type TransferRequestReason } from "./reasons.ts";
+export { TRANSFER_ENTRY_REASONS, TRANSFER_JOB_REASONS, TRANSFER_LIMITS, TRANSFER_REQUEST_REASONS, type TransferEntryReason, type TransferJobReason, type TransferLimit, type TransferRequestReason } from "./reasons.ts";
 export { configSchema } from "./config.ts";
 export { checkPipelineOf, deriveTransferPipelines, moduleOfSteps, scheduledEvent, type DeriveLookup, type DerivedTransfer, type DeriveProblem, type ExportRoute, type NotChecked, type RouteKind, type TransferRoute } from "./derive.ts";
 

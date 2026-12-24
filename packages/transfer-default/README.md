@@ -342,7 +342,7 @@ hash, secret, session or token, and an import never writes one.
 
 ## Reasons
 
-Three exported lists name the values a client may find, each with the situation it stands for. A value in two lists means
+Three exported lists name the reasons a client may find, each with the situation it stands for. A value in two lists means
 the same in both. A value is never renamed, a minor release may add some, and a client treats one it does not know as
 `unknown`. A job or an entry keeps the value it was stored with.
 
@@ -372,6 +372,21 @@ behind the module carries the storage reason there, which is none of these.
 | `omit-hidden-blocks` | no chosen collection has block fields that omitHiddenBlocks could apply to |
 | `remove-hidden-blocks` | removeHiddenBlocks was asked for with a conflictMode that never writes over a stored document |
 | `unknown` | the failure names no reason of this list |
+
+**A limit.** `TRANSFER_LIMITS` lists the values of `details.limit` and of `failure.limit` of a job, each the config option
+that was exceeded. `maxOpenUploads` comes with the reason `too-many-uploads`, the others with `limit`. A minor release
+may add some.
+
+| Limit | Situation |
+|---|---|
+| `maxArchiveBytes` | the upload is opened with more bytes than allowed |
+| `maxParts` | the upload is sent in more parts than allowed |
+| `maxUncompressedBytes` | the members of the archive inflate to more bytes than allowed |
+| `maxEntries` | the archive has more members than allowed |
+| `maxImportEntries` | the file holds more entries than allowed |
+| `maxEntryBytes` | an entry, a line or the manifest is longer than allowed |
+| `maxJsonBytes` | a file in the JSON shape is larger than allowed |
+| `maxOpenUploads` | the user has as many uploads open as allowed |
 
 **A failed job.** `TRANSFER_JOB_REASONS` lists the values of `failure.reason` and of `reason` in `transfer.failed`. `cause` of
 a failure is the `details.reason` of the run that could not read an area, for example a storage reason.

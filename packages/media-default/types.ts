@@ -7,6 +7,9 @@ import type { KestrelError, Result } from "@michaelthielemann/kestrel-contracts/
 import type { MEDIA_KINDS, SORTABLE, TEXT_FIELDS } from "./constants.ts";
 import type { StripResult } from "./stripMetadata.ts";
 import type { TextOrigin } from "./textOrigin.ts";
+import type { PurgeFailureReason, TrashSkipReason } from "./reasons.ts";
+
+export type { PurgeFailureReason, TrashSkipReason };
 
 export type MediaCode = "VALIDATION" | "NOT_FOUND" | "CONFLICT" | "UNSUPPORTED" | "PAYLOAD_TOO_LARGE" | "TRANSIENT";
 
@@ -145,8 +148,6 @@ export interface Config {
   replaceOriginals?: boolean | undefined;
 }
 
-/** Why a trash, restore, selection or purge left an id alone; `delete_started`, from a restore: the delete of the item has begun, and its file may be gone. */
-export type TrashSkipReason = "not_found" | "not_trashed" | "delete_started";
 
 /** The ids a selection or purge acted on, and the ids it left alone with the reason. */
 export interface TrashOutcome {
@@ -160,10 +161,15 @@ export interface MoveFailure {
   message: string;
 }
 
+/** An id a purge did not delete; `reason` tells a delete that was tried from one that was not, independently of the message. */
+export interface PurgeFailure extends MoveFailure {
+  reason: PurgeFailureReason;
+}
+
 /** The outcome of a purge: `ids` holds the items that are deleted. */
 export interface PurgeOutcome extends TrashOutcome {
   /** Ids whose delete was not finished, or not tried because the store refused another one; none of them is in `ids`, and a repeated purge finishes them. Absent when there is none. */
-  failed?: MoveFailure[];
+  failed?: PurgeFailure[];
 }
 
 /** Why `stripStored` could not clean an item or write its public copy: its bytes are `missing`, it cannot be read to its end or is not a cleanable format (`unreadable`), the public copy could not be written (`copy-write`), or a store refused or the item changed meanwhile (`unknown`). */

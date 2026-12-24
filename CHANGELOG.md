@@ -728,6 +728,12 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `media-default`: each entry of `failed` of `media.purge` has a `reason`, `delete-failed` or `not-tried`, and
+  `PURGE_FAILURE_REASONS` lists the two. `TRASH_SKIP_REASONS` lists the reasons of a skipped id, and the type
+  `TrashSkipReason` follows it.
+- `media-default`: the failure of `media.reconcile` and `media.reconcileDelete` has `details.untried`, the number of files
+  it did not try to delete.
+- `transfer-default`: `TRANSFER_LIMITS` lists the values of `details.limit` and `failure.limit`.
 - `ops`, `upgrade`, `cli`: the optional `instanceStateTables` in what the `ops` hook of a host plugin returns names the
   tables that hold only instance state, such as the outcome of a render. When an update fails its verification and the new
   release changed nothing but these, login sessions and added audit entries, it goes back on its own, where any such row

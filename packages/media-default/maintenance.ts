@@ -100,7 +100,7 @@ export function createMaintenance(rt: Runtime) {
     if (cause === null) return { deleted, failure: null };
     const untried = keys.length - tried;
     const message = `media/default: ${refused.length} of ${keys.length} files without a media item could not be deleted${untried === 0 ? "" : `, and ${untried} were not tried`}: ${cause.message}`;
-    return { deleted, failure: failure("TRANSIENT", message, { cause, details: { keys: refused } }) };
+    return { deleted, failure: failure("TRANSIENT", message, { cause, details: { keys: refused, untried } }) };
   };
 
   const reconcile: Media["reconcile"] = async (options = {}) => {

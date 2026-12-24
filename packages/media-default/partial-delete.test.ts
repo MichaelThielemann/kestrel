@@ -65,7 +65,7 @@ describe("media.purge while the store refuses to delete", () => {
     const w = await world();
     const [first = "", second = "", third = ""] = await w.trashed("a", "b", "c");
     w.refused.set(second, DENIED);
-    expect(expectOk(await w.media.purge([first, second, third]))).toEqual({ ids: [first, third], skipped: [], failed: [{ id: second, message: DENIED.message }] });
+    expect(expectOk(await w.media.purge([first, second, third]))).toEqual({ ids: [first, third], skipped: [], failed: [{ id: second, message: DENIED.message, reason: "delete-failed" }] });
     expect([await w.statusOf(first), await w.statusOf(third)]).toEqual([null, null]);
     expect(w.errors).toEqual([{ message: `media/default: could not delete ${second}: ${DENIED.message}`, data: expect.objectContaining({ id: second, reason: "storage-access-denied" }) as unknown }]);
 
@@ -93,9 +93,9 @@ describe("media.purge while the store refuses to delete", () => {
       ids: [first],
       skipped: [],
       failed: [
-        { id: second, message: LATER.message },
-        { id: third, message: `not tried, because the store refused another item: ${LATER.message}` },
-        { id: "no-such-id", message: `not tried, because the store refused another item: ${LATER.message}` },
+        { id: second, message: LATER.message, reason: "delete-failed" },
+        { id: third, message: `not tried, because the store refused another item: ${LATER.message}`, reason: "not-tried" },
+        { id: "no-such-id", message: `not tried, because the store refused another item: ${LATER.message}`, reason: "not-tried" },
       ],
     });
     expect(await w.statusOf(third)).toBe("trashed");
@@ -109,7 +109,7 @@ describe("media.purge while the store refuses to delete", () => {
     const handed: unknown[] = [];
     const later = { "test.later": async (ctx: Context) => (handed.push(eventEnvelope("media.deleted", ctx).envelope.ids), ok(ctx)) };
     const purged = await runPipeline(definePipeline({ name: "test", steps: ["media.selectTrash", "media.purge", "test.later"] }), { body: { ids: [first, second, third, "no-such-id"] } }, { modules: [{ module, instance: w.media }], steps: later });
-    expect(purged).toMatchObject({ status: 200, result: { ids: [first, third], skipped: [{ id: "no-such-id", reason: "not_found" }], failed: [{ id: second, message: DENIED.message }] } });
+    expect(purged).toMatchObject({ status: 200, result: { ids: [first, third], skipped: [{ id: "no-such-id", reason: "not_found" }], failed: [{ id: second, message: DENIED.message, reason: "delete-failed" }] } });
     expect(handed).toEqual([[first, third]]);
   });
 });
@@ -197,7 +197,7 @@ describe("media.reconcile with delete while the store refuses to delete", () => 
     expect(failed).toMatchObject({
       message: `media/default: 2 of 5 files without a media item could not be deleted: ${DENIED.message}`,
       retryable: false,
-      details: { reason: "storage-access-denied", keys: strays("b", "d") },
+      details: { reason: "storage-access-denied", keys: strays("b", "d"), untried: 0 },
     });
     expect(expectOk(await w.store.list("media/")).map((info) => info.key).sort()).toEqual(strays("b", "d"));
     expect(w.errors.map((line) => line.data)).toEqual(strays("b", "d").map((key) => expect.objectContaining({ key, reason: "storage-access-denied" }) as unknown));
@@ -215,7 +215,7 @@ describe("media.reconcile with delete while the store refuses to delete", () => 
     expect(failed).toMatchObject({
       message: `media/default: ${tried.length} of 4 files without a media item could not be deleted, and ${rest} were not tried: ${refusal.message}`,
       retryable: refusal.retryable,
-      details: { keys: strays(...tried) },
+      details: { keys: strays(...tried), untried: rest },
     });
     w.refused.clear();
     expect(expectOk(await w.media.reconcile({ delete: true })).blobsWithoutRow).toEqual(strays("a", "b", "c", "d"));

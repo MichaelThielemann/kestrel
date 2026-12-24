@@ -19759,11 +19759,20 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "delete-failed",
+                              "not-tried"
+                            ],
+                            "description": "delete-failed: the delete was tried and did not finish; not-tried: the store refused another item before this one was tried. A later minor release may add values"
                           }
                         },
                         "required": [
                           "id",
-                          "message"
+                          "message",
+                          "reason"
                         ]
                       },
                       "description": "ids whose delete was not finished, with the store's message, or that were not tried because the store refused another one; none is in ids, and a repeated purge finishes them. When nothing was deleted and one failed, the step answers with the error instead. Absent when none"
@@ -20256,11 +20265,20 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "delete-failed",
+                              "not-tried"
+                            ],
+                            "description": "delete-failed: the delete was tried and did not finish; not-tried: the store refused another item before this one was tried. A later minor release may add values"
                           }
                         },
                         "required": [
                           "id",
-                          "message"
+                          "message",
+                          "reason"
                         ]
                       },
                       "description": "ids whose delete was not finished, with the store's message, or that were not tried because the store refused another one; none is in ids, and a repeated purge finishes them. When nothing was deleted and one failed, the step answers with the error instead. Absent when none"

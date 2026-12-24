@@ -1,8 +1,9 @@
 import { Inflate } from "fflate";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
+import type { TransferLimit } from "./reasons.ts";
 
 /** Why reading an archive stopped: `refused` for a file this module does not take, `error` for a store that failed. */
-export type ReadFailure = { refused: string; limit?: string } | { error: KestrelError };
+export type ReadFailure = { refused: string; limit?: TransferLimit } | { error: KestrelError };
 
 /** Bytes read by position, a part at a time; the module's upload parts in the blobstore are one. */
 export interface ByteSource {
@@ -57,7 +58,7 @@ export function crc32(crc: number, data: Uint8Array): number {
   return ~c >>> 0;
 }
 
-const refused = (message: string, limit?: string): { refused: string; limit?: string } => (limit === undefined ? { refused: message } : { refused: message, limit });
+const refused = (message: string, limit?: TransferLimit): { refused: string; limit?: TransferLimit } => (limit === undefined ? { refused: message } : { refused: message, limit });
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
 function view(bytes: Uint8Array): DataView {
@@ -120,7 +121,7 @@ async function readTail(source: ByteSource): Promise<{ ok: true; centralOffset: 
   return refused("no end of central directory record; the file is not a ZIP archive or it is truncated");
 }
 
-function parseCentral(bytes: Uint8Array, entries: number, limits: ArchiveLimits): { ok: true; members: Array<Member & { localOffset: number; flags: number; nameBytes: Uint8Array }> } | { refused: string; limit?: string } {
+function parseCentral(bytes: Uint8Array, entries: number, limits: ArchiveLimits): { ok: true; members: Array<Member & { localOffset: number; flags: number; nameBytes: Uint8Array }> } | { refused: string; limit?: TransferLimit } {
   const data = view(bytes);
   const members: Array<Member & { localOffset: number; flags: number; nameBytes: Uint8Array }> = [];
   const seen = new Set<string>();

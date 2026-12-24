@@ -2,7 +2,7 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contract
 import { createEntryLoop } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
 import { errorData } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
-import type { Media, MediaError, MediaItem, MoveFailure, MoveOutcome, PurgeOutcome, RestoreOutcome, TrashedItem, TrashOutcome, TrashSkipReason } from "./types.ts";
+import type { Media, MediaError, MediaItem, MoveOutcome, PurgeFailure, PurgeOutcome, RestoreOutcome, TrashedItem, TrashOutcome, TrashSkipReason } from "./types.ts";
 import { isLive, isReady, safeFolder } from "./helpers.ts";
 import { COLLECTION, FOLDERS, REMOVING, TRASHED } from "./constants.ts";
 import { searchMatches } from "./searchTexts.ts";
@@ -202,12 +202,12 @@ export function createTrash(rt: Runtime) {
       stopped = handled.error;
       break;
     }
-    const failed: MoveFailure[] = [];
+    const failed: PurgeFailure[] = [];
     for (const [id, error] of refusals) {
-      failed.push({ id, message: error.message });
+      failed.push({ id, message: error.message, reason: "delete-failed" });
       logger.error(`media/default: could not delete ${id}: ${error.message}`, { id, ...errorData(error) });
     }
-    if (stopped !== null) for (const id of untried) failed.push({ id, message: `not tried, because the store refused another item: ${stopped.message}` });
+    if (stopped !== null) for (const id of untried) failed.push({ id, message: `not tried, because the store refused another item: ${stopped.message}`, reason: "not-tried" });
     if (failed.length > 0) outcome.failed = failed;
     const first = stopped ?? [...refusals.values()][0];
     return outcome.ids.length === 0 && first !== undefined ? err(first) : ok(outcome);

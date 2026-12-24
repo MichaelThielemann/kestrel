@@ -1,7 +1,7 @@
-import type { TransferJobReason } from "./reasons.ts";
+import type { TransferJobReason, TransferLimit } from "./reasons.ts";
 
 /** The fix for a file over a limit, by the limit its refusal names. */
-export const LIMIT_HINTS: Readonly<Record<string, string>> = {
+export const LIMIT_HINTS: Readonly<Partial<Record<TransferLimit, string>>> = {
   maxArchiveBytes: "send a smaller file, or raise maxArchiveBytes",
   maxParts: "send larger parts, or raise maxParts",
   maxUncompressedBytes: "raise maxUncompressedBytes, or export less at once",
@@ -9,7 +9,7 @@ export const LIMIT_HINTS: Readonly<Record<string, string>> = {
   maxImportEntries: "raise maxImportEntries, or export less at once",
   maxEntryBytes: "raise maxEntryBytes",
   maxJsonBytes: "send the file as a ZIP archive, or raise maxJsonBytes",
-};
+} satisfies Record<Exclude<TransferLimit, "maxOpenUploads">, string>;
 
 /** The fix for an export that failed, by the reason of its job. */
 export const EXPORT_HINTS: Partial<Readonly<Record<TransferJobReason, string>>> = {

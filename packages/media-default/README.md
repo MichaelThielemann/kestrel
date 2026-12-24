@@ -336,6 +336,15 @@ with the same ids hands every id on to
 `media.trash` of a trashed item removes its copy again, and `media.restore` of a ready one writes its
 copy again.
 
+`TRASH_SKIP_REASONS` lists the values of `reason` that media-default gives a skipped id; `referenced`
+comes from `references.dropReferenced` and is not in the list.
+
+| Reason | Situation |
+|---|---|
+| `not_found` | there is no item with this id that the call can act on |
+| `not_trashed` | the item is not in the trash, so it is neither selected nor deleted |
+| `delete_started` | the delete of the item has begun, and its file may be gone |
+
 A store failure for one id does not stop the others. `media.trash` and `media.restore` go on with the
 next id, and an id that reached the target state stays in `ids` and `trashVersions` whatever happened to
 its public copy afterwards, so `images.hideMany`, `images.showMany` and the event cover it. Two optional
@@ -351,11 +360,19 @@ before. `media.trashFolder` reports the same two lists, and while an item is nam
 the folder rows of its subtree.
 
 `media.purge` deletes the other items as well when the store refuses one, and names that one under
-`failed: [{ id, message }]`. It stops when the store refuses two items in a row or can answer later;
+`failed: [{ id, message, reason }]`. It stops when the store refuses two items in a row or can answer later;
 the items it did not come to are under `failed` too and stay in the trash. `ids` holds only what is
 deleted, so `images.removeMany` and `media.deleted` cover exactly that, and repeating the purge with the
 ids of `failed` finishes them. When it deleted nothing and at least one failed, the step answers with
 the error.
+
+`reason` of an entry in `failed` of `media.purge` does not depend on the wording of `message`.
+`PURGE_FAILURE_REASONS` lists the values; a minor release may add some.
+
+| Reason | Situation |
+|---|---|
+| `delete-failed` | the delete of the item was tried and did not finish |
+| `not-tried` | the delete of the item was not tried, because the store refused another item |
 
 `media.remove` and `media.removeFolder` stay final deletes. `media.removeFolder` leaves the trashed
 items of the folder in the trash, `media.renameFolder` moves them along (their `folder` only, without
@@ -713,7 +730,7 @@ unavailable):
 request, so a route can offer the report and the cleanup as two different endpoints. A blob the store
 refuses to delete does not keep the others: the step deletes them, logs each refused one, and then fails with
 the number of them in the message and their keys in `details.keys`. It stops when the store refuses two in a row or can
-answer later, and the message says how many it did not try. A repeated run deletes what is left;
+answer later; `details.untried` is the number of files it did not try (`0` when it tried all), and the message says it too. A repeated run deletes what is left;
 rows are never deleted, because a row is the only record that a file was ever meant to exist. A key
 is reported only when it has this module's own shape, `<prefix><id>/<name>` with exactly one segment
 for each, and no item has that id at all. Anything else under `prefix` is never reported or deleted:
@@ -853,7 +870,7 @@ Not included: image resizing, tags, linking media to content documents.
 | `media.selectAllTrash` | Select every trashed item, and every one whose delete is not finished, into result.ids for media.purge | – | `result` | – | { ids: string[], skipped: object[], … } | – | – | no |
 | `media.selectExpiredTrash` | Select the trashed items whose trashRetentionDays have run out, and every item whose delete is not finished, into result.ids for media.purge | – | `result` | – | { ids: string[], skipped: object[], … } | – | – | no |
 | `media.purge` | Delete trashed items for good, each as media.remove: the ids in result.ids when an earlier step selected them (its result.skipped is kept), otherwise body.ids (at most 200); an item whose purge stopped halfway is finished, any other id that is not trashed is skipped; an item the store refuses to delete is in result.failed and the others are deleted, and the step stops when the store refuses two in a row or can answer later | `result.ids?`, `result.skipped?` | `result` | { ids?: string[] } | { ids: string[], skipped: object[], failed?: object[], … } | 400 no ids selected and no body.ids, or more than 200 body.ids | – | no |
-| `media.reconcile` | Compare the blobs under the media prefix with the media_items rows; with `delete` also removes blobs that no row points at (rows are never deleted, nor the 5.x-layout blobs listed in legacyKeys); when the blobstore refuses to remove one, it goes on with the others and then fails with the keys it could not remove in `details.keys` | – | `result` | { delete?: boolean } | { blobsWithoutRow: string[], rowsWithoutBlob: string[], legacyKeys: string[], … } | – | – | no |
+| `media.reconcile` | Compare the blobs under the media prefix with the media_items rows; with `delete` also removes blobs that no row points at (rows are never deleted, nor the 5.x-layout blobs listed in legacyKeys); when the blobstore refuses to remove one, it goes on with the others and then fails with the keys it could not remove in `details.keys` and the number of files it did not try in `details.untried` | – | `result` | { delete?: boolean } | { blobsWithoutRow: string[], rowsWithoutBlob: string[], legacyKeys: string[], … } | – | – | no |
 | `media.reconcileDelete` | Like media.reconcile, but always deletes the orphan blobs – the deletion is in the pipeline, not in the request | – | `result` | – | { blobsWithoutRow: string[], rowsWithoutBlob: string[], legacyKeys: string[], … } | – | – | no |
 | `media.stripStored` | Remove the metadata (EXIF with GPS, XMP, IPTC, comments, embedded thumbnails) from the stored JPEG, PNG, WebP and GIF originals that were stored with it, as an upload does with stripImageMetadata on: the blob and the public copy are rewritten, size and checksum are recorded and the earlier checksum goes to sourceChecksum. Only ready items are looked at; an item that has no such metadata is left alone, so running it again changes nothing; one that cannot be cleaned is named in failed, and a failure for one item does not stop the others. Looks at one page of the library in id order, 100 items or limit (next is the after of the following request, null at the end). Refuses with 409 while stripImageMetadata is off | – | `result` | { limit?: integer, after?: string } | { ids: string[], unchanged: string[], failed: object[], copyFailed?: object[], counts: object, pending: integer, next: string \| null, … } | 400 limit is not a whole number from 1 to 500, or after is not a string; 409 stripImageMetadata is off | – | no |
 | `media.syncPublic` | Reconcile the public copies of every ready item's original with the stored items: fail abandoned uploads, finish interrupted deletes, write missing or mismatched copies, and remove copies of failed, trashed or deleted items and foreign files, re-reading an item before its copy goes (adds _publicMedia: { written, removed, missing } to the result) | – | `result._publicMedia` | – | { _publicMedia: object, … } | – | – | no |
