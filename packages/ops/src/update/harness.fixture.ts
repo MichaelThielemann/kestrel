@@ -31,13 +31,26 @@ export interface UpdateHarnessOptions {
   update?: Partial<UpdateSettings>;
 }
 
+const READS_WITHOUT_A_WAIT = 1000;
+let readsSinceWait = 0;
+
+function virtualClock(): number {
+  readsSinceWait += 1;
+  if (readsSinceWait > READS_WITHOUT_A_WAIT) throw new Error(`the clock was read more than ${READS_WITHOUT_A_WAIT} times without a wait in between: a loop reads it until a time that only a wait brings`);
+  return Date.now();
+}
+
 /**
  * Lets every test of the file run on a `Date` that only waits move: the contexts of an {@link UpdateHarness} wait with
  * {@link passTime}, so a window of the tool ends after the waits it counts, never because the machine is slow, and takes
- * no time. A test of a wait that something else ends calls `vi.useRealTimers()` before it builds its harness.
+ * no time. Their clock throws in a loop that reads it without waiting, which would neither end nor let the test time out.
+ * A test of a wait that something else ends calls `vi.useRealTimers()` before it builds its harness. So does a test of
+ * code that waits on timers of its own or for a child process, such as `startLocally` in `contentMigrations.ts`: its
+ * waits take their real time, but the `Date` it compares with its deadline stands still.
  */
 export function useVirtualTime(): void {
   beforeEach(() => {
+    readsSinceWait = 0;
     vi.useFakeTimers({ toFake: ["Date"] });
   });
   afterEach(() => {
@@ -47,6 +60,7 @@ export function useVirtualTime(): void {
 
 /** Moves the `Date` of {@link useVirtualTime} on by `ms`. */
 export async function passTime(ms: number): Promise<void> {
+  readsSinceWait = 0;
   vi.advanceTimersByTime(Math.ceil(ms));
   await new Promise((done) => setImmediate(done));
 }
@@ -146,7 +160,7 @@ export function createUpdateHarness(options: UpdateHarnessOptions = {}): UpdateH
         target,
         out,
         answers: { answers: ctxOptions.answers ?? {}, yes: ctxOptions.yes ?? true },
-        clock: Date.now,
+        clock: vi.isFakeTimers() ? virtualClock : Date.now,
         redactor,
         workspace,
         runId,

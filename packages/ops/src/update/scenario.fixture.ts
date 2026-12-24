@@ -4,6 +4,7 @@ import { acceptSeal, createBackup, precopy, readManifest } from "../backup.ts";
 import { startTarget } from "../context.ts";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { fromJsonl, jsonBytes, keys, parseJsonOrNull, type BlobEntry } from "../layout.ts";
+import { MemoryBucket, memoryStore } from "../memoryStore.ts";
 import { listGenerations, markerKey, promote, type Origin } from "../replica.ts";
 import { downloadDb } from "../restore.ts";
 import { appClock } from "../serverTime.ts";
@@ -280,4 +281,29 @@ export function guardStarts(scenario: Scenario): string[] {
     return start();
   };
   return violations;
+}
+
+/** How far the clock of a store is ahead of this machine's, in milliseconds, by what a test says of it. */
+export const STORE_CLOCKS = [
+  ["agrees with this machine's", 0],
+  ["is 5 s ahead of this machine's", 5000],
+  ["is 5 s behind this machine's", -5000],
+] as const;
+
+/** An in-memory store whose clock is `ahead` ms ahead of this machine's. */
+export const storeAhead = (ahead: number): ObjectStore => memoryStore(new MemoryBucket("kestrel-test", { clock: () => Date.now() + ahead }));
+
+/**
+ * Wraps the target's `start` and collects, for every start, the milliseconds since the time that names the newest
+ * generation, by the earlier of this machine's clock and that of a store `ahead` ms ahead of it.
+ */
+export function startsAfterNewest(h: UpdateHarness, ahead: number): number[] {
+  const after: number[] = [];
+  const start = h.target.start.bind(h.target);
+  h.target.start = async () => {
+    const newest = (await listGenerations(h.store, PREFIXES.replica)).at(-1);
+    after.push(Date.now() + Math.min(0, ahead) - (newest?.at ?? 0));
+    return start();
+  };
+  return after;
 }

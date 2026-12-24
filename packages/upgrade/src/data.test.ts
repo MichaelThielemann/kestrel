@@ -645,9 +645,10 @@ describe("runDataStep: data/site-media-leftovers and data/blobstore-tmp-suffix",
     db.close();
     const result = await runDataStep(file, root);
     const finding = result.report?.findings.find((f) => f.rule === "data/site-media-leftovers");
-    expect(finding?.message).toContain("2 entries");
-    expect(finding?.message).toContain("gallery/, logo.png");
-    expect(finding?.message).not.toContain("m1");
+    const message = finding?.message.replace(leftoverDir, "<dir>");
+    expect(message).toContain('2 entries under "<dir>"');
+    expect(message).toContain("gallery/, logo.png");
+    expect(message).not.toContain("m1");
     expect(finding?.suggestion).toContain("delete what is left of these entries");
     expect(finding?.suggestion).toContain("removes the files exactly one folder deep");
     expect(finding?.suggestion).not.toContain("leaves these entries in place");

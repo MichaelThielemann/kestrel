@@ -376,8 +376,10 @@ describe("a rollback by hand of a release whose replica is not current", { timeo
         const run = await stale(command, syncs);
         const before = stops(run.s);
         const { state } = await runOf(run.s, run.runId);
+        const began = Date.now();
         const refused = await run.begin({ "rollback-accepted": "prod" });
         expect(refused.exitCode, refused.message).toBe(UPDATE_EXIT.refused);
+        expect(Date.now() - began).toBeLessThan(500);
         expect(refused.message).toContain('"stale-replica" needs an answer');
         expect(refused.message).toMatch(cause);
         expect(refused.message).toContain("; nothing was stopped or changed");

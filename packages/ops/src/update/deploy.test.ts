@@ -23,6 +23,7 @@ import { resume } from "./resume.ts";
 import { rollback, rollbackCommand } from "./rollback.ts";
 import { updateKeys } from "./layout.ts";
 import { planHash, versionSet } from "./plan.ts";
+import { startsAfterNewest, STORE_CLOCKS, storeAhead } from "./scenario.fixture.ts";
 import { renderStatus, updateStatus } from "./status.ts";
 import { UPDATE_EXIT, type MigrateInput, type MigrateResult, type RollbackReason, type RollbackResult, type UpdateContext, type UpdatePlan, type UpdateReceipt, type UpdateRun, type UpdateSteps } from "./types.ts";
 import type * as Storages from "./storages.ts";
@@ -118,6 +119,16 @@ const deployRecords = (run: UpdateRun): string[] => run.records.filter((r) => r.
 const afterStop = (s: Scenario): string[] => s.h.target.actions.slice(s.h.target.actions.indexOf("stop") + 1);
 
 describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () => {
+  it.each(STORE_CLOCKS)("starts the release only once this machine and the store are a second past the name of the promoted generation, when the store's clock %s", async (_what, ahead) => {
+    const s = await scenario({ store: storeAhead(ahead) });
+    const after = startsAfterNewest(s.h, ahead);
+    const outcome = await deploy(s.ctx);
+    expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "verified" });
+    expect(after).toHaveLength(1);
+    expect(after[0]).toBeGreaterThanOrEqual(1000);
+    expect(after[0]).toBeLessThan(1500);
+  });
+
   it("stages before the stop, swaps and starts right after the promotion, verifies, retires and reports the downtime per step", async () => {
     const s = await scenario();
     const before = s.h.target.current;

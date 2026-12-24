@@ -233,8 +233,14 @@ describe("an update whose release syncs while nobody saves anything", { timeout:
   });
 
   it("is held, and asks by hand, once it stopped syncing", async () => {
-    const { h, ctx } = await deploying(async () => undefined);
+    let verified = 0;
+    const { h, ctx } = await deploying(async () => {
+      verified = Date.now();
+    });
     const outcome = await deploy(ctx);
+    const waited = Date.now() - verified;
+    expect(waited).toBeGreaterThanOrEqual(1000);
+    expect(waited).toBeLessThan(1500);
     expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
     expect(outcome.message).toContain("could not be read: the last complete sync of the running release that the replica shows is from ");
     expect((await h.target.status()).state).toBe("started");

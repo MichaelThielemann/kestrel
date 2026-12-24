@@ -15,7 +15,7 @@ import { resume } from "./resume.ts";
 import { resumeAction } from "./resumeAction.ts";
 import { previousReleaseStart, rollback, rollbackCommand } from "./rollback.ts";
 import { nextCommand } from "./status.ts";
-import { acceptRun, blobsOf, continueRun, createScenario, deployUntil, guardStarts, newestOrigin, rowsOf, runOf, type Scenario, type ScenarioOptions } from "./scenario.fixture.ts";
+import { acceptRun, blobsOf, continueRun, createScenario, deployUntil, guardStarts, newestOrigin, rowsOf, runOf, startsAfterNewest, STORE_CLOCKS, storeAhead, type Scenario, type ScenarioOptions } from "./scenario.fixture.ts";
 import { UPDATE_EXIT, type UpdateRecord } from "./types.ts";
 
 useVirtualTime();
@@ -332,6 +332,37 @@ describe("update rollback", () => {
     const result = await rollback(ctx, run, { kind: "requested" });
     expect(result.ended).toBe("previous-release");
     expect(hiddenUntil).toBeGreaterThan(0);
+  });
+
+  it("fails once the sync window has passed without the previous release proving the cutover state", async () => {
+    const s = await scenario({ update: { syncWindowSeconds: 3 } });
+    const deployed = await deployUntil(s, "verify");
+    const run = await runOf(s, deployed.runId);
+    const { ctx } = await continueRun(s, deployed.runId, "update rollback");
+    s.h.target.failNextBoot = true;
+    let started = 0;
+    const start = s.h.target.start.bind(s.h.target);
+    s.h.target.start = async () => {
+      await start();
+      started = Date.now();
+    };
+    await expect(rollback(ctx, run, { kind: "requested" })).rejects.toThrow(/^the previous release did not acknowledge generation \S+ in applied\.json within 3 s \(update\.syncWindowSeconds\)/);
+    const waited = Date.now() - started;
+    expect(waited).toBeGreaterThanOrEqual(3000);
+    expect(waited).toBeLessThan(3500);
+  });
+
+  it.each(STORE_CLOCKS)("starts the previous release only once this machine and the store are a second past the name of the placed generation, when the store's clock %s", async (_what, ahead) => {
+    const s = await scenario({ store: storeAhead(ahead) });
+    const deployed = await deployUntil(s, "promote");
+    expect(deployed.end.failure).toBeNull();
+    const { ctx, run } = await continueRun(s, deployed.runId, "update rollback");
+    const after = startsAfterNewest(s.h, ahead);
+    const result = await rollback(ctx, run, { kind: "requested" });
+    expect(result.ended).toBe("previous-release");
+    expect(after).toHaveLength(1);
+    expect(after[0]).toBeGreaterThanOrEqual(1000);
+    expect(after[0]).toBeLessThan(1500);
   });
 
   it("restores a recorded plain value verbatim, also one that reads like the redaction mask", async () => {

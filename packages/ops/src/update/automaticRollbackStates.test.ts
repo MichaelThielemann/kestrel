@@ -100,15 +100,20 @@ async function saveAndEnd(s: Scenario, release: Release, saved: Saved): Promise<
   if (release.endsWith("crashed")) await target.endInstance(false);
 }
 
-const REASONS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/the pre-restore backup \S+ holds the stopped state$/, COMPLETE],
-  [/ the pre-restore backup \S+ holds that state; the release had stopped in order at that time and no instance ran, so what an instance that started after that saved before its first sync is not known and in no backup$/, IN_ORDER],
-  [/ no sync of the release since its start: what it saved before its first sync is in no backup, /, NO_SYNC],
-  [/, but the new release wrote since its start: pages \(1 added\); nothing was rolled back automatically: /, WROTE],
-  [/ could not be read: the running release has (?:not acknowledged|shipped nothing) .* nothing was rolled back automatically: /, NOT_CURRENT],
-  [/: the new release wrote between the check and the stop: pages \(1 added\); the app was started again; /, LATE],
-  [/: the release left no seal when it stopped, so what it saved after its last shipped segment of \S+Z is not known and in no backup; the app was started again; /, UNSEALED],
-  [/: the replica still shows the seal of \S+Z, which was there before this stop, and the release left no other, so what it saved after that is not known and in no backup; the app was started again; /, EARLIER],
+type Waited = readonly [least: number, below: number];
+const NO_WINDOW: Waited = [0, 500];
+const ONE_WINDOW: Waited = [1000, 1500];
+const UNTIL_THE_START: Waited = [1000, 5000];
+
+const REASONS: ReadonlyArray<readonly [RegExp, string, Waited]> = [
+  [/the pre-restore backup \S+ holds the stopped state$/, COMPLETE, UNTIL_THE_START],
+  [/ the pre-restore backup \S+ holds that state; the release had stopped in order at that time and no instance ran, so what an instance that started after that saved before its first sync is not known and in no backup$/, IN_ORDER, UNTIL_THE_START],
+  [/ no sync of the release since its start: what it saved before its first sync is in no backup, /, NO_SYNC, UNTIL_THE_START],
+  [/, but the new release wrote since its start: pages \(1 added\); nothing was rolled back automatically: /, WROTE, NO_WINDOW],
+  [/ could not be read: the running release has (?:not acknowledged|shipped nothing) .* nothing was rolled back automatically: /, NOT_CURRENT, ONE_WINDOW],
+  [/: the new release wrote between the check and the stop: pages \(1 added\); the app was started again; /, LATE, NO_WINDOW],
+  [/: the release left no seal when it stopped, so what it saved after its last shipped segment of \S+Z is not known and in no backup; the app was started again; /, UNSEALED, ONE_WINDOW],
+  [/: the replica still shows the seal of \S+Z, which was there before this stop, and the release left no other, so what it saved after that is not known and in no backup; the app was started again; /, EARLIER, ONE_WINDOW],
 ];
 
 async function outcomeOf(command: Command, release: Release, saved: Saved): Promise<string> {
@@ -121,10 +126,14 @@ async function outcomeOf(command: Command, release: Release, saved: Saved): Prom
     const stops = s.h.target.actions.length;
     const later = command === "update deploy" ? null : await continueRun(s, runId, command);
     if (later !== null) later.ctx.steps = { ...later.ctx.steps, verify: async () => FAILED };
+    const began = Date.now();
     const outcome = later === null ? await concludeVerify(ctx, "deploy", FAILED) : await resume(later.ctx, later.run);
-    const told = REASONS.filter(([reason]) => reason.test(outcome.message)).map(([, end]) => end);
-    expect(told, outcome.message).toHaveLength(1);
-    const [end = ""] = told;
+    const waited = Date.now() - began;
+    const told = REASONS.filter(([reason]) => reason.test(outcome.message));
+    expect(told.map(([, end]) => end), outcome.message).toHaveLength(1);
+    const [, end, [least, below]] = told[0] ?? [null, "", NO_WINDOW];
+    expect(waited, end).toBeGreaterThanOrEqual(least);
+    expect(waited, end).toBeLessThan(below);
     expect(outcome, outcome.message).toMatchObject(end.startsWith("rolls back") ? { exitCode: UPDATE_EXIT.rolledBack, state: "rolled-back" } : { exitCode: UPDATE_EXIT.refused, state: "halted" });
     expect(s.h.target.release.runtime).toBe(end.startsWith("rolls back") ? "6.0.0" : "7.0.0");
     if (!end.startsWith("rolls back")) expect(nextCommand(await readUpdateRun(ctx, runId), "update deploy")).toBe(`kestrel update ${end === EARLIER || end === UNSEALED ? "rollback" : "resume"} --env prod --run ${runId}`);

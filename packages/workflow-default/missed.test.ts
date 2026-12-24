@@ -194,17 +194,17 @@ describe("a schedule that is missed", () => {
     const keep = (message: string, data?: Record<string, unknown>) => void lines.push([message, data]);
     const logger: Logger = { step: (entry) => void lines.push(entry), info: keep, warn: keep, error: keep };
     const s = await site({ logger });
-    const edda = await s.addUser("edda", ["editor"]);
+    const mona = await s.addUser("mona", ["editor"]);
     lines.length = 0;
-    await emptyPlanned(s);
+    await emptyPlanned(s, "mona");
     pass(2 * MINUTE);
     await s.cron();
-    const [message] = await s.inbox("edda");
+    const [message] = await s.inbox("mona");
     expect(message).toBeDefined();
     expect(lines.length).toBeGreaterThan(0);
     const said = JSON.stringify([s.missed, message, lines]);
-    expect(said).not.toContain("edda");
-    expect(said).not.toContain(edda);
+    expect(said).not.toContain("mona");
+    expect(said).not.toContain(mona);
   });
 });
 
