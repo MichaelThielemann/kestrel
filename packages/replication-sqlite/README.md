@@ -638,9 +638,10 @@ first sync writes a snapshot over any newer generation anyway. Until then the ge
 as its own; after a start on a file that was there, the newest one is named as `other-process`, also when an earlier run of
 the same app wrote it.
 
-The answer names the generation a start chooses, also when that start is then refused: because its snapshot is damaged, has
-no checksum, is stamped in the future or, beside `origin.json`, is missing, or because it is named by its time alone without
-`origin.json`, which is named as `other-process`.
+The answer names the newest generation that is not from this process, which a start chooses, also when that start is
+then refused: because its snapshot is damaged, has no checksum, is stamped in the future or, beside `origin.json`, is
+missing, or because it is named by its time alone without `origin.json`, which is named as `other-process`. While what
+is left of a failed upload of this process cannot be removed from the replica, a start takes that instead.
 
 **After the other process has ended.** When the newer generation carries `sealed.json`, its process has ended in
 order, and this one is the only writer left. When the next listing, five minutes later, still shows that generation as the newest, the sync
