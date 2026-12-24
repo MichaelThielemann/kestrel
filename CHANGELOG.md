@@ -1986,6 +1986,9 @@ section and later are checked against the rule reference.
 - `migrations-default`: a dry run hands `up` the shared fields an earlier language of the same document would have written,
   as the real run does. It handed on the stored ones, so a migration whose languages depend on each other could answer
   differently in the dry run.
+- `transfer-default`: an import with `conflictMode` `stop` leaves an entry that had lost a run as `skipped` with the reason
+  `no-outcome`, since its document may be written; it said `stopped`, as for an entry that never ran. `transfer.retry`
+  runs both again.
 
 ## 6.1.0 – 2026-12-12
 

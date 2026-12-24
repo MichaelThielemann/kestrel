@@ -10,7 +10,7 @@ import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { FoundRef, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
-import { cancelledImports, closeCancelled, isClaimed, resumeClaim, UNLINKED_YET } from "./claims.ts";
+import { cancelledImports, closeCancelled, isClaimed, resumeClaim, stopEntries, UNLINKED_YET } from "./claims.ts";
 import type { TransferConfig } from "./config.ts";
 import { checkPipelineOf, CONTENT_KINDS, scheduledEvent, type RouteKind, type TransferRoute } from "./derive.ts";
 import { documentOf, dropSettledNotes, eventData, givenUp, isStored, LANDED, putBack, withLines, withoutLostRun } from "./entryRun.ts";
@@ -383,8 +383,8 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
         const failed = await db.count(ENTRIES, { jobId: job.id, outcome: "failed" });
         if (isErr(failed)) return failed;
         if (failed.value > 0) {
-          const stoppedRows = await db.updateMany<EntryRow>(ENTRIES, { jobId: job.id, state: "pending", pass: "import" }, { state: "settled", outcome: "skipped", reason: "stopped", updatedAt: now() });
-          if (isErr(stoppedRows)) return stoppedRows;
+          const unsettled = await stopEntries(db, job.id, now);
+          if (unsettled !== null) return err(unsettled);
           const left = await active(job, { pass: "import" });
           if (isErr(left)) return left;
           return left.value > 0 ? ok(WAITS) : stepOf(endImport(job));

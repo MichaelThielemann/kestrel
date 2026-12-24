@@ -27,9 +27,10 @@ export function eventData(value: Record<string, unknown>): { jobId: string; entr
 
 const WRITTEN: Record<Pass, string> = { check: "", import: ", so whether it was written is not known", relink: ", so whether its cut references were filled in is not known" };
 
-const LOST_RUN = "no-outcome";
+/** The reason of an entry whose run was lost, until it gets its outcome. */
+export const LOST_RUN = "no-outcome";
 
-/** How an entry runs again that nothing was heard of. When a run of the import held it, the entry has the reason `no-outcome` until it gets its outcome: its document may be written. */
+/** How an entry runs again that nothing was heard of. When a run of the import held it, the entry has the reason {@link LOST_RUN}: its document may be written. */
 export function putBack(row: EntryRow): Partial<EntryRow> {
   const lost = row.state === "running" && row.pass === "import";
   return { state: row.pass === "check" ? "staged" : "pending", generation: row.generation + 1, runId: null, ...(lost ? { reason: LOST_RUN } : {}) };

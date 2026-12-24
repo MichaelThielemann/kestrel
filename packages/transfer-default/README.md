@@ -96,7 +96,7 @@ created the job, and writes nothing; the verdict is `new`, `unchanged`, `changed
 `transfer.job` counts them per area. References to something neither the file nor the site holds, cycles of
 required references and two entries that would get the same public path are found here. Only the user who created
 the job can confirm it, and confirming is the one request that needs recent authentication. `conflictMode` decides what happens to changed and conflicting entries: `skip` (the default)
-leaves them as they are, `overwrite` writes over them, `stop` refuses to start while there are any changed, conflicting or invalid entries and, in a running import, stops at the first failed entry and settles the entries not yet run as skipped (`stopped`), which `transfer.retry` picks up along with the failed ones; `includeBroken` also imports entries with references to nothing. Entries run in waves, a wave starting when the
+leaves them as they are, `overwrite` writes over them, `stop` refuses to start while there are any changed, conflicting or invalid entries and, in a running import, stops at the first failed entry and settles the entries not yet run as skipped (`stopped`, or `no-outcome` for one that had lost a run), which `transfer.retry` picks up along with the failed ones; `includeBroken` also imports entries with references to nothing. Entries run in waves, a wave starting when the
 previous one has settled; a cycle of optional references is cut and the references are filled in at the end by a
 relink pass. An import is not undone: cancelling stops further entries and keeps what was written. A user account is
 created deactivated and without a usable password, and the importing account itself is never changed.
@@ -228,8 +228,9 @@ check verdict, the outcome (`created`, `updated`, `unchanged`, `skipped`, `faile
 the passes it ran, its attempts, the failure and the notes. A failure names the step and its `details.reason`; one of an
 entry that was started and left no outcome has the `reason` `no-outcome` or `attempts`. An
 entry whose write landed before its outcome was recorded counts as created, and in a migration says it may have
-been written by this job. After a cancel nobody looks whether such a write landed: an entry that had lost a run and was
-still to get its outcome ends as `cancelled` with the `reason` `no-outcome`, and its document may be written.
+been written by this job. After a cancel, or once an import with `conflictMode` `stop` has stopped, nobody looks whether
+such a write landed: an entry that had lost a run and was still to get its outcome ends as `cancelled` or `skipped` with
+the `reason` `no-outcome`, and its document may be written.
 `transfer.retry` schedules the failed entries of a finished job again.
 
 `transfer.check` and `transfer.retry` take the job first and change its entries only then. When two requests meet, or one

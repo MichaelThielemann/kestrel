@@ -1,7 +1,7 @@
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
-import { givenUp } from "./entryRun.ts";
+import { givenUp, LOST_RUN } from "./entryRun.ts";
 import type { HoldOptions } from "./hold.ts";
 import { ENTRIES, JOBS, UNSCHEDULED, type EntryRow, type JobRow } from "./store.ts";
 
@@ -17,6 +17,7 @@ type EntryChange = (db: Persistence, jobId: string, at: number) => Promise<Resul
 const UNDONE = { state: "pending", outcome: null, attempts: 0, runId: null } as const satisfies Partial<EntryRow>;
 const FAILED = { outcome: "failed" };
 const STOPPED = { outcome: "skipped", reason: "stopped" };
+const STOPPED_LOST = { outcome: "skipped", reason: LOST_RUN, claims: { gt: 0 } };
 const UNLINKED = { outcome: "deferred", reason: { in: ["relink-not-run", "target-not-imported"] } };
 const LEFT_WAITING = [{ state: "pending" }, { outcome: "deferred", relink: true, reason: null }];
 
@@ -33,6 +34,15 @@ export async function cancelEntries(db: Persistence, jobId: string, now: () => n
   }
   for (const left of [{ state: { in: UNDER_WAY } }, { state: "settled", outcome: null }]) {
     const rows = await db.updateMany<EntryRow>(ENTRIES, { jobId, ...left }, { state: "settled", outcome: "cancelled", updatedAt: now() });
+    if (isErr(rows)) return rows.error;
+  }
+  return null;
+}
+
+/** Settles the entries that wait for their run as `skipped` when an import stops at a failed one. The reason is `stopped`; an entry whose run was lost keeps {@link LOST_RUN}, since that run may have written it. */
+export async function stopEntries(db: Persistence, jobId: string, now: () => number): Promise<KestrelError | null> {
+  for (const [waiting, why] of [[{ reason: LOST_RUN }, {}], [{}, { reason: "stopped" }]] as const) {
+    const rows = await db.updateMany<EntryRow>(ENTRIES, { jobId, state: "pending", pass: "import", ...waiting }, { state: "settled", outcome: "skipped", ...why, updatedAt: now() });
     if (isErr(rows)) return rows.error;
   }
   return null;
@@ -68,7 +78,7 @@ export async function closeCancelled(db: Persistence, job: JobRow, { now, stuckM
 
 /** Whether a finished job has an entry or a reference to try again. */
 export async function hasUndone(db: Persistence, jobId: string): Promise<Result<boolean, KestrelError>> {
-  for (const filter of [FAILED, STOPPED, UNLINKED, ...LEFT_WAITING]) {
+  for (const filter of [FAILED, STOPPED, STOPPED_LOST, UNLINKED, ...LEFT_WAITING]) {
     const found = await db.count(ENTRIES, { jobId, ...filter });
     if (isErr(found)) return found;
     if (found.value > 0) return ok(true);
@@ -81,6 +91,7 @@ const RESET: readonly EntryChange[] = [changeWhere({}, { ...UNSCHEDULED, state: 
 const REOPEN: readonly EntryChange[] = [
   changeWhere({ ...FAILED, pass: { ne: "relink" } }, { ...UNDONE, failure: null }),
   changeWhere(STOPPED, { ...UNDONE, reason: null }),
+  changeWhere(STOPPED_LOST, UNDONE),
   changeWhere(UNLINKED, { relink: true, reason: null }),
   changeWhere({ ...FAILED, pass: "relink" }, { outcome: "deferred", relink: true, reason: null, failure: null, attempts: 0, runId: null }),
 ];

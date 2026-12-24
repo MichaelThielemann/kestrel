@@ -8,7 +8,7 @@ import type { EventData } from "@michaelthielemann/kestrel-contracts/events";
 import type { Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
-import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { configSchema } from "./config.ts";
 import { createTransferDefault, type TransferDefault } from "./impl.ts";
@@ -561,6 +561,82 @@ it("leaves the reason of an entry as it is when a run of its check or of its rel
   expect(await loseNext("importUpdatePage")).toMatchObject({ pass: "relink", reason: "written-before-lost-outcome" });
   await on.drain(process);
   expect(await on.phase()).toBe("finished");
+});
+
+describe("an import that stops at the first failed entry", () => {
+  const WRITTEN_BEFORE = { outcome: "created", reason: "written-before-lost-outcome" };
+
+  const stopped = async (): Promise<{ on: Site; process: Running }> => {
+    const on = await site([1, 2, 3].map((n): [string, FoundRef[]] => [page(n), []]));
+    await checked(on);
+    const process = await on.host();
+    expectOk(await process.transfer.confirm(on.job, ANNA, "stop", false));
+    await on.quiet(process);
+    const [lost, failing] = on.queue.splice(0);
+    if (lost === undefined || failing === undefined) throw new Error("three entries are raised");
+    const trigger = { kind: "event" as const, name: lost.name };
+    const loaded = expectOk(await process.transfer.scheduler.load("importCreatePage", trigger, lost.data, "lost"));
+    if ("skipped" in loaded) throw new Error("the entry runs");
+    expect(await process.write(loaded.params.id ?? "", "create")).toBe(true);
+    expect(expectOk(await process.transfer.scheduler.load("importCreatePage", trigger, failing.data, "failing"))).not.toHaveProperty("skipped");
+    process.transfer.scheduler.runEnded({ runId: "failing", pipeline: "importCreatePage", trigger, at: START, ms: 1, ...ENDINGS["fails for good"] });
+    await on.quiet(process);
+    on.wait(STUCK_MS + 1);
+    expectOk(await process.transfer.scheduler.advance());
+    expect(await on.phase()).toBe("finished");
+    return { on, process };
+  };
+
+  it("says that no outcome is known of an entry whose run was lost, and that it stopped before any other one", async () => {
+    const { on } = await stopped();
+    expect(await on.rows()).toMatchObject([
+      { state: "settled", outcome: "skipped", reason: "no-outcome" },
+      { state: "settled", outcome: "failed", reason: null },
+      { state: "settled", outcome: "skipped", reason: "stopped" },
+    ]);
+  });
+
+  it("runs all of them again with a retry, which writes no document twice", async () => {
+    const { on, process } = await stopped();
+    expectOk(await process.transfer.retry(on.job, ANNA));
+    await on.drain(process);
+    expect(await on.phase()).toBe("finished");
+    expect(await on.rows()).toMatchObject([WRITTEN_BEFORE, { outcome: "created", reason: null }, { outcome: "created", reason: null }]);
+    expect(new Set(on.created).size).toBe(3);
+    expect(on.created).toHaveLength(3);
+  });
+
+  it("can be retried when the entry whose run was lost is the only one left", async () => {
+    const { on, process } = await stopped();
+    expectOk(await on.db.updateMany<EntryRow>(ENTRIES, { jobId: on.job, n: { gt: 0 } }, { outcome: "created", reason: null }));
+    expectOk(await process.transfer.retry(on.job, ANNA));
+    await on.drain(process);
+    expect(await on.rows()).toMatchObject([WRITTEN_BEFORE, { outcome: "created" }, { outcome: "created" }]);
+  });
+
+  it("still says so when a retry is cancelled before the entry ran again", async () => {
+    const { on, process } = await stopped();
+    expectOk(await process.transfer.retry(on.job, ANNA));
+    await on.quiet(process);
+    expectOk(await process.transfer.cancel(on.job));
+    expect((await on.rows()).map(({ outcome, reason }) => [outcome, reason])).toEqual([["cancelled", "no-outcome"], ["cancelled", null], ["cancelled", null]]);
+  });
+});
+
+it("does not run an entry again with a retry that was left out because its check gave no outcome", async () => {
+  const on = await site([1, 2].map((n): [string, FoundRef[]] => [page(n), []]));
+  await checked(on);
+  expectOk(await on.db.updateMany<EntryRow>(ENTRIES, { jobId: on.job, n: 0 }, { check: { status: "invalid", reason: "no-outcome" } }));
+  const process = await on.host();
+  expectOk(await process.transfer.confirm(on.job, ANNA, "skip", false));
+  await on.drain(process);
+  const left = { state: "settled", outcome: "skipped", reason: "no-outcome", attempts: 1 };
+  expect(await on.rows()).toMatchObject([left, { outcome: "created" }]);
+  expect(expectErr(await process.transfer.retry(on.job, ANNA), "CONFLICT").details).toEqual({ reason: "none-failed" });
+  expectOk(await on.db.updateMany<EntryRow>(ENTRIES, { jobId: on.job, n: 1 }, { outcome: "failed" }));
+  expectOk(await process.transfer.retry(on.job, ANNA));
+  await on.drain(process);
+  expect((await on.rows())[0]).toMatchObject(left);
 });
 
 describe("a cancel while an import goes from step to step", () => {
