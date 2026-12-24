@@ -43,7 +43,7 @@ interface Host {
 interface HostOptions {
   diesAt?: number;
   before?: (operation: number, collection: string | null) => Promise<void> | void;
-  fault?: (operation: number) => Fault | null;
+  fault?: (operation: number, collection: string, filter: unknown) => Fault | null;
 }
 
 type Fault = "answers an error" | "throws";
@@ -84,23 +84,23 @@ async function site(pages: Array<[string, FoundRef[]]> = TREE, { raiseBatch = 20
       }
       return await work(own);
     };
-    const stored = <T>(collection: string, work: () => Promise<Result<T, PersistenceError>>): Promise<Result<T, PersistenceError>> =>
+    const stored = <T>([collection, filter]: readonly unknown[], work: () => Promise<Result<T, PersistenceError>>): Promise<Result<T, PersistenceError>> =>
       operation(async (own) => {
-        const failed = own < 0 ? null : (fault?.(own) ?? null);
+        const failed = own < 0 ? null : (fault?.(own, String(collection), filter) ?? null);
         if (failed === "throws") throw new Error("database or disk is full");
         return failed === null ? work() : err(failure("TRANSIENT", "the store is busy"));
-      }, collection);
+      }, String(collection));
     const alive = <T>(work: () => T): T | Promise<never> => (dead ? NEVER : work());
     const wrapped: Persistence = {
       ...db,
       findOne: (...args) => alive(() => db.findOne(...args)),
       findMany: boundaryCast<Persistence["findMany"]>((...args: Parameters<Persistence["findMany"]>) => alive(() => db.findMany(...args)), "host"),
       count: (...args) => alive(() => db.count(...args)),
-      createOne: (...args) => stored(args[0], () => db.createOne(...args)),
-      createMany: (...args) => stored(args[0], () => db.createMany(...args)),
-      updateOne: (...args) => stored(args[0], () => db.updateOne(...args)),
-      updateMany: (...args) => stored(args[0], () => db.updateMany(...args)),
-      deleteMany: (...args) => stored(args[0], () => db.deleteMany(...args)),
+      createOne: (...args) => stored(args, () => db.createOne(...args)),
+      createMany: (...args) => stored(args, () => db.createMany(...args)),
+      updateOne: (...args) => stored(args, () => db.updateOne(...args)),
+      updateMany: (...args) => stored(args, () => db.updateMany(...args)),
+      deleteMany: (...args) => stored(args, () => db.deleteMany(...args)),
     };
     const events = {
       emit: (name: string, data: EventData) =>
@@ -660,6 +660,30 @@ describe("a store that refuses every write", () => {
     process.transfer.scheduler.nudge();
     await on.quiet(process);
     expect(on.errors).toEqual(Array.from({ length: 2 }, () => `${ADVANCE_FAILED} the next transfer.advance tries again`));
+  });
+});
+
+describe("a job whose plan fails every time", () => {
+  it.each(["answers an error", "throws"] as const)("is planned and logged once until transfer.advance runs, however many entries of another job end (the store %s)", async (fault) => {
+    const on = await site(Array.from({ length: 12 }, (_, n): [string, FoundRef[]] => [page(n + 1), []]));
+    await checked(on);
+    const full = expectOk(await on.db.createOne<JobRow>(JOBS, { ...(await on.jobRow()), id: randomUUID(), phase: "importing", conflictMode: "skip", updatedAt: 0 })).id;
+    let plans = 0;
+    const process = await on.host({
+      fault: (_operation, collection, filter) => {
+        if (collection !== ENTRIES || boundaryCast<{ jobId?: string }>(filter, "host").jobId !== full) return null;
+        plans++;
+        return fault;
+      },
+    });
+    expectOk(await process.transfer.confirm(on.job, ANNA, "skip", false));
+    await on.drain(process);
+    expect(await on.phase()).toBe("finished");
+    expect(on.created).toHaveLength(12);
+    expect(plans).toBe(1);
+    expect(on.errors).toEqual([`${ADVANCE_FAILED} the next transfer.advance tries again`]);
+    await process.transfer.scheduler.advance().catch(() => undefined);
+    expect(plans).toBe(2);
   });
 });
 

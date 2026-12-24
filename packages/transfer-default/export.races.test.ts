@@ -1,14 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { failure } from "@michaelthielemann/kestrel/errors";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
+import { err, type Result } from "@michaelthielemann/kestrel/result";
+import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
-import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { configSchema } from "./config.ts";
 import { createExporter } from "./exports.ts";
+import { stagedPrefix } from "./staging.ts";
 import { ENTRIES, ENTRIES_SCHEMA, JOBS, JOBS_SCHEMA, UNCHECKED, UNSCHEDULED, type ExportTask, type JobRow } from "./store.ts";
 
 const config = configSchema.parse({ exports: [{ pipeline: "exportUsers", read: "listUsers", area: "users" }], stuckAfterSeconds: 60 });
@@ -82,6 +87,18 @@ describe("transfer/default export races", () => {
     expect(expectOk(await base.count(ENTRIES, { jobId: exported.id }))).toBe(0);
   });
 
+  it("fails an export whose file would not be read back, says so and removes what it read and wrote", async () => {
+    const on = await packing();
+    const { id } = await on.add(1);
+    expectOk(await on.db.updateMany(ENTRIES, { jobId: id, area: "media" }, { data: { id: "no uuid" } }));
+    await on.exporter().nudged();
+    expect(await on.row(id)).toMatchObject({ phase: "failed", busyAt: 0, exportLock: null, parts: [], failure: { reason: "invalid-entry", member: "media.jsonl" } });
+    expect(on.failed).toEqual([expect.objectContaining({ jobId: id, reason: "invalid-entry" })]);
+    expect(expectOk(await on.blobs.list(inParts.prefix))).toEqual([]);
+    expect(expectOk(await on.db.count(ENTRIES, { jobId: id }))).toBe(0);
+    expect(on.errors).toEqual([]);
+  });
+
   it("lets a user start one export at a time, whatever the clocks of the instances that start them say", async () => {
     const db = await store();
     const blobs = createFakeBlobstore();
@@ -96,5 +113,215 @@ describe("transfer/default export races", () => {
     const running = expectOk(await db.findOne<JobRow>(JOBS, { userId: "u" }));
     expectOk(await db.updateMany<JobRow>(JOBS, { id: running?.id ?? "" }, { phase: "cancelled", exportLock: null }));
     expect(expectOk(await late.start("u", { users: true })).exportLock).toBe("u");
+  });
+});
+
+const STUCK_MS = 60_000;
+const MEDIA: ExportTask = { pipeline: "exportMedia", area: "media", collection: null, locale: null };
+const inParts = configSchema.parse({ exports: [{ pipeline: "exportUsers", read: "listUsers", area: "users" }, { pipeline: "exportMedia", read: "listMedia", area: "media" }], stuckAfterSeconds: STUCK_MS / 1000, exportPartBytes: 200 });
+const EXPORTS_FAILED = "transfer/default: advancing the exports failed;";
+
+type Fault = "answers an error" | "throws";
+type Before = (operation: number) => Promise<void> | void;
+
+async function packing() {
+  const db = await store();
+  const blobs = createFakeBlobstore();
+  const errors: string[] = [];
+  const finished: unknown[] = [];
+  const logger: Logger = { ...silentLogger, error: (message) => void errors.push(message) };
+  const failed: unknown[] = [];
+  const raising: Events = { emit: async (name, data) => void (name === "transfer.finished" ? finished.push(data.jobId) : failed.push(data)), on: () => () => undefined };
+  let clock = 1_000_000;
+  const add = async (n: number): Promise<JobRow> => {
+    const id = (kind: string): string => `0${n}0a0a0a-0000-4000-8000-0000000000${kind}`;
+    const added = await job(db, { userId: `u${n}`, phase: "packing", updatedAt: n, plan: { tasks: [USERS, MEDIA], task: 2, offset: 0, scheduledAt: null, rows: 2 } });
+    const file = `${stagedPrefix(inParts.prefix, added.id)}export/${randomUUID()}`;
+    expectOk(await blobs.put(file, new Uint8Array(500).fill(n)));
+    expectOk(await db.createOne(ENTRIES, { jobId: added.id, n: 0, area: "users", collection: null, locale: null, sourceId: id("0a"), file: null, data: { id: id("0a"), username: "ada", roles: ["admin"], active: true }, state: "settled", ...UNSCHEDULED, passes: [], updatedAt: 0 }));
+    expectOk(await db.createOne(ENTRIES, { jobId: added.id, n: 1, area: "media", collection: null, locale: null, sourceId: id("0b"), file: [file], data: { id: id("0b"), filename: "a.png", folder: "", contentType: "image/png", checksum: "0".repeat(64), provenance: null, locales: {} }, state: "settled", ...UNSCHEDULED, passes: [], updatedAt: 0 }));
+    return added;
+  };
+  const row = async (id: string): Promise<JobRow> => {
+    const found = expectOk(await db.findOne<JobRow>(JOBS, { id }));
+    if (found === null) throw new Error("the export is gone");
+    return found;
+  };
+  const stored = async (id: string): Promise<string[]> => expectOk(await blobs.list(`${inParts.prefix}uploads/${id}/`)).map((blob) => blob.key);
+  const exporter = ({ before, fault }: { before?: Before; fault?: (operation: number) => Fault | null } = {}) => {
+    let count = 0;
+    const operation = async <T, E extends PersistenceError | BlobstoreError>(work: () => Promise<Result<T, E>>): Promise<Result<T, E>> => {
+      const own = count++;
+      await before?.(own);
+      clock += STUCK_MS / 20;
+      const failed = fault?.(own) ?? null;
+      if (failed === "throws") throw new Error("database or disk is full");
+      return failed === null ? work() : err(boundaryCast<E>(failure("TRANSIENT", "the store is busy"), "host"));
+    };
+    const slowDb: Persistence = {
+      ...db,
+      findMany: boundaryCast<Persistence["findMany"]>((...args: Parameters<Persistence["findMany"]>) => operation(() => db.findMany(...args)), "host"),
+      updateMany: (...args) => operation(() => db.updateMany(...args)),
+      deleteMany: (...args) => operation(() => db.deleteMany(...args)),
+    };
+    const slowBlobs: Blobstore = {
+      ...blobs,
+      put: (...args) => operation(() => blobs.put(...args)),
+      get: (...args) => operation(() => blobs.get(...args)),
+      list: (...args) => operation(() => blobs.list(...args)),
+      remove: (...args) => operation(() => blobs.remove(...args)),
+    };
+    const created = createExporter(inParts, { db: slowDb, blobs: slowBlobs, events: raising, logger, now: () => clock }, info);
+    const quiet = async (): Promise<void> => {
+      for (let round = 0; round < 3; round++) {
+        await new Promise((resolve) => setImmediate(resolve));
+        await created.idle();
+      }
+    };
+    const nudged = async (): Promise<void> => {
+      created.nudge();
+      await quiet();
+    };
+    return { ...created, quiet, nudged };
+  };
+  return { db, blobs, errors, finished, failed, add, row, stored, exporter, wait: (ms: number) => (clock += ms) };
+}
+
+async function heldOperations(): Promise<number[]> {
+  const on = await packing();
+  const { id } = await on.add(1);
+  const held: number[] = [];
+  const holds = new Set<number>();
+  const exporter = on.exporter({
+    before: async (operation) => {
+      const { phase, busyAt } = await on.row(id);
+      if (phase !== "packing" || busyAt === 0) return;
+      held.push(operation);
+      holds.add(busyAt);
+    },
+  });
+  await exporter.nudged();
+  expect(await on.row(id)).toMatchObject({ phase: "finished", busyAt: 0 });
+  expect(holds.size).toBeGreaterThan(1);
+  return held;
+}
+
+const complete = async (on: Awaited<ReturnType<typeof packing>>, id: string): Promise<void> => {
+  const { phase, parts, busyAt } = await on.row(id);
+  expect({ phase, busyAt }).toEqual({ phase: "finished", busyAt: 0 });
+  expect((await on.stored(id)).sort()).toEqual(parts.map((part) => part.key).sort());
+  expect(on.finished.filter((finished) => finished === id)).toHaveLength(1);
+};
+
+describe("a store that fails while an export is packed", () => {
+  it.each(["answers an error", "throws"] as const)("is asked again by the next transfer.advance, whichever call it was (it %s)", async (fault) => {
+    const held = await heldOperations();
+    for (const failing of [(held[0] ?? 0) - 1, ...held]) {
+      const on = await packing();
+      const { id } = await on.add(1);
+      const exporter = on.exporter({ fault: (operation) => (operation === failing ? fault : null) });
+      await exporter.nudged();
+      expect(on.errors, `at operation ${failing}`).toEqual([`${EXPORTS_FAILED} the next transfer.advance tries again`]);
+      expect(await on.row(id), `at operation ${failing}`).toMatchObject({ phase: "packing", busyAt: 0 });
+      expectOk(await exporter.advance());
+      await complete(on, id);
+    }
+  });
+
+  it.each(["answers an error", "throws"] as const)("is asked again after stuckAfterSeconds, as the log says, when it refuses the release of the export as well (it %s)", async (fault) => {
+    for (const failing of await heldOperations()) {
+      const on = await packing();
+      const { id } = await on.add(1);
+      let full = true;
+      const exporter = on.exporter({ fault: (operation) => (full && operation >= failing ? fault : null) });
+      await exporter.nudged();
+      expect(on.errors, `at operation ${failing}`).toEqual([`${EXPORTS_FAILED} transfer.advance tries again after stuckAfterSeconds`]);
+      full = false;
+      const left = await on.row(id);
+      expectOk(await exporter.advance());
+      expect(await on.row(id)).toEqual(left);
+      on.wait(STUCK_MS + 1);
+      expectOk(await exporter.advance());
+      await complete(on, id);
+    }
+  });
+
+  it("does not release the export for another process that holds it by then", async () => {
+    for (const failing of await heldOperations()) {
+      const on = await packing();
+      const { id } = await on.add(1);
+      const taken = 5_000_000;
+      const exporter = on.exporter({
+        before: async (operation) => {
+          if (operation === failing) expectOk(await on.db.updateMany<JobRow>(JOBS, { id }, { busyAt: taken }));
+        },
+        fault: (operation) => (operation === failing ? "answers an error" : null),
+      });
+      await exporter.nudged();
+      expect(await on.row(id), `at operation ${failing}`).toMatchObject({ phase: "packing", busyAt: taken });
+    }
+  });
+
+  it("holds the parts of one attempt at most, however often packing fails", async () => {
+    const held = await heldOperations();
+    const last = (held.at(-1) ?? 0) - (held[0] ?? 0);
+    const on = await packing();
+    const { id } = await on.add(1);
+    let attempts = 0;
+    for (; attempts < 4; attempts++) {
+      const exporter = on.exporter({ fault: (operation) => (operation === last ? "answers an error" : null) });
+      await exporter.nudged();
+      const prefixes = new Set((await on.stored(id)).map((key) => key.slice(0, key.lastIndexOf("/"))));
+      expect(prefixes.size, `after attempt ${attempts + 1}`).toBe(1);
+    }
+    expect(on.errors).toHaveLength(attempts);
+    expectOk(await on.exporter().advance());
+    await complete(on, id);
+  });
+
+  it("holds up no other export, and leaves a line for each that failed", async () => {
+    const on = await packing();
+    const [first, second, third] = [await on.add(1), await on.add(2), await on.add(3)];
+    for (const { id } of [first, third]) expectOk(await on.db.updateMany(ENTRIES, { jobId: id, area: "media" }, { file: ["../outside"] }));
+    const whole: Blobstore = { ...on.blobs };
+    on.blobs.get = (key) => (key === "../outside" ? Promise.reject(new Error("database or disk is full")) : whole.get(key));
+    await on.exporter().nudged();
+    await complete(on, second.id);
+    expect(on.errors).toEqual(Array.from({ length: 2 }, () => `${EXPORTS_FAILED} the next transfer.advance tries again`));
+  });
+
+  it("is asked once until transfer.advance runs, however often the end of another run moves the exports on", async () => {
+    const on = await packing();
+    await on.add(1);
+    let packs = 0;
+    const whole: Blobstore = { ...on.blobs };
+    on.blobs.put = (key, data) => {
+      if (!key.startsWith(`${inParts.prefix}uploads/`)) return whole.put(key, data);
+      packs++;
+      return Promise.reject(new Error("database or disk is full"));
+    };
+    const exporter = on.exporter();
+    for (let round = 0; round < 5; round++) await exporter.nudged();
+    expect(packs).toBe(1);
+    expect(on.errors).toEqual([`${EXPORTS_FAILED} the next transfer.advance tries again`]);
+    await expect(exporter.advance()).rejects.toThrow("database or disk is full");
+    expect(packs).toBe(2);
+  });
+
+  it.each(["answers an error", "throws"] as const)("is asked again at once when an advance was asked for while it failed (it %s)", async (fault) => {
+    const failing = (await heldOperations())[1] ?? Number.NaN;
+    const on = await packing();
+    const { id } = await on.add(1);
+    const asked: { answer?: Promise<unknown> } = {};
+    const exporter: ReturnType<typeof on.exporter> = on.exporter({
+      before: (operation) => {
+        if (operation === failing) asked.answer = exporter.advance().catch(() => undefined);
+      },
+      fault: (operation) => (operation === failing ? fault : null),
+    });
+    await exporter.nudged();
+    await asked.answer;
+    expect(on.errors).toHaveLength(1);
+    await complete(on, id);
   });
 });

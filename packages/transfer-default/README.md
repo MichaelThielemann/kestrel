@@ -266,9 +266,10 @@ a failure of the store. Give it a cron pipeline of its own that runs every minut
 `stuckAfterSeconds` (a crashed process) and counts that as an attempt. Each run claims its entry first, so an event
 delivered twice writes once, and several processes can move the same job on.
 
-When the store refuses a write while a check is completed or an import planned, the log names the cause, the other jobs go
-on, and the next `transfer.advance` tries again; after `stuckAfterSeconds` when the store refuses the release of the job as
-well, which the line then says.
+When a store fails while a check is completed, an import planned or an export packed, the log names the cause, the other
+jobs go on, and the next `transfer.advance` tries again; after `stuckAfterSeconds` when the store refuses the release of the
+job as well, which the line then says. Until then nothing in the background tries the job again, unless a user confirms,
+retries or cancels it.
 
 Both delivery modules work. With `events-queue` events are durable rows, a failed run is retried with backoff, and
 the derived pipelines can sit in a lane of their own so a long import does not hold up other events; set the queue's

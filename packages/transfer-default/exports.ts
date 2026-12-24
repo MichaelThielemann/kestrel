@@ -11,6 +11,7 @@ import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { omitHiddenBlocksIn } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 import type { Actor } from "@michaelthielemann/kestrel-contracts/transferContext";
+import { createAdvancing } from "./advancing.ts";
 import type { TransferConfig } from "./config.ts";
 import { scheduledEvent, type ExportRoute } from "./derive.ts";
 import { failureLine } from "./failureLine.ts";
@@ -18,9 +19,11 @@ import { contentMember, MEDIA_MEMBER, USERS_MEMBER } from "./format.ts";
 import { exportBlockFields } from "./hidden-blocks.ts";
 import { failedLine, outOfTime, placeAndCause, readFailure, spentRead } from "./failedExport.ts";
 import { BLOCK_FIELDS_HINT } from "./hints.ts";
-import { packExport } from "./pack.ts";
+import { whileHeld } from "./hold.ts";
+import { packExport, type Packed } from "./pack.ts";
 import { brokenPart } from "./source.ts";
 import { stagedPrefix } from "./staging.ts";
+import { stepOf } from "./steps.ts";
 import { ENTRIES, JOBS, UNCHECKED, UNSCHEDULED, type EntryRow, type ExportPlan, type ExportTask, type JobRow, type Refusal } from "./store.ts";
 import { raiseFailed } from "./failed-event.ts";
 
@@ -121,11 +124,10 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
   const routes = new Map(config.exports.map((route) => [route.pipeline, route]));
   const eventNames = new Set(config.exports.map((route) => scheduledEvent(route.pipeline)));
   const stuckMs = config.stuckAfterSeconds * 1000;
+  const advancing = createAdvancing(deps.logger, "exports", () => advanceAll());
+  const { nudge, track } = advancing;
+  const hold = { now, stuckMs, staysHeld: advancing.staysHeld };
   const archivePrefix = (jobId: string): string => `${config.prefix}uploads/${jobId}/`;
-  let stopped = false;
-  const pending = new Set<Promise<unknown>>();
-  let running: Promise<void> | null = null;
-  let again = false;
 
   const removePrefix = async (prefix: string): Promise<KestrelError | null> => {
     const listed = await blobs.list(prefix);
@@ -144,15 +146,22 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     return isErr(rows) ? rows.error : null;
   };
 
-  const fail = async (job: JobRow, refusal: Refusal, held: Partial<Pick<JobRow, "busyAt">> = {}): Promise<KestrelError | null> => {
+  const failedPatch = (refusal: Refusal): Partial<JobRow> => {
     const at = now();
-    const failed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: { in: RUNNING }, ...held }, { phase: "failed", failure: refusal, runId: null, claimedAt: null, exportLock: null, finishedAt: at, expiresAt: at + config.exportTtlSeconds * 1000, busyAt: 0, updatedAt: at });
-    if (isErr(failed)) return failed.error;
-    if (failed.value !== 1) return null;
+    return { phase: "failed", failure: refusal, runId: null, claimedAt: null, exportLock: null, finishedAt: at, expiresAt: at + config.exportTtlSeconds * 1000, busyAt: 0, updatedAt: at };
+  };
+
+  const afterFailing = async (job: JobRow, refusal: Refusal): Promise<KestrelError | null> => {
     if (deps.logger !== undefined) logWarn(deps.logger, `transfer/default: the export failed and has no file: ${refusal.message}`, failedLine(job.id, refusal));
     await raiseFailed(events, deps.logger, job, refusal.reason);
     const parts = await removePrefix(archivePrefix(job.id));
     return parts ?? removeRead(job.id);
+  };
+
+  const fail = async (job: JobRow, refusal: Refusal): Promise<KestrelError | null> => {
+    const failed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: { in: RUNNING } }, failedPatch(refusal));
+    if (isErr(failed)) return failed.error;
+    return failed.value === 1 ? afterFailing(job, refusal) : null;
   };
 
   const raise = async (job: JobRow, plan: ExportPlan, task: ExportTask): Promise<KestrelError | null> => {
@@ -182,45 +191,46 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
   };
 
   const pack = async (job: JobRow, plan: ExportPlan): Promise<KestrelError | null> => {
-    let token = now();
-    const claimed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "packing", busyAt: { lt: token - stuckMs } }, { busyAt: token });
-    if (isErr(claimed)) return claimed.error;
-    if (claimed.value !== 1) return null;
     const own = `${archivePrefix(job.id)}${randomUUID()}/`;
-    let beat = token;
-    const alive = async (): Promise<Result<boolean, KestrelError>> => {
-      if (now() - beat < stuckMs / 3) return ok(true);
-      const next = Math.max(now(), token + 1);
-      const renewed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "packing", busyAt: token }, { busyAt: next });
-      if (isErr(renewed)) return renewed;
-      if (renewed.value !== 1) return ok(false);
-      token = next;
-      beat = now();
-      return ok(true);
-    };
-    const locales = [...new Set(plan.tasks.flatMap((task) => (task.locale === null ? [] : [task.locale])))];
-    const hiddenBlocksOmitted: Record<string, string[]> = {};
-    for (const task of plan.tasks) {
-      if (task.area !== "content" || task.collection === null) continue;
-      const chosen = plan.omitHiddenBlocks === true ? (routes.get(task.pipeline)?.blockFields ?? []) : [];
-      hiddenBlocksOmitted[task.collection] = [...new Set([...(hiddenBlocksOmitted[task.collection] ?? []), ...chosen, ...(info.omittedByRead?.(task.pipeline) ?? [])])];
-    }
-    const packed = await packExport({ db, blobs }, { id: job.id, tasks: plan.tasks, locales, createdAt: new Date(job.createdAt).toISOString(), kestrelVersion: info.kestrelVersion(), model: deps.content?.model() ?? null, hiddenBlocksOmitted }, { prefix: own, partBytes: config.exportPartBytes, alive });
-    if (isErr(packed)) return packed.error;
-    if ("lost" in packed.value) return removePrefix(own);
-    if ("refused" in packed.value) return fail(job, packed.value.refused, { busyAt: token });
-    const { archive, manifest, counts } = packed.value;
-    const at = now();
-    const shown = { format: manifest.format, formatVersion: manifest.formatVersion, kestrelVersion: manifest.kestrelVersion, createdAt: manifest.createdAt, areas: manifest.areas };
-    const done = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "packing", busyAt: token }, { phase: "finished", exportLock: null, parts: archive.parts, size: archive.size, received: archive.size, sha256: archive.sha256, manifest: shown, counts, finishedAt: at, expiresAt: at + config.exportTtlSeconds * 1000, busyAt: 0, updatedAt: at });
+    const attempt: { packed?: Packed } = {};
+    const done = await whileHeld(db, job, hold, async (_held, renew) => {
+      const left = await removeOthers(job.id, own);
+      if (left !== null) return err(left);
+      let beat = now();
+      const alive = async (): Promise<Result<boolean, KestrelError>> => {
+        if (now() - beat < stuckMs / 3) return ok(true);
+        const renewed = await renew();
+        beat = now();
+        return renewed;
+      };
+      const locales = [...new Set(plan.tasks.flatMap((task) => (task.locale === null ? [] : [task.locale])))];
+      const hiddenBlocksOmitted: Record<string, string[]> = {};
+      for (const task of plan.tasks) {
+        if (task.area !== "content" || task.collection === null) continue;
+        const chosen = plan.omitHiddenBlocks === true ? (routes.get(task.pipeline)?.blockFields ?? []) : [];
+        hiddenBlocksOmitted[task.collection] = [...new Set([...(hiddenBlocksOmitted[task.collection] ?? []), ...chosen, ...(info.omittedByRead?.(task.pipeline) ?? [])])];
+      }
+      const packed = await packExport({ db, blobs }, { id: job.id, tasks: plan.tasks, locales, createdAt: new Date(job.createdAt).toISOString(), kestrelVersion: info.kestrelVersion(), model: deps.content?.model() ?? null, hiddenBlocksOmitted }, { prefix: own, partBytes: config.exportPartBytes, alive });
+      if (isErr(packed)) return packed;
+      attempt.packed = packed.value;
+      if ("lost" in packed.value) return ok({});
+      if ("refused" in packed.value) return ok(failedPatch(packed.value.refused));
+      const { archive, manifest, counts } = packed.value;
+      const at = now();
+      const shown = { format: manifest.format, formatVersion: manifest.formatVersion, kestrelVersion: manifest.kestrelVersion, createdAt: manifest.createdAt, areas: manifest.areas };
+      return ok({ phase: "finished", exportLock: null, parts: archive.parts, size: archive.size, received: archive.size, sha256: archive.sha256, manifest: shown, counts, finishedAt: at, expiresAt: at + config.exportTtlSeconds * 1000 });
+    });
     if (isErr(done)) return done.error;
-    if (done.value !== 1) return removePrefix(own);
+    const { packed } = attempt;
+    if (packed === undefined) return null;
+    if (!done.value || "lost" in packed) return removePrefix(own);
+    if ("refused" in packed) return afterFailing(job, packed.refused);
     const others = await removeOthers(job.id, own);
     if (others !== null) return others;
     const read = await removeRead(job.id);
     if (read !== null) return read;
     try {
-      await events.emit("transfer.finished", { jobId: job.id, userId: job.userId, kind: "export", counts, failed: 0 });
+      await events.emit("transfer.finished", { jobId: job.id, userId: job.userId, kind: "export", counts: packed.counts, failed: 0 });
     } catch (error) {
       deps.logger?.error("transfer/default: transfer.finished could not be raised", { jobId: job.id, ...errorData(error) });
     }
@@ -246,54 +256,14 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     return raise(job, plan, task);
   };
 
-  const advanceAll = async (): Promise<Result<{ jobs: number }, KestrelError>> => {
+  const advanceAll = async (): Promise<Result<{ jobs: number; cut: boolean }, KestrelError>> => {
     const jobs = await db.findMany<JobRow>(JOBS, { kind: "export", phase: { in: RUNNING } }, { sort: { updatedAt: "asc" }, limit: 20 });
     if (isErr(jobs)) return jobs;
     for (const job of jobs.value.items) {
-      if (stopped) break;
-      const failed = await advanceJob(job);
-      if (failed !== null) return err(failed);
+      if (advancing.stopped()) break;
+      await advancing.step(job, () => stepOf(advanceJob(job)));
     }
-    return ok({ jobs: jobs.value.items.length });
-  };
-
-  const advance = async (): Promise<Result<{ jobs: number }, KestrelError>> => {
-    if (running !== null) {
-      again = true;
-      await running;
-      return ok({ jobs: 0 });
-    }
-    let result: Result<{ jobs: number }, KestrelError> = ok({ jobs: 0 });
-    running = (async () => {
-      do {
-        again = false;
-        result = await advanceAll();
-      } while (again && !stopped && !isErr(result));
-    })();
-    try {
-      await running;
-    } finally {
-      running = null;
-    }
-    return result;
-  };
-
-  const track = (work: Promise<unknown>): void => {
-    pending.add(work);
-    void work.finally(() => pending.delete(work));
-  };
-
-  const nudge = (): void => {
-    if (stopped) return;
-    setImmediate(() => {
-      if (stopped) return;
-      const failed = failureLine(deps.logger, "transfer/default: advancing the exports failed; the next transfer.advance tries again");
-      track(
-        advance().then((result) => {
-          if (isErr(result)) failed(result.error);
-        }, failed),
-      );
-    });
+    return ok({ jobs: jobs.value.items.length, cut: false });
   };
 
   const rowsOf = async (jobId: string, area: string, collection: string | null, keys: readonly string[]): Promise<Result<Map<string, EntryRow>, KestrelError>> => {
@@ -404,17 +374,12 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
   };
 
   return {
-    advance,
+    advance: advancing.advance,
+    advanceLater: advancing.advanceLater,
     nudge,
-
-    stop(): void {
-      stopped = true;
-    },
-
+    stop: advancing.stop,
     /** Resolves once no recording of a run's end and no advance is under way any more. */
-    async idle(): Promise<void> {
-      while (pending.size > 0 || running !== null) await Promise.allSettled([...pending, ...(running === null ? [] : [running])]);
-    },
+    idle: advancing.idle,
 
     /** Fails every running export whose `expiresAt` has passed, which removes what it read and frees its creator for another export. */
     async expire(): Promise<Result<{ failed: number }, KestrelError>> {
@@ -493,7 +458,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
 
     /** Records the end of a run of an export chunk: a failed run is tried again or fails the export, naming what it could not read. */
     runEnded(event: RunEndEvent): void {
-      if (stopped || event.trigger.kind !== "event" || !eventNames.has(event.trigger.name)) return;
+      if (advancing.stopped() || event.trigger.kind !== "event" || !eventNames.has(event.trigger.name)) return;
       const notRecorded = failureLine(deps.logger, "transfer/default: recording the end of an export chunk failed; transfer.advance retries it after stuckAfterSeconds", event);
       const recording = (async (): Promise<KestrelError | null> => {
         if (event.status < 400) return null;
@@ -511,7 +476,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
         return fail(job, { reason, message: `reading ${task === undefined ? "the export" : memberOf(task)} failed${placeAndCause(failure)}`, ...(task === undefined ? {} : { member: memberOf(task) }), ...(failure.cause === undefined ? {} : { cause: failure.cause }) });
       })().then((refused) => {
         if (refused !== null) notRecorded(refused);
-      }, notRecorded).then(nudge);
+      }, notRecorded).then(() => nudge());
       track(recording);
     },
 

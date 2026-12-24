@@ -265,7 +265,12 @@ export default defineModule({
     readRunning: stepFactory((kind: string) => readRunning(transfer, kindOf("readRunning", kind))),
 
     advance: async (ctx: Context) => {
-      const advanced = await transfer.scheduler.advance();
+      let advanced: Awaited<ReturnType<typeof transfer.scheduler.advance>> | undefined;
+      try {
+        advanced = await transfer.scheduler.advance();
+      } finally {
+        if (advanced === undefined || isErr(advanced)) transfer.exporter.advanceLater();
+      }
       if (isErr(advanced)) return ctx.fail(advanced.error);
       const exported = await transfer.exporter.advance();
       if (isErr(exported)) return ctx.fail(exported.error);

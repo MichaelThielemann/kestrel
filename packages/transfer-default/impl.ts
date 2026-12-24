@@ -211,7 +211,7 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
   const control = createControl(config, { db, now, logger: deps.logger });
   const view = async (row: Result<JobRow, KestrelError>): Promise<Result<JobView, KestrelError>> => (isErr(row) ? row : ok(viewOf(row.value, config.exports, attached.notChecked)));
   const started = (row: Result<JobRow, KestrelError>): Promise<Result<JobView, KestrelError>> => {
-    if (!isErr(row)) scheduler.nudge();
+    if (!isErr(row)) scheduler.nudge(row.value.id);
     return view(row);
   };
   for (const [name, schema, options] of [[JOBS, JOBS_SCHEMA, undefined], [ENTRIES, ENTRIES_SCHEMA, { indexes: ENTRIES_INDEXES }]] as const) {

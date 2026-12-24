@@ -1942,11 +1942,12 @@ section and later are checked against the rule reference.
 - `transfer-default`: `transfer.retry` takes an entry up again whose references the relink pass failed to fill in, and an
   import whose process ended while the relink pass began goes on. Both stayed in phase `importing` for good. A cancel while
   the import is planned leaves no entry `pending`, and two processes that advance one job neither plan it twice nor raise a
-  reference twice, also when one of them stalls for longer than `stuckAfterSeconds`.
-- `transfer-default`: when the store refuses a write while a check is completed or an import planned, the next
+  reference twice. One that stalls for longer than `stuckAfterSeconds` changes at most the write it had already begun.
+- `transfer-default`: when a store fails while a check is completed, an import planned or an export packed, the next
   `transfer.advance` tries again, as the log line says. The job waited for `stuckAfterSeconds`, 15 minutes by default. It
-  still does when the store refuses the release of the job as well, and the line then says so. A job that fails no longer
-  holds up the other jobs of the same run, and each failure has a line of its own.
+  still does when the store refuses the release of the job as well, and the line then says so. A job that fails holds up no
+  other import or export, each failure has a line of its own, and the end of another job's entry does not try it again.
+  Packing an export again first removes the parts the attempt before had written.
 
 ## 6.1.0 – 2026-12-12
 

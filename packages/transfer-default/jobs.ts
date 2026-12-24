@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Trigger } from "@michaelthielemann/kestrel/context";
-import { failure, isKestrelError, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { errorData, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { RunEndEvent } from "@michaelthielemann/kestrel";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
@@ -14,8 +14,9 @@ import { isClaimed, resumeClaim, settleIfCancelled, UNLINKED_YET } from "./claim
 import type { TransferConfig } from "./config.ts";
 import { checkPipelineOf, CONTENT_KINDS, scheduledEvent, type RouteKind, type TransferRoute } from "./derive.ts";
 import { documentOf, dropSettledNotes, eventData, givenUp, isStored, LANDED, withLines } from "./entryRun.ts";
-import { advanceLine, failureLine } from "./failureLine.ts";
+import { failureLine } from "./failureLine.ts";
 import { omittedFields, storedHiddenBlocks } from "./hidden-blocks.ts";
+import { createAdvancing } from "./advancing.ts";
 import { whileHeld } from "./hold.ts";
 import { holdSharedOffline, INCOMPLETE, refusedGaps } from "./incomplete.ts";
 import { completeChecks, outsideRefs, planImport, planOverwrite, summarize, targetKey, type Decision, type OverwritePlan } from "./plan.ts";
@@ -62,12 +63,9 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   const routeOf = (kind: RouteKind, collection?: string | null): TransferRoute | undefined => config.routes.find((route) => route.kind === kind && route.collection === (collection ?? undefined));
   const relinkRoute = (row: Pick<EntryRow, "collection">): string | null => (routeOf("update", row.collection) ?? routeOf("set", row.collection))?.pipeline ?? null;
   const stuckMs = config.stuckAfterSeconds * 1000;
-  const advanceFailure = advanceLine(deps.logger);
-  const hold = { now, stuckMs, staysHeld: advanceFailure.staysHeld };
-  let stopped = false;
-  const pending = new Set<Promise<unknown>>();
-  let running: Promise<void> | null = null;
-  let again = false;
+  const advancing = createAdvancing(deps.logger, "jobs", () => advanceInSteps(db, config.raiseBatch, advancing.stopped, (job, limit) => advancing.step(job, () => advanceJob(job, limit))));
+  const { nudge } = advancing;
+  const hold = { now, stuckMs, staysHeld: advancing.staysHeld };
   const reported = new Map<string, TransferReportLine[]>();
 
   const settle = async (row: EntryRow, patch: Partial<EntryRow>): Promise<KestrelError | null> => {
@@ -153,7 +151,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (isErr(batch)) return batch;
     let raised = false;
     for (const row of batch.value.items) {
-      if (stopped) break;
+      if (advancing.stopped()) break;
       const route = await checkRoute(job, row);
       if (isErr(route)) return route;
       raised ||= typeof route.value !== "string";
@@ -322,7 +320,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (isErr(batch)) return batch;
     let raised = false;
     for (const row of batch.value.items) {
-      if (stopped) break;
+      if (advancing.stopped()) break;
       const missing = await parentMissing(job, row);
       if (isErr(missing)) return missing;
       const route = pass === "relink" ? relinkRoute(row) : row.route;
@@ -422,51 +420,6 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     return ok(WAITS);
   };
 
-  const advanceAll = async (): Promise<Result<{ jobs: number }, KestrelError>> => {
-    const advanced = await advanceInSteps(db, config.raiseBatch, () => stopped, advanceJob);
-    if (isErr(advanced)) return advanced;
-    const { cut, failures, jobs } = advanced.value;
-    if (cut) nudge();
-    if (failures.length === 0) return ok({ jobs });
-    failures.slice(1).forEach(advanceFailure.failed);
-    if (isKestrelError(failures[0])) return err(failures[0]);
-    throw failures[0];
-  };
-
-  const advance = async (): Promise<Result<{ jobs: number }, KestrelError>> => {
-    if (running !== null) {
-      again = true;
-      await running;
-      return ok({ jobs: 0 });
-    }
-    let result: Result<{ jobs: number }, KestrelError> = ok({ jobs: 0 });
-    running = (async () => {
-      do {
-        again = false;
-        result = await advanceAll();
-      } while (again && !stopped && !isErr(result));
-    })();
-    try {
-      await running;
-    } finally {
-      running = null;
-      if (again) nudge();
-    }
-    return result;
-  };
-
-  const nudge = (): void => {
-    if (stopped) return;
-    setImmediate(() => {
-      if (stopped) return;
-      const advancing = advance().then((result) => {
-        if (isErr(result)) advanceFailure.failed(result.error);
-      }, advanceFailure.failed);
-      pending.add(advancing);
-      void advancing.finally(() => pending.delete(advancing));
-    });
-  };
-
   const recordEnd = async (event: RunEndEvent, lines: TransferReportLine[]): Promise<KestrelError | null> => {
     const found = await db.findOne<EntryRow>(ENTRIES, { runId: event.runId, state: "running" });
     if (isErr(found)) return found.error;
@@ -511,27 +464,20 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   };
 
   return {
-    advance,
+    advance: advancing.advance,
     nudge,
-
-    stop(): void {
-      stopped = true;
-    },
-
+    stop: advancing.stop,
     /** Resolves once no recording of a run's end and no advance is under way any more. */
-    async idle(): Promise<void> {
-      while (pending.size > 0 || running !== null) await Promise.allSettled([...pending, ...(running === null ? [] : [running])]);
-    },
+    idle: advancing.idle,
 
     /** Records the end of a run of an entry: only the run that holds the entry's claim counts. */
     runEnded(event: RunEndEvent): void {
       const lines = reported.get(event.runId) ?? [];
       reported.delete(event.runId);
-      if (stopped || event.trigger.kind !== "event" || !event.trigger.name.startsWith("transfer.") || !event.trigger.name.endsWith(".scheduled")) return;
+      if (advancing.stopped() || event.trigger.kind !== "event" || !event.trigger.name.startsWith("transfer.") || !event.trigger.name.endsWith(".scheduled")) return;
       const failed = failureLine(deps.logger, "transfer/default: recording the end of an entry's run failed; transfer.advance retries the entry after stuckAfterSeconds", event);
-      const recording = recordEnd(event, lines).then((refused) => (refused === null ? undefined : failed(refused)), failed).then(nudge);
-      pending.add(recording);
-      void recording.finally(() => pending.delete(recording));
+      const recording = recordEnd(event, lines).then((refused) => (refused === null ? undefined : failed(refused)), failed).then(() => nudge());
+      advancing.track(recording);
     },
 
     ...createRecorder(deps),

@@ -29,25 +29,23 @@ export async function moveJob(db: Persistence, job: JobRow, patch: Partial<JobRo
 /**
  * Takes `step` after step of every import under way, job by job in turn, until each one waits or took `limit` entries;
  * `cut` when one of them stopped at the limit. Before each further step other work of the process runs, and the job is
- * read again. A job whose step failed takes none after it, and `failures` has the cause, answered or thrown.
+ * read again.
  */
-export async function advanceInSteps(db: Persistence, limit: number, stopped: () => boolean, step: (job: JobRow, limit: number) => Promise<Result<Step, KestrelError>>): Promise<Result<{ jobs: number; cut: boolean; failures: unknown[] }, KestrelError>> {
+export async function advanceInSteps(db: Persistence, limit: number, stopped: () => boolean, step: (job: JobRow, limit: number) => Promise<Step>): Promise<Result<{ jobs: number; cut: boolean }, KestrelError>> {
   const found = await db.findMany<JobRow>(JOBS, { phase: { in: ADVANCED } }, { sort: { updatedAt: "asc" }, limit: 20 });
   if (isErr(found)) return found;
   const limits = new Map(found.value.items.map((job) => [job.id, limit]));
   let due = found.value.items;
-  const failures: unknown[] = [];
   let cut = false;
   while (due.length > 0) {
     const going: string[] = [];
     for (const job of due) {
       if (stopped()) break;
       const left = limits.get(job.id) ?? 0;
-      const done = await step(job, left).catch((thrown: unknown) => ({ ok: false as const, error: thrown }));
-      if (!done.ok) failures.push(done.error);
-      if (!done.ok || !done.value.goesOn) continue;
-      limits.set(job.id, left - done.value.took);
-      if (left > done.value.took) going.push(job.id);
+      const { goesOn, took } = await step(job, left);
+      if (!goesOn) continue;
+      limits.set(job.id, left - took);
+      if (left > took) going.push(job.id);
       else cut = true;
     }
     if (going.length === 0) break;
@@ -56,5 +54,5 @@ export async function advanceInSteps(db: Persistence, limit: number, stopped: ()
     if (isErr(next)) return next;
     due = next.value.items;
   }
-  return ok({ jobs: found.value.items.length, cut, failures });
+  return ok({ jobs: found.value.items.length, cut });
 }

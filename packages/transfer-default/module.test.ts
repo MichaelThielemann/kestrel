@@ -3,14 +3,16 @@ import { zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import type { Step } from "@michaelthielemann/kestrel/context";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
+import { failure, KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
-import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import { err, isErr, ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { createTransferDefault } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
+import { JOBS, type JobRow } from "./store.ts";
 
 const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
 const sha = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
@@ -23,11 +25,12 @@ function transferFile(): Uint8Array {
 }
 
 async function boot() {
-  const instance = await createTransferDefault(configSchema.parse({ exports: [{ pipeline: "exportUsers", read: "listUsers", area: "users" }] }), { db: createFakePersistence(), blobs: createFakeBlobstore(), events: { emit: async () => {}, on: () => () => {} } });
+  const db = createFakePersistence();
+  const instance = await createTransferDefault(configSchema.parse({ exports: [{ pipeline: "exportUsers", read: "listUsers", area: "users" }] }), { db, blobs: createFakeBlobstore(), events: { emit: async () => {}, on: () => () => {} } });
   const signIn = (id: string): Step => async (ctx) => ok({ ...ctx, identity: { id, claims: {} } });
   const run = (step: string, input: Parameters<typeof runPipeline>[1], user = "user-anna") =>
     runPipeline(definePipeline({ name: "transfer", steps: ["test.signIn", step] }), input, { modules: [{ module, instance }], steps: { "test.signIn": signIn(user) }, writes: { "test.signIn": ["identity"] } });
-  return { run, instance };
+  return { run, instance, db };
 }
 
 async function stagedImport(run: Awaited<ReturnType<typeof boot>>["run"]): Promise<string> {
@@ -92,6 +95,30 @@ describe("transfer/default steps", () => {
     const staged = await run("transfer.stage", { params: { id } });
     expect(staged.status).toBe(400);
     expect(staged.details).toMatchObject({ reason: "format-version" });
+  });
+});
+
+describe("transfer.advance", () => {
+  it.each(["answers an error", "throws"] as const)("moves the exports on, one that failed before included, although an import cannot be planned (the store %s)", async (fault) => {
+    const { run, instance, db } = await boot();
+    const id = await stagedImport(run);
+    expectOk(await db.updateMany<JobRow>(JOBS, { id }, { phase: "importing", conflictMode: "skip" }));
+    const exported = expectOk(await instance.exporter.start("user-anna", { users: true }));
+    const chunk = async (): Promise<JobRow | null> => expectOk(await db.findOne<JobRow>(JOBS, { id: exported.id }));
+    await expect.poll(async () => (await chunk())?.generation).toBe(1);
+    const raised = await chunk();
+    if (raised?.plan === null || raised === null) throw new Error("the export has no plan");
+    expectOk(await db.updateMany<JobRow>(JOBS, { id: exported.id }, { plan: { ...raised.plan, scheduledAt: null } }));
+    const whole = { ...db };
+    db.updateMany = () => Promise.reject(new Error("database or disk is full"));
+    instance.exporter.nudge();
+    await new Promise((resolve) => setImmediate(resolve));
+    await instance.exporter.idle();
+    Object.assign(db, whole);
+    db.deleteMany = () => (fault === "throws" ? Promise.reject(new Error("database or disk is full")) : Promise.resolve(err(failure("TRANSIENT", "the store is busy"))));
+    expect((await run("transfer.advance", {})).status).toBe(fault === "throws" ? 500 : 503);
+    Object.assign(db, whole);
+    await expect.poll(async () => (await chunk())?.generation).toBe(2);
   });
 });
 
