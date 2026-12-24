@@ -16,6 +16,7 @@ export const SITE_REASONS = {
   cascadeTooLarge: "the save would move more paths than maxCascade",
   ownSlugMissing: "the document has no slug in the locale to publish",
   translationIncomplete: "a required translated field is empty in the locale to publish",
+  incomplete: "`details.reason` of the refusal whose field error is `translationIncomplete`: `details.gaps` names the empty fields of each locale, as `content.complete` does",
   notMountable: "the collection cannot be mounted",
   mountNotAPageId: "the mount assignment is no page id",
   mountTargetMissing: "the page a collection is assigned to does not exist",

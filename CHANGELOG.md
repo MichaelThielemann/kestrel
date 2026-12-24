@@ -1678,6 +1678,11 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `site-default`: the refusal of a translation that would go live with its own slug while a required translated field is
+  empty (`translationIncomplete`) named neither the field nor, for a caller that reads `details.reason`, a cause. It now
+  carries `details.reason` `incomplete` with `locale`, `gaps` and `total`, as the refusal of `content.complete` does, for
+  every locale concerned. `details.fields` is unchanged. A `transfer-default` import therefore leaves such an entry out
+  as incomplete, with its places, where the entry failed before.
 - `contracts`, `core`, `blobstore-filesystem`, `backup-blobstore`, `replication-sqlite`, `cli`, `upgrade`, `ops`: a write
   over a disk quota is recognized. Node has no name for this error and reports `UNKNOWN: unknown error, write` or
   `Unknown system error` with a number, so `ops` said `cause unknown`, the other tools printed that text alone, and

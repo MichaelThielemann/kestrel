@@ -173,7 +173,9 @@ and does not block edits of the other locales. With the route option `requireTra
 field, a save that leaves a locale other than the default locale passing `liveWhen` with a slug of its own while
 `_translations` reports the locale as incomplete, which means a required localized field such as the
 title is still empty there: the public page of such a locale answers 404 while the document counts as
-published for delivery and the API, so the render fails for good. The remedy is to add the missing
+published for delivery and the API, so the render fails for good. Beside `details.fields`, the refusal carries
+`details.reason` `incomplete` with `locale`, `gaps` and `total` in the shape of the `content.complete` refusal (`Incomplete` of
+`kestrel-contracts/helpers/completeness`): for every locale concerned, the required localized fields that are `null`. The remedy is to add the missing
 fields or to remove the slug in that locale. The check covers the written locale and every locale
 that the save turns live (a status field that is not localized turns every locale live at once). The
 default locale is never checked, and a row stored in that state before keeps working: saving another locale
@@ -354,6 +356,7 @@ storage reason in `details.reason`, which is none of these.
 | `cascadeTooLarge` | the save would move more paths than maxCascade |
 | `ownSlugMissing` | the document has no slug in the locale to publish |
 | `translationIncomplete` | a required translated field is empty in the locale to publish |
+| `incomplete` | `details.reason` of the refusal whose field error is `translationIncomplete`: `details.gaps` names the empty fields of each locale, as `content.complete` does |
 | `notMountable` | the collection cannot be mounted |
 | `mountNotAPageId` | the mount assignment is no page id |
 | `mountTargetMissing` | the page a collection is assigned to does not exist |

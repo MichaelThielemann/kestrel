@@ -24,6 +24,12 @@ const SHARED_STATUS: ContentModel = {
   types: { pages: { kind: "multi", fields: { ...MODEL.types.pages!.fields, status: { type: "enum", options: ["draft", "published"] } } } },
 };
 
+const THREE_LOCALES: ContentModel = {
+  ...SHARED_STATUS,
+  locales: ["de", "en", "fr"],
+  types: { pages: { kind: "multi", fields: { ...SHARED_STATUS.types.pages!.fields, summary: { type: "text", required: true, localized: true }, note: { type: "text", localized: true } } } },
+};
+
 const OPTIONAL_TITLE: ContentModel = {
   ...MODEL,
   types: { pages: { kind: "multi", fields: { ...MODEL.types.pages!.fields, title: { type: "text", localized: true } } } },
@@ -33,6 +39,35 @@ const routes = { pages: routeWith({ home: "home", liveWhen: { status: "published
 const lenientRoutes = { pages: routeWith({ home: "home", liveWhen: { status: "published" }, requireTranslatedFields: false }) };
 
 describe("site/default routed paths with requireTranslatedFields (the default): a live translation with its own slug needs its own title", () => {
+  it("names the refusal as an incomplete document with the empty fields of the locale, beside the field error an older caller reads", async () => {
+    const { content } = await routedSite({ model: SHARED_STATUS, routes });
+    const page = expectOk(await content.create("pages", { slug: "seite", title: "Seite", status: "draft" }, { locale: "de" }));
+    expectOk(await content.update("pages", page.id, { slug: "page" }, { locale: "en" }));
+    const error = expectErr(await content.update("pages", page.id, { status: "published" }, { locale: "de" }), "VALIDATION");
+    expect(error.details).toEqual({
+      fields: [{ field: "slug", message: expect.stringContaining('"en"') as unknown, reason: "translationIncomplete", locale: "en" }],
+      reason: "incomplete",
+      locale: "en",
+      gaps: [{ locale: "en", paths: ["/title"], total: 1 }],
+      total: 1,
+    });
+  });
+
+  it("names every empty required translated field of every locale that would go live without it, and no optional one", async () => {
+    const { content } = await routedSite({ model: THREE_LOCALES, routes });
+    const page = expectOk(await content.create("pages", { slug: "seite", title: "Seite", summary: "Kurz", status: "draft" }, { locale: "de" }));
+    expectOk(await content.update("pages", page.id, { slug: "page" }, { locale: "en" }));
+    expectOk(await content.update("pages", page.id, { slug: "page", title: "Titre" }, { locale: "fr" }));
+    const error = expectErr(await content.update("pages", page.id, { status: "published" }, { locale: "de" }), "VALIDATION");
+    expect(error.details).toMatchObject({
+      reason: "incomplete",
+      locale: "en",
+      gaps: [{ locale: "en", paths: ["/title", "/summary"], total: 2 }, { locale: "fr", paths: ["/summary"], total: 1 }],
+      total: 3,
+    });
+    expect(error.details?.fields).toHaveLength(1);
+  });
+
   it("refuses the save with a field error on the slug field that says how to fix it, and keeps the document as it was", async () => {
     const { content } = await routedSite({ model: MODEL, routes });
     const page = expectOk(await content.create("pages", { slug: "seite", title: "Seite", status: "published" }, { locale: "de" }));
