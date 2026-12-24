@@ -52,7 +52,7 @@ describe("whether the replica of a running release is current", () => {
     place(`${OWN}/snapshot.db`, "snapshot", 119 * MINUTE);
     segment(0, 119 * MINUTE);
     const proof = (counts: object | string, age: number): void => place(`${OWN}/synced.json`, typeof counts === "string" ? counts : { lineage: 1, lastFrame: 4, segments: 1, at: NOW - age, durationMs: 200, ...counts }, age);
-    const lag = async (): Promise<string | null> => (await replicaLag({ ...ctx, app: store, clock: options.clock ?? (() => NOW) }, STARTED_ON, false)).cause?.message ?? null;
+    const lag = async (refuseSealed = true): Promise<string | null> => (await replicaLag({ ...ctx, app: store, clock: options.clock ?? (() => NOW) }, STARTED_ON, { wait: false, refuseSealed })).cause?.message ?? null;
     return { bucket, place, segment, proof, lag };
   }
 
@@ -61,6 +61,16 @@ describe("whether the replica of a running release is current", () => {
     expect(await run.lag()).toMatch(/^the newest object of the running release in the replica is from 2026-01-02T10:01:00\.000Z, more than 120 s ago/);
     run.proof({}, 30 * SECOND);
     expect(await run.lag()).toBeNull();
+  });
+
+  it("is not shown by a recent generation that an earlier instance sealed, since the running one has shipped nothing yet", async () => {
+    const run = await replica();
+    run.segment(0, 10 * SECOND);
+    run.proof({}, 10 * SECOND);
+    expect(await run.lag()).toBeNull();
+    run.place(`${OWN}/sealed.json`, { lineage: 1, lastFrame: 4, segments: 1, at: NOW - 5 * SECOND }, 5 * SECOND);
+    expect(await run.lag()).toBe(`the running release has shipped nothing yet since an instance of it stopped in order and sealed generation ${OWN}, so the replica does not show whether anything was saved since`);
+    expect(await run.lag(false)).toBeNull();
   });
 
   it("is judged by when the store took the record, not by the time the app wrote into it", async () => {

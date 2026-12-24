@@ -274,6 +274,23 @@ describe("the automatic rollback inside the deploy that started the release", { 
     expect(h.target.release.runtime).toBe("6.0.0");
   });
 
+  it("waits for the first sync of an instance that started after a stop in order, and goes back once it is there", async () => {
+    const { h, ctx } = await deploying(async (harness) => {
+      await harness.target.endInstance(true);
+      harness.target.release.syncs = 0;
+      await harness.target.startInstance();
+      const { app } = harness.target;
+      if (app === null) throw new Error("the new release does not run");
+      app.options.syncs = Number.POSITIVE_INFINITY;
+      setTimeout(() => void app.sync(), 400);
+      return FAILED;
+    });
+    const outcome = await deploy(ctx);
+    expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.rolledBack, state: "rolled-back" });
+    expect(outcome.message).toContain("it discarded nothing but login sessions");
+    expect(h.output.info.filter((line) => line === "the replica does not show yet what the running release wrote until now; waiting up to 30 s for its next sync")).toHaveLength(1);
+  });
+
   it("names what the backup of such a release lacks also when that rollback did not finish, and once another attempt did", async () => {
     const { h, ctx } = await deploying(async (harness) => {
       await harness.target.endInstance(true);

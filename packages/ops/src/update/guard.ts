@@ -132,7 +132,7 @@ async function checkRollback(ctx: UpdateContext, run: UpdateRun, manifest: Manif
   await refuseUnfinishedPlacement(ctx, await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll));
   const replica = await readReplica(ctx, "rollback");
   if (replica.unreadable === null) {
-    const lag = replica.running && discard.running !== null ? await replicaLag(ctx, discard.running, false) : null;
+    const lag = replica.running && discard.running !== null ? await replicaLag(ctx, discard.running, { wait: false, refuseSealed: mode === "backup" }) : null;
     if (lag === null || lag.cause === null) return replica;
     if (mode === "backup") throw lag.cause;
     const question = fixedText`${lag.cause.message}; when the stop leaves no seal, what the replica lacks is lost: it is neither listed nor in the pre-restore backup`;
@@ -160,11 +160,14 @@ interface StoppedState {
   unreadable: boolean;
 }
 
+/** The refusal of a rollback nobody answers for after a stop that left the replica with the seal of an earlier stop only. */
+export class EarlierSeal extends OpsError {}
+
 async function refuseUnsealed(ctx: UpdateContext, seal: SealReport): Promise<void> {
   if (seal.state !== "unsealed") return;
   for (const line of (await ctx.target.stopEvidence?.()) ?? []) ctx.out.warn(line);
-  const why = seal.seal === null ? fixedText`the release left no seal when it stopped, so what it saved after its last shipped segment of ${isoOf(seal.lastFrameAt)}` : fixedText`the replica still shows the seal of ${isoOf(seal.seal.at)}, which was there before this stop, and the release left no other, so what it saved after that`;
-  throw new OpsError(fixedText`${why} is not known and in no backup`, 1, `gen/${seal.generation}`);
+  if (seal.seal !== null) throw new EarlierSeal(fixedText`the replica still shows the seal of ${isoOf(seal.seal.at)}, which was there before this stop, and the release left no other, so what it saved after that is not known and in no backup`, 1, `gen/${seal.generation}`);
+  throw new OpsError(fixedText`the release left no seal when it stopped, so what it saved after its last shipped segment of ${isoOf(seal.lastFrameAt)} is not known and in no backup`, 1, `gen/${seal.generation}`);
 }
 
 async function showsNoSync(ctx: UpdateContext, run: UpdateRun, seal: SealReport): Promise<boolean> {

@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import { readUpdateRun } from "./journal.ts";
 import { resume } from "./resume.ts";
+import { rollbackCommand } from "./rollback.ts";
 import { continueRun, createScenario, deployUntil, type Scenario } from "./scenario.fixture.ts";
+import { nextCommand } from "./status.ts";
 import { UPDATE_EXIT, type VerifyResult } from "./types.ts";
 import { concludeVerify } from "./verify.ts";
 
@@ -52,8 +55,8 @@ const EXPECTED: Record<Release, Partial<Record<Saved, Record<Command, string>>>>
     "nothing, and synced": both(COMPLETE),
     "a page, and synced it": both(WROTE),
     "a page after its last sync": both(LATE),
-    "nothing, and never synced": both(EARLIER),
-    "a page, and never synced": both(LATE),
+    "nothing, and never synced": both(NOT_CURRENT),
+    "a page, and never synced": both(NOT_CURRENT),
   },
   "stopped in order twice": {
     "nothing, and synced": byCommand(IN_ORDER, EARLIER),
@@ -80,6 +83,7 @@ const FAILED: VerifyResult = { verdict: "failed", checks: [{ name: "ready", ok: 
 const UNKNOWN: VerifyResult = { ...FAILED, verdict: "unverifiable", ready: { outcome: "unverifiable", status: null, reason: "no connection" } };
 
 const neverSyncs = (saved: Saved): boolean => saved.endsWith("never synced");
+const runsAtTheCheck = (release: Release): boolean => release === "still runs" || release === "stopped in order, then runs again";
 
 async function saveAndEnd(s: Scenario, release: Release, saved: Saved): Promise<void> {
   const { target } = s.h;
@@ -100,7 +104,7 @@ const REASONS: ReadonlyArray<readonly [RegExp, string]> = [
   [/ the pre-restore backup \S+ holds that state; the release had stopped in order at that time and no instance ran, so what an instance that started after that saved before its first sync is not known and in no backup$/, IN_ORDER],
   [/ no sync of the release since its start: what it saved before its first sync is in no backup, /, NO_SYNC],
   [/, but the new release wrote since its start: pages \(1 added\); nothing was rolled back automatically: /, WROTE],
-  [/ could not be read: the running release has not acknowledged .* nothing was rolled back automatically: /, NOT_CURRENT],
+  [/ could not be read: the running release has (?:not acknowledged|shipped nothing) .* nothing was rolled back automatically: /, NOT_CURRENT],
   [/: the new release wrote between the check and the stop: pages \(1 added\); the app was started again; /, LATE],
   [/: the release left no seal when it stopped, so what it saved after its last shipped segment of \S+Z is not known and in no backup; the app was started again; /, UNSEALED],
   [/: the replica still shows the seal of \S+Z, which was there before this stop, and the release left no other, so what it saved after that is not known and in no backup; the app was started again; /, EARLIER],
@@ -108,7 +112,7 @@ const REASONS: ReadonlyArray<readonly [RegExp, string]> = [
 
 async function outcomeOf(command: Command, release: Release, saved: Saved): Promise<string> {
   const first = release === "still runs" || release === "stopped in order" || release === "crashed";
-  const s = await createScenario({ from: { renders: false }, to: { renders: false, crashes: release === "never started", ...(first && neverSyncs(saved) ? { syncs: 0 } : {}) }, update: { syncWindowSeconds: release === "still runs" && neverSyncs(saved) ? 1 : 30, sealTimeoutSeconds: 1 } });
+  const s = await createScenario({ from: { renders: false }, to: { renders: false, crashes: release === "never started", ...(first && neverSyncs(saved) ? { syncs: 0 } : {}) }, update: { syncWindowSeconds: runsAtTheCheck(release) && neverSyncs(saved) ? 1 : 30, sealTimeoutSeconds: 1 } });
   try {
     const { ctx, runId } = await deployUntil(s, "start");
     if (command === "update resume") expect(await concludeVerify(ctx, "deploy", UNKNOWN)).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
@@ -122,6 +126,7 @@ async function outcomeOf(command: Command, release: Release, saved: Saved): Prom
     const [end = ""] = told;
     expect(outcome, outcome.message).toMatchObject(end.startsWith("rolls back") ? { exitCode: UPDATE_EXIT.rolledBack, state: "rolled-back" } : { exitCode: UPDATE_EXIT.refused, state: "halted" });
     expect(s.h.target.release.runtime).toBe(end.startsWith("rolls back") ? "6.0.0" : "7.0.0");
+    if (!end.startsWith("rolls back")) expect(nextCommand(await readUpdateRun(ctx, runId), "update deploy")).toBe(`kestrel update ${end === EARLIER ? "rollback" : "resume"} --env prod --run ${runId}`);
     if (end.startsWith("holds")) expect(s.h.target.actions).toHaveLength(stops);
     if (end.startsWith("starts")) expect(s.h.target.actions.slice(stops)).toEqual(["stop", "start"]);
     return end;
@@ -145,5 +150,30 @@ describe("the automatic rollback after a failed verification, by the command tha
 
   it.concurrent.each(combinations.filter(({ release, saved }) => impossible(release, saved) === null))("$command, release $release, saved $saved", { timeout: 60_000 }, async ({ command, release, saved }) => {
     expect(await outcomeOf(command, release, saved)).toBe(EXPECTED[release][saved]?.[command]);
+  });
+
+  it("names update rollback and the answer it needs first when a later command finds only the seal of the stop in order, and goes back with it", { timeout: 60_000 }, async () => {
+    const s = await createScenario({ from: { renders: false }, to: { renders: false }, update: { syncWindowSeconds: 30, sealTimeoutSeconds: 1 } });
+    try {
+      const { ctx, runId } = await deployUntil(s, "start");
+      expect(await concludeVerify(ctx, "deploy", UNKNOWN)).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
+      const scope = `--env prod --run ${runId}`;
+      for (let round = 0; round < 2; round++) {
+        await s.h.target.endInstance(true);
+        const later = await continueRun(s, runId, "update resume");
+        later.ctx.steps = { ...later.ctx.steps, verify: async () => FAILED };
+        const held = await resume(later.ctx, later.run);
+        expect(held).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
+        expect(held.message.slice(held.message.indexOf("; the app was started again; "))).toBe(`; the app was started again; update rollback ${scope} goes back once "unsealed-stop" is answered with "accept", which gives up what was saved after that seal; it reports what else it discards and takes a safety backup before it rolls back; update resume ${scope} verifies the release again, and once that passes, update accept ${scope} keeps what it wrote`);
+        expect(nextCommand(await readUpdateRun(ctx, runId), "update deploy")).toBe(`kestrel update rollback ${scope}`);
+      }
+      await s.h.target.endInstance(true);
+      const byHand = await continueRun(s, runId, "update rollback");
+      const back = await rollbackCommand(byHand.ctx, byHand.run);
+      expect(back, back.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "rolled-back" });
+      expect(s.h.target.release.runtime).toBe("6.0.0");
+    } finally {
+      await s.h.dispose();
+    }
   });
 });

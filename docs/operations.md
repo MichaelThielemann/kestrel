@@ -875,8 +875,9 @@ answers a question there, so the tool rolls back only after it has read that the
    the recorded configuration, rebuilds the newest generation of the replica and compares it with the promoted one. The
    replica counts only while it is current: the release has acknowledged the promoted generation with `applied.json`,
    and the newest snapshot, WAL segment or [proof of a sync](#how-a-release-shows-that-its-replica-is-current) of its own
-   generation is no older than `update.syncWindowSeconds`. The tool waits up to that window for both and then compares
-   again.
+   generation is no older than `update.syncWindowSeconds`. A newest generation that carries a seal does not count: an
+   instance that stopped in order wrote it, and the one that runs has shipped nothing since. The tool waits up to that
+   window for all of this and then compares again.
 2. It stops the app, waits for the seal and compares once more, since the replica of a running app is behind by up to
    one sync interval.
 3. It takes a verified `pre-restore` backup of the stopped app and rolls back. The message names what was discarded,
@@ -894,6 +895,7 @@ holds what the release wrote. When the app does not start, the run stays `rollin
 | The replica of the running release is not current. | A new snapshot with `replication.snapshot`, then `update resume` and `update accept` as above. `update rollback` neither lists nor backs up what never reached the replica. |
 | The replica of the running release cannot be read, or whether an instance runs is not known. | A new snapshot with `replication.snapshot` when an object of the replica is damaged, then `update resume` and `update accept` as above. After that `update rollback`; while the replica cannot be read, it cannot list what is lost. When no instance runs, no snapshot can be taken, and `update rollback` is the next command. |
 | The clock of this machine is off, or an object of the cutover backup or the recorded configuration is missing or damaged. | `update resume` from a machine within the limit, or once the object is back, from an earlier version of it or from a copy of the backup location. A release that passes its verification by then can be accepted. |
+| After the stop the replica still shows the seal of an earlier one, and the app was started again. | `update rollback`, which asks `unsealed-stop`: what was saved after that seal is lost, and what the replica shows is reported and backed up. `update resume` helps only a release that can pass its verification; one that keeps crashing is held again each time. |
 
 A release that ends during its boot leaves a replica without a seal. When no instance ran at the check and the replica
 shows no sync of the release since its start, the automatic rollback goes on without the `unsealed-stop` answer. What
