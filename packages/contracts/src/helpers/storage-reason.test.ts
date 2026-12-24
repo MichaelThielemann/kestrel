@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { errorData } from "@michaelthielemann/kestrel/logger";
 import { failure } from "../errors.ts";
-import { STORAGE_REASONS, storageFailure, storageReasonOf, type StorageReason, wroteNothing } from "./storage-reason.ts";
+import { QUOTA_ERRNO, quotaError } from "../../../../test-fixtures/quotaError.ts";
+import { STORAGE_REASONS, storageErrorText, storageFailure, storageReasonOf, type StorageReason, wroteNothing } from "./storage-reason.ts";
 
 const errorWith = (fields: Record<string, unknown>, message = "boom"): Error => Object.assign(new Error(message), fields);
 const answer = (name: string, status: number): Error => errorWith({ name, $metadata: { httpStatusCode: status } });
@@ -11,6 +12,7 @@ describe("storageReasonOf", () => {
   const cases: ReadonlyArray<readonly [StorageReason, string, unknown]> = [
     ["storage-access-denied", "EACCES", errorWith({ code: "EACCES" })],
     ["storage-access-denied", "EPERM", errorWith({ code: "EPERM" })],
+    ["storage-access-denied", "EACCES with the number of another error", errorWith({ code: "EACCES", errno: QUOTA_ERRNO })],
     ["storage-access-denied", "S3 AccessDenied", answer("AccessDenied", 403)],
     ["storage-access-denied", "a 403 without a known name", answer("Forbidden", 403)],
     ["storage-access-denied", "SQLITE_PERM", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 3 })],
@@ -22,6 +24,9 @@ describe("storageReasonOf", () => {
     ["storage-credentials-expired", "ExpiredToken", answer("ExpiredToken", 400)],
     ["storage-full", "ENOSPC", errorWith({ code: "ENOSPC" })],
     ["storage-full", "EDQUOT", errorWith({ code: "EDQUOT" })],
+    ["storage-full", "an exhausted quota, which Node reports as UNKNOWN", quotaError()],
+    ["storage-full", "an exhausted quota, which Node reports by its number", quotaError("numbered")],
+    ["storage-full", "an exhausted quota without a code", errorWith({ errno: QUOTA_ERRNO })],
     ["storage-full", "SQLITE_FULL", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 13 })],
     ["storage-full", "QuotaExceeded", answer("QuotaExceeded", 403)],
     ["storage-full", "a 507", answer("XMinioStorageFull", 507)],
@@ -70,6 +75,8 @@ describe("storageReasonOf", () => {
     ["storage-damaged", "SQLITE_NOTADB", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 26 })],
     ["storage-unknown", "an error without a sign", errorWith({})],
     ["storage-unknown", "an unmapped errno", errorWith({ code: "ENAMETOOLONG" })],
+    ["storage-unknown", "a code without a reason with the number of another error", errorWith({ code: "ENAMETOOLONG", errno: QUOTA_ERRNO })],
+    ["storage-unknown", "a number the system has no name for", errorWith({ code: "UNKNOWN", errno: -4094 })],
     ["storage-unknown", "a SQLite constraint", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 19 })],
     ["storage-unknown", "something that is no object", "boom"],
     ["storage-unknown", "nothing", undefined],
@@ -130,7 +137,26 @@ describe("STORAGE_REASONS", () => {
   });
 });
 
+describe("storageErrorText", () => {
+  it("puts the cause in front of a message that names none", () => {
+    expect(storageErrorText(quotaError())).toBe("no space left (UNKNOWN: unknown error, write)");
+    expect(storageErrorText(quotaError("numbered", "open 'a.txt'"))).toBe(`no space left (Unknown system error ${QUOTA_ERRNO}: Unknown system error ${QUOTA_ERRNO}, open 'a.txt')`);
+  });
+
+  it("keeps the message of every other error, and the text of what is none", () => {
+    expect(storageErrorText(errorWith({ code: "ENOSPC" }, "ENOSPC: no space left on device, write"))).toBe("ENOSPC: no space left on device, write");
+    expect(storageErrorText(errorWith({ code: "UNKNOWN", errno: -4094 }, "UNKNOWN: unknown error, write"))).toBe("UNKNOWN: unknown error, write");
+    expect(storageErrorText(new Error("saving failed", { cause: quotaError() }))).toBe("saving failed");
+    expect(storageErrorText("boom")).toBe("boom");
+  });
+});
+
 describe("storageFailure", () => {
+  it("names an exhausted quota behind a call, with the fix", () => {
+    const failed = storageFailure("store: could not write the file", new Error("outer", { cause: quotaError("numbered") }), { call: 'write "a.txt"' });
+    expect(failed).toMatchObject({ message: "store: could not write the file: no space left", retryable: false, details: { reason: "storage-full" }, hint: "free space or raise the quota" });
+  });
+
   it("answers TRANSIENT with the reason, its text, its hint and the original error", () => {
     const cause = errorWith({ code: "EACCES" }, "EACCES: permission denied, open '/srv/blobs/a.txt'");
     expect(storageFailure("store: could not write the file", cause)).toEqual({

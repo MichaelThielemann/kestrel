@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import type * as FsPromises from "node:fs/promises";
+import { constants, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +17,7 @@ import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const createdCopyDirs: string[] = [];
 const copiedFiles: string[] = [];
+const refusedCopies: Error[] = [];
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof FsPromises>();
   return {
@@ -27,6 +29,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     },
     copyFile: async (from: string, to: string, mode?: number) => {
       copiedFiles.push(from);
+      const refused = refusedCopies.shift();
+      if (refused !== undefined) throw refused;
       return actual.copyFile(from, to, mode);
     },
   };
@@ -145,6 +149,23 @@ describe("runDataStep", () => {
     const result = await runDataStep(file, PROJECT_ROOT);
     expect(result.exitCode).toBe(2);
     expect(result.error).toBeDefined();
+  });
+
+  it.each([
+    ["a full disk", Object.assign(new Error("ENOSPC: no space left on device, copyfile"), { code: "ENOSPC" }), "ENOSPC: no space left on device, copyfile"],
+    ["an exhausted quota", Object.assign(new Error("UNKNOWN: unknown error, copyfile"), { code: "UNKNOWN", errno: -constants.errno.EDQUOT, syscall: "copyfile" }), "no space left (UNKNOWN: unknown error, copyfile)"],
+  ])("names the cause and the fix when the copy runs into %s", async (_name, refused, cause) => {
+    const file = join(dir, "db.sqlite");
+    await writeFile(file, "content");
+    refusedCopies.push(refused);
+    expect(await runDataStep(file, PROJECT_ROOT)).toEqual({ exitCode: 2, error: `cannot copy "${file}", so nothing was checked: ${cause}\nhint: free space in ${tmpdir()}, where the copy is written, or set TMPDIR to a directory with room` });
+  });
+
+  it("gives a copy that fails for another cause no hint on free space", async () => {
+    const file = join(dir, "db.sqlite");
+    await writeFile(file, "content");
+    refusedCopies.push(Object.assign(new Error("EIO: i/o error, copyfile"), { code: "EIO" }));
+    expect((await runDataStep(file, PROJECT_ROOT)).error).toBe(`cannot copy "${file}", so nothing was checked: EIO: i/o error, copyfile`);
   });
 
   it("refuses when the file does not exist", async () => {

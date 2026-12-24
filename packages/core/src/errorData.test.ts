@@ -2,6 +2,7 @@ import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 import { errorData } from "./errorData.ts";
 import { customFailure, failure } from "./errors.ts";
+import { QUOTA_ERRNO, quotaError } from "../../../test-fixtures/quotaError.ts";
 
 describe("errorData", () => {
   it("names the text, the causes, the code, the reason and the hint of a failure", () => {
@@ -33,6 +34,11 @@ describe("errorData", () => {
     expect(errorData(locked)).toEqual({ error: "database is locked (ERR_SQLITE_ERROR)", stack: locked.stack });
     const refused = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:9"), { code: "ECONNREFUSED" });
     expect(errorData(refused).error).toBe("connect ECONNREFUSED 127.0.0.1:9");
+  });
+
+  it("names a system error Node has no name for as the system does", () => {
+    expect(errorData(quotaError()).error).toBe("UNKNOWN: unknown error, write (EDQUOT)");
+    expect(errorData(failure("INTERNAL", "not saved", { cause: quotaError("numbered") })).cause).toBe(`Unknown system error ${QUOTA_ERRNO}: Unknown system error ${QUOTA_ERRNO}, write (EDQUOT)`);
   });
 
   it("writes one stack per error of the chain, the outer one first", () => {

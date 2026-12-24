@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { constants } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -21,7 +22,7 @@ vi.mock("node:fs", async (importOriginal) => {
       const [path, data] = args;
       if (typeof path === "string" && [...diskFull.paths].some((full) => path.startsWith(full)) && data instanceof Uint8Array) {
         actual.writeFileSync(path, data.subarray(0, Math.floor(data.byteLength / 2)));
-        throw Object.assign(new Error(`${diskFull.code}: no space left on device, write '${path}'`), { code: diskFull.code });
+        throw diskFull.code === "EDQUOT" ? Object.assign(new Error("UNKNOWN: unknown error, write"), { code: "UNKNOWN", errno: -constants.errno.EDQUOT, syscall: "write" }) : Object.assign(new Error(`${diskFull.code}: no space left on device, write '${path}'`), { code: diskFull.code });
       }
       actual.writeFileSync(...args);
     },

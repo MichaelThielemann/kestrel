@@ -1,6 +1,8 @@
-import { rm } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
+import type * as FsPromises from "node:fs/promises";
+import { constants } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { Deps } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -10,8 +12,15 @@ import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/
 import { blobstoreStandIn, providesBlobstore } from "./blobstoreStandIn.ts";
 import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof FsPromises>();
+  return { ...actual, writeFile: vi.fn(actual.writeFile) };
+});
+
 const FAKE_DEPS = boundaryCast<Deps>({}, "host");
 const VALID_S3_CONFIG = { bucket: "prod", region: "eu-west-1", accessKeyId: "x", secretAccessKey: "y" };
+
+const quotaErrors = ["UNKNOWN", `Unknown system error ${-constants.errno.EDQUOT}`].map((code) => Object.assign(new Error(`${code}: over the quota`), { code, errno: -constants.errno.EDQUOT, syscall: "write" }));
 
 let dir: string;
 beforeEach(async () => {
@@ -70,6 +79,14 @@ describe("blobstoreStandIn", () => {
     const long = "x".repeat(300);
     const moved = await store.move(long, "b");
     expect(isErr(moved) && moved.error.message).toBe(`blobstore stand-in: could not move "${long}": cause unknown (ENAMETOOLONG)`);
+  });
+
+  it.each(quotaErrors)("names an exhausted quota as the system does ($code)", async (cause) => {
+    const mod = blobstoreStandIn("blobstore/s3", dir, blobstoreS3.configSchema);
+    const store = boundaryCast<Blobstore>(await mod.setup(VALID_S3_CONFIG, FAKE_DEPS), "host");
+    vi.mocked(writeFile).mockRejectedValueOnce(cause);
+    const written = await store.put("media/a.png", new Uint8Array([1]));
+    expect(isErr(written) && written.error.message).toBe('blobstore stand-in: could not write "media/a.png": no space left (EDQUOT)');
   });
 
   it("writes under the scratch directory, never the project's own storage", async () => {

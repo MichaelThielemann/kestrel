@@ -3,6 +3,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { boundaryCast } from "./cast.ts";
 import { failure } from "./errors.ts";
 import { consoleLogger, errorData, localIso } from "./logger.ts";
+import { QUOTA_ERRNO, quotaError } from "../../../test-fixtures/quotaError.ts";
 
 function logLine(calls: unknown[][], index: number): Record<string, unknown> {
   return boundaryCast<Record<string, unknown>>(JSON.parse(String(calls[index]?.[0])), "json");
@@ -80,6 +81,13 @@ describe("consoleLogger", () => {
     const line = logLine(errorSpy.mock.calls, 0);
     expect(line.error).toEqual({ name: "Error", message: "no such file", code: "ENOENT", errno: -2, syscall: "open", path: "/srv/files/a.jpg", stack: missing.stack });
     expect(line.other).toEqual({ name: "Error", message: "denied", $metadata: { httpStatusCode: 403, requestId: "4442587FB7D0A2F9" }, stack: denied.stack });
+  });
+
+  it("prints the name the system gives an error number Node has none for", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const error = quotaError();
+    consoleLogger.error("item could not be saved", { error });
+    expect(logLine(errorSpy.mock.calls, 0).error).toEqual({ name: "Error", message: "UNKNOWN: unknown error, write", code: "EDQUOT", errno: QUOTA_ERRNO, syscall: "write", stack: error.stack });
   });
 
   it("prints a cause that is no Error by its type, its message and its code, and a failure under its own keys", () => {

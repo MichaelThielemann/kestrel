@@ -29,8 +29,12 @@ function errno(cause: unknown): string | undefined {
 
 const SYSTEM_ERROR = /^E[A-Z0-9]+$/;
 
+function isSystemError(cause: unknown): boolean {
+  return isErrno(cause) && (typeof cause.errno === "number" || SYSTEM_ERROR.test(cause.code ?? ""));
+}
+
 function failedOrRethrow(action: "write" | "read" | "remove" | "move" | "list", key: string, cause: unknown): Err<BlobstoreError> {
-  if (!SYSTEM_ERROR.test(errno(cause) ?? "")) throw cause;
+  if (!isSystemError(cause)) throw cause;
   return err(storageFailure(`blobstore/filesystem: could not ${action} the ${action === "list" ? "files" : "file"}`, cause, { call: `${action} ${JSON.stringify(key)}` }));
 }
 

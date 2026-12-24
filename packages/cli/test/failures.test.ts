@@ -11,6 +11,7 @@ import { describedLines, describeThrown } from "../src/thrown.ts";
 import { TransferClient, TransferError, type TransferStep } from "../src/transfer/client.ts";
 import { runImport } from "../src/transfer/import.ts";
 import { networkCause, shownUrl } from "../src/transfer/network.ts";
+import { quotaError } from "../../../test-fixtures/quotaError.ts";
 import { CLI_DIR, refusingAddress, removeDir, runCli, runWithInput, tempDir } from "./harness.ts";
 
 const dirs: string[] = [];
@@ -39,6 +40,10 @@ describe("describeThrown", () => {
   it("names the reason of a storage error with its code and gives the fix as a line of its own", () => {
     const lines = describedLines(describeThrown("the export", Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" })));
     expect(lines).toMatch(/^the export failed: .+ \(ENOSPC: no space left on device, write\)\nhint: free space/);
+  });
+
+  it("names an exhausted quota, for which Node has no name, and gives its fix", () => {
+    expect(describedLines(describeThrown("the export", quotaError()))).toBe("the export failed: no space left (UNKNOWN: unknown error, write)\nhint: free space or raise the quota\n");
   });
 
   it("keeps the message of any other error behind what failed", () => {

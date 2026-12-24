@@ -1,6 +1,9 @@
+import { constants } from "node:os";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { describe, expect, it } from "vitest";
 import { describeFailure, messageOf, notesOf, OpsError } from "./errors.ts";
+
+const overQuota = Object.assign(new Error("UNKNOWN: unknown error, write"), { code: "UNKNOWN", errno: -constants.errno.EDQUOT, syscall: "write" });
 
 describe("OpsError", () => {
   it("keeps the fix, the program output and the cause beside the message", () => {
@@ -23,6 +26,7 @@ describe("notesOf", () => {
   it("names the fix of a full disk for a system error and an SQLite error, and guesses none for other system errors", () => {
     expect(notesOf(Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" }))).toEqual({ hint: "free space on this machine, or raise its quota" });
     expect(notesOf(new Error("rebuilding failed", { cause: Object.assign(new Error("database or disk is full"), { errcode: 13 }) }))).toEqual({ hint: "free space on this machine, or raise its quota" });
+    expect(notesOf(new Error("rebuilding failed", { cause: overQuota }))).toEqual({ hint: "free space on this machine, or raise its quota" });
     expect(notesOf(Object.assign(new Error("ENOENT: no such file"), { code: "ENOENT" }))).toEqual({});
   });
 
@@ -40,6 +44,11 @@ describe("messageOf", () => {
     expect(messageOf(new RangeError(""))).toBe("RangeError");
     expect(messageOf(new Error("plain"))).toBe("plain");
     expect(messageOf("text")).toBe("text");
+    expect(messageOf(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }))).toBe("ENOSPC: no space left on device, write");
+  });
+
+  it("names the cause of an exhausted quota, for which Node has no name", () => {
+    expect(messageOf(overQuota)).toBe("no space left (UNKNOWN: unknown error, write)");
   });
 });
 
@@ -48,6 +57,7 @@ describe("describeFailure", () => {
     expect(describeFailure(new OpsError("nothing to restore"), "restore")).toBe("nothing to restore");
     expect(describeFailure(Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" }), "restore")).toBe("restore failed: no space left (ENOSPC: no space left on device)");
     expect(describeFailure(Object.assign(new Error("ENOENT: no such file or directory, open 'answers.json'"), { code: "ENOENT" }))).toBe("no such file or folder (ENOENT: no such file or directory, open 'answers.json')");
+    expect(describeFailure(overQuota, "restore")).toBe("restore failed: no space left (UNKNOWN: unknown error, write)");
     expect(describeFailure(new TypeError("x is not a function"))).toBe("cause unknown (TypeError: x is not a function)");
   });
 });

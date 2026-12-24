@@ -1,7 +1,8 @@
 import { rmSync, writeFileSync } from "node:fs";
+import { constants } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { quickCheck } from "./quickCheck.ts";
 import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
@@ -43,5 +44,22 @@ describe("quickCheck", () => {
 
   it("tells a file that cannot be opened from a damaged one", () => {
     expect(quickCheck(join(dir, "absent.db"))).toMatchObject({ ok: false, unreadable: true });
+  });
+
+  it.each([
+    ["a full disk", Object.assign(new Error("ENOSPC: no space left on device, open"), { code: "ENOSPC" }), true, "ENOSPC: no space left on device, open"],
+    ["an exhausted quota", Object.assign(new Error("UNKNOWN: unknown error, open"), { code: "UNKNOWN", errno: -constants.errno.EDQUOT, syscall: "open" }), true, "no space left (UNKNOWN: unknown error, open)"],
+    ["an exhausted quota in SQLite", Object.assign(new Error("disk I/O error"), { code: "ERR_SQLITE_ERROR", errcode: 778 }), true, "disk I/O error"],
+    ["any other error", new Error("boom"), false, "boom"],
+  ])("judges %s while it reads the file", (_name, thrown, unreadable, reason) => {
+    const file = databaseWithNulls(0);
+    const prepare = vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(() => {
+      throw thrown;
+    });
+    try {
+      expect(quickCheck(file)).toEqual({ ok: false, unreadable, reason });
+    } finally {
+      prepare.mockRestore();
+    }
   });
 });

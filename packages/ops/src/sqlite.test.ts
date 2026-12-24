@@ -1,8 +1,8 @@
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { messageOf, OpsError } from "./errors.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { messageOf, notesOf, OpsError } from "./errors.ts";
 import { integrityCheck, integrityProblem, vacuumInto } from "./sqlite.ts";
 import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
@@ -71,5 +71,21 @@ describe("vacuumInto", () => {
     expect(error).toBeInstanceOf(OpsError);
     expect(error).toMatchObject({ exitCode: 1, element: "db.sqlite" });
     expect(messageOf(error)).toMatch(/^the database \S+source\.db cannot be copied: VACUUM INTO failed: .*damaged.* \(.*file is not a database.*\)$/);
+    expect(notesOf(error)).toEqual({});
+  });
+
+  it("names free space and the quota as the fix when SQLite reports a failed write, as it does over the quota", () => {
+    const source = join(dir, "source.db");
+    new DatabaseSync(source).close();
+    const prepare = vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(() => {
+      throw Object.assign(new Error("disk I/O error"), { code: "ERR_SQLITE_ERROR", errcode: 10 });
+    });
+    try {
+      const error = thrown(() => vacuumInto(source, join(dir, "copy.db")));
+      expect(messageOf(error)).toBe(`the database ${source} cannot be copied: VACUUM INTO failed: read or write failed; the stored data may be intact (disk I/O error)`);
+      expect(notesOf(error)).toEqual({ hint: "free space on this machine, or raise its quota; check its disk" });
+    } finally {
+      prepare.mockRestore();
+    }
   });
 });

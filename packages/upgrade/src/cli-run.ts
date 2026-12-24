@@ -13,7 +13,7 @@ import { renderMigrate, runMigrateStep } from "./migrate.ts";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import type { ModelFieldsLocator, StepListLocator } from "./edits.ts";
-import { errorText, isRecord } from "./guards.ts";
+import { errorText, isRecord, spaceHint } from "./guards.ts";
 import { mergeUnsetEnv, startEnvRecording, type UnsetEnvRead } from "./envReads.ts";
 import { loadBackendProject, loadIssuesAsFindings, unsetEnvFinding, type LoadIssue, type LoadResult } from "./project.ts";
 import type { AskFix, LoadedProject, MediaWiring, Rule, RuleContext, RunUpgradeCliOptions, SourceRuleContext, SwitchEditsResult, UpgradePlugin } from "./plugin.ts";
@@ -1083,7 +1083,7 @@ export async function runCli(argv: readonly string[], options: InternalRunOption
     if (command === "data") return await runData(args, stdout, stderr, options);
     if (command === "migrate") return await runMigrate(args, stdout, stderr, options);
   } catch (err) {
-    stderr(`${command ?? ""} failed: ${errorText(err)}`);
+    stderr(`${command ?? ""} failed: ${errorText(err)}${spaceHint(err)}`);
     return 2;
   }
   stderr(`unknown command "${command ?? ""}"; expected check, fix, data or migrate`);

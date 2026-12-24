@@ -1,10 +1,13 @@
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs";
 import type * as Fs from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyPreparedRestore } from "./prepared-restore.ts";
+import { quotaError } from "../../../../test-fixtures/quotaError.ts";
 import { tempDir } from "../../../../test-fixtures/tempDir.ts";
+
+const refusal = vi.hoisted<{ error: Error }>(() => ({ error: new Error("unset") }));
 
 vi.mock("node:fs", async (load) => {
   const actual = await load<typeof Fs>();
@@ -17,7 +20,7 @@ vi.mock("node:fs", async (load) => {
     },
     copyFileSync: (_from: string, to: string) => {
       actual.writeFileSync(to, "part");
-      throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+      throw refusal.error;
     },
   };
 });
@@ -34,7 +37,11 @@ function database(file: string): void {
 }
 
 describe.skipIf(process.platform === "win32")("applyPreparedRestore onto another file system without room", () => {
-  it("names the file and the space it needs, and leaves no part of a copy", () => {
+  it.each([
+    ["a full disk", Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" }), "ENOSPC: no space left on device"],
+    ["an exhausted quota", quotaError("UNKNOWN", "copyfile"), "no space left (UNKNOWN: unknown error, copyfile)"],
+  ])("names the file, the space it needs and the cause for %s, and leaves no part of a copy", (_name, error, cause) => {
+    refusal.error = error;
     const dir = tempDir("kestrel-prepared-disk-");
     dirs.push(dir);
     mkdirSync(join(dir, "volume"));
@@ -44,7 +51,7 @@ describe.skipIf(process.platform === "win32")("applyPreparedRestore onto another
     symlinkSync(join("volume", "data.db"), file);
     database(prepared);
     const size = statSync(prepared).size;
-    expect(() => applyPreparedRestore(file, prepared)).toThrow(new RegExp(`${prepared}.*${size} bytes`));
+    expect(() => applyPreparedRestore(file, prepared)).toThrow(`cannot copy the prepared restore ${prepared} to ${join(realpathSync(dir), "volume")}, which needs ${size} bytes there: ${cause}`);
     expect(readdirSync(join(dir, "volume"))).toEqual(["data.db"]);
     expect(existsSync(prepared)).toBe(true);
   });

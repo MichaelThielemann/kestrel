@@ -3,6 +3,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import type { ZodTypeAny } from "zod";
 import type { ModuleDefinition } from "@michaelthielemann/kestrel";
 import { failure } from "@michaelthielemann/kestrel/errors";
+import { systemErrorName } from "@michaelthielemann/kestrel/logger";
 import { err, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { STORAGE_REASONS, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { BLOBSTORE, type BlobInfo, type Blobstore, type BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
@@ -16,8 +17,8 @@ function isEnoent(cause: unknown): boolean {
 }
 
 function refused(action: string, cause: unknown): Result<never, BlobstoreError> {
-  const code = isErrno(cause) && cause.code !== undefined ? ` (${cause.code})` : "";
-  return err(failure("TRANSIENT", `blobstore stand-in: could not ${action}: ${STORAGE_REASONS[storageReasonOf(cause)].text}${code}`, { cause }));
+  const name = systemErrorName(cause) ?? (isErrno(cause) ? cause.code : undefined);
+  return err(failure("TRANSIENT", `blobstore stand-in: could not ${action}: ${STORAGE_REASONS[storageReasonOf(cause)].text}${name === undefined ? "" : ` (${name})`}`, { cause }));
 }
 
 function createStandInBlobstore(root: string): Blobstore {
@@ -25,9 +26,13 @@ function createStandInBlobstore(root: string): Blobstore {
   return {
     async put(key, data) {
       const path = pathOf(key);
-      await mkdir(dirname(path), { recursive: true });
-      await writeFile(path, data);
-      return ok();
+      try {
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(path, data);
+        return ok();
+      } catch (cause) {
+        return refused(`write ${JSON.stringify(key)}`, cause);
+      }
     },
     async get(key) {
       try {

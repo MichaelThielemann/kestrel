@@ -6,6 +6,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { instanceLockFile } from "@michaelthielemann/kestrel/instanceLock";
 import { databaseLossState, openDatabaseFile } from "./database-file.ts";
 import { markRestoredThisBoot } from "./restore-sidecar.ts";
+import { storageErrorText } from "./storage-reason.ts";
 
 /** How {@link applyPreparedRestore} treats what was prepared. */
 export interface PreparedRestoreOptions {
@@ -146,7 +147,7 @@ function copyBeside(prepared: string, target: string): string {
     sync(incoming);
   } catch (cause) {
     rmSync(incoming, { force: true });
-    throw new Error(`cannot copy the prepared restore ${prepared} to ${dirname(target)}, which needs ${String(sizeOf(prepared))} bytes there: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    throw new Error(`cannot copy the prepared restore ${prepared} to ${dirname(target)}, which needs ${String(sizeOf(prepared))} bytes there: ${storageErrorText(cause)}`, { cause });
   }
   return incoming;
 }

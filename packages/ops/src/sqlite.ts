@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { describeFailure, LocalDiskFull, OpsError } from "./errors.ts";
+import { fixedText } from "./redact.ts";
 
 /** The persistence collection that holds login sessions; a restore empties it. */
 export const SESSIONS_TABLE = "authn_sessions";
@@ -27,13 +28,15 @@ function withDb<T>(file: string, readOnly: boolean, use: (db: DatabaseSync) => T
   }
 }
 
+const FAILED_WRITE_HINT = fixedText`free space on this machine, or raise its quota; check its disk`;
+
 /** Writes a compact, self-contained copy of `source` to `target` (no `-wal`); `target` must not exist. */
 export function vacuumInto(source: string, target: string): void {
   try {
     withDb(source, false, (db) => db.prepare("VACUUM INTO ?").run(target));
   } catch (cause) {
     if (storageReasonOf(cause) === "storage-full") throw new LocalDiskFull(`could not write a compact copy of the database to ${target}: no space left`, { cause });
-    throw new OpsError(`the database ${source} cannot be copied: ${describeFailure(cause, "VACUUM INTO")}`, 1, "db.sqlite", { cause });
+    throw new OpsError(`the database ${source} cannot be copied: ${describeFailure(cause, "VACUUM INTO")}`, 1, "db.sqlite", { cause, hint: storageReasonOf(cause) === "storage-io-failed" ? FAILED_WRITE_HINT : undefined });
   }
   for (const suffix of ["-wal", "-shm"]) rmSync(target + suffix, { force: true });
 }

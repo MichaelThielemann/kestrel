@@ -1,4 +1,5 @@
 import { STATUS_OF } from "@michaelthielemann/kestrel/errors";
+import { systemErrorName } from "@michaelthielemann/kestrel/logger";
 import { customFailure, type KestrelError } from "../errors.ts";
 import { isRecord } from "./guards.ts";
 
@@ -152,7 +153,7 @@ function isStorageReason(value: string): value is StorageReason {
 function signOf(link: object): StorageReason | undefined {
   const errcode: unknown = Reflect.get(link, "errcode");
   if (typeof errcode === "number") return BY_SQLITE_EXTENDED_RESULT.get(errcode) ?? BY_SQLITE_RESULT.get(errcode & 0xff);
-  const known = BY_CODE.get(Reflect.get(link, "code")) ?? BY_NAME.get(Reflect.get(link, "name"));
+  const known = BY_CODE.get(systemErrorName(link) ?? Reflect.get(link, "code")) ?? BY_NAME.get(Reflect.get(link, "name"));
   if (known !== undefined) return known;
   const metadata: unknown = Reflect.get(link, "$metadata");
   const status = isRecord(metadata) ? metadata.httpStatusCode : undefined;
@@ -163,7 +164,7 @@ function signOf(link: object): StorageReason | undefined {
 /**
  * Why a store failed. A `details.reason` that is a {@link StorageReason} wins, wherever it stands in the `cause` chain,
  * so a provider can name the reason itself; otherwise the first link of the chain that shows a sign decides: a system
- * error code, the name or status of an S3 answer, or the result code of SQLite.
+ * error code, the error number of an exhausted quota, the name or status of an S3 answer, or the result code of SQLite.
  */
 export function storageReasonOf(cause: unknown): StorageReason {
   const chain = chainOf(cause);
@@ -174,6 +175,17 @@ export function storageReasonOf(cause: unknown): StorageReason {
     }
   }
   return "storage-unknown";
+}
+
+/**
+ * The message of a thrown value, or its text when it is no error. The message of a system error Node has no name for
+ * says nothing about the cause; where the reason is known, its text stands in front:
+ * `no space left (UNKNOWN: unknown error, write)`.
+ */
+export function storageErrorText(thrown: unknown): string {
+  if (!(thrown instanceof Error)) return String(thrown);
+  const reason = systemErrorName(thrown) === undefined ? "storage-unknown" : storageReasonOf(thrown);
+  return reason === "storage-unknown" ? thrown.message : `${STORAGE_REASONS[reason].text} (${thrown.message})`;
 }
 
 /** What {@link storageFailure} takes beside the text and the cause. */

@@ -1,5 +1,5 @@
 import { isKestrelError } from "@michaelthielemann/kestrel/errors";
-import { STORAGE_REASONS, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import { STORAGE_REASONS, storageErrorText, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { fixedText, literal } from "./redact.ts";
 
 /** What stands beside the message of an {@link OpsError}. */
@@ -82,18 +82,22 @@ export class LocalDiskFull extends Error {
 
 /** The message of a caught value when a part of the tool wrote it for the operator, otherwise the cause as far as it is known with the text of the error, after `<what> failed:` when `what` is given. */
 export function describeFailure(error: unknown, what?: string): string {
-  const message = messageOf(error);
+  const message = textOf(error);
   if (isKestrelError(error) || (error instanceof Error && WRITTEN_FOR_THE_OPERATOR.has(error.name))) return message;
   const name = error instanceof Error && error.name !== "Error" ? `${error.name}: ` : "";
   const reason = error instanceof Error && Reflect.get(error, "code") === "ENOENT" ? "no such file or folder" : STORAGE_REASONS[storageReasonOf(error)].text;
   return fixedText`${literal(what === undefined ? "" : `${what} failed: `)}${literal(reason)} (${name}${message})`;
 }
 
-/** The message of a caught value; one without a message is named by its code or its name. */
-export function messageOf(cause: unknown): string {
+function textOf(cause: unknown): string {
   if (isKestrelError(cause)) return cause.message;
   if (!(cause instanceof Error)) return String(cause);
   if (cause.message !== "") return cause.message;
   const code: unknown = Reflect.get(cause, "code");
   return typeof code === "string" ? code : cause.name;
+}
+
+/** The message of a caught value, as `storageErrorText` of kestrel-contracts answers it; one without a message is named by its code or its name. */
+export function messageOf(cause: unknown): string {
+  return cause instanceof Error && cause.message !== "" ? storageErrorText(cause) : textOf(cause);
 }

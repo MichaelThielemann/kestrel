@@ -1,5 +1,6 @@
 import { chmod, lstat, mkdir, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import type * as FsPromises from "node:fs/promises";
+import { constants } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { afterAll, afterEach, describe, it, expect, vi } from "vitest";
 import { blobstoreContractTests } from "@michaelthielemann/kestrel-contracts/blobstore.contract.test";
@@ -11,6 +12,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof FsPromises>();
   return { ...actual, mkdir: vi.fn(actual.mkdir), writeFile: vi.fn(actual.writeFile), readdir: vi.fn(actual.readdir), stat: vi.fn(actual.stat), lstat: vi.fn(actual.lstat) };
 });
+
+const quotaErrors = ["UNKNOWN", `Unknown system error ${-constants.errno.EDQUOT}`].map((code) => Object.assign(new Error(`${code}: over the quota`), { code, errno: -constants.errno.EDQUOT, syscall: "write" }));
 
 const roots: string[] = [];
 const fresh = async () => {
@@ -98,6 +101,20 @@ describe("blobstore/filesystem", () => {
     const error = expectErr(await store.put("a.txt", new Uint8Array([1])), "TRANSIENT");
     expect(error).toMatchObject({ message: `blobstore/filesystem: could not write the file: ${text}`, retryable: false, details: { reason } });
     expect(error.cause).toMatchObject({ message: 'write "a.txt"', cause });
+  });
+
+  it.each(quotaErrors)("answers an exhausted quota as a full storage ($code)", async (cause) => {
+    const store = createBlobstoreFilesystem({ root: await fresh() });
+    vi.mocked(writeFile).mockRejectedValueOnce(cause);
+    const error = expectErr(await store.put("a.txt", new Uint8Array([1])), "TRANSIENT");
+    expect(error).toMatchObject({ message: "blobstore/filesystem: could not write the file: no space left", retryable: false, details: { reason: "storage-full" }, hint: "free space or raise the quota" });
+    expect(error.cause).toMatchObject({ message: 'write "a.txt"', cause });
+  });
+
+  it("answers an error number nobody has a name for with the reason storage-unknown", async () => {
+    const store = createBlobstoreFilesystem({ root: await fresh() });
+    vi.mocked(writeFile).mockRejectedValueOnce(Object.assign(new Error("Unknown system error -9999"), { code: "Unknown system error -9999", errno: -9999, syscall: "write" }));
+    expect(expectErr(await store.put("a.txt", new Uint8Array([1])), "TRANSIENT").details).toEqual({ reason: "storage-unknown" });
   });
 
   it("throws what is no error of the file system", async () => {

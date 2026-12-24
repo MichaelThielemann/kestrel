@@ -1,8 +1,10 @@
 import { isError, memberOf, stringMember } from "./causes.ts";
 import { errorData, limited, membersOf, stackOf, textOf, thrownName, UNREADABLE } from "./errorData.ts";
 import { isKestrelError } from "./errors.ts";
+import { systemErrorName } from "./systemError.ts";
 
 export { errorData, thrownName, type ErrorData } from "./errorData.ts";
+export { systemErrorName } from "./systemError.ts";
 
 export interface StepLog {
   runId: string;
@@ -77,10 +79,12 @@ function errorFields(error: Error): Record<string, unknown> {
   const metadata = knownMembers(memberOf(error, "$metadata"), ["httpStatusCode", "requestId"]);
   const cause = memberOf(error, "cause");
   const members = membersOf(error);
+  const systemName = systemErrorName(error);
   return {
     name: thrownName(error),
     message: limited(stringMember(error, "message") ?? ""),
     ...knownMembers(error, ["code", "errno", "syscall", "path"]),
+    ...(systemName === undefined ? {} : { code: systemName }),
     ...(Object.keys(metadata).length === 0 ? {} : { $metadata: metadata }),
     stack: stackOf(error),
     ...(cause === undefined ? {} : { cause: linkField(cause) }),
@@ -217,7 +221,8 @@ function write(to: "log" | "warn" | "error", line: string): void {
 /**
  * Writes one JSON line per call, `warn` and `error` to stderr and the rest to stdout. An `Error` in the data prints
  * with its name, message, stack and causes, and of its other members only `code`, `errno`, `syscall`, `path`,
- * `$metadata.httpStatusCode` and `$metadata.requestId`, wherever it stands and whatever its own `toJSON` answers. A
+ * `$metadata.httpStatusCode` and `$metadata.requestId`, wherever it stands and whatever its own `toJSON` answers; the
+ * `code` is the {@link systemErrorName} where Node has none for the error number. A
  * `KestrelError` prints as its {@link errorData}, also as the data itself, a `BigInt` as its digits, a `Buffer` and
  * every other view of bytes as `<n> bytes`, a circle as `[circular]`, data nested deeper than 50 levels as `[object]` and
  * a member that cannot be read as `unreadable value`. A line holds about 64 000 characters: a longer text says how many

@@ -20,11 +20,11 @@ import { redirectReservedPathFindings } from "./dataRedirects.ts";
 import { reservedFieldCounts, reservedFieldFindings } from "./dataReservedFields.ts";
 import { undeliveredOutputFindings } from "./dataUndeliveredOutputs.ts";
 import { accountFindings } from "./dataUsernameFold.ts";
-import { errorText, isRecord } from "./guards.ts";
+import { errorText, isRecord, spaceHint } from "./guards.ts";
 import type { DataContentField, DataContentModel, DataContentType, DataRoute, UpgradePlugin } from "./plugin.ts";
 import { detectPlugin } from "./pluginRules.ts";
 import { loadIssuesAsFindings } from "./project.ts";
-import { CONSISTENT_COPY_HINT, quickCheck } from "./quickCheck.ts";
+import { CONSISTENT_COPY_HINT, copySpaceHint, quickCheck } from "./quickCheck.ts";
 import type { Finding, UpgradeReport } from "./report.ts";
 import { summarize } from "./report.ts";
 import { hookFailedFinding, upgradingDocs } from "./ruleHelpers.ts";
@@ -638,10 +638,10 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
     try {
       copy = await copyWithSiblings(dbFile, dir);
     } catch (err) {
-      return { exitCode: 2, error: `cannot copy "${dbFile}", so nothing was checked: ${errorText(err)}` };
+      return { exitCode: 2, error: `cannot copy "${dbFile}", so nothing was checked: ${errorText(err)}${spaceHint(err, copySpaceHint())}` };
     }
     const checked = quickCheck(copy);
-    if (!checked.ok && checked.unreadable) return { exitCode: 2, error: `the copy of "${dbFile}" could not be opened (${checked.reason}), so nothing was checked\nhint: free space in ${tmpdir()}, where the copy is written, or set TMPDIR to a directory with room` };
+    if (!checked.ok && checked.unreadable) return { exitCode: 2, error: `the copy of "${dbFile}" could not be opened (${checked.reason}), so nothing was checked\nhint: ${copySpaceHint()}` };
     if (!checked.ok) return { exitCode: 2, error: `the copy of "${dbFile}" did not pass PRAGMA quick_check (${checked.reason}), so nothing was checked\nhint: ${CONSISTENT_COPY_HINT}` };
     const mod = await loadProjectPersistenceSqlite(root);
     if (mod === undefined) return { exitCode: 2, error: "the project's own @michaelthielemann/kestrel-persistence-sqlite could not be resolved from it, so nothing was checked\nhint: install the project's dependencies first" };

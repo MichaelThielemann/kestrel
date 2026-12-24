@@ -338,6 +338,12 @@ same call fails until somebody removes the cause. The hint goes to the log line 
 | `storage-damaged` | no | `SQLITE_CORRUPT`, `SQLITE_NOTADB`, `SQLITE_IOERR_DATA`, `SQLITE_IOERR_CORRUPTFS` | check the disk; run `PRAGMA integrity_check` on a database |
 | `storage-unknown` | no | anything else | – |
 
+Node has no name for `EDQUOT`: a write over a disk quota ends with the code `UNKNOWN` or `Unknown system error -122`, and
+its message names no cause. `storageReasonOf` reads the `errno` of such an error. For a message of your own,
+`storageErrorText(error)` puts the cause in front, as in `no space left (UNKNOWN: unknown error, write)`, and
+`systemErrorName(error)` of `@michaelthielemann/kestrel/logger` answers the name the system has for the number. SQLite
+reports the same situation as `SQLITE_IOERR`.
+
 What a failure means for the stored data stands in the message, since the hint does not leave the log: `storage-io-failed`
 reads "read or write failed; the stored data may be intact", `storage-damaged` "storage damaged; part of the stored data may be
 unreadable". Restore a backup only when `PRAGMA integrity_check` reports damage: it replaces everything written since the

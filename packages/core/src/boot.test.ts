@@ -10,6 +10,7 @@ import { definePipeline } from "./definePipeline.ts";
 import { KestrelBootError } from "./errors.ts";
 import { ok } from "./result.ts";
 import { silentLogger } from "./logger.ts";
+import { quotaError } from "../../../test-fixtures/quotaError.ts";
 
 interface Identity {
   id: string;
@@ -1655,6 +1656,18 @@ describe("boot", () => {
       }),
     ).rejects.toThrow(/\[teardown\/two\] setup\(\) threw: setup boom/);
     expect(order).toEqual(["teardown/one"]);
+  });
+
+  it.each(["UNKNOWN", "numbered"] as const)("names an exhausted disk quota a module runs into while it starts (%s)", async (kind) => {
+    const full = quotaError(kind);
+    const writing = defineModule({
+      name: "writing/one",
+      provides: [],
+      requires: [],
+      configSchema: z.object({}).strict(),
+      setup: () => Promise.reject(full),
+    });
+    await expect(boot({ config: { modules: [{ use: "./one", config: {} }], triggers: [] }, modules: { "./one": writing }, pipelines: [], logger: silentLogger })).rejects.toThrow(`[writing/one] setup() threw: ${full.message} (EDQUOT)`);
   });
 
   it("tears down a module whose setup() result lacks the contract methods it provides", async () => {
