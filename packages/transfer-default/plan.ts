@@ -273,8 +273,10 @@ export interface BrokenSummary {
 
 /** Entries whose empty required fields keep them out of live content. */
 export interface IncompleteCounts {
-  /** Left out with reason `incomplete`, whatever the choices of the creator. */
+  /** Left out with reason `incomplete` by an import with `conflictMode` `skip` or `stop`. */
   skipped: number;
+  /** Left out with reason `incomplete` by an import with `conflictMode` `overwrite`. */
+  skippedOverwrite: number;
   /** Written in the initial state by an import with `conflictMode` `skip` or `stop`. */
   offline: number;
   /** Written in the initial state by an import with `conflictMode` `overwrite`. */
@@ -292,7 +294,7 @@ export interface IncompleteSummary {
  * each choice of `includeBroken` and `removeHiddenBlocks`, so the plan of a confirmed import and this answer cannot
  * differ; `broken` counts the entries skipped with reason `broken-reference` without `includeBroken`, which
  * {@link planImport} decides before the conflict mode, so the count holds for every conflict mode. `incomplete` counts
- * the entries with empty required fields the same way, those written offline with `includeBroken` and
+ * the entries with empty required fields the same way, per conflict mode and with `includeBroken` and
  * `removeHiddenBlocks` on, without which the import writes fewer.
  */
 export function planOverwrite(rows: readonly PlanRow[], routes: readonly TransferRoute[]): { entries: Map<number, OverwritePlan>; summary: OverwriteSummary; broken: BrokenSummary; incomplete: IncompleteSummary } {
@@ -304,22 +306,26 @@ export function planOverwrite(rows: readonly PlanRow[], routes: readonly Transfe
     const decision = decisions.get(n);
     return decision?.run === true && decision.replaces === true;
   };
+  const leftIncomplete = (decisions: ReadonlyMap<number, Decision>, n: number): boolean => {
+    const decision = decisions.get(n);
+    return decision?.run === false && decision.reason === "incomplete";
+  };
   const entries = new Map<number, OverwritePlan>();
   const empty = (): OverwriteCounts => ({ neither: 0, includeBroken: 0, removeHiddenBlocks: 0, both: 0 });
   const summary: OverwriteSummary = { total: empty(), areas: {} };
   const broken: BrokenSummary = { total: 0, areas: {} };
-  const none = (): IncompleteCounts => ({ skipped: 0, offline: 0, offlineOverwrite: 0 });
+  const none = (): IncompleteCounts => ({ skipped: 0, skippedOverwrite: 0, offline: 0, offlineOverwrite: 0 });
   const incomplete: IncompleteSummary = { total: none(), areas: {} };
   const kept = planImport(rows, routes, { conflictMode: "skip", includeBroken: true, removeHiddenBlocks: false }).decisions;
   const countIncomplete = (row: PlanRow, area: string): void => {
-    const decision = both.get(row.n);
     const offline = row.check?.incomplete?.action === "offline";
     const found: IncompleteCounts = {
-      skipped: decision?.run === false && decision.reason === "incomplete" ? 1 : 0,
+      skipped: leftIncomplete(kept, row.n) ? 1 : 0,
+      skippedOverwrite: leftIncomplete(both, row.n) ? 1 : 0,
       offline: offline && runs(kept, row.n) ? 1 : 0,
       offlineOverwrite: offline && runs(both, row.n) ? 1 : 0,
     };
-    for (const name of ["skipped", "offline", "offlineOverwrite"] as const) {
+    for (const name of ["skipped", "skippedOverwrite", "offline", "offlineOverwrite"] as const) {
       if (found[name] === 0) continue;
       (incomplete.areas[area] ??= none())[name] += 1;
       incomplete.total[name] += 1;
@@ -354,7 +360,9 @@ export function planOverwrite(rows: readonly PlanRow[], routes: readonly Transfe
  * Decides, from the completed verdicts and the creator's choices, which entries the import runs, through which route
  * and in which wave, and which it settles at once. Media and users come first, a medium's texts and framing and a
  * user's flag after them, documents by the depth of their `ref` fields to other documents of the file, and every
- * translation after the entry that creates its document.
+ * translation after the entry that creates its document. An entry that would put a gap into live content never runs. Its
+ * reason is `incomplete` only when it would run without the gap and with every option on; otherwise it is the one that
+ * keeps the entry out either way.
  */
 export function planImport(rows: readonly PlanRow[], routes: readonly TransferRoute[], choices: PlanChoices): { decisions: Map<number, Decision>; added: AddedRow[] } {
   const decisions = new Map<number, Decision>();
@@ -366,17 +374,21 @@ export function planImport(rows: readonly PlanRow[], routes: readonly TransferRo
     const route = routeFor(routes, kind, collection);
     return route === null ? skip("no-route") : run(route);
   };
-  const byStatus = (row: PlanRow, write: TransferRoute["kind"], change: TransferRoute["kind"] | null, wave: number): Decision => {
+  const byVerdict = (row: PlanRow, write: TransferRoute["kind"], change: TransferRoute["kind"] | null, wave: number, options: Pick<PlanChoices, OverwriteOption>): Decision => {
     const check = row.check;
     if (check === null) return skip("not-checked");
     if (check.status === "invalid") return skip(check.reason ?? "invalid");
-    if (check.incomplete?.action === "skip") return skip("incomplete");
-    if ((check.broken ?? []).length > 0 && !choices.includeBroken) return skip("broken-reference");
+    if ((check.broken ?? []).length > 0 && !options.includeBroken) return skip("broken-reference");
     if (check.status === "unchanged") return { run: false, outcome: "unchanged" };
     if (check.status === "new") return own((route) => ({ run: true, route, wave, ...(check.existingId === undefined && check.defer && check.defer.length > 0 ? { defer: check.defer } : {}) }), check.existingId === undefined ? write : (change ?? write), row.collection ?? undefined);
     if (!overwrite || change === null || check.existingId === undefined) return skip(check.status === "changed" ? "changed" : (check.reason ?? "conflict"));
-    if ((check.hiddenBlocks ?? []).length > 0 && choices.removeHiddenBlocks !== true) return skip("hidden-blocks");
+    if ((check.hiddenBlocks ?? []).length > 0 && options.removeHiddenBlocks !== true) return skip("hidden-blocks");
     return own((route) => ({ run: true, route, wave, replaces: true }), change, row.collection ?? undefined);
+  };
+  const byStatus = (row: PlanRow, write: TransferRoute["kind"], change: TransferRoute["kind"] | null, wave: number): Decision => {
+    if (row.check?.incomplete?.action !== "skip") return byVerdict(row, write, change, wave, choices);
+    const filled = byVerdict(row, write, change, wave, { includeBroken: true, removeHiddenBlocks: true });
+    return filled.run ? skip("incomplete") : filled;
   };
   const isSingle = (collection: string | null): boolean => collection !== null && routeFor(routes, "set", collection) !== null;
   for (const row of rows) {

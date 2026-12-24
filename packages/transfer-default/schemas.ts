@@ -47,11 +47,12 @@ const BROKEN_SUMMARY: JsonSchema = {
 const INCOMPLETE_COUNTS: JsonSchema = {
   type: "object",
   properties: {
-    skipped: { type: "integer", description: "entries left out with reason incomplete, whatever the choices" },
+    skipped: { type: "integer", description: "entries an import with conflictMode skip or stop leaves out with reason incomplete" },
+    skippedOverwrite: { type: "integer", description: "the same with conflictMode overwrite" },
     offline: { type: "integer", description: "entries an import with conflictMode skip or stop writes in the initial state" },
     offlineOverwrite: { type: "integer", description: "the same with conflictMode overwrite" },
   },
-  required: ["skipped", "offline", "offlineOverwrite"],
+  required: ["skipped", "skippedOverwrite", "offline", "offlineOverwrite"],
 };
 const INCOMPLETE_SUMMARY: JsonSchema = {
   type: ["object", "null"],

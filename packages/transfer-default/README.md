@@ -209,11 +209,14 @@ does:
   skipped as `parent-not-imported`.
 - `action: "skip"`: the entry is not written and its outcome is `skipped` with reason `incomplete`, because a live stored
   document would get the gaps, or because the type has no state that is not live, such as a single. What is stored stays.
-  The other languages of a stored document are still imported.
+  The other languages of a stored document are still imported. An entry that stays out without the gaps too has the reason
+  for that instead: that of its verdict, such as `changed`, over a stored entry the import does not overwrite, or `no-route`.
+  `broken-reference` and `hidden-blocks` come after the gaps, since no option imports the entry.
 
 The job's `incomplete: { total, areas }` counts them before anything is written, in total and per area of `summary`, as
-`{ skipped, offline, offlineOverwrite }`: left out, written offline by an import with `conflictMode` `skip` or `stop`, and
-written offline by one with `overwrite`. The entries are counted as if `includeBroken` and `removeHiddenBlocks` were on.
+`{ skipped, skippedOverwrite, offline, offlineOverwrite }`: left out as `incomplete` and written offline, each by an import
+with `conflictMode` `skip` or `stop` and by one with `overwrite`. The entries are counted as if `includeBroken` and
+`removeHiddenBlocks` were on.
 No option imports them live. Each run judges the entry again over what is stored by then: an entry whose document went live
 after the check is skipped as `incomplete` too, unless it is left out as `changed-since-check` or `version-not-noted` before that.
 

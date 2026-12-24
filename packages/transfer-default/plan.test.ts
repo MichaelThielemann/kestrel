@@ -3,7 +3,7 @@ import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferCont
 import type { TransferRoute } from "./derive.ts";
 import { holdSharedOffline, refusedGaps } from "./incomplete.ts";
 import { completeChecks, outsideRefs, planImport, planOverwrite, type OverwriteOption, type PlanRow } from "./plan.ts";
-import type { EntryCheck } from "./store.ts";
+import type { ConflictMode, EntryCheck } from "./store.ts";
 
 const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const field = (to: number, name: string, required = false): FoundRef => ({ target: "pages", id: id(to), field: name, via: "field", required });
@@ -239,6 +239,8 @@ describe("planOverwrite", () => {
       page(4, 4, [], { status: "unchanged", existingId: id(4), broken }),
       page(5, 5),
       { n: 6, area: "media", collection: null, locale: null, sourceId: id(50), check: { status: "new", broken } },
+      page(7, 7, [], { status: "changed", existingId: id(7), broken, incomplete: { action: "skip", gaps: [], total: 1 } }),
+      page(8, 8, [], { status: "conflict", reason: "path", broken, incomplete: { action: "skip", gaps: [], total: 1 } }),
     ];
     const { broken: counted } = planOverwrite(rows, ROUTES);
     expect(counted).toEqual({ total: 4, areas: { "content.pages": 3, media: 1 } });
@@ -251,15 +253,55 @@ describe("planOverwrite", () => {
 
 describe("entries with empty required fields", () => {
   const gaps = (locale: string, action: "offline" | "skip" = "offline") => ({ action, gaps: [{ locale, paths: ["/title"], total: 1 }], total: 1 });
-  const both = { conflictMode: "overwrite" as const, includeBroken: true, removeHiddenBlocks: true };
+  const broken = [{ field: "body", target: "media", id: id(90), via: "body" as const }];
+  const hiddenBlocks = [{ field: "body", count: 2 }];
+  const MODES: readonly ConflictMode[] = ["skip", "stop", "overwrite"];
+  const OPTIONS = [false, true].flatMap((includeBroken) => [false, true].map((removeHiddenBlocks) => ({ includeBroken, removeHiddenBlocks })));
+  const left = (reason: string) => ({ run: false, outcome: "skipped", reason });
 
-  it("leaves an entry out that would put a gap into live content, before any other reason and whatever the choices", () => {
-    const broken = [{ field: "body", target: "media", id: id(90), via: "body" as const }];
-    const rows = [page(0, 1, [], { status: "changed", existingId: id(1), broken, incomplete: gaps("de", "skip") }), page(1, 1, [], { incomplete: gaps("en") }, "en"), page(2, 2, [], { incomplete: gaps("de") })];
-    const { decisions } = planImport(rows, ROUTES, both);
-    expect(decisions.get(0)).toEqual({ run: false, outcome: "skipped", reason: "incomplete" });
-    expect(decisions.get(2)).toMatchObject({ run: true });
-    expect(planImport(rows, ROUTES, { ...both, includeBroken: false }).decisions.get(0)).toMatchObject({ reason: "incomplete" });
+  it("leaves an entry out that would put a gap into live content, before its broken references and hidden blocks and whatever the options", () => {
+    const rows = [page(0, 1, [], { status: "changed", existingId: id(1), broken, hiddenBlocks, incomplete: gaps("de", "skip") }), page(1, 1, [], { incomplete: gaps("en") }, "en"), page(2, 2, [], { incomplete: gaps("de") }), page(3, 3, [], { existingId: id(3), broken, incomplete: gaps("de", "skip") })];
+    for (const options of OPTIONS) {
+      const { decisions } = planImport(rows, ROUTES, { conflictMode: "overwrite", ...options });
+      expect([decisions.get(0), decisions.get(3)]).toEqual([left("incomplete"), left("incomplete")]);
+      expect(decisions.get(2)).toMatchObject({ run: true });
+      for (const conflictMode of MODES) expect(planImport(rows, ROUTES, { conflictMode, ...options }).decisions.get(3)).toEqual(left("incomplete"));
+    }
+  });
+
+  it("names the reason that keeps an entry out without its gaps too", () => {
+    const incomplete = gaps("de", "skip");
+    const rows = [
+      page(0, 1, [], { status: "unchanged", existingId: id(1), broken, incomplete }),
+      page(1, 2, [], { status: "changed", existingId: id(2), broken, incomplete }),
+      page(2, 3, [], { status: "conflict", existingId: id(3), incomplete }),
+      page(3, 4, [], { status: "conflict", reason: "path", incomplete }),
+      page(4, 5, [], { status: "changed", existingId: id(5) }),
+      page(5, 5, [], { status: "changed", existingId: id(5), incomplete: gaps("en", "skip") }, "en"),
+      { ...page(6, 6, [], { incomplete }), collection: "notes" },
+    ];
+    const reasons = (conflictMode: ConflictMode, includeBroken: boolean) => [0, 1, 2, 3, 5, 6].map((n) => planImport(rows, ROUTES, { conflictMode, includeBroken }).decisions.get(n));
+    const unchanged = { run: false, outcome: "unchanged" };
+    for (const includeBroken of [false, true]) {
+      for (const mode of ["skip", "stop"] as const) expect(reasons(mode, includeBroken), mode).toEqual([unchanged, left("changed"), left("conflict"), left("path"), left("changed"), left("no-route")]);
+      expect(reasons("overwrite", includeBroken)).toEqual([unchanged, left("incomplete"), left("incomplete"), left("path"), left("incomplete"), left("no-route")]);
+    }
+  });
+
+  it("writes no entry that would put a gap into live content, whatever its verdict, its language, the kind of its type and the choices", () => {
+    const routes: TransferRoute[] = [...ROUTES, { pipeline: "importSetSettings", save: "setSettings", kind: "set", collection: "settings" }];
+    const incomplete = gaps("de", "skip");
+    const checks: Partial<EntryCheck>[] = (["new", "unchanged", "changed", "conflict", "invalid"] as const).flatMap((status) => [{ status }, { status, existingId: id(1) }].flatMap((check) => [check, { ...check, broken }, { ...check, hiddenBlocks }]));
+    const first = [undefined, page(0, 1), page(0, 1, [], { status: "changed", existingId: id(1) }), page(0, 1, [], { status: "unchanged", existingId: id(1) })];
+    for (const check of checks) {
+      for (const primary of first) {
+        for (const collection of ["pages", "settings"]) {
+          const row = { ...page(1, 1, [], { ...check, incomplete }, primary === undefined ? "de" : "en"), collection };
+          const rows = [...(primary === undefined ? [] : [{ ...primary, collection }]), row].map((entry) => (collection === "settings" ? { ...entry, sourceId: null } : entry));
+          for (const conflictMode of MODES) for (const options of OPTIONS) expect(planImport(rows, routes, { conflictMode, ...options }).decisions.get(1), JSON.stringify([rows, conflictMode, options])).toMatchObject({ run: false });
+        }
+      }
+    }
   });
 
   it("counts what is left out and what arrives offline, per area and by conflict mode", () => {
@@ -269,10 +311,13 @@ describe("entries with empty required fields", () => {
       page(2, 3, [], { status: "changed", existingId: id(3), incomplete: gaps("de") }),
       page(3, 4, [], { status: "invalid", reason: "missing-target", incomplete: gaps("de") }),
       page(4, 5),
+      page(5, 6, [], { existingId: id(6), incomplete: gaps("de", "skip") }),
+      page(6, 7, [], { status: "unchanged", existingId: id(7), incomplete: gaps("de", "skip") }),
+      page(7, 8, [], { status: "conflict", reason: "path", incomplete: gaps("de", "skip") }),
     ];
-    const counts = { skipped: 1, offline: 1, offlineOverwrite: 2 };
+    const counts = { skipped: 1, skippedOverwrite: 2, offline: 1, offlineOverwrite: 2 };
     expect(planOverwrite(rows, ROUTES).incomplete).toEqual({ total: counts, areas: { "content.pages": counts } });
-    expect(planOverwrite([page(0, 1)], ROUTES).incomplete).toEqual({ total: { skipped: 0, offline: 0, offlineOverwrite: 0 }, areas: {} });
+    expect(planOverwrite([page(0, 1)], ROUTES).incomplete).toEqual({ total: { skipped: 0, skippedOverwrite: 0, offline: 0, offlineOverwrite: 0 }, areas: {} });
   });
 
   it("holds every language of a document offline when they share the state and one has a gap", () => {

@@ -280,7 +280,7 @@ describe("transfer/default importing entries with empty required fields", () => 
     expect(english?.problems.incomplete).toBeUndefined();
     expect(two?.problems.incomplete).toBeUndefined();
     expect(settings?.problems.incomplete).toMatchObject({ action: "skip" });
-    expect(await job.counts()).toEqual({ skipped: 1, offline: 1, offlineOverwrite: 1 });
+    expect(await job.counts()).toEqual({ skipped: 1, skippedOverwrite: 1, offline: 1, offlineOverwrite: 1 });
     expect(expectOk(await job.content().list("pages")).total).toBe(0);
   });
 
@@ -301,11 +301,23 @@ describe("transfer/default importing entries with empty required fields", () => 
     const file = { news: { [ONE]: { de: LIVE }, [TWO]: { de: LIVE } }, settings: { de: { title: "Seite" } } };
     await (await Job.checked(kestrel, file)).confirm();
     const job = await Job.checked(kestrel, { news: { [ONE]: { de: GAP }, [TWO]: { de: { ...LIVE, title: "Neu" } } }, settings: { de: { title: "" } } });
-    expect(await job.counts()).toEqual({ skipped: 2, offline: 0, offlineOverwrite: 0 });
+    expect(await job.counts()).toEqual({ skipped: 0, skippedOverwrite: 2, offline: 0, offlineOverwrite: 0 });
     const before = await job.stored("news", ONE);
     expect(outcomes(await job.confirm("overwrite"))).toEqual(["skipped: incomplete", "updated", "skipped: incomplete"]);
     expect(await job.stored("news", ONE)).toEqual(before);
     expect(await job.stored("news", TWO)).toMatchObject({ title: "Neu", status: "published" });
+    expect(await job.stored("settings")).toMatchObject({ title: "Seite" });
+  });
+
+  it("says that a stored entry is changed, not incomplete, where the import does not overwrite", async () => {
+    const kestrel = await boot();
+    await (await Job.checked(kestrel, { news: { [ONE]: { de: LIVE } }, settings: { de: { title: "Seite" } } })).confirm();
+    const job = await Job.checked(kestrel, { news: { [ONE]: { de: GAP, en: GAP }, [TWO]: { de: LIVE } }, settings: { de: { title: "" } } });
+    expect((await job.report()).map((entry) => [entry.check, entry.problems.incomplete?.action])).toEqual([["changed", "skip"], ["new", "offline"], ["new", undefined], ["changed", "skip"]]);
+    expect(await job.counts()).toEqual({ skipped: 0, skippedOverwrite: 2, offline: 1, offlineOverwrite: 1 });
+    expect(outcomes(await job.confirm())).toEqual(["skipped: changed", "updated", "created", "skipped: changed"]);
+    expect(await job.stored("news", ONE)).toMatchObject(LIVE);
+    expect(await job.stored("news", ONE, "en")).toMatchObject({ title: "", status: "draft" });
     expect(await job.stored("settings")).toMatchObject({ title: "Seite" });
   });
 
@@ -325,7 +337,7 @@ describe("transfer/default importing entries with empty required fields", () => 
     const kestrel = await boot();
     await (await Job.checked(kestrel, { news: { [ONE]: { de: { title: "Alt", status: "draft" } } } })).confirm();
     const job = await Job.checked(kestrel, { news: { [ONE]: { de: GAP } } });
-    expect(await job.counts()).toEqual({ skipped: 0, offline: 0, offlineOverwrite: 1 });
+    expect(await job.counts()).toEqual({ skipped: 0, skippedOverwrite: 0, offline: 0, offlineOverwrite: 1 });
     expect(outcomes(await job.confirm("overwrite"))).toEqual(["updated"]);
     expect(await job.stored("news", ONE)).toMatchObject({ status: "draft", title: "" });
   });
@@ -334,7 +346,7 @@ describe("transfer/default importing entries with empty required fields", () => 
     const job = await Job.checked(await boot(), { articles: { [ONE]: { de: LIVE, en: GAP }, [TWO]: { en: LIVE, de: LIVE } } });
     const checked = await job.report();
     expect(checked[0]?.problems.incomplete).toEqual({ action: "offline", shared: true, gaps: [{ locale: "en", paths: ["/title"], total: 1 }], total: 1 });
-    expect(await job.counts()).toMatchObject({ skipped: 0, offline: 2 });
+    expect(await job.counts()).toMatchObject({ skipped: 0, skippedOverwrite: 0, offline: 2 });
     const entries = await job.confirm();
     expect(outcomes(entries)).toEqual(["created", "updated", "created", "updated"]);
     expect(entries[0]?.notes).toMatchObject([{ reason: "incomplete", locale: "de", written: "draft" }]);
@@ -345,7 +357,7 @@ describe("transfer/default importing entries with empty required fields", () => 
 
   it("names the gaps under a new id in import mode, where every entry starts in the initial state", async () => {
     const job = await Job.checked(await boot(), { pages: { [ONE]: { de: GAP }, [TWO]: { de: LIVE } } }, "import");
-    expect(await job.counts()).toEqual({ skipped: 0, offline: 1, offlineOverwrite: 1 });
+    expect(await job.counts()).toEqual({ skipped: 0, skippedOverwrite: 0, offline: 1, offlineOverwrite: 1 });
     const entries = await job.confirm();
     expect(outcomes(entries)).toEqual(["created", "created"]);
     expect(entries.map((entry) => entry.notes.length)).toEqual([1, 0]);
@@ -389,7 +401,7 @@ describe("transfer/default completing a stored draft whose languages share the s
   it.each(ORDERS)("takes it live with the entry that fills the last gap and leaves no note, listed %s, %s", async (...order) => {
     const kestrel = await draft({ de: "Alt", en: "" });
     const job = await Job.checked(kestrel, { order, articles: { [ONE]: { de: text("Neu"), en: text("New") } } });
-    expect(await job.counts()).toEqual({ skipped: 0, offline: 0, offlineOverwrite: 0 });
+    expect(await job.counts()).toEqual({ skipped: 0, skippedOverwrite: 0, offline: 0, offlineOverwrite: 0 });
     const entries = await job.confirm("overwrite");
     expect(entries.map((entry) => [entry.locale, entry.outcome, entry.notes])).toEqual([["de", "updated", []], ["en", "updated", []]]);
     expect(await job.stored("articles", ONE, "en")).toMatchObject({ title: "New", status: "published" });
@@ -578,7 +590,7 @@ describe("transfer/default importing drafts whose required fields were cleared",
 
   it("lets a live entry with a cleared field arrive offline like one with an empty text", async () => {
     const job = await Job.checked(await boot(), { news: { [ONE]: { de: { title: null, status: "published" } } } });
-    expect(await job.counts()).toEqual({ skipped: 0, offline: 1, offlineOverwrite: 1 });
+    expect(await job.counts()).toEqual({ skipped: 0, skippedOverwrite: 0, offline: 1, offlineOverwrite: 1 });
     expect(outcomes(await job.confirm())).toEqual(["created"]);
     expect(await job.stored("news", ONE)).toMatchObject({ title: null, status: "draft" });
   });
