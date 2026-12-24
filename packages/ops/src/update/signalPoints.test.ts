@@ -8,8 +8,9 @@ import type { ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers
 import { FakeApp } from "../fakeApp.fixture.ts";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { jsonBytes } from "../layout.ts";
-import { listGenerations, markerKey } from "../replica.ts";
+import { listGenerations, markerKey, namedByTimeAlone } from "../replica.ts";
 import { restoreBackup } from "../restore.ts";
+import { restoreAt } from "../restoreAt.ts";
 import type { ObjectStore } from "../store.ts";
 import { runUpdate } from "./command.ts";
 import type { FakeUpdateTarget } from "./fakeUpdateTarget.fixture.ts";
@@ -741,7 +742,7 @@ describe("a start by hand while a run is open", { timeout: 300_000 }, () => {
         const { code, output } = await command(first);
         expect(refused ? [1] : first === "resume" ? [3] : [0], output).toContain(code);
         if (refused) {
-          expect(output).toContain(`it saved nothing; update rollback --env prod --run ${(await latest()).runId} brings the cutover state back`);
+          expect(output).toContain(`no instance of the app runs; update rollback --env prod --run ${(await latest()).runId} brings the cutover state back`);
           await expectDone(command("rollback"));
         }
         expect((await latest()).state).toBe("rolled-back");
@@ -750,6 +751,154 @@ describe("a start by hand while a run is open", { timeout: 300_000 }, () => {
       }
     });
   }
+
+  async function startedDuringPromotion(ships: "nothing yet" | "at once" | "above it"): Promise<App> {
+    const app = await runningApp();
+    const { h, command } = app;
+    const put = h.store.put.bind(h.store);
+    h.store.put = async (key, data, options) => {
+      if (REPLICA_SNAPSHOT("put", key, 0)) {
+        h.store.put = put;
+        if (ships === "above it") await passTime(2000);
+        await startWithoutSync(app);
+        if (ships !== "nothing yet") await syncAgain(app);
+      }
+      return put(key, data, options);
+    };
+    expect((await command("deploy", REPLICA_SNAPSHOT)).code).toBe(1);
+    return app;
+  }
+
+  const newestGeneration = async ({ h }: App): Promise<string | undefined> => (await listGenerations(h.store, PREFIXES.replica)).at(-1)?.name;
+
+  for (const found of ["ready", "booting", "not-ready", "forbidden", "unreachable"] as const) {
+    it(`of an app that started while the deploy uploaded its promotion and is ${found} on the state before it: every command leaves it running, and update abort keeps what it saved once it is stopped by hand`, async () => {
+      for (const first of ["resume", "rollback", "abort"]) {
+        const app = await startedDuringPromotion("nothing yet");
+        const { h, command, latest, heldPins } = app;
+        app.answer({ "stale-replica": "accept" });
+        h.target.release.ready = found;
+        const placed = await newestGeneration(app);
+        for (const name of [first, await app.statusCommand() ?? ""]) {
+          const { code, output } = await command(name);
+          expect(code, output).toBe(1);
+          expect(output).toContain("stop the app by hand");
+          expect(output).not.toContain("saved nothing");
+          expect(h.target.app?.rows("pages")).toContainEqual(KEPT);
+        }
+        expect(await newestGeneration(app)).toBe(placed);
+        h.target.release.ready = "ready";
+        if (h.target.app !== null) h.target.app.options.syncs = Number.POSITIVE_INFINITY;
+        await passTime(2000);
+        await h.target.stop();
+        expect(await app.statusCommand()).toBe("abort");
+        await expectDone(command("abort"));
+        expect((await latest()).state).toBe("aborted");
+        expect(h.target.app?.rows("pages")).toContainEqual(KEPT);
+        expect(await heldPins()).toEqual([]);
+      }
+    });
+  }
+
+  it("of an app that started while the deploy uploaded its promotion and shipped since: update abort keeps what it saved, also when its generation sorts before that promotion and is to be restored first", async () => {
+    for (const ships of ["above it", "at once"] as const) {
+      for (const stopped of [false, true]) {
+        const app = await startedDuringPromotion(ships);
+        const { h, command, latest } = app;
+        const own = (await listGenerations(h.store, PREFIXES.replica)).filter((g) => !namedByTimeAlone(g.name)).at(-1)?.name ?? "";
+        expect(own === (await newestGeneration(app))).toBe(ships === "above it");
+        const source = (await listGenerations(h.store, PREFIXES.replica)).filter((g) => !namedByTimeAlone(g.name)).at(-2)?.name;
+        if (stopped) await h.target.stop();
+        expect(await app.statusCommand()).toBe("abort");
+        if (ships === "above it") {
+          app.answer({ "rollback-accepted": "not prod" });
+          const { code, output } = await command("rollback");
+          expect(code, output).toBe(1);
+          expect(output).toContain(`the app was started by hand on generation ${source} after run `);
+          expect(output).toContain("pages: 1 newer row(s) dropped");
+        } else {
+          if (!stopped) {
+            expect((await command("abort")).output).toContain("stop the app by hand");
+            await h.target.stop();
+          }
+          for (const first of ["resume", "rollback", "abort"]) {
+            const { code, output } = await command(first);
+            expect(code, output).toBe(1);
+            expect(output).toContain(`kestrel restore --generation ${own} --env prod`);
+          }
+          await restoreAt(await h.context({ run: { runId: "restore", lastSeq: 0 }, answers: { confirm: "yes", "access-changes": "accept", "unsealed-stop": "accept" } }), { generation: own });
+          expect(await app.statusCommand()).toBe("abort");
+        }
+        await expectDone(command("abort"));
+        expect((await latest()).state).toBe("aborted");
+        expect(h.target.app?.rows("pages")).toContainEqual(KEPT);
+      }
+    }
+  });
+
+  for (const first of ["rollback", "abort"]) {
+    it(`of an app that no instance of ran yet when update ${first} looked: what it saved until the stop is found and left to update abort`, async () => {
+      const app = await startedDuringPromotion("nothing yet");
+      const { h, command, latest } = app;
+      const probe = h.target.probeReady.bind(h.target);
+      const stop = h.target.stop.bind(h.target);
+      h.target.probeReady = async () => ({ outcome: "unverifiable", status: null, reason: "no instance answers" });
+      h.target.stop = async () => {
+        Object.assign(h.target, { probeReady: probe, stop });
+        await passTime(2000);
+        if (h.target.app !== null) h.target.app.options.syncs = Number.POSITIVE_INFINITY;
+        return stop();
+      };
+      const { code, output } = await command(first);
+      expect(code, output).toBe(1);
+      expect(output).toContain(`going on would discard what it saved; update abort --env prod --run ${(await latest()).runId} ends the run and keeps it`);
+      expect(await app.statusCommand()).toBe("abort");
+      await expectDone(command("abort"));
+      expect((await latest()).state).toBe("aborted");
+      expect(h.target.app?.rows("pages")).toContainEqual(KEPT);
+    });
+  }
+
+  it("of an app that started while a rollback read the cutover backup: what it saved is found once the rollback stopped it and left to update abort", async () => {
+    for (const first of ["rollback", "resume"]) {
+      const app = await runningApp();
+      const { h, command, latest } = app;
+      if (first === "resume") failOnce(app, (key) => key.endsWith("-promote-started.json"));
+      expect((await command("deploy", first === "resume" ? (name, key) => name === "put" && key.endsWith("-rollback-started.json") : CUTOVER_BACKUP.finished)).code).toBe(1);
+      const put = h.store.put.bind(h.store);
+      h.store.put = async (key, data, options) => {
+        const written = await put(key, data, options);
+        if (key.endsWith("-rollback-started.json")) {
+          h.store.put = put;
+          await h.target.start();
+          await savePage(app);
+        }
+        return written;
+      };
+      const { code, output } = await command(first);
+      expect(code, output).toBe(1);
+      expect(output).toContain(`going on would discard what it saved; update abort --env prod --run ${(await latest()).runId} ends the run and keeps it`);
+      expect(await app.statusCommand()).toBe("abort");
+      await expectDone(command("abort"));
+      expect((await latest()).state).toBe("aborted");
+      expect(h.target.app?.rows("pages")).toContainEqual(KEPT);
+    }
+  });
+
+  it("of an app whose changes update rollback asked about does not stand in the way of update resume when the promotion of the cutover state was cut off", async () => {
+    const app = await runningApp();
+    const { h, command, latest } = app;
+    expect((await command("deploy", CUTOVER_BACKUP.finished)).code).toBe(1);
+    await h.target.start();
+    await savePage(app);
+    const cut = await command("rollback", REPLICA_SNAPSHOT);
+    expect(cut.code, cut.output).toBe(1);
+    expect(cut.output).toContain("pages: 1 newer row(s) dropped");
+    expect(await app.statusCommand()).toBe("resume");
+    await expectDone(command("resume"));
+    expect((await latest()).state).toBe("rolled-back");
+    expect(await h.target.probeReady()).toEqual({ outcome: "ready", status: 200 });
+  });
 
   it("does not follow a restore that was cut off with a start of the previous release in update abort, and names that restore, whose state it keeps once it is complete", async () => {
     const app = await runningApp();
@@ -777,8 +926,8 @@ describe("a start by hand while a run is open", { timeout: 300_000 }, () => {
     expect(h.target.app?.rows("pages")).toContainEqual(KEPT);
   });
 
-  it("keeps an automatic rollback from beginning when the app was started in the middle of the deploy, and what it saved is kept", async () => {
-    for (const [during, next] of [["-migrate-done.json", "abort"], ["-promote-done.json", "rollback"]] as const) {
+  it("keeps an automatic rollback from beginning when the app was started in the middle of the deploy, also when it was stopped again before the promotion, and what it saved is kept", async () => {
+    for (const [during, next, stopped] of [["-migrate-done.json", "abort", false], ["-migrate-done.json", "abort", true], ["-promote-done.json", "rollback", false]] as const) {
       const app = await runningApp();
       const { h, command, latest } = app;
       const put = h.store.put.bind(h.store);
@@ -788,13 +937,14 @@ describe("a start by hand while a run is open", { timeout: 300_000 }, () => {
           h.store.put = put;
           await h.target.start();
           await savePage(app);
+          if (stopped) await h.target.stop();
         }
         return written;
       };
       const { code, output } = await command("deploy");
       expect(code, output).toBe(1);
       expect(output).toContain(`and the automatic rollback did not begin: the app was started by hand after the run had stopped it, and going on would discard what it saved; update ${next} --env prod --run ${(await latest()).runId} `);
-      expect(h.target.app?.rows("pages")).toContainEqual(KEPT);
+      if (!stopped) expect(h.target.app?.rows("pages")).toContainEqual(KEPT);
       expect(await app.statusCommand()).toBe(next);
       app.answer({ "stale-replica": "accept" });
       const ended = await command(next);

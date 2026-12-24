@@ -1,46 +1,70 @@
 import type { OpsContext } from "../context.ts";
 import { readManifest } from "../manifest.ts";
-import { placedSince } from "../placements.ts";
+import { newestPlaced, placedSince } from "../placements.ts";
 import { fixedText, literal } from "../redact.ts";
 import { namedByTimeAlone, stableGenerations } from "../replica.ts";
+import { ROLLBACK_GUARD_STEP } from "./journal.ts";
+import { notCheckedFromHere } from "./probe.ts";
+import { isUpdateTarget } from "./target.ts";
 import type { UpdateRun } from "./types.ts";
 
 /** What {@link startedByHand} reads the app and the replica with. */
 export type HandContext = Pick<OpsContext, "app" | "backups" | "env" | "envName" | "location" | "poll" | "target">;
 
+/**
+ * What stands on a replica whose newest generation is a placement the run did not finish, on which no release starts:
+ * an instance of the app that `runs`, so it started before that placement showed and can hold changes the replica
+ * lacks; the generation the app `saved`, which sorts before that placement; or `nothing` of either.
+ */
+export type CutOff = { state: "runs" } | { state: "saved"; generation: string } | { state: "nothing" };
+
 /** An app that ran after an update run had stopped it. */
 export interface StartedByHand {
-  /** The generation it started on: the newest one a tool placed since the cutover, else the one the cutover backup was taken from; null for a run without a cutover backup. */
+  /** The generation it started on: the newest one a tool placed whole since the cutover, else the one the cutover backup was taken from; null for a run without a cutover backup. */
   startedOn: string | null;
   /** The time up to which {@link StartedByHand.startedOn} holds the state, in epoch milliseconds. */
   since: number;
-  /** Whether the replica holds what the run placed since the cutover ({@link placedSince}), so that `update abort` rolls back and does not keep what the app saved. */
+  /** Whether the replica holds what the run placed since the cutover ({@link placedSince}) and nothing the app saved below a {@link StartedByHand.cutOff} one, so that `update abort` rolls back and does not keep what the app saved. */
   placed: boolean;
   /** Whether the replica shows a generation of its own. */
   wrote: boolean;
-  /** Whether {@link StartedByHand.startedOn} is a placement the run did not finish and nothing follows it: no release starts on it, so the app saved nothing. */
-  refused: boolean;
+  /** Set while the run's newest placement is not finished and nothing sorts after it. */
+  cutOff: CutOff | null;
 }
+
+async function instanceRuns(ctx: HandContext): Promise<boolean> {
+  if (!isUpdateTarget(ctx.target)) return true;
+  const probe = await ctx.target.probeReady();
+  return probe.outcome !== "unverifiable" || notCheckedFromHere(probe);
+}
+
+const guardedUpTo = (run: UpdateRun): string => {
+  const guarded = run.records.filter((r) => r.step === ROLLBACK_GUARD_STEP && r.state === "done").at(-1)?.data.generation;
+  return typeof guarded === "string" ? guarded : "";
+};
 
 /**
  * Whether the app runs, or wrote a generation of its own into the replica, although run `run` left it stopped and
  * started no release since; null when neither shows. Of a run without a cutover backup only an app that runs counts:
  * that backup is still to be taken and will hold what a stopped one wrote. An app that is stopped again without its
- * teardown and with no sync does not show.
+ * teardown and with no sync does not show, nor does what the app wrote before a rollback of the run asked about it.
  */
 export async function startedByHand(ctx: HandContext, run: UpdateRun): Promise<StartedByHand | null> {
   const status = await ctx.target.status();
   const runs = status.state !== "stopped" || status.instances > 0;
   const manifest = run.cutoverBackup === null ? null : await readManifest(ctx, run.cutoverBackup);
   const source = manifest?.source.generation ?? null;
-  if (manifest === null || source === null) return runs ? { startedOn: null, since: run.lastAt, placed: false, wrote: false, refused: false } : null;
+  if (manifest === null || source === null) return runs ? { startedOn: null, since: run.lastAt, placed: false, wrote: false, cutOff: null } : null;
   const generations = await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll);
-  const base = generations.filter((g) => g.name > source && namedByTimeAlone(g.name)).at(-1);
+  const base = await newestPlaced(ctx, generations.filter((g) => g.name > source));
   const startedOn = base?.name ?? source;
-  const wrote = generations.some((g) => g.name > startedOn);
-  if (!runs && !wrote) return null;
   const placed = await placedSince(ctx, run, source, generations);
-  return { startedOn, since: base?.at ?? manifest.source.lastFrameAt ?? manifest.createdAt, placed: placed !== null, wrote, refused: placed === "cut-off" };
+  const own = generations.filter((g) => g.name > startedOn && !namedByTimeAlone(g.name) && g.name > guardedUpTo(run)).at(-1);
+  if (!runs && own === undefined) return null;
+  const found = { startedOn, since: base?.at ?? manifest.source.lastFrameAt ?? manifest.createdAt, wrote: own !== undefined };
+  if (placed !== "cut-off") return { ...found, placed: placed !== null, cutOff: null };
+  const cutOff: CutOff = runs && (await instanceRuns(ctx)) ? { state: "runs" } : own !== undefined ? { state: "saved", generation: own.name } : { state: "nothing" };
+  return { ...found, placed: cutOff.state === "nothing", cutOff };
 }
 
 /** What {@link endedOnlyBy} found: the `command` that ends the run, and why the run does not go on and what that command does with what the app saved. */
@@ -49,10 +73,19 @@ export interface EndedOnlyBy {
   text: string;
 }
 
-function byHandText(run: Pick<UpdateRun, "env" | "runId">, { placed, refused }: StartedByHand): string {
+/** Why nothing but the command it names ends run `run` over an app that was started by hand, and what is to be done before that. */
+export function byHandText(run: Pick<UpdateRun, "env" | "runId">, { placed, cutOff }: Pick<StartedByHand, "placed" | "cutOff">): string {
   const next = fixedText`update ${literal(placed ? "rollback" : "abort")} --env ${literal(run.env)} --run ${literal(run.runId)}`;
-  if (refused) return fixedText`the app was started by hand after the run had stopped it, on a placement the run did not finish; no release starts on that one, so it saved nothing; ${next} brings the cutover state back`;
-  return fixedText`the app was started by hand after the run had stopped it, and going on would discard what it saved; ${next} ${placed ? literal("asks before it discards that and takes a safety backup") : literal("ends the run and keeps it")}`;
+  switch (cutOff?.state) {
+    case "runs":
+      return fixedText`the app was started by hand after the run had stopped it, and it runs on the state before a placement the run did not finish, so the replica may lack what it saved; stop the app by hand, which ships that, then ${next} ends the run and keeps it`;
+    case "saved":
+      return fixedText`the app that was started by hand after the run had stopped it saved generation ${literal(cutOff.generation)}, and no release starts on it, since a placement the run did not finish sorts after it; run kestrel restore --generation ${literal(cutOff.generation)} --env ${literal(run.env)}, then ${next} ends the run and keeps it`;
+    case "nothing":
+      return fixedText`the app was started by hand after the run had stopped it, on a placement the run did not finish; no release starts on that one, and no instance of the app runs; ${next} brings the cutover state back`;
+    case undefined:
+      return fixedText`the app was started by hand after the run had stopped it, and going on would discard what it saved; ${next} ${placed ? literal("asks before it discards that and takes a safety backup") : literal("ends the run and keeps it")}`;
+  }
 }
 
 /**

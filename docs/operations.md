@@ -1092,10 +1092,17 @@ keeps what was saved on that app and ends the run, also when a rollback began an
 `update rollback`, which asks and takes the backup. The same holds for a backup someone restored since the cutover,
 also for the cutover backup itself: while the run promoted nothing, `update abort` keeps the restored state and what
 was saved on it, and while that restore is unfinished it refuses and names it; run the restore again, then the abort.
-When the run ended in the middle of a promotion, no release starts on what it placed: an app started by hand crashes
-then and saved nothing, and `update rollback` and `update abort` roll back without that question. Only an app that was
-also stopped by hand, before its first sync and without its teardown, leaves no trace: what was saved on it is lost
-with that stop, and no message can name it.
+When the run ended in the middle of a promotion, no release starts on what it placed, but an app that was started by
+hand while that promotion was still uploading runs on the state before it, and what is saved there may not be in the
+replica yet. While an instance of the app runs, also one that is not ready or whose readiness cannot be checked from
+this machine, `update resume`, `update rollback` and `update abort` change nothing and refuse: stop the app by hand,
+which ships what it saved, then `update status` names `update abort`, which keeps it. When what the app saved sorts
+before the unfinished promotion, as with an app whose clock is behind, the message names the `kestrel restore
+--generation` to run before that. When no instance runs, as for an app that was started after the promotion and
+crashes on it, `update rollback` and `update abort` stop the app and roll back without that question, unless the app
+shipped something until that stop: then they end with exit 1, the app stopped, and `update status` names `update
+abort`. Only an app that was also stopped by hand, before its first sync and without its teardown, leaves no trace:
+what was saved on it is lost with that stop, and no message can name it.
 A rollback that already started the previous release on the promoted cutover state is not promoted again while the app
 runs that release: `update resume` waits for its readiness and verifies it again, and when that still fails it refuses
 with exit 1 and leaves the release running, so what editors wrote on it since stays. When the app is stopped, its

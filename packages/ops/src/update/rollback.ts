@@ -20,6 +20,7 @@ import { readUpdateRun, reportOf } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
 import { sealedBeforeStops, stoppedVersions, type StartedPrevious } from "./previousStart.ts";
 import { runtimeOf } from "./plan.ts";
+import { endedOnlyBy } from "./startedByHand.ts";
 import { stoppedAfterRollback } from "./status.ts";
 import { laterDeploys, recordSuperseded } from "./superseded.ts";
 import type { ConfigurationRestore, ReadyProbe, RecordedConfiguration } from "./target.ts";
@@ -170,6 +171,8 @@ async function verifyPrevious(ctx: UpdateContext, promoted: Pick<Promoted, "gene
 async function rollBackStopped(ctx: UpdateContext, run: UpdateRun, manifest: Manifest, progress: { started: boolean }): Promise<RollbackResult> {
   const cutover = await cutoverDatabase(ctx, manifest);
   const seal = await stopAndSeal(ctx, run);
+  const ends = await endedOnlyBy(ctx, await readUpdateRun(ctx, run.runId));
+  if (ends !== null) throw new OpsError(ends.text, 1, "rollback");
 
   const dbFile = ctx.workspace.path(`rollback-${hex(4)}.db`);
   copyFileSync(cutover, dbFile);
@@ -233,12 +236,13 @@ async function concludeRollback(ctx: UpdateContext, run: UpdateRun, generation: 
  * record and closed by `rollback` done. Its first step is `checkClockForPromotion`, so on a machine whose clock a
  * promotion would refuse it changes nothing but the journal, which reads `rolling-back` for `update resume`. The
  * database of the cutover backup is read next, so one that is missing or damaged stops nothing either. Then it stops
- * the app if it runs and waits for the seal after STOPPED; promotes the cutover backup's database again (before any old
- * droplet can start); copies back originals whose key holds other bytes; sets the delivery prefix to the backup's and
- * lists it again until no key is newer than the start of the replacement; checks the derived prefixes against the
- * backup's ETag listing; restores the recorded configuration verbatim, without a question; makes the previous droplet
- * current (uploading its saved bits when it was deleted); starts it and verifies it: readiness, and provenance through
- * `applied.json`. Without a previous droplet or its bits the rollback ends with the app stopped on the cutover state
+ * the app if it runs and waits for the seal after STOPPED, and ends there, the app stopped, when the replica then
+ * shows what an app that was started by hand saved and no guard asked about ({@link endedOnlyBy}); promotes the cutover
+ * backup's database again (before any old droplet can start); copies back originals whose key holds other bytes; sets
+ * the delivery prefix to the backup's and lists it again until no key is newer than the start of the replacement;
+ * checks the derived prefixes against the backup's ETag listing; restores the recorded configuration verbatim, without
+ * a question; makes the previous droplet current (uploading its saved bits when it was deleted); starts it and verifies
+ * it: readiness, and provenance through `applied.json`. Without a previous droplet or its bits the rollback ends with the app stopped on the cutover state
  * (`ended: "stopped"`); then, or once the previous release runs verified, the run's update pin on the cutover backup is
  * released, and only then the journal closes the rollback, so a signal that arrives before the release leaves it to
  * `update resume`. A run that stopped the app but has no cutover backup yet promoted nothing: its rollback makes the

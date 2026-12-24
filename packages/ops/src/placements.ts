@@ -53,13 +53,24 @@ async function recordedRuns(ctx: Pick<PlacementContext, "backups" | "envName" | 
   return names.filter((name) => name.endsWith(".json") && !name.includes("/")).map((name) => name.slice(0, -".json".length));
 }
 
+const readOrigin = async (ctx: Pick<PlacementContext, "app" | "env">, generation: Generation): Promise<object | null> => {
+  const data = await ctx.app.get(markerKey(ctx.env.app.replicaPrefix, generation.name, "origin"));
+  const origin: unknown = data === null ? null : parseJsonOrNull(data);
+  return typeof origin === "object" ? origin : null;
+};
+
+/** The newest of `gens` (oldest first) that a tool placed and a release can start on, since it has its `origin.json`. */
+export async function newestPlaced(ctx: Pick<PlacementContext, "app" | "env">, gens: readonly Generation[]): Promise<Generation | null> {
+  for (const generation of [...gens].reverse()) if (namedByTimeAlone(generation.name) && (await readOrigin(ctx, generation)) !== null) return generation;
+  return null;
+}
+
 async function placementOf(ctx: PlacementContext, generation: Generation, run: PlacingRun): Promise<"whole" | "cut-off" | null> {
   if (!namedByTimeAlone(generation.name)) return null;
   const recorded = await recordedRuns(ctx, generation.name);
   if (recorded.length > 0 && !recorded.includes(run.runId)) return null;
-  const data = await ctx.app.get(markerKey(ctx.env.app.replicaPrefix, generation.name, "origin"));
-  const origin: unknown = data === null ? null : parseJsonOrNull(data);
-  if (typeof origin !== "object" || origin === null) return generation.segments.length === 0 ? "cut-off" : null;
+  const origin = await readOrigin(ctx, generation);
+  if (origin === null) return generation.segments.length === 0 ? "cut-off" : null;
   return Reflect.get(origin, "kind") === "upgrade" || Reflect.get(origin, "source") === run.cutoverBackup ? "whole" : null;
 }
 

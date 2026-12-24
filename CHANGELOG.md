@@ -2141,6 +2141,8 @@ section and later are checked against the rule reference.
   automatic rollback does not begin; the message and `update status` name `update abort`, which keeps what was saved. Where
   going back is still possible, the rollback asks `rollback-accepted` and takes a `pre-restore` backup first.
   What was saved after someone restored a backup in between, also the cutover backup itself, is kept the same way.
+  When the update ended in the middle of its promotion, `update resume`, `update rollback` and `update abort` refuse
+  while an instance of that app runs: stop it by hand, which ships what it saved, then `update abort` keeps it.
 - `kestrel-ops`: `kestrel restore --backup` places the backup again when the newest generation of the replica is one that a
   rollback of an update did not finish. It took that one for the restored state, and the app it started crashed.
 - `kestrel-ops`: an `update` command that continues a run ends at once when a signal arrives before it opened that run;
