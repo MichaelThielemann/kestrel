@@ -4,7 +4,7 @@ import { failureOf, READY_HINT, recordQuietly, startTarget } from "../context.ts
 import { messageOf, notesOf, OpsError } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
 import { hex, parseJsonOrNull, type Manifest, type SealState, type SiteEntry } from "../layout.ts";
-import { placedByUpdate } from "../placements.ts";
+import { newestPlaced, placedByUpdate } from "../placements.ts";
 import { checkBackupSite, markerKey, namedByTimeAlone, promote, readAcknowledgement, refuseRuntimeBefore6, stableGenerations, type Promoted } from "../replica.ts";
 import { restoreDelivery, restoreOriginals } from "../restore.ts";
 import { appClock, checkClockForPromotion, waitUntilStartable, type ServerClock } from "../serverTime.ts";
@@ -20,7 +20,7 @@ import { readUpdateRun, reportOf } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
 import { sealedBeforeStops, stoppedVersions, type StartedPrevious } from "./previousStart.ts";
 import { runtimeOf } from "./plan.ts";
-import { endedOnlyBy, EndedOnlyByError, guardedUpTo, unlessNamed } from "./startedByHand.ts";
+import { endedOnlyBy, EndedOnlyByError, guardedUpTo, unlessNamed, warnSavedBelow } from "./startedByHand.ts";
 import { stoppedAfterRollback } from "./status.ts";
 import { laterDeploys, recordSuperseded } from "./superseded.ts";
 import type { ConfigurationRestore, ReadyProbe, RecordedConfiguration } from "./target.ts";
@@ -173,14 +173,27 @@ async function refuseSavedSince(ctx: UpdateContext, run: UpdateRun): Promise<voi
   if (ends !== null) throw new EndedOnlyByError(ends.text, 1, "rollback");
   const guarded = guardedUpTo(run);
   if (guarded === "") return;
-  const saved = (await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)).filter((g) => g.name > guarded && !namedByTimeAlone(g.name)).at(-1);
+  const since = (await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)).filter((g) => g.name > guarded);
+  const placed = (await newestPlaced(ctx, since))?.name ?? guarded;
+  const saved = since.filter((g) => g.name > placed && !namedByTimeAlone(g.name)).at(-1);
   if (saved !== undefined) throw new OpsError(fixedText`the app was started by hand after the rollback had stopped it, and it saved generation ${literal(saved.name)} since, which neither the question of the rollback nor its pre-restore backup covers; nothing was promoted over it`, 1, `gen/${saved.name}`);
+}
+
+async function warnSavedDuringPlacement(ctx: UpdateContext, run: UpdateRun, manifest: Manifest, placed: string): Promise<void> {
+  const floor = guardedUpTo(run) || manifest.source.generation;
+  if (floor === null) return;
+  await warnSavedBelow(ctx, floor, placed, (saved) => {
+    const restore = fixedText`kestrel restore --generation ${literal(saved)} --env ${literal(ctx.envName)}`;
+    const below = run.records.filter((r) => r.state === "done" && (r.step === "promote" || r.step === "re-promote") && typeof r.data.generation === "string" && r.data.generation < saved).at(-1);
+    return below?.step === "promote" ? fixedText`run update deploy --env ${literal(ctx.envName)} with the release that was rolled back, whose data it holds, then ${restore}` : fixedText`run ${restore} once this rollback ended`;
+  });
 }
 
 async function rollBackStopped(ctx: UpdateContext, run: UpdateRun, manifest: Manifest, progress: { started: boolean }): Promise<RollbackResult> {
   const cutover = await cutoverDatabase(ctx, manifest);
   const seal = await stopAndSeal(ctx, run);
-  await refuseSavedSince(ctx, await readUpdateRun(ctx, run.runId));
+  const current = await readUpdateRun(ctx, run.runId);
+  await refuseSavedSince(ctx, current);
 
   const dbFile = ctx.workspace.path(`rollback-${hex(4)}.db`);
   copyFileSync(cutover, dbFile);
@@ -188,6 +201,7 @@ async function rollBackStopped(ctx: UpdateContext, run: UpdateRun, manifest: Man
   const clock = await appClock(ctx);
   const promoted = await promote({ store: ctx.app, prefix: ctx.env.app.replicaPrefix, target: ctx.target, database: dbFile, origin: { kind: "restore", source: manifest.id }, signingKey: ctx.replicaSigningKey, siteId: manifest.siteId, serverNow: clock.now, skewMs: clock.skewMs, clock: ctx.clock, poll: ctx.poll });
   await record(ctx, "re-promote", "done", { generation: promoted.generation, nonce: promoted.nonce, sha256: promoted.sha256, sessionsDeleted });
+  await warnSavedDuringPlacement(ctx, current, manifest, promoted.generation);
 
   const blobs = await cutoverEntries(ctx, manifest, "blobs");
   const originalsRestored = await restoreOriginals(ctx, blobs, false);
@@ -246,7 +260,7 @@ async function concludeRollback(ctx: UpdateContext, run: UpdateRun, generation: 
  * database of the cutover backup is read next, so one that is missing or damaged stops nothing either. Then it stops
  * the app if it runs and waits for the seal after STOPPED, and ends there, the app stopped, when the replica then
  * shows what an app that was started by hand saved and no guard asked about ({@link endedOnlyBy}, or a generation
- * after {@link guardedUpTo}, about which `update resume` asks); promotes the cutover
+ * after {@link guardedUpTo} and after the last whole placement since, about which `update resume` asks); promotes the cutover
  * backup's database again (before any old droplet can start); copies back originals whose key holds other bytes; sets
  * the delivery prefix to the backup's and lists it again until no key is newer than the start of the replacement;
  * checks the derived prefixes against the backup's ETag listing; restores the recorded configuration verbatim, without

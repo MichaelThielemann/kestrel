@@ -2144,8 +2144,12 @@ section and later are checked against the rule reference.
   When the update ended in the middle of its promotion, `update resume`, `update rollback` and `update abort` refuse
   while an instance of that app runs: stop it by hand, which ships what it saved, then `update abort` keeps it.
   A rollback of a started release that finds a start by hand after its own stop ends with exit 1, and `update resume`
-  asks before it discards what was saved since. The deploy warns when an app that ran while the promotion uploaded saved
-  a generation that sorts before it, and names the commands that bring it back.
+  asks before it discards what was saved since. The deploy and the rollback warn when an app that ran while they uploaded
+  the database they place saved a generation that sorts before it, and name the commands that bring it back.
+- `kestrel-ops`: `kestrel restore --at` and `--generation` restore a point from before an update that was rolled back also
+  when the update did not know the release before it, as on the first update with the tool. They refused it as the data of
+  an unknown release. A point from before the rollback of an update that had promoted nothing no longer counts as data of
+  the release that update was to deploy.
 - `kestrel-ops`: `kestrel restore --backup` places the backup again when the newest generation of the replica is one that a
   rollback of an update did not finish. It took that one for the restored state, and the app it started crashed.
 - `kestrel-ops`: an `update` command that continues a run ends at once when a signal arrives before it opened that run;

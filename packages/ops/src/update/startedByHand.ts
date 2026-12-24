@@ -81,6 +81,17 @@ export class EndedOnlyByError extends OpsError {}
 /** `next`, the end of a message that names a command to go on with, or nothing when `error` names another one itself ({@link EndedOnlyByError}). */
 export const unlessNamed = (error: unknown, next: string): string => (error instanceof EndedOnlyByError ? "" : next);
 
+/**
+ * Warns when the replica shows a generation an app saved after generation `floor` that sorts before the placement
+ * `placed`, as one of an app whose clock is behind does that ran while that placement uploaded. `wayBack` gives the
+ * hint for the newest such generation.
+ */
+export async function warnSavedBelow(ctx: Pick<OpsContext, "app" | "env" | "out" | "poll">, floor: string, placed: string, wayBack: (saved: string) => string): Promise<void> {
+  const saved = (await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)).filter((g) => g.name > floor && g.name < placed && !namedByTimeAlone(g.name)).at(-1);
+  if (saved === undefined) return;
+  ctx.out.warn(fixedText`an app that ran after the stop saved generation ${literal(saved.name)}, which sorts before the promoted generation ${literal(placed)}, so no release starts on it and the app lacks what was saved there`, { hint: wayBack(saved.name) });
+}
+
 /** Why nothing but the command it names ends run `run` over an app that was started by hand, and what is to be done before that. */
 export function byHandText(run: Pick<UpdateRun, "env" | "runId">, { placed, cutOff }: Pick<StartedByHand, "placed" | "cutOff">): string {
   const next = fixedText`update ${literal(placed ? "rollback" : "abort")} --env ${literal(run.env)} --run ${literal(run.runId)}`;

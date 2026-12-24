@@ -8,7 +8,7 @@ import { maskSecretEnv, secretEnvNames } from "../secrets.ts";
 import { recordPlacement } from "../placements.ts";
 import { fixedText, literal, type Redactor } from "../redact.ts";
 import { confirm } from "../questions.ts";
-import { checkReadableSite, majorOf, namedByTimeAlone, promote, refuseRuntimeBefore6, stableGenerations } from "../replica.ts";
+import { checkReadableSite, majorOf, promote, refuseRuntimeBefore6, stableGenerations } from "../replica.ts";
 import { appClock, checkClockForPromotion, waitUntilStartable } from "../serverTime.ts";
 import { sha256File } from "../sqlite.ts";
 import { prepareStop, stopTarget } from "../stop.ts";
@@ -23,7 +23,7 @@ import { outcomeOf } from "./outcome.ts";
 import { UPDATE_PIN_PREFIX, updateKeys } from "./layout.ts";
 import { computePlan, pinsCutover, planHash, releaseContentMigrations, replicaCopy, runtimeOf, sameVersions, versionSet } from "./plan.ts";
 import { sealedBeforeStops } from "./previousStart.ts";
-import { endedOnlyBy } from "./startedByHand.ts";
+import { endedOnlyBy, warnSavedBelow } from "./startedByHand.ts";
 import type { RecordedConfiguration } from "./target.ts";
 import { UPDATE_EXIT, type DeployStep, type UpdateContext, type UpdateOutcome, type UpdatePlan, type UpdateReceipt, type UpdateRecord, type UpdateRun, type VerifyResult, type VersionSet } from "./types.ts";
 import { concludeVerify } from "./verify.ts";
@@ -55,14 +55,6 @@ function planCopy(ctx: UpdateContext, file: string): string {
   const copy = ctx.workspace.path(`plan-${hex(4)}.db`);
   copyFileSync(file, copy);
   return copy;
-}
-
-async function warnSavedBefore(ctx: UpdateContext, cutover: string | null, promoted: string): Promise<void> {
-  const source = cutover === null ? null : ((await readManifest(ctx, cutover))?.source.generation ?? null);
-  if (source === null) return;
-  const saved = (await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)).filter((g) => g.name > source && g.name < promoted && !namedByTimeAlone(g.name)).at(-1);
-  if (saved === undefined) return;
-  ctx.out.warn(fixedText`an app that ran after the stop saved generation ${literal(saved.name)}, which sorts before the promoted generation ${literal(promoted)}, so no release starts on it and the app lacks what was saved there`, { hint: fixedText`run update rollback --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)}, then kestrel restore --generation ${literal(saved.name)} --env ${literal(ctx.envName)}: that brings it back on the previous release` });
 }
 
 async function earlierDeploys(ctx: UpdateContext): Promise<UpdateRun[]> {
@@ -261,7 +253,8 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
     if (promoted === null) throw new OpsError("the run has no promoted generation", 1, "promote");
     if (at("swap")) {
       step = "swap";
-      await warnSavedBefore(ctx, flow.cutoverBackup, promoted.generation);
+      const source = flow.cutoverBackup === null ? null : ((await readManifest(ctx, flow.cutoverBackup))?.source.generation ?? null);
+      if (source !== null) await warnSavedBelow(ctx, source, promoted.generation, (saved) => fixedText`run update rollback --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)}, then kestrel restore --generation ${literal(saved)} --env ${literal(ctx.envName)}: that brings it back on the previous release`);
       await waitUntilStartable(ctx, promoted.at, await appClock(ctx));
       await record(ctx, "swap", "started");
       await ctx.target.setDroplet(flow.staged);

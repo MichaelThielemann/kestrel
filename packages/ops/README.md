@@ -408,7 +408,9 @@ runs end with exit 1 before the app stops, as does a replication runtime before 
 the `promote` of a deploy brings the release it deploys, the `re-promote` of its rollback the release it rolls back
 to, as the update journal of the backup location records them; a generation placed with `origin.json` of kind
 `upgrade` that the journal does not record brings an unknown release. When such a placement lies between the point
-and the newest generation, the point's release must be the known release of the newest one. A redeploy without
+and the newest generation, the point's release must be the known release of the newest one. A point from before an
+update that was rolled back needs no known release when that rollback placed the last of them: both hold the data of the
+release before that update. An unrecorded placement right before the point still refuses it. A redeploy without
 `kestrel update` leaves no record in the journal, so a point from before it passes this check. Segment numbers that
 stay missing right after the last segment up to the time, before the first one stamped after it, cannot be placed
 before or after the time: after the warning and the `confirm` answer the restore rebuilds the generation without the

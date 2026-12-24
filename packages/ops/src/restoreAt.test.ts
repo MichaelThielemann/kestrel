@@ -312,6 +312,49 @@ describe("restore --at", () => {
     }
   });
 
+  describe("of a run that does not know the release before it", () => {
+    type Placed = [run: string, step: "promote" | "re-promote"];
+    const point = 15_000;
+    it.each<[what: string, placed: Placed[], at: number, code: 0 | 1]>([
+      ["restores a point before an update that was rolled back", [["one", "promote"], ["one", "re-promote"]], point, 0],
+      ["restores a point before two updates that were rolled back one after the other", [["one", "promote"], ["two", "promote"], ["two", "re-promote"], ["one", "re-promote"]], point, 0],
+      ["restores a point before a rollback of an update that promoted nothing", [["one", "re-promote"]], point, 0],
+      ["refuses a point before an update that was not rolled back", [["one", "promote"]], point, 1],
+      ["refuses a point before a rollback of an update that promoted nothing once a later update brought that release", [["one", "re-promote"], ["two", "promote"]], point, 1],
+      ["refuses a point in the generation the update placed", [["one", "promote"], ["one", "re-promote"]], 35_000, 1],
+      ["refuses a point before an update that another one followed", [["one", "promote"], ["one", "re-promote"], ["two", "promote"]], point, 1],
+      ["refuses a point before two updates of which only the later one was rolled back", [["one", "promote"], ["two", "promote"], ["two", "re-promote"]], point, 1],
+    ])("%s", async (_what, placed, at, code) => {
+      const bucket = new MemoryBucket("restore-at-unknown");
+      const store = memoryStore(bucket);
+      const h = createHarness({ store });
+      try {
+        const { base, generation } = await history(h);
+        const snapshot = bucket.objects.get(`${PREFIXES.replica}gen/${generation}/snapshot.db`)?.data ?? new Uint8Array();
+        const journals = new Map<string, Journal>();
+        for (const [index, [run, step]] of placed.entries()) {
+          const name = stamp(base + 30_000 + index * 10_000);
+          await store.put(`${PREFIXES.replica}gen/${name}/snapshot.db`, snapshot);
+          await store.put(markerKey(PREFIXES.replica, name, "origin"), new TextEncoder().encode(JSON.stringify({ kind: step === "promote" ? "upgrade" : "restore", source: "prod-cutover", requestedAt: iso(base), nonce: `nonce-${index}` })));
+          let journal = journals.get(run);
+          if (journal === undefined) {
+            journal = new Journal(run, store, LOCATION, new Redactor(), () => base + 30_000 + index * 10_000, null);
+            journals.set(run, journal);
+            await journal.record("run", "started", { command: "update deploy", env: "prod", phase: "deploy" });
+            await journal.record("gate", "done", { versions: { from: null, to: { "@michaelthielemann/kestrel": "7.0.0" } } });
+          }
+          await journal.record(step, "done", { generation: name, nonce: `nonce-${index}`, ...(step === "promote" ? { phase: "deploy" } : {}) });
+        }
+        const ended = await h.run(["restore", "--at", iso(base + at), "--yes", "--answers", h.answers({ "access-changes": "accept", "unsealed-stop": "accept" })]);
+        expect(ended.code, ended.stderr).toBe(code);
+        if (code === 0) expect(titles(h.app.rows("pages"))).toEqual({ about: "About", contact: "Contact", home: "Home", news: "News" });
+        else expect(ended.stderr).toContain("and data of another release does not fit it");
+      } finally {
+        await h.dispose();
+      }
+    });
+  });
+
   it("does not choose an unfinished placement of an earlier restore, and --generation refuses one", async () => {
     const bucket = new MemoryBucket("restore-at-unfinished");
     const inner = memoryStore(bucket);

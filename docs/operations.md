@@ -1106,7 +1106,9 @@ took its `pre-restore` backup or read the cutover backup: the rollback ends with
 before it discards what was saved since. A deploy that is not interrupted goes on over an app that was started and
 stopped again while its promotion uploaded and whose clock is behind, and warns with the generation that app saved.
 `update rollback` and then `kestrel restore --generation` bring it back on the previous release; before that rollback
-the restore refuses, since the generation holds the data of the other release. Only an app that was also stopped by
+the restore refuses, since the generation holds the data of the other release. A rollback warns the same way about an
+app that ran while it uploaded the cutover state. When that generation holds the data of the release that was rolled
+back, the warning names `update deploy` with that release before the restore. Only an app that was also stopped by
 hand, before its first sync and without its teardown, leaves no trace: what was saved on it is lost with that stop,
 and no message can name it.
 A rollback that already started the previous release on the promoted cutover state is not promoted again while the app

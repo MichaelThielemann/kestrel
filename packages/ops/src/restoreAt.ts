@@ -64,6 +64,8 @@ interface ReleasePlacement {
   release: VersionSet | null;
   before: VersionSet | null;
   runId: string | null;
+  leavesPrevious?: boolean;
+  bringsPrevious?: boolean;
 }
 
 async function originOf(ctx: OpsContext, generation: Generation): Promise<{ kind: unknown; nonce: unknown } | null> {
@@ -80,8 +82,8 @@ async function releasePlacements(ctx: OpsContext, gens: readonly Generation[]): 
     for (const record of run.records) {
       const generation = record.data.generation;
       if (record.state !== "done" || typeof generation !== "string") continue;
-      if (record.step === "promote" && record.phase === "deploy") placements.push({ generation, release: run.versions?.to ?? null, before: run.versions?.from ?? null, runId: run.runId });
-      else if (record.step === "re-promote") placements.push({ generation, release: run.versions?.from ?? null, before: run.versions?.to ?? null, runId: run.runId });
+      if (record.step === "promote" && record.phase === "deploy") placements.push({ generation, release: run.versions?.to ?? null, before: run.versions?.from ?? null, runId: run.runId, leavesPrevious: true });
+      else if (record.step === "re-promote") placements.push({ generation, release: run.versions?.from ?? null, before: (run.promoted === null ? run.versions?.from : run.versions?.to) ?? null, runId: run.runId, leavesPrevious: run.promoted === null, bringsPrevious: true });
     }
   }
   const recorded = new Set(placements.map((p) => p.generation));
@@ -102,6 +104,13 @@ const releaseOf = (placements: readonly ReleasePlacement[], generation: string):
 
 const sameRelease = (a: VersionSet | null, b: VersionSet | null): boolean => a !== null && b !== null && JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
 
+function rolledBackSince(placements: readonly ReleasePlacement[], generation: string, between: readonly ReleasePlacement[]): boolean {
+  const first = between[0];
+  const last = between.at(-1);
+  if (first?.leavesPrevious !== true || last?.bringsPrevious !== true || first.runId !== last.runId) return false;
+  return placements.filter((p) => p.generation <= generation).at(-1)?.runId !== null;
+}
+
 const releaseName = (release: VersionSet | null): string => (release === null ? "an unknown release" : `Kestrel ${release["@michaelthielemann/kestrel"] ?? Object.entries(release).map(([name, version]) => `${name}@${version}`).join(", ")}`);
 
 async function refuseOtherRelease(ctx: OpsContext, chosen: ReplicaPoint): Promise<void> {
@@ -112,7 +121,7 @@ async function refuseOtherRelease(ctx: OpsContext, chosen: ReplicaPoint): Promis
   if (first === undefined) return;
   const point = releaseOf(placements, chosen.generation.name);
   const running = releaseOf(placements, newest);
-  if (sameRelease(point, running)) return;
+  if (sameRelease(point, running) || rolledBackSince(placements, chosen.generation.name, between)) return;
   const by = first.runId === null ? "an update this backup location's journal does not record" : `update run ${first.runId}`;
   throw new OpsError(`generation ${chosen.generation.name} holds the data of ${releaseName(point)}, but the environment runs ${releaseName(running)} since ${by} placed generation ${first.generation}, and data of another release does not fit it`, 1, `gen/${first.generation}`, { hint: fixedText`choose a point after ${literal(first.generation)}, or restore a backup of the release that runs` });
 }
@@ -128,7 +137,8 @@ function leftAsIs(until: number): string[] {
 /**
  * Restores the replica's state at a time, or a whole generation, over the environment: refuses a replication
  * runtime before 6 the target reports, and a point that holds the data of
- * another release than the one that runs, as the update journal's placements tell; while the app runs, checks that the
+ * another release than the one that runs, as the update journal's placements tell, where a point from before an update
+ * whose rollback placed the state that runs holds the data of that release, known or not; while the app runs, checks that the
  * target can take the state ({@link checkTransport}), rebuilds the point from the replica, checks it, and asks when the
  * newest generation cannot be rebuilt ({@link acceptUnreadableReplica}); shows what the restore leaves as it is and asks
  * `confirm`; stops the app and rebuilds the point again when the app wrote segments that belong to it since. When that

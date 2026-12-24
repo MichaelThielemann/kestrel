@@ -932,8 +932,72 @@ describe("a start by hand while a run is open", { timeout: 300_000 }, () => {
     });
   }
 
-  it("of an app that ran while the deploy uploaded its promotion and saved a generation that sorts before it: the deploy names that generation, and update rollback and then kestrel restore bring it back", async () => {
-    for (const stopped of [true, false]) {
+  for (const [first, cut] of [["rollback", true], ["rollback", false], ["abort", true], ["deploy", true], ["rollback before the promotion", true], ["rollback before the promotion", false], ["deploy before the promotion", true], ["deploy before the promotion", false]] as const) {
+    it(`of an app that ran while ${first.replace(/^deploy/, "the automatic rollback of a deploy").replace(/^(rollback|abort)/, "update $1")} uploaded the cutover state and saved a generation that sorts before it: the rollback ${cut ? "goes on with update resume" : "ends"} and names that generation, and the commands it names bring it back`, async () => {
+      const app = await runningApp();
+      const { h, command, latest } = app;
+      const [name = "", early] = [first.split(" ")[0], first.endsWith("before the promotion")];
+      if (first === "rollback") await expectDone(command("deploy"));
+      if (first === "abort") expect((await command("deploy", (name) => name === "waitReady")).code).toBe(1);
+      if (early && name === "deploy") failOnce(app, (key) => key.endsWith("-promote-started.json"));
+      if (early && name === "rollback") {
+        expect((await command("deploy", CUTOVER_BACKUP.finished)).code).toBe(1);
+        await h.target.start();
+        await h.target.app?.sync();
+      }
+      const put = h.store.put.bind(h.store);
+      let own = "";
+      h.store.put = async (key, data, options) => {
+        const staged = first === "deploy" ? h.target.droplets.get((await h.target.listDroplets()).at(-1)?.guid ?? "") : undefined;
+        if (key.endsWith("-swap-done.json") && staged !== undefined) staged.release.crashes = true;
+        const run = REPLICA_SNAPSHOT("put", key, 0) ? await latest() : null;
+        if (run?.records.some((r) => r.step === "rollback" && r.state === "started") === true) {
+          h.store.put = put;
+          if (staged !== undefined) staged.release.crashes = false;
+          await startWithoutSync(app);
+          await syncAgain(app);
+          own = (await newestGeneration(app)) ?? "";
+          await h.target.stop();
+        }
+        return put(key, data, options);
+      };
+      let ended = await command(name, cut ? (name, key) => name === "put" && key.endsWith("-re-promote-done.json") : undefined);
+      if (cut) {
+        expect(ended.code, ended.output).toBe(1);
+        expect(await app.statusCommand()).toBe("resume");
+        ended = await command("resume");
+      }
+      expect(ended.code, ended.output).toBe(name === "deploy" ? 3 : 0);
+      expect((await latest()).state).toBe("rolled-back");
+      expect(own).not.toBe("");
+      expect(ended.output).toContain(`an app that ran after the stop saved generation ${own}, which sorts before the promoted generation `);
+      const restored = `kestrel restore --generation ${own} --env prod`;
+      expect(ended.output).toContain(early ? `hint: run ${restored} once this rollback ended` : `hint: run update deploy --env prod with the release that was rolled back, whose data it holds, then ${restored}`);
+      await passTime(2000);
+      if (!early) await expectDone(command("deploy"));
+      await passTime(2000);
+      await restoreAt(await h.context({ run: { runId: "restore", lastSeq: 0 }, answers: { confirm: "yes", "access-changes": "accept", "unsealed-stop": "accept" } }), { generation: own });
+      expect(h.target.app?.rows("pages")).toContainEqual(KEPT);
+    });
+  }
+
+  it("of nobody leaves a rollback without a word about a generation of an app that ran after the stop, also when the release it stops saved something", async () => {
+    for (const first of ["rollback", "deploy"]) {
+      const app = await runningApp();
+      const { command, latest } = app;
+      if (first === "rollback") {
+        await expectDone(command("deploy"));
+        expect(await savePage(app)).toBe(true);
+      } else failOnce(app, (key) => key.endsWith("-promote-started.json"));
+      const { code, output } = await command(first);
+      expect(code, output).toBe(first === "rollback" ? 0 : 3);
+      expect((await latest()).state).toBe("rolled-back");
+      expect(output).not.toContain("after the stop saved generation");
+    }
+  });
+
+  it("of an app that ran while the deploy uploaded its promotion and saved a generation that sorts before it: the deploy names that generation, and update rollback and then kestrel restore bring it back, also when the run does not know the release before it", async () => {
+    for (const [stopped, known] of [[true, true], [true, false], [false, true], [false, false]] as const) {
       const app = await runningApp();
       const { h, command, latest } = app;
       const put = h.store.put.bind(h.store);
@@ -949,9 +1013,11 @@ describe("a start by hand while a run is open", { timeout: 300_000 }, () => {
         return put(key, data, options);
       };
       app.answer({ "stale-replica": "accept" });
+      if (!known) h.target.reported = {};
       const { code, output } = await command("deploy");
       expect(code, output).toBe(stopped ? 0 : 1);
-      const { promoted, runId } = await latest();
+      const { promoted, runId, versions } = await latest();
+      expect(versions?.from === null).toBe(!known);
       expect(own < (promoted?.generation ?? "")).toBe(true);
       expect(output).toContain(`an app that ran after the stop saved generation ${own}, which sorts before the promoted generation ${promoted?.generation}, so no release starts on it and the app lacks what was saved there`);
       expect(output).toContain(`hint: run update rollback --env prod --run ${runId}, then kestrel restore --generation ${own} --env prod`);
