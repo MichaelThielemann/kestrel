@@ -77,7 +77,7 @@ describe("the deploy gate", () => {
     const requiredEnv = { EXAMPLE_SITE: "run setenv EXAMPLE_SITE <name of the site>", EXAMPLE_KEY: "" };
 
     const required = async (env: Record<string, string>, release: Record<string, string | null> = {}): Promise<{ h: UpdateHarness; ctx: UpdateContext }> => {
-      const h = harness({ to: { env: release } });
+      const h = harness({ from: { runtime: "7.0.0" }, to: { env: release } });
       await h.target.start();
       const ctx = await h.context();
       ctx.host = { requiredEnv };
@@ -86,14 +86,34 @@ describe("the deploy gate", () => {
       return { h, ctx };
     };
 
-    it("ends the deploy with exit 2 before the stop when neither the app nor the release's configuration sets it, with the fix the host names", async () => {
+    const TEXT = "the app's own variables and the configuration of the release, the two places looked at, hold no value for EXAMPLE_SITE, EXAMPLE_KEY; unless the app gets one from elsewhere, such as a variable group, a bound service or the start command, the release refuses to start after the stop";
+    const HINT = "run setenv EXAMPLE_SITE <name of the site>; set EXAMPLE_KEY on the app of prod, or in the configuration of the release";
+
+    it("is asked about before the stop when neither the app nor the release's configuration sets it, with the fix the host names, and --yes does not answer it", async () => {
       const { h, ctx } = await required({});
+      expect(ctx.answers.yes).toBe(true);
       const ended = await deploy(ctx);
-      expect(ended).toMatchObject({ exitCode: 2, state: "untouched" });
-      expect(ended.message).toBe("the deploy stopped at gate before the app was stopped; production is unchanged: the app has no value for EXAMPLE_SITE, EXAMPLE_KEY, and the configuration of the release sets none, so the release would refuse to start after the stop");
-      expect(ended.notes?.hint).toBe("run setenv EXAMPLE_SITE <name of the site>; set EXAMPLE_KEY on the app of prod, or in the configuration of the release");
+      expect(ended).toMatchObject({ exitCode: 1, state: "untouched" });
+      expect(ended.message).toBe(`the deploy stopped at gate before the app was stopped; production is unchanged: stopped: "missing-env" needs an answer ("missing-env": "accept" in --answers; --yes does not answer it). ${TEXT}`);
+      expect(ended.notes?.hint).toBe(HINT);
+      expect(h.output.warn).not.toContain(TEXT);
       expect(h.target.actions).toEqual([]);
       expect((await h.target.status()).state).toBe("started");
+    });
+
+    it("lets the deploy through once accepted, and warns when the answers file accepts it", async () => {
+      const { h, ctx } = await required({});
+      ctx.answers.answers["missing-env"] = "accept";
+      expect((await checkGate(ctx, ordinary, [])).ordinary).toBe(true);
+      expect(h.output.warn).toEqual([TEXT]);
+      expect(h.output.hints).toEqual([HINT]);
+    });
+
+    it("is not asked about for a deploy the gate refuses anyway", async () => {
+      const { ctx } = await required({});
+      ctx.answers.prompt = async () => Promise.reject(new Error("asked without a need"));
+      expect((await refusal(checkGate(ctx, ordinary, [run("down")]))).message).toContain("update run earlier1 is down");
+      expect((await refusal(checkGate(ctx, plan(), []))).message).toContain("update prepare");
     });
 
     it("counts an empty value as none, also of a variable kept as a fingerprint, and one the release's configuration empties or removes", async () => {
@@ -106,8 +126,8 @@ describe("the deploy gate", () => {
         const { h, ctx } = await required(env, release);
         h.target.vaultNames.add("EXAMPLE_KEY");
         const error = await refusal(checkGate(ctx, ordinary, []));
-        expect(error.exitCode).toBe(2);
-        expect(error.message).toContain(`the app has no value for ${missing}, and`);
+        expect([error.exitCode, error.element]).toEqual([1, "missing-env"]);
+        expect(error.message).toContain(`hold no value for ${missing}; `);
       }
     });
 
@@ -120,14 +140,14 @@ describe("the deploy gate", () => {
       expect((await checkGate(plain, ordinary, [])).ordinary).toBe(true);
     });
 
-    it("only warns when the target does not tell which variables the release's configuration sets", async () => {
+    it("only gets a warning when the target does not tell which variables the release's configuration sets", async () => {
       const { h, ctx } = await required({ EXAMPLE_KEY: "k" });
       h.target.checkReleaseConfiguration = async () => ({ fingerprint: "0".repeat(64) });
       expect((await checkGate(ctx, ordinary, [])).ordinary).toBe(true);
-      expect(h.output.warn).toContain("the app has no value for EXAMPLE_SITE, and the target does not tell whether the configuration of the release sets one; without one the release refuses to start after the stop");
+      expect(h.output.warn).toContain("the app's own variables hold no value for EXAMPLE_SITE, and the target does not tell whether the configuration of the release sets one; without one the release refuses to start after the stop");
       expect(h.output.hints).toContain("run setenv EXAMPLE_SITE <name of the site>");
       h.target.checkReleaseConfiguration = async () => ({ fingerprint: null });
-      expect((await refusal(checkGate(ctx, ordinary, []))).exitCode).toBe(2);
+      expect((await refusal(checkGate(ctx, ordinary, []))).element).toBe("missing-env");
     });
   });
 

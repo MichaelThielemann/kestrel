@@ -97,6 +97,19 @@ describe("preparing an update", { timeout: 30_000 }, () => {
     expect(h.target.actions).toEqual(["start"]);
   });
 
+  it("warns about a variable the host names as required for the start that neither the app nor the release's configuration sets, and writes the receipt", async () => {
+    for (const set of [false, true]) {
+      const { h } = await seeded();
+      if (set) h.target.configuration.env.EXAMPLE_SITE = "main";
+      const ctx = await h.context({ command: "update prepare" });
+      ctx.host = { requiredEnv: { EXAMPLE_SITE: "run setenv EXAMPLE_SITE <name of the site>" } };
+      expect((await prepare(ctx, { fullMedia: false })).outcome.exitCode).toBe(0);
+      const warned = h.output.warn.filter((line) => line.includes("hold no value for EXAMPLE_SITE; "));
+      expect(warned).toHaveLength(set ? 0 : 1);
+      expect(h.output.hints.includes("run setenv EXAMPLE_SITE <name of the site>")).toBe(!set);
+    }
+  });
+
   it("writes no receipt and ends with exit 2 when the target does not check the readiness of the release", async () => {
     const { h } = await seeded();
     const preflight = h.target.preflight.bind(h.target);

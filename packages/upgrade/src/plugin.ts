@@ -350,7 +350,7 @@ export interface OpsModuleEntry {
 export interface OpsFacts {
   /** Environment variables, without secrets, that a local start of the project for a rehearsal needs. */
   localBootEnv?: Readonly<Record<string, string>>;
-  /** Environment variables the project refuses to start without on the platform, each with the text that says how to set it, such as the command, or an empty one. An update that finds one missing or empty there ends before it stops the app and shows the text. */
+  /** Environment variables the project refuses to start without on the platform, each with the text that says how to set it, such as the command, or an empty one. An update that finds none, or an empty one, among the app's own variables and in the configuration of the release shows the text and asks before it stops the app. */
   requiredEnv?: Readonly<Record<string, string>>;
   /** The blob store entry the project builds from `env`, or `undefined` when `env` selects none. */
   blobstoreFromEnv?(env: OpsEnv): OpsModuleEntry | undefined;

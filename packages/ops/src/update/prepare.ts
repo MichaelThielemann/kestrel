@@ -17,6 +17,7 @@ import { UNCHECKED_READINESS, unreachableReadiness } from "./gate.ts";
 import { refuseNamedContent } from "./instanceStateTables.ts";
 import { computePlan, openDatabase, pendingStorage, planHash, replicaCopy, runtimeOf } from "./plan.ts";
 import { migrateShapes } from "./shapes.ts";
+import { warnMissingEnv, type ReleaseConfiguration } from "./requiredEnv.ts";
 import { releaseStorages } from "./storages.ts";
 import { UPDATE_EXIT, type PREPARE_STEPS, type Rehearsal, type RehearsalCheck, type UpdateContext, type UpdateOutcome, type UpdatePlan, type UpdateReceipt } from "./types.ts";
 import { outcomeOf } from "./outcome.ts";
@@ -233,7 +234,8 @@ async function failed(ctx: UpdateContext, step: PrepareStep, message: string, ex
  * the running app cannot be made from this machine, one instance, no active deployment,
  * a readiness check the target can make, with exit 2 otherwise, a release configuration whose every placeholder has a
  * source, with exit 2 otherwise (`UpdateTarget.checkReleaseConfiguration` without resolving the sources, which may
- * exist only in the deploy job), the health check's type, and the clock skew against the store, measured with a probe written into the backup
+ * exist only in the deploy job), a warning for a variable the release needs to start and seems not to have
+ * ({@link warnMissingEnv}), the health check's type, and the clock skew against the store, measured with a probe written into the backup
  * location), plan on a copy of the newest replica generation, rehearsal of the migrations on that copy (with a local
  * start of the release when content migrations are pending, unless the start for the database check was refused), and the
  * receipt with the version change and the plan hash, written once into the backup location. The plan step refuses running versions that name a release
@@ -247,12 +249,14 @@ export async function prepare(ctx: UpdateContext, options: PrepareOptions): Prom
     const pre = await preflightProblems(ctx);
     if (pre.data.readinessChecked === false) return await failed(ctx, "preflight", `preflight: ${UNCHECKED_READINESS}`, 2);
     if (pre.problems.length > 0) return await failed(ctx, "preflight", `preflight: ${pre.problems.join("; ")}`);
+    let release: ReleaseConfiguration | null;
     try {
-      await ctx.target.checkReleaseConfiguration?.({ dir: ctx.release.dir }, { resolveSources: false });
+      release = (await ctx.target.checkReleaseConfiguration?.({ dir: ctx.release.dir }, { resolveSources: false })) ?? null;
     } catch (caught) {
       const error = await failureOf(ctx, caught);
       return await failed(ctx, "preflight", `preflight: the configuration of the release: ${describeFailure(error)}`, error instanceof OpsError ? error.exitCode : 1, error);
     }
+    await warnMissingEnv(ctx, release);
     await record(ctx, "preflight", "done", pre.data);
 
     step = "plan";

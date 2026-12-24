@@ -149,7 +149,7 @@ export interface UpdateTarget extends Target {
    * exit 2 for a configuration error. Resolves to a fingerprint of the configuration that changes with its text and
    * its sources but not with their values, or null when the target applies no configuration of the release. `env` names
    * the environment variables that configuration sets, true for one that then has a value and false for one that is
-   * then empty or gone; a target that leaves it out does not tell, and the gate only warns about a missing variable.
+   * then empty or gone; a target that leaves it out does not tell, and the gate then only warns about a missing variable.
    */
   checkReleaseConfiguration?(release: ReleaseSource, options: { resolveSources: boolean }): Promise<{ fingerprint: string | null; env?: Readonly<Record<string, boolean>> }>;
   /**

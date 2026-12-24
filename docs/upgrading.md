@@ -1049,8 +1049,11 @@ change would stop the start.
 
 Set the value on the platform before the update. `kestrel update deploy` cannot know which variable a project reads it
 from, so a host plugin names that variable in the new `requiredEnv` of its `ops` hook, with the text that says how to
-set it. A deploy that finds it neither on the app nor in the configuration of the release then ends with exit 2 before
-it stops the app; without the entry the app is stopped first, and the new release refuses to start.
+set it. A deploy that finds it neither among the app's own variables nor in the configuration of the release then asks
+`missing-env` before it stops the app, which `--yes` does not answer, and `kestrel update prepare` warns about it; without
+the entry the app is stopped first, and the new release refuses to start. When the app gets the value in another way,
+such as from a variable group of the platform or a bound service, answer `"missing-env": "accept"` in the file for
+`--answers`.
 
 ```ts
 ops: () => ({
@@ -2291,8 +2294,8 @@ classification never imports a plugin.
   update) needs about a project it cannot read from a `kestrel.config.ts`: `readyPath` (the path that
   answers 200 once a started instance serves requests), `localBootEnv` (variables without secrets for
   a local start of the project), `requiredEnv` (the variables the project refuses to start without on the
-  platform, each with the text that says how to set it, which an update shows when one is missing there and
-  then ends before it stops the app), `exportChecks` (paths inside the static export that must exist once
+  platform, each with the text that says how to set it, which an update shows when it finds no value for one and
+  then asks before it stops the app), `exportChecks` (paths inside the static export that must exist once
   the project has rendered again), `blobstoreFromEnv(env)` and `databaseFile(env)` (the blob store
   entry and the database file the project builds from an environment passed as a plain map, never
   `process.env`), `secretEnvNames` (variables the tooling never prints, logs or puts on a command line),

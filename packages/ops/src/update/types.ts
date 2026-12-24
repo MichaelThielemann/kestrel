@@ -212,7 +212,7 @@ export interface HostFacts {
   /** Names among `secretEnvNames` whose values the stored data depends on, such as the keys that seal second factors and known devices: a restore of a backup taken with another value asks before it changes anything. */
   storedDataSecretEnvNames?: readonly string[];
   localBootEnv?: Readonly<Record<string, string>>;
-  /** Environment variables the release refuses to start without on the platform, each with the text that says how to set it, or an empty one. A deploy that finds one missing ends before the stop. */
+  /** Environment variables the release refuses to start without on the platform, each with the text that says how to set it, or an empty one. A deploy that finds a value for one neither on the app nor in the configuration of the release asks before the stop. */
   requiredEnv?: Readonly<Record<string, string>>;
   /** Ids of the content migrations the release brings; a deploy applies those the database's ledger does not hold. */
   contentMigrations?: readonly string[];

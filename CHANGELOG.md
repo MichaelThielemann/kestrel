@@ -751,12 +751,15 @@ section and later are checked against the rule reference.
   it did not try to delete.
 - `transfer-default`: `TRANSFER_LIMITS` lists the values of `details.limit` and `failure.limit`.
 - `ops`, `upgrade`, `cli`, `target-cloudfoundry`: the optional `requiredEnv` in what the `ops` hook of a host plugin
-  returns names the variables the project does not start without, each with the text that says how to set it. `kestrel
-  update deploy` ends with exit 2 while the app keeps running when such a variable would have no value after the swap,
-  and shows that text. Until now a variable that was set for the rehearsal and forgotten on the platform showed only
-  after the stop, when the new release refused to start. The optional `env` of what
-  `UpdateTarget.checkReleaseConfiguration` resolves to names the variables the configuration of the release sets; for a
-  target without it the deploy only warns. A project with `replication-sqlite` names the variable it reads `siteId` from.
+  returns names the variables the project does not start without, each with the text that says how to set it. When
+  neither the app's own variables nor the configuration of the release give one a value, `kestrel update deploy` shows
+  that text and asks the new question `missing-env` while the app keeps running; `--yes` does not answer it, and
+  `"missing-env": "accept"` in the answers file goes on for an app that gets the value in another way, such as from a
+  variable group or a bound service. `kestrel update prepare` warns about it. Until now a variable that was set for
+  the rehearsal and forgotten on the platform showed only after the stop, when the new release refused to start. The
+  optional `env` of what `UpdateTarget.checkReleaseConfiguration` resolves to names the variables the configuration of
+  the release sets; for a target without it the deploy only warns. A project with `replication-sqlite` names the
+  variable it reads `siteId` from.
 - `ops`, `upgrade`, `cli`: the optional `instanceStateTables` in what the `ops` hook of a host plugin returns names the
   tables that hold only instance state, such as the outcome of a render. When an update fails its verification and the new
   release changed nothing but these, login sessions and added audit entries, it goes back on its own, where any such row
