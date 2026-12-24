@@ -26,6 +26,8 @@ const UNVERIFIABLE: VerifyResult = { ...FAILED, verdict: "unverifiable" };
 const RENDERED = `INSERT INTO render_status VALUES ('/new', 'site/new.html', 'abc')`;
 const LOGIN_FAILED = `INSERT INTO audit_entries ("id", "event", "at") VALUES ('a8', 'auth.loginFailed', 5), ('a9', 'auth.loginFailed', 6)`;
 const PAGE = `INSERT INTO pages VALUES ('during', 'Saved by an editor', 'Kept')`;
+const SUBTITLE = `ALTER TABLE pages ADD COLUMN "subtitle" TEXT`;
+const FEATURED = `ALTER TABLE pages ADD COLUMN "featured" INTEGER NOT NULL DEFAULT 0`;
 const NAMED = ["render_status", "search_index"];
 
 interface Case {
@@ -123,6 +125,9 @@ describe("the automatic rollback of a release that wrote its own bookkeeping", {
     "only the new release has the named table": { writes: [`CREATE TABLE search_index ("id" TEXT PRIMARY KEY)`, `INSERT INTO search_index VALUES ('i1')`], tables: NAMED, rows: "search_index (1 added)" },
     "only the state it started on has the named table": { before: [`CREATE TABLE search_index ("id" TEXT PRIMARY KEY)`, `INSERT INTO search_index VALUES ('i1')`], writes: ["DROP TABLE search_index"], tables: NAMED, rows: "search_index (1 removed)" },
     "an audit entry was changed": { before: [LOGIN_FAILED], writes: [`UPDATE audit_entries SET "identityId" = 'removed' WHERE "id" = 'a8'`], rows: "audit_entries (1 changed)" },
+    "a person filled a column only the new release has": { writes: [SUBTITLE, `UPDATE pages SET "subtitle" = 'Saved by an editor' WHERE "id" = 'home'`], rows: "pages (1 changed)" },
+    "a person changed what a new column holds by default": { writes: [FEATURED, `UPDATE pages SET "featured" = 1 WHERE "id" = 'home'`], rows: "pages (1 changed)" },
+    "a column only the state it started on has held a value": { before: [SUBTITLE, `UPDATE pages SET "subtitle" = 'Kept' WHERE "id" = 'home'`], writes: [`ALTER TABLE pages DROP COLUMN "subtitle"`], rows: "pages (1 changed)" },
   };
   for (const [what, { writes, tables, before, rows }] of Object.entries(held)) {
     it(`holds the run when ${what}`, async () => {
@@ -130,6 +135,13 @@ describe("the automatic rollback of a release that wrote its own bookkeeping", {
       expectHeld(h, await deploy(ctx), rows);
     });
   }
+
+  it("goes back when the new release only added columns that are empty or hold their default", async () => {
+    const { h, ctx } = await deploying([SUBTITLE, FEATURED]);
+    const outcome = await deploy(ctx);
+    expectBack(h, outcome, UPDATE_EXIT.rolledBack);
+    expect(outcome.message).toContain("; it discarded nothing but login sessions, and the pre-restore backup");
+  });
 
   it("reads the tables of a later command from the journal of the deploy", async () => {
     const run = await deploying([RENDERED], { tables: NAMED, verdict: UNVERIFIABLE });

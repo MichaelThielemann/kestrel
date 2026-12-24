@@ -169,7 +169,10 @@ export function referencedBlobs(file: string, media: MediaRows): ReferencedBlob[
 export interface TableDiff {
   /** Rows only the current database has: written after the backup, gone after a restore. */
   added: number;
-  /** Rows both hold with different values; a restore sets the backup's values. */
+  /**
+   * Rows both hold with different values; a restore sets the backup's values. A column that only one of the databases
+   * has differs where it holds something other than its constant default, or than null when it has no such default.
+   */
   changed: number;
   /** Rows only the backup has: deleted after the backup, back after a restore. */
   removed: number;
@@ -207,22 +210,30 @@ export function hasAccessChanges(report: LossReport): boolean {
   return a.created.length + a.deleted.length + a.deactivated.length + a.rolesChanged.length + a.mfaReset.length > 0;
 }
 
+const LITERAL = /^(?:[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|x?'(?:[^']|'')*'|null)$/i;
+const BOOLEANS: Readonly<Record<string, string>> = { true: "1", false: "0" };
+
+function defaults(db: DatabaseSync, table: string, schema: string): Map<string, string> {
+  const rows = boundaryCast<Array<{ name: string; dflt_value: string | null }>>(db.prepare(`PRAGMA ${schema}.table_info(${quote(table)})`).all(), "host");
+  const constant = (value: string): string => BOOLEANS[value.toLowerCase()] ?? (LITERAL.test(value) ? value : "NULL");
+  return new Map(rows.map((row) => [row.name, constant(row.dflt_value ?? "NULL")]));
+}
+
 function tableDiff(db: DatabaseSync, table: string): TableDiff {
-  const inMain = columns(db, table, "main");
-  const inBackup = new Set(columns(db, table, "backup"));
-  const shared = inMain.filter((c) => inBackup.has(c));
-  if (!shared.includes("id")) {
-    const list = shared.map(quote).join(", ");
-    const added = count(db, `SELECT count(*) AS n FROM (SELECT ${list} FROM main.${quote(table)} EXCEPT SELECT ${list} FROM backup.${quote(table)})`);
-    const removed = count(db, `SELECT count(*) AS n FROM (SELECT ${list} FROM backup.${quote(table)} EXCEPT SELECT ${list} FROM main.${quote(table)})`);
-    return { added, changed: 0, removed };
-  }
-  const t = quote(table);
-  const added = count(db, `SELECT count(*) AS n FROM main.${t} m WHERE NOT EXISTS (SELECT 1 FROM backup.${t} b WHERE b."id" = m."id")`);
-  const removed = count(db, `SELECT count(*) AS n FROM backup.${t} b WHERE NOT EXISTS (SELECT 1 FROM main.${t} m WHERE m."id" = b."id")`);
+  const main = defaults(db, table, "main");
+  const backup = defaults(db, table, "backup");
+  const shared = [...main.keys()].filter((c) => backup.has(c));
   const list = shared.map(quote).join(", ");
-  const differing = count(db, `SELECT count(*) AS n FROM (SELECT ${list} FROM main.${t} EXCEPT SELECT ${list} FROM backup.${t})`);
-  return { added, changed: differing - added, removed };
+  const key = shared.includes("id") ? quote("id") : list;
+  const filled = (own: ReadonlyMap<string, string>, other: ReadonlyMap<string, string>): string => ["0", ...[...own].filter(([c]) => !other.has(c)).map(([c, value]) => `${quote(c)} IS NOT ${value}`)].join(" OR ");
+  const keys = (schema: string, where = "1"): string => `SELECT ${key} FROM ${schema}.${quote(table)} WHERE ${where}`;
+  const rows = (query: string): number => count(db, `SELECT count(*) AS n FROM (${query})`);
+  const differing = `SELECT ${key} FROM (SELECT ${list} FROM main.${quote(table)} EXCEPT SELECT ${list} FROM backup.${quote(table)})`;
+  return {
+    added: rows(`${keys("main")} EXCEPT ${keys("backup")}`),
+    changed: rows(`${differing} UNION ${keys("main", filled(main, backup))} UNION ${keys("backup", filled(backup, main))} INTERSECT ${keys("main")} INTERSECT ${keys("backup")}`),
+    removed: rows(`${keys("backup")} EXCEPT ${keys("main")}`),
+  };
 }
 
 interface UserRow {

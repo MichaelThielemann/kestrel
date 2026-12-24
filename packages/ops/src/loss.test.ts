@@ -49,6 +49,71 @@ describe("loss report", () => {
     }
   });
 
+  describe("columns that only one of the databases has", () => {
+    const PAGES = `CREATE TABLE pages ("id" TEXT PRIMARY KEY, "title" TEXT)`;
+    const ROWS = `INSERT INTO pages ("id", "title") VALUES ('home', 'Home'), ('about', 'About')`;
+    const build = (name: string, statements: readonly string[]): string => {
+      const file = join(dir, name);
+      const db = new DatabaseSync(file);
+      for (const statement of statements) db.exec(statement);
+      db.close();
+      return file;
+    };
+    const both = (added: readonly string[], base: readonly string[] = [PAGES, ROWS]): { newer: ReturnType<typeof lossReport>; older: ReturnType<typeof lossReport> } => {
+      const plain = build("plain.db", base);
+      const extended = build("extended.db", [...base, ...added]);
+      return { newer: lossReport(extended, plain, 0), older: lossReport(plain, extended, 0) };
+    };
+
+    it("counts a row as changed when such a column holds a value, whichever database has the column", () => {
+      const { newer, older } = both([`ALTER TABLE pages ADD COLUMN "subtitle" TEXT`, `UPDATE pages SET "subtitle" = 'Hello' WHERE "id" = 'home'`]);
+      for (const report of [newer, older]) expect(report).toMatchObject({ identical: false, tables: { pages: { added: 0, changed: 1, removed: 0 } } });
+    });
+
+    it("counts a row once that differs in several columns", () => {
+      const plain = build("plain.db", [PAGES, ROWS]);
+      const extended = build("extended.db", [PAGES, ROWS, `ALTER TABLE pages ADD COLUMN "subtitle" TEXT`, `ALTER TABLE pages ADD COLUMN "teaser" TEXT`, `UPDATE pages SET "title" = 'New', "subtitle" = 'Hello', "teaser" = 'Hi' WHERE "id" = 'home'`, `INSERT INTO pages VALUES ('later', 'Later', 'Filled', NULL)`, `DELETE FROM pages WHERE "id" = 'about'`]);
+      expect(lossReport(extended, plain, 0).tables).toEqual({ pages: { added: 1, changed: 1, removed: 1 } });
+    });
+
+    for (const [what, column] of Object.entries({
+      "no value": `"extra" TEXT`,
+      "the default 0": `"extra" INTEGER NOT NULL DEFAULT 0`,
+      "a negative default": `"extra" REAL DEFAULT -1.5`,
+      "a default that is a text with a quote": `"extra" TEXT DEFAULT 'it''s'`,
+      "a number as the default of a text column": `"extra" TEXT DEFAULT 5`,
+      "the default true": `"extra" INTEGER DEFAULT true`,
+      "the default null": `"extra" TEXT DEFAULT NULL`,
+    })) {
+      it(`counts nothing when such a column holds ${what} in every row`, () => {
+        const { newer, older } = both([`ALTER TABLE pages ADD COLUMN ${column}`]);
+        for (const report of [newer, older]) expect(report).toMatchObject({ identical: true, tables: {} });
+      });
+    }
+
+    it("counts the rows where a value replaced the default, an emptied one included", () => {
+      const { newer } = both([`ALTER TABLE pages ADD COLUMN "layout" TEXT DEFAULT 'wide'`, `UPDATE pages SET "layout" = NULL WHERE "id" = 'home'`, `UPDATE pages SET "layout" = 'narrow' WHERE "id" = 'about'`]);
+      expect(newer.tables).toEqual({ pages: { added: 0, changed: 2, removed: 0 } });
+    });
+
+    it("counts a value that is only as true or as false as the default", () => {
+      const { newer } = both([`ALTER TABLE pages ADD COLUMN "shown" TEXT DEFAULT true`, `ALTER TABLE pages ADD COLUMN "note" TEXT DEFAULT false`, `UPDATE pages SET "shown" = '5' WHERE "id" = 'home'`, `UPDATE pages SET "note" = 'Saved' WHERE "id" = 'about'`]);
+      expect(newer.tables).toEqual({ pages: { added: 0, changed: 2, removed: 0 } });
+    });
+
+    it("counts every row whose default is computed, since the stored value does not tell who wrote it", () => {
+      const plain = build("plain.db", [PAGES, ROWS]);
+      const extended = build("extended.db", [`CREATE TABLE pages ("id" TEXT PRIMARY KEY, "title" TEXT, "day" TEXT DEFAULT CURRENT_DATE, "kind" TEXT DEFAULT (lower('A')))`, ROWS]);
+      expect(lossReport(extended, plain, 0).tables).toEqual({ pages: { added: 0, changed: 2, removed: 0 } });
+    });
+
+    it("counts such values in a table without an id column too", () => {
+      const base = [`CREATE TABLE tags ("page" TEXT, "tag" TEXT)`, `INSERT INTO tags VALUES ('home', 'a'), ('home', 'b')`];
+      const { newer, older } = both([`ALTER TABLE tags ADD COLUMN "weight" INTEGER DEFAULT 1`, `UPDATE tags SET "weight" = 2 WHERE "tag" = 'a'`], base);
+      for (const report of [newer, older]) expect(report.tables).toEqual({ tags: { added: 0, changed: 1, removed: 0 } });
+    });
+  });
+
   describe("access tables", () => {
     const USERS = `CREATE TABLE authn_users ("id" TEXT PRIMARY KEY, "username" TEXT, "passwordHash" TEXT, "roles" TEXT, "active" INTEGER, "createdAt" REAL)`;
     const SESSIONS = `CREATE TABLE authn_sessions ("id" TEXT PRIMARY KEY, "userId" TEXT, "expiresAt" REAL)`;

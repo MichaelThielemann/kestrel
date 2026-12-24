@@ -923,7 +923,10 @@ after the stop.
 
 A release writes on its own from its start on: the outcome of a render, an index of references, a schedule that is due.
 Every rollback of an update judges what it finds table by table, with the same rule for the automatic one and for
-`update rollback`, `update abort` and `update resume`. A changed table counts as stored content unless it is one of these:
+`update rollback`, `update abort` and `update resume`. A column that only one of the two compared databases has counts as
+changed in every row where it holds a value other than its default, so a release that only adds columns changes nothing,
+while a field a person filled there does. A default that is computed, such as a date, cannot be told from a value, so it
+counts as one. A changed table counts as stored content unless it is one of these:
 
 - `authn_sessions`: a rollback ends every login session anyway.
 - `audit_entries`, while entries were only added or removed. Visitors add some without signing in, through failed logins.

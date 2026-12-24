@@ -1608,6 +1608,9 @@ section and later are checked against the rule reference.
   warning names the time where the restored state ends, also in the `warnings` of `--json`. For a script with `--answers`:
   `unreadable-current` can now be asked for a segment missing in the listing that would have appeared by the stop, and
   `unsealed-stop` is no longer asked over a replica that cannot be read.
+- `ops`: what `restore`, `update rollback` and an automatic rollback would discard includes the values of a column that only
+  one of the two compared databases has. A text a person had entered into a field the new release brought was dropped
+  without a word. A column that is empty or holds its constant default still counts as no change.
 - `ops`: a command cancelled with SIGINT or SIGTERM right before it stops the app stops nothing. `restore`,
   `backup create --freeze` and `update deploy` noticed a signal that arrived during the last checks only after the stop.
   The message now says that the app was not stopped, also after a refused question of a restore, and a deploy cancelled
