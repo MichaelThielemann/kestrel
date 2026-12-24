@@ -142,7 +142,7 @@ export async function targetOnRunner(raw: Record<string, unknown>, deps: TargetD
     const http = status === null ? "" : ` (HTTP ${status})`;
     if (result.code !== 0) return { ok: false, again: true, error: new CfApiError(`cf ${(method === "GET" ? ["curl", path] : ["curl", "-X", method, path]).join(" ")} exited with ${result.code}${http}`, [], { output: result.complaint }) };
     const body = parsedJson(text) ?? (withHeaders ? parsedJson(result.stdout) : undefined);
-    if (body === undefined) return { ok: false, again: true, error: new CfApiError(noJsonMessage(path, text, status)) };
+    if (body === undefined) return { ok: false, again: true, error: new CfApiError(noJsonMessage(path, text, status, deps.redact)) };
     const errors: unknown = Reflect.get(Object(body), "errors");
     if (Array.isArray(errors) && errors.length > 0) {
       const texts = (member: string): string[] => errors.map((e: unknown): unknown => Reflect.get(Object(e), member)).filter((t): t is string => typeof t === "string");
@@ -340,7 +340,7 @@ export async function targetOnRunner(raw: Record<string, unknown>, deps: TargetD
       }
       if (logs === null) return lines;
       if (logs.code !== 0) lines.push(`cf logs ${app} --recent exited with ${logs.code}`);
-      else for (const line of logs.stdout.split("\n").filter((l) => TEARDOWN_LINE.test(l) && FAILURE_WORD.test(l)).slice(-5)) lines.push(line.trim().slice(0, 300));
+      else for (const line of (deps.redact?.(logs.stdout) ?? logs.stdout).split("\n").filter((l) => TEARDOWN_LINE.test(l) && FAILURE_WORD.test(l)).slice(-5)) lines.push(line.trim().slice(0, 300));
       return lines;
     },
 

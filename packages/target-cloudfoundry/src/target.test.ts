@@ -382,6 +382,19 @@ describe("Cloud Foundry target", { timeout: 60_000 }, () => {
       expect(callsOf(APP_PATH, from)).toEqual([["curl", APP_PATH], ["curl", APP_PATH], ["curl", APP_PATH, "-i"]]);
     });
 
+    it("masks a secret in the page before it cuts and joins it", async () => {
+      const known = "first line of a key\nsecond line of a key";
+      const redact = (text: string): string => text.replaceAll(known, "[redacted]");
+      const t = await cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev" }, { root, clock: Date.now, redact }, { env: cf.env(process.env), pollMs: 5, retryDelaysMs: [1, 1] });
+      await t.status();
+      for (const before of ["", "x".repeat(170)]) {
+        cf.routes = [({ url }) => (url.pathname === APP_PATH ? { code: 0, stdout: `<p>${before} ${known}</p>`, stderr: "" } : undefined)];
+        const error = await failure(t.status());
+        expect(error.message).toContain("[redacted]");
+        expect(error.message).not.toContain("first line");
+      }
+    });
+
     it("names the status but quotes nothing of a JSON answer of another shape, whose values can be secret", async () => {
       const path = `/v3/apps/${API.guid}/environment_variables`;
       cf.routes.push(({ url }) => (url.pathname === path ? fakeJson({ var: SECRET }) : undefined));
@@ -707,6 +720,15 @@ describe("Cloud Foundry target", { timeout: 60_000 }, () => {
     app.logs = ["2026-11-14T10:00:01Z [APP/PROC/WEB/0] OUT listening", "2026-11-14T10:00:02Z [APP/PROC/WEB/0] ERR replication: teardown sync failed: timeout", "2026-11-14T10:00:03Z [CELL/0] OUT Stopping instance"];
     const evidence = await (await target()).stopEvidence?.();
     expect(evidence).toEqual(["2026-11-14T10:00:00Z audit.app.stop", "2026-11-14T08:00:00Z app.crash", "2026-11-14T10:00:02Z [APP/PROC/WEB/0] ERR replication: teardown sync failed: timeout"]);
+  });
+
+  it("masks a secret in a teardown line before it cuts the line", async () => {
+    cf.app(API.name).logs = [`2026-11-14T10:00:02Z [APP/PROC/WEB/0] ERR replication: teardown sync failed: ${"x".repeat(205)} ${SECRET}`];
+    const redact = (text: string): string => text.replaceAll(SECRET, "[redacted]");
+    const t = await cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev" }, { root, clock: Date.now, redact }, { env: cf.env(process.env), pollMs: 5, retryDelaysMs: [1, 1] });
+    const evidence = (await t.stopEvidence?.()) ?? [];
+    expect(evidence.join("\n")).toContain("teardown sync failed");
+    expect(evidence.join("\n")).not.toContain(SECRET.slice(0, 6));
   });
 
   describe("manifest", () => {

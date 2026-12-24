@@ -590,7 +590,8 @@ signal once more right before the stop, so one that arrived until then stops not
 
 Ctrl-C also ends the program a step runs at that moment, such as `cf`. An `update` command counts a step that fails after
 the signal as interrupted and not as failed, and prints the failure as a warning. An update whose stop began stays open,
-and the message names the command that goes on with it.
+and the message names the command that goes on with it: `update resume` in most cases, and while the app is being
+stopped only `update abort`, which starts the previous release.
 
 A second signal ends the process at once, with exit 130 after SIGINT and 143 after SIGTERM: none of this happens then, and
 the lock stays, so the next command needs `--break-lock`.

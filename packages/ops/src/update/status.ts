@@ -70,7 +70,8 @@ export function stoppedAfterRollback(ctx: Pick<UpdateContext, "envName">, what: 
  * The command run `run`, opened by `command`, needs next, or null when it needs nothing; for a run whose rollback left
  * the app stopped, a deploy of the previous release ({@link previousReleaseDeploy}); for a verified or accepted run whose retire of the previous
  * releases did not end, `update resume`. `update resume` is named only for a run it continues; a `rolling-back` run
- * whose rollback did not begin and that `update resume` does not roll back needs `update rollback`, and so does a run
+ * whose rollback did not begin and that `update resume` does not roll back, since the guard before it did not end or its
+ * verification failed after `accept`, needs `update rollback`, and so does a run
  * held after a failed verification because the replica cannot be read while no instance runs, or because the stop left
  * no seal of its own. Any other held run needs `update resume`, which verifies the release again and loses
  * nothing.

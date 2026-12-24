@@ -72,6 +72,15 @@ describe("droplets and revisions of the Cloud Foundry target", { timeout: 60_000
     expect(cf.calls.filter((call) => call.includes("DELETE"))).toHaveLength(1);
   });
 
+  it("masks a secret in the page that answers a deletion", async () => {
+    const app = cf.app(API.name);
+    const old = fake.addDroplet(app, { current: true });
+    fake.addDroplet(app, { current: true });
+    const t = await target((text) => text.replaceAll("first line\nsecond line", "[redacted]"));
+    cf.routes.unshift(({ url, method }) => (url.pathname === `/v3/droplets/${old.guid}` && method === "DELETE" ? { code: 0, stdout: "<p>first line\nsecond line</p>", stderr: "" } : undefined));
+    await expect(t.deleteDroplet(old.guid)).rejects.toThrow('answered no JSON: "<p>[redacted]</p>"');
+  });
+
   it("saves a droplet's bits into a file only this user can read and uploads them again as a new staged droplet", async () => {
     const app = cf.app(API.name);
     const old = fake.addDroplet(app, { current: true, bits: "the old release", processTypes: { web: "node server.mjs" } });

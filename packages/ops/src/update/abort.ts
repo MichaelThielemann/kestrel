@@ -38,7 +38,7 @@ export async function abort(ctx: UpdateContext, run: UpdateRun): Promise<UpdateO
   if (promoted && run.cutoverBackup !== null) {
     const manifest = await readManifest(ctx, run.cutoverBackup);
     if (manifest === null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the cutover backup ${literal(run.cutoverBackup)} of run ${literal(run.runId)} does not exist or is incomplete, so there is no state to go back to`, run.state);
-    const guarded = await guardRollback(ctx, run, manifest, "ask");
+    const guarded = await guardRollback(ctx, run, manifest, "ask", { kind: "abort" });
     if (!guarded.ok) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`not aborted: ${guarded.message}`, run.state, guarded.cause);
     ({ discarded, held } = guarded);
   }

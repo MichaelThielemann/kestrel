@@ -6,7 +6,7 @@ import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
-import { runShapeMigrations, STORAGE_VERSIONS, type BlobOps, type ModuleRun, type ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
+import { STORAGE_VERSIONS, type BlobOps, type ModuleRun, type ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { readManifest } from "../backup.ts";
 import { OpsError } from "../errors.ts";
 import { fixedText } from "../redact.ts";
@@ -16,6 +16,7 @@ import { headOf, storeResult } from "../replica.ts";
 import type { ObjectStore } from "../store.ts";
 import { runContentMigrations } from "./contentMigrations.ts";
 import { openDatabase, refuseUnsanitizedSvgs } from "./plan.ts";
+import { migrateShapes } from "./shapes.ts";
 import { releaseStorages } from "./storages.ts";
 import type { MigrateInput, MigrateResult, MigrateStep, UpdateContext } from "./types.ts";
 
@@ -119,7 +120,7 @@ async function shapeRun(ctx: UpdateContext, storages: readonly ModuleStorage[], 
   try {
     const { blobs, blobOps } = expandOnlyStore(ctx.app);
     const answers = ctx.answers.answers;
-    const report = await runShapeMigrations({ storages, db, blobs, blobOps, apply, blobWrites: true, answers, now: ctx.clock });
+    const report = await migrateShapes(ctx, { storages, db, blobs, blobOps, apply, blobWrites: true, answers, now: ctx.clock });
     if (isErr(report)) throw new OpsError(`the storage migrations of the release failed on the copy: ${report.error.message}; nothing outside the copy was removed or overwritten, so the migration starts again from the cutover backup`, 1, "storage-migrations", { cause: report.error });
     return report.value.modules;
   } finally {

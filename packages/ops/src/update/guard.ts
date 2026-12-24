@@ -16,7 +16,7 @@ import { cutoverDatabase, cutoverEntries, recordedConfiguration } from "./cutove
 import { ROLLBACK_GUARD_STEP, RUN_STEP } from "./journal.ts";
 import { sealedBeforeStops, startedPrevious, stoppedVersions } from "./previousStart.ts";
 import { replicaLag, type StartedOn } from "./replicaLag.ts";
-import type { UpdateContext, UpdateRecord, UpdateRun } from "./types.ts";
+import type { RollbackReason, UpdateContext, UpdateRecord, UpdateRun } from "./types.ts";
 import { backupHoldsFrom, compareWritten, discardedText, heldText, rowsOf, writtenRows, writtenRowsFrom, type BackupHolds, type StoppedApp, type Written } from "./written.ts";
 
 interface Discard {
@@ -237,10 +237,12 @@ async function stoppedState(ctx: UpdateContext, run: UpdateRun, manifest: Manife
  *
  * Right before the stop it records `ROLLBACK_GUARD_STEP` as started, so a process that ends before the rollback records
  * its own start leaves the run `rolling-back`, which `update rollback` continues; it records the step `done` with the
- * `pre-restore` backup, what that holds and what the release wrote, `skipped` when it ends without a rollback and the app runs (again), and
- * `failed` when it ends without a rollback and the app stays stopped. A run whose new release never started needs none of this.
+ * `reason` of the rollback that follows, the `pre-restore` backup, what that holds and what the release wrote, after
+ * which `update resume` runs that rollback, `skipped` when it ends without a rollback and the app runs (again), and
+ * `failed` when it ends without a rollback and the app stays stopped. A run whose new release never started needs none
+ * of this.
  */
-export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest: Manifest, mode: LossMode): Promise<GuardResult> {
+export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest: Manifest, mode: LossMode, reason: RollbackReason): Promise<GuardResult> {
   const discard = discardOf(run, manifest);
   if (discard === null) return { ok: true, backupId: null, neverSynced: false, discarded: "", held: "" };
   let opened = false;
@@ -262,12 +264,12 @@ export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest
         await close("skipped", { reason: why });
         return { ok: false, message: fixedText`${why}; the app was started again`, cause, runs: true, wrote };
       }
-      const reason = kept === undefined ? why : fixedText`${why}; ${await kept()}`;
+      const whole = kept === undefined ? why : fixedText`${why}; ${await kept()}`;
       if (begun && mode === "backup") {
         await close("skipped", { reason: why, ready: false });
-        return { ok: false, message: fixedText`${reason}; the app was started again and is not ready: ${messageOf(failed.error)}`, cause: cause ?? failed.error, runs: true, wrote };
+        return { ok: false, message: fixedText`${whole}; the app was started again and is not ready: ${messageOf(failed.error)}`, cause: cause ?? failed.error, runs: true, wrote };
       }
-      const message = fixedText`${reason}; starting the app again failed: ${messageOf(failed.error)}; the app may be down`;
+      const message = fixedText`${whole}; starting the app again failed: ${messageOf(failed.error)}; the app may be down`;
       await close("failed", { reason: why, appStopped: true });
       return { ok: false, message, cause: unreadable ? new OpsError(message, 1, "target", { cause: failed.error, hint: againHint }) : failed.error, runs: false, wrote };
     }
@@ -306,7 +308,7 @@ export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest
     const backupId = await backUp(state);
     const generation = state.backup.kind === "stopped" ? state.backup.seal.generation : ((await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)).at(-1)?.name ?? null);
     const rows = state.written === null ? null : writtenRows(state.written);
-    await ctx.journal.record(ROLLBACK_GUARD_STEP, "done", { phase: "rollback", backupId, generation, holds: state.holds, rows });
+    await ctx.journal.record(ROLLBACK_GUARD_STEP, "done", { phase: "rollback", ...reasonData(reason), backupId, generation, holds: state.holds, rows });
     const attempts = [...stoppedBefore(run.records), { backupId, holds: state.holds, rows }];
     return { ok: true, backupId, neverSynced: state.neverSynced, discarded: discardedText(attempts, state.report || rows === null), held: heldText(attempts) };
   } catch (caught) {
@@ -315,6 +317,9 @@ export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest
     return end(stopping ? fixedText`the rollback stopped before it changed the store: ${messageOf(error)}` : untouched, error);
   }
 }
+
+/** `reason` as the journal records it. */
+export const reasonData = (reason: RollbackReason): Record<string, string> => (reason.kind === "automatic" ? { reason: reason.kind, failure: reason.failure } : { reason: reason.kind });
 
 const finishedGuards = (records: readonly UpdateRecord[]): UpdateRecord[] => records.filter((r) => r.step === ROLLBACK_GUARD_STEP && r.state === "done");
 

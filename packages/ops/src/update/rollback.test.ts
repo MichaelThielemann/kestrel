@@ -8,6 +8,7 @@ import { Interrupt, interruptible } from "../interrupt.ts";
 import { listGenerations, markerKey } from "../replica.ts";
 import { sha256 } from "../sqlite.ts";
 import { stableList, type ObjectStore } from "../store.ts";
+import { abort } from "./abort.ts";
 import { accept } from "./accept.ts";
 import { useVirtualTime } from "./harness.fixture.ts";
 import { reportOf, ROLLBACK_GUARD_STEP, RUN_STEP } from "./journal.ts";
@@ -558,27 +559,67 @@ describe("update rollback", () => {
     return { s, runId: deployed.runId };
   }
 
-  for (const until of ["stop", "guard"] as const) {
-    it(`reads a verified run as rolling back when update rollback ended after ${until === "stop" ? "the stop" : "the safety backup"} and before the rollback began, names update rollback and refuses resume and accept`, async () => {
-      const { s, runId } = await diedInGuard(until);
+  it("reads a verified run as rolling back when update rollback ended between its stop and the safety backup, names update rollback and refuses resume and accept", async () => {
+    const { s, runId } = await diedInGuard("stop");
+    const run = await runOf(s, runId);
+    expect(run.state).toBe("rolling-back");
+    expect(resumeAction(run)).toBeNull();
+    expect(nextCommand(run, "update deploy")).toBe(`kestrel update rollback --env prod --run ${runId}`);
+    const resumed = await continueRun(s, runId, "update resume");
+    expect(await resume(resumed.ctx, resumed.run)).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
+    const accepting = await continueRun(s, runId, "update accept");
+    const refused = await accept(accepting.ctx, accepting.run);
+    expect(refused).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
+    expect(refused.message).toContain("only a verified deploy can be accepted");
+
+    const { ctx, run: again } = await continueRun(s, runId, "update rollback", { yes: false });
+    const outcome = await rollbackCommand(ctx, again);
+    expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "rolled-back" });
+    expect((await s.h.target.status()).state).toBe("started");
+    expect(s.h.target.release.runtime).toBe("6.0.0");
+  });
+
+  for (const command of ["update resume", "update rollback", "update abort"] as const) {
+    it(`reads a verified run as rolling back when update rollback ended between its safety backup and the rollback, names update resume, and ${command} finishes it`, async () => {
+      const { s, runId } = await diedInGuard("guard", true);
       const run = await runOf(s, runId);
       expect(run.state).toBe("rolling-back");
-      expect(resumeAction(run)).toBeNull();
-      expect(nextCommand(run, "update deploy")).toBe(`kestrel update rollback --env prod --run ${runId}`);
-      const resumed = await continueRun(s, runId, "update resume");
-      expect(await resume(resumed.ctx, resumed.run)).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
+      expect(resumeAction(run)).toBe("rollback");
+      expect(nextCommand(run, "update deploy")).toBe(`kestrel update resume --env prod --run ${runId}`);
       const accepting = await continueRun(s, runId, "update accept");
-      const refused = await accept(accepting.ctx, accepting.run);
-      expect(refused).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
-      expect(refused.message).toContain("only a verified deploy can be accepted");
+      expect(await accept(accepting.ctx, accepting.run)).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
 
-      const { ctx, run: again } = await continueRun(s, runId, "update rollback", { yes: false });
-      const outcome = await rollbackCommand(ctx, again);
+      const { ctx, run: again } = await continueRun(s, runId, command, { yes: false, answers: command === "update resume" ? {} : { "rollback-accepted": "prod" } });
+      const outcome = await { "update resume": resume, "update rollback": rollbackCommand, "update abort": abort }[command](ctx, again);
       expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "rolled-back" });
       expect((await s.h.target.status()).state).toBe("started");
       expect(s.h.target.release.runtime).toBe("6.0.0");
+      const after = await runOf(s, runId);
+      expect(after.records.filter((r) => r.step === "rollback" && r.state === "started").map((r) => r.data.reason)).toEqual([command === "update abort" ? "abort" : "requested"]);
+      if (command === "update resume") expect(after.records.filter((r) => r.step === ROLLBACK_GUARD_STEP).map((r) => r.state)).toEqual(["started", "done"]);
     });
   }
+
+  it("lets a later verified deploy read rolled back when update resume runs the rollback of an accepted run whose safety backup was finished", async () => {
+    const s = await scenario();
+    const first = await deployUntil(s, "retire");
+    await acceptRun(s, first.runId);
+    const second = await deployUntil(s, "retire");
+    const { ctx, run } = await continueRun(s, first.runId, "update rollback", {
+      answers: { "unsealed-stop": "accept", "rollback-accepted": "prod" },
+      steps: { rollback: async () => Promise.reject(new Error("the process ended")) },
+    });
+    await rollbackCommand(ctx, run);
+    const superseded = (await runOf(s, second.runId)).records.find((r) => r.step === "superseded");
+    expect(superseded).toBeDefined();
+    if (superseded !== undefined) await s.h.store.delete(LOCATION + keys.journal(second.runId, superseded.seq, superseded.step, superseded.state));
+    expect((await runOf(s, second.runId)).state).toBe("verified");
+
+    const resumed = await continueRun(s, first.runId, "update resume", { answers: {} });
+    const outcome = await resume(resumed.ctx, resumed.run);
+    expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "rolled-back" });
+    expect((await runOf(s, second.runId)).state).toBe("rolled-back");
+  });
 
   it("keeps the run rolling back when a second update rollback is refused after a guard that never closed and the app is still stopped", async () => {
     const { s, runId } = await diedInGuard("stop", true);

@@ -57,6 +57,16 @@ describe("the configuration of a Cloud Foundry app", { timeout: 60_000 }, () => 
     expect(argvText()).not.toContain(SECRET);
   });
 
+  it("masks a secret in a page that answers the changed variables", async () => {
+    const recorded = await (await target()).readConfiguration(new Set(["API_TOKEN"]));
+    cf.app(API.name).env.KESTREL_MIGRATIONS = "check";
+    stop();
+    const known = `${SECRET}\n${DEVICE}`;
+    const t = await cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev" }, { root, clock: Date.now, redact: (text) => text.replaceAll(known, "[redacted]") }, { env: cf.env({ ...process.env }), pollMs: 5, retryDelaysMs: [1, 1] });
+    cf.routes.unshift(({ url, method }) => (url.pathname.endsWith("/environment_variables") && method === "PATCH" ? { code: 0, stdout: `<p>${known}</p>`, stderr: "" } : undefined));
+    await expect(t.restoreConfiguration(recorded)).rejects.toThrow('/environment_variables answered no JSON: "<p>[redacted]</p>"');
+  });
+
   it("puts a recorded configuration back verbatim while the app is stopped and reports a rotated secret as unrestorable", async () => {
     const t = await target();
     const recorded = await t.readConfiguration(new Set(["API_TOKEN"]));

@@ -12,13 +12,14 @@ import { stopTarget } from "../stop.ts";
 import { stableList, type ObjectInfo } from "../store.ts";
 import { releaseUpdatePin } from "./cleanup.ts";
 import { cutoverDatabase, cutoverEntries, recordedConfiguration } from "./cutover.ts";
-import { guardRollback } from "./guard.ts";
+import { guardRollback, reasonData } from "./guard.ts";
 import { holdsUpdatePin } from "./savedCode.ts";
-import { continueJournal, listUpdateRuns, readUpdateRun, reportOf } from "./journal.ts";
+import { readUpdateRun, reportOf } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
 import { sealedBeforeStops, stoppedVersions, type StartedPrevious } from "./previousStart.ts";
 import { runtimeOf } from "./plan.ts";
 import { stoppedAfterRollback } from "./status.ts";
+import { laterDeploys, recordSuperseded } from "./superseded.ts";
 import type { ConfigurationRestore, ReadyProbe, RecordedConfiguration } from "./target.ts";
 import { OPEN_STATES, UPDATE_EXIT, type DerivedReport, type RollbackReason, type RollbackResult, type RollbackStep, type UpdateContext, type UpdateExitCode, type UpdateOutcome, type UpdateRecord, type UpdateRun, type UpdateRunState } from "./types.ts";
 import { fixedText, literal } from "../redact.ts";
@@ -206,15 +207,22 @@ async function rollBackStopped(ctx: UpdateContext, run: UpdateRun, manifest: Man
   await record(ctx, "start", "started", { generation: promoted.generation });
   progress.started = true;
   await startTarget(ctx);
+  let verified: Record<string, unknown>;
   try {
-    await record(ctx, "rollback-verify", "done", await verifyPrevious(ctx, promoted));
+    verified = await verifyPrevious(ctx, promoted);
   } catch (error) {
     await recordFailure(ctx, "rollback-verify", { message: messageOf(error) });
     throw error;
   }
-  if (await releaseUpdatePin(ctx, manifest.id, run.runId)) await record(ctx, "unpin", "done", { backupId: manifest.id });
-  await record(ctx, "rollback", "done", { ended: "previous-release", generation: promoted.generation });
+  await concludeRollback(ctx, run, promoted.generation, verified);
   return { ...result, ended: "previous-release" };
+}
+
+async function concludeRollback(ctx: UpdateContext, run: UpdateRun, generation: string, verified: Record<string, unknown>): Promise<void> {
+  const released = run.cutoverBackup !== null && (await releaseUpdatePin(ctx, run.cutoverBackup, run.runId));
+  await record(ctx, "rollback-verify", "done", { phase: "rollback", ...verified });
+  if (released) await record(ctx, "unpin", "done", { backupId: run.cutoverBackup });
+  await record(ctx, "rollback", "done", { ended: "previous-release", generation });
 }
 
 /**
@@ -229,7 +237,8 @@ async function rollBackStopped(ctx: UpdateContext, run: UpdateRun, manifest: Man
  * configuration verbatim, without a question; makes the previous droplet current (uploading its saved bits when it
  * was deleted); starts it and verifies it: readiness, and provenance through `applied.json`. Without a previous droplet or its bits the rollback
  * ends with the app stopped on the cutover state (`ended: "stopped"`); once the previous release runs verified, the
- * run's update pin on the cutover backup is released. A run that stopped the app but has no cutover
+ * run's update pin on the cutover backup is released, and only then the journal closes the rollback, so a signal that
+ * arrives before the release leaves it to `update resume`. A run that stopped the app but has no cutover
  * backup yet promoted nothing: its rollback makes the previous droplet current, starts it on the unchanged replica and
  * checks its readiness. It refuses instead while the app's current droplet is the one the run staged, or while the
  * newest generation carries an `origin.json` of kind `upgrade` that no `applied.json` acknowledges.
@@ -243,7 +252,7 @@ export async function rollback(ctx: UpdateContext, run: UpdateRun, reason: Rollb
   const manifest = await readManifest(ctx, run.cutoverBackup);
   if (manifest === null) throw new OpsError(fixedText`the cutover backup ${literal(run.cutoverBackup)} of run ${literal(run.runId)} does not exist or is incomplete`, 1, run.cutoverBackup);
   await checkBackupSite(ctx, manifest);
-  await record(ctx, "rollback", "started", { phase: "rollback", reason: reason.kind, ...(reason.kind === "automatic" ? { failure: reason.failure } : {}), cutoverBackup: manifest.id });
+  await record(ctx, "rollback", "started", { phase: "rollback", ...reasonData(reason), cutoverBackup: manifest.id });
   const progress = { started: false };
   try {
     await checkClockForPromotion(ctx);
@@ -266,15 +275,15 @@ export async function rollback(ctx: UpdateContext, run: UpdateRun, reason: Rollb
 export async function finishStartedRollback(ctx: UpdateContext, run: UpdateRun, started: StartedPrevious): Promise<Pick<RollbackResult, "ended" | "generation"> | null> {
   const status = await ctx.target.status();
   if (status.state !== "started" || status.instances === 0 || started.droplet === null || (await ctx.target.currentDroplet()) !== started.droplet) return null;
+  let verified: Record<string, unknown>;
   try {
     if (!(await ctx.target.waitReady(ctx.readyTimeoutMs))) throw new OpsError(`the previous release did not become ready within ${Math.round(ctx.readyTimeoutMs / 1000)} s: its readiness check did not pass`, 1, "target", { hint: READY_HINT });
-    await record(ctx, "rollback-verify", "done", { phase: "rollback", ...(await verifyPrevious(ctx, started)) });
+    verified = await verifyPrevious(ctx, started);
   } catch (error) {
     await recordFailure(ctx, "rollback-verify", { phase: "rollback", message: messageOf(error) });
     throw error;
   }
-  if (run.cutoverBackup !== null && (await releaseUpdatePin(ctx, run.cutoverBackup, run.runId))) await record(ctx, "unpin", "done", { backupId: run.cutoverBackup });
-  await record(ctx, "rollback", "done", { ended: "previous-release", generation: started.generation });
+  await concludeRollback(ctx, run, started.generation, verified);
   return { ended: "previous-release", generation: started.generation };
 }
 
@@ -293,7 +302,7 @@ async function promotedInPlace(ctx: UpdateContext, run: UpdateRun): Promise<stri
 }
 
 async function restartPrevious(ctx: UpdateContext, run: UpdateRun, reason: RollbackReason): Promise<RollbackResult> {
-  await record(ctx, "rollback", "started", { phase: "rollback", reason: reason.kind, ...(reason.kind === "automatic" ? { failure: reason.failure } : {}), cutoverBackup: null });
+  await record(ctx, "rollback", "started", { phase: "rollback", ...reasonData(reason), cutoverBackup: null });
   try {
     const promoted = await promotedInPlace(ctx, run);
     if (promoted !== null) throw new OpsError(fixedText`run ${literal(run.runId)} shows no cutover backup, but ${promoted}; the previous release does not start on it; once the journal lists the cutover backup, update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} rolls back to it`, 1, "rollback");
@@ -328,18 +337,6 @@ async function outcome(ctx: UpdateContext, runId: string, exitCode: UpdateExitCo
 
 const ROLLBACK_FROM: ReadonlySet<UpdateRunState> = new Set(["down", "verifying", "halted", "verified", "accepted", "rolling-back"]);
 
-async function laterDeploys(ctx: UpdateContext, run: UpdateRun): Promise<UpdateRun[]> {
-  const listed = await listUpdateRuns(ctx, ctx.envName);
-  const at = listed.findIndex((entry) => entry.runId === run.runId);
-  const later: UpdateRun[] = [];
-  for (const entry of listed.slice(at + 1)) {
-    if (entry.command !== "update deploy") continue;
-    const other = await readUpdateRun(ctx, entry.runId);
-    if (other.state !== "untouched" && other.state !== "rolled-back" && other.state !== "aborted") later.push(other);
-  }
-  return later;
-}
-
 async function supersededRefusal(ctx: UpdateContext, run: UpdateRun, later: readonly UpdateRun[]): Promise<string | null> {
   const open = later.find((other) => OPEN_STATES.has(other.state));
   if (open !== undefined) return fixedText`update run ${literal(open.runId)}, a later deploy, is ${literal(open.state)}; finish it first`;
@@ -364,9 +361,9 @@ export async function rollbackCommand(ctx: UpdateContext, run: UpdateRun): Promi
   const later = await laterDeploys(ctx, run);
   const superseded = await supersededRefusal(ctx, run, later);
   if (superseded !== null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`refusing to roll back run ${literal(run.runId)}: ${superseded}`, run.state);
-  const guarded = await guardRollback(ctx, run, manifest, "ask");
+  const guarded = await guardRollback(ctx, run, manifest, "ask", { kind: "requested" });
   if (!guarded.ok) return outcome(ctx, run.runId, UPDATE_EXIT.refused, guarded.message, run.state, guarded.cause);
-  for (const other of later) await continueJournal(ctx, other).record("superseded", "done", { phase: "rollback", by: run.runId, cutoverBackup: manifest.id });
+  await recordSuperseded(ctx, run, later);
   try {
     const result = await ctx.steps.rollback(ctx, run, { kind: "requested" });
     if (result.ended === "stopped") return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`${stoppedAfterRollback(ctx, fixedText`run ${literal(run.runId)} was rolled back to the cutover backup ${literal(manifest.id)}`, run.versions?.from ?? null)}${guarded.discarded}`, "rolled-back");

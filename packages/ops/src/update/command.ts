@@ -115,9 +115,9 @@ async function openRun(ctx: UpdateContext, requested: string | null): Promise<Up
   return run;
 }
 
-async function endedBy(ctx: UpdateContext, caught: unknown): Promise<unknown> {
+async function endedBy(ctx: UpdateContext, caught: unknown, journaled: boolean): Promise<unknown> {
   const error = await failureOf(ctx, caught);
-  if (!(error instanceof Interrupted) || error.message !== new Interrupted(error.signal).message) return error;
+  if (!journaled || !(error instanceof Interrupted) || error.message !== new Interrupted(error.signal).message) return error;
   const run = await readUpdateRun(ctx, ctx.run.id).catch(() => null);
   const next = run === null || resumeAction(run) === null ? null : nextCommand(run, "update deploy");
   return run === null || next === null ? error : new Interrupted(error.signal, fixedText`update run ${literal(run.runId)} is ${literal(run.state)}; ${next} goes on from there`);
@@ -239,7 +239,7 @@ export async function runUpdate(argv: readonly string[], options: RunOptions = {
     emit(schema, { ok: outcome.exitCode === 0, ...document, ...(receipt === null ? {} : { receipt }) });
     return outcome.exitCode;
   } catch (caught) {
-    const error = ctx === null ? caught : await endedBy(ctx, caught);
+    const error = ctx === null ? caught : await endedBy(ctx, caught, journaled);
     const { message, element, exitCode } = reportFailure(out, error, `update ${sub}`);
     if (ctx !== null && journaled) await ctx.journal.finish(false, { message }).catch(() => undefined);
     const report = ctx !== null && journaled ? await readUpdateRun(ctx, ctx.run.id).then(reportOf).catch(() => null) : null;

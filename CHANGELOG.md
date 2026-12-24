@@ -2085,12 +2085,22 @@ section and later are checked against the rule reference.
   stop of the app `kestrel update resume` continues that run. Ctrl-C, which ended the release too, counted as a failed step
   there, so `update resume` rolled back, and a `SIGTERM` took effect only once the local start was over.
 - `kestrel-ops`: Ctrl-C while an update waits for a program of the platform, such as `cf`, leaves the run open for
-  `kestrel update resume` or `abort`. The terminal ends that program as well, which counted as a failed step: the deploy
-  announced a rollback, and `update resume` rolled back. In every `update` command a signal now decides over the failure
-  of the step it arrives in; the failure is printed as a warning, and the message names the command that goes on.
+  `kestrel update resume` or `abort`, while the app is being stopped for `abort` alone. The terminal ends that program
+  as well, which counted as a failed step: the deploy announced a rollback, and `update resume` rolled back. In every
+  `update` command a signal now decides over the failure of the step it arrives in; the failure is printed as a warning,
+  and the message names the command that goes on.
 - `kestrel-ops`: a signal that arrived while an update saved the code of the previous release, or while a rollback read
   the seal of the stopped app, was lost. The update then deleted the previous release without having saved its code, so a
   rollback would have left the app stopped, and the rollback ran on.
+- `kestrel-ops`: a signal during the storage migrations of an update no longer counts as a failed migration. The deploy
+  and `update resume` rolled back, and `update prepare` and the gate reported a migration that failed.
+- `kestrel-ops`: a rollback that a signal ends after its `pre-restore` backup and before its first step is finished by
+  `kestrel update resume`, for which it has no question while the app is still stopped as that backup found it. The
+  message named `update resume`, which refused with "there is nothing to resume"; only `update rollback` and `update abort`
+  went on. A signal right after the previous release was verified left the run `rolled-back` with the cutover backup pinned
+  for ever, and named `update resume` as well.
+- `kestrel-ops`: an `update` command that continues a run ends at once when a signal arrives before it opened that run;
+  it went on reading the journal for about a minute.
 - `replication-sqlite`, `backup-blobstore`, `media-default`, `images-default`, `delivery-static`: a local start of a release
   leaves the blob store of the deployed app alone when the configuration names that store directly. Replication restored
   from it, wrote its site marker, a snapshot and a seal there, so the next start of the app could be refused, and a store
@@ -2099,6 +2109,9 @@ section and later are checked against the rule reference.
   `replication` and `backup` that reach the store answer 503 with `details.reason: "local-start"` in a local start.
 - `kestrel-ops`: the refusal that quotes the last output of a local start masks the values of its secret variables, those
   the host or `update.secretEnvNames` lists and those whose name contains `SECRET`, `TOKEN`, `PASSWORD`, `KEY` or `HASH`.
+  A value of several lines, such as a private key, is masked line by line as well.
+- `kestrel-target-cloudfoundry`: an answer of the platform that is no JSON and the teardown lines of the app's log are
+  masked before they are cut to length, so no first part of a secret stays readable.
 - `images-default`: a picture that is removed right after its upload no longer leaves a failed event.
   `images.generate`, run by the event of the upload, ended with `NOT_FOUND` for the removed file, was retried, and its
   row stayed `dead` in `events-queue`. A run an event started now answers `{ items: [] }` for such an id, as for one in

@@ -55,19 +55,19 @@ export async function curlWithBody(session: CfSession, path: string, method: str
       throw error instanceof CfUnfinished ? new CfApiError(error.message, [], { cause: error }) : error;
     });
     if (result.code !== 0) throw new CfApiError(`cf curl -X ${method} ${path} exited with ${result.code}; what cf said is not shown, since the request can hold values of the app`);
-    return parseAnswer(path, result.stdout);
+    return parseAnswer(path, result.stdout, session.deps.redact);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 }
 
-function parseAnswer(path: string, stdout: string): unknown {
+function parseAnswer(path: string, stdout: string, redact: CfSession["deps"]["redact"]): unknown {
   if (stdout.trim() === "") return null;
   let answer: unknown;
   try {
     answer = JSON.parse(stdout);
   } catch {
-    throw new CfApiError(noJsonMessage(path, stdout, null));
+    throw new CfApiError(noJsonMessage(path, stdout, null, redact));
   }
   const errors: unknown = Reflect.get(Object(answer), "errors");
   if (Array.isArray(errors) && errors.length > 0) {
@@ -111,7 +111,7 @@ export async function deleteDroplet(session: CfSession, guid: string): Promise<v
     throw error instanceof CfUnfinished ? new CfApiError(error.message, [], { cause: error }) : error;
   });
   if (result.code !== 0) throw new CfApiError(`cf curl -X DELETE ${path} exited with ${result.code}`, [], { output: result.complaint });
-  parseAnswer(path, result.stdout);
+  parseAnswer(path, result.stdout, session.deps.redact);
   const deadline = session.deps.clock() + 120_000;
   for (;;) {
     const gone = await session.api(path, currentSchema).then(

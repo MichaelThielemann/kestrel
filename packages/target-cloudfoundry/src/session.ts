@@ -23,10 +23,11 @@ const EXCERPT_LENGTH = 200;
  * The error message for a `cf curl` of `path` whose answer `body` is no JSON, such as the error page of a gateway in
  * front of the API: the HTTP status when it is known and the first 200 characters of the body, with its whitespace
  * collapsed. A body that begins like JSON, with `{` or `[`, is only counted, never quoted: a cut-off JSON answer can
- * hold the values of the app's variables.
+ * hold the values of the app's variables. `redact` masks the whole body before anything is cut or collapsed, so no part
+ * of a secret it knows stays.
  */
-export function noJsonMessage(path: string, body: string, status: number | null): string {
-  const trimmed = body.trim();
+export function noJsonMessage(path: string, body: string, status: number | null, redact: (text: string) => string = (whole) => whole): string {
+  const trimmed = redact(body).trim();
   const answered = `cf curl ${path} answered no JSON${status === null ? "" : ` (HTTP ${status})`}`;
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) return `${answered}: ${trimmed.length} characters that begin like JSON but do not parse`;
   const excerpt = trimmed.replaceAll(/\s+/g, " ").slice(0, EXCERPT_LENGTH);

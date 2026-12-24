@@ -327,6 +327,36 @@ describe("update resume", () => {
     expect(outcome.message).not.toContain("pages (");
   });
 
+  it("runs the abort that ended after its safety backup, without the question it had already answered", async () => {
+    const { s, runId } = await previousReleaseStarted();
+    const again = await continueRun(s, runId, "update abort", { answers: { "unsealed-stop": "accept", "rollback-accepted": "prod" }, steps: { rollback: async () => Promise.reject(new Error("the process was killed")) } });
+    const failed = await abort(again.ctx, again.run);
+    expect(failed, failed.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
+    s.h.target.release.ready = "ready";
+    const { ctx, run } = await continueRun(s, runId, "update resume", { answers: {} });
+    const outcome = await resume(ctx, run);
+    expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "rolled-back" });
+    const { records } = await runOf(s, runId);
+    expect(records.filter((r) => r.step === "rollback" && r.state === "started").map((r) => r.data.reason)).toEqual(["requested", "abort"]);
+    expect(records.at(-1)).toMatchObject({ step: "abort", state: "done" });
+  });
+
+  it("asks before it rolls back again over a previous release that ended before its first sync", async () => {
+    const s = await createScenario({ from: { renders: false, ready: "forbidden" } });
+    scenarios.push(s);
+    const previous = s.h.target.release;
+    const deployed = await deployUntil(s, "start");
+    previous.syncs = 0;
+    const first = await continueRun(s, deployed.runId, "update rollback");
+    expect(await rollbackCommand(first.ctx, first.run)).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
+    expect(s.h.target.release).toBe(previous);
+    s.h.target.kill();
+    const { ctx, run } = await continueRun(s, deployed.runId, "update resume", { answers: {} });
+    const outcome = await resume(ctx, run);
+    expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
+    expect(outcome.message).toContain('"unsealed-stop" needs an answer');
+  });
+
   it("keeps the previous release running and refuses when a resumed rollback still cannot verify it", async () => {
     const { s, runId } = await previousReleaseStarted();
     const { ctx, run } = await continueRun(s, runId, "update resume");

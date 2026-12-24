@@ -28,10 +28,11 @@ async function cleanState(h: Harness): Promise<void> {
 }
 
 describe("SIGINT and SIGTERM", () => {
-  it("are known to a step that failed right before the process handles them, and end it once", async () => {
+  it("are known to a step that failed shortly before they reach the process, and end it once", async () => {
     const interrupt = new Interrupt();
     expect(await interrupt.arrived()).toBeNull();
     const failed = interrupt.arrived();
+    await new Promise((done) => setTimeout(done, 20));
     interrupt.receive("SIGINT");
     expect(await failed).toMatchObject({ name: "Interrupted", signal: "SIGINT" });
     expect(await interrupt.arrived()).toBeNull();

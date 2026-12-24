@@ -1,7 +1,7 @@
 import { copyFileSync } from "node:fs";
 import { failure, err, isErr } from "@michaelthielemann/kestrel-contracts/errors";
 import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
-import { runShapeMigrations, type BlobOps } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
+import type { BlobOps } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { failureOf } from "../context.ts";
 import { describeFailure, messageOf, OpsError } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
@@ -16,6 +16,7 @@ import { updateKeys } from "./layout.ts";
 import { UNCHECKED_READINESS, unreachableReadiness } from "./gate.ts";
 import { refuseNamedContent } from "./instanceStateTables.ts";
 import { computePlan, openDatabase, pendingStorage, planHash, replicaCopy, runtimeOf } from "./plan.ts";
+import { migrateShapes } from "./shapes.ts";
 import { releaseStorages } from "./storages.ts";
 import { UPDATE_EXIT, type PREPARE_STEPS, type Rehearsal, type RehearsalCheck, type UpdateContext, type UpdateOutcome, type UpdatePlan, type UpdateReceipt } from "./types.ts";
 import { outcomeOf } from "./outcome.ts";
@@ -119,9 +120,9 @@ async function rehearseStorage(ctx: UpdateContext, plan: UpdatePlan, database: s
   const blobOps = overlayOps(store);
   const db = await openDatabase(ctx, database);
   try {
-    const applied = await runShapeMigrations({ storages, db, blobs, blobOps, apply: true, blobWrites: true, answers: ctx.answers.answers, now: ctx.clock });
+    const applied = await migrateShapes(ctx, { storages, db, blobs, blobOps, apply: true, blobWrites: true, answers: ctx.answers.answers, now: ctx.clock });
     if (isErr(applied)) return { name: "storage-migrations", ok: false, detail: applied.error.message };
-    const left = await runShapeMigrations({ storages, db, blobs, blobOps, apply: false, blobWrites: false, answers: ctx.answers.answers, now: ctx.clock });
+    const left = await migrateShapes(ctx, { storages, db, blobs, blobOps, apply: false, blobWrites: false, answers: ctx.answers.answers, now: ctx.clock });
     if (isErr(left)) return { name: "storage-migrations", ok: false, detail: left.error.message };
     const pending = pendingStorage(left.value.modules);
     const notes = applied.value.modules.flatMap((m) => m.migrations.flatMap((r) => r.outcome?.notes ?? []));

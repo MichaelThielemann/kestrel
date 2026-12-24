@@ -156,7 +156,7 @@ export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
     flow = { plan, from: plan.versions.from, pin: pinsCutover(plan), staged: staged.droplet, stoppedAt, sealedBefore, cutoverBackup: null, promoted: null, startedAt: null };
   } catch (caught) {
     const error = await failureOf(ctx, caught);
-    if (error instanceof Interrupted && stopBegun) throw new Interrupted(error.signal, fixedText`the stop began, so the app may be stopped; ${abortEndsRun(ctx)}`);
+    if (error instanceof Interrupted && stopBegun) throw new Interrupted(error.signal, fixedText`the stop began, so the app may be stopped and update resume cannot continue the run; ${abortEndsRun(ctx)}`);
     if (stopBegun) return failedStop(ctx, error);
     await record(ctx, step, "failed", { error: messageOf(error) }).catch(() => undefined);
     if (error instanceof Interrupted) throw new Interrupted(error.signal, fixedText`the app was not stopped, and production is unchanged`);

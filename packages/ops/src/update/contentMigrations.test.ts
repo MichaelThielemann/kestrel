@@ -197,6 +197,19 @@ describe("content migrations through a local start of the release", () => {
     expect(ctx.redactor.apply("of-the-environment of-the-host")).toBe("of-the-environment of-the-host");
   });
 
+  it("masks a secret of several lines in the output it quotes, whole, quoted and line by line", async () => {
+    const lines = ["-----BEGIN PRIVATE KEY-----", "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC", "BKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj", "AgMBAAE=", "-----END PRIVATE KEY-----"];
+    const { h, database, blobsDir } = setup({ SIGNING_KEY: lines.join("\n") });
+    for (const printed of ["process.env.SIGNING_KEY", "JSON.stringify(process.env.SIGNING_KEY)", 'process.env.SIGNING_KEY.split("\\n").map((line) => "    " + line).join("\\n")', '"x".repeat(7980) + "\\n" + process.env.SIGNING_KEY + "\\n" + "y".repeat(7990) + "\\nlast"', 'process.env.SIGNING_KEY.split("\\n")[1] + "y".repeat(7980)']) {
+      writeFileSync(join(h.releaseDir, "stand-in.mjs"), `console.error("cannot sign with " + ${printed}); process.exit(1);`);
+      const error: unknown = await runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"] }).catch((caught: unknown) => caught);
+      const message = error instanceof OpsError ? error.message : "";
+      expect(message, printed).toContain("its last output: ");
+      for (const line of lines.filter((l) => l.length >= 16)) for (const part of [line.slice(0, 16), line.slice(-16)]) expect(message, printed).not.toContain(part);
+      if (!printed.includes("split")) expect(message, printed).not.toContain("AgMBAAE=");
+    }
+  });
+
   it("names another process that answered in place of the release as the cause of a migration that is missing", async () => {
     const { h, database, blobsDir, ports } = setupTaken(0, "ends", NEVER_LISTENS);
     const run = runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"] }).catch((caught: unknown) => caught);

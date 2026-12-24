@@ -1,6 +1,8 @@
 import type { ObjectStore } from "./store.ts";
 import { fixedText, literal } from "./redact.ts";
 
+const ARRIVAL_MS = 100;
+
 /** Where a run listens for SIGINT and SIGTERM; `process` unless a test hands in another emitter. */
 export interface SignalSource {
   on(signal: "SIGINT" | "SIGTERM", listener: () => void): unknown;
@@ -70,12 +72,30 @@ export class Interrupt {
 
   /**
    * What {@link Interrupt.check} would throw, for a step that has just failed; null when it would pass. Ctrl-C ends the
-   * program a step runs as well, and the end of that program can be reported right before the signal, so this waits for
-   * what the process has already received.
+   * program a step runs as well, and the end of that program can be reported before the signal reaches this
+   * process, so this waits a tenth of a second for it.
    */
   async arrived(): Promise<Interrupted | null> {
-    await new Promise<void>((done) => setImmediate(done));
+    if (!this.signal.aborted) {
+      await new Promise<void>((done) => {
+        const timer = setTimeout(done, ARRIVAL_MS);
+        this.signal.addEventListener("abort", () => {
+          clearTimeout(timer);
+          done();
+        }, { once: true });
+      });
+    }
     return this.#raise();
+  }
+
+  /**
+   * {@link Interrupted} once a signal arrived, also after {@link Interrupt.check} threw it, for a caller whose store
+   * calls answer with a failure where the store throws, so that throw did not reach it; null without a signal.
+   */
+  received(): Interrupted | null {
+    if (this.#received === null) return null;
+    this.#raised = true;
+    return new Interrupted(this.#received);
   }
 
   /** Settles like `answer`, or rejects with {@link Interrupted} when a signal arrives first. */

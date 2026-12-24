@@ -50,7 +50,7 @@ describe.concurrent("Ctrl-C in the terminal while a program of the platform runs
     expect(staged?.output).toContain("error: interrupted by SIGINT; the app was not stopped, and production is unchanged\n");
     expect(stopped).toMatchObject({ code: 1, state: "deploying", app: "STARTED", release: "6.0.0" });
     expect(failed(stopped)).toEqual([]);
-    expect(stopped?.output).toContain(`error: interrupted by SIGINT; the stop began, so the app may be stopped; update abort --env prod --run ${stopped?.runId} starts the previous release and ends the run`);
+    expect(stopped?.output).toContain(`error: interrupted by SIGINT; the stop began, so the app may be stopped and update resume cannot continue the run; update abort --env prod --run ${stopped?.runId} starts the previous release and ends the run`);
     expect(aborted).toMatchObject({ code: 1, state: "deploying" });
     expect(aborted?.output).toContain(`the abort could not start the previous release, so the app may be down: interrupted by SIGINT; update abort --env prod --run ${stopped?.runId} tries it again\n`);
     expect(again).toMatchObject({ code: 0, state: "aborted", app: "STARTED", release: "6.0.0" });

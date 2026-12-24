@@ -1,10 +1,11 @@
-import { retirePending, RUN_STEP } from "./journal.ts";
+import { retirePending, ROLLBACK_GUARD_STEP, RUN_STEP } from "./journal.ts";
 import type { UpdateRecord, UpdateRun } from "./types.ts";
 
 /**
- * What `update resume` does with a run: `retire` retires the previous releases again, `rollback` runs a rollback that
- * began again, `rollback-failed-verify` and `rollback-failed-step` roll back a run whose verification or whose step
- * after the stop failed before its rollback began, `verify` verifies a halted run again, `deploy` continues a deploy.
+ * What `update resume` does with a run: `retire` retires the previous releases again, `rollback` runs a rollback again
+ * that began, or the one a finished guard was followed by, `rollback-failed-verify` and `rollback-failed-step` roll back
+ * a run whose verification or whose step after the stop failed before its rollback began, `verify` verifies a halted run
+ * again, `deploy` continues a deploy.
  */
 export type ResumeAction = "retire" | "rollback" | "rollback-failed-verify" | "rollback-failed-step" | "verify" | "deploy";
 
@@ -20,6 +21,15 @@ export function begunRollback(run: Pick<UpdateRun, "records">): UpdateRecord | u
 }
 
 /**
+ * The last {@link ROLLBACK_GUARD_STEP} of `run` after its last `accept` when it ended `done` and no rollback began after
+ * it: the app is stopped and backed up, and what the rollback discards is accepted. Undefined otherwise.
+ */
+export function passedGuard(run: Pick<UpdateRun, "records">): UpdateRecord | undefined {
+  const last = afterLastAccept(run).filter((r) => r.step === ROLLBACK_GUARD_STEP || (r.step === "rollback" && r.state === "started")).at(-1);
+  return last?.step === ROLLBACK_GUARD_STEP && last.state === "done" ? last : undefined;
+}
+
+/**
  * The failure of the last deploy step of `run`, as `<step>: <error>`, when the run is `down` or `verifying` and that
  * step failed after the stop; null otherwise.
  */
@@ -32,13 +42,14 @@ export function failedAfterStop(run: Pick<UpdateRun, "state" | "records">): stri
 
 /**
  * The action `update resume` takes on `run`, or null when it refuses with nothing to resume: a `rolling-back` run
- * whose rollback did not begin is resumed only when its verification failed and it was never accepted.
+ * whose rollback did not begin is resumed only once the guard before it is done ({@link passedGuard}), or when its
+ * verification failed and it was never accepted.
  */
 export function resumeAction(run: Pick<UpdateRun, "state" | "records">): ResumeAction | null {
   if (retirePending(run)) return "retire";
   switch (run.state) {
     case "rolling-back": {
-      if (begunRollback(run) !== undefined) return "rollback";
+      if (begunRollback(run) !== undefined || passedGuard(run) !== undefined) return "rollback";
       const since = afterLastAccept(run);
       const verifyFailed = since.some((r) => r.step === "verify" && r.state === "done" && (r.phase === "deploy" || r.phase === "verify") && r.data.verdict === "failed");
       return verifyFailed && since.length === run.records.length ? "rollback-failed-verify" : null;

@@ -1,0 +1,280 @@
+import { EventEmitter } from "node:events";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ok } from "@michaelthielemann/kestrel";
+import type { ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
+import { LOCATION, PREFIXES } from "../harness.fixture.ts";
+import { jsonBytes } from "../layout.ts";
+import type { ObjectStore } from "../store.ts";
+import { runUpdate } from "./command.ts";
+import type { FakeUpdateTarget } from "./fakeUpdateTarget.fixture.ts";
+import { createUpdateHarness, useVirtualTime, type UpdateHarness } from "./harness.fixture.ts";
+import { latestDeployRun } from "./journal.ts";
+import { UPDATE_PIN_PREFIX, updateKeys } from "./layout.ts";
+import { planHash, versionSet } from "./plan.ts";
+import type * as Storages from "./storages.ts";
+import type { UpdatePlan, UpdateReceipt, UpdateRun } from "./types.ts";
+
+const storages = vi.hoisted(() => ({ list: [] as ModuleStorage[] }));
+vi.mock("./storages.ts", async (importOriginal) => ({ ...(await importOriginal<typeof Storages>()), releaseStorages: async () => storages.list }));
+useVirtualTime();
+
+const harnesses: UpdateHarness[] = [];
+afterEach(async () => {
+  storages.list = [];
+  for (const h of harnesses.splice(0)) await h.dispose();
+});
+
+const RELEASE = { "@michaelthielemann/kestrel": "7.0.0", "@michaelthielemann/kestrel-replication-sqlite": "7.0.0" };
+const ORIGINAL = `${PREFIXES.media}m1/harbour.jpg`;
+const CHANGING: ReadonlySet<string> = new Set(["put", "stop", "setDroplet", "applyReleaseConfiguration", "restoreConfiguration", "start", "waitReady"]);
+
+type Call = (name: string, detail: string) => boolean;
+
+function watchedStore(store: ObjectStore, called: Call): ObjectStore {
+  const after = async <T>(name: string, key: string, answer: Promise<T>): Promise<T> => {
+    const value = await answer;
+    called(name, key);
+    return value;
+  };
+  return {
+    id: store.id,
+    locate: (key) => store.locate(key),
+    list: (prefix) => after("list", prefix, store.list(prefix)),
+    head: (key) => after("head", key, store.head(key)),
+    get: (key) => after("get", key, store.get(key)),
+    read: (key, options) => after("read", key, store.read(key, options)),
+    put: (key, data, options) => after("put", key, store.put(key, data, options)),
+    copy: (source, key, options) => after("copy", key, store.copy(source, key, options)),
+    delete: (key) => after("delete", key, store.delete(key)),
+  };
+}
+
+function watchedTarget(target: FakeUpdateTarget, called: Call): FakeUpdateTarget {
+  return new Proxy(target, {
+    get(of, name) {
+      const member: unknown = Reflect.get(of, name, of);
+      if (typeof member !== "function") return member;
+      return async (...args: unknown[]): Promise<unknown> => {
+        if (typeof name === "string" && called(name, "")) throw new Error(`the program of the platform ended in ${name}`);
+        return Reflect.apply(member, of, args);
+      };
+    },
+  });
+}
+
+const convertingOriginals = (): ModuleStorage => ({
+  module: "media/default",
+  version: "6.0.0",
+  convertsFrom: "5.0.0",
+  migrations: [{
+    id: "media-default:key-layout",
+    introducedIn: "6.0.0",
+    kind: "auto",
+    blobWrites: true,
+    summary: "copies the originals",
+    detect: async (ctx) => {
+      const found = await ctx.blobOps.head(ORIGINAL);
+      if (!found.ok) return found;
+      const moved = await ctx.db.count("moved", {}).catch(() => null);
+      return ok({ pending: moved !== null && moved.ok && moved.value > 0 ? 0 : 1, sample: [] });
+    },
+    plan: async () => ok({ counts: { originals: 1 }, notes: [] }),
+    apply: async (ctx) => {
+      const copied = await ctx.blobOps.copy(ORIGINAL, `${PREFIXES.media}m1/original`);
+      if (!copied.ok && !copied.error.message.includes("exists")) return copied;
+      const prepared = await ctx.db.ensureCollection("moved", { value: "string" });
+      if (!prepared.ok) return prepared;
+      const noted = await ctx.db.createOne("moved", { value: "moved" });
+      return noted.ok ? ok({ counts: { originals: 1 }, notes: [] }) : noted;
+    },
+  }],
+});
+
+interface Ended {
+  code: number;
+  output: string;
+  calls: string[];
+  after: string[];
+}
+
+type When = (name: string, detail: string, position: number) => boolean;
+
+async function runningApp({ migrating = false } = {}) {
+  const h = createUpdateHarness({ from: { renders: false }, to: { runtime: "7.0.0" } });
+  harnesses.push(h);
+  await h.target.start();
+  await h.target.app?.seed();
+  storages.list = migrating ? [convertingOriginals()] : [];
+  const scope = join(h.releaseDir, "node_modules", "@michaelthielemann");
+  mkdirSync(scope, { recursive: true });
+  symlinkSync(resolve(dirname(new URL(import.meta.url).pathname), "../../../persistence-sqlite"), join(scope, "kestrel-persistence-sqlite"));
+  const plan: UpdatePlan = {
+    versions: { from: null, to: versionSet(RELEASE) },
+    storage: migrating ? [{ module: "media/default", id: "media-default:key-layout", kind: "auto", blobWrites: true, pending: 1, introducedIn: "6.0.0", stored: null }] : [],
+    content: [],
+    questions: [],
+  };
+  const hash = planHash(plan);
+  const receipt: UpdateReceipt = { schema: "kestrel-ops/update-receipt@1", env: "prod", runId: "prep01", createdAt: 1, tool: { name: "@michaelthielemann/kestrel-ops", version: "0.0.0-test" }, versions: plan.versions, planHash: hash, plan, rehearsal: { ok: true, checks: [{ name: "database-check", ok: true, detail: "" }], timings: {}, peakRssBytes: null, fullMedia: false } };
+  await h.store.put(LOCATION + updateKeys.receipt("prod", hash, "prep01"), jsonBytes(receipt));
+  const answers = join(h.root, "answers.json");
+  writeFileSync(answers, JSON.stringify({ "unsealed-stop": "accept", "rollback-accepted": "prod" }));
+  const command = async (name: string, when: When = () => false): Promise<Ended> => {
+    const signals = new EventEmitter();
+    const calls: string[] = [];
+    const after: string[] = [];
+    let sent = false;
+    let output = "";
+    const print = (text: string): void => {
+      output += text;
+    };
+    const called: Call = (call, detail) => {
+      if (sent) after.push(`${call} ${detail}`);
+      if (sent || !when(call, detail, calls.push(`${call} ${detail}`))) return false;
+      sent = true;
+      signals.emit("SIGINT");
+      return true;
+    };
+    const code = await runUpdate([name, "--env", "prod", "--yes", "--answers", answers], {
+      cwd: h.root,
+      env: {},
+      stdout: print,
+      stderr: print,
+      targets: { "fake-update": () => watchedTarget(h.target, called) },
+      stores: () => watchedStore(h.store, called),
+      stateRoot: join(h.root, "state"),
+      poll: h.poll,
+      project: { versions: RELEASE, lockfileSha256: null },
+      checkDatabase: async () => ({ problems: [], refusal: null }),
+      signals,
+      clock: Date.now,
+    });
+    return { code, output, calls, after };
+  };
+  const latest = async (): Promise<UpdateRun> => {
+    const run = await latestDeployRun({ backups: h.store, location: LOCATION, poll: h.poll }, "prod");
+    if (run === null) throw new Error("no deploy run");
+    return run;
+  };
+  const heldPins = async (): Promise<string[]> => {
+    const pins = (await h.store.list(`${LOCATION}backups/`)).map((info) => info.key).filter((key) => key.includes(`/pins/${UPDATE_PIN_PREFIX}`));
+    return pins.filter((key) => !key.endsWith(".released.json") && !pins.includes(key.replace(/\.json$/, ".released.json")));
+  };
+  return { h, command, latest, heldPins };
+}
+
+type App = Awaited<ReturnType<typeof runningApp>>;
+
+const namedCommands = (output: string): string[] => {
+  const last = output.split("\n").filter((line) => line.includes("interrupted by SIGINT")).at(-1) ?? "";
+  return [...new Set([...last.matchAll(/update (resume|abort|rollback) --env prod --run /g)].map((match) => match[1] ?? ""))];
+};
+
+async function eachPosition(prepare: (app: App) => Promise<void>, command: string): Promise<string[]> {
+  const whole = await runningApp();
+  await prepare(whole);
+  const positions = (await whole.command(command)).calls.flatMap((call, index) => (CHANGING.has(call.split(" ")[0] ?? "") ? [{ call, at: index + 1 }] : []));
+  expect(positions.length).toBeGreaterThan(20);
+  const problems: string[] = [];
+  for (const { call, at } of positions) {
+    for (let index = 0, count = 1; index < count; index++) {
+      const app = await runningApp();
+      await prepare(app);
+      const ended = await app.command(command, (_name, _detail, position) => position === at);
+      const place = `${at} ${call.replace(/[0-9a-f]{12}/g, "<id>")}`;
+      if (ended.code === 1 && !ended.output.includes("interrupted by SIGINT")) problems.push(`${place}: ${ended.output}`);
+      const named = namedCommands(ended.output);
+      count = named.length;
+      const next = named[index];
+      if (next !== undefined) {
+        const followed = await app.command(next);
+        if (followed.code !== 0 && followed.code !== 3) problems.push(`${place}: update ${next} ended with ${followed.code}: ${followed.output}`);
+      }
+      const { state } = await app.latest();
+      const held = await app.heldPins();
+      if ((state === "rolled-back" || state === "aborted") && held.length > 0) problems.push(`${place}: ${state}, but still pinned: ${held.join(", ")}`);
+      await harnesses.pop()?.dispose();
+    }
+  }
+  return problems;
+}
+
+const expectDone = async (ended: Promise<Ended>): Promise<void> => {
+  const { code, output } = await ended;
+  expect(code, output).toBe(0);
+};
+
+describe("a signal at any step of an update command", { timeout: 300_000 }, () => {
+  it("names only commands that go on, and leaves no closed run with a pin, wherever it arrives in update rollback", async () => {
+    expect(await eachPosition(async ({ h, command }) => {
+      await expectDone(command("deploy"));
+      h.target.app?.run(`INSERT INTO pages VALUES ('late', 'Late', 'Written after the deploy')`);
+      await h.target.app?.sync();
+    }, "rollback")).toEqual([]);
+  });
+
+  it("does so in update abort of a run whose new release started", async () => {
+    expect(await eachPosition(async ({ command }) => {
+      expect((await command("deploy", (name) => name === "waitReady")).code).toBe(1);
+    }, "abort")).toEqual([]);
+  });
+
+  it("ends a command at once that has not opened its journal record yet, and reads no journal for it", async () => {
+    const { h, command, latest } = await runningApp();
+    expect((await command("deploy", (name) => name === "setDroplet")).code).toBe(1);
+    const run = await latest();
+    const { code, output, after } = await command("resume", (name, key) => name === "list" && key.endsWith("/locks/"));
+    expect(code).toBe(1);
+    expect(output).toContain("error: interrupted by SIGINT");
+    expect(after.filter((call) => call.startsWith(`list ${LOCATION}runs/`))).toEqual([]);
+    expect((await latest()).records).toEqual(run.records);
+    expect((await h.target.status()).state).toBe("stopped");
+  });
+
+  it("leaves a run open whose storage migration it ends, and update resume finishes it", async () => {
+    const { h, command, latest } = await runningApp({ migrating: true });
+    let migrating = false;
+    const { code, output } = await command("deploy", (name, key) => {
+      migrating ||= key.endsWith("-migrate-started.json");
+      return migrating && name === "head" && key === ORIGINAL;
+    });
+    expect(code, output).toBe(1);
+    expect(output).toContain("error: interrupted by SIGINT; the app is stopped, ");
+    expect(output).not.toContain("rolling back");
+    expect((await latest()).state).toBe("down");
+    expect((await h.target.status()).state).toBe("stopped");
+    await expectDone(command("resume"));
+    expect((await latest()).state).toBe("verified");
+  });
+
+  it("names no new release when it arrives before the rollback of a deploy that never started it", async () => {
+    const { h, command, latest } = await runningApp();
+    h.target.setDroplet = async () => Promise.reject(new Error("the platform is busy"));
+    let failed = false;
+    const { code, output } = await command("deploy", (name, key) => {
+      failed ||= key.endsWith("-swap-failed.json");
+      return failed && name === "get" && key.endsWith("-run-started.json");
+    });
+    expect(code, output).toBe(1);
+    expect(output).toContain("; nothing was rolled back yet; update resume --env prod --run ");
+    expect((await latest()).state).toBe("down");
+    expect((await h.target.status()).state).toBe("stopped");
+  });
+
+  for (const command of ["deploy", "prepare"]) {
+    it(`reports no failed storage migration when it ends the one update ${command} plans or rehearses`, async () => {
+      const heads = (await (await runningApp({ migrating: true })).command(command)).calls.filter((call) => call === `head ${ORIGINAL}`).length;
+      expect(heads).toBeGreaterThan(0);
+      for (let nth = 1; nth <= heads; nth++) {
+        const app = await runningApp({ migrating: true });
+        let left = nth;
+        const { code, output } = await app.command(command, (name, key) => name === "head" && key === ORIGINAL && --left === 0);
+        expect(code, output).toBe(1);
+        expect(output).toMatch(/^error: (plan: |rehearsal: )?interrupted by SIGINT/m);
+        expect(output).not.toMatch(/migrations?\b.* failed|could not look up/);
+      }
+    });
+  }
+});

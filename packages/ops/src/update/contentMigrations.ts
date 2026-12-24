@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { messageOf, OpsError } from "../errors.ts";
-import { fixedText, literal, Redactor } from "../redact.ts";
+import { EMBEDDED_SECRET_LENGTH, fixedText, literal, Redactor } from "../redact.ts";
 import { secretEnvNames, secretValues } from "../secrets.ts";
 import { tables } from "../sqlite.ts";
 import { HOLDER_SCRIPT, type HeldRelease, type HolderMessage } from "./localStartHolder.ts";
@@ -190,13 +190,16 @@ async function startOn(port: number, url: string, ctx: UpdateContext, boot: Loca
   holder.send(release, () => undefined);
   let pid: number | null = null;
   let ended: string | null = null;
+  const secrets = new Redactor();
+  for (const value of secretValues(env, secretEnvNames(ctx.host, ctx.update))) for (const part of [value, ...value.split("\n").filter((line) => line.length >= EMBEDDED_SECRET_LENGTH)]) secrets.add(part);
+  const masked = (text: string): string => ctx.redactor.apply(secrets.apply(text));
   let stderr = "";
   let portTaken = false;
   holder.stderr?.setEncoding("utf8");
   holder.stderr?.addListener("data", (chunk: string) => {
     stderr += chunk;
     portTaken ||= saysTaken(stderr, port);
-    stderr = stderr.slice(-STDERR_KEPT);
+    if (stderr.length > STDERR_KEPT) stderr = masked(stderr).slice(-STDERR_KEPT);
   });
   const outputRead = new Promise<void>((done) => holder.once("close", () => done()));
   holder.addListener("message", (told) => {
@@ -220,9 +223,7 @@ async function startOn(port: number, url: string, ctx: UpdateContext, boot: Loca
     const listens = await (ctx.interrupt?.race(answered) ?? answered);
     return listens ? Date.now() - started : null;
   } catch (error) {
-    const secrets = new Redactor();
-    for (const value of secretValues(env, secretEnvNames(ctx.host, ctx.update))) secrets.add(value);
-    const last = ctx.redactor.apply(secrets.apply(lastOutput(stderr)));
+    const last = lastOutput(masked(stderr));
     if (last !== "" && error instanceof OpsError) throw new OpsError(`${error.message}; its last output: ${last}`, error.exitCode, error.element, { cause: error });
     throw error;
   } finally {

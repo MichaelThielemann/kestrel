@@ -131,13 +131,16 @@ function neverSynced(backupId: string): string {
 }
 
 async function heldOrNull(ctx: UpdateContext, failed: FailedRun): Promise<RollbackHold | null> {
+  let release = "";
   try {
-    const hold = await automaticRollbackHold(ctx, failed.known(await readUpdateRun(ctx, ctx.run.id)));
+    const run = failed.known(await readUpdateRun(ctx, ctx.run.id));
+    if (newReleaseStart(run) !== null) release = ", and the new release was not stopped";
+    const hold = await automaticRollbackHold(ctx, run);
     const interrupted = hold === null ? null : await ctx.interrupt?.arrived();
     if (interrupted) throw interrupted;
     return hold;
   } catch (error) {
-    if (error instanceof Interrupted) throw new Interrupted(error.signal, fixedText`${failed.what}; nothing was rolled back yet, and the new release was not stopped; update resume ${scopeOf(ctx)} continues the run`);
+    if (error instanceof Interrupted) throw new Interrupted(error.signal, fixedText`${failed.what}; nothing was rolled back yet${literal(release)}; update resume ${scopeOf(ctx)} continues the run`);
     throw error;
   }
 }
@@ -178,7 +181,7 @@ export async function rollBackAutomatically(ctx: UpdateContext, failed: FailedRu
   let kept = "";
   let held = "";
   if (manifest !== null) {
-    const guard = await guardRollback(ctx, run, manifest, "backup");
+    const guard = await guardRollback(ctx, run, manifest, "backup", { kind: "automatic", failure: failed.failure });
     if (!guard.ok) {
       const scope = scopeOf(ctx);
       const unproven = guard.cause instanceof UnprovenEnd;

@@ -4,7 +4,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { failure, err, isErr } from "@michaelthielemann/kestrel-contracts/errors";
-import { runShapeMigrations, type BlobOps, type ModuleRun, type ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
+import { type BlobOps, type ModuleRun, type ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { PERSISTENCE_PACKAGE, SANITIZE_SVG_PACKAGE } from "../bundle.ts";
 import { REPLICATION_PACKAGE, reportUnchecked } from "../context.ts";
@@ -15,6 +15,7 @@ import { blobstoreOf, buildDatabase, completeGeneration, headOf, noGeneration, s
 import type { ObjectStore } from "../store.ts";
 import { ledgerIds } from "./contentMigrations.ts";
 import { listUpdateRuns, readUpdateRun } from "./journal.ts";
+import { migrateShapes } from "./shapes.ts";
 import { importReleasePackage, releaseStorages, releaseSvgSanitizer } from "./storages.ts";
 import type { PlannedStorageMigration, UpdateContext, UpdatePlan, VersionSet } from "./types.ts";
 
@@ -178,7 +179,7 @@ export async function computePlan(ctx: UpdateContext, database: string): Promise
   if (storages.length > 0) {
     const db = await openDatabase(ctx, database);
     try {
-      const report = await runShapeMigrations({ storages, db, ...readOnlyBlobs(ctx.app), apply: false, blobWrites: false, answers: ctx.answers.answers, now: ctx.clock });
+      const report = await migrateShapes(ctx, { storages, db, ...readOnlyBlobs(ctx.app), apply: false, blobWrites: false, answers: ctx.answers.answers, now: ctx.clock });
       if (isErr(report)) throw new OpsError(`planning the storage migrations failed: ${report.error.message}`, 1, "plan", { cause: report.error });
       const refused = report.value.modules.find((m) => m.state === "too-old" || m.state === "too-new");
       if (refused !== undefined) throw new OpsError(`the stored data of ${refused.module} is ${refused.state === "too-old" ? "older" : "newer"} than this release converts (stored ${refused.stored ?? "none"}, release ${refused.version})`, 1, refused.module, { hint: refused.state === "too-old" ? fixedText`update to a release in between first` : fixedText`deploy a release that is at least as new as the one that wrote the data` });
