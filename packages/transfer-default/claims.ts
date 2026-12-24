@@ -1,6 +1,7 @@
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { HoldOptions } from "./hold.ts";
 import { ENTRIES, JOBS, UNSCHEDULED, type EntryRow, type JobRow } from "./store.ts";
 
 /**
@@ -87,12 +88,20 @@ export function isClaimed(job: Pick<JobRow, "phase" | "planned" | "busyAt">): bo
   return job.phase === "checking" ? !job.planned : job.phase === "importing" && job.planned && job.busyAt !== 0;
 }
 
-/** Runs {@link prepareEntries} for a request that was cut off, once nobody has held the job for `stuckMs`. */
-export async function resumeClaim(db: Persistence, job: HeldJob & Pick<JobRow, "planned">, now: () => number, stuckMs: number): Promise<KestrelError | null> {
+/** Runs {@link prepareEntries} for a request that was cut off, once nobody has held the job for `stuckMs`; `staysHeld` is told the cause of a failure that leaves the job held. */
+export async function resumeClaim(db: Persistence, job: HeldJob & Pick<JobRow, "planned">, { now, stuckMs, staysHeld }: HoldOptions): Promise<KestrelError | null> {
   const at = now();
   if (job.busyAt >= at - stuckMs) return null;
   const claimed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: job.phase, planned: job.planned, busyAt: job.busyAt }, { busyAt: at });
   if (isErr(claimed)) return claimed.error;
-  const prepared = claimed.value === 1 ? await prepareEntries(db, { id: job.id, phase: job.phase, busyAt: at }, now) : ok(false);
-  return isErr(prepared) ? prepared.error : null;
+  if (claimed.value !== 1) return null;
+  try {
+    const prepared = await prepareEntries(db, { id: job.id, phase: job.phase, busyAt: at }, now);
+    if (!isErr(prepared)) return null;
+    staysHeld(prepared.error);
+    return prepared.error;
+  } catch (error) {
+    staysHeld(error);
+    throw error;
+  }
 }

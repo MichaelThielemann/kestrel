@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import { failure } from "@michaelthielemann/kestrel/errors";
+import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
+import { err, type Result } from "@michaelthielemann/kestrel/result";
 import type { EventData } from "@michaelthielemann/kestrel-contracts/events";
-import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
@@ -40,10 +42,13 @@ interface Host {
 
 interface HostOptions {
   diesAt?: number;
-  before?: (operation: number) => Promise<void> | void;
+  before?: (operation: number, collection: string | null) => Promise<void> | void;
+  fault?: (operation: number) => Fault | null;
 }
 
-async function site(pages: Array<[string, FoundRef[]]> = TREE, { raiseBatch = 200, collections = {} }: { raiseBatch?: number; collections?: Record<string, string> } = {}) {
+type Fault = "answers an error" | "throws";
+
+async function site(pages: Array<[string, FoundRef[]]> = TREE, { raiseBatch = 200, collections = {}, users = [] }: { raiseBatch?: number; collections?: Record<string, string>; users?: string[] } = {}) {
   const db = createFakePersistence();
   const blobs = createFakeBlobstore();
   const queue: Raised[] = [];
@@ -52,21 +57,24 @@ async function site(pages: Array<[string, FoundRef[]]> = TREE, { raiseBatch = 20
   const created: string[] = [];
   const updated: string[] = [];
   const failing = new Set<string>();
+  const errors: string[] = [];
+  const logger: Logger = { ...silentLogger, error: (message) => void errors.push(message) };
   const refsOf = new Map(pages);
   let clock = START;
-  const config = configSchema.parse({ routes: [{ pipeline: "importCreatePage", save: "createPage", kind: "create", collection: "pages" }, { pipeline: "importUpdatePage", save: "updatePage", kind: "update", collection: "pages" }], stuckAfterSeconds: STUCK_MS / 1000, raiseBatch });
+  const config = configSchema.parse({ routes: [{ pipeline: "importCreatePage", save: "createPage", kind: "create", collection: "pages" }, { pipeline: "importUpdatePage", save: "updatePage", kind: "update", collection: "pages" }, { pipeline: "importUser", save: "createUser", kind: "user" }, { pipeline: "importUpdateUser", save: "updateUser", kind: "updateUser" }, { pipeline: "importDeactivateUser", save: "deactivateUser", kind: "deactivateUser" }], stuckAfterSeconds: STUCK_MS / 1000, raiseBatch });
 
-  const host = async ({ diesAt = Number.POSITIVE_INFINITY, before }: HostOptions = {}): Promise<Host & { write(id: string, kind: "create" | "update"): Promise<boolean> }> => {
+  const host = async ({ diesAt = Number.POSITIVE_INFINITY, before, fault }: HostOptions = {}): Promise<Host & { write(id: string, kind: "create" | "update"): Promise<boolean> }> => {
     let count = 0;
     let started = false;
     let die: () => void = () => undefined;
     const died = new Promise<void>((resolve) => (die = resolve));
     let dead = false;
-    const operation = async <T>(work: () => T): Promise<Awaited<T>> => {
+    const operation = async <T>(work: (own: number) => T, collection: string | null = null): Promise<Awaited<T>> => {
+      let own = -1;
       if (started) {
         if (dead) return NEVER;
-        const own = count++;
-        await before?.(own);
+        own = count++;
+        await before?.(own, collection);
         if (dead) return NEVER;
         if (own >= diesAt) {
           dead = true;
@@ -74,19 +82,25 @@ async function site(pages: Array<[string, FoundRef[]]> = TREE, { raiseBatch = 20
           return NEVER;
         }
       }
-      return await work();
+      return await work(own);
     };
+    const stored = <T>(collection: string, work: () => Promise<Result<T, PersistenceError>>): Promise<Result<T, PersistenceError>> =>
+      operation(async (own) => {
+        const failed = own < 0 ? null : (fault?.(own) ?? null);
+        if (failed === "throws") throw new Error("database or disk is full");
+        return failed === null ? work() : err(failure("TRANSIENT", "the store is busy"));
+      }, collection);
     const alive = <T>(work: () => T): T | Promise<never> => (dead ? NEVER : work());
     const wrapped: Persistence = {
       ...db,
       findOne: (...args) => alive(() => db.findOne(...args)),
       findMany: boundaryCast<Persistence["findMany"]>((...args: Parameters<Persistence["findMany"]>) => alive(() => db.findMany(...args)), "host"),
       count: (...args) => alive(() => db.count(...args)),
-      createOne: (...args) => operation(() => db.createOne(...args)),
-      createMany: (...args) => operation(() => db.createMany(...args)),
-      updateOne: (...args) => operation(() => db.updateOne(...args)),
-      updateMany: (...args) => operation(() => db.updateMany(...args)),
-      deleteMany: (...args) => operation(() => db.deleteMany(...args)),
+      createOne: (...args) => stored(args[0], () => db.createOne(...args)),
+      createMany: (...args) => stored(args[0], () => db.createMany(...args)),
+      updateOne: (...args) => stored(args[0], () => db.updateOne(...args)),
+      updateMany: (...args) => stored(args[0], () => db.updateMany(...args)),
+      deleteMany: (...args) => stored(args[0], () => db.deleteMany(...args)),
     };
     const events = {
       emit: (name: string, data: EventData) =>
@@ -96,7 +110,7 @@ async function site(pages: Array<[string, FoundRef[]]> = TREE, { raiseBatch = 20
         }),
       on: () => () => undefined,
     };
-    const transfer = await createTransferDefault(config, { db: wrapped, blobs, events, logger: silentLogger, now: () => clock });
+    const transfer = await createTransferDefault(config, { db: wrapped, blobs, events, logger, now: () => clock });
     transfer.attached.remapped.add("pages");
     started = true;
     const write = (id: string, kind: "create" | "update"): Promise<boolean> =>
@@ -121,7 +135,8 @@ async function site(pages: Array<[string, FoundRef[]]> = TREE, { raiseBatch = 20
     if ("skipped" in loaded.value) return end(200);
     const row = expectOk(await db.findOne<EntryRow>(ENTRIES, { runId }));
     if (check) {
-      expectOk(await scheduler.recordCheck(runId, { check: { status: "new" }, refs: refsOf.get(row?.sourceId ?? "") ?? [] }));
+      const known = row?.area === "users" ? { status: "changed" as const, existingId: row.sourceId ?? "" } : { status: "new" as const };
+      expectOk(await scheduler.recordCheck(runId, { check: known, refs: refsOf.get(row?.sourceId ?? "") ?? [] }));
       return end(200);
     }
     if (row?.pass === "relink" && failing.has(row.sourceId ?? "")) return end(400, { code: "VALIDATION" });
@@ -150,11 +165,14 @@ async function site(pages: Array<[string, FoundRef[]]> = TREE, { raiseBatch = 20
   for (const [n, [sourceId]] of pages.entries()) {
     expectOk(await db.createOne<EntryRow>(ENTRIES, { id: randomUUID(), jobId: job, n, area: "content", collection: collections[sourceId] ?? "pages", locale: "de", sourceId, file: null, data: { title: `Page ${n}` }, state: "staged", ...UNSCHEDULED, passes: [], updatedAt: START }));
   }
+  for (const [index, sourceId] of users.entries()) {
+    expectOk(await db.createOne<EntryRow>(ENTRIES, { id: randomUUID(), jobId: job, n: pages.length + index, area: "users", collection: null, locale: null, sourceId, file: null, data: { username: `user-${index}`, roles: [], active: false }, state: "staged", ...UNSCHEDULED, passes: [], updatedAt: START }));
+  }
   const jobRow = async (): Promise<JobRow> => boundaryCast<JobRow>(expectOk(await db.findOne<JobRow>(JOBS, { id: job })), "host");
   const phase = async (): Promise<Phase> => (await jobRow()).phase;
   const rows = async (): Promise<EntryRow[]> => expectOk(await db.findMany<EntryRow>(ENTRIES, { jobId: job }, { sort: { n: "asc" } })).items;
 
-  return { db, job, host, drain, deliver, quiet, queue, raised, finished, created, updated, failing, jobRow, phase, rows, wait: (ms: number) => (clock += ms) };
+  return { db, job, host, drain, deliver, quiet, queue, raised, finished, created, updated, failing, errors, jobRow, phase, rows, wait: (ms: number) => (clock += ms) };
 }
 
 type Site = Awaited<ReturnType<typeof site>>;
@@ -492,6 +510,216 @@ describe("a cancel while an import goes from step to step", () => {
       expect(await on.phase(), `at operation ${cancelAt}`).toBe("cancelled");
       expect(on.raised.length - raisedBefore, `at operation ${cancelAt}`).toBeLessThanOrEqual(1);
       expect((await on.rows()).filter((row) => row.state !== "settled"), `at operation ${cancelAt}`).toEqual([]);
+    }
+  });
+});
+
+const ADVANCE_FAILED = "transfer/default: advancing the jobs failed;";
+
+async function leftToJudge(): Promise<Site> {
+  let first = Number.POSITIVE_INFINITY;
+  const check = async (on: Site, diesAt?: number): Promise<void> => {
+    const process = await on.host({
+      ...(diesAt === undefined ? {} : { diesAt }),
+      before: async (operation, collection) => {
+        if (collection === JOBS && (await on.rows()).every((row) => row.state === "settled")) first = Math.min(first, operation);
+      },
+    });
+    expectOk(await process.transfer.check(on.job, ANNA, "import"));
+    await on.drain(process);
+  };
+  await check(await site(TREE, { users: [page(9)] }));
+  const on = await site(TREE, { users: [page(9)] });
+  await check(on, first);
+  on.queue.length = 0;
+  expect(await on.jobRow()).toMatchObject({ phase: "checking", planned: true, busyAt: 0 });
+  return on;
+}
+
+const HELD_WORK = [
+  {
+    work: "the end of a check",
+    site: leftToJudge,
+    start: async (_on: Site, process: Host) => Promise.resolve(process.transfer.scheduler.nudge()),
+    holding: (job: JobRow) => job.phase === "checking" && job.planned && job.busyAt !== 0,
+    end: "checked",
+  },
+  {
+    work: "the plan of an import",
+    site: async () => {
+      const on = await site(TREE, { users: [page(9)] });
+      await checked(on);
+      return on;
+    },
+    start: async (on: Site, process: Host) => expectOk(await process.transfer.confirm(on.job, ANNA, "overwrite", false)),
+    holding: (job: JobRow) => job.phase === "importing" && !job.planned && job.busyAt !== 0,
+    end: "finished",
+  },
+] as const;
+
+type HeldWork = (typeof HELD_WORK)[number];
+const outcomes = async (on: Site) => (await on.rows()).map(({ n, area, state, check, outcome, reason, passes }) => ({ n, area, state, check: check?.status, outcome, reason, passes }));
+
+async function undisturbed({ site: open, start, holding }: HeldWork) {
+  const on = await open();
+  const operations: Array<{ operation: number; collection: string | null }> = [];
+  const process = await on.host({
+    before: async (operation, collection) => {
+      if (holding(await on.jobRow())) operations.push({ operation, collection });
+    },
+  });
+  await start(on, process);
+  await on.drain(process);
+  return { operations, outcomes: await outcomes(on) };
+}
+
+describe.each(HELD_WORK)("a store that refuses a write of $work", (held) => {
+  it.each(["answers an error", "throws"] as const)("is asked again by the next transfer.advance, whichever write it was (it %s)", async (fault) => {
+    const whole = await undisturbed(held);
+    const first = whole.operations[0]?.operation ?? Number.NaN;
+    for (const refused of [first - 1, ...whole.operations.map(({ operation }) => operation)]) {
+      const on = await held.site();
+      const process = await on.host({ fault: (operation) => (operation === refused ? fault : null) });
+      await held.start(on, process);
+      await on.drain(process);
+      expect(on.errors, `at operation ${refused}`).toEqual([`${ADVANCE_FAILED} the next transfer.advance tries again`]);
+      expect(await on.jobRow()).toMatchObject({ busyAt: 0 });
+      expectOk(await process.transfer.scheduler.advance());
+      await on.drain(process);
+      expect(await on.phase(), `at operation ${refused}`).toBe(held.end);
+      expect(await outcomes(on), `at operation ${refused}`).toEqual(whole.outcomes);
+    }
+  });
+
+  it.each(["answers an error", "throws"] as const)("is asked again after stuckAfterSeconds, as the log says, when it refuses the release of the job as well (it %s)", async (fault) => {
+    const whole = await undisturbed(held);
+    for (const { operation: refused } of whole.operations) {
+      const on = await held.site();
+      let full = true;
+      const process = await on.host({ fault: (operation) => (full && operation >= refused ? fault : null) });
+      await held.start(on, process);
+      await on.drain(process);
+      expect(on.errors, `at operation ${refused}`).toEqual([`${ADVANCE_FAILED} transfer.advance tries again after stuckAfterSeconds`]);
+      full = false;
+      const left = await on.jobRow();
+      expectOk(await process.transfer.scheduler.advance());
+      expect(await on.jobRow()).toEqual(left);
+      on.wait(STUCK_MS + 1);
+      expectOk(await process.transfer.scheduler.advance());
+      await on.drain(process);
+      expect(await on.phase(), `at operation ${refused}`).toBe(held.end);
+      expect(await outcomes(on), `at operation ${refused}`).toEqual(whole.outcomes);
+    }
+  });
+
+  it.each(["answers an error", "throws"] as const)("goes on at once when an advance was asked for while it failed (it %s)", async (fault) => {
+    const whole = await undisturbed(held);
+    const refused = whole.operations[1]?.operation ?? Number.NaN;
+    const on = await held.site();
+    let asked: Promise<unknown> = Promise.resolve();
+    const process: Host = await on.host({
+      before: (operation) => {
+        if (operation === refused) asked = process.transfer.scheduler.advance().catch(() => undefined);
+      },
+      fault: (operation) => (operation === refused ? fault : null),
+    });
+    await held.start(on, process);
+    await on.drain(boundaryCast<Awaited<ReturnType<Site["host"]>>>(process, "host"));
+    await asked;
+    expect(on.errors).toHaveLength(1);
+    expect(await on.phase()).toBe(held.end);
+  });
+});
+
+describe.each(HELD_WORK)("a process whose write fails in $work", (held) => {
+  it("does not release the job for another one that holds it by then", async () => {
+    const { operations } = await undisturbed(held);
+    for (const { operation: refused } of operations) {
+      const on = await held.site();
+      const taken = START + 5 * STUCK_MS;
+      const process = await on.host({
+        before: async (operation) => {
+          if (operation === refused) expectOk(await on.db.updateMany<JobRow>(JOBS, { id: on.job }, { busyAt: taken }));
+        },
+        fault: (operation) => (operation === refused ? "answers an error" : null),
+      });
+      await held.start(on, process);
+      await on.quiet(process);
+      expect(await on.jobRow(), `at operation ${refused}`).toMatchObject({ busyAt: taken });
+    }
+  });
+});
+
+describe("a store that refuses every write", () => {
+  it("logs the failure of every job", async () => {
+    const on = await site();
+    const process = await on.host({ fault: () => "answers an error" });
+    const importing = { ...(await on.jobRow()), phase: "importing", planned: false, conflictMode: "skip" } as const;
+    expectOk(await on.db.updateMany<JobRow>(JOBS, { id: on.job }, { phase: "importing", planned: false, conflictMode: "skip" }));
+    expectOk(await on.db.createOne<JobRow>(JOBS, { ...importing, id: randomUUID() }));
+    process.transfer.scheduler.nudge();
+    await on.quiet(process);
+    expect(on.errors).toEqual(Array.from({ length: 2 }, () => `${ADVANCE_FAILED} the next transfer.advance tries again`));
+  });
+});
+
+describe.each(HELD_WORK)("a process that stalls for longer than stuckAfterSeconds in $work", (held) => {
+  const takeOvers = [
+    {
+      meanwhile: "raised its entries",
+      act: async (on: Site, other: Host) => {
+        expectOk(await other.transfer.scheduler.advance());
+        if ((await on.phase()) === "checked") expectOk(await other.transfer.confirm(on.job, ANNA, "overwrite", false));
+        await on.quiet(other);
+        expect(await on.jobRow()).toMatchObject({ phase: "importing", planned: true });
+      },
+    },
+    {
+      meanwhile: "finished the import",
+      act: async (on: Site, other: Host) => {
+        const process = boundaryCast<Awaited<ReturnType<Site["host"]>>>(other, "host");
+        expectOk(await other.transfer.scheduler.advance());
+        await on.drain(process);
+        if ((await on.phase()) === "checked") expectOk(await other.transfer.confirm(on.job, ANNA, "overwrite", false));
+        await on.drain(process);
+        expect(await on.phase()).toBe("finished");
+      },
+    },
+  ];
+
+  it.each(takeOvers)("changes nothing more once another one $meanwhile", async ({ act }) => {
+    const { operations } = await undisturbed(held);
+    const reached = operations.filter(({ operation }) => operations.find((earlier) => earlier.operation === operation - 1)?.collection !== JOBS);
+    expect(reached.length).toBeGreaterThan(1);
+    const whole = await HELD_WORK[1].site();
+    const process = await whole.host();
+    expectOk(await process.transfer.confirm(whole.job, ANNA, "overwrite", false));
+    await whole.drain(process);
+    for (const { operation: stall } of reached) {
+      const on = await held.site();
+      const other = await on.host();
+      let left: EntryRow[] = [];
+      let job: JobRow | null = null;
+      const late = await on.host({
+        before: async (operation) => {
+          if (operation !== stall) return;
+          on.wait(STUCK_MS + 1);
+          await act(on, other);
+          left = await on.rows();
+          job = await on.jobRow();
+        },
+      });
+      await held.start(on, late);
+      await on.quiet(late);
+      expect(await on.rows(), `at operation ${stall}`).toEqual(left);
+      expect(await on.jobRow(), `at operation ${stall}`).toEqual(job);
+      await on.drain(late);
+      expect(await on.phase(), `at operation ${stall}`).toBe("finished");
+      expect(await outcomes(on), `at operation ${stall}`).toEqual(await outcomes(whole));
+      const names = on.raised.filter(({ data }) => data.pass !== "check").map(({ data }) => `${String(data.entry)}:${String(data.pass)}`);
+      expect(names, `at operation ${stall}`).toHaveLength(new Set(names).size);
+      expect(on.finished).toHaveLength(1);
+      expect(on.errors).toEqual([]);
     }
   });
 });

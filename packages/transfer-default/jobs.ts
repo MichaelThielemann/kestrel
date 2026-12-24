@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Trigger } from "@michaelthielemann/kestrel/context";
-import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import { failure, isKestrelError, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { errorData, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { RunEndEvent } from "@michaelthielemann/kestrel";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
@@ -14,13 +14,14 @@ import { isClaimed, resumeClaim, settleIfCancelled, UNLINKED_YET } from "./claim
 import type { TransferConfig } from "./config.ts";
 import { checkPipelineOf, CONTENT_KINDS, scheduledEvent, type RouteKind, type TransferRoute } from "./derive.ts";
 import { documentOf, dropSettledNotes, eventData, givenUp, isStored, LANDED, withLines } from "./entryRun.ts";
-import { failureLine } from "./failureLine.ts";
+import { advanceLine, failureLine } from "./failureLine.ts";
 import { omittedFields, storedHiddenBlocks } from "./hidden-blocks.ts";
+import { whileHeld } from "./hold.ts";
 import { holdSharedOffline, INCOMPLETE, refusedGaps } from "./incomplete.ts";
 import { completeChecks, outsideRefs, planImport, planOverwrite, summarize, targetKey, type Decision, type OverwritePlan } from "./plan.ts";
 import { createRecorder } from "./record.ts";
 import { judgedRows } from "./rejudge.ts";
-import { compactRows, incomingData, requestOf, storedIdOf, storedKeys, type LoadedEntry } from "./rows.ts";
+import { chunks, compactRows, incomingData, requestOf, storedIdOf, storedKeys, type LoadedEntry } from "./rows.ts";
 import { sinceCheck, staleEnd } from "./sinceCheck.ts";
 import { advanceInSteps, moveJob, stepOf, WAITS, type Step } from "./steps.ts";
 import { ENTRIES, JOBS, UNSCHEDULED, type EntryFailure, type EntryRow, type EntryState, type JobRow, type Outcome, type Pass, type Phase } from "./store.ts";
@@ -40,13 +41,6 @@ export interface SchedulerDeps {
 const ACTIVE: EntryState[] = ["pending", "scheduled", "running", "retrying"];
 const CREATES: RouteKind[] = ["create", "upload", "user"];
 const DAY_MS = 86_400_000;
-const CHUNK = 400;
-
-function chunks<T>(values: readonly T[], size = CHUNK): T[][] {
-  const out: T[][] = [];
-  for (let at = 0; at < values.length; at += size) out.push(values.slice(at, at + size));
-  return out;
-}
 
 /** The id an import gives the entry under `key`: the same for every run of one job, a lower-case UUID like any generated id. */
 export function derivedId(nonce: string, key: string): string {
@@ -68,6 +62,8 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   const routeOf = (kind: RouteKind, collection?: string | null): TransferRoute | undefined => config.routes.find((route) => route.kind === kind && route.collection === (collection ?? undefined));
   const relinkRoute = (row: Pick<EntryRow, "collection">): string | null => (routeOf("update", row.collection) ?? routeOf("set", row.collection))?.pipeline ?? null;
   const stuckMs = config.stuckAfterSeconds * 1000;
+  const advanceFailure = advanceLine(deps.logger);
+  const hold = { now, stuckMs, staysHeld: advanceFailure.staysHeld };
   let stopped = false;
   const pending = new Set<Promise<unknown>>();
   let running: Promise<void> | null = null;
@@ -169,21 +165,16 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
 
   const isHeld = (job: JobRow): boolean => job.busyAt >= now() - stuckMs;
 
-  const busy = (job: JobRow): Promise<Result<boolean, KestrelError>> => moveJob(db, job, { busyAt: now() }, { planned: job.planned, busyAt: { lt: now() - stuckMs } });
-
-  const finishCheck = async (job: JobRow): Promise<KestrelError | null> => {
-    const claimed = await busy(job);
-    if (isErr(claimed)) return claimed.error;
-    if (!claimed.value) return null;
-    const rows = await judgedRows(db, deps.content, job, now);
-    if (isErr(rows)) return rows.error;
+  const judge = async (job: JobRow, held: Persistence): Promise<Result<Partial<JobRow>, KestrelError>> => {
+    const rows = await judgedRows(held, deps.content, job, now);
+    if (isErr(rows)) return rows;
     const stored = await storedKeys(deps, outsideRefs(rows.value));
-    if (isErr(stored)) return stored.error;
+    if (isErr(stored)) return stored;
     const canRelink = (collection: string): boolean => routeOf("update", collection) !== undefined || routeOf("set", collection) !== undefined;
     const changed = completeChecks(rows.value, stored.value, canRelink);
     const marked = omittedFields(job.manifest, job.omitHiddenBlockFields ?? null);
     const hidden = await storedHiddenBlocks(deps.content, rows.value, (row) => changed.get(row.n) ?? row.check, marked);
-    if (isErr(hidden)) return hidden.error;
+    if (isErr(hidden)) return hidden;
     const hiddenBlocks: Record<string, number> | null = marked.size === 0 ? null : Object.fromEntries([...marked.keys()].map((collection) => [collection, 0]));
     for (const row of rows.value) {
       const counts = hidden.value.get(row.n);
@@ -196,8 +187,8 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     for (const row of rows.value) {
       const check = changed.get(row.n);
       if (check === undefined) continue;
-      const updated = await db.updateOne<EntryRow>(ENTRIES, row.id, { check, updatedAt: now() });
-      if (isErr(updated)) return updated.error;
+      const updated = await held.updateOne<EntryRow>(ENTRIES, row.id, { check, updatedAt: now() });
+      if (isErr(updated)) return updated;
     }
     const overwrite = planOverwrite(rows.value.map((row) => ({ ...row, check: changed.get(row.n) ?? row.check })), config.routes);
     const byPlan = new Map<string, { plan: OverwritePlan | null; ids: string[] }>();
@@ -210,16 +201,15 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     }
     for (const { plan, ids } of byPlan.values()) {
       for (const part of chunks(ids)) {
-        const updated = await db.updateMany<EntryRow>(ENTRIES, { id: { in: part } }, { overwrite: plan, updatedAt: now() });
-        if (isErr(updated)) return updated.error;
+        const updated = await held.updateMany<EntryRow>(ENTRIES, { id: { in: part } }, { overwrite: plan, updatedAt: now() });
+        if (isErr(updated)) return updated;
       }
     }
     const summary = summarize(rows.value.map((row) => ({ area: row.area, collection: row.collection, value: (changed.get(row.n) ?? row.check)?.status ?? "invalid" })));
-    const done = await moveJob(db, job, { phase: "checked", summary, hiddenBlocks, overwrite: overwrite.summary, broken: overwrite.broken, incomplete: overwrite.incomplete, busyAt: 0, updatedAt: now() });
-    return isErr(done) ? done.error : null;
+    return ok({ phase: "checked", summary, hiddenBlocks, overwrite: overwrite.summary, broken: overwrite.broken, incomplete: overwrite.incomplete });
   };
 
-  const apply = async (job: JobRow, rows: ReadonlyArray<{ id: string; n: number }>, decisions: ReadonlyMap<number, Decision>, parents: ReadonlyMap<number, number>): Promise<KestrelError | null> => {
+  const apply = async (held: Persistence, rows: ReadonlyArray<{ id: string; n: number }>, decisions: ReadonlyMap<number, Decision>, parents: ReadonlyMap<number, number>): Promise<KestrelError | null> => {
     const groups = new Map<string, { patch: Partial<EntryRow>; ids: string[] }>();
     for (const row of rows) {
       const decision = decisions.get(row.n);
@@ -235,21 +225,18 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     }
     for (const { patch, ids } of groups.values()) {
       for (const part of chunks(ids)) {
-        const updated = await db.updateMany<EntryRow>(ENTRIES, { id: { in: part } }, { ...patch, updatedAt: now() });
+        const updated = await held.updateMany<EntryRow>(ENTRIES, { id: { in: part } }, { ...patch, updatedAt: now() });
         if (isErr(updated)) return updated.error;
       }
     }
     return null;
   };
 
-  const plan = async (job: JobRow): Promise<KestrelError | null> => {
-    const claimed = await busy(job);
-    if (isErr(claimed)) return claimed.error;
-    if (!claimed.value) return null;
-    const removed = await db.deleteMany(ENTRIES, { jobId: job.id, area: { in: ["details", "flag"] } });
-    if (isErr(removed)) return removed.error;
+  const planned = async (job: JobRow, held: Persistence): Promise<Result<Partial<JobRow>, KestrelError>> => {
+    const removed = await held.deleteMany(ENTRIES, { jobId: job.id, area: { in: ["details", "flag"] } });
+    if (isErr(removed)) return removed;
     const rows = await compactRows(db, job, true);
-    if (isErr(rows)) return rows.error;
+    if (isErr(rows)) return rows;
     const { decisions, added } = planImport(rows.value, config.routes, { conflictMode: job.conflictMode ?? "skip", includeBroken: job.includeBroken, removeHiddenBlocks: job.removeHiddenBlocks });
     const parents = new Map<number, number>();
     const firsts = new Map<string, number>();
@@ -265,8 +252,8 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     const next = rows.value.reduce((max, row) => Math.max(max, row.n), -1) + 1;
     const extra = added.map((row, index): Omit<EntryRow, "id"> => ({ jobId: job.id, n: next + index, area: row.area, collection: null, locale: row.locale, sourceId: row.sourceId, file: null, data: row.data, state: "staged", ...UNSCHEDULED, passes: [], updatedAt: now() }));
     for (const part of chunks(extra)) {
-      const created = await db.createMany(ENTRIES, part);
-      if (isErr(created)) return created.error;
+      const created = await held.createMany(ENTRIES, part);
+      if (isErr(created)) return created;
     }
     const all = new Map(decisions);
     added.forEach((row, index) => {
@@ -274,11 +261,20 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       parents.set(next + index, row.parent);
     });
     const ids = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, area: { in: ["details", "flag"] } });
-    if (isErr(ids)) return ids.error;
-    const failed = await apply(job, [...rows.value, ...ids.value.items], all, parents);
-    if (failed !== null) return failed;
+    if (isErr(ids)) return ids;
+    const failed = await apply(held, [...rows.value, ...ids.value.items], all, parents);
+    if (failed !== null) return err(failed);
     const waves = [...new Set([...all.values()].flatMap((decision) => (decision.run ? [decision.wave] : [])))].sort((a, b) => a - b);
-    const done = await moveJob(db, job, { planned: true, wave: waves[0] ?? null, waves, busyAt: 0, updatedAt: now() });
+    return ok({ planned: true, wave: waves[0] ?? null, waves });
+  };
+
+  const finishCheck = async (job: JobRow): Promise<KestrelError | null> => {
+    const done = await whileHeld(db, job, hold, (held) => judge(job, held));
+    return isErr(done) ? done.error : null;
+  };
+
+  const plan = async (job: JobRow): Promise<KestrelError | null> => {
+    const done = await whileHeld(db, job, hold, (held) => planned(job, held));
     if (isErr(done)) return done.error;
     return done.value ? null : settleIfCancelled(db, job.id, now);
   };
@@ -375,7 +371,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   };
 
   const advanceJob = async (job: JobRow, limit: number): Promise<Result<Step, KestrelError>> => {
-    if (isClaimed(job)) return isHeld(job) ? ok(WAITS) : stepOf(resumeClaim(db, job, now, stuckMs));
+    if (isClaimed(job)) return isHeld(job) ? ok(WAITS) : stepOf(resumeClaim(db, job, hold));
     const released = await release(job);
     if (released !== null) return err(released);
     if (job.phase === "checking") {
@@ -428,8 +424,13 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
 
   const advanceAll = async (): Promise<Result<{ jobs: number }, KestrelError>> => {
     const advanced = await advanceInSteps(db, config.raiseBatch, () => stopped, advanceJob);
-    if (!isErr(advanced) && advanced.value.cut) nudge();
-    return advanced;
+    if (isErr(advanced)) return advanced;
+    const { cut, failures, jobs } = advanced.value;
+    if (cut) nudge();
+    if (failures.length === 0) return ok({ jobs });
+    failures.slice(1).forEach(advanceFailure.failed);
+    if (isKestrelError(failures[0])) return err(failures[0]);
+    throw failures[0];
   };
 
   const advance = async (): Promise<Result<{ jobs: number }, KestrelError>> => {
@@ -449,6 +450,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       await running;
     } finally {
       running = null;
+      if (again) nudge();
     }
     return result;
   };
@@ -457,10 +459,9 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (stopped) return;
     setImmediate(() => {
       if (stopped) return;
-      const failed = failureLine(deps.logger, "transfer/default: advancing the jobs failed; the next transfer.advance tries again");
       const advancing = advance().then((result) => {
-        if (isErr(result)) failed(result.error);
-      }, failed);
+        if (isErr(result)) advanceFailure.failed(result.error);
+      }, advanceFailure.failed);
       pending.add(advancing);
       void advancing.finally(() => pending.delete(advancing));
     });

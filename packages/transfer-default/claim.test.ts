@@ -242,6 +242,28 @@ describe("a retry that starts while the job changes", () => {
     expect(h.raised).toHaveLength(1);
   });
 
+  it.each([
+    { refused: "entries", fault: "answers an error", when: "transfer.advance tries again after stuckAfterSeconds" },
+    { refused: "entries", fault: "throws", when: "transfer.advance tries again after stuckAfterSeconds" },
+    { refused: "hold", fault: "answers an error", when: "the next transfer.advance tries again" },
+    { refused: "hold", fault: "throws", when: "the next transfer.advance tries again" },
+  ] as const)("says when it is tried again when the store refuses the $refused of the job once more (it $fault)", async ({ refused, fault, when }) => {
+    const h = await harness();
+    await h.set({ phase: "finished", planned: true });
+    await h.entry(FAILED);
+    h.refuse.add("entries");
+    expectOk(await h.transfer.retry(h.jobId, ANNA));
+    await new Promise((resolve) => setImmediate(resolve));
+    await h.transfer.scheduler.idle();
+    h.refuse.clear();
+    h.errors.length = 0;
+    h.wait(STUCK_MS + 1);
+    if (fault === "answers an error") h.refuse.add(refused);
+    else h.before[refused] = () => Promise.reject(new Error("database or disk is full"));
+    h.transfer.scheduler.nudge();
+    await expect.poll(() => h.errors.map(({ message }) => message)).toEqual([`transfer/default: advancing the jobs failed; ${when}`]);
+  });
+
   it("leaves the entries alone when transfer.advance took the job over before it changed them", async () => {
     const h = await harness();
     await h.set({ phase: "finished", planned: true });

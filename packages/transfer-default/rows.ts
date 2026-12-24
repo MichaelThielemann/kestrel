@@ -15,6 +15,14 @@ import type { PlanRow } from "./plan.ts";
 import { ENTRIES, type EntryRow, type JobRow, type Outcome } from "./store.ts";
 
 const PAGE = 500;
+const CHUNK = 400;
+
+/** `values` in parts of at most 400, as many as one write names. */
+export function chunks<T>(values: readonly T[]): T[][] {
+  const out: T[][] = [];
+  for (let at = 0; at < values.length; at += CHUNK) out.push(values.slice(at, at + CHUNK));
+  return out;
+}
 
 /** What `transfer.loadEntry` puts on the context of a run: the entry as a request would carry it, and who acts. */
 export interface LoadedEntry {
