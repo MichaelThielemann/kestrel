@@ -28,7 +28,7 @@ const discards = (ctx: UpdateContext): string => fixedText`update rollback ${sco
 
 const keeps = (ctx: UpdateContext): string => fixedText`update resume ${scopeOf(ctx)} verifies the release again, and once that passes, update accept ${scopeOf(ctx)} keeps what it wrote`;
 
-const unprovenNext = (ctx: UpdateContext): string => fixedText`update rollback ${scopeOf(ctx)} goes back once "unsealed-stop" is answered with "accept", which gives up what was saved after that time; it reports what else it discards and takes a safety backup before it rolls back; update resume ${scopeOf(ctx)} helps when the release starts now and stays up: it verifies the release again, and once that passes, update accept ${scopeOf(ctx)} keeps what it wrote`;
+const unprovenNext = (ctx: UpdateContext): string => fixedText`anything saved after that time and before the stop is lost either way; update rollback ${scopeOf(ctx)} asks before it discards what was written since, also "unsealed-stop" when its stop leaves no seal again, and takes a safety backup before it rolls back; update resume ${scopeOf(ctx)} helps when the release starts now and stays up: it verifies the release again, and once that passes, update accept ${scopeOf(ctx)} keeps what it wrote`;
 
 function blocked(ctx: UpdateContext, cause: unknown): RollbackHold {
   const scope = scopeOf(ctx);

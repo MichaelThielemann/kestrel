@@ -132,8 +132,9 @@ async function checkRollback(ctx: UpdateContext, run: UpdateRun, manifest: Manif
   await refuseUnfinishedPlacement(ctx, await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll));
   const replica = await readReplica(ctx, "rollback");
   if (replica.unreadable === null) {
-    const lag = replica.running && discard.running !== null ? await replicaLag(ctx, discard.running, { wait: false, refuseSealed: mode === "backup" }) : null;
-    if (lag === null || lag.cause === null) return replica;
+    const lag = replica.running && discard.running !== null ? await replicaLag(ctx, discard.running, { wait: mode === "backup", refuseSealed: mode === "backup" }) : null;
+    if (lag === null) return replica;
+    if (lag.cause === null) return { ...replica, running: lag.running ?? replica.running };
     if (mode === "backup") throw lag.cause;
     const question = fixedText`${lag.cause.message}; when the stop leaves no seal, what the replica lacks is lost: it is neither listed nor in the pre-restore backup`;
     if (ctx.answers.answers["stale-replica"] !== undefined) ctx.out.warn(question);
@@ -211,8 +212,9 @@ async function stoppedState(ctx: UpdateContext, run: UpdateRun, manifest: Manife
  * attempt started the previous release ({@link startedPrevious}). While the app still runs it checks what the rollback
  * needs: {@link checkCutover}, that the newest generation of the replica can be rebuilt, and that the replica of a
  * running release is current ({@link replicaLag}). What fails there leaves the app as it is, and the message ends in
- * `nothing was stopped or changed`. A replica that is not current ends mode `backup`; mode `ask` asks `stale-replica`,
- * since a release that saves nothing can look the same. When only the newest generation cannot be rebuilt, mode `ask` asks
+ * `nothing was stopped or changed`. Mode `backup` waits up to `update.syncWindowSeconds` for a replica that is not
+ * current and ends when it still is not; mode `ask` waits for nothing and asks `stale-replica`, since a release that
+ * saves nothing can look the same. When only the newest generation cannot be rebuilt, mode `ask` asks
  * everything before the stop and nothing after it: `unreadable-current`, then `rollback-accepted`, since what is lost
  * cannot be listed; mode `backup` refuses, since nobody answers.
  *

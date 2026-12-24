@@ -169,7 +169,7 @@ describe("the automatic rollback after a failed verification, by the command tha
         expect(held).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
         const [reason = "", next] = held.message.split("; the app was started again; ");
         expect(reason).toMatch(why);
-        expect(next).toBe(`update rollback ${scope} goes back once "unsealed-stop" is answered with "accept", which gives up what was saved after that time; it reports what else it discards and takes a safety backup before it rolls back; update resume ${scope} helps when the release starts now and stays up: it verifies the release again, and once that passes, update accept ${scope} keeps what it wrote`);
+        expect(next).toBe(`anything saved after that time and before the stop is lost either way; update rollback ${scope} asks before it discards what was written since, also "unsealed-stop" when its stop leaves no seal again, and takes a safety backup before it rolls back; update resume ${scope} helps when the release starts now and stays up: it verifies the release again, and once that passes, update accept ${scope} keeps what it wrote`);
         expect(nextCommand(await readUpdateRun(ctx, runId), "update deploy")).toBe(`kestrel update rollback ${scope}`);
       }
       await s.h.target.endInstance(teardown);

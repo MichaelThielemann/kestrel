@@ -291,6 +291,48 @@ describe("the automatic rollback inside the deploy that started the release", { 
     expect(h.output.info.filter((line) => line === "the replica does not show yet what the running release wrote until now; waiting up to 30 s for its next sync")).toHaveLength(1);
   });
 
+  for (const [what, then, window] of [["goes back once an instance that the platform starts during the last check has synced", "syncs", 30], ["goes back once such an instance has crashed before its first sync", "crashes", 30], ["stops nothing when such an instance never syncs", "stands still", 1]] as const) {
+    it(what, async () => {
+      const memory = memoryStore(new MemoryBucket("kestrel-test"));
+      let reads: number | null = null;
+      let begin = async (): Promise<void> => Promise.reject(new Error("the release did not start yet"));
+      const store: ObjectStore = {
+        ...memory,
+        get: async (key) => {
+          if (reads !== null && key.endsWith("/derived.jsonl") && ++reads === 2) await begin();
+          return memory.get(key);
+        },
+      };
+      let before = 0;
+      const { h, ctx } = await deploying(async (harness) => {
+        await harness.target.endInstance(true);
+        harness.target.release.syncs = 0;
+        begin = async () => {
+          await harness.target.startInstance();
+          const { app } = harness.target;
+          if (app === null) throw new Error("the new release does not run");
+          if (then === "crashes") setTimeout(() => void harness.target.endInstance(false), 400);
+          if (then !== "syncs") return;
+          app.options.syncs = Number.POSITIVE_INFINITY;
+          setTimeout(() => void app.sync(), 400);
+        };
+        reads = 0;
+        before = stops(harness);
+        return FAILED;
+      }, { store, update: { syncWindowSeconds: window } });
+      const outcome = await deploy(ctx);
+      if (then === "stands still") {
+        await expectHeld(h, ctx, outcome);
+        expect(outcome.message).toContain("the running release has shipped nothing within 1 s (update.syncWindowSeconds) since an instance of it stopped in order and sealed generation ");
+        expect(stops(h)).toBe(before);
+      } else {
+        expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.rolledBack, state: "rolled-back" });
+        expect(outcome.message).toMatch(then === "syncs" ? / the pre-restore backup \S+ holds the stopped state$/ : / so what an instance that started after that saved before its first sync is not known and in no backup$/);
+        expect(h.target.release.runtime).toBe("6.0.0");
+      }
+    });
+  }
+
   it("names what the backup of such a release lacks also when that rollback did not finish, and once another attempt did", async () => {
     const { h, ctx } = await deploying(async (harness) => {
       await harness.target.endInstance(true);
@@ -340,7 +382,7 @@ describe("the automatic rollback inside the deploy that started the release", { 
       }, {}, answers);
       const outcome = await deploy(ctx);
       await expectHeld(h, ctx, outcome, "rollback");
-      expect(outcome.message).toMatch(/: the release left no seal when it stopped, so what it saved after its last shipped segment of \d{4}-\S+Z is not known and in no backup; the app was started again; update rollback --env prod \S+ \S+ goes back once "unsealed-stop" is answered with "accept"/);
+      expect(outcome.message).toMatch(/: the release left no seal when it stopped, so what it saved after its last shipped segment of \d{4}-\S+Z is not known and in no backup; the app was started again; anything saved after that time and before the stop is lost either way; update rollback --env prod /);
       expect(h.output.warn.join("\n")).toContain("stand-in platform: no events");
       expect(await safetyBackups(h)).toEqual([]);
     });
