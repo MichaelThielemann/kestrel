@@ -370,9 +370,9 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     return moves;
   }
 
-  function fieldError(field: string, message: string, reason: PathRefusal["reason"], values: Omit<PathRefusal, "field" | "message" | "reason"> = {}, extra: { details?: Readonly<Record<string, unknown>>; hint?: string } = {}): Abort {
+  function fieldError(field: string, message: string, reason: PathRefusal["reason"], values: Omit<PathRefusal, "field" | "message" | "reason"> = {}): Abort {
     const refusal: PathRefusal = { field, message, reason, ...values };
-    return new Abort(failure("VALIDATION", message, { details: { fields: [refusal], ...extra.details }, ...limitHint(reason), ...(extra.hint === undefined ? {} : { hint: extra.hint }) }));
+    return new Abort(failure("VALIDATION", message, { details: { fields: [refusal] }, ...limitHint(reason) }));
   }
 
   function ancestorWithoutSlug(rowOf: (id: string) => DocRow | undefined, row: DocRow, mounts: Mounts): { type: string; id: string } | undefined {
@@ -479,8 +479,8 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const candidates = fresh.filter((b) => needsTranslation(b, defaultLocale) && (b.locale === written || stored.get(b.locale) !== true));
     const refusal = await untitledRefusal({ type, fields: model.types[type]?.fields ?? {} }, candidates.map((b) => b.locale), async (locale) => need(await content.get(type, id, localeOption(locale)), "content@1"), defaultLocale, (locale) => stored.get(locale) === true, route.slugField);
     if (refusal === null) return;
-    const { message, locale, ...beside } = refusal;
-    throw fieldError(route.slugField, message, "translationIncomplete", { locale }, beside);
+    const { message, locales, details, hint } = refusal;
+    throw new Abort(failure("VALIDATION", message, { details: { fields: locales.map((refused): PathRefusal => ({ field: route.slugField, reason: "translationIncomplete", ...refused })), ...details }, hint }));
   }
 
   async function index(type: string, id: string, runId: string, written: string): Promise<{ moves: Move[] }> {

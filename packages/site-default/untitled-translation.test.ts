@@ -86,6 +86,22 @@ describe("site/default routed paths with requireTranslatedFields (the default): 
     expect(error.hint).toContain("remove the slug");
   });
 
+  it("gives a field error to every locale whose optional translated fields are empty", async () => {
+    const { content } = await routedSite({ model: { ...ALL_OPTIONAL, locales: ["de", "en", "fr"] }, routes });
+    const page = expectOk(await content.create("pages", { slug: "seite", title: "Seite", summary: "Kurz", status: "draft" }, { locale: "de" }));
+    expectOk(await content.update("pages", page.id, { slug: "page" }, { locale: "en" }));
+    expectOk(await content.update("pages", page.id, { slug: "page", title: "Titre" }, { locale: "fr" }));
+    const error = expectErr(await content.update("pages", page.id, { status: "published" }, { locale: "de" }), "VALIDATION");
+    expect(error.message).toContain("empty: title, summary (en); summary (fr)");
+    expect(error.details).toEqual({
+      fields: [
+        { field: "slug", message: 'publishing in "en" with its own slug needs every translated field of that locale filled; empty: title, summary (en)', reason: "translationIncomplete", locale: "en" },
+        { field: "slug", message: 'publishing in "fr" with its own slug needs every translated field of that locale filled; empty: summary (fr)', reason: "translationIncomplete", locale: "fr" },
+      ],
+      reason: "translationFieldsEmpty",
+    });
+  });
+
   it("names every empty required translated field of every locale that would go live without it, and no optional one", async () => {
     const { content } = await routedSite({ model: THREE_LOCALES, routes });
     const page = expectOk(await content.create("pages", { slug: "seite", title: "Seite", summary: "Kurz", status: "draft" }, { locale: "de" }));
@@ -98,7 +114,10 @@ describe("site/default routed paths with requireTranslatedFields (the default): 
       gaps: [{ locale: "en", paths: ["/title", "/summary"], total: 2 }, { locale: "fr", paths: ["/summary"], total: 1 }],
       total: 3,
     });
-    expect(error.details?.fields).toHaveLength(1);
+    expect(error.details?.fields).toEqual([
+      { field: "slug", message: 'publishing in "en" with its own slug needs the required translated fields of that locale; empty: title, summary (en); add them or remove the slug there', reason: "translationIncomplete", locale: "en" },
+      { field: "slug", message: 'publishing in "fr" with its own slug needs the required translated fields of that locale; empty: summary (fr); add them or remove the slug there', reason: "translationIncomplete", locale: "fr" },
+    ]);
     expect(error.message).toContain("empty: title, summary (en); summary (fr);");
     expect(error.message).not.toContain("title among them");
   });

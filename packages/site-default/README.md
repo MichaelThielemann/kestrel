@@ -173,7 +173,8 @@ and does not block edits of the other locales. With the route option `requireTra
 field, a save that leaves a locale other than the default locale passing `liveWhen` with a slug of its own while
 `_translations` reports the locale as incomplete, which means a required localized field such as the
 title is still empty there: the public page of such a locale answers 404 while the document counts as
-published for delivery and the API, so the render fails for good. Beside `details.fields`, the refusal carries
+published for delivery and the API, so the render fails for good. `details.fields` holds one field error on the slug field
+for every locale concerned, with its `locale` and a message of its own. Beside it, the refusal carries
 `details.reason` `incomplete` with `locale`, `gaps` and `total` in the shape of the `content.complete` refusal (`Incomplete` of
 `kestrel-contracts/helpers/completeness`): for every locale concerned, the required localized fields that are `null`, and a `hint`. Where
 only optional localized fields are empty, `details.reason` is `translationFieldsEmpty` instead, without `gaps`, and the message names them.
