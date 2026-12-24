@@ -1808,6 +1808,11 @@ section and later are checked against the rule reference.
 - `transfer-default`: an import with `conflictMode` `overwrite` writes the translations of a stored document whose own entry
   it leaves out, for broken references or hidden blocks, as the report of the check announced. They were skipped as
   `parent-not-imported`.
+- `cli`: `kestrel transfer import` announces what it does with the chosen options. `--include-broken` listed every entry
+  with a reference to nothing as imported, also one that is unchanged, that it does not overwrite or that the check
+  refuses for a missing reference. `--conflict overwrite` counted every changed or conflicting entry as replaced, also a
+  medium, which an import never writes over, and an entry it leaves for its broken links or hidden blocks. The numbers
+  now come from the plan of the check, the entries it leaves are named, and it asks only when it replaces something.
 - `transfer-default`: the report of an import gives `broken-reference` and `hidden-blocks` only for an entry that
   `includeBroken` and `removeHiddenBlocks` would bring in. An entry with a link to nothing that is unchanged ends as
   `unchanged`, and one the import would not write either way keeps the reason for that: `changed` or that of its conflict

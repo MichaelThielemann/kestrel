@@ -242,7 +242,7 @@ export type OverwriteOption = "includeBroken" | "removeHiddenBlocks";
 export interface OverwritePlan {
   /**
    * With every option of `requires` on: `replace` writes over the stored entry, `write` writes an entry that is not
-   * stored yet, `unchanged` and `skip` leave it alone.
+   * stored yet, which every other `conflictMode` does too, `unchanged` and `skip` leave it alone.
    */
   action: "replace" | "write" | "unchanged" | "skip";
   /** Why it is skipped, as the report of the import names it; `null` for every other action. */

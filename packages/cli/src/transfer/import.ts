@@ -58,21 +58,34 @@ async function upload(client: TransferClient, file: string, partBytes: number, r
   return id;
 }
 
-function missingOf(line: Record<string, unknown>): Record<string, unknown>[] {
-  const problems = isRecord(line.problems) ? line.problems : {};
-  return [problems.missing, problems.broken].flatMap((list): unknown[] => (Array.isArray(list) ? list : [])).filter(isRecord);
+function isWritten(line: Record<string, unknown>, choice: ImportChoice): boolean {
+  const overwriting = choice.conflictMode === "overwrite";
+  const plan = line.overwrite;
+  if (!isRecord(plan)) return line.check === "new" || (overwriting && (line.check === "changed" || line.check === "conflict"));
+  if (plan.action !== "write" && !(overwriting && plan.action === "replace")) return false;
+  const requires: unknown[] = Array.isArray(plan.requires) ? plan.requires : [];
+  return requires.every((option) => (option === "includeBroken" && choice.includeBroken) || (option === "removeHiddenBlocks" && choice.removeHiddenBlocks));
 }
 
-/** One line per entry of `report` that points at something neither the file nor the site holds. */
-export function brokenLines(report: readonly unknown[]): string[] {
+function brokenLines(report: readonly unknown[], choice: ImportChoice): string[] {
   return report.filter(isRecord).flatMap((line) => {
-    const missing = missingOf(line);
-    if (missing.length === 0) return [];
+    const broken = isRecord(line.problems) && Array.isArray(line.problems.broken) ? line.problems.broken.filter(isRecord) : [];
+    if (broken.length === 0 || !isWritten(line, choice)) return [];
     const area = line.area === "content" && typeof line.collection === "string" ? `content.${line.collection}` : String(line.area);
     const name = typeof line.label === "string" && line.label !== "" ? line.label : String(line.sourceId);
     const locale = typeof line.locale === "string" ? ` (${line.locale})` : "";
-    return [`  ${area} ${name}${locale}: ${missing.map((ref) => `${String(ref.field)} → ${String(ref.target)} ${String(ref.id)}`).join(", ")}`];
+    return [`  ${area} ${name}${locale}: ${broken.map((ref) => `${String(ref.field)} → ${String(ref.target)} ${String(ref.id)}`).join(", ")}`];
   });
+}
+
+function overwriteCounts(job: Record<string, unknown>, choice: ImportChoice): { replaced: number; hidden: number } {
+  if (choice.conflictMode !== "overwrite") return { replaced: 0, hidden: 0 };
+  const total = isRecord(job.overwrite) && isRecord(job.overwrite.total) ? job.overwrite.total : {};
+  const without = total[choice.includeBroken ? "includeBroken" : "neither"];
+  const removing = total[choice.includeBroken ? "both" : "removeHiddenBlocks"];
+  if (typeof without === "number" && typeof removing === "number") return { replaced: choice.removeHiddenBlocks ? removing : without, hidden: removing - without };
+  const hidden = isRecord(job.hiddenBlocks) ? Object.values(job.hiddenBlocks).reduce<number>((sum, n) => sum + (typeof n === "number" ? n : 0), 0) : 0;
+  return { replaced: count(job.summary, ["changed", "conflict"]), hidden };
 }
 
 function adding(effect: (error: TransferError) => string): (error: unknown) => never {
@@ -103,23 +116,23 @@ export async function runImport(client: TransferClient, file: string, choice: Im
   const checked = await waitFor(client, id, ["checked"], reporter);
   const out = reporter.progress;
   out.write(["check:", ...overview(checked.summary), ""].join("\n"));
-  const differing = count(checked.summary, ["changed", "conflict"]);
+  const { replaced, hidden } = overwriteCounts(checked, choice);
+  const left = count(checked.summary, ["changed", "conflict"]) - replaced - (choice.removeHiddenBlocks ? 0 : hidden);
   const notices = ["The import is not undone automatically. Cancelling keeps what was imported so far."];
   if (choice.mode === "migration") {
     notices.push("Creation, change and upload dates are set to the time of the import. Version history and the audit log are not transferred.");
     notices.push("With a workflow, a new document keeps the state of the file only where it is the initial state or your account may make a transition into it; otherwise it starts in the initial state and the report names it. A stored document keeps its stored state.");
   }
-  if (differing > 0 && choice.conflictMode === "skip") notices.push(`${differing} changed or conflicting entries are left as they are.`);
-  const hidden = isRecord(checked.hiddenBlocks) ? Object.values(checked.hiddenBlocks).reduce<number>((sum, n) => sum + (typeof n === "number" ? n : 0), 0) : 0;
+  if (left > 0 && choice.conflictMode !== "stop") notices.push(`${left} changed or conflicting entries are left as they are.`);
   const lacking = choice.omitHiddenBlocks ? "the import leaves out the hidden blocks" : "the file lacks the hidden blocks";
-  if (hidden > 0 && choice.conflictMode === "overwrite" && !choice.removeHiddenBlocks) notices.push(`${hidden} entries are left as they are because ${lacking} their stored documents have; --remove-hidden-blocks replaces them as well.`);
+  if (hidden > 0 && !choice.removeHiddenBlocks) notices.push(`${hidden} entries are left as they are because ${lacking} their stored documents have; --remove-hidden-blocks replaces them as well.`);
   out.write(`${notices.join("\n")}\n`);
   if (choice.includeBroken) {
-    const broken = brokenLines(await readReport(client, id));
+    const broken = brokenLines(await readReport(client, id), choice);
     if (broken.length > 0) out.write([`${broken.length} entries are imported although they point at something neither the file nor the site holds:`, ...broken, ""].join("\n"));
   }
-  if (differing > 0 && choice.conflictMode === "overwrite") {
-    const risk = [`${differing} existing entries will be replaced. Their current content is lost unless the site's version history keeps it.`, "Saves by editors to the same entries while the import runs can be replaced as well."];
+  if (replaced > 0) {
+    const risk = [`${replaced} existing entries will be replaced. Their current content is lost unless the site's version history keeps it.`, "Saves by editors to the same entries while the import runs can be replaced as well."];
     if (hidden > 0 && choice.removeHiddenBlocks) risk.push(`${hidden} of them lose the hidden blocks of their stored documents, which ${choice.omitHiddenBlocks ? "the import leaves out" : "the file does not carry"}.`);
     if (!(await confirmLoss(risk))) throw new TransferError(`nothing was imported; the checked job ${id} stays until the server removes it`);
   }

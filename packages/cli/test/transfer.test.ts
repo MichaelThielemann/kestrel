@@ -322,26 +322,44 @@ describe("kestrel transfer", () => {
     expect((await whoami(token)).status).toBe(401);
   });
 
-  it("lists the entries that point at something neither the file nor the site holds when --include-broken imports them", async () => {
-    const source = await server();
-    const trigger = { kind: "http" as const, name: "test" };
-    const pages = source.kestrel.contracts.get(CONTENT);
-    const target = boundaryCast<{ id: string }>((await source.kestrel.run("seedPage", { trigger, payload: { title: "Target" } })).result, "json").id;
-    const linking = await source.kestrel.run("seedPage", { trigger, payload: { title: "Linking", related: target } });
-    expect(linking.status).toBe(200);
-    expectOk(await pages.remove("pages", target));
+  it("lists the entries that point at something neither the file nor the site holds when --include-broken imports them, and counts only what the import leaves or replaces", async () => {
+    const destination = await server();
+    const pages = destination.kestrel.contracts.get(CONTENT);
+    const nowhere = "99999999-9999-4999-8999-999999999999";
+    const linking = [{ id: "intro", type: "text", props: { text: `<a href="kestrel:pages:${nowhere}">Gone</a>` } }];
+    const seed = async (title: string, body: unknown): Promise<string> => boundaryCast<{ id: string }>((await destination.kestrel.run("seedPage", { trigger: { kind: "http", name: "test" }, payload: { title, body } })).result, "json").id;
+    const [edited, same, renamed] = [await seed("Old", []), await seed("Same", linking), await seed("Before", [])];
+    const entry = (id: string, title: string, body: unknown, related: string | null = null) => ({ id, locales: { de: { title, related, body } } });
+    const added = "11111111-1111-4111-8111-111111111111";
+    const entries = [entry(edited, "Edited", linking), entry(same, "Same", linking), entry(renamed, "Renamed", []), entry(added, "Added", linking), entry("22222222-2222-4222-8222-222222222222", "Orphan", [], nowhere)];
     const dir = tempDir("transfer-broken");
     dirs.push(dir);
-    const file = join(dir, "site.zip");
-    const exported = await runWithInput(["transfer", "export", "--url", source.url, "--user", "ada", "--content", "pages", "--locale", "de", "--out", file, "--openapi", source.description, "--poll", "20"], `${PASSWORD}\n`, dir);
-    expect(exported.code, exported.stderr).toBe(0);
+    const file = join(dir, "site.json");
+    const area = { kind: "multi", locales: ["de"], fields: { title: "text", related: "ref", body: "json" }, count: entries.length };
+    writeFileSync(file, JSON.stringify({ manifest: { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: new Date().toISOString(), areas: { content: { pages: area } } }, content: { pages: entries } }));
+    const run = (...extra: string[]) => runWithInput(["transfer", "import", file, "--url", destination.url, "--user", "ada", "--mode", "migration", "--openapi", destination.description, "--poll", "20", ...extra], `${PASSWORD}\n`, dir);
+    const titles = async (): Promise<unknown[]> => Promise.all([edited, renamed, added].map(async (id) => expectOk(await pages.get("pages", id, { locale: "de" }))?.title));
+    const listed = (stderr: string): string[] => stderr.split("\n").filter((line) => line.includes(`→ pages ${nowhere}`));
 
-    const destination = await server();
-    const args = ["transfer", "import", file, "--url", destination.url, "--user", "ada", "--mode", "migration", "--openapi", destination.description, "--poll", "20"];
-    const listed = await runWithInput([...args, "--include-broken"], `${PASSWORD}\n`, dir);
-    expect(listed.code, listed.stderr).toBe(0);
-    expect(listed.stderr).toContain("1 entries are imported although they point at something neither the file nor the site holds");
-    expect(listed.stderr).toContain("content.pages Linking (de): related");
+    const refused = await run("--conflict", "overwrite");
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain("1 existing entries will be replaced.");
+    expect(refused.stderr).toContain("1 changed or conflicting entries are left as they are.");
+    expect(listed(refused.stderr)).toEqual([]);
+
+    const kept = await run("--include-broken");
+    expect(kept.code, kept.stderr).toBe(0);
+    expect(kept.stderr).toContain("2 changed or conflicting entries are left as they are.");
+    expect(kept.stderr).toContain("1 entries are imported although they point at something neither the file nor the site holds:");
+    expect(listed(kept.stderr)).toEqual([`  content.pages Added (de): body → pages ${nowhere}`]);
+    expect(await titles()).toEqual(["Old", "Before", "Added"]);
+
+    const replaced = await run("--include-broken", "--conflict", "overwrite", "--yes");
+    expect(replaced.code, replaced.stderr).toBe(0);
+    expect(replaced.stderr).toContain("2 existing entries will be replaced.");
+    expect(replaced.stderr).not.toContain("left as they are");
+    expect(listed(replaced.stderr)).toEqual([`  content.pages Edited (de): body → pages ${nowhere}`]);
+    expect(await titles()).toEqual(["Edited", "Renamed", "Added"]);
   });
 
   it("leaves entries whose stored hidden blocks the file lacks alone on overwrite, and replaces them with --remove-hidden-blocks", async () => {

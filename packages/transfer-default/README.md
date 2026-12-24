@@ -140,7 +140,8 @@ writes over the stored entry `targetId`), `write` (it writes an entry not stored
 counterpart, or `exists` for a medium, which an import never writes over); `requires` lists `includeBroken` and
 `removeHiddenBlocks` where the import skips the entry without that option (`broken-reference`, `hidden-blocks`, or
 `parent-not-imported` for a translation whose document needs it). An entry thus replaces under a choice exactly when
-its `action` is `replace` and the choice turns on every option of `requires`. For a job too long to page through,
+its `action` is `replace` and the choice turns on every option of `requires`. An import with `conflictMode` `skip` or `stop`
+writes the entries with `action` `write` and no other. For a job too long to page through,
 the job's `overwrite: { total, areas }` counts the entries that would be replaced under each choice, as
 `{ neither, includeBroken, removeHiddenBlocks, both }`, in total and per area of `summary` (`content.<collection>`,
 `media`, `users`, `framing`). In phase `checked` the job's `blocking` counts the entries that are changed,

@@ -137,10 +137,11 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   terminal. `--omit-hidden-blocks` sends `omitHiddenBlocks`: the server leaves the hidden blocks out of the block
   fields its export routes name (`blockFields`) and marks those collections in the manifest; when no chosen
   collection names block fields, the server refuses and the command prints its reason. An import reads and uploads the file in parts of `--part-bytes` (default 4 MiB, below the server's body limit), stages and checks it,
-  prints the check's overview per area and what the import will do (with `--include-broken`, the entries
-  whose references point at nothing first), and starts it with `--conflict` (default
-  `skip`). Before it replaces stored entries (`--conflict overwrite` with changed or conflicting entries) it
-  says how many and asks; without a terminal it needs `--yes` and otherwise imports nothing. On import,
+  prints the check's overview per area and what the import will do (with `--include-broken`, first the entries it
+  imports although a link or media id in them points at nothing), and starts it with `--conflict` (default
+  `skip`). Before it replaces stored entries (`--conflict overwrite`) it says how many and asks; without a terminal it
+  needs `--yes` and otherwise imports nothing. The numbers follow the plan of the check, so a changed or conflicting entry
+  that the chosen options leave alone counts as left, and there is no question when nothing is replaced. On import,
   `--omit-hidden-blocks` sends `omitHiddenBlocks` with the check: the server drops the hidden blocks of the file's
   documents from the block fields its export routes name, as if the file were marked, and refuses when no collection
   of the file names block fields. When the file lacks the hidden blocks of a collection (`hiddenBlocksOmitted` in its

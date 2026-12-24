@@ -199,12 +199,14 @@ describe("planOverwrite", () => {
     const { entries } = planOverwrite(rows, routes);
     for (const choice of CHOICES) {
       const { decisions } = planImport(rows, routes, { conflictMode: "overwrite", includeBroken: choice.includeBroken, removeHiddenBlocks: choice.removeHiddenBlocks });
+      const keeping = (conflictMode: ConflictMode) => planImport(rows, routes, { conflictMode, includeBroken: choice.includeBroken }).decisions;
       for (const row of rows) {
         const plan = entries.get(row.n);
         const decision = decisions.get(row.n);
         const acts = plan !== undefined && (plan.action === "replace" || plan.action === "write") && plan.requires.every((option) => choice.options.includes(option));
         expect(decision?.run === true).toBe(acts);
         expect(decision?.run === true && decision.replaces === true).toBe(acts && plan.action === "replace");
+        for (const kept of [keeping("skip"), keeping("stop")]) expect(kept.get(row.n)?.run === true).toBe(acts && plan.action === "write");
       }
     }
   }
