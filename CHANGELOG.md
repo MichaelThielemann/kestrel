@@ -2102,7 +2102,14 @@ section and later are checked against the rule reference.
   `kestrel update resume`, for which it has no question while the app is still stopped as that backup found it. The
   message named `update resume`, which refused with "there is nothing to resume"; only `update rollback` and `update abort`
   went on. A signal right after the previous release was verified left the run `rolled-back` with the cutover backup pinned
-  for ever, and named `update resume` as well.
+  for ever, and named `update resume` as well. Of a run begun with an earlier version, whose journal does not hold what the
+  rollback was for, `update status` names `update rollback` there.
+- `kestrel-ops`: a rollback that finds no previous release to start and ends with the app stopped releases the pin on the
+  cutover backup. The pin stayed, `update cleanup` and `update abort` refused the closed run, and `kestrel backup prune`
+  kept that backup for ever.
+- `kestrel-ops`: every message of a rollback that did not finish names `update resume` with `--env` and `--run`. Without
+  them the command takes the latest run, so after the rollback of an earlier one it said "there is nothing to resume"
+  while the app was stopped.
 - `kestrel-ops`: `kestrel update abort`, and an `update resume` that rolls back, release the pin on a cutover backup that a
   signal or a failure ended before it was finished. The pin stayed, and `kestrel backup prune` kept that backup for ever.
 - `kestrel-ops`: what editors saved once `kestrel update abort` had started the previous release again could be lost without

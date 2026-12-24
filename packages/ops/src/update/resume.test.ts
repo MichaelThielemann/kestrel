@@ -42,7 +42,7 @@ async function previousReleaseStarted(): Promise<{ s: Scenario; runId: string }>
   expect(failed, failed.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
   expect(s.h.target.release.runtime).toBe("6.0.0");
   expect((await s.h.target.status()).state).toBe("started");
-  expect(s.h.output.error.join("\n")).toContain("update resume verifies the started previous release again");
+  expect(s.h.output.error.join("\n")).toContain(`update resume --env prod --run ${deployed.runId} verifies the started previous release again`);
   const app = s.h.target.app;
   if (app === null) throw new Error("the previous release does not run");
   app.run(`INSERT INTO pages VALUES ('editor', 'Written on the previous release', 'Kept')`);

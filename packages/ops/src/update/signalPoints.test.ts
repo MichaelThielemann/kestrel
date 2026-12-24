@@ -424,6 +424,26 @@ describe("a signal at any step of an update command", { timeout: 300_000 }, () =
     }
   });
 
+  it("leaves no pin on the cutover backup once a rollback found no previous release to start, with or without a signal before the release", async () => {
+    for (const signalled of [false, true]) {
+      const { h, command, latest, heldPins } = await runningApp();
+      h.target.dropletBits = false;
+      await expectDone(command("deploy"));
+      expect(await heldPins()).toHaveLength(1);
+      const { code, output } = await command("rollback", (name, key) => signalled && name === "put" && key.endsWith("-start-skipped.json"));
+      expect(code, output).toBe(1);
+      if (signalled) {
+        expect(namedCommands(output)).toEqual(["resume"]);
+        expect((await command("resume")).code).toBe(1);
+      }
+      const { state, records } = await latest();
+      expect(state).toBe("rolled-back");
+      expect(records.filter((r) => r.step === "rollback" && r.state === "done").map((r) => r.data.ended)).toEqual(["stopped"]);
+      expect((await h.target.status()).state).toBe("stopped");
+      expect(await heldPins()).toEqual([]);
+    }
+  });
+
   it("ends a command at once that has not opened its journal record yet, and reads no journal for it", async () => {
     const { h, command, latest } = await runningApp();
     expect((await command("deploy", (name) => name === "setDroplet")).code).toBe(1);

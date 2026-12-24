@@ -201,6 +201,7 @@ async function rollBackStopped(ctx: UpdateContext, run: UpdateRun, manifest: Man
   const result: RollbackResult = { ended: "stopped", generation: promoted.generation, seal, delivery, originalsRestored, configuration: { set: configuration.set, removed: configuration.removed, unrestorable: configuration.unrestorable }, derived };
   if (!(await restoreDroplet(ctx, run, recorded))) {
     await record(ctx, "start", "skipped", { reason: "no previous droplet to start" });
+    if (await releaseUpdatePin(ctx, manifest.id, run.runId)) await record(ctx, "unpin", "done", { backupId: manifest.id });
     await record(ctx, "rollback", "done", { ended: "stopped", generation: promoted.generation });
     return result;
   }
@@ -238,7 +239,7 @@ async function concludeRollback(ctx: UpdateContext, run: UpdateRun, generation: 
  * backup's ETag listing; restores the recorded configuration verbatim, without a question; makes the previous droplet
  * current (uploading its saved bits when it was deleted); starts it and verifies it: readiness, and provenance through
  * `applied.json`. Without a previous droplet or its bits the rollback ends with the app stopped on the cutover state
- * (`ended: "stopped"`); once the previous release runs verified, the run's update pin on the cutover backup is
+ * (`ended: "stopped"`); then, or once the previous release runs verified, the run's update pin on the cutover backup is
  * released, and only then the journal closes the rollback, so a signal that arrives before the release leaves it to
  * `update resume`. A run that stopped the app but has no cutover backup yet promoted nothing: its rollback makes the
  * previous droplet current, starts it on the unchanged replica, checks its readiness and releases the pins on the
@@ -262,7 +263,7 @@ export async function rollback(ctx: UpdateContext, run: UpdateRun, reason: Rollb
   } catch (caught) {
     const error = await failureOf(ctx, caught);
     await recordFailure(ctx, "rollback", { message: messageOf(error) });
-    ctx.out.error(fixedText`the rollback of run ${literal(run.runId)} did not finish: ${messageOf(error)}; ${progress.started ? literal("update resume verifies the started previous release again") : literal("update resume runs it again from its first step")}`);
+    ctx.out.error(fixedText`the rollback of run ${literal(run.runId)} did not finish: ${messageOf(error)}; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} ${progress.started ? literal("verifies the started previous release again") : literal("runs it again from its first step")}`);
     throw error;
   }
 }
@@ -325,7 +326,7 @@ async function restartPrevious(ctx: UpdateContext, run: UpdateRun, reason: Rollb
   } catch (caught) {
     const error = await failureOf(ctx, caught);
     await recordFailure(ctx, "rollback", { message: messageOf(error) });
-    ctx.out.error(fixedText`the rollback of run ${literal(run.runId)} did not finish: ${messageOf(error)}; update resume runs it again from its first step`);
+    ctx.out.error(fixedText`the rollback of run ${literal(run.runId)} did not finish: ${messageOf(error)}; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} runs it again from its first step`);
     throw error;
   }
 }

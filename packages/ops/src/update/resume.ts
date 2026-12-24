@@ -33,7 +33,7 @@ async function rollBackAgain(ctx: UpdateContext, run: UpdateRun, reason: Rollbac
     if (result.ended === "stopped") return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`${stoppedAfterRollback(ctx, fixedText`the rollback of run ${literal(run.runId)} ran again`, run.versions?.from ?? null)}${discarded}`, "rolled-back");
     return outcome(ctx, run.runId, reason.kind === "automatic" ? UPDATE_EXIT.rolledBack : UPDATE_EXIT.done, fixedText`rolled back: the previous release runs on generation ${literal(result.generation)}${discarded}`, "rolled-back");
   } catch (error) {
-    return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the rollback did not finish: ${messageOf(error)}; update resume runs it again${held}`, "rolling-back", error);
+    return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the rollback did not finish: ${messageOf(error)}; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} runs it again${held}`, "rolling-back", error);
   }
 }
 
@@ -97,7 +97,8 @@ async function guardAgain(ctx: UpdateContext, run: UpdateRun, reason: RollbackRe
  */
 export async function resume(ctx: UpdateContext, run: UpdateRun): Promise<UpdateOutcome> {
   const action = resumeAction(run);
-  if (action === null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`run ${literal(run.runId)} is ${literal(run.state)}; there is nothing to resume${abortStartedPrevious(run) ? fixedText` (update abort began to start the previous release; update abort --env ${literal(ctx.envName)} --run ${literal(run.runId)} ends the run)` : run.state === "rolling-back" ? literal(" (no rollback began; update rollback starts one)") : literal("")}`, run.state);
+  const scope = fixedText`--env ${literal(ctx.envName)} --run ${literal(run.runId)}`;
+  if (action === null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`run ${literal(run.runId)} is ${literal(run.state)}; there is nothing to resume${abortStartedPrevious(run) ? fixedText` (update abort began to start the previous release; update abort ${scope} ends the run)` : run.state === "rolling-back" ? fixedText` (no rollback began; update rollback ${scope} starts one)` : literal("")}`, run.state);
   await ctx.journal.record("resume", "started", { phase: "resume", state: run.state, lastDone: run.lastDone });
   switch (action) {
     case "rollback": {

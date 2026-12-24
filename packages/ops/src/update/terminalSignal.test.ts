@@ -108,7 +108,7 @@ describe.concurrent("Ctrl-C in the terminal while a program of the platform runs
     expect(before).toMatchObject({ code: 1, state: "rolling-back", app: "STOPPED", release: "6.0.1", records: ["run started", "resume started", "run-failed failed"] });
     expect(before?.output).toContain(`error: interrupted by SIGINT; update run ${swap?.runId} is rolling-back; kestrel update resume --env prod --run ${swap?.runId} goes on from there\n`);
     expect(start).toMatchObject({ code: 1, state: "rolling-back", app: "STARTED", release: "6.0.0" });
-    expect(start?.output).toContain("the rollback did not finish: interrupted by SIGINT; update resume runs it again");
+    expect(start?.output).toContain(`the rollback did not finish: interrupted by SIGINT; update resume --env prod --run ${swap?.runId} runs it again`);
     expect(verify).toMatchObject({ code: 1, state: "rolling-back", app: "STARTED", release: "6.0.0" });
     expect(verify?.output).toContain(`since the rollback started it, but it could not be verified: interrupted by SIGINT; update resume --env prod --run ${swap?.runId} verifies it again`);
     expect(last).toMatchObject({ code: 0, state: "rolled-back", app: "STARTED", release: "6.0.0" });

@@ -806,7 +806,7 @@ value stays as it is and is reported when it changed), makes the previous releas
 code when it was deleted), starts it and verifies it. Without a previous release or its saved code it ends with the
 app stopped on the cutover state. The derived keys it finds added, changed or missing against the backup's listing
 are printed as a warning and kept in the run's report; the release renders them again. Once the previous release
-runs verified, the run's pin on the cutover backup is released.
+runs verified, or once there is none to start, the run's pin on the cutover backup is released.
 
 The seal a rollback waits for is that of the release it stops: the run's target versions once the new release was
 started, otherwise the versions the run moved from; the target's report never counts, so the seal is awaited even

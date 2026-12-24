@@ -231,7 +231,7 @@ describe("rolling an update back", () => {
       throw new Error("the program of the platform ended");
     };
     await expect(rollback({ ...deployed.ctx, interrupt }, await runOf(s, deployed.runId), { kind: "abort" })).rejects.toThrow("interrupted by SIGINT");
-    expect(s.h.output.error.at(-1)).toBe(`the rollback of run ${deployed.runId} did not finish: interrupted by SIGINT; update resume runs it again from its first step`);
+    expect(s.h.output.error.at(-1)).toBe(`the rollback of run ${deployed.runId} did not finish: interrupted by SIGINT; update resume --env prod --run ${deployed.runId} runs it again from its first step`);
   });
 
   it("waits for the seal of the started release although the target reports an older installation", async () => {
@@ -340,7 +340,7 @@ describe("rolling an update back", () => {
     expect((await without.h.target.status()).state).toBe("stopped");
     expect(without.h.target.actions.filter((x) => x === "start").length).toBe(startsBefore);
     expect((await newestOrigin(without.h.store))?.kind).toBe("restore");
-    expect((await journalSteps(without, b.runId)).slice(-3)).toEqual(["restore-droplet failed", "start skipped", "rollback done"]);
+    expect((await journalSteps(without, b.runId)).slice(-4)).toEqual(["restore-droplet failed", "start skipped", "unpin done", "rollback done"]);
   });
 });
 

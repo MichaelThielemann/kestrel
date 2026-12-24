@@ -21,12 +21,13 @@ export function begunRollback(run: Pick<UpdateRun, "records">): UpdateRecord | u
 }
 
 /**
- * The last {@link ROLLBACK_GUARD_STEP} of `run` after its last `accept` when it ended `done` and no rollback began after
- * it: the app is stopped and backed up, and what the rollback discards is accepted. Undefined otherwise.
+ * The last {@link ROLLBACK_GUARD_STEP} of `run` after its last `accept` when it ended `done`, recorded the `reason` of
+ * the rollback and no rollback began after it: the app is stopped and backed up, and what the rollback discards is
+ * accepted. Undefined otherwise.
  */
 export function passedGuard(run: Pick<UpdateRun, "records">): UpdateRecord | undefined {
   const last = afterLastAccept(run).filter((r) => r.step === ROLLBACK_GUARD_STEP || (r.step === "rollback" && r.state === "started")).at(-1);
-  return last?.step === ROLLBACK_GUARD_STEP && last.state === "done" ? last : undefined;
+  return last?.step === ROLLBACK_GUARD_STEP && last.state === "done" && typeof last.data.reason === "string" ? last : undefined;
 }
 
 /**

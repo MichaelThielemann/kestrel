@@ -238,6 +238,20 @@ describe("the next command of a run and update resume", () => {
     expect(guardsClosed).toBeGreaterThan(0);
   });
 
+  it("resumes a rollback whose guard ended before its first step only when the guard recorded the reason", async () => {
+    const h = createUpdateHarness();
+    harnesses.push(h);
+    const guard = (state: UpdateRecord["state"], data: Record<string, unknown> = {}): Entry => ({ step: ROLLBACK_GUARD_STEP, state, at: minutes(41), data: { phase: "rollback", ...data } });
+    const command: Entry = { step: RUN_STEP, state: "started", at: minutes(40), data: { command: "update rollback", env: "prod", phase: "rollback" } };
+    for (const [runId, recorded, next] of [["with", { reason: "requested" }, "resume"], ["without", {}, "rollback"]] as const) {
+      await writeRun(h.store, runId, [...deployRun, command, guard("started"), guard("done", { backupId: BACKUP, ...recorded })]);
+      const run = await readUpdateRun({ backups: h.store, location: LOCATION, poll: h.poll }, runId);
+      expect(run.state).toBe("rolling-back");
+      expect(nextCommand(run, "update deploy")).toBe(`kestrel update ${next} --env prod --run ${runId}`);
+      expect(resumeAction(run)).toBe(next === "resume" ? "rollback" : null);
+    }
+  });
+
   it("names update abort for an open run whose previous release update abort began to start, until the deploy went on", async () => {
     const h = createUpdateHarness();
     harnesses.push(h);
