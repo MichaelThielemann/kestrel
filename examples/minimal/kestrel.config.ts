@@ -3,7 +3,7 @@ import exampleMigration from "./migrations/2026-09-03-example.ts";
 
 export default defineConfig({
   modules: [
-    { use: "@michaelthielemann/kestrel-blobstore-filesystem", config: { root: "./data/blobs" } },
+    { use: "@michaelthielemann/kestrel-blobstore-filesystem", config: { root: "./data/blobs", privatePrefixes: ["replica/"] } },
     { use: "@michaelthielemann/kestrel-replication-sqlite", config: { file: "./data/kestrel.db", siteId: "minimal-example" } },
     { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: "./data/kestrel.db" } },
     { use: "@michaelthielemann/kestrel-sanitize-svg", config: {} },

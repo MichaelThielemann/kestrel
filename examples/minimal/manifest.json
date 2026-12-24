@@ -70,9 +70,11 @@
             "type": "array",
             "required": false,
             "secret": false,
-            "set": false,
-            "status": "default",
-            "value": [],
+            "set": true,
+            "status": "set",
+            "value": [
+              "replica/"
+            ],
             "redacted": false,
             "default": []
           }

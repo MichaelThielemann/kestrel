@@ -595,8 +595,17 @@ the transfer files there. The setting changes no existing file, so close those o
 `chmod -R o-rwx <root>/replica <root>/backup <root>/transfer`, with the prefixes of your configuration.
 
 A second process or a backup program that runs as another user can no longer read the new files. Run it as the user of
-the service, or give both a shared group and let that group write the data directory. A lost group or a changed user id
-in a container has the same effect. Windows has no such permissions: nothing is set and nothing warns there.
+the service, or give both a shared group:
+
+```sh
+chgrp <group> <dataDir>
+chmod 2770 <dataDir>
+```
+
+The `2` (setgid) gives every new file the group of the directory. Without it a new file gets the group of the process
+that creates it, and only where that is the group of the directory does the group get access; otherwise the file is
+`0600`. Both processes need the group, also for `-wal` and `-shm`. Files that exist keep what they have:
+`chgrp <group>` and `chmod g+rw` them once. A lost group or a changed user id in a container has the same effect. Windows has no such permissions: nothing is set and nothing warns there.
 
 ## Permissions of the tool's credentials
 

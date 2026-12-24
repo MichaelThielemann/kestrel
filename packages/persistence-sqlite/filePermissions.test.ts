@@ -38,7 +38,7 @@ afterEach(async () => {
 const mode = (path: string): number => statSync(path).mode & 0o777;
 
 function directory(permissions = 0o755): string {
-  const dir = join(tempDir("kestrel-modes-"), "data");
+  const dir = join(tempDir("kestrel-modes-", posix ? "/tmp" : undefined), "data");
   mkdirSync(dir);
   chmodSync(dirname(dir), 0o755);
   chmodSync(dir, permissions);
@@ -158,6 +158,25 @@ describe("the warning about database files other users can read", () => {
     expect(seen[0]?.hint).toContain(previous);
     expect(seen[0]?.hint).not.toContain("restore-marker");
     expect(mode(file)).toBe(0o644);
+  });
+
+  it.skipIf(!posix)("counts the copies a restore or a rebuild leaves and no other file beside the database", async () => {
+    const file = existing(join(directory(), "kestrel.db"), 0o600);
+    for (const marker of [".restored-at", ".restore-marker", ".restore-staged", ".restore-staged.tmp", ".lost", ".instance-lock.info", ".restore-notes"]) existing(file + marker, 0o644);
+    expect(await warnings(file)).toEqual([]);
+    const copies = [".restore", ".restore.part", ".restore.0a1b2c3d.part", ".restore-pending", ".restore-pending.part", ".restore-incoming", ".restore-rejected-20260101T000000000Z", ".restore-superseded-20260101T000000000Z", ".previous-20260101T000000000Z-wal", ".detached-20260101T000000000Z-wal", ".moving-20260101T000000000Z-wal", ".rebuilding", ".rebuilding.part", ".part"].map((ending) => existing(file + ending, 0o644));
+    const seen = await warnings(file);
+    for (const copy of copies) expect(seen[0]?.hint.split(" ")).toContain(copy);
+  });
+
+  it.skipIf(!posix)("looks beside the link of a database too, where the prepared files are", async () => {
+    const real = existing(join(directory(), "real.db"), 0o600);
+    const link = join(directory(), "kestrel.db");
+    symlinkSync(real, link);
+    const prepared = existing(`${link}.restore-incoming`, 0o644);
+    const previous = existing(`${real}.previous-20260101T000000000Z`, 0o644);
+    const [warning] = await warnings(link);
+    expect(warning?.hint.split(" ").slice(2).sort()).toEqual([prepared, previous].sort());
   });
 
   it.skipIf(!posix)("stays silent for group access, and for an open file behind a closed directory", async () => {

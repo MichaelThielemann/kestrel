@@ -1,13 +1,13 @@
 import type { ReplicationNote } from "./noteCodes.ts";
 export { readSiteId, siteMarkerKey } from "./siteMarker.ts";
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, openSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { isDatabaseSaved } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
-import { createDatabaseFile, recreatePrivateFile } from "@michaelthielemann/kestrel-contracts/helpers/private-file";
+import { createDatabaseFile } from "@michaelthielemann/kestrel-contracts/helpers/private-file";
 import { markPreparedRestore, preparedRestoreFiles } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import { storageFailure, storageReasonOf, wroteNothing } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -18,7 +18,7 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { checksumDocument, checksumKey, signingOf, UNSIGNED_RESTORE, type Signing } from "./checksum.ts";
 import { asFailure } from "./causes.ts";
 import { copyBackOnWorker, prepareCopyBack, restartOnWorker, type CopyBack } from "./copyBack.ts";
-import { discardDatabase, guardDatabaseFiles, shipAfterLoss } from "./databaseFiles.ts";
+import { discardDatabase, guardDatabaseFiles, shipAfterLoss, writeDurably } from "./databaseFiles.ts";
 import { createListingCache, type SeenListing } from "./listingCache.ts";
 import { newerGenerationIn, newestGeneration, placedWithoutSnapshot, unexpectedGeneration, type NewerGeneration, type NewerGenerationError, type SnapshotOptions } from "./newerGeneration.ts";
 import { diverged, findTail, readTail, indexInvalid, sameLog, TailReader, type CommittedTail, type WalPosition } from "./logTail.ts";
@@ -384,8 +384,7 @@ export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target:
   const part = partFile(outFile);
   try {
     createDirectorySync(dirname(outFile));
-    recreatePrivateFile(part, options.replaces ?? outFile);
-    writeDurably(part, image);
+    writeDurably(part, image, options.replaces ?? outFile);
     const verdict = checkImage(part);
     if (verdict !== "ok") {
       discardDatabase(part);
@@ -401,16 +400,6 @@ export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target:
 }
 
 const partFile = (file: string): string => `${file}.part`;
-
-function writeDurably(file: string, data: Uint8Array): void {
-  writeFileSync(file, data);
-  const fd = openSync(file, "r+");
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-}
 
 function checkImage(file: string): string {
   const db = new DatabaseSync(file, { readOnly: true });

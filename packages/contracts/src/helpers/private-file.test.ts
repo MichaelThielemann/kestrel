@@ -1,8 +1,14 @@
-import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type * as Fs from "node:fs";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { copyPrivateFile, createDatabaseFile, createPrivateFile } from "./private-file.ts";
 import { tempDir } from "../../../../test-fixtures/tempDir.ts";
+
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof Fs>();
+  return { ...actual, writeSync: vi.fn(actual.writeSync) };
+});
 
 let umask = 0;
 beforeAll(() => {
@@ -28,6 +34,17 @@ describe.skipIf(process.platform === "win32")("files for their owner only", () =
     chmodSync(to, 0o660);
     copyPrivateFile(from, to);
     expect(mode(to)).toBe(0o660);
+  });
+
+  it("leaves no part of a copy that fails", () => {
+    const dir = tempDir("kestrel-private-");
+    const from = join(dir, "from");
+    writeFileSync(from, "content");
+    vi.mocked(writeSync).mockImplementationOnce(() => {
+      throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+    });
+    expect(() => copyPrivateFile(from, join(dir, "to"))).toThrow("ENOSPC");
+    expect(existsSync(join(dir, "to"))).toBe(false);
   });
 
   it("neither opens nor changes a file that exists and does not throw where it cannot create one", () => {

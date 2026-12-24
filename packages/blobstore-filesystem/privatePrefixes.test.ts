@@ -25,6 +25,13 @@ describe.skipIf(process.platform === "win32")("blobstore/filesystem private pref
     expect(mode(join(root, "replica/a"))).toBe(0o644);
   });
 
+  it("refuses a prefix that no key can start with, naming cause and fix", () => {
+    for (const prefix of ["/replica/", "./replica/", "replica//", "replica\\", "a/../replica/", "a/./b"]) {
+      expect(() => configSchema.parse({ root: "x", privatePrefixes: [prefix] }), prefix).toThrow(/no key starts with .*write it like/);
+    }
+    for (const prefix of ["replica/", "backups/kestrel.db", "a/.hidden", "a/."]) expect(configSchema.parse({ root: "x", privatePrefixes: [prefix] }).privatePrefixes).toEqual([prefix]);
+  });
+
   it("creates the files below them for the owner only, and no others", async () => {
     const root = tempDir("kestrel-blobs-");
     const store = createBlobstoreFilesystem({ root, privatePrefixes: ["replica/", "backup/"] });

@@ -922,8 +922,9 @@ the group write; the user mask no longer decides. Existing files stay as they ar
 [Permissions of the database files](operations.md#permissions-of-the-database-files).
 
 Check what reads these files under another user before the update: a backup program, a second process, a script that
-copies a snapshot, or a container that runs with another user id. Give it the user of the service, or give the data
-directory a shared group that may write it. `kestrel upgrade` has no rule for this: it is the setup of the machine.
+copies a snapshot, or a container that runs with another user id. Give it the user of the service, or a shared group
+on the data directory with setgid and group write (`chmod 2770`); without setgid a file gets that group only when it is
+the group of the process that creates it, and is `0600` otherwise. `kestrel upgrade` has no rule for this: it is the setup of the machine.
 
 ### Host plugins: `readyPath`, `exportChecks` and `migrationSwitches` are gone
 

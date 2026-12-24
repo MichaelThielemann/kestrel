@@ -1,8 +1,9 @@
-import { closeSync, existsSync, openSync, readSync, renameSync, rmSync, statSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, openSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { endianness } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import type { BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { recreatePrivateFile } from "@michaelthielemann/kestrel-contracts/helpers/private-file";
 import { databaseLossState, isDatabaseSaved, openDatabaseFile, type DatabaseFileReader, type DatabaseLossState } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { storageFailure, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { customFailure, STATUS_OF, type KestrelError } from "@michaelthielemann/kestrel/errors";
@@ -21,6 +22,18 @@ const LOST = "replication/sqlite: files of the database were removed or replaced
 function identityOf(path: string): string | undefined {
   const stats = statSync(path, { bigint: true, throwIfNoEntry: false });
   return stats === undefined ? undefined : `${stats.dev}:${stats.ino}`;
+}
+
+/** Writes `data` to a new file at `file`, private as the one that replaces the database `replaces` is, and syncs it. */
+export function writeDurably(file: string, data: Uint8Array, replaces: string): void {
+  recreatePrivateFile(file, replaces);
+  writeFileSync(file, data);
+  const fd = openSync(file, "r+");
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** Removes the database `file`, its `-wal` and its `-shm` after a failure. What cannot be removed stays, so the caller reports that failure and not this one. */

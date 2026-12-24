@@ -103,9 +103,17 @@ export function shareWithGroup(path: string, replaces: string): void {
   }
 }
 
+function discard(path: string): void {
+  try {
+    rmSync(path, { force: true });
+  } catch {
+    return;
+  }
+}
+
 /**
  * Copies `from` to a new file at `to` as {@link recreatePrivateFile} creates it, instead of with the permissions of
- * `from` as `copyFile` would. Neither file may have an open database connection in this process.
+ * `from` as `copyFile` would. A copy that fails leaves no file at `to`. Neither file may have an open database connection in this process.
  */
 export function copyPrivateFile(from: string, to: string, replaces: string = to): void {
   const source = openSync(from, "r");
@@ -113,14 +121,17 @@ export function copyPrivateFile(from: string, to: string, replaces: string = to)
     const replaced = statOf(replaces);
     rmSync(to, { force: true });
     const target = openSync(to, "wx", OWNER);
+    let complete = false;
     try {
       grant(target, to, replaced);
       const chunk = Buffer.alloc(CHUNK);
       for (let read = readSync(source, chunk); read > 0; read = readSync(source, chunk)) {
         for (let written = 0; written < read; ) written += writeSync(target, chunk, written, read - written);
       }
+      complete = true;
     } finally {
       closeSync(target);
+      if (!complete) discard(to);
     }
   } finally {
     closeSync(source);

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { closeSync, fstatSync, openSync, readdirSync, rmSync, statSync, type Stats } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { closeSync, fstatSync, lstatSync, openSync, readdirSync, rmSync, statSync, type Stats } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { databaseFilePath } from "@michaelthielemann/kestrel-contracts/helpers/private-file";
 
 const OTHERS = 0o006;
@@ -14,12 +14,13 @@ function statOf(path: string): Stats | undefined {
   }
 }
 
-function isDatabaseFile(name: string, base: string): boolean {
-  if (!name.startsWith(base)) return false;
-  const rest = name.slice(base.length);
-  if (rest === "" || rest === "-wal" || rest === "-shm") return true;
-  return /^\.(?:previous-|detached-|moving-|restore)/.test(rest) && !/^\.restore-(?:marker|staged)/.test(rest);
-}
+const STAMP = String.raw`\d{8}T\d{9}Z`;
+const LOG = "(?:-wal|-shm)?";
+const COPY_ENDINGS = new RegExp(
+  `^(?:|-wal|-shm|\\.part${LOG}|\\.(?:restore|restore-pending|restore-incoming|rebuilding)(?:\\.part)?${LOG}|\\.restore\\.[0-9a-f]{8}\\.part|\\.restore-(?:rejected|superseded)-${STAMP}|\\.previous-${STAMP}${LOG}|\\.(?:detached|moving)-${STAMP}-wal)$`,
+);
+
+const isDatabaseFile = (name: string, base: string): boolean => name.startsWith(base) && COPY_ENDINGS.test(name.slice(base.length));
 
 function othersEnter(directory: string): boolean {
   for (let current = directory; ; current = dirname(current)) {
@@ -29,20 +30,26 @@ function othersEnter(directory: string): boolean {
   }
 }
 
-function exposedFiles(path: string): string[] {
-  const directory = dirname(path);
+function isOpenToOthers(file: string): boolean {
+  const stats = lstatSync(file, { throwIfNoEntry: false });
+  return stats !== undefined && !stats.isSymbolicLink() && (stats.mode & OTHERS) !== 0;
+}
+
+function exposedBeside(database: string): string[] {
+  const directory = dirname(database);
   if (!othersEnter(directory)) return [];
   let names: string[];
   try {
     names = readdirSync(directory);
   } catch {
-    names = [basename(path)];
+    names = [basename(database)];
   }
-  return names
-    .filter((name) => isDatabaseFile(name, basename(path)))
-    .sort()
-    .map((name) => join(directory, name))
-    .filter((file) => ((statOf(file)?.mode ?? 0) & OTHERS) !== 0);
+  return names.filter((name) => isDatabaseFile(name, basename(database))).map((name) => join(directory, name));
+}
+
+function exposedFiles(file: string, path: string): string[] {
+  const places = new Set(file.startsWith("file:") ? [path] : [path, resolve(file)]);
+  return [...new Set([...places].flatMap(exposedBeside))].filter(isOpenToOthers).sort();
 }
 
 function keepsPermissions(path: string): boolean {
@@ -76,11 +83,12 @@ export interface Exposure {
 export function exposureWarning(file: string): Exposure | null {
   if (process.platform === "win32") return null;
   const path = databaseFilePath(file);
-  const exposed = path === undefined ? [] : exposedFiles(path);
-  if (path === undefined || exposed.length === 0) return null;
+  const exposed = path === undefined ? [] : exposedFiles(file, path);
+  const [first] = exposed;
+  if (path === undefined || first === undefined) return null;
   const listed = exposed.join(", ");
-  if (!keepsPermissions(path)) {
-    return { code: "database-permissions-not-kept", message: `persistence/sqlite: other users can read ${listed}, since the file system of ${dirname(path)} keeps no file permissions; ${PASSWORDS}`, hint: "change the mount options of that file system, or move the database to one that keeps permissions" };
+  if (!keepsPermissions(first)) {
+    return { code: "database-permissions-not-kept", message: `persistence/sqlite: other users can read ${listed}, since the file system of ${dirname(first)} keeps no file permissions; ${PASSWORDS}`, hint: "change the mount options of that file system, or move the database to one that keeps permissions" };
   }
-  return { code: "database-readable-by-others", message: `persistence/sqlite: other users can read ${listed} (owner uid ${String(statOf(path)?.uid)}), since the files grant it and every directory above lets them in; ${PASSWORDS}`, hint: `chmod o-rwx ${exposed.map(quoted).join(" ")}` };
+  return { code: "database-readable-by-others", message: `persistence/sqlite: other users can read ${listed} (owner uid ${String(statOf(first)?.uid)}), since the files grant it and every directory above lets them in; ${PASSWORDS}`, hint: `chmod o-rwx ${exposed.map(quoted).join(" ")}` };
 }
