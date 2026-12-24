@@ -13,7 +13,7 @@ import module from "./module.ts";
 
 const status = { type: "enum", options: ["draft", "finished", "published"], required: true };
 const TYPES = {
-  pages: { kind: "multi", fields: { title: { type: "text", required: true }, status } },
+  pages: { kind: "multi", fields: { title: { type: "text", required: true }, slug: { type: "slug" }, status } },
   news: { kind: "multi", fields: { title: { type: "text", required: true, localized: true }, status: { ...status, localized: true } }, completeWhen: { field: "status", equals: "published" } },
   notes: { kind: "multi", fields: { title: { type: "text", required: true }, color: { type: "enum", options: ["red", "blue"] } } },
   settings: { kind: "single", fields: { title: { type: "text", required: true } } },
@@ -91,6 +91,15 @@ describe("content.complete: where boot lets it stand", () => {
     expect(await restore("content.requireRestorable:pages")).toBe("");
     expect(await restore(`${question}&initial=published`)).toContain('initial must be another state than "published"');
     expect(await restore("content.requireRestorable:pages?initial=draft")).toContain("initial needs liveField and live");
+  });
+
+  it("refuses a question before the restore that asks about another address than the restore judges", async () => {
+    const restore = (question: string, judged: string) => problemsOf({ restorePage: ["content.loadTrash:pages", question, judged, "content.createWithId:pages?origin=trash", "content.dropTrash:pages"] });
+    const question = "content.requireRestorable:pages?liveField=status&live=published&initial=draft";
+    const judged = `${PAGES}&origin=trash`;
+    expect(await restore(question, `${judged}&address=slug`)).toContain(`runs ${question}, which does not ask about what the address slug needs, but ${judged}&address=slug judges it; add address=slug`);
+    expect(await restore(`${question}&address=slug`, judged)).toContain(`runs ${question}&address=slug, which asks about the address slug, but ${judged} does not judge it; add address=slug there`);
+    expect(await restore(`${question}&address=slug`, `${judged}&address=slug`)).toBe("");
   });
 
   it("refuses origin=import where no transfer job is told, and asks for it where one is", async () => {

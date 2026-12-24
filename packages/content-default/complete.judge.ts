@@ -1,7 +1,7 @@
 import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { ContentError, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { failure } from "@michaelthielemann/kestrel-contracts/errors";
-import { incompleteIn, isEmptyValue, type Incomplete, type JudgedDocument } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
+import { incompleteIn, isEmptyMember, isEmptyValue, type Incomplete, type JudgedDocument } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
@@ -63,6 +63,14 @@ export function statusOf(model: ContentModel, type: string, { field, live, initi
   return { field, live, perLocale: localized, ...(initial === undefined ? {} : { initial }) };
 }
 
+/** The slug field a step argument names as the public address of a type, or `refuse` with what the model does not have. */
+export function addressOf(model: ContentModel, type: string, field: string, refuse: (cause: string) => never): string {
+  const fields = model.types[type]?.fields ?? {};
+  const declared = Object.hasOwn(fields, field) ? fields[field] : undefined;
+  if (declared === undefined) return refuse(`"${type}" has no field "${field}"`);
+  return contentFieldDefinition(declared).type === "slug" ? field : refuse(`address: "${type}.${field}" is no slug field`);
+}
+
 /** The state an incomplete entry of the trash comes back in instead of its own; `undefined` when it comes back as it was. */
 export function restoredAs(status: Status | undefined, stored: StoredDocument | null): string | undefined {
   return status !== undefined && (status.perLocale || stored === null) ? status.initial : undefined;
@@ -96,12 +104,21 @@ export interface Judge {
   judge: (save: Save) => Judgement;
 }
 
+function joined(one: Incomplete | null, other: Incomplete | null): Incomplete | null {
+  if (one === null || other === null) return one ?? other;
+  return { ...one, gaps: [...one.gaps, ...other.gaps], total: one.total + other.total };
+}
+
 function sameValue(a: unknown, b: unknown): boolean {
   return (isEmptyValue(a) && isEmptyValue(b)) || deepEqual(a, b);
 }
 
-/** Builds the {@link Judge} of a type: which languages stand live after a write, and what is empty in them. */
-export function createJudge(content: JudgingInstance, { type, status }: Pick<CompleteArgument, "type" | "status">): Judge {
+/**
+ * Builds the {@link Judge} of a type: which languages stand live after a write, and what is empty in them. With
+ * `address`, the slug field of a type with public paths, a live language needs that field too, and one that has it needs
+ * its texts, also when the languages share the address and it was never translated.
+ */
+export function createJudge(content: JudgingInstance, { type, status, address }: Pick<CompleteArgument, "type" | "status"> & { address?: string | undefined }): Judge {
   const model = content.model();
   const { kind, fields = {} } = model.types[type] ?? {};
   const single = kind === "single";
@@ -110,6 +127,7 @@ export function createJudge(content: JudgingInstance, { type, status }: Pick<Com
   const decisive = decisiveFields(fields);
   const perLocale = status?.perLocale === true;
   const { completeness } = content;
+  const needed = Object.fromEntries(names.map((name) => [name, { ...contentFieldDefinition(fields[name] ?? "text"), required: true }]));
 
   const isLive: Judge["isLive"] = (document) => document !== null && (status === undefined || document[status.field] === status.live);
 
@@ -140,6 +158,21 @@ export function createJudge(content: JudgingInstance, { type, status }: Pick<Com
     return judged;
   };
 
+  const unserved = (slug: string, { saved, stored, given }: Save, found: Incomplete | null): JudgedDocument[] => {
+    const patch = names.flatMap((name) => (given[name] === undefined ? [] : [[name, given[name]] as const]));
+    const named = new Set(found?.gaps.map((gap) => gap.locale));
+    return (model.locales ?? [undefined]).flatMap((locale) => {
+      const before = stored?.(locale) ?? null;
+      const document = { ...before, ...Object.fromEntries(patch.filter(([name]) => locale === saved || shared.has(name))) };
+      if (named.has(locale) || !isLive(document)) return [];
+      const main = locale === model.defaultLocale;
+      const translated = names.some((name) => !shared.has(name) && !isEmptyMember(document, name));
+      const texts = main || (locale !== saved && isLive(before)) ? [] : decisive.filter((name) => (document[name] ?? null) === null);
+      const only = !isEmptyMember(document, slug) ? texts : locale === saved && (main || translated) ? [slug] : [];
+      return only.length === 0 ? [] : [{ ...(locale === undefined ? {} : { locale }), document, only }];
+    });
+  };
+
   return {
     single,
     isLive,
@@ -152,8 +185,9 @@ export function createJudge(content: JudgingInstance, { type, status }: Pick<Com
     judge(save) {
       const judged = standingLive(save);
       const kept = [save.saved, model.defaultLocale, ...judged.flatMap((document) => (document.only === undefined ? [] : [document.locale]))];
+      const found = incompleteIn({ type, fields, ...(completeness === undefined ? {} : { completeness }) }, judged);
       return {
-        incomplete: incompleteIn({ type, fields, ...(completeness === undefined ? {} : { completeness }) }, judged),
+        incomplete: address === undefined ? found : joined(found, incompleteIn({ type, fields: needed }, unserved(address, save, found))),
         kept: kept.filter((language) => language !== undefined),
       };
     },

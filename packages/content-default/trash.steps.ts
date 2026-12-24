@@ -6,7 +6,7 @@ import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { incompleteCause } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
-import { createJudge, restoredAs, statusOf, type JudgingInstance, type Status } from "./complete.judge.ts";
+import { addressOf, createJudge, restoredAs, statusOf, type JudgingInstance, type Status } from "./complete.judge.ts";
 import { TRASH_MAX_IDS, type ContentTrash, type TrashActor, type TrashEntry } from "./trash.ts";
 import type { ContentReason } from "./reasons.ts";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
@@ -22,6 +22,7 @@ interface TrashArgument {
   kind: (typeof KINDS)[number] | undefined;
   live: { field: string; value: string } | undefined;
   status: Status | undefined;
+  address: string | undefined;
   always: boolean;
 }
 
@@ -45,8 +46,9 @@ function argumentOf(content: Instance, verb: string, arg: string, keys: readonly
     throw new KestrelBootError("content/default", `${step}: ${cause}`, "step-argument");
   };
   const status = raw.liveField === undefined || raw.live === undefined || raw.initial === undefined ? undefined : statusOf(model, target, { field: raw.liveField, live: raw.live, initial: raw.initial }, refuse);
+  const address = raw.address === undefined ? undefined : addressOf(model, target, raw.address, refuse);
   if (content.trash === undefined) throw new KestrelBootError("content/default", `${step}: the module has no trash; set trashRetentionDays in its config`, "step-argument");
-  return { type: target, kind, status, always: raw.always === "true", live: raw.liveField === undefined || raw.live === undefined ? undefined : { field: raw.liveField, value: raw.live } };
+  return { type: target, kind, status, address, always: raw.always === "true", live: raw.liveField === undefined || raw.live === undefined ? undefined : { field: raw.liveField, value: raw.live } };
 }
 
 function trashOf(content: Instance): ContentTrash {
@@ -162,9 +164,9 @@ function conflictCause(check: ImportCheck, holder: string | undefined): string {
 
 export function requireRestorableStep(content: Instance) {
   return stepFactory((arg: string) => {
-    const { type, live, status, always } = argumentOf(content, "requireRestorable", arg, ["liveField", "live", "initial", "always"]);
+    const { type, live, status, address, always } = argumentOf(content, "requireRestorable", arg, ["liveField", "live", "initial", "always", "address"]);
     const trash = trashOf(content);
-    const judge = status === undefined && !always ? undefined : createJudge(content, { type, ...(status === undefined ? {} : { status }) });
+    const judge = status === undefined && !always ? undefined : createJudge(content, { type, ...(status === undefined ? {} : { status }), address });
     return async (ctx: Context) => {
       const entryId = ctx.params.entry;
       if (!entryId) return ctx.fail("VALIDATION", "missing entry");

@@ -478,6 +478,9 @@ describe("content.complete: its argument and its place", () => {
       ["pages?initial=draft", /initial needs the status field/],
       ["pages?origin=elsewhere", /origin must be new, trash, revision or import/],
       ["pages?status=published&origin=trash", /origin=trash needs initial/],
+      ["pages?status=published&initial=draft&address=title", /address needs origin=trash; site\.indexPath judges/],
+      ["pages?status=published&initial=draft&origin=trash&address=path", /"pages" has no field "path"/],
+      ["pages?status=published&initial=draft&origin=trash&address=title", /address: "pages\.title" is no slug field/],
     ];
     for (const [argument, cause] of refused) expect(() => step(argument), argument).toThrow(cause);
   });

@@ -24,6 +24,7 @@ interface Declared {
 }
 
 const COMPLETE = "content.complete";
+const NO_STATE: ReadonlySet<string> = new Set(["initial", "origin", "address"]);
 const WRITES: ReadonlySet<string> = new Set(["content.create", "content.createWithId", "content.set", "content.update"]);
 const CHANGES_WRITE: ReadonlySet<string> = new Set(["payload", "params"]);
 const NO_ORIGIN = ["content.set", "content.update"];
@@ -93,12 +94,15 @@ function questionProblems(steps: readonly Placed[], index: number, step: Placed)
   if (liveField === undefined || live === undefined) return [];
   const judged = steps.slice(index + 1).find((other) => other.name === COMPLETE && other.type === step.type && other.raw.origin === "trash");
   if (judged === undefined) return initial === undefined ? [] : [`, but there is no ${COMPLETE}:${step.type} with origin=trash behind it, so no entry comes back in the state ${initial}; leave initial out`];
+  const asks = step.raw.address;
+  const { address } = judged.raw;
+  if (asks !== address) return [address === undefined ? `, which asks about the address ${asks ?? ""}, but ${judged.spec} does not judge it; add address=${asks ?? ""} there` : `, which does not ask about what the address ${address} needs, but ${judged.spec} judges it; add address=${address}`];
   if (judged.raw.initial === undefined || initial === judged.raw.initial) return [];
   return [`, which asks as if every live entry came back ${initial === undefined ? "live" : `in the state ${initial}`}, but ${judged.spec} brings one with a gap back in the state ${judged.raw.initial}; add initial=${judged.raw.initial}`];
 }
 
 function stateProblems(step: Placed, declared: readonly Declared[], elsewhere: Declared | undefined): string[] {
-  const named = Object.entries(step.raw).find(([key]) => key !== "initial" && key !== "origin");
+  const named = Object.entries(step.raw).find(([key]) => !NO_STATE.has(key));
   const says = ({ where, field, expected }: Declared) => `${where} names ${requirement(field, expected)}`;
   if (named === undefined) {
     const known = declared[0] ?? elsewhere;
@@ -113,7 +117,8 @@ function stateProblems(step: Placed, declared: readonly Declared[], elsewhere: D
  * Fails the boot for a pipeline in which `content.complete` would not judge what the pipeline stores: it stands behind
  * the write or outside its atomic group, a step between them changes the payload or the document, it names another type
  * or none of the states the type declares, or its origin does not fit the write. The same
- * holds for a `content.requireRestorable` before it that asks about another state than the entry comes back in.
+ * holds for a `content.requireRestorable` before it that asks about another state than the entry comes back in, or about
+ * another address.
  */
 export function checkCompleteWiring(manifest: Manifest, model: ContentModel, { liveWhen }: LiveWhenConfig): void {
   const pipelines = manifest.pipelines.map((pipeline) => ({ name: pipeline.name, steps: placedOf(pipeline) }));
@@ -128,7 +133,7 @@ export function checkCompleteWiring(manifest: Manifest, model: ContentModel, { l
   const named = new Map<string, Declared>();
   for (const { name, steps } of pipelines) {
     for (const { name: step, type, raw } of steps) {
-      const [status] = step === COMPLETE ? Object.entries(raw).filter(([key]) => key !== "initial" && key !== "origin") : [];
+      const [status] = step === COMPLETE ? Object.entries(raw).filter(([key]) => !NO_STATE.has(key)) : [];
       if (status !== undefined && !named.has(type)) named.set(type, { field: status[0], expected: status[1], where: `pipeline "${name}"` });
     }
   }

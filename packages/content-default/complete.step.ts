@@ -8,7 +8,7 @@ import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { NEVER_STORED } from "./impl.ts";
-import { completeArgument, createJudge, refuseArgument, restoredAs, type Judge, type Judgement, type JudgingInstance, type Save, type Status } from "./complete.judge.ts";
+import { addressOf, completeArgument, createJudge, refuseArgument, restoredAs, type Judge, type Judgement, type JudgingInstance, type Save, type Status } from "./complete.judge.ts";
 import type { ContentReason } from "./reasons.ts";
 import { expectedOf, localeOf, payloadOf } from "./request.ts";
 
@@ -41,7 +41,8 @@ function judgeImported(judge: Judge, status: Status | undefined, inFile: Save, {
  * The step `content.complete:<type>[?<field>=<live>&initial=<state>]`: refuses the run when a required field would hold
  * nothing in a document that stands live after the write behind it. With `origin=trash` it refuses nothing: the entry
  * comes back in the state `initial`, or as it was where the type has no state of its own to fall back to, and
- * `content.dropTrash` names the gaps in the answer. With `origin=revision` the refusal says what became of the revision.
+ * `content.dropTrash` names the gaps in the answer; `address=<slug field>` counts as a gap what keeps a routed document
+ * from standing live under its address. With `origin=revision` the refusal says what became of the revision.
  * With `origin=new` it judges the request alone, whatever `params.id` names. With `origin=import` an entry of a transfer
  * file that is not live yet is written in the state `initial`, which the report of the entry names, and one that would
  * put a gap into live content is refused. Where the languages share the state, the others are judged as they are stored,
@@ -50,11 +51,13 @@ function judgeImported(judge: Judge, status: Status | undefined, inFile: Save, {
 export function completeStep(content: JudgingInstance) {
   const model = content.model();
   return stepFactory((arg: string) => {
-    const { type, status, extra } = completeArgument(model, STEP, arg, ["origin"]);
+    const { type, status, extra } = completeArgument(model, STEP, arg, ["origin", "address"]);
     const origin = ORIGINS.find((candidate) => candidate === extra.origin);
     if (extra.origin !== undefined && origin === undefined) return refuseArgument(STEP, arg, `origin must be ${ORIGINS.slice(0, -1).join(", ")} or ${ORIGINS.slice(-1).join("")}`);
     if (origin !== undefined && KEEPS_OFFLINE.includes(origin) && status !== undefined && status.initial === undefined) return refuseArgument(STEP, arg, `origin=${origin} needs initial, the state an entry with an empty required field comes in`);
-    const judge = createJudge(content, { type, ...(status === undefined ? {} : { status }) });
+    if (extra.address !== undefined && origin !== "trash") return refuseArgument(STEP, arg, "address needs origin=trash; site.indexPath judges the address of every other write");
+    const address = extra.address === undefined ? undefined : addressOf(model, type, extra.address, (cause) => refuseArgument(STEP, arg, cause));
+    const judge = createJudge(content, { type, ...(status === undefined ? {} : { status }), address });
 
     return async (ctx: Context) => {
       const id = judge.single || origin === "new" ? undefined : ctx.params.id;

@@ -212,7 +212,12 @@ missing.
   live with a gap comes back in the state `initial`. Where there is no such state, it comes back as it was, also a
   translation of a document whose languages share the state. Either way `content.dropTrash` adds the gaps to the answer
   as `_incomplete: { locale, gaps, total }`, and the next save is judged. `content.requireRestorable` takes the same
-  `initial`, so its question names the state the entry comes back in and the empty fields.
+  `initial`, so its question names the state the entry comes back in and the empty fields. For a type that `site-default`
+  routes, both take `&address=<slug field>`: `site.indexPath` refuses a language that would stand live without a slug, or
+  under one without its texts, and an entry it refuses expires in the trash. With the argument these places count as gaps,
+  so the entry comes back offline. This concerns above all a type whose languages share slug and state: a document comes
+  back in the default language first, its translations after it. Leave it out where the route sets
+  `requireTranslatedFields: false`.
 - **An import**: `transfer-default` derives `&origin=import` for its import pipelines. An entry that is not live yet and
   would go live with a gap is written in the state `initial`, with a note in the job's report. One that would put a gap
   into live content is refused, also one of a type without a state. Where the languages share the state, the others are
@@ -236,7 +241,7 @@ the step would not judge what is stored:
   without a step before it that loads the entry of a transfer job;
 - it leaves the state out although `liveWhen`, `completeWhen` or another pipeline names one for the type, or it names
   another live state than `liveWhen`;
-- a `content.requireRestorable` before it names another `initial`;
+- a `content.requireRestorable` before it names another `initial` or another `address`;
 - the write behind it would turn the entry back: `content.createWithId` carries the same `origin=trash` or `origin=import`,
   and `content.update` of a translation from the trash carries `origin=trash`.
 
@@ -321,7 +326,8 @@ with what is stored, `content.requireRestorable:<type>` refuses a conflict (`409
 onto a document, whose field holds that value, because it would come back live; `?always=true` does so for every entry
 of a type whose documents are served without a status field: `409` with `details.reason` `confirm`, unless the request
 carries `?confirmed=true`. With `&initial=<state>`, the one `content.complete` names, the question tells an entry with an
-empty required field apart: `details.written` is the state it comes back in, `details.gaps` the empty places.
+empty required field apart: `details.written` is the state it comes back in, `details.gaps` the empty places; the same
+`&address=<slug field>` as in `content.complete` counts the places the public address needs.
 Then the write of the pipeline (`content.createWithId:<type>?origin=trash` for a document, `content.update:<type>?origin=trash`
 for a translation, with its reference check, index steps and revision record) and `content.dropTrash:<type>`, which
 removes the entry and leaves the translation entries of a restored document as entries of their own to restore.
@@ -412,7 +418,7 @@ rewriting (see site-default), versioning.
 | `content.trashTranslation:<arg>` | Keep one locale of the stored <arg> document of params.id in the trash; a locale that holds nothing keeps nothing | `params.id`, `params.locale?`, `identity?` | – | ?locale: "de" \| "en" | – | 400 missing id or locale, or an unknown locale; 404 not found | – | yes |
 | `content.listTrash:<arg>` | One page of the <arg> trash, newest first: a deleted document, with the entries of its other locales, or a translation removed from a document | – | `result` | ?limit: integer, offset: integer | { items: object[], total: number, recordsActor: boolean, … } | 400 invalid limit or offset | – | yes |
 | `content.loadTrash:<arg>` | Put the trash entry of params.entry into the body and set params.id to its document, so the steps behind it write it back like a save; the entry stays until content.dropTrash | `params.entry` | `params.id`, `body`, `payload` | – | – | 400 missing entry; 404 no such entry of this type and kind | – | yes |
-| `content.requireRestorable:<arg>` | Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again; with the argument liveField and live, also a document, or a translation of a document, whose liveField holds live, and with always every document and translation, unless the request carries confirmed; with initial it says which entry comes back in that state, because a required field is empty | `params.entry`, `importCheck?` | – | ?confirmed: boolean | – | 400 missing entry; 404 no such <arg> entry; 409 details.reason names why: path, unique, exists, confirm; with confirm, `details.gaps` lists the empty required fields and `details.written` the state the entry comes back in instead of the live one | – | yes |
+| `content.requireRestorable:<arg>` | Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again; with the argument liveField and live, also a document, or a translation of a document, whose liveField holds live, and with always every document and translation, unless the request carries confirmed; with initial it says which entry comes back in that state, because a required field is empty, and with address, the slug field, also because a language would stand live under it without its texts | `params.entry`, `importCheck?` | – | ?confirmed: boolean | – | 400 missing entry; 404 no such <arg> entry; 409 details.reason names why: path, unique, exists, confirm; with confirm, `details.gaps` lists the empty required fields and `details.written` the state the entry comes back in instead of the live one | – | yes |
 | `content.dropTrash:<arg>` | Remove the <arg> entry of params.entry once it is written back, and put back the translation state the locale had when it was trashed; the entries of a restored document's other locales stay as translations to restore | `params.entry`, `incompleteRestore?`, `result?` | `result._incomplete?` | – | { _incomplete?: object, … } | 400 missing entry; 404 no such entry | – | yes |
 | `content.anonymizeTrashActor` | Clear the recorded deleter of every trash entry that names the user in `params.id` or the event payload's `id`; the entries stay | `params.id`, `payload` | `result` | – | { entries: number, … } | 400 no user id, or the module has no trash | – | yes |
 | `content.selectTrash:<arg>` | Select the <arg> trash entries of body.ids, and those of the other locales of each deleted document among them, into result.entries for content.purgeTrash, reporting the unknown ids in result.skipped | – | `result` | { ids: string[] } | { entries: object[], skipped: object[], … } | 400 body.ids must list 1 to 200 entry ids | – | yes |

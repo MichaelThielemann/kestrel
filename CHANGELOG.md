@@ -879,6 +879,9 @@ section and later are checked against the rule reference.
   block hidden. Before `content.create` the step takes `&origin=new`. With `&origin=trash` it refuses nothing: the entry
   comes back in the state `initial`, or as it was where the type has none, and `content.dropTrash` names the empty places
   in the answer as `_incomplete`; `content.requireRestorable` takes the same `initial` and names both in its question.
+  Both take `&address=<slug field>` for a type that `site-default` routes: a language that would stand live without a slug,
+  or under one without its texts, counts as a gap, so the entry comes back offline where `site.indexPath` would refuse it
+  until it expires. That was every live document with a translation where the languages share slug and state.
   With `&origin=revision` the message says that the revision stays in the history. Boot refuses a pipeline in which the
   step does not judge what is stored, such as one with `workflow.guard` between the step and the write. A pipeline without
   the step saves as before.
