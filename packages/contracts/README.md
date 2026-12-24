@@ -99,7 +99,9 @@ its TTL. Holders in one process share the lock through a process-wide map under 
 that every copy of the helper shares. `lockDatabaseFile(file, module, allowConcurrentProcesses)` takes it for a module
 and answers a `ProcessLock`; modules that name the same file in one process must agree on `allowConcurrentProcesses`,
 which they do through a second process-wide map under `Symbol.for("kestrel.instanceLocks.claims")`. `withLockHealth`
-adds the lock's state to a module's own health. `testing/foreignLock` (`holdForeignLock(file)`, `endForeignLocks()`) starts a second process that holds the lock on a
+adds the lock's state to a module's own health. `requireLocalStartDatabase(file, module)` of `helpers/local-start`
+refuses a local start without the database file with `local-start-without-database`, for a module that would restore it
+in an ordinary start. `testing/foreignLock` (`holdForeignLock(file)`, `endForeignLocks()`) starts a second process that holds the lock on a
 file, for tests of code that has to refuse beside one or to survive its loss. `openDatabaseFile(path)` of
 `helpers/database-file` is how a process with a SQLite connection on a database reads that file or its `-shm` itself:
 closing a descriptor of its own would drop the connection's locks. Its `databaseLossState(file)` is the record the

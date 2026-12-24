@@ -141,8 +141,8 @@ describe("a local start of the storage modules", () => {
     for (let start = 0; start < 2; start++) {
       const refusal: unknown = await started(store, file, { localStart: true, without }).then(() => null, (error: unknown) => error);
       expect(refusal).toMatchObject({ module, code: "local-start-without-database" });
-      expect(String(refusal)).toContain(`KESTREL_LOCAL_START is set and there is no database at ${file}`);
-      expect(String(refusal)).toContain("unset KESTREL_LOCAL_START on the deployed app");
+      expect(String(refusal)).toContain(`this is a local start (KESTREL_LOCAL_START or boot({ localStart })) and there is no database at ${file}`);
+      expect(String(refusal)).toContain("start the deployed app without either");
       expect(existsSync(file)).toBe(false);
     }
     expect(store.calls).toEqual([]);
@@ -193,6 +193,28 @@ describe("a local start of the storage modules", () => {
 });
 
 describe("a deployed start of the storage modules", () => {
+  it("restores its own data after a copy wrote a newer generation beside it, once it took a snapshot of its own", async () => {
+    const store = recordedStore();
+    const dir = tempDir("kestrel-local-start-");
+    const file = join(dir, "site.db");
+    databaseWith(file, 1);
+    const app = await started(store, file);
+    expect((await app.run("replication.sync", { trigger })).status).toBe(200);
+    const copy = join(dir, "copy.db");
+    databaseWith(copy, 1);
+    await stopped(await started(store, copy));
+
+    await write(app);
+    expect((await app.run("replication.snapshot", { trigger })).status).toBe(200);
+    await stopped(app);
+
+    const restored = join(tempDir("kestrel-local-start-"), "site.db");
+    await stopped(await started(store, restored));
+    const db = new DatabaseSync(restored);
+    expect(db.prepare("SELECT text FROM notes").all()).toEqual([{ text: "written" }]);
+    db.close();
+  });
+
   it("writes the marker of its site, fills the replica and refuses the replica of another site", async () => {
     const store = recordedStore();
     const file = join(tempDir("kestrel-local-start-"), "site.db");

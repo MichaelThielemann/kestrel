@@ -165,9 +165,9 @@ async setup(config, deps) {
 - Leave work that is due recorded as due: the copy can become the database of the next deployed release, whose first
   ordinary start then does the work.
 - A step whose whole purpose is such work answers `TRANSIENT` with `retryable: false` and `details.reason: "local-start"`.
-- A module that restores the database from a copy elsewhere calls `requireLocalStartDatabase(module, file)` of
-  `@michaelthielemann/kestrel/localStart`: a local start without the file means that the variable is set on the deployed
-  app, which would start empty.
+- A module that restores the database from a copy elsewhere calls `requireLocalStartDatabase(file, module)` of
+  `@michaelthielemann/kestrel-contracts/helpers/local-start`: a local start without the file means that the deployed app
+  was started as a local one, which would start empty.
 - Do not read `KESTREL_LOCAL_START` in a module; the host decides whether a start is local.
 
 ## Contributing triggers

@@ -14,7 +14,7 @@ export function noLocalBoot(envName: string): OpsError {
   return new OpsError(fixedText`update.localBoot of ${literal(envName)} names no local start of the release, which update prepare and deploy need to check the stored data against what the release declares`, 2, "update.localBoot", { hint: LOCAL_BOOT_HINT });
 }
 
-const NOT_LOCAL = "the boot report of the release does not say that this is a local start: its host does not pass localStart to boot(), so the scheduler, the event consumers and the modules ran as on the deployed app and may have written to the stores the configuration names; pass localStart: localStartRequested() to boot() in the host";
+const NOT_LOCAL = "the boot report of the release does not say that this is a local start: its host does not pass localStart to boot(), so the scheduler, the event consumers and the modules ran as on the deployed app. When the configuration names the store of the deployed app, the replica there can hold a newer generation made from the copy, which a start of the deployed app on an empty disk restores; run a pipeline with the step replication.snapshot on the deployed app before it restarts, then pass localStart: localStartRequested() to boot() in the host";
 
 function problemsOf(report: string): DatabaseProblem[] | "not-local" | null {
   let parsed: unknown;

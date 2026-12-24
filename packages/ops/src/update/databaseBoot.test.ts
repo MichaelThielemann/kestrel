@@ -64,7 +64,7 @@ describe("the check of a database copy by the local start of the release", { tim
     ["missing", ""],
   ])("refuses when the report does not say that the start is a local one: localStart %s", async (_state, member) => {
     const { run, database } = await check(SERVER(`writeFileSync(process.env.${BOOT_REPORT_ENV}, JSON.stringify({ schema: 1, ${member}warnings: [{ module: "a/b", check: "c", message: "m", stopsDeploy: true }] }));`));
-    expect(await run(database)).toEqual({ problems: [], refusal: "the boot report of the release does not say that this is a local start: its host does not pass localStart to boot(), so the scheduler, the event consumers and the modules ran as on the deployed app and may have written to the stores the configuration names; pass localStart: localStartRequested() to boot() in the host" });
+    expect(await run(database)).toEqual({ problems: [], refusal: "the boot report of the release does not say that this is a local start: its host does not pass localStart to boot(), so the scheduler, the event consumers and the modules ran as on the deployed app. When the configuration names the store of the deployed app, the replica there can hold a newer generation made from the copy, which a start of the deployed app on an empty disk restores; run a pipeline with the step replication.snapshot on the deployed app before it restarts, then pass localStart: localStartRequested() to boot() in the host" });
   });
 
   it("names another process that answered in place of the release as the cause of a missing report", async () => {

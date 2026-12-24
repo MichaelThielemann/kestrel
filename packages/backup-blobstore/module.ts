@@ -2,12 +2,12 @@ import { z } from "zod";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { applyPreparedRestores, describeRestore, hasOutrankingRestore, recordBackupStart, type ModuleRestoreOutcome, type RestoreModule } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import { databaseLossState, withoutRestartWhileUnsaved, type DatabaseLossState } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
+import { requireLocalStartDatabase } from "@michaelthielemann/kestrel-contracts/helpers/local-start";
 import { lockDatabaseFile, withLockHealth, type ProcessLock } from "@michaelthielemann/kestrel-contracts/helpers/process-lock";
 import { markRestoredThisBoot, reportedRestoreAt } from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { first, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type Deps } from "@michaelthielemann/kestrel/defineModule";
-import { requireLocalStartDatabase } from "@michaelthielemann/kestrel/localStart";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { backupTime, createBackupBlobstore, exists, type Backup, type Config } from "./impl.ts";
@@ -49,7 +49,7 @@ function restoreReport(file: string, restores: Record<RestoreModule, ModuleResto
 
 async function start(cfg: Config, deps: Deps): Promise<Backup & { reportedRestoreAt: () => number | null; restoreNote: string | undefined; forgetStart: () => void }> {
   if (deps.localStart === true) {
-    requireLocalStartDatabase("backup/blobstore", cfg.file);
+    requireLocalStartDatabase(cfg.file, "backup/blobstore");
     deps.logger.info("backup/blobstore: local start, the file is neither restored from a backup nor backed up", { file: cfg.file });
     return { ...createLocalBackup(cfg), reportedRestoreAt: () => reportedRestoreAt(cfg.file), restoreNote: LOCAL_START_NOTE, forgetStart: () => {} };
   }

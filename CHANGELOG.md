@@ -13,7 +13,8 @@ section and later are checked against the rule reference.
   `writeBootReport(kestrel)` after it. `kestrel update prepare` and `update deploy` now start every release on a copy of
   the data, and refuse one whose report does not say that the start is a local one: without the option that start runs
   cron pipelines and the queue, and writes to the blob store its configuration names. `kestrel start` and the server of a
-  host package do it already. See `docs/upgrading.md` § A host that calls `boot()` itself passes `localStart`.
+  host package do it already. See `docs/upgrading.md` § A host that calls `boot()` itself passes `localStart`, also for what to do when a copy has written
+  to the store of the deployed app.
   Upgrade rule: none, by hand
 - `workflow-default`: every transition into the live state is refused with `409` and the code `incomplete` while a
   required place of the document is empty, also `approve` of the template `review` and a transition whose `when` does not
@@ -973,7 +974,8 @@ section and later are checked against the rule reference.
 - `replication-sqlite`, `backup-blobstore`: a local start without the database file is refused with the boot error code
   `local-start-without-database`. `KESTREL_LOCAL_START` is then set on the deployed app by mistake, which would start empty
   on a new disk, and the next ordinary start would bring the replica or the backup back over what was saved.
-  `requireLocalStartDatabase(module, file)` of `@michaelthielemann/kestrel/localStart` does the same for a module of your own.
+  `requireLocalStartDatabase(file, module)` of `@michaelthielemann/kestrel-contracts/helpers/local-start` does the same for
+  a module of your own.
 - `core`: `writeBootReport(kestrel)` and `BOOT_REPORT_ENV` write whether a boot was a local start, and its module warnings, into the file the variable `KESTREL_BOOT_REPORT` names; `kestrel start` calls it after the boot, and `kestrel update` sets the variable for the local start of the release.
 - `core`: a boot warning has an optional field `hint`, which says what to do about it, while `message` says what is wrong
   and why. A module passes it with `kestrel.warn({ check, message, hint })`. It is in `kestrel.warnings`, in the

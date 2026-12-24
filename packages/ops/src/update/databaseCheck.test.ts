@@ -114,7 +114,7 @@ describe("the check of the stored data at the gate and after the stop", { timeou
     const s = await scenario(async () => ({ problems: [], refusal: "a module refused its setup" }));
     const outcome = await deploy(s.ctx);
     expect(outcome.exitCode).toBe(1);
-    expect(outcome.message).toContain("a module refused its setup");
+    expect(outcome.message).toContain("the start of the release on a copy of the stored data did not pass: a module refused its setup");
     expect(s.h.target.actions).toEqual(["start"]);
   });
 
@@ -207,7 +207,7 @@ describe("the check of the stored data in prepare", { timeout: 30_000 }, () => {
   it("writes no receipt when the release refuses to start on the rehearsal copy", async () => {
     const { h, ctx } = await prepared(async () => ({ problems: [], refusal: "refused" }));
     const error = await prepare(ctx, { fullMedia: false }).then(() => null, (cause: unknown) => cause);
-    expect(error instanceof Error ? error.message : "").toContain("database-check: the release refuses to start");
+    expect(error instanceof Error ? error.message : "").toContain("database-check: the start of the release on the migrated copy did not pass: refused");
     expect(await receipts(h)).toEqual([]);
   });
 });

@@ -21,7 +21,7 @@ const contains = (list: readonly DatabaseProblem[], problem: DatabaseProblem): b
 
 async function checkCopy(ctx: UpdateContext, database: string): Promise<DatabaseCheckResult> {
   const result = await ctx.checkDatabase(database);
-  if (result.refusal !== null) throw new OpsError(fixedText`the release refuses to start on a copy of the stored data: ${literal(result.refusal)}`, 1, "database-check");
+  if (result.refusal !== null) throw new OpsError(fixedText`the start of the release on a copy of the stored data did not pass: ${literal(result.refusal)}`, 1, "database-check");
   return result;
 }
 
@@ -91,7 +91,7 @@ export function gateAccepted(data: Record<string, unknown> | undefined): Databas
  */
 export async function rehearseDatabase(ctx: UpdateContext, database: string): Promise<RehearsalCheck> {
   const result = await ctx.checkDatabase(database);
-  if (result.refusal !== null) return { name: "database-check", ok: false, detail: `the release refuses to start on the migrated copy: ${result.refusal}` };
+  if (result.refusal !== null) return { name: "database-check", ok: false, detail: `the start of the release on the migrated copy did not pass: ${result.refusal}` };
   const problems = result.problems;
   if (problems.length === 0) return { name: "database-check", ok: true, detail: "no problem found", accepted: [] };
   await confirm(ctx.answers, "database-check", question(problems), fixes(problems));

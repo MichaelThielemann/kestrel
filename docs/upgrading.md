@@ -897,7 +897,14 @@ await kestrel.start();
 
 Without `localStart` the copy behaves as the deployed app: it runs the cron pipelines and the queue, and with a
 configuration that names the blob store directly it writes there, a new replica generation included. `kestrel update`
-refuses such a release after its first start, naming the host. `KESTREL_LOCAL_START` belongs to the tool: when it is set
+refuses such a release after its first start, naming the host.
+
+When that happened with the blob store of the deployed app, run a pipeline with the step `replication.snapshot` on the
+deployed app before it restarts, for instance with `POST /admin/replication/snapshot` of the example project. The deployed
+app goes on writing into its own, older generation, and a start on an empty disk restores the newest one, which is that
+of the copy: everything saved since would be missing. The snapshot begins a generation that is newer again.
+
+`KESTREL_LOCAL_START` belongs to the tool: when it is set
 on the deployed app, a start without a database file ends with `local-start-without-database`. `kestrel upgrade` has no
 rule for this: it is the call in the project's own code.
 

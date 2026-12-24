@@ -5,6 +5,7 @@ import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/
 import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { applyPreparedRestores, describeRestore, takeBackupStart } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import { databaseLossState, withoutRestartWhileUnsaved, type DatabaseLossState } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
+import { requireLocalStartDatabase } from "@michaelthielemann/kestrel-contracts/helpers/local-start";
 import { lockDatabaseFile, withLockHealth, type ProcessLock } from "@michaelthielemann/kestrel-contracts/helpers/process-lock";
 import { markRestoredThisBoot, reportedRestoreAt } from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -12,7 +13,6 @@ import type { Manifest } from "@michaelthielemann/kestrel";
 import { first, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type Deps } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
-import { requireLocalStartDatabase } from "@michaelthielemann/kestrel/localStart";
 import { errorData, logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, signingOf, UNSIGNED_RESTORE, unplacedNewerGenerations, REPLICATION_NOTE_SCHEMA, type Config, type GenerationMarker, type ReplicationNote, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
@@ -197,7 +197,7 @@ function reportingSteps(manifest: Manifest): Set<string> {
 }
 
 function startLocally(config: Config, deps: Deps, lock: ProcessLock): ReplicationInstance {
-  requireLocalStartDatabase("replication/sqlite", config.file);
+  requireLocalStartDatabase(config.file, "replication/sqlite");
   const replication = createLocalReplication(config);
   deps.logger.info("replication/sqlite: local start, the database is neither restored from the replica nor replicated into it", { file: config.file });
   return { ...replication, loss: databaseLossState(config.file), logger: deps.logger, lock, reportedRestoreAt: () => reportedRestoreAt(config.file), reportRuns: null, useKestrelVersion: () => {}, behindBackup: false };
