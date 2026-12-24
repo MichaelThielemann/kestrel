@@ -13500,6 +13500,89 @@
                         "null"
                       ]
                     },
+                    "newerGeneration": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "replicaChecked": {
+                              "type": "boolean",
+                              "enum": [
+                                true
+                              ]
+                            },
+                            "listedAt": {
+                              "type": "number"
+                            },
+                            "generation": {
+                              "type": "string"
+                            },
+                            "at": {
+                              "type": "number"
+                            },
+                            "origin": {
+                              "type": "string",
+                              "enum": [
+                                "other-process",
+                                "placed-restore"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "replicaChecked",
+                            "listedAt",
+                            "generation",
+                            "at",
+                            "origin"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "replicaChecked": {
+                              "type": "boolean",
+                              "enum": [
+                                true
+                              ]
+                            },
+                            "listedAt": {
+                              "type": "number"
+                            },
+                            "generation": {
+                              "type": "null"
+                            }
+                          },
+                          "required": [
+                            "replicaChecked",
+                            "listedAt",
+                            "generation"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "replicaChecked": {
+                              "type": "boolean",
+                              "enum": [
+                                false
+                              ]
+                            },
+                            "reason": {
+                              "type": "string",
+                              "enum": [
+                                "listing-failed",
+                                "listing-slow",
+                                "local-start"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "replicaChecked",
+                            "reason"
+                          ]
+                        }
+                      ]
+                    },
                     "note": {
                       "type": [
                         "string",
@@ -13924,6 +14007,7 @@
                     "walBytes",
                     "segmentsSinceSnapshot",
                     "pendingRestore",
+                    "newerGeneration",
                     "note",
                     "notes"
                   ]

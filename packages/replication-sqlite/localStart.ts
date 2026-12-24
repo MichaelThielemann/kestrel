@@ -31,6 +31,7 @@ export function createLocalReplication(config: { file: string }): Replication {
     points: async () => refused("the restore points were not listed"),
     prepareRestore: async () => refused("no restore was prepared"),
     status: async () => ({ generation: null, lineage: 0, shippedFrames: 0, lastSyncAt: null, lastSnapshotAt: null, lastCheckpointAt: null, walBytes: measuredBytes(`${file}-wal`) ?? 0, segmentsSinceSnapshot: 0, pendingRestore: existsSync(prepared) ? prepared : null }),
+    newerGeneration: async () => ({ replicaChecked: false, reason: "local-start" }),
     notes: () => [NOTE],
     health: () => ({ ok: true, note: NOTE.text }),
     settled: async () => {},

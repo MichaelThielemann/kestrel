@@ -19,6 +19,7 @@ import { asFailure } from "./causes.ts";
 import { copyBackOnWorker, prepareCopyBack, restartOnWorker, type CopyBack } from "./copyBack.ts";
 import { discardDatabase, guardDatabaseFiles, shipAfterLoss } from "./databaseFiles.ts";
 import { createListingCache } from "./listingCache.ts";
+import { newerGenerationIn, newestGeneration, placedWithoutSnapshot, type NewerGeneration } from "./newerGeneration.ts";
 import { diverged, findTail, readTail, indexInvalid, sameLog, TailReader, type CommittedTail, type WalPosition } from "./logTail.ts";
 import { isMarker, markerKey, readSealed, readSealedSegments, type GenerationMarker } from "./markers.ts";
 import { applySegments, damagedImage, readVerified, SEGMENT_TARGET_BYTES, type Checks } from "./segmentReads.ts";
@@ -184,6 +185,8 @@ export interface Replication {
   points(): Promise<Result<Point[], BlobstoreError>>;
   prepareRestore(target: { generation?: string; at?: number }): Promise<Result<{ generation: string; at: number; file: string; restartRequired: true }, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>>;
   status(): Promise<Status>;
+  /** The generation a start on an empty disk takes when that is not the newest one of this process, by a listing at most a minute old; never waits longer than three seconds for the store. */
+  newerGeneration(): Promise<NewerGeneration>;
   close(): void;
   /** The notes `health()` joins, each with its stable code, in the order `health()` lists them. Synchronous, no I/O. */
   notes(): ReplicationNote[];
@@ -283,6 +286,7 @@ export function restoreMarker(file: string): string {
 export { checksumDocument, checksumKey, signingOf, UNSIGNED_RESTORE, verifyChecksum, type ChecksumError, type Signing } from "./checksum.ts";
 export { LISTING_REUSE_MS } from "./listingCache.ts";
 export { markerKey, type GenerationMarker } from "./markers.ts";
+export type { NewerGeneration, NewerGenerationFound, NewerGenerationUnknown, NoNewerGeneration } from "./newerGeneration.ts";
 export { SYNCED_PROOF_MS, type SyncedProof } from "./syncedProof.ts";
 
 /** What {@link restoreFromBlobs} rebuilt. */
@@ -340,7 +344,7 @@ export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target:
     known = fetched.value.sizes;
   }
   const until = target.at ?? Number.POSITIVE_INFINITY;
-  const generation = target.generation ?? [...new Set(points.filter((p) => p.kind === "snapshot" && p.at <= until).map((p) => p.generation))].sort().at(-1);
+  const generation = target.generation ?? newestGeneration(points, until);
   if (!generation) return err(failure("NOT_FOUND", "replication/sqlite: no snapshot before the requested point"));
   const snapshot = points.find((p) => p.generation === generation && p.kind === "snapshot");
   if (!snapshot) return err(failure("NOT_FOUND", `replication/sqlite: generation ${generation} has no snapshot`));
@@ -471,7 +475,7 @@ export async function listSealedReplica(blobs: Blobstore, prefix: string, option
     const listed = await listReplica(blobs, prefix);
     if (isErr(listed)) return listed;
     const listing = listed.value;
-    const generation = [...new Set(listing.points.filter((p) => p.kind === "snapshot").map((p) => p.generation))].sort().at(-1) ?? null;
+    const generation = newestGeneration(listing.points);
     let segments: number | null = null;
     if (generation !== null) {
       if (!seals.has(generation) || (seals.get(generation) === null && listing.markers.get(generation)?.has("sealed") === true)) {
@@ -485,17 +489,10 @@ export async function listSealedReplica(blobs: Blobstore, prefix: string, option
     let missing = 0;
     for (let seq = 0; segments !== null && seq < segments; seq++) if (!shown.has(seq)) missing += 1;
     const gaps = segments === null ? Array.from({ length: Math.max(0, ...shown) }, (_, seq) => seq).filter((seq) => !shown.has(seq)) : [];
-    const withSnapshot = new Set(listing.points.filter((p) => p.kind === "snapshot").map((p) => p.generation));
-    const withoutSnapshot = [...listing.markers].filter(([g, markers]) => TIME_ONLY.test(g) && markers.has("origin") && !withSnapshot.has(g) && (generation === null || g > generation)).map(([g]) => g).sort();
+    const withoutSnapshot = placedWithoutSnapshot(listing, generation);
     if ((missing === 0 && gaps.length === 0 && withoutSnapshot.length === 0) || attempt >= attempts) return ok({ listing, generation, segments, missing, gaps, withoutSnapshot });
     await sleep(delayMs);
   }
-}
-
-async function listPoints(blobs: Blobstore, prefix: string): Promise<Result<Point[], BlobstoreError>> {
-  const listing = await listReplica(blobs, prefix);
-  if (isErr(listing)) return listing;
-  return ok(listing.value.points);
 }
 
 const isBusy = (e: unknown): boolean => typeof e === "object" && e !== null && "errcode" in e && typeof e.errcode === "number" && (e.errcode & 0xff) === 5;
@@ -510,7 +507,7 @@ const COPY_BACK_ROUNDS = 4;
 const COPY_BACK_BYTES = 8 * 1024 * 1024;
 
 export function createReplicationSqlite(config: Config, store: Blobstore, now: () => number = Date.now, options: ReplicationOptions = {}): Replication {
-  const listing = createListingCache(store, config.prefix, now, (counted) => listPoints(counted, config.prefix));
+  const listing = createListingCache(store, config.prefix, now, (counted) => listReplica(counted, config.prefix));
   const blobs = listing.blobs;
   const copyBackBytes = options.copyBackBytes ?? COPY_BACK_BYTES;
   if (Number.isNaN(copyBackBytes) || copyBackBytes < 0) throw new RangeError(`replication/sqlite: copyBackBytes is ${String(copyBackBytes)}, but has to be 0 or more`);
@@ -616,9 +613,10 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   const sumOf = (key: string, data: Uint8Array): Uint8Array => checksumDocument(data, signing === undefined ? undefined : { signing, key });
   const putChecksum = (key: string, data: Uint8Array): Promise<Result<void, BlobstoreError>> => blobs.put(checksumKey(key), sumOf(key, data), { contentType: "application/json" });
 
-  const observe = (listing: ReplicaListing, at: number): string | null => {
-    for (const listed of new Set([...listing.points.map((p) => p.generation), ...listing.markers.keys()])) newestListed = Math.max(newestListed, generationTime(listed));
-    return others.observe(listing, at);
+  const observe = (shown: ReplicaListing, at: number): string | null => {
+    for (const listed of new Set([...shown.points.map((p) => p.generation), ...shown.markers.keys()])) newestListed = Math.max(newestListed, generationTime(listed));
+    listing.seen(shown, at);
+    return others.observe(shown, at);
   };
 
   const unlessStopped = <T>(task: Promise<T>): Promise<T | "stopped"> => {
@@ -1236,6 +1234,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     snapshot: () => exclusive(() => answered("replication/sqlite: the snapshot ended early", snapshotNow)),
     seal: () => exclusive(() => (guard.lost() ? loss.save() : answered("replication/sqlite: sealing the generation ended early", sealNow))),
     points: listing.points,
+    newerGeneration: async () => newerGenerationIn(await listing.latest(), others.isNewer),
     prepareRestore: (target) =>
       exclusive(async () => {
         const shipped = await shipNewFrames();

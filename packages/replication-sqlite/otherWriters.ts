@@ -27,6 +27,8 @@ export interface OtherWriters {
    * and this listing shows `origin.json` in no generation newer than the one of this process.
    */
   observe(listing: ReplicaListing, listedAt: number): string | null;
+  /** Whether `generation` is newer than the newest one of this process or, before that has one, was not listed before the instance was created, going by the key of its snapshot. */
+  isNewer: (generation: string, snapshotKey: string | undefined) => boolean;
   /** The newer generation of another process when the last listing shows it sealed, else null. */
   ended(): string | null;
   /** The newer generation of another process while there is one, else the first other key; null without either. */
@@ -51,7 +53,8 @@ const PLACED_WRITES_FIX = `${KEEP_ONE}, then run replication.snapshot in that on
 /** The {@link OtherWriters} of an instance created at `startedAt`; `listedBefore` is the one of its options. */
 export function watchOtherWriters(logger: Logger, retentionSeconds: number, startedAt: number, listedBefore: { keys: Iterable<string>; at: number } | undefined): OtherWriters {
   const ownGenerations = new Set<string>();
-  let known: Set<string> | null = listedBefore ? new Set(listedBefore.keys) : null;
+  const before: ReadonlySet<string> | null = listedBefore ? new Set(listedBefore.keys) : null;
+  let known: ReadonlySet<string> | null = before;
   let since = listedBefore?.at ?? startedAt;
   let ownNewest: string | null = null;
   let newer: Newer | null = null;
@@ -125,6 +128,7 @@ export function watchOtherWriters(logger: Logger, retentionSeconds: number, star
       const due = newer !== null && !newer.placed && newer.sealedSince !== null && listedAt - newer.sealedSince >= SUPERSEDE_AFTER_MS;
       return due ? (newer?.generation ?? null) : null;
     },
+    isNewer: (generation, snapshotKey) => (ownNewest === null ? snapshotKey === undefined || before?.has(snapshotKey) !== true : generation > ownNewest),
     ended: () => (newer === null || newer.sealedSince === null ? null : newer.generation),
     note() {
       const prefix = "replication/sqlite: another process writes to this replica";

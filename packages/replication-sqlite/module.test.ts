@@ -1252,6 +1252,19 @@ describe("replication/sqlite readStatus segmentsSinceSnapshot", () => {
   });
 });
 
+describe("replication/sqlite readStatus newerGeneration", () => {
+  it("answers what the listing showed next to the fields of the status, and names it in the output schema", async () => {
+    const { instance } = await boot();
+    const sync = definePipeline({ name: "sync", steps: ["replication.sync"] });
+    await runPipeline(sync, {}, { modules: [{ module, instance }] });
+    const pipeline = definePipeline({ name: "readStatus", steps: ["replication.readStatus"] });
+    const result = await runPipeline(pipeline, {}, { modules: [{ module, instance }] });
+    expect(result.result).toMatchObject({ generation: expect.any(String) as unknown, newerGeneration: { replicaChecked: true, listedAt: expect.any(Number) as unknown, generation: null }, note: null });
+    const output = module.describe?.(instance).readStatus?.output;
+    expect(output).toMatchObject({ properties: { newerGeneration: { oneOf: [{ required: ["replicaChecked", "listedAt", "generation", "at", "origin"] }, { required: ["replicaChecked", "listedAt", "generation"] }, { required: ["replicaChecked", "reason"] }] } }, required: expect.arrayContaining(["newerGeneration"]) as unknown });
+  });
+});
+
 describe("replication/sqlite start restore log lines by the state of the replica", () => {
   const restoredLines = (lines: Line[]): Line[] => lines.filter((l) => l.message.includes("restored"));
 

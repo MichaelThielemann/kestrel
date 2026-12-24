@@ -15,6 +15,10 @@ describe("the replication of a local start", () => {
     }
   });
 
+  it("does not know which generation a start would take, since it does not read the replica", async () => {
+    expect(await createLocalReplication({ file: databaseFile() }).newerGeneration()).toEqual({ replicaChecked: false, reason: "local-start" });
+  });
+
   it("has nothing to seal", async () => {
     expect(await createLocalReplication({ file: databaseFile() }).seal()).toMatchObject({ ok: true, value: null });
   });

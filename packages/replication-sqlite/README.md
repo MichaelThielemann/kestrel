@@ -607,6 +607,27 @@ restarted, and the restart would restore from the other process's generation. Th
 detection, not a lock: it relies on clocks within seconds of each other and on listings that show new
 keys, and nothing keeps a second process from writing.
 
+**Before a snapshot by hand.** A start on an empty disk restores the newest generation, so a snapshot of this process
+takes the place of a newer one that was there. `newerGeneration` in the answer of `replication.readStatus` says which one
+that is, chosen by the code that chooses for the start, so ask before `replication.snapshot` while it names one:
+
+| `newerGeneration` | Meaning |
+|---|---|
+| `{ replicaChecked: true, listedAt, generation, at, origin }` | A start takes `generation`, and after a snapshot of this process no longer does. `at` is the last change the listing shows of it, or when it was placed. `origin` is `placed-restore` for a restore a tool placed that no process has started a generation after, else `other-process`, whether that one still runs or has ended. |
+| `{ replicaChecked: true, listedAt, generation: null }` | A start takes the newest generation of this process, so a snapshot changes nothing about whose data it restores. The note `other-writer` or `restore-elsewhere` can still stand then. |
+| `{ replicaChecked: false, reason }` | Unknown, which is not the same as `null`: `listing-failed`, `listing-slow` (no answer within three seconds) or `local-start`, which does not read the replica. |
+
+Times are epoch milliseconds. The listing behind the answer is at most one minute old, `listedAt` says when it was made, so
+a generation written or placed since then can be missing. A sync, a snapshot and `replication.listPoints` leave their
+listing for it. When none is recent enough the read makes one, at most one a minute however often the status is read, also
+after one that failed.
+
+Before the first sync after a start this process has no generation yet. After a start that rebuilt the file, the generation
+it was rebuilt from counts as its own; after a start on a file that was there, the newest one is named as `other-process`,
+also when an earlier run of the same app wrote it. A start on an empty disk is refused while a generation with `origin.json` has no
+snapshot, or while one named by its time alone has no `origin.json`; both are named here as well, the second as
+`other-process`.
+
 **After the other process has ended.** When the newer generation carries `sealed.json`, its process has ended in
 order, and this one is the only writer left. When the next listing, five minutes later, still shows that generation as the newest, the sync
 writes a snapshot of this process over it, logs a warning that names both, and the note goes away. That
@@ -675,7 +696,7 @@ empty disk does not say that the other generation exists:
 | `replication.sync` | Ship new WAL frames, checkpoint, snapshot and prune when due | – | `result` | – | { generation: string, shippedBytes: number, frames: number, checkpointed: boolean, pruned: number, … } | – | – | no |
 | `replication.snapshot` | Start a new generation with a full snapshot | – | `result` | – | { generation: string, bytes: number, … } | – | – | no |
 | `replication.listPoints` | Restore points (snapshots and WAL segments) | – | `result` | – | object[] | – | – | no |
-| `replication.readStatus` | Replication status; `note` carries the same hint as the module health, null when there is none; `notes` lists the same hints one by one, each with a stable code and the facts of its text as fields | – | `result` | – | { generation: string \| null, lineage: number, shippedFrames: number, lastSyncAt: number \| null, lastSnapshotAt: number \| null, lastCheckpointAt: number \| null, walBytes: number, segmentsSinceSnapshot: number, pendingRestore: string \| null, note: string \| null, notes: object[], … } | – | – | no |
+| `replication.readStatus` | Replication status; `note` carries the same hint as the module health, null when there is none; `notes` lists the same hints one by one, each with a stable code and the facts of its text as fields | – | `result` | – | { generation: string \| null, lineage: number, shippedFrames: number, lastSyncAt: number \| null, lastSnapshotAt: number \| null, lastCheckpointAt: number \| null, walBytes: number, segmentsSinceSnapshot: number, pendingRestore: string \| null, newerGeneration: object, note: string \| null, notes: object[], … } | – | – | no |
 | `replication.prepareRestore` | Rebuild the database at a point in time next to the live file; applied on the next start on the same disk, lost on an ephemeral disk | – | `result` | { generation?: string, at?: number \| string } | { generation: string, at: number, file: string, restartRequired: true, … } | 400 invalid "at" value; 404 no snapshot before the requested point; 409 a snapshot or segment has no checksum, does not match it or, with signingKey, carries no valid signature | – | no |
 
 Pipelines in `examples/minimal` using these steps:

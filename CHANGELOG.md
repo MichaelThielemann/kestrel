@@ -998,6 +998,12 @@ section and later are checked against the rule reference.
   `supersedes.json` while the other generation is kept, and a start that rebuilds the database from one of them warns
   and carries the new note code `superseded-generation`, which names the other generation and how long it is kept. Two processes on one replica stay unsupported; the one that still runs wins
   ([Another writer](packages/replication-sqlite/README.md)).
+- `replication-sqlite`: `replication.readStatus` and `GET /admin/replication/status` return `newerGeneration`: the
+  generation a start on an empty disk restores now, when a snapshot of this process would take its place, with its time
+  and its origin (`other-process` or `placed-restore`), else `null`. It lets a client ask before
+  `replication.snapshot`, also for a placed restore without a second process, which no note reports. It comes from a
+  listing at most a minute old, and says `replicaChecked: false` with a reason when the replica could not be listed.
+  Reading the status lists the replica at most once a minute for it and waits for the store for at most three seconds.
 - `replication-sqlite`, `backup-blobstore`: a local start without the database file is refused with the boot error code
   `local-start-without-database`. `KESTREL_LOCAL_START` is then set on the deployed app by mistake, which would start empty
   on a new disk, and the next ordinary start would bring the replica or the backup back over what was saved.

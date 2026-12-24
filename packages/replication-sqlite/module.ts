@@ -17,6 +17,7 @@ import { errorData, logWarn, type Logger } from "@michaelthielemann/kestrel/logg
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, signingOf, UNSIGNED_RESTORE, unplacedNewerGenerations, REPLICATION_NOTE_SCHEMA, type Config, type GenerationMarker, type ReplicationNote, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
 import { bootError } from "./causes.ts";
+import { NEWER_GENERATION_SCHEMA } from "./newerGeneration.ts";
 import { createLocalReplication } from "./localStart.ts";
 import { checkSkippedRestore, unacknowledgedRestore, unusedReplicaNote } from "./restoreFreshness.ts";
 import { segmentGapError } from "./segmentGap.ts";
@@ -45,6 +46,7 @@ export const configSchema = z
 const POINT = { type: "object", properties: { generation: { type: "string" }, at: { type: "number" }, kind: { type: "string", enum: ["snapshot", "wal"] }, key: { type: "string" } }, required: ["generation", "at", "kind", "key"] };
 
 export { REPLICATION_NOTE_CODES } from "./noteCodes.ts";
+export type { NewerGeneration, NewerGenerationFound, NewerGenerationUnknown, NoNewerGeneration } from "./newerGeneration.ts";
 export type { PlainNote, ReplicaUncheckedNote, ReplicaUnusedNote, ReplicationNote, ReplicationNoteCode, RestorePreparedNote, RestoreStartNote, WriteBackFailedNote } from "./noteCodes.ts";
 
 type ReplicationInstance = Replication & { loss: DatabaseLossState; logger: Logger; lock: ProcessLock; reportedRestoreAt: () => number | null; reportRuns: Set<string> | null; useKestrelVersion: (version: string) => void; behindBackup: boolean };
@@ -143,7 +145,7 @@ async function restoreMissingFile(config: Config, blobs: Blobstore, logger: Logg
     logger.info("replication/sqlite: the replica holds no snapshot, so the database starts empty", { file: config.file, prefix: config.prefix });
     return { ...startListing, empty: true };
   }
-  const chosen = listing.points.filter((p) => p.kind === "snapshot").sort((a, b) => (a.generation < b.generation ? -1 : a.generation > b.generation ? 1 : 0)).at(-1);
+  const chosen = listing.points.find((p) => p.kind === "snapshot" && p.generation === newest);
   if (chosen !== undefined && chosen.at > at + FUTURE_TOLERANCE_MS) throw new Error(aheadGenerationError(config.file, config.prefix, chosen.generation, chosen.at, at));
   const rebuilt = rebuildFile(config.file);
   const restoreStartedAt = performance.now();
@@ -343,11 +345,12 @@ export default defineModule({
       return ok({ ...ctx, result: result.value });
     },
     readStatus: async (ctx: Context) => {
+      const newerGeneration = await replication.newerGeneration();
       const held = replication.lock.health();
       const own = replication.notes();
       const notes: ReplicationNote[] = held.ok ? [...own, ...(held.note === undefined ? [] : [{ code: "lock-check-failed" as const, text: held.note }])] : [{ code: "lock-lost", text: held.reason }, ...own.filter((entry) => entry.code === "wal-lost")];
       const note = notes.length === 0 ? null : notes.map((entry) => entry.text).join("; ");
-      return ok({ ...ctx, result: { ...(await replication.status()), note, notes } });
+      return ok({ ...ctx, result: { ...(await replication.status()), newerGeneration, note, notes } });
     },
     prepareRestore: async (ctx: Context) => {
       const target: { generation?: string; at?: number } = {};
@@ -386,8 +389,8 @@ export default defineModule({
       writes: ["result"],
       output: {
         type: "object",
-        properties: { generation: { type: ["string", "null"] }, lineage: { type: "number" }, shippedFrames: { type: "number" }, lastSyncAt: { type: ["number", "null"] }, lastSnapshotAt: { type: ["number", "null"] }, lastCheckpointAt: { type: ["number", "null"] }, walBytes: { type: "number" }, segmentsSinceSnapshot: { type: "number", description: "WAL segments written or queued since the last snapshot" }, pendingRestore: { type: ["string", "null"] }, note: { type: ["string", "null"] }, notes: { type: "array", items: REPLICATION_NOTE_SCHEMA } },
-        required: ["generation", "lineage", "shippedFrames", "lastSyncAt", "lastSnapshotAt", "lastCheckpointAt", "walBytes", "segmentsSinceSnapshot", "pendingRestore", "note", "notes"],
+        properties: { generation: { type: ["string", "null"] }, lineage: { type: "number" }, shippedFrames: { type: "number" }, lastSyncAt: { type: ["number", "null"] }, lastSnapshotAt: { type: ["number", "null"] }, lastCheckpointAt: { type: ["number", "null"] }, walBytes: { type: "number" }, segmentsSinceSnapshot: { type: "number", description: "WAL segments written or queued since the last snapshot" }, pendingRestore: { type: ["string", "null"] }, newerGeneration: NEWER_GENERATION_SCHEMA, note: { type: ["string", "null"] }, notes: { type: "array", items: REPLICATION_NOTE_SCHEMA } },
+        required: ["generation", "lineage", "shippedFrames", "lastSyncAt", "lastSnapshotAt", "lastCheckpointAt", "walBytes", "segmentsSinceSnapshot", "pendingRestore", "newerGeneration", "note", "notes"],
       },
     },
     prepareRestore: { effect: "write", summary: "Rebuild the database at a point in time next to the live file; applied on the next start on the same disk, lost on an ephemeral disk", reads: [], writes: ["result"], input: { type: "object", properties: { generation: { type: "string" }, at: { type: ["number", "string"], description: "milliseconds or ISO-8601; default latest" } }, additionalProperties: false }, output: { type: "object", properties: { generation: { type: "string" }, at: { type: "number" }, file: { type: "string" }, restartRequired: { type: "boolean", enum: [true] } }, required: ["generation", "at", "file", "restartRequired"] }, errors: { 400: 'invalid "at" value', 404: "no snapshot before the requested point", 409: "a snapshot or segment has no checksum, does not match it or, with signingKey, carries no valid signature" } },
