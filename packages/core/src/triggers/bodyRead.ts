@@ -5,6 +5,9 @@ export class BodyTooLarge extends Error {}
 /** A body that arrived but does not parse; the message says why and answers the caller. */
 export class InvalidBody extends Error {}
 
+/** A request body whose declared type is neither JSON nor multipart form data. */
+export class UnsupportedMediaType extends Error {}
+
 /** The limit for a body that is not `multipart/form-data` when none is configured: 1 MiB. */
 export const DEFAULT_MAX_JSON_BODY_BYTES = 1024 * 1024;
 
@@ -22,6 +25,8 @@ export function jsonBodyLimit(maxBodyBytes: number = DEFAULT_MAX_BODY_BYTES, max
 /** The error of `readRequestBody` for a body that did not arrive within its `timeoutMs`. */
 export class BodyReadTimeout extends Error {}
 
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
+
 async function* withinTimeout(stream: AsyncIterable<Uint8Array> | Iterable<Uint8Array>, timeoutMs: number): AsyncGenerator<Uint8Array> {
   const iterator = Symbol.asyncIterator in stream ? stream[Symbol.asyncIterator]() : stream[Symbol.iterator]();
   let timer: NodeJS.Timeout | undefined;
@@ -30,7 +35,7 @@ async function* withinTimeout(stream: AsyncIterable<Uint8Array> | Iterable<Uint8
     timer = setTimeout(() => {
       timedOut = true;
       reject(new BodyReadTimeout(`body not received within ${timeoutMs} ms`));
-    }, timeoutMs);
+    }, Math.min(timeoutMs, LONGEST_TIMER_MS));
   });
   expired.catch(() => undefined);
   try {
@@ -49,6 +54,52 @@ async function* withinTimeout(stream: AsyncIterable<Uint8Array> | Iterable<Uint8
   }
 }
 
+const SMALL_CHUNK_BYTES = 1024;
+const MAX_BLOCK_BYTES = 64 * 1024;
+
+interface CollectedChunks {
+  add(chunk: Uint8Array): void;
+  clear(): void;
+  joined(): Buffer;
+}
+
+function collectChunks(): CollectedChunks {
+  const parts: Uint8Array[] = [];
+  let block = new Uint8Array(0);
+  let filled = 0;
+  let size = 0;
+  const closeBlock = (): void => {
+    if (filled > 0) parts.push(block.subarray(0, filled));
+    block = block.subarray(filled);
+    filled = 0;
+  };
+  return {
+    add(chunk) {
+      if (chunk.byteLength >= SMALL_CHUNK_BYTES) {
+        closeBlock();
+        parts.push(chunk);
+      } else {
+        if (filled + chunk.byteLength > block.byteLength) {
+          closeBlock();
+          block = new Uint8Array(Math.min(Math.max(size, SMALL_CHUNK_BYTES), MAX_BLOCK_BYTES));
+        }
+        block.set(chunk, filled);
+        filled += chunk.byteLength;
+      }
+      size += chunk.byteLength;
+    },
+    clear() {
+      parts.length = 0;
+      block = new Uint8Array(0);
+      filled = 0;
+    },
+    joined() {
+      closeBlock();
+      return Buffer.concat(parts);
+    },
+  };
+}
+
 /**
  * Reads a request body into one buffer, throwing `BodyTooLarge` before the first chunk when the declared
  * `Content-Length` exceeds `maxBytes`, and otherwise as soon as the bytes read do; no chunk is pulled after that.
@@ -56,27 +107,31 @@ async function* withinTimeout(stream: AsyncIterable<Uint8Array> | Iterable<Uint8
  * error `bodyRefusal` answers as a request timeout (408). With `lease`, the declared length is checked against the
  * room left before the first chunk, and each chunk is taken from it as it arrives; the caller releases the lease. A
  * body that runs out of room on the way is read to its end without being kept, so that a client which writes the
- * whole body before it reads gets the answer.
+ * whole body before it reads gets the answer; the refusal stands when the rest does not arrive.
  */
 export async function readRequestBody(stream: AsyncIterable<Uint8Array> | Iterable<Uint8Array>, maxBytes: number, contentLength?: string, timeoutMs?: number, lease?: BodyLease): Promise<Buffer> {
   const declared = contentLength === undefined || !/^\d+$/.test(contentLength.trim()) ? undefined : Number(contentLength.trim());
   if (declared !== undefined && declared > maxBytes) throw new BodyTooLarge(`body exceeds ${maxBytes} bytes`);
   if (declared !== undefined) lease?.check(declared);
-  const chunks: Uint8Array[] = [];
+  const chunks = collectChunks();
   let size = 0;
   let refusal: { error: unknown } | undefined;
-  for await (const chunk of timeoutMs === undefined ? stream : withinTimeout(stream, timeoutMs)) {
-    size += chunk.byteLength;
-    if (size > maxBytes) throw new BodyTooLarge(`body exceeds ${maxBytes} bytes`);
-    if (refusal !== undefined) continue;
-    try {
-      lease?.take(chunk.byteLength);
-      chunks.push(chunk);
-    } catch (error) {
-      refusal = { error };
-      chunks.length = 0;
+  try {
+    for await (const chunk of timeoutMs === undefined ? stream : withinTimeout(stream, timeoutMs)) {
+      size += chunk.byteLength;
+      if (size > maxBytes) throw new BodyTooLarge(`body exceeds ${maxBytes} bytes`);
+      if (refusal !== undefined) continue;
+      try {
+        lease?.take(chunk.byteLength);
+        chunks.add(chunk);
+      } catch (error) {
+        refusal = { error };
+        chunks.clear();
+      }
     }
+  } catch (error) {
+    if (refusal === undefined || error instanceof BodyTooLarge) throw error;
   }
   if (refusal !== undefined) throw refusal.error;
-  return Buffer.concat(chunks);
+  return chunks.joined();
 }

@@ -807,7 +807,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -1027,7 +1027,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -1343,7 +1343,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -2185,7 +2185,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -2325,7 +2325,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -4617,7 +4617,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -4949,7 +4949,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -5427,7 +5427,7 @@
             }
           },
           "503": {
-            "description": "the revision could not be written; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "the revision could not be written; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -6127,7 +6127,7 @@
             }
           },
           "503": {
-            "description": "the revision could not be written; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "the revision could not be written; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -6483,7 +6483,7 @@
             }
           },
           "503": {
-            "description": "the revision could not be written; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "the revision could not be written; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -6835,7 +6835,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -7157,7 +7157,7 @@
             }
           },
           "503": {
-            "description": "the revision could not be written; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "the revision could not be written; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -7509,7 +7509,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -9558,7 +9558,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -9934,7 +9934,7 @@
             }
           },
           "503": {
-            "description": "the revision could not be written; the store is unavailable; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "the revision could not be written; the store is unavailable; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -10269,7 +10269,7 @@
             }
           },
           "503": {
-            "description": "the store is unavailable; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "the store is unavailable; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -13608,7 +13608,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -13745,7 +13745,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -14597,7 +14597,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -14826,7 +14826,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -14998,7 +14998,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -15230,7 +15230,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -15674,7 +15674,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -15821,7 +15821,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -17305,7 +17305,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -18069,7 +18069,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -18646,7 +18646,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -19092,7 +19092,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -19459,7 +19459,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -20128,7 +20128,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -20381,7 +20381,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -20887,7 +20887,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -21189,7 +21189,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -21657,7 +21657,7 @@
             }
           },
           "503": {
-            "description": "the revision could not be written; the store is unavailable; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "the revision could not be written; the store is unavailable; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -22392,7 +22392,7 @@
             }
           },
           "503": {
-            "description": "the revision could not be written; the store is unavailable; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "the revision could not be written; the store is unavailable; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -23434,7 +23434,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -24009,7 +24009,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -24503,7 +24503,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -24749,7 +24749,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -25116,7 +25116,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -25592,7 +25592,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for them, and nothing has run",
+            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",

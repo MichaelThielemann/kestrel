@@ -156,7 +156,7 @@ describe("kestrel-openapi", () => {
 
   it("names the 503 for a body that does not fit on every operation that takes one, beside the text a step declares", async () => {
     const doc = await generate();
-    const noRoom = 'details.reason "body-budget": the bodies of other requests use up the memory set aside for them, and nothing has run';
+    const noRoom = 'details.reason "body-budget": the bodies of other requests use up the memory set aside for uploads (details.pot "files") or for JSON and form fields ("json"), and nothing has run';
     expect(doc.paths["/pages"]?.post?.responses["503"]?.description).toBe(`could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; ${noRoom}`);
     expect(doc.paths["/media"]?.post?.responses["503"]?.description).toBe(`the store is busy; ${noRoom}`);
     expect(doc.paths["/publish-all"]?.post?.requestBody).toBeUndefined();

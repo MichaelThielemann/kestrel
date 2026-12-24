@@ -2,16 +2,29 @@ import { DEFAULT_MAX_BODY_BYTES, jsonBodyLimit } from "./bodyRead.ts";
 
 const PARALLEL_BODIES = 8;
 
-/** The `details` of the answer to a body that does not fit. */
-export const BODY_BUDGET_DETAILS = { reason: "body-budget", retryAfterSeconds: 5 } as const;
+/**
+ * The part of a `BodyBudget` in which bytes count: `files` for a `multipart/form-data` body, `json` for a JSON body
+ * and for the fields of a multipart body. Neither part gives room to the other.
+ */
+export type BodyPot = "files" | "json";
+
+const REFUSAL_TEXT: Readonly<Record<BodyPot, string>> = {
+  files: "request body not accepted: the uploads of other requests use up the memory set aside for uploads",
+  json: "request body not accepted: the JSON bodies and form fields of other requests use up the memory set aside for them",
+};
+
+/** The `details` of the answer to a body that does not fit into `pot`. */
+export function bodyBudgetDetails(pot: BodyPot): { reason: "body-budget"; pot: BodyPot; retryAfterSeconds: number } {
+  return { reason: "body-budget", pot, retryAfterSeconds: 5 };
+}
 
 /** The limits a `BodyBudget` is made from. */
 export interface BodyBudgetOptions {
   /** The limit for one `multipart/form-data` body; 10 MiB when unset. */
   maxBodyBytes?: number | undefined;
-  /** The limit for one body of any other type; 1 MiB when unset, never above `maxBodyBytes`. */
+  /** The limit for one JSON body; 1 MiB when unset, never above `maxBodyBytes`. The `json` part has room for eight of them. */
   maxJsonBodyBytes?: number | undefined;
-  /** The most bytes of request bodies held at the same time; when unset, room for eight bodies of the largest size of each kind. */
+  /** The most bytes of request bodies held at the same time, both parts together; the `files` part is what the `json` part leaves. When unset, the `files` part has room for eight bodies of `maxBodyBytes`. */
   maxBufferedBodyBytes?: number | undefined;
   /** The name under which the server's operator sets `maxBufferedBodyBytes`; errors and log lines use it. */
   setting: string;
@@ -23,23 +36,27 @@ export interface BodyLease {
   check(bytes: number): void;
   /** Counts `bytes` that arrived. When they do not fit, releases the lease and throws `BodyBudgetExceeded`. Throws once the lease is released. */
   take(bytes: number): void;
+  /** Counts `bytes` this lease has taken in the `json` part from now on, for the fields of a multipart body; refuses them as `take` does. */
+  moveToJson(bytes: number): void;
   /** Gives back everything taken; a second call does nothing. */
   release(): void;
 }
 
-/** Counts the bytes of all request bodies a server holds at the same time and refuses what goes over the limit. */
+/** Counts the bytes of all request bodies a server holds at the same time and refuses what goes over the limit of its part. */
 export interface BodyBudget {
-  /** The bytes held at the moment, over all requests. */
+  /** The bytes held at the moment, over all requests and both parts. */
   readonly bufferedBytes: number;
-  /** The lease of one request; `multipart` bodies cannot use the part that is reserved for the others. */
-  open(multipart: boolean): BodyLease;
+  /** The lease of one request, whose bytes count in `pot`. */
+  open(pot: BodyPot): BodyLease;
 }
 
 /** The state of a `BodyBudget` as the log line of a refused request records it. */
 export interface BodyBudgetUse {
-  /** The bytes held when the request was refused, its own included; for a `multipart/form-data` body those of all such bodies. */
+  /** The part the body did not fit into; the other two numbers are those of this part. */
+  pot: BodyPot;
+  /** The bytes held when the request was refused, its own included. */
   bufferedBytes: number;
-  /** The limit those bytes count against; for a `multipart/form-data` body without the part reserved for the others. */
+  /** The limit those bytes count against. */
   bufferLimitBytes: number;
   hint: string;
 }
@@ -49,68 +66,76 @@ export class BodyBudgetExceeded extends Error {
   readonly use: BodyBudgetUse;
 
   constructor(use: BodyBudgetUse) {
-    super("request body not accepted: the bodies of other requests use up the memory set aside for them");
+    super(REFUSAL_TEXT[use.pot]);
     this.use = use;
   }
 }
 
-function reservedBytes({ maxBodyBytes, maxJsonBodyBytes }: Omit<BodyBudgetOptions, "setting">): number {
+function jsonPotBytes({ maxBodyBytes, maxJsonBodyBytes }: Omit<BodyBudgetOptions, "setting">): number {
   return PARALLEL_BODIES * jsonBodyLimit(maxBodyBytes, maxJsonBodyBytes);
 }
 
 /** Why `maxBufferedBodyBytes` is refused beside the other two limits, `undefined` when it is unset or large enough. */
 export function bodyBudgetProblem(options: Omit<BodyBudgetOptions, "setting">): string | undefined {
   const { maxBodyBytes = DEFAULT_MAX_BODY_BYTES, maxBufferedBodyBytes } = options;
-  const smallest = maxBodyBytes + reservedBytes(options);
+  const smallest = maxBodyBytes + jsonPotBytes(options);
   if (maxBufferedBodyBytes === undefined || maxBufferedBodyBytes >= smallest) return undefined;
   return `must be at least ${smallest} (maxBodyBytes plus ${PARALLEL_BODIES} times maxJsonBodyBytes), got ${maxBufferedBodyBytes}`;
 }
 
 /**
- * Creates the counter for the request bodies one server holds at the same time. The default limit has room for eight
- * bodies of `maxBodyBytes` and eight of the JSON body limit; the second part is reserved for bodies that are not
- * `multipart/form-data`. Throws when `maxBufferedBodyBytes` has no room for the reserve and one body of `maxBodyBytes`.
+ * Creates the counter for the request bodies one server holds at the same time, in two parts that give each other no
+ * room: `json` holds eight bodies of the JSON body limit, `files` what `maxBufferedBodyBytes` leaves beside it, eight
+ * bodies of `maxBodyBytes` by default. The parts are separate because parsed JSON takes many times the memory of its
+ * bytes. Throws when `maxBufferedBodyBytes` has no room for the `json` part and one body of `maxBodyBytes`.
  */
 export function createBodyBudget(options: BodyBudgetOptions): BodyBudget {
-  const { maxBodyBytes = DEFAULT_MAX_BODY_BYTES, setting } = options;
+  const { maxBodyBytes = DEFAULT_MAX_BODY_BYTES, maxBufferedBodyBytes, setting } = options;
   const problem = bodyBudgetProblem(options);
   if (problem !== undefined) throw new Error(`${setting}: ${problem}`);
-  const reserved = reservedBytes(options);
-  const limit = options.maxBufferedBodyBytes ?? PARALLEL_BODIES * maxBodyBytes + reserved;
-  const hint = `raise ${setting} if the server has the memory for it`;
-  let held = 0;
-  let heldMultipart = 0;
+  const json = jsonPotBytes(options);
+  const limits: Readonly<Record<BodyPot, number>> = { json, files: maxBufferedBodyBytes === undefined ? PARALLEL_BODIES * maxBodyBytes : maxBufferedBodyBytes - json };
+  const hints: Readonly<Record<BodyPot, string>> = {
+    files: `raise ${setting} if the server has the memory for it`,
+    json: `the limit is ${PARALLEL_BODIES} times maxJsonBodyBytes; raise maxJsonBodyBytes if the server has the memory for it`,
+  };
+  const held: Record<BodyPot, number> = { files: 0, json: 0 };
   return {
     get bufferedBytes() {
-      return held;
+      return held.files + held.json;
     },
-    open(multipart) {
-      let own = 0;
+    open(pot) {
+      const own: Record<BodyPot, number> = { files: 0, json: 0 };
       let released = false;
-      const count = (bytes: number): void => {
-        own += bytes;
-        held += bytes;
-        if (multipart) heldMultipart += bytes;
+      const count = (part: BodyPot, bytes: number): void => {
+        own[part] += bytes;
+        held[part] += bytes;
       };
       const release = (): void => {
         released = true;
-        count(-own);
+        count("files", -own.files);
+        count("json", -own.json);
       };
-      const check = (bytes: number): void => {
-        if (multipart && heldMultipart + bytes > limit - reserved) throw new BodyBudgetExceeded({ bufferedBytes: heldMultipart, bufferLimitBytes: limit - reserved, hint });
-        if (held + bytes > limit) throw new BodyBudgetExceeded({ bufferedBytes: held, bufferLimitBytes: limit, hint });
+      const check = (part: BodyPot, bytes: number): void => {
+        if (held[part] + bytes > limits[part]) throw new BodyBudgetExceeded({ pot: part, bufferedBytes: held[part], bufferLimitBytes: limits[part], hint: hints[part] });
+      };
+      const take = (part: BodyPot, bytes: number): void => {
+        if (released) throw new Error("the request of this body has ended");
+        try {
+          check(part, bytes);
+        } catch (error) {
+          release();
+          throw error;
+        }
+        count(part, bytes);
       };
       return {
-        check,
-        take(bytes) {
-          if (released) throw new Error("the request of this body has ended");
-          try {
-            check(bytes);
-          } catch (error) {
-            release();
-            throw error;
-          }
-          count(bytes);
+        check: (bytes) => check(pot, bytes),
+        take: (bytes) => take(pot, bytes),
+        moveToJson: (bytes) => {
+          if (pot === "json") return;
+          take("json", bytes);
+          count(pot, -bytes);
         },
         release,
       };

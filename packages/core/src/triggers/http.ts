@@ -1,20 +1,22 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { isBinaryResult, requestIdOf, type ContextInput, type UploadedFile } from "../context.ts";
+import { requestIdOf, type ContextInput, type UploadedFile } from "../context.ts";
 import type { InstanceHealth } from "../defineModule.ts";
-import { errorData } from "../errorData.ts";
-import { failure, type CoreCode } from "../errors.ts";
-import { logWarn, type Logger } from "../logger.ts";
-import type { RunResult, Runner } from "../runner.ts";
-import { createAllowlist } from "./allowlist.ts";
-import { BODY_BUDGET_DETAILS, BodyBudgetExceeded, createBodyBudget, type BodyBudget, type BodyBudgetUse, type BodyLease } from "./bodyBudget.ts";
-import { BodyReadTimeout, BodyTooLarge, DEFAULT_MAX_BODY_BYTES, InvalidBody, jsonBodyLimit, readRequestBody } from "./bodyRead.ts";
-import { httpLogLine, logHttpCrash, logHttpLine } from "./httpLog.ts";
 import { isRecord } from "../guards.ts";
+import { logWarn, type Logger } from "../logger.ts";
+import type { Runner } from "../runner.ts";
+import { createAllowlist } from "./allowlist.ts";
+import { createBodyBudget, type BodyBudget, type BodyBudgetUse, type BodyLease, type BodyPot } from "./bodyBudget.ts";
+import { BodyTooLarge, DEFAULT_MAX_BODY_BYTES, InvalidBody, jsonBodyLimit, readRequestBody, UnsupportedMediaType } from "./bodyRead.ts";
+import { bodyRefusal, type BodyRequest } from "./bodyRefusal.ts";
+import { httpLogLine, logHttpCrash, logHttpLine } from "./httpLog.ts";
+import { buildResponse, crashResponse, errorResponse, responseForRun, type HttpResponse, type ResponseMeta } from "./httpResponse.ts";
 
-export { BodyBudgetExceeded, createBodyBudget, type BodyBudget, type BodyBudgetOptions, type BodyBudgetUse, type BodyLease } from "./bodyBudget.ts";
-export { BodyTooLarge, readRequestBody, DEFAULT_MAX_JSON_BODY_BYTES, DEFAULT_MAX_BODY_BYTES, jsonBodyLimit } from "./bodyRead.ts";
+export { BodyBudgetExceeded, createBodyBudget, type BodyBudget, type BodyBudgetOptions, type BodyBudgetUse, type BodyLease, type BodyPot } from "./bodyBudget.ts";
+export { BodyTooLarge, readRequestBody, DEFAULT_MAX_JSON_BODY_BYTES, DEFAULT_MAX_BODY_BYTES, jsonBodyLimit, UnsupportedMediaType } from "./bodyRead.ts";
+export { bodyRefusal, type BodyRefusal, type BodyRequest } from "./bodyRefusal.ts";
 export { httpLogLine, logHttpCrash, logHttpLine, type HttpLogEntry } from "./httpLog.ts";
+export { buildResponse, disposition, errorResponse, responseForRun, type ConditionalRequest, type HttpResponse, type ResponseMeta } from "./httpResponse.ts";
 
 export interface Route {
   method: string;
@@ -131,9 +133,6 @@ export function matchRoute(routes: readonly Route[], method: string, pathname: s
   return undefined;
 }
 
-/** A request body whose declared type is neither JSON nor multipart form data. */
-export class UnsupportedMediaType extends Error {}
-
 const JSON_TYPE = /^application\/(?:[\w.+-]+\+)?json$/;
 
 export function parseQuery(searchParams: URLSearchParams): Record<string, unknown> {
@@ -160,9 +159,21 @@ export interface MultipartLimits {
 /** The default `MultipartLimits`. */
 export const DEFAULT_MULTIPART_LIMITS: MultipartLimits = { maxParts: 120, maxFiles: 20, maxFields: 100 };
 
+function mediaTypeOf(contentType: string): string {
+  return (contentType.split(";", 1)[0] ?? "").trim().toLowerCase();
+}
+
 /** Whether a `Content-Type` announces a `multipart/form-data` body. */
 export function isMultipart(contentType: string): boolean {
-  return (contentType.split(";", 1)[0] ?? "").trim().toLowerCase() === "multipart/form-data";
+  return mediaTypeOf(contentType) === "multipart/form-data";
+}
+
+function isJson(contentType: string): boolean {
+  return JSON_TYPE.test(mediaTypeOf(contentType));
+}
+
+function unsupportedMediaType(contentType: string, accepted = "application/json or multipart/form-data"): UnsupportedMediaType {
+  return new UnsupportedMediaType(`content type "${mediaTypeOf(contentType)}" is not supported; send ${accepted}`);
 }
 
 class InvalidMultipart extends InvalidBody {
@@ -252,7 +263,7 @@ function partContentType(headers: string): string {
 const CRLF = Buffer.from("\r\n");
 const HEADERS_END = Buffer.from("\r\n\r\n");
 
-function parseMultipart(body: Uint8Array, contentType: string, limits: MultipartLimits): ParsedBody {
+function parseMultipart(body: Uint8Array, contentType: string, limits: MultipartLimits, onField: ((bytes: number) => void) | undefined): ParsedBody {
   const boundary = boundaryOf(contentType);
   const buf = Buffer.from(body.buffer, body.byteOffset, body.byteLength);
   const opening = Buffer.from(`--${boundary}`);
@@ -284,8 +295,10 @@ function parseMultipart(body: Uint8Array, contentType: string, limits: Multipart
     const next = buf.indexOf(delimiter, dataStart);
     if (next === -1) throw new InvalidMultipart("no closing boundary delimiter");
     const data = buf.subarray(dataStart, next);
-    if (disposition.filename === undefined) payload[disposition.name] = data.toString("utf8");
-    else files.push({ field: disposition.name, filename: disposition.filename, contentType: partContentType(headers), data: Uint8Array.prototype.slice.call(data) });
+    if (disposition.filename === undefined) {
+      onField?.(data.byteLength);
+      payload[disposition.name] = data.toString("utf8");
+    } else files.push({ field: disposition.name, filename: disposition.filename, contentType: partContentType(headers), data: Uint8Array.prototype.slice.call(data) });
     at = next + CRLF.length;
   }
 }
@@ -294,134 +307,18 @@ function parseMultipart(body: Uint8Array, contentType: string, limits: Multipart
  * Parses a JSON or `multipart/form-data` body. Multipart is parsed part by part against the one
  * `boundary` of a well-formed `Content-Type` (a malformed or repeated parameter is refused), and the
  * first part past `limits` throws `BodyTooLarge` before it is decoded; a body that never reaches its
- * closing delimiter is refused.
+ * closing delimiter is refused. `onField` gets the bytes of each multipart field before it is decoded; what it
+ * throws refuses the body.
  */
-export async function parseRequestBody(contentType: string, body: Uint8Array, limits: MultipartLimits = DEFAULT_MULTIPART_LIMITS): Promise<ParsedBody> {
-  if (isMultipart(contentType)) return parseMultipart(body, contentType, limits);
+export async function parseRequestBody(contentType: string, body: Uint8Array, limits: MultipartLimits = DEFAULT_MULTIPART_LIMITS, onField?: (bytes: number) => void): Promise<ParsedBody> {
+  if (isMultipart(contentType)) return parseMultipart(body, contentType, limits, onField);
   const text = Buffer.from(body).toString("utf8");
   if (text.trim() === "") return { payload: {}, files: [] };
-  const mediaType = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
-  if (!JSON_TYPE.test(mediaType)) throw new UnsupportedMediaType(`content type "${mediaType}" is not supported; send application/json or multipart/form-data`);
+  if (!isJson(contentType)) throw unsupportedMediaType(contentType);
   const parsed: unknown = JSON.parse(text);
   if (!isRecord(parsed)) throw new InvalidBody("body must be a JSON object");
   return { payload: parsed, files: [] };
 }
-
-export interface HttpResponse {
-  status: number;
-  headers: Record<string, string>;
-  /** Further `set-cookie` values, each sent as a header of its own after any `set-cookie` in `headers`. */
-  cookies?: string[];
-  body: Uint8Array | string;
-}
-
-export interface ResponseMeta {
-  runId?: string;
-  requestId?: string;
-  retryable?: boolean;
-  retryAfterSeconds?: number;
-}
-
-const DEFAULT_RETRY_AFTER_SECONDS = 1;
-
-function retryAfterSecondsOf(meta: ResponseMeta): number {
-  const seconds = meta.retryAfterSeconds;
-  return typeof seconds === "number" && Number.isInteger(seconds) && seconds > 0 ? seconds : DEFAULT_RETRY_AFTER_SECONDS;
-}
-
-export function buildResponse(status: number, body: unknown, meta: ResponseMeta = {}, extraInline: readonly string[] = [], extraHeaders: Record<string, string> = {}): HttpResponse {
-  const added = Object.fromEntries(Object.entries(extraHeaders).map(([k, v]) => [k.toLowerCase(), v]));
-  const headers: Record<string, string> = { ...added, "x-content-type-options": "nosniff", "cache-control": "no-store" };
-  if (meta.runId !== undefined) headers["x-kestrel-run-id"] = meta.runId;
-  if (meta.requestId !== undefined) headers["x-request-id"] = meta.requestId;
-  if (meta.retryable === true && (status === 429 || status === 503)) headers["retry-after"] = String(retryAfterSecondsOf(meta));
-  if (isBinaryResult(body)) {
-    const own = Object.fromEntries(Object.entries(body.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
-    const ownCaching = own["cache-control"]?.trim();
-    return {
-      status,
-      headers: {
-        ...own,
-        ...headers,
-        ...(ownCaching === undefined || ownCaching === "" ? {} : { "cache-control": ownCaching }),
-        "content-type": body.contentType,
-        "content-length": String(body.data.byteLength),
-        "content-disposition": disposition(body.contentType, body.filename, extraInline),
-        "content-security-policy": "default-src 'none'; sandbox",
-      },
-      body: body.data,
-    };
-  }
-  return { status, headers: { ...headers, "content-type": "application/json; charset=utf-8" }, body: JSON.stringify(body ?? null) };
-}
-
-function errorBody(result: RunResult): Record<string, unknown> {
-  const body: Record<string, unknown> = { error: result.error, code: result.code, retryable: result.retryable, runId: result.runId };
-  if (result.step !== undefined) body.step = result.step;
-  if (result.details !== undefined) body.details = result.details;
-  return body;
-}
-
-function metaOf(result: RunResult): ResponseMeta {
-  const meta: ResponseMeta = { runId: result.runId };
-  if (result.requestId !== undefined) meta.requestId = result.requestId;
-  if (result.retryable !== undefined) meta.retryable = result.retryable;
-  const retryAfterSeconds = result.details?.retryAfterSeconds;
-  if (typeof retryAfterSeconds === "number") meta.retryAfterSeconds = retryAfterSeconds;
-  return meta;
-}
-
-/** The part of a request that decides whether a 200 answer is replaced by a 304. */
-export interface ConditionalRequest {
-  method: string;
-  ifNoneMatch?: string | undefined;
-}
-
-const ENTITY_TAG = /(?:W\/)?"[^"]*"/g;
-const OPAQUE_TAG = /^(?:W\/)?("[^"]*")$/;
-
-function ifNoneMatchHolds(header: string, etag: string): boolean {
-  if (header.trim() === "*") return true;
-  const current = OPAQUE_TAG.exec(etag.trim())?.[1];
-  if (current === undefined) return false;
-  return (header.match(ENTITY_TAG) ?? []).some((tag) => OPAQUE_TAG.exec(tag)?.[1] === current);
-}
-
-const REPRESENTATION_HEADERS = ["content-length", "content-type", "content-disposition"];
-
-function notModified(response: HttpResponse, request: ConditionalRequest): HttpResponse {
-  const etag = response.headers.etag;
-  if (response.status !== 200 || etag === undefined || request.ifNoneMatch === undefined || (request.method !== "GET" && request.method !== "HEAD")) return response;
-  if (!ifNoneMatchHolds(request.ifNoneMatch, etag)) return response;
-  return { ...response, status: 304, headers: Object.fromEntries(Object.entries(response.headers).filter(([name]) => !REPRESENTATION_HEADERS.includes(name))), body: "" };
-}
-
-/**
- * The HTTP answer of a finished run. With `request`, a GET or HEAD answer of status 200 that carries an
- * `ETag` becomes an empty 304 with the same ETag and cache headers when the request's `If-None-Match`
- * matches by weak comparison; every other answer is returned unchanged.
- */
-export function responseForRun(result: RunResult, extraInline: readonly string[] = [], request?: ConditionalRequest): HttpResponse {
-  const built = result.status >= 400 ? buildResponse(result.status, errorBody(result), metaOf(result), extraInline, result.headers) : buildResponse(result.status, result.result, metaOf(result), extraInline, result.headers);
-  const response = request === undefined ? built : notModified(built, request);
-  return result.cookies === undefined || result.cookies.length === 0 ? response : { ...response, cookies: result.cookies };
-}
-
-function responseCookies(response: HttpResponse): string[] {
-  const own = response.headers["set-cookie"];
-  return [...(own === undefined ? [] : [own]), ...(response.cookies ?? [])];
-}
-
-const EDGE_CODE_BY_STATUS: Readonly<Record<number, CoreCode>> = {
-  400: "VALIDATION",
-  403: "FORBIDDEN",
-  404: "NOT_FOUND",
-  408: "TRANSIENT",
-  413: "PAYLOAD_TOO_LARGE",
-  415: "UNSUPPORTED",
-  500: "INTERNAL",
-  503: "TRANSIENT",
-};
 
 /** The 415 answer, before any body is read, to a multipart body for a route whose pipeline reads no files. */
 export function multipartRefusal(route: Route, contentType: string, requestId?: string): HttpResponse | undefined {
@@ -429,33 +326,9 @@ export function multipartRefusal(route: Route, contentType: string, requestId?: 
   return errorResponse(415, "this route does not accept multipart/form-data", requestId);
 }
 
-/** The one shape for errors raised before a pipeline runs (unknown route, unreadable body). */
-export function errorResponse(status: number, error: string, requestId?: string, details?: Record<string, unknown>): HttpResponse {
-  return edgeResponse(status, error, randomUUID(), requestId, details);
-}
-
-function crashResponse(requestId: string | undefined): HttpResponse {
-  const runId = randomUUID();
-  return edgeResponse(500, `cause unknown; search the server log for ${runId}`, runId, requestId);
-}
-
-function edgeResponse(status: number, error: string, runId: string, requestId: string | undefined, details?: Record<string, unknown>): HttpResponse {
-  const { code, retryable } = failure(EDGE_CODE_BY_STATUS[status] ?? "INTERNAL", error);
-  const result: RunResult = { runId, status, error, code, retryable, ...(requestId === undefined ? {} : { requestId }), ...(details === undefined ? {} : { details }) };
-  return buildResponse(status, errorBody(result), metaOf(result));
-}
-
-const INLINE_SAFE = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "video/mp4", "video/webm", "audio/mpeg", "audio/ogg", "audio/wav"]);
-
-/** RFC 6266: a quoted ASCII fallback, plus filename* only when the name is not printable ASCII. */
-export function disposition(contentType: string, filename: string | undefined, extraInline: readonly string[] = []): string {
-  const mediaType = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
-  const mode = INLINE_SAFE.has(mediaType) || extraInline.includes(mediaType) ? "inline" : "attachment";
-  if (filename === undefined) return mode;
-  const ascii = `${mode}; filename="${filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "\\$&")}"`;
-  if (/^[\x20-\x7e]*$/.test(filename)) return ascii;
-  const encoded = encodeURIComponent(filename).replace(/['()!*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
-  return `${ascii}; filename*=UTF-8''${encoded}`;
+function responseCookies(response: HttpResponse): string[] {
+  const own = response.headers["set-cookie"];
+  return [...(own === undefined ? [] : [own]), ...(response.cookies ?? [])];
 }
 
 function write(res: ServerResponse, response: HttpResponse): void {
@@ -464,7 +337,10 @@ function write(res: ServerResponse, response: HttpResponse): void {
   res.end(typeof response.body === "string" ? response.body : Buffer.from(response.body));
 }
 
+const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+
 export interface HttpTimeouts {
+  /** How long a request may take to arrive, and from its headers on how long its body may; 30 s when unset. `0` turns `server.requestTimeout` off, and a body then has 30 s. */
   requestMs?: number;
   headersMs?: number;
   keepAliveMs?: number;
@@ -538,9 +414,9 @@ export interface HttpOptions extends ClientIpOptions {
   allow?: readonly string[];
   corsOrigin?: string;
   maxBodyBytes?: number;
-  /** The limit for a body that is not `multipart/form-data`; 1 MiB when unset. Never above `maxBodyBytes`. */
+  /** The limit for a JSON body, and for the fields of a `multipart/form-data` body together; 1 MiB when unset. Never above `maxBodyBytes`. */
   maxJsonBodyBytes?: number;
-  /** The most bytes of request bodies held at the same time; when unset, room for eight bodies of the largest size of each kind. */
+  /** The most bytes of request bodies held at the same time, see `createBodyBudget`; when unset, room for eight bodies of the largest size of each kind. */
   maxBufferedBodyBytes?: number | undefined;
   multipart?: MultipartLimits;
   healthPath?: string | null;
@@ -601,59 +477,32 @@ interface Answer {
   path?: string;
 }
 
-/** A request whose body could not be read or parsed, as both HTTP paths answer and log it. */
-export interface BodyRefusal {
-  response: HttpResponse;
-  reason: string;
-  /** The `Content-Length` the request declared; set when the body was too large, did not fit or did not arrive. */
-  declaredBytes?: number;
-  /** Set when the body did not fit beside those of the other requests. */
-  budgetUse?: BodyBudgetUse;
+function bodyPot(contentType: string): BodyPot | undefined {
+  if (isMultipart(contentType)) return "files";
+  return isJson(contentType) ? "json" : undefined;
 }
 
-/** The parts of a Node request `bodyRefusal` reads. */
-export interface BodyRequest {
-  headers: IncomingHttpHeaders;
-  socket?: { errored?: Error | null } | null;
+async function refuseAnyBody({ read }: HttpRequestInput, unsupported: UnsupportedMediaType): Promise<ParsedBody> {
+  try {
+    const body = await read(0, false);
+    if (body === undefined || body.byteLength === 0) return { payload: {}, files: [] };
+  } catch (err) {
+    if (!(err instanceof BodyTooLarge)) throw err;
+  }
+  throw unsupported;
 }
 
-function declaredLength(value: string | undefined): number | undefined {
-  return value !== undefined && /^\d{1,15}$/.test(value) ? Number(value) : undefined;
-}
-
-function errorCode(value: unknown): string | undefined {
-  return isRecord(value) && typeof value.code === "string" ? value.code : undefined;
-}
-
-function bodyReason(err: SyntaxError | InvalidBody): string {
-  return err instanceof SyntaxError ? "invalid body: malformed JSON" : `${err.message.startsWith("invalid ") ? "" : "invalid body: "}${err.message}`;
-}
-
-/**
- * Maps an error thrown by `readRequestBody` or `parseRequestBody` to the refusal for it: 413 for
- * `BodyTooLarge`, 503 with a `Retry-After` for `BodyBudgetExceeded`, 415 for `UnsupportedMediaType`, 408 when the server's request timeout or the `timeoutMs` of
- * `readRequestBody` ended the read, 400 `invalid body: malformed HTTP framing` when the HTTP parser rejected the framing (not a connection that ended early), 400
- * `body not received: connection closed` when the client closed the connection first, 400 `invalid body: …`
- * for a body that arrived but does not parse, and 400 for any other error, whose text only the `reason` names.
- */
-export function bodyRefusal(err: unknown, req: BodyRequest, requestId?: string): BodyRefusal {
-  const contentLength = req.headers["content-length"];
-  const declared = declaredLength(contentLength);
-  const withDeclared = (refusal: BodyRefusal): BodyRefusal => (declared === undefined ? refusal : { ...refusal, declaredBytes: declared });
-  if (err instanceof BodyTooLarge) return withDeclared({ response: errorResponse(413, err.message, requestId), reason: err.message });
-  if (err instanceof BodyBudgetExceeded) return withDeclared({ response: errorResponse(503, err.message, requestId, BODY_BUDGET_DETAILS), reason: BODY_BUDGET_DETAILS.reason, budgetUse: err.use });
-  if (err instanceof UnsupportedMediaType) return { response: errorResponse(415, err.message, requestId), reason: "unsupported content type" };
-  const socketError = req.socket?.errored ?? null;
-  if (err instanceof BodyReadTimeout || errorCode(socketError) === "ERR_HTTP_REQUEST_TIMEOUT") return withDeclared({ response: errorResponse(408, "request body not received within the server timeout", requestId), reason: "body not received: request timeout" });
-  const socketCode = errorCode(socketError);
-  if (socketCode?.startsWith("HPE_") === true && socketCode !== "HPE_INVALID_EOF_STATE") return { response: errorResponse(400, "invalid body: malformed HTTP framing", requestId), reason: "invalid body: malformed HTTP framing" };
-  if (socketError !== null || errorCode(err) === "ECONNRESET") return withDeclared({ response: errorResponse(400, "connection closed before the request body was received", requestId), reason: "body not received: connection closed" });
-  if (err instanceof SyntaxError || err instanceof InvalidBody) return { response: errorResponse(400, `invalid body: ${err.message}`, requestId), reason: bodyReason(err) };
-  return { response: errorResponse(400, "the request body could not be read", requestId), reason: `body not read: ${errorData(err).error}` };
-}
-
-function bodyLimit(contentType: string, maxBodyBytes: number, maxJsonBodyBytes: number | undefined): number {
-  return isMultipart(contentType) ? maxBodyBytes : jsonBodyLimit(maxBodyBytes, maxJsonBodyBytes);
+async function receiveBody(request: HttpRequestInput, contentType: string, route: Route, lease: BodyLease | undefined): Promise<ParsedBody> {
+  const pot = bodyPot(contentType);
+  if (pot === undefined) return refuseAnyBody(request, unsupportedMediaType(contentType, route.files === false ? "application/json" : undefined));
+  const jsonLimit = jsonBodyLimit(request.maxBodyBytes, request.maxJsonBodyBytes);
+  const body = await request.read(pot === "files" ? request.maxBodyBytes : jsonLimit, pot === "files", lease);
+  let fieldBytes = 0;
+  return parseRequestBody(contentType, body ?? new Uint8Array(), request.multipart, (bytes) => {
+    fieldBytes += bytes;
+    if (fieldBytes > jsonLimit) throw new BodyTooLarge(`the fields of the multipart body exceed ${jsonLimit} bytes`);
+    lease?.moveToJson(bytes);
+  });
 }
 
 /** One request as an HTTP path hands it to `handleHttp`. */
@@ -670,13 +519,13 @@ export interface HttpRequestInput {
   req: BodyRequest;
   routes: readonly Route[];
   run: Runner;
-  /** Reads the body, refusing more than `maxBytes` with `BodyTooLarge`; `multipart` says whether it is `multipart/form-data`. `lease` is set with a `budget` and counts what `readRequestBody` reads once it is passed on. Resolves `undefined` for a request without a body. */
+  /** Reads the body, refusing more than `maxBytes` with `BodyTooLarge`; `maxBytes` is 0 for a type no route accepts, so that nothing of such a body is read. `multipart` says whether it is `multipart/form-data`. `lease` is set with a `budget` and counts what `readRequestBody` reads once it is passed on. Resolves `undefined` for a request without a body. */
   read: (maxBytes: number, multipart: boolean, lease?: BodyLease) => Promise<Uint8Array | undefined>;
   /** The budget the body counts against until its run has ended; unset, nothing limits the bodies of all requests together. */
   budget?: BodyBudget | undefined;
   /** The limit for a `multipart/form-data` body. */
   maxBodyBytes: number;
-  /** The limit for a body that is not `multipart/form-data`, chosen by its `Content-Type`; 1 MiB when unset, and never above `maxBodyBytes`. */
+  /** The limit for a JSON body, and for the fields of a `multipart/form-data` body together; 1 MiB when unset, and never above `maxBodyBytes`. */
   maxJsonBodyBytes?: number | undefined;
   multipart?: MultipartLimits | undefined;
   inlineTypes?: readonly string[] | undefined;
@@ -699,10 +548,10 @@ export interface HttpHandled {
 
 /**
  * Answers one HTTP request the way both HTTP paths do: a dot segment in the target is refused with 400, a path
- * no route matches with 404, a multipart body for a route without files with 415, and a body that cannot be read
- * or parsed with the answer of `bodyRefusal`; otherwise the pipeline runs and its result becomes the response,
- * a 304 included. The body is read through `read`, with the limit chosen here from the declared `Content-Type`; its
- * bytes count against `budget` until the run has ended.
+ * no route matches with 404, a body of a type the route does not accept with 415 before it is read, and a body that
+ * cannot be read or parsed with the answer of `bodyRefusal`; otherwise the pipeline runs and its result becomes the
+ * response, a 304 included. The body is read through `read`, with the limit chosen here from the declared
+ * `Content-Type`; its bytes count against `budget` until the run has ended.
  */
 export async function handleHttp(request: HttpRequestInput): Promise<HttpHandled> {
   const { method, headers, requestId } = request;
@@ -717,11 +566,12 @@ export async function handleHttp(request: HttpRequestInput): Promise<HttpHandled
   const contentType = headers["content-type"] ?? "";
   const refusal = multipartRefusal(match.route, contentType, requestId);
   if (refusal !== undefined) return { response: refusal, pipeline, reason: "this route does not accept multipart/form-data" };
-  const lease = request.budget?.open(isMultipart(contentType));
+  const pot = bodyPot(contentType);
+  const lease = pot === undefined ? undefined : request.budget?.open(pot);
   try {
     let body: ParsedBody;
     try {
-      body = await parseRequestBody(contentType, (await request.read(bodyLimit(contentType, request.maxBodyBytes, request.maxJsonBodyBytes), isMultipart(contentType), lease)) ?? new Uint8Array(), request.multipart);
+      body = await receiveBody(request, contentType, match.route, lease);
     } catch (err) {
       return { ...bodyRefusal(err, request.req, requestId), pipeline };
     }
@@ -750,6 +600,8 @@ export function createHttpServer(routes: readonly Route[], run: Runner, logger: 
   const forwardedOnly = options.trustProxy === true && options.trustedHeader === undefined;
   const warnForwarding = forwardingWarner((message) => logWarn(logger, message));
   const budget = createBodyBudget({ maxBodyBytes: options.maxBodyBytes, maxJsonBodyBytes: options.maxJsonBodyBytes, maxBufferedBodyBytes: options.maxBufferedBodyBytes, setting: "http.maxBufferedBodyBytes" });
+  const requestMs = options.timeouts?.requestMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+  const bodyReadTimeoutMs = requestMs === 0 ? DEFAULT_REQUEST_TIMEOUT_MS : requestMs;
   const server = createServer((req, res) => {
     const begin = performance.now();
     const requestId = requestIdOf(req.headers["x-request-id"]);
@@ -784,7 +636,7 @@ export function createHttpServer(routes: readonly Route[], run: Runner, logger: 
       if (response !== undefined) write(res, response);
     });
   });
-  server.requestTimeout = options.timeouts?.requestMs ?? 30_000;
+  server.requestTimeout = requestMs;
   server.headersTimeout = options.timeouts?.headersMs ?? 10_000;
   server.keepAliveTimeout = options.timeouts?.keepAliveMs ?? 5_000;
   return server;
@@ -815,7 +667,7 @@ export function createHttpServer(routes: readonly Route[], run: Runner, logger: 
     }
     const headers: Record<string, string> = {};
     for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string") headers[k] = v;
-    const read = (maxBytes: number, _multipart: boolean, lease?: BodyLease): Promise<Uint8Array> => readRequestBody(req, maxBytes, req.headers["content-length"], undefined, lease);
+    const read = (maxBytes: number, _multipart: boolean, lease?: BodyLease): Promise<Uint8Array> => readRequestBody(req, maxBytes, req.headers["content-length"], bodyReadTimeoutMs, lease);
     const handled = await handleHttp({ method: req.method ?? "GET", target, url: () => url ?? new URL(target, "http://localhost"), path: (parsed) => parsed.pathname, headers, req, routes, run, read, budget, maxBodyBytes: options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES, maxJsonBodyBytes: options.maxJsonBodyBytes, multipart: options.multipart, inlineTypes: options.inlineTypes, requestId, ip, routed });
     return { ...handled, path: url === undefined ? rawPath(req) : url.pathname };
   }

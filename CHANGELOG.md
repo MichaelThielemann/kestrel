@@ -288,21 +288,31 @@ section and later are checked against the rule reference.
   answers 408 `request timeout` without running the pipeline. The new option `jsonBodyReadTimeoutMs` sets that
   deadline and never exceeds `bodyReadTimeoutMs` when that is set; `bodyReadTimeoutMs` keeps its meaning (every body)
   and stays without a default, so a multipart upload still waits as long as the host lets the request run. Before,
-  no body had a deadline in the adapter. To restore that, pass a very large `jsonBodyReadTimeoutMs`. The core server
-  is unchanged and keeps `timeouts.requestMs`.
+  no body had a deadline in the adapter. To restore that, pass a very large `jsonBodyReadTimeoutMs`.
   Upgrade rule: none, by hand
 - `core`: the `read` callback of `handleHttp` receives a second argument, whether the body is `multipart/form-data`.
   A caller of `handleHttp` that reads with its own deadline can use it; one that ignores it is unaffected, and a
   caller that passes no `maxJsonBodyBytes` now gets the 1 MiB limit above.
   Upgrade rule: none, by hand
 - `core`, `h3`: the request bodies a server holds at the same time are limited, by default to eight times
-  `maxBodyBytes` plus eight times the limit for a body that is not `multipart/form-data`, 88 MiB with the default limits. A body
-  counts with the bytes that arrived until its run has ended. A request whose body does not fit answers 503 `TRANSIENT`
-  with `retryable: true`, `Retry-After: 5` and `details.reason` `body-budget`, and runs no pipeline, where any number of
-  bodies was held until the process ran out of memory. The second part is reserved for bodies that are not multipart, so
-  signing in and saving go on while uploads use up the rest. `http.maxBufferedBodyBytes`, or `maxBufferedBodyBytes` of
-  `createKestrelHandler`, sets another limit; a client that sends more than eight uploads of the largest size at once waits
-  the `Retry-After` and sends the request again. See `docs/upgrading.md` § Request body limits.
+  `maxBodyBytes` for uploads and eight times `maxJsonBodyBytes` for JSON bodies and the text fields of uploads, together
+  88 MiB with the default limits. The two parts are separate, because parsed JSON takes many times the memory of its bytes,
+  so signing in and saving go on while uploads use up their part. A body counts with the bytes that arrived until its run
+  has ended. A request whose body does not fit answers 503 `TRANSIENT` with `retryable: true`, `Retry-After: 5`,
+  `details.reason` `body-budget` and `details.pot` `files` or `json`, and runs no pipeline, where any number of
+  bodies was held until the process ran out of memory. `http.maxBufferedBodyBytes`, or `maxBufferedBodyBytes` of
+  `createKestrelHandler`, sets another limit for the part of the uploads; a client that sends more than eight uploads of the
+  largest size at once waits the `Retry-After` and sends the request again. See `docs/upgrading.md` § Request body limits.
+  Upgrade rule: none, by hand
+- `core`, `h3`: the text fields of one `multipart/form-data` body are limited to `maxJsonBodyBytes` together; more answers
+  413, where only `maxBodyBytes` limited them. Send a longer text as a file part, or raise `maxJsonBodyBytes`.
+  Upgrade rule: none, by hand
+- `core`, `h3`: a body that is neither JSON nor `multipart/form-data` answers 415 without being read, also when it holds
+  nothing but white space, which used to count as an empty body.
+  Upgrade rule: none, by hand
+- `core`: the core server answers 408 to a body that has not arrived in full `http.timeouts.requestMs` after the headers.
+  Node checks its request timeout every 30 s only, so a body that stalled was held for up to twice the default. With
+  `requestMs: 0` a body has 30 s, where it had no end; write the time the slowest upload needs instead.
   Upgrade rule: none, by hand
 - `kestrel.run()` once `stop()` has drained and begins tearing modules down answers with status `503`, code `TRANSIENT`, `retryable: true` and a new
   `runId`, and runs no step; it used to log a warning and run the pipeline against modules that were already torn down.
@@ -1433,14 +1443,15 @@ section and later are checked against the rule reference.
 - `upgrade`: `PLUGIN_API_VERSION` is `8`: `from` of `RuleContext` and `SourceRuleContext` and `type` of `DataContentField` are
   plugin API members that 6.1.0 does not have; `PLUGIN_API_MIN` stays `4`.
 - `core`, `h3`: `http.maxBufferedBodyBytes` and the handler option `maxBufferedBodyBytes` limit the bytes of request
-  bodies held at the same time. A value without room for one body of `maxBodyBytes` beside the part reserved for bodies
-  that are not multipart aborts the boot, and `createKestrelHandler` throws, with a text that names the smallest valid
-  value. The `http` log line of a refused request has `reason: "body-budget"` with `bufferedBytes`, `bufferLimitBytes` and
-  a `hint` that names the option.
+  bodies held at the same time. A value without room for one body of `maxBodyBytes` beside the part for JSON, eight times
+  `maxJsonBodyBytes`, aborts the boot, and `createKestrelHandler` throws, with a text that names the smallest valid
+  value. The `http` log line of a refused request has `reason: "body-budget"` with `pot`, `bufferedBytes`,
+  `bufferLimitBytes` and a `hint` that names the option.
 - `core`: `createBodyBudget(options)` creates the counter behind that limit for a host with an HTTP path of its own: `handleHttp`
   takes it as `budget`, hands its `read` callback a lease as the third argument and releases it once the run has ended;
-  `readRequestBody` takes the lease as its fifth argument. `errorResponse` takes `details` as its fourth argument.
-- `openapi`: the `503` of an operation with a request body names `details.reason` `body-budget`.
+  `readRequestBody` takes the lease as its fifth argument. `parseRequestBody` takes a callback as its fourth argument
+  that gets the bytes of each multipart field, and `errorResponse` takes `details` as its fourth argument.
+- `openapi`: the `503` of an operation with a request body names `details.reason` `body-budget` and `details.pot`.
 - `core`: `jsonBodyLimit(maxBodyBytes?, maxJsonBodyBytes?)` returns the limit the HTTP trigger applies to a body that
   is not `multipart/form-data`, the smaller of the two with their configuration defaults, and
   `DEFAULT_MAX_BODY_BYTES` (10 MiB) names the default of `http.maxBodyBytes`. `kestrel upgrade data` measures stored

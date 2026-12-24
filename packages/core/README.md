@@ -96,12 +96,14 @@ Binary results are served `inline` for a built-in safe set of content types plus
 (`sanitize-svg`), otherwise boot fails.
 
 ## HTTP config
-`http` takes `port`, `host`, `corsOrigin`, `maxBodyBytes`, `maxJsonBodyBytes` (the lower limit for a body
-that is not multipart, default 1 MiB, never above `maxBodyBytes`), `maxBufferedBodyBytes` (the limit for the bodies of all
-requests together, default 88 MiB, past which a request answers 503 with `details.reason` `body-budget`), `multipart`, `trustProxy`, `proxyHops`, `trustedHeader`,
+`http` takes `port`, `host`, `corsOrigin`, `maxBodyBytes`, `maxJsonBodyBytes` (the lower limit for a
+JSON body and for the fields of a multipart body, default 1 MiB, never above `maxBodyBytes`), `maxBufferedBodyBytes` (the
+limit for the bodies of all requests together, default 88 MiB, 8 × `maxJsonBodyBytes` of it for JSON and the rest for
+uploads, past which a request answers 503 with `details.reason` `body-budget`), `multipart`, `trustProxy`, `proxyHops`, `trustedHeader`,
 `trustedProxies`, `allow`, `healthPath`, `inlineTypes`
 and `timeouts: { requestMs, headersMs, keepAliveMs }` (defaults 30000 / 10000 / 5000), which map to
-`server.requestTimeout`, `server.headersTimeout` and `server.keepAliveTimeout`. An incoming
+`server.requestTimeout`, `server.headersTimeout` and `server.keepAliveTimeout`; `requestMs` is also the time a body has to
+arrive, 30 s when it is `0`. An incoming
 `x-request-id` header of short printable ASCII becomes `ctx.requestId`, appears in the `http` log
 line and is echoed as the `x-request-id` response header next to `x-kestrel-run-id`.
 

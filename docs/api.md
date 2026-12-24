@@ -108,7 +108,7 @@ without Nuxt: [`../examples/h3`](../examples/h3).
 - **JSON in, JSON out.** Bodies are JSON objects (`content-type: application/json`, or any
   `application/*+json`), and so are responses; exceptions: file downloads (raw bytes) and multipart
   uploads. A non-empty body of any other type, or without a type, is refused with `415 UNSUPPORTED`
-  before a pipeline runs.
+  before it is read and before a pipeline runs.
 - **Query parameters** land in the payload just like body fields (`?locale=en&limit=10`), with one
   exception: a query parameter that names a member of a step's body schema (`?roles=admin`,
   `?dry=true`) answers `400 VALIDATION`, so that a field the body schema checks reaches the step
@@ -164,8 +164,9 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   `TRANSIENT` with `{ "reason": "scope-timeout", "pipeline": "<name>" }`, whereas a call that gave up
   waiting for the database connection answers `TRANSIENT` without a `reason`. A request whose body does not
   fit beside those of the other requests answers `TRANSIENT` with
-  `{ "reason": "body-budget", "retryAfterSeconds": 5 }` before anything has run, so a client sends the
-  same request again after that time.
+  `{ "reason": "body-budget", "pot": "files", "retryAfterSeconds": 5 }` before anything has run, so a client
+  sends the same request again after that time; `pot` is `json` when the room for JSON bodies and form fields is
+  used up, and `files` when that for uploads is.
 - **Every response** carries `X-Kestrel-Run-Id` (for support/logs), `X-Content-Type-Options:
   nosniff` and `Cache-Control: no-store`, except where a file response sets its own caching: the
   public media file at `/media/:id/:name` is `immutable`. If the caller sends `X-Request-Id` (short

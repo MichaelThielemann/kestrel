@@ -12,7 +12,8 @@ The shared `Error` schema matches the runtime error body: `error`, `code`, `retr
 are required, `step` and `details` are optional. Every operation gets a default `500` response
 (and a default `503`, since any step can fail with `TRANSIENT`); a `400` is added for
 POST/PUT/PATCH when no step declares one. The `503` of an operation with a request body also names
-`details.reason` `body-budget`, the answer to a body that does not fit beside those of the other requests. `429` and
+`details.reason` `body-budget`, the answer to a body that does not fit beside those of the other requests, and
+`details.pot`, the part of the memory that is used up. `429` and
 `503` responses carry a documented `Retry-After` header.
 
 An operation whose last step declares `narrows` (such as `authz-roles`' `authz.fields`) answers each

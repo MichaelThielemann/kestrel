@@ -21,16 +21,11 @@ vi.mock("../core/src/triggers/bodyBudget.ts", async (importOriginal) => {
   };
 });
 
-vi.mock("node:http", async (importOriginal) => {
-  const original = await importOriginal<{ createServer: (...args: unknown[]) => Server }>();
-  return { ...original, createServer: (...args: unknown[]) => Object.assign(original.createServer(...args), { connectionsCheckingInterval: 25 }) };
-});
-
 const MAX_BODY = 64 * 1024;
 const MAX_JSON = 4 * 1024;
-const RESERVE = 8 * MAX_JSON;
-const DEFAULT_LIMIT = 8 * MAX_BODY + RESERVE;
-const SMALLEST_LIMIT = MAX_BODY + RESERVE;
+const JSON_LIMIT = 8 * MAX_JSON;
+const FILE_LIMIT = 8 * MAX_BODY;
+const SMALLEST_LIMIT = MAX_BODY + JSON_LIMIT;
 
 interface Line {
   level: "info" | "error";
@@ -68,15 +63,17 @@ async function bootGate(http: Record<string, unknown> | null, logger: Logger): P
       wait: async (ctx: Context) => { await wait(); return ok({ ...ctx, result: { files: ctx.files.length } }); },
       refuse: async (ctx: Context) => ctx.fail("CONFLICT", "taken"),
       crash: async (): Promise<never> => { throw new Error("broken step"); },
+      note: async (ctx: Context) => ok({ ...ctx, result: { text: ctx.payload.text ?? null } }),
     }),
     describe: () => ({
       pass: { summary: "Answers.", reads: ["files"], writes: ["result"], output: { type: "object" } },
       wait: { summary: "Answers once the gate opens.", reads: ["files"], writes: ["result"], output: { type: "object" } },
       refuse: { summary: "Refuses.", reads: ["files"], writes: [] },
       crash: { summary: "Throws.", reads: ["files"], writes: [] },
+      note: { summary: "Answers without reading files.", reads: ["payload"], writes: ["result"], output: { type: "object" } },
     }),
   });
-  const names = ["pass", "wait", "refuse", "crash"];
+  const names = ["pass", "wait", "refuse", "crash", "note"];
   const kestrel = await boot({
     config: { modules: [{ use: "./gate", config: {} }], triggers: names.map((name) => ({ http: `POST /${name}`, pipeline: name })), http },
     modules: { "./gate": gateModule },
@@ -128,7 +125,7 @@ async function h3Adapter({ maxBodyBytes = MAX_BODY, maxBufferedBodyBytes, deadli
     ...(deadlineMs === undefined || deadlineOf === "host" ? {} : { bodyReadTimeoutMs: deadlineMs, jsonBodyReadTimeoutMs: deadlineMs }),
   }));
   const budget = newestBudget();
-  const server = createServer(deadlineMs === undefined || deadlineOf === "handler" ? {} : { requestTimeout: deadlineMs, headersTimeout: deadlineMs }, toNodeListener(app));
+  const server = createServer(deadlineMs === undefined || deadlineOf === "handler" ? {} : { requestTimeout: deadlineMs, headersTimeout: deadlineMs, connectionsCheckingInterval: 25 }, toNodeListener(app));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const stop = async () => {
     await closed(server);
@@ -149,6 +146,10 @@ const FILE_HEAD = '--x\r\ncontent-disposition: form-data; name="file"; filename=
 const FILE_TAIL = "\r\n--x--\r\n";
 const file: Kind = { contentType: "multipart/form-data; boundary=x", max: MAX_BODY, bodyOfBytes: (size) => `${FILE_HEAD}${"a".repeat(size - FILE_HEAD.length - FILE_TAIL.length)}${FILE_TAIL}` };
 const json: Kind = { contentType: "application/json", max: MAX_JSON, bodyOfBytes: (size) => `{"text":"${"a".repeat(size - 11)}"}` };
+
+function withField(...sizes: number[]): string {
+  return `${sizes.map((size, i) => `--x\r\ncontent-disposition: form-data; name="field${i}"\r\n\r\n${"f".repeat(size)}\r\n`).join("")}${file.bodyOfBytes(1000)}`;
+}
 
 interface Answer {
   status: number;
@@ -274,10 +275,12 @@ describe.each(both)("bytes of a request body, %s, %s body", (_server, _kind, sta
 
   it("are released at the read deadline of a body that stalls", async () => {
     served = await start({ deadlineMs: 800 });
+    const begin = performance.now();
     const { answer } = exchange(served.port, "/pass", { "content-type": kind.contentType, "content-length": size }, kind.bodyOfBytes(size).slice(0, 1000));
     await holds(served, 1000);
     expect((await answer).status).toBe(408);
     await holds(served, 0);
+    expect(performance.now() - begin).toBeLessThan(4000);
   });
 
   it("are released when the HTTP parser refuses the framing of the body", async () => {
@@ -365,26 +368,29 @@ describe("bytes of a request body the host already holds", () => {
   });
 });
 
+const BUDGET_DETAILS = { files: { reason: "body-budget", pot: "files", retryAfterSeconds: 5 }, json: { reason: "body-budget", pot: "json", retryAfterSeconds: 5 } };
+
 describe.each(servers)("the limit for the bodies of all requests, %s", (name, start) => {
   const setting = name === "core server" ? "http.maxBufferedBodyBytes" : "maxBufferedBodyBytes";
 
-  async function fillUploads(server: Served, count: number): Promise<Exchange[]> {
-    const uploads = Array.from({ length: count }, () => send(server.port, "/wait", file, file.bodyOfBytes(MAX_BODY)));
-    await vi.waitFor(() => expect(server.runsWaiting()).toBe(count), { timeout: 5000 });
-    return uploads;
+  async function fill(server: Served, count: number, kind: Kind, body = kind.bodyOfBytes(kind.max)): Promise<Exchange[]> {
+    const before = server.runsWaiting();
+    const requests = Array.from({ length: count }, () => send(server.port, "/wait", kind, body));
+    await vi.waitFor(() => expect(server.runsWaiting()).toBe(before + count), { timeout: 5000 });
+    return requests;
   }
 
   it("runs eight uploads of the largest size at once and answers the ninth 503 with the reason and a wait", async () => {
     served = await start();
-    const running = await fillUploads(served, 8);
-    expect(served.held()).toBe(8 * MAX_BODY);
+    const running = await fill(served, 8, file);
+    expect(served.held()).toBe(FILE_LIMIT);
     const ninth = await send(served.port, "/wait", file, file.bodyOfBytes(MAX_BODY)).answer;
     expect(ninth.status).toBe(503);
     expect(ninth.headers["retry-after"]).toBe("5");
-    expect(ninth.body).toMatchObject({ code: "TRANSIENT", retryable: true, details: { reason: "body-budget", retryAfterSeconds: 5 } });
-    expect(ninth.body.error).toBe("request body not accepted: the bodies of other requests use up the memory set aside for them");
+    expect(ninth.body).toMatchObject({ code: "TRANSIENT", retryable: true, details: BUDGET_DETAILS.files });
+    expect(ninth.body.error).toBe("request body not accepted: the uploads of other requests use up the memory set aside for uploads");
     expect(served.httpLines()).toEqual([
-      expect.objectContaining({ level: "error", pipeline: "wait", status: 503, reason: "body-budget", declaredBytes: MAX_BODY, bufferedBytes: 8 * MAX_BODY, bufferLimitBytes: DEFAULT_LIMIT - RESERVE, hint: `raise ${setting} if the server has the memory for it` }),
+      expect.objectContaining({ level: "error", pipeline: "wait", status: 503, reason: "body-budget", pot: "files", declaredBytes: MAX_BODY, bufferedBytes: FILE_LIMIT, bufferLimitBytes: FILE_LIMIT, hint: `raise ${setting} if the server has the memory for it` }),
     ]);
     expect(served.httpLines()[0]?.runId).toBe(ninth.headers["x-kestrel-run-id"]);
     served.open();
@@ -406,7 +412,7 @@ describe.each(servers)("the limit for the bodies of all requests, %s", (name, st
     }
     await vi.waitFor(() => expect(served?.runsWaiting()).toBe(8), { timeout: 5000 });
     await vi.waitFor(() => expect(statuses).toEqual([503]));
-    expect(served.held()).toBe(8 * MAX_BODY);
+    expect(served.held()).toBe(FILE_LIMIT);
     served.open();
     await vi.waitFor(() => expect(statuses.filter((status) => status === 200)).toHaveLength(8));
     expect(served.held()).toBe(0);
@@ -414,47 +420,131 @@ describe.each(servers)("the limit for the bodies of all requests, %s", (name, st
 
   it("answers a client that writes the whole body before it reads, and keeps the connection usable", async () => {
     served = await start({ maxBufferedBodyBytes: SMALLEST_LIMIT });
-    await fillUploads(served, 1);
+    await fill(served, 1, file);
     const late = send(served.port, "/pass", file, file.bodyOfBytes(MAX_BODY));
     expect((await late.answer).status).toBe(503);
     expect(await nextStatus(late.socket)).toBe("HTTP/1.1 200");
   });
 
-  it("answers a client whose body runs out of room on the way once it has written all of it, and keeps the connection usable", async () => {
+  async function cutUpload(options: Options): Promise<{ cut: Exchange; rest: string; running: number }> {
     const large = 8 * 1024 * 1024;
-    served = await start({ maxBodyBytes: large, maxBufferedBodyBytes: large + RESERVE });
+    served = await start({ ...options, maxBodyBytes: large, maxBufferedBodyBytes: large + JSON_LIMIT });
     const body = file.bodyOfBytes(large);
     const cut = exchange(served.port, "/pass", { "content-type": file.contentType, "content-length": large }, body.slice(0, 1000));
     await holds(served, 1000);
-    send(served.port, "/wait", file, file.bodyOfBytes(large - 1000));
-    await vi.waitFor(() => expect(served?.runsWaiting()).toBe(1), { timeout: 5000 });
-    cut.socket.write(body.slice(1000));
+    await fill(served, 1, file, file.bodyOfBytes(large - 1000));
+    return { cut, rest: body.slice(1000), running: large - 1000 };
+  }
+
+  it("answers a client whose body runs out of room on the way once it has written all of it, and keeps the connection usable", async () => {
+    const { cut, rest, running } = await cutUpload({});
+    cut.socket.write(rest);
     const answer = await cut.answer;
-    expect([answer.status, answer.headers["retry-after"], answer.body.details]).toEqual([503, "5", { reason: "body-budget", retryAfterSeconds: 5 }]);
-    expect(served.held()).toBe(large - 1000);
+    expect([answer.status, answer.headers["retry-after"], answer.body.details]).toEqual([503, "5", BUDGET_DETAILS.files]);
+    expect(served?.held()).toBe(running);
     expect(await nextStatus(cut.socket)).toBe("HTTP/1.1 200");
   });
 
-  it("keeps room for bodies without a file while uploads use up their share", async () => {
+  it("still names the missing room when the rest of a body that ran out of it stalls or never comes", async () => {
+    const stalled = await cutUpload({ deadlineMs: 1500 });
+    stalled.cut.socket.write(stalled.rest.slice(0, 1000));
+    await holds(served ?? expect.fail(), stalled.running);
+    const answer = await stalled.cut.answer;
+    expect([answer.status, answer.headers["retry-after"], answer.body.details]).toEqual([503, "5", BUDGET_DETAILS.files]);
+    const line = { status: 503, reason: "body-budget", pot: "files", bufferLimitBytes: 8 * 1024 * 1024 };
+    expect(served?.httpLines()).toEqual([expect.objectContaining(line)]);
+    served?.open();
+    await served?.stop();
+    const gone = await cutUpload({});
+    gone.cut.socket.write(gone.rest.slice(0, 1000));
+    await holds(served ?? expect.fail(), gone.running);
+    gone.cut.socket.destroy();
+    await vi.waitFor(() => expect(served?.httpLines()).toEqual([expect.objectContaining(line)]));
+  });
+
+  it("gives uploads no room of the JSON bodies, and JSON bodies none of the uploads", async () => {
     served = await start();
-    await fillUploads(served, 8);
-    expect((await send(served.port, "/pass", file, file.bodyOfBytes(1000)).answer).status).toBe(503);
-    expect(served.httpLines()).toEqual([expect.objectContaining({ bufferedBytes: 8 * MAX_BODY, bufferLimitBytes: 8 * MAX_BODY })]);
-    const saves = Array.from({ length: 8 }, () => send(served?.port ?? 0, "/wait", json, json.bodyOfBytes(MAX_JSON)));
-    await vi.waitFor(() => expect(served?.runsWaiting()).toBe(16), { timeout: 5000 });
-    expect(served.held()).toBe(DEFAULT_LIMIT);
+    const saves = await fill(served, 8, json);
+    expect(served.held()).toBe(JSON_LIMIT);
     const over = await send(served.port, "/pass", json, "{}").answer;
-    expect([over.status, over.body.details]).toEqual([503, { reason: "body-budget", retryAfterSeconds: 5 }]);
-    expect(served.httpLines().slice(1)).toEqual([expect.objectContaining({ reason: "body-budget", bufferedBytes: DEFAULT_LIMIT, bufferLimitBytes: DEFAULT_LIMIT })]);
+    expect([over.status, over.body.details]).toEqual([503, BUDGET_DETAILS.json]);
+    expect(over.body.error).toBe("request body not accepted: the JSON bodies and form fields of other requests use up the memory set aside for them");
+    expect(served.httpLines()).toEqual([expect.objectContaining({ reason: "body-budget", pot: "json", bufferedBytes: JSON_LIMIT, bufferLimitBytes: JSON_LIMIT, hint: "the limit is 8 times maxJsonBodyBytes; raise maxJsonBodyBytes if the server has the memory for it" })]);
+    await fill(served, 8, file);
+    expect(served.held()).toBe(FILE_LIMIT + JSON_LIMIT);
+    expect((await send(served.port, "/pass", file, file.bodyOfBytes(1000)).answer).body.details).toEqual(BUDGET_DETAILS.files);
     expect((await exchange(served.port, "/pass", { "content-length": 0 }).answer).status).toBe(200);
     served.open();
     expect((await Promise.all(saves.map((save) => save.answer))).every((answer) => answer.status === 200)).toBe(true);
+    await holds(served, 0);
+    await fill(served, 8, file);
+    expect((await send(served.port, "/pass", json, "{}").answer).status).toBe(200);
+  });
+
+  it("keeps the room for JSON bodies when the limit is raised", async () => {
+    served = await start({ maxBufferedBodyBytes: 2 * FILE_LIMIT + JSON_LIMIT });
+    await fill(served, 8, json);
+    expect((await send(served.port, "/pass", json, "{}").answer).body.details).toEqual(BUDGET_DETAILS.json);
+    await fill(served, 16, file);
+    expect((await send(served.port, "/pass", file, file.bodyOfBytes(1000)).answer).body.details).toEqual(BUDGET_DETAILS.files);
+  });
+
+  it("counts the fields of an upload with the JSON bodies, and refuses more of them than one JSON body may have", async () => {
+    served = await start();
+    await fill(served, 8, file, withField(MAX_JSON));
+    expect(served.held()).toBe(8 * withField(MAX_JSON).length);
+    expect((await send(served.port, "/pass", json, "{}").answer).body.details).toEqual(BUDGET_DETAILS.json);
+    const upload = await send(served.port, "/pass", file, withField(1)).answer;
+    expect([upload.status, upload.body.details]).toEqual([503, BUDGET_DETAILS.json]);
+    expect((await send(served.port, "/pass", file, file.bodyOfBytes(MAX_BODY)).answer).status).toBe(200);
+    served.open();
+    await holds(served, 0);
+    const over = await send(served.port, "/pass", file, withField(MAX_JSON / 2, MAX_JSON / 2 + 1)).answer;
+    expect([over.status, over.body.error]).toEqual([413, `the fields of the multipart body exceed ${MAX_JSON} bytes`]);
     expect(served.held()).toBe(0);
   });
 
-  it("does not start with a limit below one upload of the largest size and the reserve, and names the smallest one", async () => {
+  it("refuses a body of a type the route does not accept without waiting for it, whatever room is left", async () => {
+    served = await start();
+    await fill(served, 8, json);
+    await fill(served, 8, file);
+    const full = served.held();
+    const declared = (path: string, contentType: string): Promise<Answer> => exchange(served?.port ?? 0, path, { "content-type": contentType, "content-length": 1000 }).answer;
+    const upload = await declared("/note", file.contentType);
+    expect([upload.status, upload.body.error]).toEqual([415, "this route does not accept multipart/form-data"]);
+    const text = await declared("/note", "text/plain; charset=utf-8");
+    expect([text.status, text.body.error]).toEqual([415, 'content type "text/plain" is not supported; send application/json']);
+    expect((await declared("/pass", "text/plain")).body.error).toBe('content type "text/plain" is not supported; send application/json or multipart/form-data');
+    const chunked = exchange(served.port, "/pass", { "content-type": "text/plain", "transfer-encoding": "chunked" }, chunk("a".repeat(1000)));
+    expect((await chunked.answer).status).toBe(415);
+    expect(served.held()).toBe(full);
+    expect((await exchange(served.port, "/note", { "content-type": "text/plain", "content-length": 0 }).answer).status).toBe(200);
+  });
+
+  it("does not start with a limit below one upload of the largest size and the part for JSON, and names the smallest one", async () => {
     await expect(start({ maxBufferedBodyBytes: SMALLEST_LIMIT - 1 })).rejects.toThrow(`maxBufferedBodyBytes: must be at least ${SMALLEST_LIMIT} (maxBodyBytes plus 8 times maxJsonBodyBytes), got ${SMALLEST_LIMIT - 1}`);
     served = await start({ maxBufferedBodyBytes: SMALLEST_LIMIT });
     expect((await send(served.port, "/pass", file, file.bodyOfBytes(MAX_BODY)).answer).status).toBe(200);
+  });
+});
+
+describe("a stalled body, core server with timeouts.requestMs 0", () => {
+  it("has 30 s, the default of the request timeout", async () => {
+    served = await coreServer({ deadlineMs: 0 });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { answer } = exchange(served.port, "/pass", { "content-type": json.contentType, "content-length": 2000 }, "{");
+      const statuses: number[] = [];
+      void answer.then(({ status }) => statuses.push(status));
+      while (served.held() === 0) await new Promise((resolve) => setImmediate(resolve));
+      vi.advanceTimersByTime(29_999);
+      for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+      expect([served.held(), statuses]).toEqual([1, []]);
+      vi.advanceTimersByTime(1);
+      expect((await answer).status).toBe(408);
+      expect(served.held()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

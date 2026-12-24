@@ -909,7 +909,7 @@ describe("handleHttp", () => {
     expect(limits).toEqual([1024]);
   });
 
-  it("reads a body that is not multipart with maxJsonBodyBytes, never above maxBodyBytes, and multipart with maxBodyBytes", async () => {
+  it("reads JSON with maxJsonBodyBytes, never above maxBodyBytes, multipart with maxBodyBytes and nothing of any other type", async () => {
     const limits: number[] = [];
     const read = async (maxBytes: number): Promise<undefined> => {
       limits.push(maxBytes);
@@ -923,7 +923,7 @@ describe("handleHttp", () => {
     await post("multipart/form-data; boundary=x", { maxJsonBodyBytes: 64 });
     await post("application/json", { maxJsonBodyBytes: 4096 });
     await post("application/json", {});
-    expect(limits).toEqual([64, 64, 64, 1024, 1024, 1024]);
+    expect(limits).toEqual([64, 0, 0, 1024, 1024, 1024]);
   });
 
   it("holds the bytes of a body until its run has ended, also when the run or the reading rejects", async () => {

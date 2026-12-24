@@ -26,7 +26,7 @@ const ERROR_SCHEMA: JsonSchema = {
   required: ["error", "code", "retryable", "runId"],
 };
 const DEFAULT_ERRORS: Record<number, string> = { 500: "internal error", 503: "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header" };
-const NO_ROOM_FOR_BODY = 'details.reason "body-budget": the bodies of other requests use up the memory set aside for them, and nothing has run';
+const NO_ROOM_FOR_BODY = 'details.reason "body-budget": the bodies of other requests use up the memory set aside for uploads (details.pot "files") or for JSON and form fields ("json"), and nothing has run';
 const RETRY_AFTER_HEADER = {
   description: "seconds until the client may retry",
   schema: { type: "integer" },

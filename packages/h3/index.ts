@@ -8,9 +8,9 @@ export const DEFAULT_JSON_BODY_READ_TIMEOUT_MS = 30_000;
 export interface KestrelHandlerOptions extends ClientIpOptions {
   mountPath?: string;
   maxBodyBytes?: number;
-  /** The limit for a body that is not `multipart/form-data`; 1 MiB when unset. Never above `maxBodyBytes`. */
+  /** The limit for a JSON body, and for the fields of a `multipart/form-data` body together; 1 MiB when unset. Never above `maxBodyBytes`. */
   maxJsonBodyBytes?: number;
-  /** The most bytes of request bodies this handler holds at the same time, each until its run has ended; when unset, room for eight bodies of the largest size of each kind. A body that does not fit is answered with 503. */
+  /** The most bytes of request bodies this handler holds at the same time, each until its run has ended; when unset, room for eight bodies of the largest size of each kind. Eight times `maxJsonBodyBytes` of it are for JSON bodies and the fields of multipart bodies, the rest is for uploads, and neither part gives room to the other. A body that does not fit is answered with 503. */
   maxBufferedBodyBytes?: number;
   /** How long reading a streamed body that is not `multipart/form-data` may take before the handler answers 408; 30 s when unset. Never above `bodyReadTimeoutMs` when that is set. */
   jsonBodyReadTimeoutMs?: number;
@@ -67,7 +67,7 @@ function positiveInteger(name: string, value: number | undefined): number | unde
   return value;
 }
 
-/** Throws when `maxJsonBodyBytes`, `maxBufferedBodyBytes`, `jsonBodyReadTimeoutMs` or `bodyReadTimeoutMs` is set to anything but a positive integer, and when `maxBufferedBodyBytes` has no room for one body of `maxBodyBytes` beside the part reserved for bodies that are not `multipart/form-data`. */
+/** Throws when `maxJsonBodyBytes`, `maxBufferedBodyBytes`, `jsonBodyReadTimeoutMs` or `bodyReadTimeoutMs` is set to anything but a positive integer, and when `maxBufferedBodyBytes` has no room for one body of `maxBodyBytes` beside the part for JSON. */
 export function createKestrelHandler(kestrel: KestrelRunner, options: KestrelHandlerOptions = {}): EventHandler {
   const maxJsonBodyBytes = positiveInteger("maxJsonBodyBytes", options.maxJsonBodyBytes);
   const bodyReadTimeoutMs = positiveInteger("bodyReadTimeoutMs", options.bodyReadTimeoutMs);

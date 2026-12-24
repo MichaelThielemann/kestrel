@@ -524,7 +524,7 @@ describe("boot", () => {
     expect(downloaded.headers.get("content-security-policy")).toContain("sandbox");
     expect(Array.from(new Uint8Array(await downloaded.arrayBuffer()))).toEqual([1, 2, 3, 4]);
 
-    const tooBig = await fetch(`${base}/files`, { method: "POST", body: new Uint8Array(4096), headers: { "content-type": "application/octet-stream" } });
+    const tooBig = await fetch(`${base}/files`, { method: "POST", body: new Uint8Array(4096), headers: { "content-type": "multipart/form-data; boundary=x" } });
     expect(tooBig.status).toBe(413);
   });
 
@@ -566,7 +566,7 @@ describe("boot", () => {
 
     for (const [label, res] of [
       ["404", await fetch(`${base}/nope`)],
-      ["413", await fetch(`${base}/files`, { method: "POST", body: new Uint8Array(4096), headers: { "content-type": "application/octet-stream" } })],
+      ["413", await fetch(`${base}/files`, { method: "POST", body: new Uint8Array(4096), headers: { "content-type": "application/json" } })],
       ["400", await fetch(`${base}/pages`, { method: "POST", body: "{oops", headers: { "content-type": "application/json" } })],
       ["500", await fetch(`${base}/loop`)],
     ] as const) {

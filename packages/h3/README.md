@@ -6,12 +6,15 @@ through the core's `handleHttp()`: route params and
 `X-Kestrel-Run-Id`, body limit (413 on a `Content-Length` over `maxBodyBytes` before reading, and
 as soon as a streamed body passes it; the same `readRequestBody` as the core server), multipart
 limits (`multipart: { maxParts, maxFiles, maxFields }`, defaults 120/20/100, 413 at the first part
-past them; 415 for a multipart body to a route whose pipeline reads no files), client ip. Options: `mountPath` (default `""`, e.g. `/api`), `maxBodyBytes`,
-`maxJsonBodyBytes` (the limit for a body that is not multipart, default 1 MiB, never above `maxBodyBytes`),
+past them; 415, without reading it, for a multipart body to a route whose pipeline reads no files and for a body that is
+neither JSON nor multipart), client ip. Options: `mountPath` (default `""`, e.g. `/api`), `maxBodyBytes`,
+`maxJsonBodyBytes` (the limit for a JSON body and for the fields of a multipart body, default 1 MiB, never above `maxBodyBytes`),
 `maxBufferedBodyBytes` (the most bytes of request bodies the handler holds at the same time, each until its run has
-ended; default eight times `maxBodyBytes` plus eight times the limit for a body that is not multipart, and the second part is
-reserved for such bodies; a body that does not fit answers 503 with `details.reason` `body-budget` and `Retry-After`, and
-`createKestrelHandler` throws on a value without room for one body of `maxBodyBytes` beside the reserve),
+ended; eight times `maxJsonBodyBytes` of it are for JSON bodies and form fields, the rest is for uploads, eight times
+`maxBodyBytes` by default, and neither part gives room to the other; a body that does not fit answers 503 with
+`details.reason` `body-budget`, `details.pot` `json` or `files` and `Retry-After`, and `createKestrelHandler` throws on a
+value without room for one body of `maxBodyBytes` beside the part for JSON; `docs/configuration.md` § Request bodies held
+at the same time has the memory to plan for each part),
 `jsonBodyReadTimeoutMs` (a streamed body that is not multipart and has not arrived in full within it answers 408; default 30000, never above `bodyReadTimeoutMs` when that is set), `bodyReadTimeoutMs` (optional: the
 same for every body, multipart included; unset, a multipart body waits as long as the host lets the request run and
 holds its room that long; all four options must be positive integers, `createKestrelHandler` throws on any other value),
@@ -46,10 +49,10 @@ matched, no `pipeline`:
 | 400 | `body not received: connection closed`, with `declaredBytes`: the client closed the connection before the body was complete |
 | 400 | `body not read: <cause>`: reading the body failed for another reason; the answer says only that it could not be read |
 | 404 | `no route` |
-| 408 | `body not received: request timeout`, with `declaredBytes`: the server's `requestTimeout` ended the upload and Node answered 408 |
-| 413 | `body exceeds <n> bytes` or `multipart body has more than <n> <parts>`, with `declaredBytes` when the request sent a `Content-Length` |
+| 408 | `body not received: request timeout`, with `declaredBytes`: the body did not arrive within `jsonBodyReadTimeoutMs` or `bodyReadTimeoutMs`, or the server's `requestTimeout` ended the upload and Node answered 408 |
+| 413 | `body exceeds <n> bytes`, `multipart body has more than <n> <parts>` or `the fields of the multipart body exceed <n> bytes`, with `declaredBytes` when the request sent a `Content-Length` |
 | 415 | `unsupported content type`, `this route does not accept multipart/form-data` |
-| 503 | `body-budget`, with `bufferedBytes`, `bufferLimitBytes`, `hint` and the `declaredBytes` of the request: the bodies of other requests use up `maxBufferedBodyBytes` |
+| 503 | `body-budget`, with `pot`, `bufferedBytes`, `bufferLimitBytes`, `hint` and the `declaredBytes` of the request: the bodies of other requests use up the part `pot` of `maxBufferedBodyBytes` |
 
 A handler that throws writes the line `"http handler failed"` with `error`, `cause`, `stack` and the ids, then its
 `"http"` line with status 500 and `reason: "handler failed"`, sets the line's
