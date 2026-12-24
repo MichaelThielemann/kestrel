@@ -22,6 +22,7 @@ import { checkSkippedRestore, unacknowledgedRestore, unusedReplicaNote } from ".
 import { segmentGapError } from "./segmentGap.ts";
 import { databasePath, lossWarning, moveInto, removeLossNote } from "./lossNote.ts";
 import { readSiteId, siteMarkerKey } from "./siteMarker.ts";
+import { supersededNote } from "./supersedes.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 export const configSchema = z
@@ -81,6 +82,7 @@ interface StartListing {
 
 interface MissingFileRestore {
   listedBefore: StartListing;
+  notes?: ReplicationNote[];
   placed?: PlacedRestore;
   empty?: true;
 }
@@ -158,7 +160,8 @@ async function restoreMissingFile(config: Config, blobs: Blobstore, logger: Logg
   createDirectorySync(dirname(target));
   for (const suffix of ["-wal", "-shm"]) rmSync(target + suffix, { force: true });
   moveInto(rebuilt, target);
-  return recorded === undefined ? startListing : { ...startListing, placed: recorded };
+  const superseded = await supersededNote(config, blobs, listing, generation, logger);
+  return { ...startListing, ...(recorded === undefined ? {} : { placed: recorded }), notes: superseded === null ? [] : [superseded] };
 }
 
 interface RestoreMeasure {
@@ -236,7 +239,7 @@ async function start(config: Config & { siteId: string }, deps: Deps, lock: Proc
   const placed = restore === undefined ? unacknowledgedRestore(config.file) : (restore.placed ?? null);
   let kestrelVersion: string | undefined;
   const options: ReplicationOptions = { logger: deps.logger, kestrelVersion: () => kestrelVersion };
-  options.restoreNotes = notes;
+  options.restoreNotes = [...notes, ...(restore?.notes ?? [])];
   if (restore !== undefined) options.listedBefore = restore.listedBefore;
   if (restore?.empty === true) options.startNote = emptyStartNote(config.prefix);
   if (restoredFromMarker || (restore !== undefined && restore.empty !== true)) removeLossNote(config.file);

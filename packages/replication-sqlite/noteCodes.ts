@@ -15,6 +15,7 @@ export const REPLICATION_NOTE_CODES = {
   "sync-behind": "no sync has succeeded for several sync intervals",
   "write-back-failed": "the write-ahead log could not be written back into the database file, so it grows, and no snapshot is taken while that fails; syncs still ship every change",
   "other-writer": "another process writes into the same replica",
+  "superseded-generation": "the missing database was restored from a generation that one process wrote over the sealed one of another process; what only the other process saved is in that one",
   "database-size": "the database file is larger than databaseSizeNoteBytes",
   "local-start": "the process is a local start on a copy of the data; the database is neither restored from the replica nor replicated into it",
   "lock-check-failed": "the instance lock could not be checked",
@@ -77,10 +78,24 @@ export interface ReplicaUncheckedNote {
   replicaChecked: false;
 }
 
+/** The note after a start that rebuilt the missing database from a generation with `supersedes.json`. Times are epoch milliseconds. */
+export interface SupersededGenerationNote {
+  code: "superseded-generation";
+  text: string;
+  /** The generation the start restored. */
+  generation: string;
+  /** The generation of the other process that this one was written over. */
+  supersededGeneration: string;
+  /** When the other process ended; null when its `sealed.json` does not say. */
+  sealedAt: number | null;
+  /** The time until which the retention keeps that generation at least; null when the replica no longer holds it. */
+  keptUntil: number | null;
+}
+
 /** The note about a restore the start dealt with, with the facts `describeRestore` of the contracts package answers. */
 export type RestoreStartNote = RestoreFacts & { text: string };
 
-type NoteWithFacts = WriteBackFailedNote | RestorePreparedNote | ReplicaUnusedNote | ReplicaUncheckedNote | RestoreStartNote;
+type NoteWithFacts = WriteBackFailedNote | RestorePreparedNote | ReplicaUnusedNote | ReplicaUncheckedNote | SupersededGenerationNote | RestoreStartNote;
 
 /** A note that states nothing beyond its code and text. */
 export interface PlainNote {
@@ -110,6 +125,7 @@ const FACTS: Record<NoteWithFacts["code"], ReadonlyArray<Record<string, object>>
   ],
   "restore-superseded": [{ setAsideFile: STRING }],
   "restore-rejected": [{ preparedBy: MODULE, setAsideFile: STRING }],
+  "superseded-generation": [{ generation: STRING, supersededGeneration: STRING, sealedAt: NUMBER_OR_NULL, keptUntil: NUMBER_OR_NULL }],
   "replica-unused": [
     { dataAt: NUMBER_OR_NULL, replicaChecked: only(true), generation: STRING, keptUntil: NUMBER },
     { dataAt: NUMBER_OR_NULL, replicaChecked: only(false) },

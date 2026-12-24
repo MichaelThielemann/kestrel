@@ -976,7 +976,14 @@ section and later are checked against the rule reference.
   would not bring back and what to do. The note goes away once a snapshot of this process is the newest again. It stayed
   until the restart, and only the first key another process wrote was ever reported, so the last changes of the process
   before a restart hid a second server that came later. The warnings of both findings carry a `hint`. No sync makes an
-  additional call to the store.
+  additional call to the store for it.
+- `replication-sqlite`: once the process that wrote a newer generation has ended in order (`sealed.json`) and two
+  listings five minutes apart show that generation as the newest, a sync writes a snapshot of the running process over
+  it and logs a warning. A start on an empty disk then restores the data of the running process, where it restored that
+  of the ended one until the next daily snapshot. The generation carries the new file `supersedes.json`, and a start that
+  rebuilds the database from it warns and carries the new note code `superseded-generation`, which names the other
+  generation and how long it is kept. Two processes on one replica stay unsupported; the one that still runs wins
+  ([Another writer](packages/replication-sqlite/README.md)).
 - `replication-sqlite`, `backup-blobstore`: a local start without the database file is refused with the boot error code
   `local-start-without-database`. `KESTREL_LOCAL_START` is then set on the deployed app by mistake, which would start empty
   on a new disk, and the next ordinary start would bring the replica or the backup back over what was saved.

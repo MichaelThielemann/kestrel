@@ -6080,6 +6080,46 @@
                       "code": {
                         "type": "string",
                         "enum": [
+                          "superseded-generation"
+                        ]
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "generation": {
+                        "type": "string"
+                      },
+                      "supersededGeneration": {
+                        "type": "string"
+                      },
+                      "sealedAt": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "keptUntil": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "text",
+                      "generation",
+                      "supersededGeneration",
+                      "sealedAt",
+                      "keptUntil"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
                           "replica-unused"
                         ]
                       },
@@ -43837,6 +43877,46 @@
                           "text",
                           "preparedBy",
                           "setAsideFile"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "superseded-generation"
+                            ]
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "generation": {
+                            "type": "string"
+                          },
+                          "supersededGeneration": {
+                            "type": "string"
+                          },
+                          "sealedAt": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "keptUntil": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "text",
+                          "generation",
+                          "supersededGeneration",
+                          "sealedAt",
+                          "keptUntil"
                         ]
                       },
                       {

@@ -20,10 +20,12 @@ import { copyBackOnWorker, prepareCopyBack, restartOnWorker, type CopyBack } fro
 import { discardDatabase, guardDatabaseFiles, shipAfterLoss } from "./databaseFiles.ts";
 import { createListingCache } from "./listingCache.ts";
 import { diverged, findTail, readTail, indexInvalid, sameLog, TailReader, type CommittedTail, type WalPosition } from "./logTail.ts";
+import { isMarker, markerKey, readSealed, readSealedSegments, type GenerationMarker } from "./markers.ts";
 import { applySegments, damagedImage, readVerified, SEGMENT_TARGET_BYTES, type Checks } from "./segmentReads.ts";
 import { readSnapshot, type WalState } from "./snapshot.ts";
 import { databasePath, removeLossNote, writeLossNote } from "./lossNote.ts";
 import { watchOtherWriters } from "./otherWriters.ts";
+import type { Superseded } from "./supersedes.ts";
 import { applySegment, FRAME_HEADER_SIZE, frameSize, WAL_HEADER_SIZE } from "./wal.ts";
 import { emptyWalHeader } from "./walHeader.ts";
 import { SYNCED_PROOF_MS, syncedProofWriter } from "./syncedProof.ts";
@@ -113,9 +115,6 @@ export interface Status {
   pendingRestore: string | null;
 }
 
-/** A file next to a generation's snapshot under `<prefix>gen/<generation>/`: `origin.json`, `applied.json`, `sealed.json` or `synced.json`. */
-export type GenerationMarker = "origin" | "applied" | "sealed" | "synced";
-
 /** What one listing of `<prefix>gen/` shows: the restore points and, per generation, the marker files next to them. */
 export interface ReplicaListing {
   points: Point[];
@@ -166,7 +165,8 @@ export interface Replication {
   /**
    * Ships the new frames, then checkpoints and snapshots when due. The first sync, and the first one after the last
    * successful retention listing is five minutes old, lists the replica, notes another process writing into it and
-   * removes the generations past retention; every other sync lists nothing and answers `pruned: 0`.
+   * removes the generations past retention; every other sync lists nothing and answers `pruned: 0`. When two such
+   * listings show a newer, sealed generation of another process as the newest, it writes a snapshot over that one.
    */
   sync(): Promise<Result<{ generation: string; shippedBytes: number; frames: number; checkpointed: boolean; pruned: number }, BlobstoreError>>;
   /**
@@ -238,11 +238,6 @@ export function snapshotTime(generation: string): number {
   return order >= time && order < time + 1000 && taken <= order ? taken : time;
 }
 
-/** The key of a marker file of `generation`. */
-export function markerKey(prefix: string, generation: string, marker: GenerationMarker): string {
-  return `${prefix}gen/${generation}/${marker}.json`;
-}
-
 /**
  * The generations a start must not restore from: named by their time alone, without `origin.json`, and sorting
  * after `newest`, the newest generation that is named with an order key or carries `origin.json`. Both are empty
@@ -274,6 +269,11 @@ export async function readOriginNonce(blobs: Blobstore, prefix: string, generati
   return isErr(origin) ? origin : ok(origin.value.nonce);
 }
 
+interface ListedReplica {
+  listing: ReplicaListing;
+  at: number;
+}
+
 const SYNC_INTERVALS_BEHIND = 3;
 const RETENTION_LISTING_MS = 5 * 60_000;
 const SYNC_CALLS_KEPT = 5;
@@ -286,6 +286,7 @@ export function restoreMarker(file: string): string {
 
 export { checksumDocument, checksumKey, signingOf, UNSIGNED_RESTORE, verifyChecksum, type ChecksumError, type Signing } from "./checksum.ts";
 export { LISTING_REUSE_MS } from "./listingCache.ts";
+export { markerKey, type GenerationMarker } from "./markers.ts";
 export { SYNCED_PROOF_MS, type SyncedProof } from "./syncedProof.ts";
 
 /** What {@link restoreFromBlobs} rebuilt. */
@@ -418,8 +419,6 @@ function checkImage(file: string): string {
   }
 }
 
-const isMarker = (name: string | undefined): name is GenerationMarker => name === "origin" || name === "applied" || name === "sealed" || name === "synced";
-
 /** Lists `<prefix>gen/` once: every snapshot and WAL segment as a {@link Point}, and the marker files of each generation. */
 export async function listReplica(blobs: Blobstore, prefix: string): Promise<Result<ReplicaListing, BlobstoreError>> {
   const list = await blobs.list(`${prefix}gen/`);
@@ -428,7 +427,7 @@ export async function listReplica(blobs: Blobstore, prefix: string): Promise<Res
   const markers = new Map<string, Set<GenerationMarker>>();
   const sizes = new Map<string, number>();
   for (const info of list.value) {
-    const m = /gen\/(\d{8}T\d{6}Z(?:-[0-9a-f]+)?)\/(snapshot\.db|wal\/(\d+)-(\d+)-([0-9TZ]+)\.wal|(origin|applied|sealed|synced)\.json)$/.exec(info.key);
+    const m = /gen\/(\d{8}T\d{6}Z(?:-[0-9a-f]+)?)\/(snapshot\.db|wal\/(\d+)-(\d+)-([0-9TZ]+)\.wal|(origin|applied|sealed|synced|supersedes)\.json)$/.exec(info.key);
     if (!m) continue;
     const generation = m[1] ?? "";
     const marker = m[6];
@@ -450,18 +449,6 @@ export interface SealedListingOptions {
   delayMs?: number;
   /** Waits between two listings. Default: a timer. */
   sleep?: (ms: number) => Promise<void>;
-}
-
-async function readSealedSegments(blobs: Blobstore, prefix: string, generation: string): Promise<Result<number | null, BlobstoreError>> {
-  const blob = await blobs.get(markerKey(prefix, generation, "sealed"));
-  if (isErr(blob)) return blob;
-  if (blob.value === null) return ok(null);
-  try {
-    const parsed: unknown = JSON.parse(new TextDecoder().decode(blob.value));
-    return ok(typeof parsed === "object" && parsed !== null && "segments" in parsed && Number.isSafeInteger(parsed.segments) && typeof parsed.segments === "number" && parsed.segments >= 0 ? parsed.segments : null);
-  } catch {
-    return ok(null);
-  }
 }
 
 const segmentSeq = (key: string): number => Number(/\/wal\/\d+-(\d+)-[0-9TZ]+\.wal$/.exec(key)?.[1] ?? Number.NaN);
@@ -569,7 +556,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   let stopping = false;
   let reading = false;
   let pending: Array<{ key: string; data: Uint8Array; contentType?: string }> = [];
-  let orphan: { snapshot: string; origin: string | null } | null = null;
+  let orphan: { snapshot: string; markers: string[] } | null = null;
   const onStop = new Set<() => void>();
   const logger = options.logger ?? silentLogger;
   const noteLoss = (): void => writeLossNote(config.file, { prefix: config.prefix, generation, at: new Date(now()).toISOString() });
@@ -579,7 +566,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     return version === undefined ? {} : { kestrelVersion: version };
   };
   const startedAt = now();
-  const others = watchOtherWriters(logger, now, startedAt, options.listedBefore);
+  const others = watchOtherWriters(logger, config.retentionSeconds, startedAt, options.listedBefore);
   let newestListed = 0;
   let sealedAs: (Seal & { generation: string }) | null = null;
   let placedRestore = options.placedRestore ?? null;
@@ -613,7 +600,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     const removed = await blobs.remove(left.snapshot);
     if (isErr(removed)) return err(failure("TRANSIENT", `replication/sqlite: the snapshot of an upload that failed is still to be removed; no frames are shipped until it is, since a restore would pick its generation: ${removed.error.message}`, { cause: removed.error }));
     await blobs.remove(checksumKey(left.snapshot));
-    if (left.origin !== null) await blobs.remove(left.origin);
+    for (const marker of left.markers) await blobs.remove(marker);
     orphan = null;
     return ok();
   };
@@ -633,9 +620,9 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   const sumOf = (key: string, data: Uint8Array): Uint8Array => checksumDocument(data, signing === undefined ? undefined : { signing, key });
   const putChecksum = (key: string, data: Uint8Array): Promise<Result<void, BlobstoreError>> => blobs.put(checksumKey(key), sumOf(key, data), { contentType: "application/json" });
 
-  const observe = (listing: ReplicaListing): void => {
+  const observe = ({ listing, at }: ListedReplica): string | null => {
     for (const listed of new Set([...listing.points.map((p) => p.generation), ...listing.markers.keys()])) newestListed = Math.max(newestListed, generationTime(listed));
-    others.observe(listing);
+    return others.observe(listing, at);
   };
 
   const unlessStopped = <T>(task: Promise<T>): Promise<T | "stopped"> => {
@@ -661,16 +648,17 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   };
 
   let snapshotOrder = 0;
-  const takeSnapshot = async (listed?: ReplicaListing): Promise<Result<{ generation: string; bytes: number } | null, BlobstoreError>> => {
+  const takeSnapshot = async (listed?: ListedReplica, over?: Superseded): Promise<Result<{ generation: string; bytes: number } | null, BlobstoreError>> => {
     if (guard.lost()) return err(loss.error());
     const cleared = await removeOrphan();
     if (isErr(cleared)) return cleared;
     if (listed) observe(listed);
     else {
-      const listing = generation === null ? await listReplica(blobs, config.prefix) : await unlessStopped(listReplica(blobs, config.prefix));
-      if (listing === "stopped") return ok(null);
-      if (isErr(listing)) return listing;
-      observe(listing.value);
+      const at = now();
+      const fresh = generation === null ? await listReplica(blobs, config.prefix) : await unlessStopped(listReplica(blobs, config.prefix));
+      if (fresh === "stopped") return ok(null);
+      if (isErr(fresh)) return fresh;
+      observe({ listing: fresh.value, at });
     }
     restarting?.cancel();
     if (settling) await settling;
@@ -703,17 +691,19 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
         if (isErr(carried)) return carried;
       }
       const snapshotKey = `${config.prefix}gen/${gen}/snapshot.db`;
-      const summed = await putChecksum(snapshotKey, image);
+      const overKey = over === undefined ? null : markerKey(config.prefix, gen, "supersedes");
+      const traced = overKey === null ? ok() : await blobs.put(overKey, new TextEncoder().encode(JSON.stringify(over)), { contentType: "application/json" });
+      const summed = isErr(traced) ? traced : await putChecksum(snapshotKey, image);
       const put = isErr(summed) ? summed : await blobs.put(snapshotKey, image, { contentType: "application/vnd.sqlite3" });
       if (isErr(put)) {
-        if (wroteNothing(put.error)) return put;
-        orphan = { snapshot: snapshotKey, origin: originKey };
+        if (overKey === null && wroteNothing(put.error)) return put;
+        orphan = { snapshot: snapshotKey, markers: [originKey, overKey].filter((key) => key !== null) };
         await removeOrphan();
         return put;
       }
       if (placedRestore) unacknowledged.push(gen);
       generation = gen;
-      others.started(gen);
+      others.started(gen, over);
       seq = 0;
       cursor = position === null ? null : { ...position };
       pending = [];
@@ -954,15 +944,21 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   };
 
   let retentionListedAt: number | null = null;
-  const prune = async (): Promise<Result<number, BlobstoreError>> => {
-    if (retentionListedAt !== null && now() - retentionListedAt < RETENTION_LISTING_MS) return ok(0);
+  const supersede = async (listed: ListedReplica, generation: string): ReturnType<typeof takeSnapshot> => {
+    const seal = await readSealed(blobs, config.prefix, generation);
+    if (isErr(seal)) return seal;
+    return seal.value === null ? ok(null) : takeSnapshot(listed, seal.value);
+  };
+  const prune = async (): Promise<Result<{ removed: number; due?: { listed: ListedReplica; generation: string } }, BlobstoreError>> => {
+    if (retentionListedAt !== null && now() - retentionListedAt < RETENTION_LISTING_MS) return ok({ removed: 0 });
     const mark = listing.mark();
     const list = await unlessStopped(listReplica(blobs, config.prefix));
-    if (list === "stopped") return ok(0);
+    if (list === "stopped") return ok({ removed: 0 });
     if (isErr(list)) return list;
     retentionListedAt = mark.at;
     const removedPoints = new Set<string>();
-    observe(list.value);
+    const listed = { listing: list.value, at: mark.at };
+    const due = observe(listed);
     const { points, markers } = list.value;
     const generations = [...new Set([...points.map((p) => p.generation), ...markers.keys()])].sort();
     const cutoff = now() - config.retentionSeconds * 1000;
@@ -974,7 +970,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       const objects = points.filter((x) => x.generation === gen).map((p) => p.key);
       const keys = [...objects, ...[...(markers.get(gen) ?? [])].map((marker) => markerKey(config.prefix, gen, marker))];
       for (const key of keys) {
-        if (stopping) return ok(removed);
+        if (stopping) return ok({ removed });
         const removedSum = objects.includes(key) ? await blobs.remove(checksumKey(key)) : ok();
         if (isErr(removedSum)) return removedSum;
         const removedOne = await blobs.remove(key);
@@ -984,7 +980,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       }
     }
     listing.remember(points.filter((p) => !removedPoints.has(p.key)), mark, removedPoints.size);
-    return ok(removed);
+    return ok(due === null ? { removed } : { removed, due: { listed, generation: due } });
   };
 
   const acknowledge = async (): Promise<void> => {
@@ -1052,9 +1048,10 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     const acknowledging = placedRestore !== null && handled;
     const snapshotTaken = generation === null;
     if (generation === null) {
-      const listing = await listReplica(blobs, config.prefix);
-      if (isErr(listing)) return listing;
-      const snap = await takeSnapshot(listing.value);
+      const at = now();
+      const listed = await listReplica(blobs, config.prefix);
+      if (isErr(listed)) return listed;
+      const snap = await takeSnapshot({ listing: listed.value, at });
       if (isErr(snap)) return snap;
       if (snap.value === null) return err(CLOSED);
     }
@@ -1083,8 +1080,13 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       if (isErr(snap)) return snap;
       written = snap.value !== null;
     }
-    const pruned = stopping ? ok(0) : await prune();
+    const pruned: Awaited<ReturnType<typeof prune>> = stopping ? ok({ removed: 0 }) : await prune();
     if (isErr(pruned)) return pruned;
+    const { removed, due: over } = pruned.value;
+    if (over !== undefined && written && !stopping && sealedAs === null) {
+      const snap = await supersede(over.listed, over.generation).catch(skippedSnapshot);
+      if (isErr(snap)) return snap;
+    }
     if (acknowledging) await acknowledge();
     if (closed) return err(CLOSED_DURING_SYNC);
     lastSyncAt = t;
@@ -1093,7 +1095,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     if (generation === null) throw new Error("replication/sqlite: sync ended without a generation");
     const proves = options.placedRestore !== undefined && now() - startedAt < SYNCED_PROOF_MS && written && !stopping && !(acknowledging && placedRestore !== null);
     if (proves) await prove(markerKey(config.prefix, generation, "synced"), { lineage, lastFrame: cursor?.frame ?? 0, segments: seq, at: t }, began);
-    return ok({ generation, shippedBytes, frames, checkpointed, pruned: pruned.value });
+    return ok({ generation, shippedBytes, frames, checkpointed, pruned: removed });
   };
   const sealNow = async (): Promise<Result<(Seal & { generation: string }) | null, BlobstoreError>> => {
     if (sealedAs !== null) return ok(sealedAs);

@@ -66,14 +66,14 @@ function prepare(file: string, by: "replication" | "backup", good = true): void 
   else writeFileSync(`${file}.restore-staged`, file);
 }
 
-async function boot(dir: string, file: string, blobs: Blobstore, behindBackup = false) {
+async function boot(dir: string, file: string, blobs: Blobstore, behindBackup = false, restoreOnStart = behindBackup) {
   const errors: Array<Record<string, unknown> | undefined> = [];
   const deps: Deps = { get: <T>(): T => boundaryCast<T>(blobs, "host"), find: <T>(): T | undefined => undefined, logger: { ...silentLogger, error: (_message, data) => void errors.push(data) }, root: dir, bootStartedAt: Date.now() + 60_000, eventTriggers: [] };
   if (behindBackup) {
     const backup = await backupBlobstore.setup(backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db", restoreOnStart: true }), deps);
     cleanups.push(() => backupBlobstore.teardown?.(backup));
   }
-  const instance = await replicationSqlite.setup(replicationConfigSchema.parse({ file, prefix: "replica/", siteId: "test-site", restoreOnStart: behindBackup }), deps);
+  const instance = await replicationSqlite.setup(replicationConfigSchema.parse({ file, prefix: "replica/", siteId: "test-site", restoreOnStart }), deps);
   cleanups.push(() => replicationSqlite.teardown?.(instance));
   const run = async (step: string, body = {}): Promise<unknown> => {
     const answer = await runPipeline(definePipeline({ name: "notes", steps: [step] }), { body }, { modules: [{ module: replicationSqlite, instance }] });
@@ -186,6 +186,25 @@ describe("the facts of the replication notes", () => {
     expect(app.errors).toEqual([expect.objectContaining({ cause: expect.stringContaining("ListObjectsV2 403") as unknown, hint: "give the access key the right to list" })]);
   });
 
+  it("superseded-generation names both generations, the end of the other process and how long its data is kept", async () => {
+    const { dir, file } = folder();
+    const { blobs, held } = memory();
+    const source = join(dir, "source.db");
+    database(source);
+    const generations: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const replica = createReplicationSqlite(replicationConfigSchema.parse({ file: source, prefix: "replica/", siteId: "test-site" }), blobs);
+      const synced = await replica.sync();
+      replica.close();
+      if (!synced.ok) throw new Error(synced.error.message);
+      generations.push(synced.value.generation);
+    }
+    const [supersededGeneration = "", generation = ""] = generations;
+    held.set(`replica/gen/${generation}/supersedes.json`, new TextEncoder().encode(JSON.stringify({ generation: supersededGeneration, sealedAt: BACKED_UP_AT })));
+    const { notes } = await (await boot(dir, file, blobs, false, true)).status();
+    expect(notes).toEqual([{ code: "superseded-generation", text: expect.stringContaining(`kestrel restore --generation ${supersededGeneration}`) as unknown, generation, supersededGeneration, sealedAt: BACKED_UP_AT, keptUntil: expect.any(Number) as unknown }]);
+  });
+
   it("write-back-failed passes the schema with its reason and its times", async () => {
     const { dir, file } = folder();
     database(file);
@@ -210,7 +229,7 @@ describe("the facts of the replication notes", () => {
     const { instance } = await boot(dir, file, memory().blobs);
     const output = boundaryCast<{ properties: { notes: { items: Record<string, unknown> } } }>(replicationSqlite.describe?.(instance).readStatus?.output, "host");
     const validator = await createValidator({ schemas: { "replication.note": output.properties.notes.items }, maxDepth: 20, maxNodes: 2000 }, dir, silentLogger);
-    const withFacts = ["replica-unused", "restore-applied", "restore-prepared", "restore-rejected", "restore-superseded", "write-back-failed"];
+    const withFacts = ["replica-unused", "restore-applied", "restore-prepared", "restore-rejected", "restore-superseded", "superseded-generation", "write-back-failed"];
     const accepted = Object.keys(REPLICATION_NOTE_CODES).filter((code) => validator.check("replication.note", { code, text: "text" }).ok);
     validator.close();
     expect(accepted.sort()).toEqual(Object.keys(REPLICATION_NOTE_CODES).filter((code) => !withFacts.includes(code)).sort());

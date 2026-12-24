@@ -265,7 +265,7 @@ the end: `replication/sqlite: the write-ahead log is not written back into the d
 `replication/sqlite: the write-ahead log is written back into the database file again`.
 
 Each hint has a stable code: `restore-prepared`, `restore-applied`, `restore-rejected`, `restore-superseded`,
-`replica-unused`, `empty-start`, `sync-behind`, `write-back-failed`, `other-writer`, `database-size`, `local-start`, `lock-check-failed`,
+`replica-unused`, `superseded-generation`, `empty-start`, `sync-behind`, `write-back-failed`, `other-writer`, `database-size`, `local-start`, `lock-check-failed`,
 when the lock is lost `lock-lost`, and `wal-lost`, `earlier-loss` and `files-check-failed` (see below). `replication.readStatus`
 returns them as `notes`, a list of `{ code, text }` in the order of the joined `note`, with the facts of the text as
 fields where the type `ReplicationNote` names them; the module exports the codes as `REPLICATION_NOTE_CODES`.
@@ -409,6 +409,7 @@ version; it is not a contract. Every key belongs to one generation and lives und
 | `sealed.json` | teardown, once | `{ "lineage", "lastFrame", "segments", "at", "kestrelVersion"? }` |
 | `origin.json` | whoever placed the generation; a copy, by a process that restored from it, in every generation it starts before writing `applied.json`, ahead of that generation's `snapshot.db` | `{ "kind": "restore" \| "upgrade", "source", "requestedAt", "nonce" }`; this module reads only `nonce` |
 | `synced.json` | every complete sync in the first 24 hours of a process that restored from a generation with `origin.json` and without `applied.json`; each one overwrites it | `{ "lineage", "lastFrame", "segments", "at", "durationMs" }` |
+| `supersedes.json` | a process that writes its snapshot over the sealed generation of another one, ahead of that `snapshot.db` (see "Another writer") | `{ "generation", "sealedAt" }`: the other generation, and the `at` of its `sealed.json` |
 | `applied.json` | the process that restored from a generation with `origin.json`, once the restore was acted on | `{ "generation", "nonce", "restoredAt", "kestrelVersion"? }` |
 
 `kestrelVersion` in `sealed.json` and `applied.json` is the version of `@michaelthielemann/kestrel` the writing
@@ -590,6 +591,32 @@ start is meant to restore it. Health stays ok on purpose: a failing readiness pr
 restarted, and the restart would restore from the other process's generation. This is
 detection, not a lock: it relies on clocks within seconds of each other and on listings that show new
 keys, and nothing keeps a second process from writing.
+
+**After the other process has ended.** When the newer generation carries `sealed.json`, its process has ended in
+order, and this one is the only writer left. When the next listing, five minutes later, still shows that generation as the newest, the sync
+writes a snapshot of this process over it, logs a warning that names both, and the note goes away. That
+covers the instance of a failed rolling deployment and a start on a copy of the data. The other generation
+stays until the retention removes it and can be restored by its name with `kestrel restore --generation <name>`.
+It costs one read and three writes, once per such generation; no sync makes an additional call otherwise. A failed
+snapshot fails that sync and is tried again with the next listing. Nothing is written
+
+- over a generation without `sealed.json`: its process still runs or crashed. A running process that saves
+  nothing looks the same in the store, and two running processes would outbid each other with every listing;
+- while a generation newer than the one of this process carries `origin.json`: a restore was placed on purpose;
+- by a process that is stopping, has sealed its own generation, lost its database files or cannot write its
+  write-ahead log back.
+
+The new generation carries `supersedes.json`. A start that rebuilds a missing database from it logs a warning and
+carries the note `superseded-generation` until the next start, with the fields `generation`, `supersededGeneration`,
+`sealedAt` and `keptUntil`: what the ended process saved is in the other generation and not in this database.
+Later generations of the same process do not carry the file.
+
+**Limits.** Two processes on one replica stay unsupported. The process that is still running wins: when the wanted
+app is stopped for longer than two listings while a second server with the same configuration runs, the next
+start of the wanted app on an empty disk restores the data of that server. Without the rule above it does so
+from the next daily snapshot of that server on. Between the end of the other process and the snapshot over it pass up
+to ten minutes, in which a start on an empty disk still restores the other generation, and a restore to a time
+in between picks it as well, unless the restore names the generation.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest

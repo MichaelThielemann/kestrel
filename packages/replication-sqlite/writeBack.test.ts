@@ -272,6 +272,26 @@ describe("replication/sqlite sync while the log cannot be written back", () => {
     expect(await run.restored()).toEqual({ rows: run.rows(), check: "ok" });
   });
 
+  it("writes no snapshot over the sealed generation of another process either, and does once it works again", async () => {
+    const run = setup();
+    await synced(run);
+    const other = "20260101T120000Z-019b7a0f3000019b7a0f300000000000000000000000";
+    for (const name of ["snapshot.db", "sealed.json"]) run.stored.set(`replica/gen/${other}/${name}`, new TextEncoder().encode("{}"));
+    disk.fault = IO_FAILED;
+    for (let i = 0; i < 4; i++) {
+      run.minutes(5);
+      run.insert();
+      expectOk(await run.repl.sync());
+    }
+    expect((await run.generations()).at(-1)).toBe(other);
+    expect(run.codes()).toEqual(["write-back-failed", "other-writer"]);
+    disk.fault = null;
+    run.minutes(5);
+    expectOk(await run.repl.sync());
+    expect((await run.generations()).at(-1)).not.toBe(other);
+    expect(await run.restored()).toEqual({ rows: run.rows(), check: "ok" });
+  });
+
   it("takes no snapshot when only the read for it finds that the log cannot be written back", async () => {
     const run = setup({ snapshotSeconds: 60, checkpointSeconds: 3600 });
     await synced(run);

@@ -7,7 +7,7 @@ import { failure } from "@michaelthielemann/kestrel/errors";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
-import { createReplicationSqlite, restoreFromBlobs, type Replication, type ReplicationOptions } from "./impl.ts";
+import { createReplicationSqlite, restoreFromBlobs, snapshotTime, type Replication, type ReplicationOptions } from "./impl.ts";
 
 const PREFIX = "replica/";
 const MINUTE = 60_000;
@@ -21,12 +21,15 @@ afterEach(() => {
 function sharedStore() {
   const blobs = new Map<string, Uint8Array>();
   const calls = { put: 0, get: 0, list: 0, remove: 0, move: 0 };
+  const written: string[] = [];
   let refused = "";
+  let cause: Error | undefined;
   const store: Blobstore = {
     async put(key, data) {
       calls.put += 1;
-      if (refused !== "" && key.endsWith(refused)) return err(failure("TRANSIENT", "store answered 503 Slow Down"));
+      if (refused !== "" && key.endsWith(refused)) return err(failure("TRANSIENT", "the store refused the upload", { cause }));
       blobs.set(key, new Uint8Array(data));
+      written.push(key);
       return ok();
     },
     async get(key) {
@@ -51,10 +54,12 @@ function sharedStore() {
       return ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength })));
     },
   };
-  const refuse = (suffix: string): void => {
+  const refuse = (suffix: string, why?: Error): void => {
     refused = suffix;
+    cause = why;
   };
-  return { store, blobs, calls, refuse };
+  const generations = (): string[] => [...blobs.keys()].flatMap((key) => /gen\/([^/]+)\/snapshot\.db$/.exec(key)?.[1] ?? []).sort();
+  return { store, blobs, calls, written, refuse, generations };
 }
 
 type Shared = ReturnType<typeof sharedStore>;
@@ -80,9 +85,9 @@ function live(shared: Shared, clock: { at: number }, name: string, options: Repl
   return { repl, save, sync, syncUntil, lines, warnings, notes: () => repl.notes() };
 }
 
-async function savedAfterRestore(shared: Shared): Promise<unknown[]> {
+async function savedAfterRestore(shared: Shared, generation?: string): Promise<unknown[]> {
   const out = join(tempDir("kestrel-repl-writers-"), "restored.db");
-  expectOk(await restoreFromBlobs(shared.store, PREFIX, {}, out));
+  expectOk(await restoreFromBlobs(shared.store, PREFIX, generation === undefined ? {} : { generation }, out));
   const db = new DatabaseSync(out, { readOnly: true });
   try {
     return db.prepare("SELECT v, count(*) AS n FROM t GROUP BY v").all().map((row) => ({ ...row }));
@@ -92,14 +97,17 @@ async function savedAfterRestore(shared: Shared): Promise<unknown[]> {
 }
 
 const iso = (minute: number): string => new Date(START + minute * MINUTE).toISOString();
-const aheadNote = (other: string, own: string, minute: number) => ({
+const savedSince = (generation: string): string => new Date(snapshotTime(generation)).toISOString();
+const afterwards = (other: string, minute: number): string => `a start then restores the data of this process, and ${other} stays at least until ${iso(minute + 2 * 1440)}, restorable by its name`;
+const STOP_IT = "stop the other process, then run replication.snapshot in this one: ";
+const aheadNote = (other: string, own: string, minute: number, fix = `${STOP_IT}${afterwards(other, minute)}`) => ({
   code: "other-writer",
-  text: `replication/sqlite: another process writes to this replica: its generation ${other} (seen ${iso(minute)}) is newer than ${own} of this process, so a start on an empty disk does not bring back what only this process saved; stop the other process, then run replication.snapshot here`,
+  text: `replication/sqlite: another process writes to this replica: its generation ${other} (seen ${iso(minute)}) is newer than ${own} of this process, so a start on an empty disk restores ${other}, without what only this process saved, at least everything since ${savedSince(other)}; ${fix}`,
 });
-const aheadWarning = (other: string, own: string) => ({
+const aheadWarning = (other: string, own: string, minute: number) => ({
   level: "warn",
   message: "replication/sqlite: another process writes to this replica and its generation is newer than the one of this process, so a start on an empty disk does not bring back what only this process saved",
-  data: { key: `${PREFIX}gen/${other}/snapshot.db`, generation: other, ownGeneration: own, hint: "stop the other process, then run replication.snapshot in this one" },
+  data: { key: `${PREFIX}gen/${other}/snapshot.db`, generation: other, ownGeneration: own, savedSince: savedSince(other), hint: `${STOP_IT}${afterwards(other, minute)}` },
 });
 
 async function overtaken(shared: Shared, clock: { at: number }) {
@@ -125,7 +133,7 @@ describe("replication/sqlite beside a newer generation of another process", () =
     await app.syncUntil(20);
     expect(app.notes()).toEqual([aheadNote(other, own, 5)]);
     expect(app.repl.health()).toEqual({ ok: true, note: aheadNote(other, own, 5).text });
-    expect(app.warnings()).toEqual([aheadWarning(other, own)]);
+    expect(app.warnings()).toEqual([aheadWarning(other, own, 5)]);
     expect(await savedAfterRestore(shared)).toEqual([{ v: "copy", n: 1 }]);
   });
 
@@ -159,7 +167,7 @@ describe("replication/sqlite beside a newer generation of another process", () =
     const other = await copy.sync();
     await app.syncUntil(16);
     expect(app.notes()).toEqual([aheadNote(other, own, 11)]);
-    expect(app.warnings().slice(1)).toEqual([aheadWarning(other, own)]);
+    expect(app.warnings().slice(1)).toEqual([aheadWarning(other, own, 11)]);
 
     clock.at += 1000;
     expectOk(await app.repl.snapshot());
@@ -224,7 +232,7 @@ describe("replication/sqlite beside a newer generation of another process", () =
     await app.syncUntil(7);
     const { generation: later } = expectOk(await copy.repl.snapshot());
     await app.syncUntil(30);
-    expect(app.warnings()).toEqual([aheadWarning(other, own), aheadWarning(later, own)]);
+    expect(app.warnings()).toEqual([aheadWarning(other, own, 5), aheadWarning(later, own, 10)]);
     expect(app.notes()).toEqual([aheadNote(later, own, 10)]);
 
     clock.at += 1000;
@@ -273,5 +281,173 @@ describe("replication/sqlite beside a newer generation of another process", () =
     };
     expect(await callsOfAnHour(false)).toEqual({ put: 0, get: 0, list: 12, remove: 0, move: 0 });
     expect(await callsOfAnHour(true)).toEqual({ put: 0, get: 0, list: 12, remove: 0, move: 0 });
+  });
+});
+
+describe("replication/sqlite snapshot over the sealed generation of another process", () => {
+  const ended = async (process: ReturnType<typeof live>): Promise<void> => {
+    expectOk(await process.repl.seal());
+    process.repl.close();
+    open.splice(open.indexOf(process.repl), 1);
+  };
+  const file = (generation: string, name: string): string => `${PREFIX}gen/${generation}/${name}`;
+  const WAIT = "run replication.snapshot in this process, or wait: the other process has ended, and this one writes the snapshot itself when its next listing, five minutes after the one that showed the end, still shows ";
+
+  it("is written by the second listing that shows it, names the other one in supersedes.json and in a warning, and ends the note", async () => {
+    const shared = sharedStore();
+    const clock = { at: START };
+    const { app, own, copy, other } = await overtaken(shared, clock);
+    clock.at = START + MINUTE / 2 + 1000;
+    await ended(copy);
+    const sealedAt = clock.at;
+    clock.at = START;
+    await app.syncUntil(9);
+    expect(app.notes()).toEqual([aheadNote(other, own, 5, `${WAIT}${other} as the newest; ${afterwards(other, 5)}`)]);
+    expect(shared.generations()).toEqual([own, other]);
+
+    Object.assign(shared.calls, { put: 0, get: 0, list: 0, remove: 0, move: 0 });
+    shared.written.length = 0;
+    await app.syncUntil(10);
+    const generation = shared.generations().at(-1) ?? "";
+    expect(shared.generations()).toEqual([own, other, generation]);
+    expect(shared.calls).toEqual({ put: 3, get: 1, list: 1, remove: 0, move: 0 });
+    expect(shared.written).toEqual(["supersedes.json", "snapshot.db.sha256", "snapshot.db"].map((name) => file(generation, name)));
+    expect(JSON.parse(new TextDecoder().decode(shared.blobs.get(file(generation, "supersedes.json"))))).toEqual({ generation: other, sealedAt });
+    expect(app.notes()).toEqual([]);
+    expect(app.warnings().slice(1)).toEqual([
+      {
+        level: "warn",
+        message: "replication/sqlite: wrote a snapshot over the newer generation of another process with the configuration of this site, which had ended; a start on an empty disk restores the data of this process again, and what only the ended process saved is not in it",
+        data: { generation, otherGeneration: other, endedAt: new Date(sealedAt).toISOString(), keptUntil: iso(10 + 2 * 1440), hint: `if ${other} holds the wanted data, restore it by its name while it is kept: kestrel restore --generation ${other} of kestrel-ops` },
+      },
+    ]);
+    expect(await savedAfterRestore(shared)).toEqual([{ v: "app", n: 1 }]);
+    expect(await savedAfterRestore(shared, other)).toEqual([{ v: "copy", n: 1 }]);
+
+    await app.syncUntil(120);
+    expect(shared.generations()).toEqual([own, other, generation]);
+    expect(app.warnings()).toHaveLength(2);
+  });
+
+  it("waits for the end of a process that goes on", async () => {
+    const shared = sharedStore();
+    const clock = { at: START };
+    const { app, copy } = await overtaken(shared, clock);
+    await app.syncUntil(22);
+    expect(shared.generations()).toHaveLength(2);
+    await ended(copy);
+    await app.syncUntil(29);
+    expect(shared.generations()).toHaveLength(2);
+    await app.syncUntil(30);
+    expect(shared.generations()).toHaveLength(3);
+    expect(app.notes()).toEqual([]);
+  });
+
+  it("is never written by either of two processes that both go on, over almost a day", async () => {
+    const shared = sharedStore();
+    const clock = { at: START };
+    const { app, copy } = await overtaken(shared, clock);
+    for (let minute = 1; minute < 1430; minute++) {
+      clock.at = START + minute * MINUTE;
+      if (minute % 90 === 0) app.save();
+      if (minute % 70 === 0) copy.save();
+      await app.sync();
+      await copy.sync();
+    }
+    expect(shared.generations()).toHaveLength(2);
+    expect(app.notes()).toHaveLength(1);
+    expect(copy.notes()).toHaveLength(1);
+  }, 60_000);
+
+  it("is not written while sealed generations of another process follow each other faster than the listings", async () => {
+    const shared = sharedStore();
+    const clock = { at: START };
+    const app = live(shared, clock, "app");
+    app.save();
+    const own = await app.sync();
+    for (let minute = 1; minute <= 30; minute++) {
+      if (minute % 3 === 1) {
+        const restarting = live(shared, clock, "restarting");
+        restarting.save();
+        await restarting.sync();
+        await ended(restarting);
+      }
+      clock.at = START + minute * MINUTE;
+      await app.sync();
+    }
+    expect(shared.generations().filter((generation) => shared.blobs.has(file(generation, "supersedes.json")))).toEqual([]);
+    expect(shared.generations()[0]).toBe(own);
+    expect(app.notes()).toHaveLength(1);
+  });
+
+  it.each([
+    ["the sealed generation carries a copy of origin.json", (other: string) => [file(other, "origin.json")]],
+    ["a generation placed below it carries origin.json", () => [file("20260101T000010Z", "origin.json"), file("20260101T000010Z", "snapshot.db")]],
+  ])("is not written when %s, since a restore was placed on purpose", async (_case, placed) => {
+    const shared = sharedStore();
+    const clock = { at: START };
+    const { app, own, copy, other } = await overtaken(shared, clock);
+    for (const key of placed(other)) shared.blobs.set(key, new TextEncoder().encode("{}"));
+    await ended(copy);
+    await app.syncUntil(60);
+    expect(shared.generations().at(-1)).toBe(other);
+    expect(app.notes()).toEqual([aheadNote(other, own, 5, "stop this process when the restore placed with origin.json is wanted, else stop the other process and run replication.snapshot in this one")]);
+  });
+
+  it.each([
+    ["is stopping", (app: ReturnType<typeof live>) => Promise.resolve(app.repl.quiesce())],
+    ["sealed its own generation", async (app: ReturnType<typeof live>) => void expectOk(await app.repl.seal())],
+  ])("is not written by a process that %s", async (_case, end) => {
+    const shared = sharedStore();
+    const clock = { at: START };
+    const { app, copy, other } = await overtaken(shared, clock);
+    await ended(copy);
+    await app.syncUntil(9);
+    await end(app);
+    await app.syncUntil(30);
+    expect(shared.generations().at(-1)).toBe(other);
+  });
+
+  it.each([
+    ["refuses", "/supersedes.json", undefined],
+    ["refuses", "/snapshot.db.sha256", undefined],
+    ["refuses", "/snapshot.db", undefined],
+    ["denies access to", "/snapshot.db", Object.assign(new Error("EACCES: permission denied, open 'snapshot.db'"), { code: "EACCES", path: "snapshot.db" })],
+  ])("leaves nothing behind when the store %s %s, and is tried again by the next listing only", async (_how, refused, why) => {
+    const shared = sharedStore();
+    const clock = { at: START };
+    const { app, own, copy, other } = await overtaken(shared, clock);
+    await ended(copy);
+    await app.syncUntil(9);
+    const before = [...shared.blobs.keys()];
+    shared.refuse(refused, why);
+    clock.at = START + 10 * MINUTE;
+    expectErr(await app.repl.sync(), "TRANSIENT");
+    expect([...shared.blobs.keys()]).toEqual(before);
+    expect(app.notes()).toHaveLength(1);
+
+    const puts = shared.calls.put;
+    await app.syncUntil(14);
+    expect(shared.calls.put).toBe(puts);
+    shared.refuse("");
+    await app.syncUntil(15);
+    expect(shared.generations().slice(0, 2)).toEqual([own, other]);
+    expect(shared.generations()).toHaveLength(3);
+    expect(app.notes()).toEqual([]);
+  });
+
+  it("is removed with its supersedes.json once the retention is over", async () => {
+    const shared = sharedStore();
+    const clock = { at: START };
+    const { app, copy } = await overtaken(shared, clock);
+    await ended(copy);
+    await app.syncUntil(10);
+    const generation = shared.generations().at(-1) ?? "";
+    for (const day of [1, 2, 3, 4]) {
+      clock.at = START + day * 1440 * MINUTE + 11 * MINUTE;
+      app.save();
+      await app.sync();
+    }
+    expect([...shared.blobs.keys()].filter((key) => key.includes(generation))).toEqual([]);
   });
 });
