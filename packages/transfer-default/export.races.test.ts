@@ -143,6 +143,9 @@ async function packing() {
     expectOk(await db.createOne(ENTRIES, { jobId: added.id, n: 1, area: "media", collection: null, locale: null, sourceId: id("0b"), file: [file], data: { id: id("0b"), filename: "a.png", folder: "", contentType: "image/png", checksum: "0".repeat(64), provenance: null, locales: {} }, state: "settled", ...UNSCHEDULED, passes: [], updatedAt: 0 }));
     return added;
   };
+  const leave = async (id: string, names: readonly string[]): Promise<void> => {
+    for (const name of names) expectOk(await blobs.put(`${inParts.prefix}uploads/${id}/${name}`, new Uint8Array(1)));
+  };
   const row = async (id: string): Promise<JobRow> => {
     const found = expectOk(await db.findOne<JobRow>(JOBS, { id }));
     if (found === null) throw new Error("the export is gone");
@@ -185,12 +188,13 @@ async function packing() {
     };
     return { ...created, quiet, nudged };
   };
-  return { db, blobs, errors, finished, failed, add, row, stored, exporter, wait: (ms: number) => (clock += ms) };
+  return { db, blobs, errors, finished, failed, add, leave, row, stored, exporter, wait: (ms: number) => (clock += ms) };
 }
 
-async function heldOperations(): Promise<number[]> {
+async function heldOperations(leftBefore: string[] = []): Promise<number[]> {
   const on = await packing();
   const { id } = await on.add(1);
+  await on.leave(id, leftBefore);
   const held: number[] = [];
   const holds = new Set<number>();
   const exporter = on.exporter({
@@ -325,6 +329,53 @@ describe("a store that fails while an export is packed", () => {
     expect(on.errors).toHaveLength(1);
     await complete(on, id);
   });
+});
+
+it("leaves the parts of the process that took an export over alone, whichever call the first one stalled in", async () => {
+  const leftBefore = ["earlier/0", "earlier/1"];
+  const stalling = await heldOperations(leftBefore);
+  expect(stalling.length).toBeGreaterThan(8);
+  for (const at of stalling) {
+    const on = await packing();
+    const { id } = await on.add(1);
+    await on.leave(id, leftBefore);
+    const other = on.exporter();
+    let tookOver = false;
+    const stalled = on.exporter({
+      before: async (operation) => {
+        if (operation !== at) return;
+        on.wait(STUCK_MS + 1);
+        expectOk(await other.advance());
+        tookOver = (await on.row(id)).phase === "finished";
+      },
+    });
+    await stalled.nudged();
+    expect(tookOver, `at operation ${at}`).toBe(true);
+    const parts = (await on.row(id)).parts.map((part) => part.key);
+    expect(parts.length).toBeGreaterThan(1);
+    expect((await on.stored(id)).sort(), `at operation ${at}`).toEqual(parts.sort());
+    await complete(on, id);
+  }
+});
+
+it.each(["answers an error", "throws"] as const)("ends every export whose time is over when removing what they left behind fails, and removes it with a later sweep (the store %s)", async (fault) => {
+  const on = await packing();
+  const exports = [await on.add(1), await on.add(2)];
+  for (const { id } of exports) await on.leave(id, ["earlier/0"]);
+  const lines: Array<{ message: string; jobId: unknown; error: unknown }> = [];
+  const logger: Logger = { ...silentLogger, error: (message, data) => void lines.push({ message, jobId: data?.jobId, error: data?.error }) };
+  const transfer = await createTransferDefault(inParts, { db: on.db, blobs: on.blobs, events, logger, now: () => on.wait(0) });
+  const whole: Blobstore = { ...on.blobs };
+  on.blobs.remove = () => (fault === "throws" ? Promise.reject(new Error("the disk is gone")) : Promise.resolve(err(boundaryCast<BlobstoreError>(failure("TRANSIENT", "the disk is gone"), "host"))));
+  on.wait(10 ** 12);
+  expect(expectOk(await transfer.sweep())).toEqual({ removed: 0 });
+  for (const { id } of exports) expect(await on.row(id)).toMatchObject({ phase: "failed", busyAt: 0, exportLock: null, failure: { reason: "expired" } });
+  expect(lines).toEqual(exports.map(({ id }) => ({ message: "transfer/default: the export failed, and removing what it left behind failed; transfer.sweep removes it after exportTtlSeconds", jobId: id, error: expect.stringContaining("the disk is gone") as unknown })));
+  Object.assign(on.blobs, whole);
+  on.wait(inParts.exportTtlSeconds * 1000 + 1);
+  expect(expectOk(await transfer.sweep())).toEqual({ removed: 2 });
+  expect(expectOk(await on.blobs.list(inParts.prefix))).toEqual([]);
+  expect(expectOk(await on.db.count(ENTRIES, {}))).toBe(0);
 });
 
 const ENDS = [

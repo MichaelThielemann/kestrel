@@ -35,7 +35,12 @@ export function createAdvancing(logger: Logger | undefined, what: "jobs" | "expo
     afresh = false;
     failures = [];
     seen.clear();
-    const passed = await pass();
+    let passed: Awaited<ReturnType<typeof pass>> | undefined;
+    try {
+      passed = await pass();
+    } finally {
+      if (passed === undefined || isErr(passed)) failures.forEach(log);
+    }
     if (isErr(passed)) return passed;
     for (const id of resting.keys()) if (!seen.has(id)) resting.delete(id);
     if (passed.value.cut) nudge();

@@ -114,7 +114,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase }, { phase: "cancelled", finishedAt: at, updatedAt: at, busyAt: importing ? at : 0, ...(job.value.kind === "export" ? { expiresAt: at, runId: null, exportLock: null } : {}) });
       if (isErr(updated)) return updated;
       if (updated.value !== 1) return changedMeanwhile(db, jobId, "this request changed nothing");
-      const unsettled = importing ? await cancelEntries(db, jobId, now) : null;
+      const unsettled = importing ? await cancelEntries(db, jobId, now).catch((thrown: unknown) => thrown) : null;
       if (unsettled !== null) deps.logger?.error("transfer/default: the import was cancelled, and settling its entries failed; the next transfer.advance settles them", { jobId, ...errorData(unsettled) });
       const after = await db.findOne<JobRow>(JOBS, { id: jobId });
       return isErr(after) ? after : after.value === null ? err(failure("NOT_FOUND", "transfer/default: no such job")) : ok(after.value);

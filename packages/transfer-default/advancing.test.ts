@@ -17,6 +17,7 @@ describe("transfer/default passes over the running jobs", () => {
   let taken: string[];
   let lines: Array<{ message: string; error: unknown }>;
   let during: (id: string) => void;
+  let passFails: "answers" | "throws" | null;
   let advancing: ReturnType<typeof createAdvancing>;
 
   beforeEach(() => {
@@ -25,6 +26,7 @@ describe("transfer/default passes over the running jobs", () => {
     taken = [];
     lines = [];
     during = () => undefined;
+    passFails = null;
     const logger: Logger = { ...silentLogger, error: (message, data) => void lines.push({ message, error: data?.error }) };
     advancing = createAdvancing(logger, "jobs", async () => {
       for (const job of [...jobs]) {
@@ -36,7 +38,8 @@ describe("transfer/default passes over the running jobs", () => {
           return failed === undefined ? ok({ goesOn: false, took: 0 }) : err(failure("TRANSIENT", job.id));
         });
       }
-      return ok({ jobs: jobs.length, cut: false });
+      if (passFails === "throws") throw new Error("pass");
+      return passFails === null ? ok({ jobs: jobs.length, cut: false }) : err(failure("TRANSIENT", "pass"));
     });
   });
 
@@ -56,6 +59,19 @@ describe("transfer/default passes over the running jobs", () => {
     expect(await nudged()).toEqual(["full", "first", "busy", "second"]);
     expect(lines).toHaveLength(2);
     expect(lines).toEqual(expect.arrayContaining([expect.objectContaining({ message: WAITS_FOR_ADVANCE, error: "full" }), expect.objectContaining({ message: WAITS_FOR_ADVANCE })]));
+  });
+
+  it.each(["answers", "throws"] as const)("name the jobs that failed also when the store fails for all of them afterwards (it %s)", async (how) => {
+    jobs = [jobRow("full"), jobRow("busy")];
+    failing.set("full", "throws").set("busy", "throws");
+    passFails = how;
+    await nudged();
+    expect(lines.map(({ message }) => message)).toEqual([WAITS_FOR_ADVANCE, WAITS_FOR_ADVANCE, WAITS_FOR_ADVANCE]);
+    expect(lines.slice(0, 2).map(({ error }) => error)).toEqual(["full", "busy"]);
+    lines.length = 0;
+    const answered = await advancing.advance().then((result) => expectErr(result, "TRANSIENT").message, (error: unknown) => (error instanceof Error ? error.message : ""));
+    expect(answered).toBe("pass");
+    expect(lines.map(({ error }) => error)).toEqual(["full", "busy"]);
   });
 
   it("leave a failed job out until transfer.advance, which takes it again", async () => {

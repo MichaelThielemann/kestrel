@@ -129,14 +129,22 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
   const hold = { now, stuckMs, staysHeld: advancing.staysHeld };
   const archivePrefix = (jobId: string): string => `${config.prefix}uploads/${jobId}/`;
 
-  const removePrefix = async (prefix: string): Promise<KestrelError | null> => {
+  const keysOf = async (prefix: string, except?: string): Promise<Result<string[], KestrelError>> => {
     const listed = await blobs.list(prefix);
-    if (isErr(listed)) return listed.error;
-    for (const blob of listed.value) {
-      const removed = await blobs.remove(blob.key);
+    return isErr(listed) ? listed : ok(listed.value.flatMap(({ key }) => (except !== undefined && key.startsWith(except) ? [] : [key])));
+  };
+
+  const removeKeys = async (keys: readonly string[]): Promise<KestrelError | null> => {
+    for (const key of keys) {
+      const removed = await blobs.remove(key);
       if (isErr(removed)) return removed.error;
     }
     return null;
+  };
+
+  const removePrefix = async (prefix: string, except?: string): Promise<KestrelError | null> => {
+    const keys = await keysOf(prefix, except);
+    return isErr(keys) ? keys.error : removeKeys(keys.value);
   };
 
   const removeRead = async (jobId: string): Promise<KestrelError | null> => {
@@ -184,23 +192,17 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     return null;
   };
 
-  const removeOthers = async (jobId: string, keep: string): Promise<KestrelError | null> => {
-    const listed = await blobs.list(archivePrefix(jobId));
-    if (isErr(listed)) return listed.error;
-    for (const blob of listed.value) {
-      if (blob.key.startsWith(keep)) continue;
-      const removed = await blobs.remove(blob.key);
-      if (isErr(removed)) return removed.error;
-    }
-    return null;
-  };
-
   const pack = async (job: JobRow, plan: ExportPlan): Promise<KestrelError | null> => {
     const own = `${archivePrefix(job.id)}${randomUUID()}/`;
     const attempt: { packed?: Packed } = {};
     const done = await whileHeld(db, job, hold, async (_held, renew) => {
-      const left = await removeOthers(job.id, own);
-      if (left !== null) return err(left);
+      const left = await keysOf(archivePrefix(job.id), own);
+      if (isErr(left)) return left;
+      const still = await renew();
+      if (isErr(still)) return still;
+      if (!still.value) return ok({});
+      const removed = await removeKeys(left.value);
+      if (removed !== null) return err(removed);
       let beat = now();
       const alive = async (): Promise<Result<boolean, KestrelError>> => {
         if (now() - beat < stuckMs / 3) return ok(true);
@@ -230,7 +232,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     if (packed === undefined) return null;
     if (!done.value || "lost" in packed) return removePrefix(own);
     if ("refused" in packed) return afterFailing(job, packed.refused);
-    await cleanUp(job, "finished", async () => (await removeOthers(job.id, own)) ?? removeRead(job.id));
+    await cleanUp(job, "finished", async () => (await removePrefix(archivePrefix(job.id), own)) ?? removeRead(job.id));
     try {
       await events.emit("transfer.finished", { jobId: job.id, userId: job.userId, kind: "export", counts: packed.counts, failed: 0 });
     } catch (error) {

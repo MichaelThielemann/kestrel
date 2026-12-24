@@ -228,7 +228,9 @@ check verdict, the outcome (`created`, `updated`, `unchanged`, `skipped`, `faile
 the passes it ran, its attempts, the failure and the notes. A failure names the step and its `details.reason`; one of an
 entry that was started and left no outcome has the `reason` `no-outcome` or `attempts`. An
 entry whose write landed before its outcome was recorded counts as created, and in a migration says it may have
-been written by this job. `transfer.retry` schedules the failed entries of a finished job again.
+been written by this job. After a cancel nobody looks whether such a write landed: an entry that was to run again because
+its run was lost ends as `cancelled` with the `reason` `no-outcome`, and its document may be written.
+`transfer.retry` schedules the failed entries of a finished job again.
 
 `transfer.check` and `transfer.retry` take the job first and change its entries only then. When two requests meet, or one
 meets a `transfer.confirm`, the later one is answered `409` with the phase the job is in now, and has changed nothing. A

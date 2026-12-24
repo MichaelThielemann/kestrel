@@ -1951,10 +1951,13 @@ section and later are checked against the rule reference.
 - `transfer-default`: a finished export raises `transfer.finished` also when removing what it had read fails. The log line
   names `transfer.sweep`, which removes the rest after `exportTtlSeconds`, for a finished and for a failed export; it
   promised another try by `transfer.advance`, which passes over an export that has ended.
-- `transfer-default`: every entry of a cancelled import ends with an outcome. An entry stayed open when the cancel fell into
-  the planning, when its run failed for now or never reported back afterwards, or when the store failed during the cancel,
-  which was then answered with that failure although the import was cancelled. `transfer.advance` settles such entries now,
-  and the cancel is answered as done. An import cancelled before it was planned shows its entries as `cancelled`.
+- `transfer-default`: every entry of an import cancelled after its confirmation ends with an outcome; one cancelled before
+  that keeps the verdicts its check has so far and no outcomes. An entry stayed open when the cancel fell into the
+  planning, when its run failed for now or never reported back afterwards, or when the store failed during the cancel,
+  which was then answered with that failure although the import was cancelled. `transfer.advance` settles such entries
+  now, and the cancel is answered as done. An import cancelled before it was planned shows its entries as `cancelled`. An
+  entry that waited to run again because its run was lost is `cancelled` with the reason `no-outcome`, since its document
+  may be written.
 
 ## 6.1.0 – 2026-12-12
 

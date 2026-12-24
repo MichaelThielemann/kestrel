@@ -561,10 +561,10 @@ describe("a cancel while an import goes from step to step", () => {
     }
   });
 
-  it("is answered as done when the entries could not be settled at once, and says who settles them", async () => {
+  it.each(["answers an error", "throws"] as const)("is answered as done when the entries could not be settled at once, and says who settles them (the store %s)", async (fault) => {
     const on = await site();
     let refused = Number.NaN;
-    const process = await imported(on, { fault: (operation) => (operation === refused ? "answers an error" : null) });
+    const process = await imported(on, { fault: (operation) => (operation === refused ? fault : null) });
     await on.quiet(process);
     refused = process.operations() + 1;
     expect(expectOk(await process.transfer.cancel(on.job))).toMatchObject({ phase: "cancelled" });
@@ -593,6 +593,63 @@ describe("a cancel while an import goes from step to step", () => {
     const settled = process.operations();
     expectOk(await process.transfer.scheduler.advance());
     expect(process.operations()).toBe(settled);
+  });
+
+  it.each([
+    { what: "fails for now", end: { status: 503, outcome: "fail", code: "TRANSIENT", retryable: true }, ended: { state: "retrying" } },
+    { what: "wrote the document and left its references for later", end: { status: 200, outcome: "ok" }, ended: { state: "settled", outcome: "deferred", reason: null } },
+  ] as const)("leaves no entry open whose run $what at any moment of the transfer.advance that closes the import", async ({ end, ended }) => {
+    for (let endsAt = 0; ; endsAt++) {
+      const on = await site([[HOME, [ref("related", TEAM)]], [TEAM, [ref("parent", HOME)]]]);
+      const process = await imported(on);
+      await on.quiet(process);
+      const [raised] = on.queue.splice(0);
+      if (raised === undefined) throw new Error("an entry is raised");
+      const trigger = { kind: "event" as const, name: raised.name };
+      expect(expectOk(await process.transfer.scheduler.load("importCreatePage", trigger, raised.data, "slow"))).not.toHaveProperty("skipped");
+      expectOk(await process.transfer.cancel(on.job));
+      await on.quiet(process);
+      on.wait(STUCK_MS + 1);
+      const whole: Persistence = { ...on.db };
+      const slow = async (): Promise<EntryRow | null> => expectOk(await whole.findOne<EntryRow>(ENTRIES, { runId: "slow" }));
+      let calls = 0;
+      const meanwhile = async (): Promise<void> => {
+        if (calls++ !== endsAt) return;
+        const before = (await slow())?.state;
+        process.transfer.scheduler.runEnded({ runId: "slow", pipeline: "importCreatePage", trigger, at: START, ms: 1, ...end });
+        while ((await slow())?.state === "running") await new Promise((resolve) => setImmediate(resolve));
+        if (before === "running") expect(await slow()).toMatchObject(ended);
+      };
+      on.db.findMany = boundaryCast<Persistence["findMany"]>(async (...args: Parameters<Persistence["findMany"]>) => (await meanwhile(), whole.findMany(...args)), "host");
+      on.db.updateMany = async (...args) => (await meanwhile(), whole.updateMany(...args));
+      expectOk(await process.transfer.scheduler.advance());
+      await on.quiet(process);
+      Object.assign(on.db, whole);
+      if (calls <= endsAt) break;
+      if ((await on.jobRow()).busyAt === 0) expect(await open(on), `at call ${endsAt}`).toEqual([]);
+      expectOk(await process.transfer.scheduler.advance());
+      expect(await open(on), `at call ${endsAt}`).toEqual([]);
+      expect(await on.jobRow()).toMatchObject({ busyAt: 0 });
+    }
+  });
+
+  it("says of an entry whose run was lost before it that the entry was started, since its document may be written", async () => {
+    const on = await site([1, 2, 3].map((n): [string, FoundRef[]] => [page(n), []]));
+    const process = await imported(on);
+    await on.quiet(process);
+    const [lost, flaky] = on.queue.splice(0);
+    if (lost === undefined || flaky === undefined) throw new Error("three entries are raised");
+    const trigger = { kind: "event" as const, name: lost.name };
+    expect(expectOk(await process.transfer.scheduler.load("importCreatePage", trigger, lost.data, "lost"))).not.toHaveProperty("skipped");
+    on.wait(STUCK_MS + 1);
+    expectOk(await process.transfer.scheduler.advance());
+    expect((await on.rows()).map((row) => [row.state, row.attempts])).toEqual([["scheduled", 1], ["scheduled", 0], ["scheduled", 0]]);
+    const again = on.queue.find(({ data }) => data.entry === flaky.data.entry);
+    expect(expectOk(await process.transfer.scheduler.load("importCreatePage", trigger, again?.data ?? {}, "flaky"))).not.toHaveProperty("skipped");
+    process.transfer.scheduler.runEnded({ runId: "flaky", pipeline: "importCreatePage", trigger, at: START, ms: 1, status: 503, outcome: "fail", code: "TRANSIENT", retryable: true });
+    await on.quiet(process);
+    expectOk(await process.transfer.cancel(on.job));
+    expect((await on.rows()).map((row) => [row.state, row.outcome, row.reason, row.failure?.code])).toEqual([["settled", "cancelled", "no-outcome", undefined], ["settled", "cancelled", null, "TRANSIENT"], ["settled", "cancelled", null, undefined]]);
   });
 
   it("settles what a step that was under way changes after it, and waits for a run that began meanwhile", async () => {

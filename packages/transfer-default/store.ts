@@ -239,6 +239,10 @@ export interface JobRow extends Document {
   /** The waves the import planned, in the order it runs them; `null` before it planned and for an export. */
   waves?: number[] | null;
   planned: boolean;
+  /**
+   * While the job runs: when the process that changes its entries or packs it took it or last renewed its hold, `0` when none
+   * does. For a cancelled import: when it was cancelled, until every entry has ended and the import is closed with `0`.
+   */
   busyAt: number;
   summary: Summary | null;
   /** After the check pass of an import: how many entries an import with `conflictMode` `overwrite` writes over stored ones; `null` before it. */
