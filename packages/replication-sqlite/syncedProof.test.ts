@@ -18,9 +18,10 @@ const PLACED: PlacedRestore = { applied: { generation: "20251231T235900Z", nonce
 function memoryBlobs() {
   const stored = new Map<string, Uint8Array>();
   const written: string[] = [];
-  const hooks: { refuses: (key: string) => boolean } = { refuses: () => false };
+  const hooks: { refuses: (key: string) => boolean; onPut: (key: string) => void } = { refuses: () => false, onPut: () => undefined };
   const blobs: Blobstore = {
     async put(key, data) {
+      hooks.onPut(key);
       if (hooks.refuses(key)) return err(failure("TRANSIENT", `the store answered 503 to ${key}`));
       stored.set(key, new Uint8Array(data));
       written.push(key);
@@ -71,6 +72,8 @@ function process(placedRestore: PlacedRestore | null = PLACED, memory = memoryBl
   return { ...memory, repl, clock, insert, proof, proofs, warnings, close };
 }
 
+const tookOf = async (run: ReturnType<typeof process>): Promise<number> => Number(Reflect.get(Object(await run.proof()), "durationMs"));
+
 describe("synced.json of a process that restored a placed generation", () => {
   it("is written at the end of every sync, also of one that ships nothing, and counts what the replica holds", async () => {
     const run = process();
@@ -86,10 +89,61 @@ describe("synced.json of a process that restored a placed generation", () => {
       expect(run.written.at(-1)).toSatisfy(isProof);
       const status = await run.repl.status();
       const listed = expectOk(await listReplica(run.blobs, PREFIX)).points.filter((point) => point.generation === status.generation && point.kind === "wal");
-      expect(await run.proof()).toEqual({ lineage: status.lineage, lastFrame: status.shippedFrames, segments: listed.length, at: run.clock.at });
+      expect(await run.proof()).toEqual({ lineage: status.lineage, lastFrame: status.shippedFrames, segments: listed.length, at: run.clock.at, durationMs: await tookOf(run) });
     }
     expect(run.proofs()).toBe(5);
     expect([...run.stored.keys()].filter(isProof)).toHaveLength(1);
+  });
+
+  describe("the time the sync took", () => {
+    const elapsing = (): { by: (ms: number) => void } => {
+      const real = performance.now.bind(performance);
+      let added = 0;
+      vi.spyOn(performance, "now").mockImplementation(() => real() + added);
+      return { by: (ms) => void (added += ms) };
+    };
+
+    it.each([
+      ["a slow segment", ".wal", 1],
+      ["a slow snapshot", "/snapshot.db", 1],
+      ["a slow acknowledgement of the restore", "/applied.json", 0],
+    ])("counts %s", async (_what, slow, before) => {
+      const run = process(PLACED, memoryBlobs(), START, { snapshotSeconds: 60 });
+      const elapse = elapsing();
+      for (let sync = 0; sync < before; sync++) expectOk(await run.repl.sync());
+      let waited = 0;
+      run.hooks.onPut = (key) => {
+        if (!key.endsWith(slow)) return;
+        elapse.by(45_000);
+        waited += 45_000;
+      };
+      run.clock.at += 2 * MINUTE;
+      run.insert();
+      expectOk(await run.repl.sync());
+      expect(run.proofs()).toBe(before + 1);
+      const took = await tookOf(run);
+      expect(waited).toBeGreaterThan(0);
+      expect(Number.isSafeInteger(took)).toBe(true);
+      expect(took).toBeGreaterThanOrEqual(waited);
+      expect(took).toBeLessThan(waited + 20_000);
+    });
+
+    it("is measured from the start of each sync, and not by the wall clock, which may be set while it runs", async () => {
+      const run = process();
+      const elapse = elapsing();
+      expectOk(await run.repl.sync());
+      elapse.by(MINUTE);
+      run.hooks.onPut = (key) => {
+        if (!key.endsWith(".wal")) return;
+        elapse.by(30_000);
+        run.clock.at -= HOUR;
+      };
+      run.insert();
+      expectOk(await run.repl.sync());
+      const took = await tookOf(run);
+      expect(took).toBeGreaterThanOrEqual(30_000);
+      expect(took).toBeLessThan(50_000);
+    });
   });
 
   it("is no restore point", async () => {

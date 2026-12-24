@@ -28,18 +28,20 @@ async function lagCause(ctx: UpdateContext, startedOn: StartedOn, clock: ServerC
   const newest = Math.max(...own.flatMap((g) => [...(g.snapshot === null ? [] : [g.snapshot]), ...g.segments]).map((info) => info.lastModified));
   if (!Number.isFinite(newest)) return new OpsError(fixedText`the running release has written no generation of its own into the replica ${until}, so the replica shows nothing of what it saved`, 1, prefix);
   const newestOwn = own.at(-1);
-  const synced = newestOwn === undefined ? { at: null, cause: null } : await readSyncedProof(ctx.app, prefix, newestOwn);
+  const synced = newestOwn === undefined ? { at: null, later: null, cause: null } : await readSyncedProof(ctx.app, prefix, newestOwn);
   if (synced.cause !== null) return synced.cause;
-  if (Math.max(newest, synced.at ?? 0) >= clock.now() - seconds * 1000) return null;
+  const shown = synced.at === null ? newest : Math.max(synced.at, synced.later ?? 0);
+  if (shown >= clock.now() - seconds * 1000) return null;
   if (synced.at !== null) return new OpsError(fixedText`the last complete sync of the running release that the replica shows is from ${literal(new Date(synced.at).toISOString())}, more than ${seconds} s ago (update.syncWindowSeconds), so the replica does not show whether anything was saved since`, 1, prefix);
   return new OpsError(fixedText`the newest object of the running release in the replica is from ${literal(new Date(newest).toISOString())}, more than ${seconds} s ago (update.syncWindowSeconds); a release that saves nothing writes no object either, so the replica does not show whether anything was saved since`, 1, prefix);
 }
 
 /**
  * Whether the replica shows what the release that started on `startedOn` wrote until now. While an instance runs, that
- * needs its `applied.json` and a snapshot, a segment or a {@link readSyncedProof | proof of a sync} of a generation of its
- * own no older than `update.syncWindowSeconds` by the store's clock. A proof that the replica contradicts or that cannot be
- * read is a reason of its own, whatever else is recent. With `wait` it reads again until that window ended or no instance
+ * needs its `applied.json` and, no older than `update.syncWindowSeconds` by the store's clock, a snapshot or a segment of a
+ * generation of its own. Where the newest generation holds a {@link readSyncedProof | proof of a sync}, the start of that
+ * sync counts instead, and beside it only a segment the proof does not count yet. A proof that the replica contradicts or
+ * that cannot be read is a reason of its own, whatever else is recent. With `wait` it reads again until that window ended or no instance
  * runs any more, since a release syncs only at the interval of `replication.sync`.
  */
 export async function replicaLag(ctx: UpdateContext, startedOn: StartedOn, wait: boolean): Promise<ReplicaLag> {

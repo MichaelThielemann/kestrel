@@ -51,7 +51,7 @@ describe("whether the replica of a running release is current", () => {
     place(`${STARTED_ON.generation}/applied.json`, { ...STARTED_ON, restoredAt: 1 }, 119 * MINUTE);
     place(`${OWN}/snapshot.db`, "snapshot", 119 * MINUTE);
     segment(0, 119 * MINUTE);
-    const proof = (counts: object | string, age: number): void => place(`${OWN}/synced.json`, typeof counts === "string" ? counts : { lineage: 1, lastFrame: 4, segments: 1, at: NOW - age, ...counts }, age);
+    const proof = (counts: object | string, age: number): void => place(`${OWN}/synced.json`, typeof counts === "string" ? counts : { lineage: 1, lastFrame: 4, segments: 1, at: NOW - age, durationMs: 200, ...counts }, age);
     const lag = async (): Promise<string | null> => (await replicaLag({ ...ctx, app: store, clock: options.clock ?? (() => NOW) }, STARTED_ON, false)).cause?.message ?? null;
     return { bucket, place, segment, proof, lag };
   }
@@ -66,7 +66,7 @@ describe("whether the replica of a running release is current", () => {
   it("is judged by when the store took the record, not by the time the app wrote into it", async () => {
     const run = await replica();
     run.proof({ at: NOW }, 10 * MINUTE);
-    expect(await run.lag()).toBe("the last complete sync of the running release that the replica shows is from 2026-01-02T11:50:00.000Z, more than 120 s ago (update.syncWindowSeconds), so the replica does not show whether anything was saved since");
+    expect(await run.lag()).toBe("the last complete sync of the running release that the replica shows is from 2026-01-02T11:49:59.800Z, more than 120 s ago (update.syncWindowSeconds), so the replica does not show whether anything was saved since");
     run.proof({ at: 1 }, 30 * SECOND);
     expect(await run.lag()).toBeNull();
   });
@@ -86,6 +86,13 @@ describe("whether the replica of a running release is current", () => {
     ["with a fraction of a frame", { lastFrame: 0.5 }],
     ["with a negative lineage", { lineage: -1 }],
     ["with more segments than a number can count", { segments: 1e300 }],
+    ["without the time the sync took", { durationMs: undefined }],
+    ["with a text as the time the sync took", { durationMs: "200" }],
+    ["with a negative time the sync took", { durationMs: -1 }],
+    ["with a fraction of a millisecond", { durationMs: 0.5 }],
+    ["with a longer sync than the time a release writes such records", { durationMs: 24 * 60 * MINUTE + 1 }],
+    ["with a time the sync took that is no date before the store's", { durationMs: 9e15 }],
+    ["with an endless sync", JSON.stringify({ lineage: 1, lastFrame: 4, segments: 1, at: NOW, durationMs: 0 }).replace("\"durationMs\":0", "\"durationMs\":1e999")],
   ])("is not shown while the record is %s, even next to a recent segment", async (_what, content) => {
     const run = await replica();
     run.segment(0, 10 * SECOND);
@@ -127,10 +134,27 @@ describe("whether the replica of a running release is current", () => {
     expect(await run.lag()).toBe(`gen/${OWN}/synced.json contradicts the segments of its generation, so the replica does not show whether it holds everything the running release saved`);
   });
 
+  it("is judged by the start of the sync, since the record covers nothing that was saved while the sync ran", async () => {
+    const run = await replica();
+    run.proof({ durationMs: 90 * SECOND }, 25 * SECOND);
+    expect(await run.lag()).toBeNull();
+    run.proof({ durationMs: 90 * SECOND }, 35 * SECOND);
+    expect(await run.lag()).toContain("the last complete sync of the running release that the replica shows is from 2026-01-02T11:57:55.000Z, more than 120 s ago");
+  });
+
+  it("is not shown by a snapshot or a segment that a long sync wrote last, when the record counts them", async () => {
+    const run = await replica();
+    run.place(`${OWN}/snapshot.db`, "snapshot", 6 * SECOND);
+    run.segment(0, 5 * SECOND);
+    expect(await run.lag()).toBeNull();
+    run.proof({ durationMs: 5 * MINUTE }, 5 * SECOND);
+    expect(await run.lag()).toContain("the last complete sync of the running release that the replica shows is from 2026-01-02T11:54:55.000Z");
+  });
+
   it("is shown when a segment came after the record, which counts only up to its own time", async () => {
     const run = await replica();
     run.segment(1, 5 * SECOND);
-    run.proof({}, 60 * SECOND);
+    run.proof({}, 10 * MINUTE);
     expect(await run.lag()).toBeNull();
   });
 

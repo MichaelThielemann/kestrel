@@ -1,12 +1,16 @@
 import { OpsError } from "../errors.ts";
 import { parseJsonOrNull } from "../layout.ts";
 import { fixedText, literal } from "../redact.ts";
-import { countsFrom, listGenerations, markerKey, type Generation } from "../replica.ts";
+import { listGenerations, markerKey, syncedProofFrom, type Generation } from "../replica.ts";
 import type { ObjectStore } from "../store.ts";
 
-/** What {@link readSyncedProof} found: when the store took the proof, null when the generation has none; or in `cause` why the replica does not hold what it counts. */
+/** What {@link readSyncedProof} found. */
 export interface ProvenSync {
+  /** When the sync began that wrote the proof, by the store's clock; null when the generation has none. */
   at: number | null;
+  /** When the store took the newest segment that the proof does not count, since a later sync shipped it; null when there is none. */
+  later: number | null;
+  /** Why the replica does not hold what the proof counts, or null. */
   cause: OpsError | null;
 }
 
@@ -22,16 +26,17 @@ const shownOf = (generation: Generation, segments: number): number => new Set(ge
 /**
  * Reads the `synced.json` of `generation`, which a running app overwrites at the end of every complete sync, also of one
  * that ships nothing. It counts only when the listing shows every segment it names, listed once more when the first
- * listing lacks one, and when lineage and frames agree with these segments. The time is the store's; the one inside the
- * file comes from the app's clock and decides nothing.
+ * listing lacks one, and when lineage and frames agree with these segments. It covers what was saved before its sync
+ * began, so its time is the one the store took it minus the duration the app measured; `at` inside the file comes from the
+ * app's wall clock and decides nothing.
  */
 export async function readSyncedProof(store: ObjectStore, prefix: string, generation: Generation): Promise<ProvenSync> {
   const listed = generation.files["synced.json"];
-  if (listed === undefined) return { at: null, cause: null };
+  if (listed === undefined) return { at: null, later: null, cause: null };
   const file = literal(`gen/${generation.name}/synced.json`);
-  const refused = (what: string): ProvenSync => ({ at: null, cause: new OpsError(what, 1, `gen/${generation.name}`) });
+  const refused = (what: string): ProvenSync => ({ at: null, later: null, cause: new OpsError(what, 1, `gen/${generation.name}`) });
   const data = await store.get(markerKey(prefix, generation.name, "synced"));
-  const proof = data === null ? null : countsFrom(parseJsonOrNull(data));
+  const proof = data === null ? null : syncedProofFrom(parseJsonOrNull(data));
   if (proof === null) return refused(fixedText`${file} cannot be read as the record of a sync, so the replica does not show whether it holds everything the running release saved`);
   const complete = shownOf(generation, proof.segments) === proof.segments ? generation : ((await listGenerations(store, prefix)).find((g) => g.name === generation.name) ?? generation);
   const shown = shownOf(complete, proof.segments);
@@ -41,5 +46,6 @@ export async function readSyncedProof(store: ObjectStore, prefix: string, genera
     return seq < proof.segments && (lineage > proof.lineage || (lineage === proof.lineage && proof.lastFrame === 0 && segment.size > WAL_HEADER_BYTES));
   });
   if (contradicted) return refused(fixedText`${file} contradicts the segments of its generation, so the replica does not show whether it holds everything the running release saved`);
-  return { at: listed.lastModified, cause: null };
+  const later = complete.segments.filter((segment) => positionOf(segment.key).seq >= proof.segments).map((segment) => segment.lastModified);
+  return { at: listed.lastModified - proof.durationMs, later: later.length === 0 ? null : Math.max(...later), cause: null };
 }

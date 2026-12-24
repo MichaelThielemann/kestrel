@@ -899,15 +899,18 @@ serves.
 
 A sync on which nothing was saved ships nothing, so a release that nobody uses leaves no newer snapshot or segment. For 24
 hours after a start on a promoted or restored generation, the replication therefore overwrites the object
-`gen/<generation>/synced.json` at the end of every complete sync. The tool takes its age from the store and compares what it
-counts with the listing. It shows the state up to that sync only: what is saved after it is found by the comparison after
-the stop.
+`gen/<generation>/synced.json` at the end of every complete sync. It counts the segments and holds how long the sync took.
+The tool compares the count with the listing and takes the time the store keeps for the object minus that duration, so the
+age is the one of the start of the sync. Where the newest generation holds the object, only a segment that it does not
+count yet can be more recent. It shows the state up to that start only: what is saved after it is found by the comparison
+after the stop.
 
 - With a sync every minute this is at most 1,440 `PUT` requests for each update, rollback or restore, less than one cent at
-  0.005 USD for 1,000 requests. In a bucket that keeps versions, each of them leaves a version of about 70 bytes. Nothing
+  0.005 USD for 1,000 requests. In a bucket that keeps versions, each of them leaves a version of about 90 bytes. Nothing
   is written after the 24 hours.
-- An object that cannot be read, that counts a segment the listing lacks or that contradicts the segments is no proof: the
-  run is held and the rollback by hand asks `stale-replica`, also while a segment is recent.
+- An object that cannot be read, that does not say how long its sync took, that counts a segment the listing lacks or that
+  contradicts the segments is no proof: the run is held and the rollback by hand asks `stale-replica`, also while a segment
+  is recent.
 - When the store refuses only this object, the app logs one warning and its syncs go on. An automatic rollback is then held
   unless something else reached the replica within the window.
 - Releases before 7 write no proof, and neither does a release after the 24 hours or after a restart that found the restore

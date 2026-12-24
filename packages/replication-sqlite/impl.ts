@@ -284,7 +284,7 @@ export function restoreMarker(file: string): string {
 
 export { checksumDocument, checksumKey, signingOf, UNSIGNED_RESTORE, verifyChecksum, type ChecksumError, type Signing } from "./checksum.ts";
 export { LISTING_REUSE_MS } from "./listingCache.ts";
-export type { SyncedProof } from "./syncedProof.ts";
+export { SYNCED_PROOF_MS, type SyncedProof } from "./syncedProof.ts";
 
 /** What {@link restoreFromBlobs} rebuilt. */
 export interface RestoredReplica {
@@ -1069,7 +1069,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       if (isErr(snap)) return snap;
       if (snap.value === null) return err(CLOSED);
     }
-    const t = now();
+    const [t, began] = [now(), performance.now()];
     const shipped = await shipNewFrames();
     if (isErr(shipped)) return shipped;
     const marked = await markFirstSync(snapshotTaken, shipped.value.frames);
@@ -1103,7 +1103,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     watchSyncLag();
     if (generation === null) throw new Error("replication/sqlite: sync ended without a generation");
     const proves = options.placedRestore !== undefined && now() - startedAt < SYNCED_PROOF_MS && written && !stopping && !(acknowledging && placedRestore !== null);
-    if (proves) await prove(markerKey(config.prefix, generation, "synced"), { lineage, lastFrame: cursor?.frame ?? 0, segments: seq, at: t });
+    if (proves) await prove(markerKey(config.prefix, generation, "synced"), { lineage, lastFrame: cursor?.frame ?? 0, segments: seq, at: t }, began);
     return ok({ generation, shippedBytes, frames, checkpointed, pruned: pruned.value });
   };
   const sealNow = async (): Promise<Result<(Seal & { generation: string }) | null, BlobstoreError>> => {
