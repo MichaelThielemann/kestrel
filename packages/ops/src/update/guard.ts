@@ -160,14 +160,14 @@ interface StoppedState {
   unreadable: boolean;
 }
 
-/** The refusal of a rollback nobody answers for after a stop that left the replica with the seal of an earlier stop only. */
-export class EarlierSeal extends OpsError {}
+/** The refusal of a rollback nobody answers for after a stop that left no seal of its own, so the replica does not prove the last state of the release. */
+export class UnprovenEnd extends OpsError {}
 
 async function refuseUnsealed(ctx: UpdateContext, seal: SealReport): Promise<void> {
   if (seal.state !== "unsealed") return;
   for (const line of (await ctx.target.stopEvidence?.()) ?? []) ctx.out.warn(line);
-  if (seal.seal !== null) throw new EarlierSeal(fixedText`the replica still shows the seal of ${isoOf(seal.seal.at)}, which was there before this stop, and the release left no other, so what it saved after that is not known and in no backup`, 1, `gen/${seal.generation}`);
-  throw new OpsError(fixedText`the release left no seal when it stopped, so what it saved after its last shipped segment of ${isoOf(seal.lastFrameAt)} is not known and in no backup`, 1, `gen/${seal.generation}`);
+  if (seal.seal !== null) throw new UnprovenEnd(fixedText`the replica still shows the seal of ${isoOf(seal.seal.at)}, which was there before this stop, and the release left no other, so what it saved after that is not known and in no backup`, 1, `gen/${seal.generation}`);
+  throw new UnprovenEnd(fixedText`the release left no seal when it stopped, so what it saved after its last shipped segment of ${isoOf(seal.lastFrameAt)} is not known and in no backup`, 1, `gen/${seal.generation}`);
 }
 
 async function showsNoSync(ctx: UpdateContext, run: UpdateRun, seal: SealReport): Promise<boolean> {

@@ -1664,8 +1664,8 @@ section and later are checked against the rule reference.
   stopped in order while the deploy verified it, as a platform ends an instance that fails its health check, is still
   rolled back; the message names the time of its seal and says that what another instance saved after it, before its
   first sync, is in no backup. While such another instance runs, the rollback waits for its first sync, and without one
-  within `update.syncWindowSeconds` the run is held without a stop. When the replica shows only that seal after the stop,
-  the run is held and `update status` names `update rollback`.
+  within `update.syncWindowSeconds` the run is held without a stop. After a stop that left no seal of its own, the message
+  and `update status` name `update rollback` first: `update resume` helps only when the release starts again and stays up.
 - `ops`: a clock more than 30 s off or a damaged cutover backup holds a run whose verification failed as `halted`. The run
   read `rolling-back`: no command could end it while the backup stayed damaged, and every later deploy was refused. Now
   `update resume` verifies the release again, and a release that passes can be accepted. The hint for a missing or damaged

@@ -5,7 +5,7 @@ import { Interrupted } from "../interrupt.ts";
 import { fixedText, literal } from "../redact.ts";
 import { leavesReplicaOpen, MAX_SKEW_MS } from "../replica.ts";
 import { isClockRefusal } from "../serverTime.ts";
-import { checkCutover, EarlierSeal, guardRollback, newReleaseStart, scopeOf, writtenSince } from "./guard.ts";
+import { checkCutover, guardRollback, newReleaseStart, scopeOf, UnprovenEnd, writtenSince } from "./guard.ts";
 import { readUpdateRun } from "./journal.ts";
 import { outcomeOf } from "./outcome.ts";
 import { previousReleaseStart, startedPrevious } from "./previousStart.ts";
@@ -28,7 +28,7 @@ const discards = (ctx: UpdateContext): string => fixedText`update rollback ${sco
 
 const keeps = (ctx: UpdateContext): string => fixedText`update resume ${scopeOf(ctx)} verifies the release again, and once that passes, update accept ${scopeOf(ctx)} keeps what it wrote`;
 
-const givesUp = (ctx: UpdateContext): string => fixedText`update rollback ${scopeOf(ctx)} goes back once "unsealed-stop" is answered with "accept", which gives up what was saved after that seal; it reports what else it discards and takes a safety backup before it rolls back`;
+const unprovenNext = (ctx: UpdateContext): string => fixedText`update rollback ${scopeOf(ctx)} goes back once "unsealed-stop" is answered with "accept", which gives up what was saved after that time; it reports what else it discards and takes a safety backup before it rolls back; update resume ${scopeOf(ctx)} helps when the release starts now and stays up: it verifies the release again, and once that passes, update accept ${scopeOf(ctx)} keeps what it wrote`;
 
 function blocked(ctx: UpdateContext, cause: unknown): RollbackHold {
   const scope = scopeOf(ctx);
@@ -178,14 +178,14 @@ export async function rollBackAutomatically(ctx: UpdateContext, failed: FailedRu
     const guard = await guardRollback(ctx, run, manifest, "backup");
     if (!guard.ok) {
       const scope = scopeOf(ctx);
-      const earlier = guard.cause instanceof EarlierSeal;
-      if (guard.runs) await record({ resumable: !earlier });
+      const unproven = guard.cause instanceof UnprovenEnd;
+      if (guard.runs) await record({ resumable: !unproven });
       const next = !guard.runs
         ? failed.verdict === null
           ? discards(ctx)
           : fixedText`update resume ${scope} asks before it discards what the release wrote and takes a safety backup before it rolls back`
-        : earlier
-          ? fixedText`${givesUp(ctx)}; ${keeps(ctx)}`
+        : unproven
+          ? unprovenNext(ctx)
           : fixedText`${guard.wrote ? keeps(ctx) : fixedText`update resume ${scope} verifies the release again and rolls it back when that fails and it wrote nothing`}; ${discards(ctx)}`;
       return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`${what} and the automatic rollback did not begin: ${guard.message}; ${next}`, guard.cause);
     }

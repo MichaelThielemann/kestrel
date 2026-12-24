@@ -88,11 +88,11 @@ async function sealTime(h: UpdateHarness, backupId: string | undefined): Promise
 
 const stops = (h: UpdateHarness): number => h.target.actions.filter((action) => action === "stop").length;
 
-async function expectHeld(h: UpdateHarness, ctx: UpdateContext, outcome: UpdateOutcome): Promise<void> {
+async function expectHeld(h: UpdateHarness, ctx: UpdateContext, outcome: UpdateOutcome, next: "resume" | "rollback" = "resume"): Promise<void> {
   expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
   expect((await h.target.status()).state).toBe("started");
   expect(h.target.release.runtime).toBe("7.0.0");
-  expect(nextCommand(await readUpdateRun(ctx, ctx.run.id), "update deploy")).toBe(`kestrel update resume --env prod --run ${ctx.run.id}`);
+  expect(nextCommand(await readUpdateRun(ctx, ctx.run.id), "update deploy")).toBe(`kestrel update ${next} --env prod --run ${ctx.run.id}`);
 }
 
 describe("the automatic rollback inside the deploy that started the release", { timeout: 60_000 }, () => {
@@ -339,8 +339,8 @@ describe("the automatic rollback inside the deploy that started the release", { 
         return FAILED;
       }, {}, answers);
       const outcome = await deploy(ctx);
-      await expectHeld(h, ctx, outcome);
-      expect(outcome.message).toMatch(/: the release left no seal when it stopped, so what it saved after its last shipped segment of \d{4}-\S+Z is not known and in no backup; the app was started again; update resume --env prod/);
+      await expectHeld(h, ctx, outcome, "rollback");
+      expect(outcome.message).toMatch(/: the release left no seal when it stopped, so what it saved after its last shipped segment of \d{4}-\S+Z is not known and in no backup; the app was started again; update rollback --env prod \S+ \S+ goes back once "unsealed-stop" is answered with "accept"/);
       expect(h.output.warn.join("\n")).toContain("stand-in platform: no events");
       expect(await safetyBackups(h)).toEqual([]);
     });

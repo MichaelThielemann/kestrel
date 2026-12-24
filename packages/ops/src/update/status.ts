@@ -72,7 +72,7 @@ export function stoppedAfterRollback(ctx: Pick<UpdateContext, "envName">, what: 
  * releases did not end, `update resume`. `update resume` is named only for a run it continues; a `rolling-back` run
  * whose rollback did not begin and that `update resume` does not roll back needs `update rollback`, and so does a run
  * held after a failed verification because the replica cannot be read while no instance runs, or because the stop left
- * only the seal of an earlier one. Any other held run needs `update resume`, which verifies the release again and loses
+ * no seal of its own. Any other held run needs `update resume`, which verifies the release again and loses
  * nothing.
  */
 export function nextCommand(run: UpdateRun, command: string): string | null {

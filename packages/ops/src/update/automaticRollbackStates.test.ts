@@ -126,7 +126,7 @@ async function outcomeOf(command: Command, release: Release, saved: Saved): Prom
     const [end = ""] = told;
     expect(outcome, outcome.message).toMatchObject(end.startsWith("rolls back") ? { exitCode: UPDATE_EXIT.rolledBack, state: "rolled-back" } : { exitCode: UPDATE_EXIT.refused, state: "halted" });
     expect(s.h.target.release.runtime).toBe(end.startsWith("rolls back") ? "6.0.0" : "7.0.0");
-    if (!end.startsWith("rolls back")) expect(nextCommand(await readUpdateRun(ctx, runId), "update deploy")).toBe(`kestrel update ${end === EARLIER ? "rollback" : "resume"} --env prod --run ${runId}`);
+    if (!end.startsWith("rolls back")) expect(nextCommand(await readUpdateRun(ctx, runId), "update deploy")).toBe(`kestrel update ${end === EARLIER || end === UNSEALED ? "rollback" : "resume"} --env prod --run ${runId}`);
     if (end.startsWith("holds")) expect(s.h.target.actions).toHaveLength(stops);
     if (end.startsWith("starts")) expect(s.h.target.actions.slice(stops)).toEqual(["stop", "start"]);
     return end;
@@ -152,22 +152,27 @@ describe("the automatic rollback after a failed verification, by the command tha
     expect(await outcomeOf(command, release, saved)).toBe(EXPECTED[release][saved]?.[command]);
   });
 
-  it("names update rollback and the answer it needs first when a later command finds only the seal of the stop in order, and goes back with it", { timeout: 60_000 }, async () => {
+  it.each([
+    ["keeps stopping in order", true, /the replica still shows the seal of \S+Z, which was there before this stop, and the release left no other, so what it saved after that is not known and in no backup$/],
+    ["keeps crashing", false, /the release left no seal when it stopped, so what it saved after its last shipped segment of \S+Z is not known and in no backup$/],
+  ])("names update rollback and the answer it needs first for a release that %s, and goes back with it", { timeout: 60_000 }, async (_what, teardown, why) => {
     const s = await createScenario({ from: { renders: false }, to: { renders: false }, update: { syncWindowSeconds: 30, sealTimeoutSeconds: 1 } });
     try {
       const { ctx, runId } = await deployUntil(s, "start");
       expect(await concludeVerify(ctx, "deploy", UNKNOWN)).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
       const scope = `--env prod --run ${runId}`;
       for (let round = 0; round < 2; round++) {
-        await s.h.target.endInstance(true);
+        await s.h.target.endInstance(teardown);
         const later = await continueRun(s, runId, "update resume");
         later.ctx.steps = { ...later.ctx.steps, verify: async () => FAILED };
         const held = await resume(later.ctx, later.run);
         expect(held).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
-        expect(held.message.slice(held.message.indexOf("; the app was started again; "))).toBe(`; the app was started again; update rollback ${scope} goes back once "unsealed-stop" is answered with "accept", which gives up what was saved after that seal; it reports what else it discards and takes a safety backup before it rolls back; update resume ${scope} verifies the release again, and once that passes, update accept ${scope} keeps what it wrote`);
+        const [reason = "", next] = held.message.split("; the app was started again; ");
+        expect(reason).toMatch(why);
+        expect(next).toBe(`update rollback ${scope} goes back once "unsealed-stop" is answered with "accept", which gives up what was saved after that time; it reports what else it discards and takes a safety backup before it rolls back; update resume ${scope} helps when the release starts now and stays up: it verifies the release again, and once that passes, update accept ${scope} keeps what it wrote`);
         expect(nextCommand(await readUpdateRun(ctx, runId), "update deploy")).toBe(`kestrel update rollback ${scope}`);
       }
-      await s.h.target.endInstance(true);
+      await s.h.target.endInstance(teardown);
       const byHand = await continueRun(s, runId, "update rollback");
       const back = await rollbackCommand(byHand.ctx, byHand.run);
       expect(back, back.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "rolled-back" });
