@@ -5662,6 +5662,7 @@
         ],
         "input": {
           "type": "object",
+          "additionalProperties": true,
           "properties": {
             "expectedNewerGeneration": {
               "type": [
@@ -43550,6 +43551,7 @@
             ],
             "input": {
               "type": "object",
+              "additionalProperties": true,
               "properties": {
                 "expectedNewerGeneration": {
                   "type": [

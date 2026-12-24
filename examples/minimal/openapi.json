@@ -13433,6 +13433,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": true,
                 "properties": {
                   "expectedNewerGeneration": {
                     "type": [
