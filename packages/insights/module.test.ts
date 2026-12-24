@@ -8,7 +8,8 @@ import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { validateSchema } from "@michaelthielemann/kestrel/schema";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
-import module, { configSchema, MANIFEST_SCHEMA } from "./module.ts";
+import { createInsights } from "./impl.ts";
+import module, { configSchema, MANIFEST_SCHEMA, STATS_SCHEMA } from "./module.ts";
 
 const deps: Deps = {
   get<T>(contract: Contract<T>): T {
@@ -47,7 +48,8 @@ describe("insights/default module steps via runPipeline", () => {
     const instance = await module.setup(configSchema.parse({}), deps);
     const res = await runPipeline(statsPipeline, {}, { modules: [{ module, instance }] });
     expect(res.status).toBe(200);
-    expect(res.result).toMatchObject({ runs: { active: 0, total: 0, failed: 0, errors: 0 }, pipelines: [], steps: [], events: [], ratelimit: [], recentFailures: [] });
+    expect(res.result).toMatchObject({ runs: { active: 0, total: 0, failed: 0, errors: 0 }, pipelines: [], steps: [], events: [], groups: [], recentFailures: [] });
+    expect(Object.keys(boundaryCast<object>(res.result, "json"))).not.toContain("ratelimit");
   });
 
   it("readManifest outside a booted instance is a wiring error", async () => {
@@ -215,6 +217,28 @@ describe("insights/default module steps via runPipeline", () => {
     expect(manifest.result).toMatchObject({ warnings: [{ code: "unwritten-optional-read", pipeline: "pass2", step: "probe2.pass", key: "typo", hint: "correct the key in the reads of the step, or add the module whose step writes it" }] });
     expect(validateSchema(MANIFEST_SCHEMA, manifest.result)).toEqual([]);
     await kestrel.stop();
+  });
+});
+
+function membersOf(schema: unknown): string[] {
+  const { properties, required } = boundaryCast<{ properties: Record<string, unknown>; required: string[] }>(schema, "json");
+  expect([...required].sort()).toEqual(Object.keys(properties).sort());
+  return Object.keys(properties).sort();
+}
+
+const schemaAt = (schema: unknown, ...path: string[]): unknown => path.reduce<unknown>((at, key) => boundaryCast<Record<string, unknown>>(at, "json")[key], schema);
+
+describe("insights stats schema", () => {
+  it("describes exactly the members stats() has of a pipeline, a step and a group", () => {
+    const insights = createInsights({ now: () => 0, processStartedAt: 0 });
+    insights.observer.runEnd!({ runId: "r", pipeline: "p", trigger: { kind: "cron", name: "nightly" }, at: 0, ms: 1, status: 200, outcome: "ok" });
+    insights.observer.stepEnd!({ runId: "r", pipeline: "p", step: "s", at: 0, ms: 1, status: 200, outcome: "ok" });
+    insights.observer.groupEnd!({ pipeline: "p", group: 1, at: 0, waitMs: 1, holdMs: 2, verdict: "commit" });
+    const stats = insights.stats();
+    expect(membersOf(STATS_SCHEMA)).toEqual(Object.keys(stats).sort());
+    for (const list of ["pipelines", "steps", "groups"] as const) expect(membersOf(schemaAt(STATS_SCHEMA, "properties", list, "items"))).toEqual(Object.keys(stats[list][0]!).sort());
+    expect(membersOf(schemaAt(STATS_SCHEMA, "properties", "groups", "items", "properties", "failed"))).toEqual(Object.keys(stats.groups[0]!.failed).sort());
+    expect(validateSchema(STATS_SCHEMA, stats)).toEqual([]);
   });
 });
 

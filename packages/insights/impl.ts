@@ -1,11 +1,11 @@
-import type { Detach, Introspection, Manifest, RunEndEvent, RunObserver, Unobserve } from "@michaelthielemann/kestrel";
-import type { EventStats, Insights, PipelineStats, RecentFailure, Stats, StepStats, Timing } from "@michaelthielemann/kestrel-contracts/insights2";
+import type { Detach, GroupEndEvent, Introspection, Manifest, RunEndEvent, RunObserver, Unobserve } from "@michaelthielemann/kestrel";
+import type { EventStats, GroupStats, Insights, PipelineStats, RecentFailure, Stats, StepStats, Timing } from "@michaelthielemann/kestrel-contracts/insights2";
 import { fixedWord } from "@michaelthielemann/kestrel-contracts/helpers/fixed-word";
 
 export interface InsightsOptions {
   /** Wall clock in epoch milliseconds for `generatedAt`, a pipeline's `lastAt` and a failure's `at`; `Date.now` by default. */
   now?: () => number;
-  /** Duration samples kept per pipeline and per step for the percentiles; counts are unbounded. */
+  /** Duration samples kept per pipeline, per step and per atomic group for the percentiles; counts and maxima cover every one. */
   sampleSize?: number;
   /** Failed runs kept per ring for `stats().recentFailures`: server-side failures (status 500 and above, any non-HTTP run) and the remaining failures each get a ring of this size, so the list holds up to twice this many; 0 turns both off. */
   recentFailureSize?: number;
@@ -62,11 +62,8 @@ class RecentFailures {
   }
 }
 
-class Series {
-  count = 0;
-  failed = 0;
-  errors = 0;
-  lastAt: number | null = null;
+class Durations {
+  maxMs = 0;
   private readonly samples: number[] = [];
   private next = 0;
   private readonly size: number;
@@ -75,11 +72,8 @@ class Series {
     this.size = size;
   }
 
-  record(ms: number, status: number, at: number): void {
-    this.count += 1;
-    if (status >= 400) this.failed += 1;
-    if (status >= 500) this.errors += 1;
-    this.lastAt = at;
+  record(ms: number): void {
+    if (ms > this.maxMs) this.maxMs = ms;
     if (this.samples.length < this.size) this.samples.push(ms);
     else {
       this.samples[this.next] = ms;
@@ -87,9 +81,60 @@ class Series {
     }
   }
 
-  timing(): Timing {
+  percentiles(): { p50Ms: number; p95Ms: number } {
     const sorted = [...this.samples].sort((a, b) => a - b);
-    return { count: this.count, failed: this.failed, errors: this.errors, p50Ms: percentile(sorted, 0.5), p95Ms: percentile(sorted, 0.95) };
+    return { p50Ms: percentile(sorted, 0.5), p95Ms: percentile(sorted, 0.95) };
+  }
+}
+
+class Series {
+  count = 0;
+  failed = 0;
+  errors = 0;
+  lastAt: number | null = null;
+  private readonly durations: Durations;
+
+  constructor(size: number) {
+    this.durations = new Durations(size);
+  }
+
+  record(ms: number, status: number, at: number): void {
+    this.count += 1;
+    if (status >= 400) this.failed += 1;
+    if (status >= 500) this.errors += 1;
+    this.lastAt = at;
+    this.durations.record(ms);
+  }
+
+  timing(): Timing {
+    return { count: this.count, failed: this.failed, errors: this.errors, ...this.durations.percentiles(), maxMs: this.durations.maxMs };
+  }
+}
+
+class Group {
+  private count = 0;
+  private rollbacks = 0;
+  private readonly failed = { begin: 0, commit: 0, rollback: 0, timeout: 0 };
+  private waitMaxMs = 0;
+  private readonly holds: Durations;
+  private readonly name: Pick<GroupStats, "pipeline" | "group">;
+
+  constructor(name: Pick<GroupStats, "pipeline" | "group">, size: number) {
+    this.name = name;
+    this.holds = new Durations(size);
+  }
+
+  record(e: GroupEndEvent): void {
+    this.count += 1;
+    if (e.verdict === "rollback") this.rollbacks += 1;
+    if (e.failed !== undefined) this.failed[e.failed] += 1;
+    if (e.waitMs > this.waitMaxMs) this.waitMaxMs = e.waitMs;
+    if (e.holdMs !== undefined) this.holds.record(e.holdMs);
+  }
+
+  stats(): GroupStats {
+    const { p50Ms, p95Ms } = this.holds.percentiles();
+    return { ...this.name, count: this.count, rollbacks: this.rollbacks, failed: { ...this.failed }, holdP50Ms: p50Ms, holdP95Ms: p95Ms, holdMaxMs: this.holds.maxMs, waitMaxMs: this.waitMaxMs };
   }
 }
 
@@ -106,6 +151,7 @@ export function createInsights(options: InsightsOptions = {}): InsightsDefault {
   const startedAt = options.processStartedAt ?? now() - Math.round(process.uptime() * 1000);
   const pipelines = new Map<string, Series>();
   const steps = new Map<string, { pipeline: string; step: string; series: Series }>();
+  const groups = new Map<string, Group>();
   const events = new Map<string, { count: number; lastAt: number | null }>();
   const failureSize = options.recentFailureSize ?? DEFAULT_RECENT_FAILURE_SIZE;
   const clientFailures = new RecentFailures(failureSize);
@@ -155,6 +201,15 @@ export function createInsights(options: InsightsOptions = {}): InsightsDefault {
       }
       entry.series.record(e.ms, e.status, now());
     },
+    groupEnd(e) {
+      const key = `${e.pipeline}\u0000${e.group}`;
+      let entry = groups.get(key);
+      if (!entry) {
+        entry = new Group({ pipeline: e.pipeline, group: e.group }, size);
+        groups.set(key, entry);
+      }
+      entry.record(e);
+    },
   };
 
   return {
@@ -184,7 +239,7 @@ export function createInsights(options: InsightsOptions = {}): InsightsDefault {
         pipelines: pipelineStats,
         steps: stepStats,
         events: eventStats,
-        ratelimit: [],
+        groups: [...groups.values()].map((group) => group.stats()).sort((a, b) => a.pipeline.localeCompare(b.pipeline) || a.group - b.group),
         recentFailures: [...clientFailures.list(), ...serverFailures.list()].sort((a, b) => b.seq - a.seq).map((entry) => entry.failure),
       };
     },

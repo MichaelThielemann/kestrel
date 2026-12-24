@@ -12,8 +12,17 @@ export interface InsightsFixture {
    * these three holding the text `probe-secret`, and the run has an identity of that id.
    */
   fail(requestId?: string, reason?: string): Promise<void>;
+  /**
+   * Runs the pipeline `groupPipeline` once, whose only atomic group the store ends with `verdict`, for the request
+   * `probe-secret` and with an identity of that id.
+   */
+  group(verdict: "commit" | "rollback"): Promise<void>;
+  groupPipeline: string;
 }
 
+const STATS_KEYS = ["events", "generatedAt", "groups", "pipelines", "process", "recentFailures", "runs", "steps"];
+const TIMING_KEYS = ["count", "errors", "failed", "maxMs", "p50Ms", "p95Ms"];
+const GROUP_KEYS = ["count", "failed", "group", "holdMaxMs", "holdP50Ms", "holdP95Ms", "pipeline", "rollbacks", "waitMaxMs"];
 const FAILURE_KEYS = ["at", "code", "message", "ms", "pipeline", "reason", "requestId", "runId", "status", "step", "trigger"];
 
 export function insightsContractTests(make: () => Promise<InsightsFixture>) {
@@ -43,7 +52,7 @@ export function insightsContractTests(make: () => Promise<InsightsFixture>) {
       expect(stats.pipelines).toEqual([]);
       expect(stats.steps).toEqual([]);
       expect(stats.events).toEqual([]);
-      expect(stats.ratelimit).toEqual([]);
+      expect(stats.groups).toEqual([]);
       expect(stats.recentFailures).toEqual([]);
       expect(stats.process.pid).toBe(process.pid);
       expect(stats.process.uptimeMs).toBeGreaterThanOrEqual(0);
@@ -58,7 +67,37 @@ export function insightsContractTests(make: () => Promise<InsightsFixture>) {
       expect(pipeline).toMatchObject({ count: 1 });
       expect(pipeline?.lastAt).toBeLessThanOrEqual(Date.now());
       expect(stats.steps.filter((s) => s.pipeline === f.pipeline).length).toBeGreaterThan(0);
-      for (const s of stats.steps) expect(s.p95Ms).toBeGreaterThanOrEqual(s.p50Ms);
+      for (const s of [...stats.steps, ...stats.pipelines]) {
+        expect(s.p95Ms).toBeGreaterThanOrEqual(s.p50Ms);
+        expect(s.maxMs).toBeGreaterThanOrEqual(s.p95Ms);
+      }
+    });
+
+    it("counts how the atomic groups of a pipeline ended and how long they held the store", async () => {
+      await f.group("commit");
+      await f.group("commit");
+      await f.group("rollback");
+      const { groups } = f.insights.stats();
+      expect(groups).toHaveLength(1);
+      const [group] = groups;
+      expect(group).toMatchObject({ pipeline: f.groupPipeline, group: 1, count: 3, rollbacks: 1, failed: { begin: 0, commit: 0, rollback: 0, timeout: 0 } });
+      expect(group!.waitMaxMs).toBeGreaterThanOrEqual(0);
+      expect(group!.holdP50Ms).toBeGreaterThanOrEqual(0);
+      expect(group!.holdP95Ms).toBeGreaterThanOrEqual(group!.holdP50Ms);
+      expect(group!.holdMaxMs).toBeGreaterThanOrEqual(group!.holdP95Ms);
+    });
+
+    it("names no run, no request and no user beside its counts and times, and has no further member", async () => {
+      await f.run();
+      await f.group("commit");
+      const stats = f.insights.stats();
+      expect(Object.keys(stats).sort()).toEqual(STATS_KEYS);
+      for (const p of stats.pipelines) expect(Object.keys(p).sort()).toEqual([...TIMING_KEYS, "lastAt", "name"].sort());
+      for (const s of stats.steps) expect(Object.keys(s).sort()).toEqual([...TIMING_KEYS, "pipeline", "step"].sort());
+      expect(stats.groups).toHaveLength(1);
+      expect(Object.keys(stats.groups[0]!).sort()).toEqual(GROUP_KEYS);
+      expect(Object.keys(stats.groups[0]!.failed).sort()).toEqual(["begin", "commit", "rollback", "timeout"]);
+      expect(JSON.stringify(stats)).not.toContain("probe-secret");
     });
 
     it("names the request and the reason of a failed run, and leaves the request out where there is none", async () => {

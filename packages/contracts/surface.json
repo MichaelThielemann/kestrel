@@ -93,11 +93,11 @@
       "changedIn": "Unreleased"
     },
     "insights2.contract.test.ts": {
-      "hash": "fc5f87feefe558974ac69b8f1765d4db35a4c3dc1ca236abfba28d99c97bd767",
+      "hash": "72ff489ca71495f5348b5fd230ba68170bb54156acf3145430e1a5b904736e8f",
       "addedIn": "Unreleased"
     },
     "insights2.ts": {
-      "hash": "ba510889fda9c0235125c7f2957f089e43be87b73e63efdc3798300dcff0397c",
+      "hash": "ae8c84f7fc4a5a3a31dab86bfd616997aa35af457484016f10be42c3b5d590ef",
       "addedIn": "Unreleased"
     },
     "knownDevice.ts": {

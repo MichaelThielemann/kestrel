@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { boot, defineModule, definePipeline, failure, silentLogger, type Kestrel } from "@michaelthielemann/kestrel";
+import { boot, defineModule, definePipeline, failure, silentLogger, type GroupEndEvent, type Kestrel } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import { ok } from "@michaelthielemann/kestrel/result";
@@ -18,7 +18,9 @@ const probe = defineModule({
   async setup() {
     return {};
   },
+  atomicScope: async (_instance, _info, body) => ({ kind: "settled", verdict: await body() }),
   steps: () => ({
+    keep: async (ctx: Context) => (ctx.query.refuse === "yes" ? ctx.fail("CONFLICT", "no") : ok(ctx)),
     pass: async (ctx: Context) => ok({ ...ctx, result: "ok" }),
     deny: async (ctx: Context) => ctx.fail("FORBIDDEN", "no"),
     identify: async (ctx: Context) => ok({ ...ctx, identity: { id: "probe-secret", claims: {} } }),
@@ -33,6 +35,7 @@ const probe = defineModule({
     },
   }),
   describe: () => ({
+    keep: { summary: "write inside a group", reads: [], writes: [], atomicSafe: true },
     pass: { summary: "pass", reads: [], writes: ["result"], output: { type: "string" } },
     deny: { summary: "deny", reads: [], writes: [] },
     identify: { summary: "sign a caller in", reads: [], writes: ["identity"] },
@@ -54,7 +57,7 @@ async function booted(): Promise<Kestrel> {
       http: null,
     },
     modules: { "./probe.ts": probe, "@michaelthielemann/kestrel-insights": module },
-    pipelines: [definePipeline({ name: "pass", steps: ["probe.pass"] }), definePipeline({ name: "deny", steps: ["probe.deny"] }), definePipeline({ name: "full", steps: ["probe.identify", "probe.full"] }), definePipeline({ name: "numbered", steps: ["probe.numbered"] }), definePipeline({ name: "boom", steps: ["probe.boom"] }), definePipeline({ name: "hold", steps: ["probe.hold"] })],
+    pipelines: [definePipeline({ name: "pass", steps: ["probe.pass"] }), definePipeline({ name: "deny", steps: ["probe.deny"] }), definePipeline({ name: "full", steps: ["probe.identify", "probe.full"] }), definePipeline({ name: "grouped", steps: ["probe.identify", { atomic: ["probe.keep"] }] }), definePipeline({ name: "numbered", steps: ["probe.numbered"] }), definePipeline({ name: "boom", steps: ["probe.boom"] }), definePipeline({ name: "hold", steps: ["probe.hold"] })],
     logger: silentLogger,
   });
 }
@@ -63,7 +66,14 @@ const http = { kind: "http" as const, name: "GET /pass" };
 
 insightsContractTests(async () => {
   const kestrel = await booted();
-  return { insights: boundaryCast<ReturnType<typeof createInsights>>(kestrel.contracts.get(module.provides[0]!), "host"), run: async () => void (await kestrel.run("pass", { trigger: http })), pipeline: "pass", fail: async (requestId, reason) => void (await kestrel.run("full", { trigger: http, query: reason === undefined ? {} : { reason }, ...(requestId === undefined ? {} : { headers: { "x-request-id": requestId } }) })) };
+  return {
+    insights: boundaryCast<ReturnType<typeof createInsights>>(kestrel.contracts.get(module.provides[0]!), "host"),
+    run: async () => void (await kestrel.run("pass", { trigger: http })),
+    pipeline: "pass",
+    fail: async (requestId, reason) => void (await kestrel.run("full", { trigger: http, query: reason === undefined ? {} : { reason }, ...(requestId === undefined ? {} : { headers: { "x-request-id": requestId } }) })),
+    group: async (verdict) => void (await kestrel.run("grouped", { trigger: http, query: verdict === "rollback" ? { refuse: "yes" } : {}, headers: { "x-request-id": "probe-secret" } })),
+    groupPipeline: "grouped",
+  };
 });
 
 describe("percentile", () => {
@@ -108,7 +118,7 @@ describe("insights aggregation", () => {
     clock = 1005;
     insights.observer.runEnd!({ runId: "r", pipeline: "p", trigger: http, at: 1000, ms: 5, status: 200, outcome: "ok" });
     expect(insights.stats().runs).toEqual({ active: 0, total: 1, failed: 0, errors: 0 });
-    expect(insights.stats().pipelines[0]).toEqual({ name: "p", count: 1, failed: 0, errors: 0, p50Ms: 5, p95Ms: 5, lastAt: 1005 });
+    expect(insights.stats().pipelines[0]).toEqual({ name: "p", count: 1, failed: 0, errors: 0, p50Ms: 5, p95Ms: 5, maxMs: 5, lastAt: 1005 });
   });
 
   it("counts event-triggered runs per event name", async () => {
@@ -135,6 +145,41 @@ describe("insights aggregation", () => {
     const insights = createInsights({ now: () => 0, processStartedAt: 0, sampleSize: 4 });
     for (const ms of [100, 100, 100, 1, 2, 3, 4]) insights.observer.runEnd!({ runId: "r", pipeline: "p", trigger: http, at: 0, ms, status: 200, outcome: "ok" });
     expect(insights.stats().pipelines[0]).toMatchObject({ count: 7, p50Ms: 2, p95Ms: 4 });
+  });
+
+  it("keeps the longest duration of a pipeline and of a step after the samples of the percentiles have moved on", () => {
+    const insights = createInsights({ now: () => 0, processStartedAt: 0, sampleSize: 2 });
+    for (const ms of [3, 900, 1, 2]) {
+      insights.observer.runEnd!({ runId: "r", pipeline: "p", trigger: http, at: 0, ms, status: 200, outcome: "ok" });
+      insights.observer.stepEnd!({ runId: "r", pipeline: "p", step: "s", at: 0, ms: ms / 2, status: 200, outcome: "ok" });
+    }
+    expect(insights.stats().pipelines[0]).toMatchObject({ p95Ms: 2, maxMs: 900 });
+    expect(insights.stats().steps[0]).toMatchObject({ p95Ms: 1, maxMs: 450 });
+  });
+
+  it("counts the ends of a group per pipeline and number, by verdict and by the phase the store failed in", () => {
+    const insights = createInsights({ now: () => 0, processStartedAt: 0, sampleSize: 3 });
+    const end = (event: Partial<GroupEndEvent>) => insights.observer.groupEnd!({ pipeline: "save", group: 1, at: 0, waitMs: 1, ...event });
+    end({ holdMs: 500, verdict: "commit" });
+    end({ holdMs: 10, waitMs: 70, verdict: "commit" });
+    end({ holdMs: 20, verdict: "rollback" });
+    end({ holdMs: 30, failed: "commit" });
+    end({ waitMs: 15000, failed: "begin" });
+    end({ group: 2, holdMs: 5000, failed: "timeout" });
+    end({ group: 2, holdMs: 7, failed: "rollback" });
+    end({ group: 2, holdMs: 8 });
+    end({ pipeline: "import", holdMs: 4, verdict: "commit" });
+    expect(insights.stats().groups).toEqual([
+      { pipeline: "import", group: 1, count: 1, rollbacks: 0, failed: { begin: 0, commit: 0, rollback: 0, timeout: 0 }, holdP50Ms: 4, holdP95Ms: 4, holdMaxMs: 4, waitMaxMs: 1 },
+      { pipeline: "save", group: 1, count: 5, rollbacks: 1, failed: { begin: 1, commit: 1, rollback: 0, timeout: 0 }, holdP50Ms: 20, holdP95Ms: 30, holdMaxMs: 500, waitMaxMs: 15000 },
+      { pipeline: "save", group: 2, count: 3, rollbacks: 0, failed: { begin: 0, commit: 0, rollback: 1, timeout: 1 }, holdP50Ms: 8, holdP95Ms: 5000, holdMaxMs: 5000, waitMaxMs: 1 },
+    ]);
+  });
+
+  it("has times of zero for a group that never began", () => {
+    const insights = createInsights({ now: () => 0, processStartedAt: 0 });
+    insights.observer.groupEnd!({ pipeline: "save", group: 1, at: 0, waitMs: 15000, failed: "begin" });
+    expect(insights.stats().groups).toMatchObject([{ count: 1, holdP50Ms: 0, holdP95Ms: 0, holdMaxMs: 0, waitMaxMs: 15000 }]);
   });
 
   it("keeps the newest failed runs with code, step and message and no stack", async () => {
@@ -214,7 +259,6 @@ describe("insights aggregation", () => {
     const stats = insights.stats();
     expect(stats.process).toEqual({ pid: process.pid, startedAt: 2000, uptimeMs: 3000 });
     expect(stats.generatedAt).toBe(5000);
-    expect(stats.ratelimit).toEqual([]);
   });
 
   it("throws for manifest() before attach and stops observing after detach", async () => {

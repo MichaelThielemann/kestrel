@@ -22862,7 +22862,7 @@
       "factory": false,
       "description": {
         "effect": "read",
-        "summary": "Live counters of this process: runs, pipelines, steps, events, and the most recent failed runs",
+        "summary": "Live counters of this process: runs, pipelines, steps, atomic groups, events, and the most recent failed runs",
         "reads": [],
         "writes": [
           "result"
@@ -22938,6 +22938,9 @@
                   "p95Ms": {
                     "type": "number"
                   },
+                  "maxMs": {
+                    "type": "number"
+                  },
                   "lastAt": {
                     "type": [
                       "number",
@@ -22952,6 +22955,7 @@
                   "errors",
                   "p50Ms",
                   "p95Ms",
+                  "maxMs",
                   "lastAt"
                 ]
               }
@@ -22981,6 +22985,9 @@
                   },
                   "p95Ms": {
                     "type": "number"
+                  },
+                  "maxMs": {
+                    "type": "number"
                   }
                 },
                 "required": [
@@ -22990,7 +22997,8 @@
                   "failed",
                   "errors",
                   "p50Ms",
-                  "p95Ms"
+                  "p95Ms",
+                  "maxMs"
                 ]
               }
             },
@@ -23019,25 +23027,74 @@
                 ]
               }
             },
-            "ratelimit": {
+            "groups": {
               "type": "array",
               "items": {
                 "type": "object",
+                "description": "One atomic group of a pipeline: how often it ran, how it ended and how long it held the store",
                 "properties": {
-                  "key": {
+                  "pipeline": {
                     "type": "string"
                   },
-                  "remaining": {
+                  "group": {
+                    "type": "number",
+                    "description": "The ordinal of the group inside the pipeline, from 1"
+                  },
+                  "count": {
                     "type": "number"
                   },
-                  "resetAt": {
+                  "rollbacks": {
+                    "type": "number",
+                    "description": "Rolled back because a step failed"
+                  },
+                  "failed": {
+                    "type": "object",
+                    "description": "Failed by the store, by what it failed at",
+                    "properties": {
+                      "begin": {
+                        "type": "number"
+                      },
+                      "commit": {
+                        "type": "number"
+                      },
+                      "rollback": {
+                        "type": "number"
+                      },
+                      "timeout": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "begin",
+                      "commit",
+                      "rollback",
+                      "timeout"
+                    ]
+                  },
+                  "holdP50Ms": {
                     "type": "number"
+                  },
+                  "holdP95Ms": {
+                    "type": "number"
+                  },
+                  "holdMaxMs": {
+                    "type": "number"
+                  },
+                  "waitMaxMs": {
+                    "type": "number",
+                    "description": "The longest wait for the store before the group began or gave up"
                   }
                 },
                 "required": [
-                  "key",
-                  "remaining",
-                  "resetAt"
+                  "pipeline",
+                  "group",
+                  "count",
+                  "rollbacks",
+                  "failed",
+                  "holdP50Ms",
+                  "holdP95Ms",
+                  "holdMaxMs",
+                  "waitMaxMs"
                 ]
               }
             },
@@ -23113,7 +23170,7 @@
             "pipelines",
             "steps",
             "events",
-            "ratelimit",
+            "groups",
             "recentFailures"
           ]
         }
@@ -32749,7 +32806,7 @@
           "module": "insights/default",
           "description": {
             "effect": "read",
-            "summary": "Live counters of this process: runs, pipelines, steps, events, and the most recent failed runs",
+            "summary": "Live counters of this process: runs, pipelines, steps, atomic groups, events, and the most recent failed runs",
             "reads": [],
             "writes": [
               "result"
@@ -32825,6 +32882,9 @@
                       "p95Ms": {
                         "type": "number"
                       },
+                      "maxMs": {
+                        "type": "number"
+                      },
                       "lastAt": {
                         "type": [
                           "number",
@@ -32839,6 +32899,7 @@
                       "errors",
                       "p50Ms",
                       "p95Ms",
+                      "maxMs",
                       "lastAt"
                     ]
                   }
@@ -32868,6 +32929,9 @@
                       },
                       "p95Ms": {
                         "type": "number"
+                      },
+                      "maxMs": {
+                        "type": "number"
                       }
                     },
                     "required": [
@@ -32877,7 +32941,8 @@
                       "failed",
                       "errors",
                       "p50Ms",
-                      "p95Ms"
+                      "p95Ms",
+                      "maxMs"
                     ]
                   }
                 },
@@ -32906,25 +32971,74 @@
                     ]
                   }
                 },
-                "ratelimit": {
+                "groups": {
                   "type": "array",
                   "items": {
                     "type": "object",
+                    "description": "One atomic group of a pipeline: how often it ran, how it ended and how long it held the store",
                     "properties": {
-                      "key": {
+                      "pipeline": {
                         "type": "string"
                       },
-                      "remaining": {
+                      "group": {
+                        "type": "number",
+                        "description": "The ordinal of the group inside the pipeline, from 1"
+                      },
+                      "count": {
                         "type": "number"
                       },
-                      "resetAt": {
+                      "rollbacks": {
+                        "type": "number",
+                        "description": "Rolled back because a step failed"
+                      },
+                      "failed": {
+                        "type": "object",
+                        "description": "Failed by the store, by what it failed at",
+                        "properties": {
+                          "begin": {
+                            "type": "number"
+                          },
+                          "commit": {
+                            "type": "number"
+                          },
+                          "rollback": {
+                            "type": "number"
+                          },
+                          "timeout": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "begin",
+                          "commit",
+                          "rollback",
+                          "timeout"
+                        ]
+                      },
+                      "holdP50Ms": {
                         "type": "number"
+                      },
+                      "holdP95Ms": {
+                        "type": "number"
+                      },
+                      "holdMaxMs": {
+                        "type": "number"
+                      },
+                      "waitMaxMs": {
+                        "type": "number",
+                        "description": "The longest wait for the store before the group began or gave up"
                       }
                     },
                     "required": [
-                      "key",
-                      "remaining",
-                      "resetAt"
+                      "pipeline",
+                      "group",
+                      "count",
+                      "rollbacks",
+                      "failed",
+                      "holdP50Ms",
+                      "holdP95Ms",
+                      "holdMaxMs",
+                      "waitMaxMs"
                     ]
                   }
                 },
@@ -33000,7 +33114,7 @@
                 "pipelines",
                 "steps",
                 "events",
-                "ratelimit",
+                "groups",
                 "recentFailures"
               ]
             }

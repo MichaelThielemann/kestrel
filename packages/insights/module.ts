@@ -113,7 +113,24 @@ export const MANIFEST_SCHEMA: JsonSchema = {
   required: ["generatedAt", "core", "contracts", "modules", "steps", "pipelines", "triggers", "warnings"],
 };
 
-const TIMING = { count: { type: "number" }, failed: { type: "number" }, errors: { type: "number" }, p50Ms: { type: "number" }, p95Ms: { type: "number" } };
+const NUMBER: JsonSchema = { type: "number" };
+const TIMING = { count: NUMBER, failed: NUMBER, errors: NUMBER, p50Ms: NUMBER, p95Ms: NUMBER, maxMs: NUMBER };
+const GROUP: JsonSchema = {
+  type: "object",
+  description: "One atomic group of a pipeline: how often it ran, how it ended and how long it held the store",
+  properties: {
+    pipeline: { type: "string" },
+    group: { type: "number", description: "The ordinal of the group inside the pipeline, from 1" },
+    count: NUMBER,
+    rollbacks: { type: "number", description: "Rolled back because a step failed" },
+    failed: { type: "object", description: "Failed by the store, by what it failed at", properties: { begin: NUMBER, commit: NUMBER, rollback: NUMBER, timeout: NUMBER }, required: ["begin", "commit", "rollback", "timeout"] },
+    holdP50Ms: NUMBER,
+    holdP95Ms: NUMBER,
+    holdMaxMs: NUMBER,
+    waitMaxMs: { type: "number", description: "The longest wait for the store before the group began or gave up" },
+  },
+  required: ["pipeline", "group", "count", "rollbacks", "failed", "holdP50Ms", "holdP95Ms", "holdMaxMs", "waitMaxMs"],
+};
 const RECENT_FAILURE: JsonSchema = {
   type: "object",
   properties: {
@@ -137,13 +154,13 @@ export const STATS_SCHEMA: JsonSchema = {
     generatedAt: { type: "number" },
     process: { type: "object", properties: { pid: { type: "number" }, startedAt: { type: "number" }, uptimeMs: { type: "number" } }, required: ["pid", "startedAt", "uptimeMs"] },
     runs: { type: "object", properties: { active: { type: "number" }, total: { type: "number" }, failed: { type: "number" }, errors: { type: "number" } }, required: ["active", "total", "failed", "errors"] },
-    pipelines: { type: "array", items: { type: "object", properties: { name: { type: "string" }, ...TIMING, lastAt: NULLABLE_NUMBER }, required: ["name", "count", "failed", "errors", "p50Ms", "p95Ms", "lastAt"] } },
-    steps: { type: "array", items: { type: "object", properties: { pipeline: { type: "string" }, step: { type: "string" }, ...TIMING }, required: ["pipeline", "step", "count", "failed", "errors", "p50Ms", "p95Ms"] } },
+    pipelines: { type: "array", items: { type: "object", properties: { name: { type: "string" }, ...TIMING, lastAt: NULLABLE_NUMBER }, required: ["name", "count", "failed", "errors", "p50Ms", "p95Ms", "maxMs", "lastAt"] } },
+    steps: { type: "array", items: { type: "object", properties: { pipeline: { type: "string" }, step: { type: "string" }, ...TIMING }, required: ["pipeline", "step", "count", "failed", "errors", "p50Ms", "p95Ms", "maxMs"] } },
     events: { type: "array", items: { type: "object", properties: { name: { type: "string" }, count: { type: "number" }, lastAt: NULLABLE_NUMBER }, required: ["name", "count", "lastAt"] } },
-    ratelimit: { type: "array", items: { type: "object", properties: { key: { type: "string" }, remaining: { type: "number" }, resetAt: { type: "number" } }, required: ["key", "remaining", "resetAt"] } },
+    groups: { type: "array", items: GROUP },
     recentFailures: { type: "array", items: RECENT_FAILURE },
   },
-  required: ["generatedAt", "process", "runs", "pipelines", "steps", "events", "ratelimit", "recentFailures"],
+  required: ["generatedAt", "process", "runs", "pipelines", "steps", "events", "groups", "recentFailures"],
 };
 
 export default defineModule({
@@ -165,6 +182,6 @@ export default defineModule({
 
   describe: () => ({
     readManifest: { effect: "read", summary: "The static manifest of this instance: modules, contracts, config schemas, steps, pipelines, triggers and boot warnings", reads: [], writes: ["result"], output: MANIFEST_SCHEMA },
-    readStats: { effect: "read", summary: "Live counters of this process: runs, pipelines, steps, events, and the most recent failed runs", reads: [], writes: ["result"], output: STATS_SCHEMA },
+    readStats: { effect: "read", summary: "Live counters of this process: runs, pipelines, steps, atomic groups, events, and the most recent failed runs", reads: [], writes: ["result"], output: STATS_SCHEMA },
   }),
 });

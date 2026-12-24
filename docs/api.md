@@ -1183,6 +1183,10 @@ itself. `recentFailures` merges two ring buffers of the last runs that ended wit
 above, newest first: one for server-side failures (status 500 and above, and every run that is not
 HTTP-triggered) and one for the rest. Each ring holds 50 by default (`recentFailures` in the module's
 config, `0` turns both off), so the list has up to twice that many entries.
+`groups` lists the atomic groups of the pipelines: `group` is the ordinal inside the pipeline, `rollbacks` counts the
+groups a failed step rolled back, `failed` those the store failed, by what it failed at, `hold…Ms` is how long a group
+held the store with its commit or rollback, and `waitMaxMs` the longest wait for it. `maxMs` and `holdMaxMs` are the
+longest since the start, where the percentiles cover the newest 1000.
 `requestId` is the `X-Request-Id` of the request the run goes back to, also for a run an event of that request
 started, and `reason` the `details.reason` of the failure; neither names who sent the request, and what to do about
 the cause stands in the server log only.
@@ -1201,7 +1205,7 @@ they keep without their step for it (see [Companions of a Content Write](pipelin
 | Method | Path | Response |
 |---|---|---|
 | GET | `/admin/insights/manifest` | `{ generatedAt, core: { version }, contracts: ["persistence@2", …], modules: [Module], steps: [Step], pipelines: [Pipeline], triggers: { http: [{ method, path, pipeline }], events: [{ event, pipeline }], crons: [{ expression, pipeline, timezone? }] }, warnings: [BootWarning] }` — computed once at boot, `generatedAt` is the response time; `timezone` is absent without `cron.timezone`: the expression is read in the time zone of the process |
-| GET | `/admin/insights/stats` | `{ generatedAt, process: { pid, startedAt, uptimeMs }, runs: { active, total, failed, errors }, pipelines: [{ name, count, failed, errors, p50Ms, p95Ms, lastAt }], steps: [{ pipeline, step, count, failed, errors, p50Ms, p95Ms }], events: [{ name, count, lastAt }], ratelimit: [], recentFailures: [{ at, runId, requestId?, pipeline, trigger: { kind, name }, status, ms, code?, reason?, step?, message? }] }` |
+| GET | `/admin/insights/stats` | `{ generatedAt, process: { pid, startedAt, uptimeMs }, runs: { active, total, failed, errors }, pipelines: [{ name, count, failed, errors, p50Ms, p95Ms, maxMs, lastAt }], steps: [{ pipeline, step, count, failed, errors, p50Ms, p95Ms, maxMs }], events: [{ name, count, lastAt }], groups: [{ pipeline, group, count, rollbacks, failed: { begin, commit, rollback, timeout }, holdP50Ms, holdP95Ms, holdMaxMs, waitMaxMs }], recentFailures: [{ at, runId, requestId?, pipeline, trigger: { kind, name }, status, ms, code?, reason?, step?, message? }] }` |
 
 `Module`: `{ name: "authn/multi", use: "@michaelthielemann/kestrel-authn-multi", version: string | null (null when the package cannot be resolved from the boot root, and for path entries), provides, requires, optional: ["<contract>@<major>"], config: { schema: JsonSchema, variables: [{ path: "bootstrap.passwordHash", type, required, default?, secret, set, status, source?, value, redacted }] }, steps: ["authn.login", …], eventHook: boolean, emits: ["migrations.applied"] (events the module emits from a contract method, its static `emits` followed by the names its `emitsFromConfig` computed from the parsed config, `[]` for most modules) }`.
 `type` is one of `string number integer boolean array object record enum union literal function unknown`. `required` is true only when neither the variable nor any of its ancestors is optional or

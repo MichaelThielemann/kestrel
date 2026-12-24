@@ -1225,7 +1225,15 @@ and what to change. Import from `@michaelthielemann/kestrel-contracts/insights2`
 `insights2.contract.test`). For a reader one more thing changes: `code` is absent when it is not shaped like a code, that
 is letters and digits joined by `-`, `_` or `.`, at most 64 characters; `reason` follows the same rule. A module that
 provides the contract itself fills both members from the `runEnd` event. It boots with an older copy of the contracts
-package, but nothing reads `insights@1` any more. The numbers live in memory and start at zero with every boot, so no stored data is
+package, but nothing reads `insights@1` any more.
+
+`stats().ratelimit` is gone, also from the answer of `insights.readStats` and so from `GET /admin/insights/stats`; it was
+always an empty list. Remove what reads it, and the type `RateLimitStats`: a page that takes `stats.ratelimit.length` fails
+without it. New are `maxMs`, the longest duration of a pipeline or step since the start, and `groups`, one entry per atomic
+group with how often it ran, how it ended, how long it held the store and how long it waited for it. A module that provides
+the contract fills `groups` from the `groupEnd` event of the run observer.
+
+The numbers live in memory and start at zero with every boot, so no stored data is
 affected. [`contracts/insights-v2`](#contracts-insights-v2) lists the modules of the project that still name `insights@1`.
 
 ### delivery-static: redirected and gone addresses
