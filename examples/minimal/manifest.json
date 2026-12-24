@@ -46,7 +46,7 @@
                 "minLength": 1
               },
               "default": [],
-              "description": "Key prefixes whose files are created for their owner only, such as those of a replica, a backup or a transfer, which hold the database or accounts; a web server that serves the root must not need them"
+              "description": "Key prefixes whose files and new directories are created for their owner only, such as those of a replica, a backup or a transfer, which hold the database or accounts; a web server that serves the root must not need them"
             }
           },
           "required": [

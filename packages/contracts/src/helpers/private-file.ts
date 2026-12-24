@@ -1,4 +1,4 @@
-import { closeSync, fchmodSync, fstatSync, openSync, readSync, rmSync, statSync, writeSync, type Stats } from "node:fs";
+import { chmodSync, closeSync, fchmodSync, fstatSync, mkdirSync, openSync, readSync, rmSync, statSync, writeSync, type Stats } from "node:fs";
 import { dirname } from "node:path";
 import { instanceLockFile } from "@michaelthielemann/kestrel/instanceLock";
 
@@ -15,10 +15,14 @@ function statOf(path: string): Stats | undefined {
   }
 }
 
+function letsGroupWrite(path: string, created: Stats): boolean {
+  const directory = statOf(dirname(path));
+  return directory !== undefined && (directory.mode & 0o1020) === 0o020 && directory.gid === created.gid;
+}
+
 function groupBits(path: string, created: Stats, replaced: Stats | undefined): number {
   if (replaced !== undefined && replaced.gid === created.gid) return replaced.mode & GROUP;
-  const directory = statOf(dirname(path));
-  return directory !== undefined && (directory.mode & 0o1020) === 0o020 && directory.gid === created.gid ? GROUP : 0;
+  return letsGroupWrite(path, created) ? GROUP : 0;
 }
 
 function grant(fd: number, path: string, replaced: Stats | undefined): void {
@@ -40,6 +44,26 @@ function create(path: string, replaced: Stats | undefined): number | undefined {
   }
   grant(fd, path, replaced);
   return fd;
+}
+
+/**
+ * Creates the directory `path`, whose parent exists, for its owner only. The group gets it too where the parent lets
+ * that group write. A directory that exists is left as it is, and a failure to create one throws as `mkdir` does.
+ */
+export function createPrivateDirectory(path: string): void {
+  try {
+    mkdirSync(path, { mode: 0o700 });
+  } catch (cause) {
+    if (statOf(path)?.isDirectory() === true) return;
+    throw cause;
+  }
+  if (process.platform === "win32") return;
+  try {
+    const created = statSync(path);
+    if (letsGroupWrite(path, created)) chmodSync(path, 0o770 | (created.mode & 0o2000));
+  } catch {
+    return;
+  }
 }
 
 /**

@@ -7,9 +7,10 @@ Keys must be relative, without `.`/`..` segments, and must not end in `.meta.jso
 `{ root: "./data/blobs" }`.
 `privatePrefixes` (default none) names key prefixes, such as `replica/`, `backup/` and `transfer/`, whose files are
 created for their owner only (`0600`; `0660` where the directory lets the group write, and a replaced file keeps its
-group permissions). Name what holds the database or accounts, never what a web server serves. A key starts with a
-prefix as `list` matches it, so end it with `/`. No directory gets other permissions, existing files stay as they are,
-`move` keeps those of the file, and Windows has no such permissions. `list(prefix)` visits only the directories that can hold keys with that prefix: the
+group permissions). A directory the store newly creates at or below a prefix gets `0700` (`0770` where the directory
+above lets the group write). Name what holds the database or accounts, never what a web server serves. A key starts with
+a prefix as `list` matches it, so end it with `/`. Existing files and directories and every directory outside the
+prefixes stay as they are, `move` keeps the permissions of the file, and Windows has no such permissions. `list(prefix)` visits only the directories that can hold keys with that prefix: the
 directory part of the prefix, and below it the entries whose name starts with the last, possibly partial, segment.
 For local development and tests; on ephemeral disks use `blobstore-s3`.
 

@@ -32,7 +32,36 @@ describe.skipIf(process.platform === "win32")("blobstore/filesystem private pref
     expect(mode(join(root, "replica/gen/a"))).toBe(0o600);
     expect(mode(join(root, "backup/db"))).toBe(0o600);
     expect(mode(join(root, "site/index.html"))).toBe(0o644);
-    expect(mode(join(root, "replica"))).toBe(0o755);
+  });
+
+  it("creates the directories at and below them for the owner only, and no directory beside or above them", async () => {
+    const root = tempDir("kestrel-blobs-");
+    const store = createBlobstoreFilesystem({ root, privatePrefixes: ["backup/", "shared/replica/"] });
+    for (const key of ["backup/a/b/db", "backup-x/a/db", "shared/replica/gen/db", "shared/site/index.html"]) expectOk(await store.put(key, bytes));
+    for (const made of ["backup", "backup/a", "backup/a/b", "shared/replica", "shared/replica/gen"]) expect(mode(join(root, made)), made).toBe(0o700);
+    for (const left of ["backup-x", "backup-x/a", "shared", "shared/site"]) expect(mode(join(root, left)), left).toBe(0o755);
+    expect(mode(join(root, "backup-x/a/db"))).toBe(0o644);
+  });
+
+  it("leaves existing directories as they are and creates those of a move the same way", async () => {
+    const root = tempDir("kestrel-blobs-");
+    mkdirSync(join(root, "backup"));
+    chmodSync(join(root, "backup"), 0o755);
+    const store = createBlobstoreFilesystem({ root, privatePrefixes: ["backup/"] });
+    expectOk(await store.put("site/x", bytes));
+    expectOk(await store.move("site/x", "backup/moved/x"));
+    expect(mode(join(root, "backup"))).toBe(0o755);
+    expect(mode(join(root, "backup/moved"))).toBe(0o700);
+  });
+
+  it("lets the group into a new directory where the one above lets it write", async () => {
+    const root = tempDir("kestrel-blobs-");
+    mkdirSync(join(root, "backup"));
+    chmodSync(join(root, "backup"), 0o2770);
+    const store = createBlobstoreFilesystem({ root, privatePrefixes: ["backup/"] });
+    expectOk(await store.put("backup/shared/db", bytes));
+    expect(statSync(join(root, "backup/shared")).mode & 0o7777).toBe(0o2770);
+    expect(mode(join(root, "backup/shared/db"))).toBe(0o660);
   });
 
   it("keeps the group bits of the file it replaces and follows a group-writable directory for a new one", async () => {

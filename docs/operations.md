@@ -572,7 +572,8 @@ Where the directory already lets its group write and the file gets that group, t
 too (`0660`), since it could replace the file anyway. A file that takes the place of another one keeps the group
 permissions of that one when the group is the same. Others never get any.
 
-Existing files are never changed, and no directory gets other permissions, new or existing. The data directory is yours to
+Existing files and directories are never changed. The only directories that get other permissions than the user mask
+gives them are those `blobstore-filesystem` creates at or below its `privatePrefixes`. The data directory is yours to
 close:
 
 - Nothing but Kestrel reads below it: `chmod 700 <dataDir>`.
@@ -588,7 +589,8 @@ that is when the file grants them access and every directory above lets them in:
 | `database-permissions-not-kept` | the file system gives every new file the same permissions | change its mount options, or move the database |
 
 The warning covers the files beside the database. It does not cover what a blob store holds. `blobstore-filesystem`
-creates the files below its `privatePrefixes` for their owner only; name the prefixes of the replica, the backups and
+creates the files below its `privatePrefixes`, and the directories it newly creates at or below them, for their owner
+only (`0700` directories, `0770` where the directory above lets the group write); name the prefixes of the replica, the backups and
 the transfer files there. The setting changes no existing file, so close those once:
 `chmod -R o-rwx <root>/replica <root>/backup <root>/transfer`, with the prefixes of your configuration.
 

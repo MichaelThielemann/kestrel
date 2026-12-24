@@ -3,14 +3,14 @@ import { lstat, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "no
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { BlobInfo, Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { createDirectory } from "@michaelthielemann/kestrel-contracts/helpers/directory";
-import { shareWithGroup } from "@michaelthielemann/kestrel-contracts/helpers/private-file";
+import { createPrivateDirectory, shareWithGroup } from "@michaelthielemann/kestrel-contracts/helpers/private-file";
 import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { type Err, err, ok } from "@michaelthielemann/kestrel/result";
 
 export interface Config {
   root: string;
-  /** Files whose key starts with one of these are created for their owner only, or for the group too as `recreatePrivateFile` decides; no directory gets other permissions and a `move` keeps those of the file. */
+  /** Files whose key starts with one of these, and the directories newly created at or below them, are for their owner only, or for the group too as `recreatePrivateFile` decides; existing ones stay as they are and a `move` keeps the permissions of the file. */
   privatePrefixes?: readonly string[] | undefined;
 }
 
@@ -64,9 +64,9 @@ async function sizeUnlessGone(path: string): Promise<number | null> {
   }
 }
 
-async function inFolderOf(path: string, write: () => Promise<void>): Promise<void> {
+async function inFolder(create: () => Promise<unknown>, write: () => Promise<void>): Promise<void> {
   const attempt = async (): Promise<void> => {
-    await createDirectory(dirname(path));
+    await create();
     await write();
   };
   try {
@@ -125,6 +125,18 @@ export function createBlobstoreFilesystem(config: Config): Blobstore {
     return path;
   };
 
+  const isPrivate = (key: string): boolean => config.privatePrefixes?.some((prefix) => key.startsWith(prefix)) === true;
+  const createFolderOf = async (key: string): Promise<void> => {
+    const folders = key.split("/").slice(0, -1);
+    const first = folders.findIndex((_, index) => isPrivate(`${folders.slice(0, index + 1).join("/")}/`));
+    if (first === -1) {
+      await createDirectory(dirname(resolve(root, key)));
+      return;
+    }
+    await createDirectory(resolve(root, ...folders.slice(0, first)));
+    for (let depth = first + 1; depth <= folders.length; depth++) createPrivateDirectory(resolve(root, ...folders.slice(0, depth)));
+  };
+
   const PRUNABLE = new Set(["ENOTEMPTY", "ENOENT", "EBUSY", "EEXIST"]);
   const prune = async (dir: string): Promise<void> => {
     let current = dir;
@@ -144,8 +156,8 @@ export function createBlobstoreFilesystem(config: Config): Blobstore {
       const path = pathOf(key);
       const tmp = join(dirname(path), `.${randomBytes(12).toString("hex")}${TMP_SUFFIX}`);
       try {
-        await inFolderOf(path, async () => {
-          if (config.privatePrefixes?.some((prefix) => key.startsWith(prefix)) === true) {
+        await inFolder(() => createFolderOf(key), async () => {
+          if (isPrivate(key)) {
             await writeFile(tmp, data, { mode: 0o600 });
             shareWithGroup(tmp, path);
           } else {
@@ -188,7 +200,7 @@ export function createBlobstoreFilesystem(config: Config): Blobstore {
         return failedOrRethrow("move", from, cause);
       }
       try {
-        await inFolderOf(target, () => rename(source, target));
+        await inFolder(() => createFolderOf(to), () => rename(source, target));
         await prune(dirname(source));
         return ok();
       } catch (cause) {
