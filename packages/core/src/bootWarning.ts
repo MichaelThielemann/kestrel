@@ -6,14 +6,14 @@ import { logWarn, type Logger } from "./logger.ts";
  * A condition boot detects but does not treat as fatal.
  *
  * A discriminated union on `code`; today's members are {@link UnemittedEventWarning},
- * {@link UnwrittenOptionalReadWarning} and {@link ModuleWarning}. A minor release may add further
+ * {@link UnwrittenOptionalReadWarning}, {@link ModuleWarning} and {@link HostWarning}. A minor release may add further
  * codes, so code reading `kestrel.warnings` must handle a `code` it does not recognize instead of
  * assuming the shape of this union's current members.
  *
  * `hint` is what to do about it, absent when no fix is certain. Every other field besides `code` and `message` names the
  * context of the condition; a context field a condition has no value for is absent.
  */
-export type BootWarning = UnemittedEventWarning | UnwrittenOptionalReadWarning | ModuleWarning;
+export type BootWarning = UnemittedEventWarning | UnwrittenOptionalReadWarning | ModuleWarning | HostWarning;
 
 /** An event trigger's event that no pipeline emits via `events.emit` and no module declares in `emits`. */
 export interface UnemittedEventWarning {
@@ -51,6 +51,32 @@ export interface ModuleWarning {
   pipeline?: string;
   /** Present when the module marked the condition as safe to start with but not safe to deploy; see {@link ModuleWarningInput.stopsDeploy}. */
   stopsDeploy?: true;
+}
+
+/** A condition the host found before the boot and passed in {@link BootInput.warnings}. */
+export interface HostWarningInput {
+  /** The host's stable name of the check that found it. */
+  check: string;
+  /** What is wrong and why. It reaches the log, `kestrel.warnings` and the manifest, so it names no path, account or secret. */
+  message: string;
+  /** What to do about it; absent when no fix is certain. */
+  hint?: string;
+  /** The pipeline it concerns; absent when it concerns none. */
+  pipeline?: string;
+}
+
+/** A {@link HostWarningInput} as `kestrel.warnings` carries it. */
+export interface HostWarning extends HostWarningInput {
+  code: "host-warning";
+}
+
+/** The warnings of the host as boot warnings, each logged once. */
+export function hostWarnings(inputs: readonly HostWarningInput[], logger: Logger): HostWarning[] {
+  return inputs.map(({ check, message, hint, pipeline }) => {
+    const context = { check, ...(pipeline === undefined ? {} : { pipeline }), ...(hint === undefined ? {} : { hint }) };
+    logWarn(logger, message, context);
+    return { code: "host-warning", message, ...context };
+  });
 }
 
 interface WarningChannel {

@@ -109,3 +109,65 @@ describe("module-warning", () => {
     expect(() => mod.attach?.({}, introspection)).not.toThrow();
   });
 });
+
+describe("host-warning", () => {
+  const HOST = [{ check: "host-probe", message: "the list is written by hand", hint: "build it with the builder", pipeline: "probe" }, { check: "host-bare", message: "odd" }];
+  const EXPECTED_HOST: BootWarning[] = [
+    { code: "host-warning", check: "host-probe", message: "the list is written by hand", hint: "build it with the builder", pipeline: "probe" },
+    { code: "host-warning", check: "host-bare", message: "odd" },
+  ];
+
+  function recording(): { logger: Logger; lines: Array<{ message: string; data: Record<string, unknown> | undefined }> } {
+    const lines: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
+    return { lines, logger: { ...silentLogger, warn: (message, data) => lines.push({ message, data }) } };
+  }
+
+  it("lands in kestrel.warnings and describe().warnings ahead of the module warnings, with one log line each", async () => {
+    const { logger, lines } = recording();
+    const kestrel = await boot({ ...input([attaching("probe/warner", (k) => k.warn?.(WARNING))], logger), warnings: HOST });
+    expect(kestrel.warnings).toEqual([...EXPECTED_HOST, EXPECTED]);
+    expect(kestrel.describe().warnings).toEqual(kestrel.warnings);
+    expect(lines.map((line) => line.message)).toEqual(["the list is written by hand", "odd", "the probe found something odd"]);
+    expect(lines[0]?.data).toEqual({ check: "host-probe", pipeline: "probe", hint: "build it with the builder" });
+    expect(lines[1]?.data).toEqual({ check: "host-bare" });
+    await kestrel.stop();
+  });
+
+  it("is among the warnings checkBoot() returns and its manifest, once", async () => {
+    const result = await checkBoot({ ...input([]), warnings: HOST }, { setup: "all" });
+    expect(result.warnings).toEqual(EXPECTED_HOST);
+    expect(result.manifest?.warnings).toEqual(EXPECTED_HOST);
+  });
+
+  it("is logged before any module is set up, also when the start fails there", async () => {
+    const order: string[] = [];
+    const logger: Logger = { ...silentLogger, warn: (message) => order.push(message) };
+    const broken = defineModule({
+      name: "probe/broken",
+      provides: [],
+      requires: [],
+      configSchema: z.object({}).strict(),
+      async setup() {
+        order.push("setup");
+        throw new Error("no store");
+      },
+    });
+    await expect(boot({ ...input([broken], logger), warnings: HOST })).rejects.toThrow("no store");
+    expect(order).toEqual(["the list is written by hand", "odd", "setup"]);
+  });
+
+  it("is returned by checkBoot() also when the config is refused", async () => {
+    const refused = input([]);
+    const result = await checkBoot({ ...refused, config: { ...refused.config, ...{ unknownKey: true } }, warnings: HOST }, { setup: "all" });
+    expect(result.errors.map((error) => error.code)).toEqual(["invalid-config"]);
+    expect(result.warnings).toEqual(EXPECTED_HOST);
+  });
+
+  it("leaves a boot without the field without warnings", async () => {
+    const { logger, lines } = recording();
+    const kestrel = await boot(input([], logger));
+    expect(kestrel.warnings).toEqual([]);
+    expect(lines).toEqual([]);
+    await kestrel.stop();
+  });
+});

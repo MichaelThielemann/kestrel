@@ -760,6 +760,9 @@ section and later are checked against the rule reference.
   (`database-readable-by-others`, `database-permissions-not-kept`).
 - `blobstore-filesystem`: the setting `privatePrefixes` names key prefixes whose files, and newly created directories at
   or below them, are for their owner only. Default: none.
+- `core`: `BootInput.warnings` takes what a host found before the boot, as `{ check, message, hint?, pipeline? }`. Each
+  is logged once before any module is set up and is a `host-warning` in `kestrel.warnings`, in the manifest and in
+  `checkBoot()`. A client of `GET /admin/insights/manifest` or of `kestrel check --json` sees the new code.
 - `migrations-default`: the option `liveWhen` names per collection when a document is live, `{ field, equals }`,
   `true` for always or `false` for never. With it a migration that would put an empty required place into live content
   fails with `MIGRATION_FAILED`, in the dry run too: a new gap in what is live, and any gap in what the migration takes

@@ -7,7 +7,7 @@ import { missingMethods, type Contract } from "./defineContract.ts";
 import { checkDataflow, checkDataflowCollecting } from "./dataflow.ts";
 import { configSchema, type KestrelConfig, type KestrelConfigInput } from "./defineConfig.ts";
 import { stepPrefix, type ContractLookup, type Deps, type EventEntry, type InstanceHealth, type Introspection, type ModuleDefinition, type StepDescription, type StepDescriptions } from "./defineModule.ts";
-import { moduleWarningChannel, type BootWarning, type UnwrittenOptionalReadWarning } from "./bootWarning.ts";
+import { hostWarnings, moduleWarningChannel, type BootWarning, type HostWarningInput, type UnwrittenOptionalReadWarning } from "./bootWarning.ts";
 import { eventsFromConfig, warnUnemittedEvents } from "./emits.ts";
 import { detachAll, type Stopper } from "./detach.ts";
 import { moduleStateReader } from "./moduleState.ts";
@@ -35,13 +35,15 @@ import { createHttpServer, parseRoute, routePattern, type Route } from "./trigge
 import { listen } from "./triggers/listen.ts";
 
 export type { BootProblem } from "./sink.ts";
-export type { BootWarning, ModuleWarning, UnemittedEventWarning, UnwrittenOptionalReadWarning } from "./bootWarning.ts";
+export type { BootWarning, HostWarning, HostWarningInput, ModuleWarning, UnemittedEventWarning, UnwrittenOptionalReadWarning } from "./bootWarning.ts";
 
 export interface BootInput {
   config: KestrelConfigInput;
   /** The loaded modules keyed by the `use` of the `config.modules` entry that names them. `config.modules` alone decides which run: a `use` without a key fails the boot, a key no entry names is ignored. */
   modules: Readonly<Record<string, ModuleDefinition>>;
   pipelines: readonly PipelineDefinition[];
+  /** What the host found before the boot. Each is logged before any module is set up and carried as a `host-warning` in `kestrel.warnings`, also in `checkBoot()`'s result when the check stops early. */
+  warnings?: readonly HostWarningInput[];
   logger?: Logger;
   root?: string;
   /** A start of the release on a copy of the data beside the deployed app: `start()` starts neither the scheduler nor the event consumers and logs a warning that says so, and every module reads it as `localStart` of its `setup()` dependencies. Default false. */
@@ -296,6 +298,7 @@ interface EngineState {
   instances: Map<ModuleDefinition, unknown>;
   notChecked: NotChecked[];
   stoppers: Stopper[];
+  warnings: BootWarning[];
 }
 
 interface EngineCore {
@@ -334,6 +337,8 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
   const logger = input.logger ?? consoleLogger;
   const root = input.root ?? process.cwd();
   const notChecked = state.notChecked;
+  const warnings = state.warnings;
+  warnings.push(...hostWarnings(input.warnings ?? [], logger));
 
   const markNotSetUp = (notSetUp: Map<ModuleDefinition, string>, mod: ModuleDefinition, because: string): void => {
     if (notSetUp.has(mod)) return;
@@ -646,7 +651,7 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
   checkOutputFold(sink, pipelines);
   checkTerminalOutputPlacement(sink, pipelines);
   checkUnsupportedSchemaKeywords(sink, pipelines, steps);
-  const warnings: BootWarning[] = [...warnUnemittedEvents(ordered, computedEmits, definitions, events, logger), ...warnUnwrittenOptionalReads(pipelines, steps, logger)];
+  warnings.push(...warnUnemittedEvents(ordered, computedEmits, definitions, events, logger), ...warnUnwrittenOptionalReads(pipelines, steps, logger));
 
   const hub = createObserverHub(logger);
   let manifest: Manifest | undefined;
@@ -692,7 +697,7 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
 
 export async function boot(input: BootInput): Promise<Kestrel> {
   const logger = input.logger ?? consoleLogger;
-  const state: EngineState = { ordered: [], instances: new Map(), notChecked: [], stoppers: [] };
+  const state: EngineState = { ordered: [], instances: new Map(), notChecked: [], stoppers: [], warnings: [] };
   let core: EngineCore | undefined;
   try {
     core = await runEngine(input, throwSink(), "all", [], state);
@@ -809,7 +814,7 @@ export async function checkBoot(input: BootInput, options: CheckBootOptions): Pr
   const selector: SetupSelector = options.setup === "all" || options.setup === "none" ? options.setup : new Set(options.setup.only);
   const errors: BootProblem[] = [];
   const sink = collectSink(errors);
-  const state: EngineState = { ordered: [], instances: new Map(), notChecked: [], stoppers: [] };
+  const state: EngineState = { ordered: [], instances: new Map(), notChecked: [], stoppers: [], warnings: [] };
   let core: EngineCore | undefined;
   try {
     core = await runEngine(input, sink, selector, errors, state);
@@ -821,5 +826,5 @@ export async function checkBoot(input: BootInput, options: CheckBootOptions): Pr
   const manifest = core?.introspection.describe();
   detachAll(state.stoppers, logger);
   await teardownAll(state.ordered, state.instances, logger);
-  return { errors, warnings: core?.warnings ?? [], notChecked: state.notChecked, ...(manifest === undefined ? {} : { manifest }) };
+  return { errors, warnings: state.warnings, notChecked: state.notChecked, ...(manifest === undefined ? {} : { manifest }) };
 }

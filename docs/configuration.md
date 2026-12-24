@@ -429,7 +429,8 @@ the project's core missing or of another major, a refused plugin, or more than o
 `checkBoot(input, { setup })`, exported from the package root, runs every check `boot()` runs —
 config, module order, module config, setup, step registration, pipeline resolution, triggers,
 dataflow, hooks, output declarations, attach — and returns every problem as data (`errors`,
-`warnings`, `notChecked`) instead of throwing at the first one. `setup` has no default: `"none"`
+`warnings`, `notChecked`) instead of throwing at the first one. The `warnings` of the input come first among the result's warnings, also when the
+check stops early. `setup` has no default: `"none"`
 runs no module code beyond `configSchema`, `"all"` runs every module's `setup()`, and
 `{ only: [...] }` names the config `use` entries whose `setup()` may run, since `setup()`,
 `attach()` and `teardown()` reach whatever storage a module's config names. A storage module
