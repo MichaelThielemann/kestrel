@@ -37,7 +37,8 @@ Pages are routed by `site-default`: every page's public path is unique per langu
 any other path change answers the old path with a 301 (`redirects-default`) and re-renders the
 exported page and every page linking to it (`delivery-static`). Every page write ends its atomic
 group with `site.indexPath:pages` and continues with `site.announcePaths`; `site.pathsMoved` feeds
-`pathsMovedRedirects` and `pathsMovedDelivery`, `resumePaths` runs every minute, and
+`pathsMovedRedirects` and `pathsMovedDelivery`, `resumePaths` runs every minute, `refreshRedirects`
+writes `redirects.json` when the redirects changed (on `redirects.stale` and every five minutes), and
 `rebuildPathsAfterMigrations` recomputes every path after `migrations.applied`, and
 `rebuildIndexesAfterMigrations` rebuilds the reference index (then `references.scan` marks broken
 references again) and the link index. `events-direct` runs both only for an apply through

@@ -225,7 +225,7 @@ consumer wires those;
 | `revisions.removeTrashed:<arg>` | Drop the revisions of the <arg> documents and locales a select step of the content trash put in result.entries, each unless the document, in that locale, is stored again | `result` | – | – | – | 400 no selection before it | – | yes |
 | `revisions.removeTranslation:<arg>` | Drop the revisions of one locale of a <arg> document | `params.id` | – | ?locale: string | – | 400 missing id | – | yes |
 
-Used by 18 of 149 pipelines in `examples/minimal`.
+Used by 18 of 150 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->
 

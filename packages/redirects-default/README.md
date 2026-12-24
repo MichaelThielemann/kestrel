@@ -4,14 +4,15 @@ Admin-managed redirects, plus automatic redirects for documents that moved: the 
 `from` uses `*` (one segment) / `**` (one or more), `to` is a path or an `http(s)` URL with `$1…`; `status`
 301 (default) | 302 | 307 | 308. Config: `type` (`redirects`), `field` (`rules`), `prefix` (blobstore prefix,
 same as delivery-static), `key` (`redirects.json`), `reservedPaths` (see below). Requires `content@1`, `blobstore@1` and `persistence@2`
-(own collections, reached through no other module's contract).
+(own collections, reached through no other module's contract); optional: `events@1`, for `redirects.requestRefresh`.
 Steps: `redirects.validate` before `content.set` (`VALIDATION`, `details { row, field, reason, path? }`, message `Row N: …`, also for
 an editor rule that would redirect into an existing automatic redirect and for rules that redirect in a loop); `redirects.recordMoves` applies
 `site.pathsMoved` moves to the automatic-redirect state; `redirects.lookup` in the site pipeline before
 `site.resolve` – on a hit (editor or automatic) the pipeline ends with `{ redirect: { to, status } }`;
 `redirects.export` after save and in publish-all writes `<prefix>redirects.json` (`[{ from, pattern,
 target, status }]`, editor rules first then automatic ones, `[]` when empty; broken legacy rows are skipped and
-logged); `redirects.render` serves the same list from the DB; `redirects.listAuto` and `redirects.removeAuto`
+logged); `redirects.requestRefresh` and `redirects.skipCurrent` write the same file in the background, once for many
+moves (see Writing redirects.json in the background); `redirects.render` serves the same list from the DB; `redirects.listAuto` and `redirects.removeAuto`
 back the admin view of automatic redirects; `redirects.match` tells an admin which editor rule would redirect which request paths (see Matching).
 Not included: query matching/forwarding, regex authoring, the edge handler itself (see `../../examples/nginx-njs`).
 
@@ -188,6 +189,41 @@ An admin can retire one automatic redirect with `redirects.removeAuto` without t
 content: the path is marked as removed, keeping the `seq` it had. Replaying the move that produced it does
 not restore it – only a genuinely newer move away from that path can.
 
+## Writing redirects.json in the background
+
+An export writes the whole list. With `redirects.export` right after `redirects.recordMoves`, every moved
+page writes it once, so an import of a thousand pages writes a list that grows to a thousand rules a
+thousand times. Two pipelines write it once for many moves:
+
+```ts
+definePipeline({ name: "pathsMovedRedirects", steps: ["redirects.recordMoves", "redirects.requestRefresh"] });
+definePipeline({ name: "refreshRedirects", steps: ["redirects.skipCurrent", "redirects.export"] });
+```
+
+```ts
+{ event: "site.pathsMoved", pipeline: "pathsMovedRedirects" },
+{ event: "redirects.stale", pipeline: "refreshRedirects" },
+{ cron: "*/5 * * * *", pipeline: "refreshRedirects" },
+```
+
+- `redirects.requestRefresh` raises `redirects.stale` with `coalesceKey: "redirects"`. `events-queue` keeps one
+  waiting run for all requests; `delayMs: { refreshRedirects: 1000 }` in its config holds that run back for a second,
+  so all moves of that second share one file. `redirects.json`, and with it the edge, then follows a moved page
+  about one second after the save. `redirects.lookup` and `redirects.render` read the database and follow at once.
+- `redirects.skipCurrent` ends the pipeline while the file is up to date, so a new page, which has no former path,
+  writes nothing. Without a queue nothing is held back, and every real change of the list writes the file.
+- The cron makes up for a request that was lost: `events-direct` holds requests in memory only, and the process can
+  end between the recorded move and the export. With the queue the request is a stored row and runs after the restart.
+- To act on every change of the list, put the step between the two, such as
+  `["redirects.skipCurrent", "events.emit:redirects.autoRecorded", "redirects.export"]`. A process that ends in
+  between runs both again; after the export the file would be up to date and the event would never go out.
+  For the same reason the first check of a process always goes on, and so does the check after a change that
+  another pipeline with `redirects.export` wrote.
+
+A pipeline with `redirects.requestRefresh` stops the boot when no module provides `events@1` or no trigger on
+`redirects.stale` runs a pipeline with `redirects.export`. Without a cron on such a pipeline the boot warns
+(`redirects-recovery`). Exports of one process run one after the other, so an older list never replaces a newer one.
+
 ## Security of a capture
 
 A capture comes from the request, not from the editor, so the checks that ran over the authored
@@ -205,7 +241,7 @@ on every request.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-redirects-default` – module `redirects/default`: provides no contract; requires `content@1`, `blobstore@1`, `persistence@2`.
+`@michaelthielemann/kestrel-redirects-default` – module `redirects/default`: provides no contract; requires `content@1`, `blobstore@1`, `persistence@2`; optional `events@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|
@@ -223,6 +259,8 @@ on every request.
 | `redirects.match` | Answer { matches, skippedRules }: per path in payload.paths the editor rule that redirects it, or null; tests the rules in the payload when it carries them, the stored rules otherwise, and applies the reserved paths, the skipped rows and the matching of redirects.lookup | `payload` | `result` | { paths: string[], rules?: object[] } | { matches: object[], skippedRules: object[], … } | 400 payload.paths is missing, not a list of strings or longer than 1000; the rules in the payload are not a list | – | no |
 | `redirects.coveredPaths` | Answer the paths a stored editor rule redirects, out of payload.paths or else out of result.paths, as result.paths; matches as redirects.match does | `payload`, `result.paths?` | `result` | { paths?: string[], … } | { paths: string[], … } | 400 neither payload.paths nor result.paths is a list of strings, or payload.paths is longer than 1000 | – | no |
 | `redirects.export` | Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result) | – | `result.redirects` | – | { redirects: object, … } | – | – | no |
+| `redirects.requestRefresh` | Ask for an export of redirects.json: raises redirects.stale; requests that wait in a queue become one run | – | – | – | – | 503 the request could not be stored | – | no |
+| `redirects.skipCurrent` | End the pipeline with { skipped: "current" } while redirects.json holds the list an export would write, so no later step runs, events.emit included; goes on when the file is missing or differs, on the first check of a process, and when another export wrote the change | – | `result?` | – | – (ends: { skipped: "current" }) | 503 redirects.json could not be read | – | no |
 | `redirects.render` | The compiled redirect list (same content as redirects.json) | – | `result` | – | object[] | – | – | no |
 | `redirects.listAuto` | Effective automatic redirects (a moved document's old path, sorted by from) | – | `result` | – | object[] | – | – | no |
 | `redirects.removeAuto` | Turn the automatic redirect at params.path into a removed tombstone; a replay of the move that created it cannot restore it | `params.path` | – | – | – | 400 missing path; 404 no automatic redirect at that path | – | no |
@@ -230,8 +268,9 @@ on every request.
 Pipelines in `examples/minimal` using these steps:
 
 - **listAutoRedirects** (GET /admin/redirects/auto): `authn.requireUser` → `authz.requireRole` → `authz.require:redirects.read` → **`redirects.listAuto`**
-- **pathsMovedRedirects** (event site.pathsMoved): **`redirects.recordMoves`** → **`redirects.export`**
+- **pathsMovedRedirects** (event site.pathsMoved): **`redirects.recordMoves`** → **`redirects.requestRefresh`**
 - **publishAllPages** (POST /admin/publish-all/pages): `authn.requireUser` → `authz.requireRole` → `authz.require:pages.manage` → `delivery.publishAll:pages` → **`redirects.export`** → `delivery.requestIndexes`
+- **refreshRedirects** (event redirects.stale, cron */5 * * * *): **`redirects.skipCurrent`** → **`redirects.export`**
 - **removeAutoRedirect** (DELETE /admin/redirects/auto/*path): `authn.requireUser` → `authz.requireRole` → `authz.require:redirects.write` → **`redirects.removeAuto`** → **`redirects.export`**
 - **renderRedirects** (GET /redirects.json): **`redirects.render`** → `authz.fields:redirectRules?shape=array`
 - **resolvePage** (GET /site/*path): `authn.identifyUser` → `authz.require:pages.read` → **`redirects.lookup`** → `site.resolve:pages?home=home&status=published&fallback=true` → `site.omitHiddenBlocks:pages?field=body` → `site.resolveLinks:pages?home=home&status=published&fallback=true` → `authz.fields:pages?shape=item`

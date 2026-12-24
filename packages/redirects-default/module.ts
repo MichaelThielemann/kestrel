@@ -1,13 +1,15 @@
 import { z } from "zod";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
+import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { ownedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.owned";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { COLLECTIONS, createRedirects, requestPath, type Move, type Redirects } from "./impl.ts";
+import { COLLECTIONS, createRedirects, REDIRECTS_STALE, requestPath, type Move, type Redirects } from "./impl.ts";
 import { DEFAULT_RESERVED_PATHS, MAX_MATCH_PATHS, REDIRECT_RULE_REASONS, RedirectRuleError } from "./rules.ts";
+import { checkRefreshWiring } from "./wiring.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 export const configSchema = z
@@ -54,13 +56,17 @@ export default defineModule({
   name: "redirects/default",
   provides: [],
   requires: [CONTENT, BLOBSTORE, PERSISTENCE],
+  optional: [EVENTS],
+  emits: [REDIRECTS_STALE],
   configSchema,
 
   async setup(config, deps): Promise<Redirects & { field: string }> {
     const db = ownedPersistence(deps.get(PERSISTENCE), "redirects/default", COLLECTIONS);
-    const redirects = await createRedirects(config, { content: deps.get(CONTENT), blobs: deps.get(BLOBSTORE), db, logger: deps.logger });
+    const redirects = await createRedirects(config, { content: deps.get(CONTENT), blobs: deps.get(BLOBSTORE), db, events: deps.find(EVENTS), logger: deps.logger });
     return { ...redirects, field: config.field };
   },
+
+  attach: (_redirects, kestrel) => checkRefreshWiring(kestrel),
 
   steps: (redirects) => ({
     validate: async (ctx: Context) => {
@@ -115,6 +121,16 @@ export default defineModule({
       const exported = await redirects.export();
       if (isErr(exported)) return ctx.fail(exported.error);
       return ok({ ...ctx, result: { ...previous, redirects: exported.value } });
+    },
+    requestRefresh: async (ctx: Context) => {
+      const requested = await redirects.requestRefresh();
+      if (isErr(requested)) return ctx.fail(requested.error);
+      return ok(ctx);
+    },
+    skipCurrent: async (ctx: Context) => {
+      const current = await redirects.isCurrent();
+      if (isErr(current)) return ctx.fail(current.error);
+      return current.value ? ctx.done({ skipped: "current" }) : ok(ctx);
     },
     render: async (ctx: Context) => {
       const rendered = await redirects.render();
@@ -192,6 +208,21 @@ export default defineModule({
       reads: [],
       writes: ["result.redirects"],
       extendsOutput: { type: "object", properties: { redirects: { type: "object", properties: { rules: { type: "integer" }, skipped: { type: "array", items: { type: "string" } }, skippedRules: { type: "array", items: SKIPPED_RULE_SCHEMA } }, required: ["rules", "skipped", "skippedRules"] } }, required: ["redirects"] },
+    },
+    requestRefresh: {
+      effect: "write",
+      summary: `Ask for an export of redirects.json: raises ${REDIRECTS_STALE}; requests that wait in a queue become one run`,
+      reads: [],
+      writes: [],
+      errors: { 503: "the request could not be stored" },
+    },
+    skipCurrent: {
+      effect: "read",
+      summary: "End the pipeline with { skipped: \"current\" } while redirects.json holds the list an export would write, so no later step runs, events.emit included; goes on when the file is missing or differs, on the first check of a process, and when another export wrote the change",
+      reads: [],
+      writes: ["result?"],
+      terminalOutput: { type: "object", properties: { skipped: { type: "string", enum: ["current"] } }, required: ["skipped"], additionalProperties: false },
+      errors: { 503: "redirects.json could not be read" },
     },
     render: { effect: "read", summary: "The compiled redirect list (same content as redirects.json)", reads: [], writes: ["result"], output: { type: "array", items: RULE_SCHEMA } },
     listAuto: {

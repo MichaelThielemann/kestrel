@@ -1,6 +1,7 @@
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content, ContentError } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { Document, IndexDeclaration, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { unobserved } from "@michaelthielemann/kestrel/reads";
@@ -58,10 +59,21 @@ export interface Redirects {
    */
   match(paths: readonly string[], draft?: unknown): Promise<Result<{ matches: Array<{ path: string; rule: RedirectMatch | null }>; skippedRules: RedirectRuleDetails[] }, RedirectsError>>;
   export(): Promise<Result<{ rules: number; skipped: string[]; skippedRules: RedirectRuleDetails[] }, RedirectsError>>;
+  /** Raises `redirects.stale`, for a pipeline that exports the list. A queue makes one run of the requests that wait in it. */
+  requestRefresh(): Promise<Result<void, RedirectsError>>;
+  /**
+   * Whether the stored file holds the list `export` would write and an `export` followed the check that saw this list.
+   * `false` therefore for the first call of a process and for a change that another export wrote, so whoever acts on
+   * a change of the list between the check and the export hears of every one.
+   */
+  isCurrent(): Promise<Result<boolean, RedirectsError>>;
   render(): Promise<Result<RedirectRule[], RedirectsError>>;
   listAuto(): Promise<Result<AutoRedirect[], RedirectsError>>;
   removeAuto(path: string): Promise<Result<void, RedirectsError | KestrelError<"NOT_FOUND">>>;
 }
+
+/** Raised through `events@1` by `redirects.requestRefresh`; its data carries `coalesceKey: "redirects"`. */
+export const REDIRECTS_STALE = "redirects.stale";
 
 export const PATHS = "redirects_auto_paths";
 export const TARGETS = "redirects_auto_targets";
@@ -108,8 +120,8 @@ function transientOnly(error: ContentError | BlobstoreError | PersistenceError, 
   return error;
 }
 
-export async function createRedirects(config: Config, deps: { content: Content; blobs: Blobstore; db: Persistence; logger: Logger }): Promise<Redirects> {
-  const { content, blobs, db, logger } = deps;
+export async function createRedirects(config: Config, deps: { content: Content; blobs: Blobstore; db: Persistence; events?: Events | undefined; logger: Logger }): Promise<Redirects> {
+  const { content, blobs, db, events, logger } = deps;
 
   const collections: Array<[string, Schema, IndexDeclaration[]]> = [
     [PATHS, { kind: "string", type: "string", docId: "string", locale: "string", seq: "number" }, [["kind"]]],
@@ -120,7 +132,10 @@ export async function createRedirects(config: Config, deps: { content: Content; 
     if (isErr(prepared)) throw new Error(`redirects/default: cannot prepare collection "${collection}": ${prepared.error.message}`);
   }
 
+  const fileKey = `${config.prefix}${config.key}`;
   let cache: { updatedAt: number; rules: RedirectRule[] } | undefined;
+  let checked: string | undefined;
+  let settled: string | undefined;
   let queue: Promise<unknown> = Promise.resolve();
   const serial = <T>(work: () => Promise<T>): Promise<T> => {
     const run = queue.then(work, work);
@@ -198,28 +213,38 @@ export async function createRedirects(config: Config, deps: { content: Content; 
     return ok({ to: target.value.path });
   }
 
-  async function autoRules(editorRules: RedirectRule[]): Promise<Result<RedirectRule[], RedirectsError>> {
+  async function autoRules(editorRules: RedirectRule[], report: (message: string, details: { from: string; to: string }) => void): Promise<Result<RedirectRule[], RedirectsError>> {
     const effective = await effectiveAutoRedirects();
     if (isErr(effective)) return effective;
     const rules: RedirectRule[] = [];
     for (const auto of effective.value) {
       if (auto.from.includes("*")) {
-        logger.info(`redirects/default: skipped the automatic redirect ${auto.from} -> ${auto.to}, its path contains a wildcard character`, { from: auto.from, to: auto.to });
+        report(`redirects/default: skipped the automatic redirect ${auto.from} -> ${auto.to}, its path contains a wildcard character`, { from: auto.from, to: auto.to });
         continue;
       }
       const reserved = reservedPathOf(auto.from, config.reservedPaths);
       if (reserved !== undefined) {
-        logger.info(`redirects/default: skipped the automatic redirect ${auto.from} -> ${auto.to}, its source is at the reserved path ${reserved}`, { from: auto.from, to: auto.to });
+        report(`redirects/default: skipped the automatic redirect ${auto.from} -> ${auto.to}, its source is at the reserved path ${reserved}`, { from: auto.from, to: auto.to });
         continue;
       }
       const shadowedBy = editorRules.find((rule) => matchWildcardPath(rule.from, auto.to) !== null);
       if (shadowedBy) {
-        logger.info(`redirects/default: skipped the automatic redirect ${auto.from} -> ${auto.to}, an editor rule already redirects its target`, { from: auto.from, to: auto.to });
+        report(`redirects/default: skipped the automatic redirect ${auto.from} -> ${auto.to}, an editor rule already redirects its target`, { from: auto.from, to: auto.to });
         continue;
       }
       rules.push({ from: auto.from, pattern: exactPathPatternSource(auto.from), target: auto.to, status: 301 });
     }
     return ok(rules);
+  }
+
+  async function publishedList(quiet = false): Promise<Result<{ rules: RedirectRule[]; skipped: string[]; skippedRules: RedirectRuleDetails[] }, RedirectsError>> {
+    const pub = await publishable();
+    if (isErr(pub)) return pub;
+    const { rules, skipped, skippedRules } = pub.value;
+    if (!quiet) logSkipped(skipped);
+    const auto = await autoRules(rules, quiet ? () => {} : (message, details) => logger.info(message, details));
+    if (isErr(auto)) return auto;
+    return ok({ rules: [...rules, ...auto.value], skipped, skippedRules });
   }
 
   async function claimPath(path: string, kind: PathKind, move: Move, wins: (existing: PathRow) => boolean): Promise<Result<void, RedirectsError>> {
@@ -315,25 +340,39 @@ export async function createRedirects(config: Config, deps: { content: Content; 
       });
       return ok({ matches, skippedRules: compiled.skippedRules });
     },
-    async export() {
-      const pub = await publishable();
-      if (isErr(pub)) return pub;
-      const { rules, skipped, skippedRules } = pub.value;
-      logSkipped(skipped);
-      const auto = await autoRules(rules);
-      if (isErr(auto)) return auto;
-      const combined = [...rules, ...auto.value];
-      const put = await blobs.put(`${config.prefix}${config.key}`, new TextEncoder().encode(serializeRedirects(combined)), { contentType: "application/json" });
-      if (isErr(put)) return err(transientOnly(put.error, "blobstore@1"));
-      return ok({ rules: combined.length, skipped, skippedRules });
+    export: () =>
+      serial(async () => {
+        const list = await publishedList();
+        if (isErr(list)) return list;
+        const { rules, skipped, skippedRules } = list.value;
+        const put = await blobs.put(fileKey, new TextEncoder().encode(serializeRedirects(rules)), { contentType: "application/json" });
+        if (isErr(put)) return err(transientOnly(put.error, "blobstore@1"));
+        settled = checked ?? settled;
+        checked = undefined;
+        return ok({ rules: rules.length, skipped, skippedRules });
+      }),
+    async requestRefresh() {
+      try {
+        await events?.emit(REDIRECTS_STALE, { coalesceKey: "redirects" });
+      } catch (error) {
+        return err(failure("TRANSIENT", `redirects/default: could not ask for an export of ${config.key}: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
+      }
+      return ok(undefined);
     },
+    isCurrent: () =>
+      serial(async () => {
+        const list = await publishedList(true);
+        if (isErr(list)) return list;
+        const stored = await blobs.get(fileKey);
+        if (isErr(stored)) return err(transientOnly(stored.error, "blobstore@1"));
+        const text = serializeRedirects(list.value.rules);
+        const current = settled === text && stored.value !== null && new TextDecoder().decode(stored.value) === text;
+        checked = current ? undefined : text;
+        return ok(current);
+      }),
     async render() {
-      const pub = await publishable();
-      if (isErr(pub)) return pub;
-      logSkipped(pub.value.skipped);
-      const auto = await autoRules(pub.value.rules);
-      if (isErr(auto)) return auto;
-      return ok([...pub.value.rules, ...auto.value]);
+      const list = await publishedList();
+      return isErr(list) ? list : ok(list.value.rules);
     },
     async listAuto() {
       const effective = await effectiveAutoRedirects();

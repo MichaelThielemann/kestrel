@@ -425,7 +425,7 @@ rewriting (see site-default), versioning.
 | `content.translationRefusals:<arg>` | With ?locale=, start result.translation: what the pipeline ?deletedBy names refuses the removal of that <arg> translation for | `params.id?`, `payload.locale?`, `result?` | `result.translation?` | ?locale: string | { translation?: object, … } | 400 unknown locale | – | yes |
 | `content.removeTranslation:<arg>` | Remove one translation of a <arg> (locale from the route or ?locale=); the document stays in its other locales | `params.id` | `result` | ?locale: "de" \| "en", expectedUpdatedAt: integer | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, … } | 400 unknown or missing locale; 404 document or translation not found; 409 last translation – remove the document; or expectedUpdatedAt is stale (details.reason "stale", details.updatedAt) | – | yes |
 
-Used by 21 of 149 pipelines in `examples/minimal`.
+Used by 21 of 150 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->
 

@@ -670,6 +670,22 @@ for (const redirectedFiles of ["keep", "remove"] as const) {
   });
 }
 
+describe.each(["direct", "queue"] as const)("minimal example: a new page under a path a rule redirects (%s)", (mode) => {
+  it("stays withheld", async () => {
+    const example = await bootExample({ mode });
+    try {
+      const { token } = await seed(example);
+      await call(example, "setRedirects", { token, body: { rules: [{ from: "/neu", to: "/programm" }] } });
+      await call(example, "createPage", { token, body: { slug: "neu", title: "Neu", status: "published" } });
+      await settled(example);
+      expect(page(example, "/neu")).toBeNull();
+      expect(await stale(example)).toMatchObject({ failed: 0, withheld: { redirected: 1 } });
+    } finally {
+      await example.dispose();
+    }
+  }, 60_000);
+});
+
 describe("minimal example: a rule change over pages that stay redirected, with a queue worker", () => {
   it("renders each of them once although the worker takes the reason marks before the paths are marked", async () => {
     const example = await bootExample({ mode: "queue" });

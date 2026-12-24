@@ -1511,6 +1511,12 @@ section and later are checked against the rule reference.
 - `media-default`: an item of `media.listTrash` has `deleteStarted: true` when its delete has begun and is not finished. Its
   file may be gone and `media.restore` skips it, so a client offers no restore for it. The field is absent for any other
   item.
+- `redirects-default`: the steps `redirects.requestRefresh` and `redirects.skipCurrent` write `redirects.json` once for many
+  moved pages. `["redirects.recordMoves", "redirects.requestRefresh"]` on `site.pathsMoved` raises `redirects.stale`, and
+  `["redirects.skipCurrent", "redirects.export"]` on that event and on a cron writes the file when the list changed. With
+  `delayMs: { refreshRedirects: 1000 }` in `events-queue` the file follows a moved page about one second later.
+  A pipeline with `redirects.export` right after `redirects.recordMoves` works as before. See the README of
+  `redirects-default` § Writing redirects.json in the background.
 
 ### Changed
 
@@ -1524,6 +1530,8 @@ section and later are checked against the rule reference.
   path of the site on each save. The paths a save stores or refuses are the same. `site.announcePaths` and
   `site.resumePaths` also bring in the paths another process stored on the same database, which a running process did not
   see before. The collection of path runs has two indexes, created at the first start.
+- `redirects-default`: exports of one process write `redirects.json` one after the other, so two at the same time never
+  leave the older list in the file.
 - `redirects-default`: writing `redirects.json`, checking the rules and listing the automatic redirects read only the
   automatic redirects and ask for their targets in one query per 200. They read every path of the site and asked for one
   target at a time. The collection of paths has an index on the kind, created at the first start.

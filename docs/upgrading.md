@@ -1792,7 +1792,8 @@ time; the warning for a flat route names `content-default` and never hides anoth
 #### site-path-events
 Routed mode needs an `events@1` provider to raise `site.pathsMoved`, and a pipeline on that event
 for anything to follow a path change: `["redirects.recordMoves", "redirects.export"]` for automatic
-redirects and `["delivery.markMoved"]` for re-rendering static outputs.
+redirects, or `["redirects.recordMoves", "redirects.requestRefresh"]` to write the file once for many moves (see the
+README of `redirects-default`), and `["delivery.markMoved"]` for re-rendering static outputs.
 
 #### cron-syntax
 `cron/syntax` reads every `kestrel.config.*` of the project and, for each trigger object with a string `cron` and a

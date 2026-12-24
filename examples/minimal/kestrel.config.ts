@@ -133,6 +133,8 @@ export default defineConfig({
     { event: "migrations.applied", pipeline: "rebuildPathsAfterMigrations" },
     { event: "migrations.applied", pipeline: "rebuildIndexesAfterMigrations" },
     { event: "site.pathsMoved", pipeline: "pathsMovedRedirects" },
+    { event: "redirects.stale", pipeline: "refreshRedirects" },
+    { cron: "*/5 * * * *", pipeline: "refreshRedirects" },
     { event: "site.pathsMoved", pipeline: "pathsMovedDelivery" },
     { cron: "* * * * *", pipeline: "resumePaths" },
     { http: "GET /site/*path", pipeline: "resolvePage" },

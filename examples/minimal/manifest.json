@@ -4591,7 +4591,9 @@
         "blobstore@1",
         "persistence@2"
       ],
-      "optional": [],
+      "optional": [
+        "events@1"
+      ],
       "config": {
         "schema": {
           "type": "object",
@@ -4704,13 +4706,17 @@
         "redirects.match",
         "redirects.coveredPaths",
         "redirects.export",
+        "redirects.requestRefresh",
+        "redirects.skipCurrent",
         "redirects.render",
         "redirects.listAuto",
         "redirects.removeAuto"
       ],
       "eventHook": false,
       "atomicScope": false,
-      "emits": []
+      "emits": [
+        "redirects.stale"
+      ]
     },
     {
       "name": "audit/persistence",
@@ -21432,6 +21438,51 @@
           "required": [
             "redirects"
           ]
+        }
+      }
+    },
+    {
+      "name": "redirects.requestRefresh",
+      "module": "redirects/default",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "Ask for an export of redirects.json: raises redirects.stale; requests that wait in a queue become one run",
+        "reads": [],
+        "writes": [],
+        "errors": {
+          "503": "the request could not be stored"
+        }
+      }
+    },
+    {
+      "name": "redirects.skipCurrent",
+      "module": "redirects/default",
+      "factory": false,
+      "description": {
+        "effect": "read",
+        "summary": "End the pipeline with { skipped: \"current\" } while redirects.json holds the list an export would write, so no later step runs, events.emit included; goes on when the file is missing or differs, on the first check of a process, and when another export wrote the change",
+        "reads": [],
+        "writes": [
+          "result?"
+        ],
+        "terminalOutput": {
+          "type": "object",
+          "properties": {
+            "skipped": {
+              "type": "string",
+              "enum": [
+                "current"
+              ]
+            }
+          },
+          "required": [
+            "skipped"
+          ],
+          "additionalProperties": false
+        },
+        "errors": {
+          "503": "redirects.json could not be read"
         }
       }
     },
@@ -39801,96 +39852,16 @@
           }
         },
         {
-          "spec": "redirects.export",
-          "name": "redirects.export",
+          "spec": "redirects.requestRefresh",
+          "name": "redirects.requestRefresh",
           "module": "redirects/default",
           "description": {
             "effect": "write",
-            "summary": "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result)",
+            "summary": "Ask for an export of redirects.json: raises redirects.stale; requests that wait in a queue become one run",
             "reads": [],
-            "writes": [
-              "result.redirects"
-            ],
-            "extendsOutput": {
-              "type": "object",
-              "properties": {
-                "redirects": {
-                  "type": "object",
-                  "properties": {
-                    "rules": {
-                      "type": "integer"
-                    },
-                    "skipped": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "skippedRules": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "row": {
-                            "type": "integer"
-                          },
-                          "field": {
-                            "type": "string",
-                            "enum": [
-                              "from",
-                              "to",
-                              "status"
-                            ]
-                          },
-                          "reason": {
-                            "type": "string",
-                            "enum": [
-                              "blank",
-                              "too-long",
-                              "scheme-or-host",
-                              "query-or-fragment",
-                              "control-characters",
-                              "backslash",
-                              "dot-segments",
-                              "adjacent-double-wildcards",
-                              "too-many-wildcards",
-                              "reserved-path",
-                              "protocol-relative",
-                              "unsupported-scheme",
-                              "invalid-url",
-                              "embedded-credentials",
-                              "placeholder-in-host",
-                              "placeholder-out-of-range",
-                              "placeholder-syntax",
-                              "automatic-redirect-loop",
-                              "redirect-loop",
-                              "invalid-status",
-                              "not-a-list",
-                              "too-many-rules",
-                              "too-complex"
-                            ]
-                          },
-                          "path": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "row",
-                          "reason"
-                        ]
-                      }
-                    }
-                  },
-                  "required": [
-                    "rules",
-                    "skipped",
-                    "skippedRules"
-                  ]
-                }
-              },
-              "required": [
-                "redirects"
-              ]
+            "writes": [],
+            "errors": {
+              "503": "the request could not be stored"
             }
           }
         }
@@ -42833,6 +42804,136 @@
               "required": [
                 "documents",
                 "entries"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "refreshRedirects",
+      "steps": [
+        {
+          "spec": "redirects.skipCurrent",
+          "name": "redirects.skipCurrent",
+          "module": "redirects/default",
+          "description": {
+            "effect": "read",
+            "summary": "End the pipeline with { skipped: \"current\" } while redirects.json holds the list an export would write, so no later step runs, events.emit included; goes on when the file is missing or differs, on the first check of a process, and when another export wrote the change",
+            "reads": [],
+            "writes": [
+              "result?"
+            ],
+            "terminalOutput": {
+              "type": "object",
+              "properties": {
+                "skipped": {
+                  "type": "string",
+                  "enum": [
+                    "current"
+                  ]
+                }
+              },
+              "required": [
+                "skipped"
+              ],
+              "additionalProperties": false
+            },
+            "errors": {
+              "503": "redirects.json could not be read"
+            }
+          }
+        },
+        {
+          "spec": "redirects.export",
+          "name": "redirects.export",
+          "module": "redirects/default",
+          "description": {
+            "effect": "write",
+            "summary": "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result)",
+            "reads": [],
+            "writes": [
+              "result.redirects"
+            ],
+            "extendsOutput": {
+              "type": "object",
+              "properties": {
+                "redirects": {
+                  "type": "object",
+                  "properties": {
+                    "rules": {
+                      "type": "integer"
+                    },
+                    "skipped": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "skippedRules": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "row": {
+                            "type": "integer"
+                          },
+                          "field": {
+                            "type": "string",
+                            "enum": [
+                              "from",
+                              "to",
+                              "status"
+                            ]
+                          },
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "blank",
+                              "too-long",
+                              "scheme-or-host",
+                              "query-or-fragment",
+                              "control-characters",
+                              "backslash",
+                              "dot-segments",
+                              "adjacent-double-wildcards",
+                              "too-many-wildcards",
+                              "reserved-path",
+                              "protocol-relative",
+                              "unsupported-scheme",
+                              "invalid-url",
+                              "embedded-credentials",
+                              "placeholder-in-host",
+                              "placeholder-out-of-range",
+                              "placeholder-syntax",
+                              "automatic-redirect-loop",
+                              "redirect-loop",
+                              "invalid-status",
+                              "not-a-list",
+                              "too-many-rules",
+                              "too-complex"
+                            ]
+                          },
+                          "path": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "row",
+                          "reason"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "rules",
+                    "skipped",
+                    "skippedRules"
+                  ]
+                }
+              },
+              "required": [
+                "redirects"
               ]
             }
           }
@@ -55895,6 +55996,10 @@
         "pipeline": "pathsMovedRedirects"
       },
       {
+        "event": "redirects.stale",
+        "pipeline": "refreshRedirects"
+      },
+      {
         "event": "site.pathsMoved",
         "pipeline": "pathsMovedDelivery"
       },
@@ -56043,6 +56148,10 @@
       {
         "expression": "*/5 * * * *",
         "pipeline": "sweepRateLimits"
+      },
+      {
+        "expression": "*/5 * * * *",
+        "pipeline": "refreshRedirects"
       },
       {
         "expression": "* * * * *",
