@@ -2059,6 +2059,11 @@ section and later are checked against the rule reference.
   rollback would have left the app stopped, and the rollback ran on.
 - `kestrel-ops`: the refusal that quotes the last output of a local start masks the values of its secret variables, those
   the host or `update.secretEnvNames` lists and those whose name contains `SECRET`, `TOKEN`, `PASSWORD`, `KEY` or `HASH`.
+- `images-default`: a picture that is removed right after its upload no longer leaves a failed event.
+  `images.generate`, run by the event of the upload, ended with `NOT_FOUND` for the removed file, was retried, and its
+  row stayed `dead` in `events-queue`. A run an event started now answers `{ items: [] }` for such an id, as for one in
+  `ids`, and writes nothing; `images.refresh` does the same, and `images.retryFailed` retries nothing. A request over
+  HTTP or a cron run still answers `NOT_FOUND`.
 
 ## 6.1.0 – 2026-12-12
 

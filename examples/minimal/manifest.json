@@ -11503,7 +11503,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Generate variants for one media item (id from params.id or payload.id), or for each id in payload.ids (unknown ids are skipped)",
+        "summary": "Generate variants for one media item (id from params.id or payload.id), or for each id in payload.ids (unknown ids are skipped). A run an event started leaves out an unknown id given alone too, with result.items empty",
         "reads": [],
         "writes": [
           "result"
@@ -11830,7 +11830,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Plan the variants of one media item (id from params.id or payload.id), or of each id in payload.ids (unknown ids are skipped), again from its original's current bytes and render them again at their paths: for an item whose original was replaced, so dimensions, crops and every rendered size follow the new bytes. An item without variants gets them as images.generate gives them",
+        "summary": "Plan the variants of one media item (id from params.id or payload.id), or of each id in payload.ids (unknown ids are skipped), again from its original's current bytes and render them again at their paths: for an item whose original was replaced, so dimensions, crops and every rendered size follow the new bytes. An item without variants gets them as images.generate gives them. A run an event started leaves out an unknown id given alone too, with result.items empty",
         "reads": [],
         "writes": [
           "result"
@@ -12328,7 +12328,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Put every variant that gave up after maxAttempts back to pending with a fresh attempt budget – all of them, or one media item's (id from params.id or payload.id) – and start the work that regenerates them",
+        "summary": "Put every variant that gave up after maxAttempts back to pending with a fresh attempt budget – all of them, or one media item's (id from params.id or payload.id) – and start the work that regenerates them. A run an event started retries nothing for an unknown id",
         "reads": [],
         "writes": [
           "result"
@@ -29851,7 +29851,7 @@
           "module": "images/default",
           "description": {
             "effect": "write",
-            "summary": "Generate variants for one media item (id from params.id or payload.id), or for each id in payload.ids (unknown ids are skipped)",
+            "summary": "Generate variants for one media item (id from params.id or payload.id), or for each id in payload.ids (unknown ids are skipped). A run an event started leaves out an unknown id given alone too, with result.items empty",
             "reads": [],
             "writes": [
               "result"
@@ -45773,7 +45773,7 @@
           "module": "images/default",
           "description": {
             "effect": "write",
-            "summary": "Put every variant that gave up after maxAttempts back to pending with a fresh attempt budget – all of them, or one media item's (id from params.id or payload.id) – and start the work that regenerates them",
+            "summary": "Put every variant that gave up after maxAttempts back to pending with a fresh attempt budget – all of them, or one media item's (id from params.id or payload.id) – and start the work that regenerates them. A run an event started retries nothing for an unknown id",
             "reads": [],
             "writes": [
               "result"
@@ -47489,7 +47489,7 @@
           "module": "images/default",
           "description": {
             "effect": "write",
-            "summary": "Generate variants for one media item (id from params.id or payload.id), or for each id in payload.ids (unknown ids are skipped)",
+            "summary": "Generate variants for one media item (id from params.id or payload.id), or for each id in payload.ids (unknown ids are skipped). A run an event started leaves out an unknown id given alone too, with result.items empty",
             "reads": [],
             "writes": [
               "result"

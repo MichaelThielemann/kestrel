@@ -83,6 +83,10 @@ function runOptions(ctx: Context): RunOptions {
   return { fromRequest: ctx.trigger.kind === "http" };
 }
 
+function removedFile(ctx: Context, id: string, skipped: unknown) {
+  return ctx.trigger.kind === "event" ? ok({ ...ctx, result: skipped }) : ctx.fail("NOT_FOUND", `images: media/${id} not found`);
+}
+
 const ZERO_VARIANT_COUNTS: VariantCounts = { done: 0, pending: 0, error: 0, failed: 0 };
 
 async function attachTo(images: Images, items: ReadonlyArray<Record<string, unknown>>): Promise<Result<Array<Record<string, unknown>>, KestrelError>> {
@@ -194,7 +198,7 @@ export default defineModule({
       if (!id) return ctx.fail("VALIDATION", "images: missing media id");
       const known = await images.exists(id);
       if (isErr(known)) return ctx.fail(known.error);
-      if (!known.value) return ctx.fail("NOT_FOUND", `images: media/${id} not found`);
+      if (!known.value) return removedFile(ctx, id, { items: [] });
       const variants = await images.generate(id, runOptions(ctx));
       if (isErr(variants)) return ctx.fail(variants.error);
       return ok({ ...ctx, result: { id, variants: variants.value } });
@@ -218,7 +222,7 @@ export default defineModule({
       if (!id) return ctx.fail("VALIDATION", "images: missing media id");
       const known = await images.exists(id);
       if (isErr(known)) return ctx.fail(known.error);
-      if (!known.value) return ctx.fail("NOT_FOUND", `images: media/${id} not found`);
+      if (!known.value) return removedFile(ctx, id, { items: [] });
       const variants = await images.refresh(id, runOptions(ctx));
       if (isErr(variants)) return ctx.fail(variants.error);
       return ok({ ...ctx, result: { id, variants: variants.value } });
@@ -241,7 +245,7 @@ export default defineModule({
       if (id !== undefined) {
         const known = await images.exists(id);
         if (isErr(known)) return ctx.fail(known.error);
-        if (!known.value) return ctx.fail("NOT_FOUND", `images: media/${id} not found`);
+        if (!known.value) return removedFile(ctx, id, { variants: 0, media: 0, job: null });
       }
       const retried = await images.retryFailed(id, runOptions(ctx));
       if (isErr(retried)) return ctx.fail(retried.error);
@@ -343,13 +347,13 @@ export default defineModule({
     register: { effect: "write", summary: "Replace the sizes registered by this instance – code-declared sizes are held in memory, never stored", reads: [], writes: ["result"], input: { type: "object", properties: { sizes: { type: "array", items: SIZE_INPUT_SCHEMA } }, required: ["sizes"], additionalProperties: false }, output: { type: "array", items: SIZE_SCHEMA }, errors: { 400: "empty list or invalid size definition", 409: "a size collides with a config size" } },
     listSizes: { effect: "read", summary: "Effective sizes (defaults/config merged with the sizes registered in this process)", reads: [], writes: ["result"], output: { type: "array", items: SIZE_SCHEMA } },
     plan: { effect: "write", summary: "Decide every effective size's format, extension, dimensions and path for one media item (id from params.id or payload.id), or for each id in payload.ids, and make its public copies answer with the original's bytes; never renders", reads: [], writes: ["result"], input: GENERATE_INPUT_SCHEMA, output: { oneOf: [{ type: "object", properties: { id: { type: "string" } }, required: ["id"] }, { type: "object", properties: { ids: { type: "array", items: { type: "string" } } }, required: ["ids"] }] }, errors: { 400: "missing media id" } },
-    generate: { effect: "write", summary: "Generate variants for one media item (id from params.id or payload.id), or for each id in payload.ids (unknown ids are skipped)", reads: [], writes: ["result"], input: GENERATE_INPUT_SCHEMA, output: { oneOf: [{ type: "object", properties: { id: { type: "string" }, variants: { type: "array", items: VARIANT_SCHEMA } }, required: ["id", "variants"] }, { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { id: { type: "string" }, variants: { type: "array", items: VARIANT_SCHEMA } }, required: ["id", "variants"] } } }, required: ["items"] }] }, errors: { 400: "missing media id", 404: "media item not found or not ready" } },
-    refresh: { effect: "write", summary: "Plan the variants of one media item (id from params.id or payload.id), or of each id in payload.ids (unknown ids are skipped), again from its original's current bytes and render them again at their paths: for an item whose original was replaced, so dimensions, crops and every rendered size follow the new bytes. An item without variants gets them as images.generate gives them", reads: [], writes: ["result"], input: GENERATE_INPUT_SCHEMA, output: { oneOf: [{ type: "object", properties: { id: { type: "string" }, variants: { type: "array", items: VARIANT_SCHEMA } }, required: ["id", "variants"] }, { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { id: { type: "string" }, variants: { type: "array", items: VARIANT_SCHEMA } }, required: ["id", "variants"] } } }, required: ["items"] }] }, errors: { 400: "missing media id", 404: "media item not found or not ready" } },
+    generate: { effect: "write", summary: "Generate variants for one media item (id from params.id or payload.id), or for each id in payload.ids (unknown ids are skipped). A run an event started leaves out an unknown id given alone too, with result.items empty", reads: [], writes: ["result"], input: GENERATE_INPUT_SCHEMA, output: { oneOf: [{ type: "object", properties: { id: { type: "string" }, variants: { type: "array", items: VARIANT_SCHEMA } }, required: ["id", "variants"] }, { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { id: { type: "string" }, variants: { type: "array", items: VARIANT_SCHEMA } }, required: ["id", "variants"] } } }, required: ["items"] }] }, errors: { 400: "missing media id", 404: "media item not found or not ready" } },
+    refresh: { effect: "write", summary: "Plan the variants of one media item (id from params.id or payload.id), or of each id in payload.ids (unknown ids are skipped), again from its original's current bytes and render them again at their paths: for an item whose original was replaced, so dimensions, crops and every rendered size follow the new bytes. An item without variants gets them as images.generate gives them. A run an event started leaves out an unknown id given alone too, with result.items empty", reads: [], writes: ["result"], input: GENERATE_INPUT_SCHEMA, output: { oneOf: [{ type: "object", properties: { id: { type: "string" }, variants: { type: "array", items: VARIANT_SCHEMA } }, required: ["id", "variants"] }, { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { id: { type: "string" }, variants: { type: "array", items: VARIANT_SCHEMA } }, required: ["id", "variants"] } } }, required: ["items"] }] }, errors: { 400: "missing media id", 404: "media item not found or not ready" } },
     sync: { effect: "write", summary: "Start a sync job, or resume a paused/error/stale one", reads: [], writes: ["result"], output: JOB_SCHEMA, errors: { 409: "a fresh job is already running" } },
     resume: { effect: "write", summary: "Place and render any item left unfinished (a repair pass), then resume a paused/error/stale sync job, or no-op (for cron)", reads: [], writes: ["result"], output: { oneOf: [JOB_SCHEMA, { type: "null" }] }, errors: { 409: "images are shutting down" } },
     retryFailed: {
       effect: "write",
-      summary: "Put every variant that gave up after maxAttempts back to pending with a fresh attempt budget – all of them, or one media item's (id from params.id or payload.id) – and start the work that regenerates them",
+      summary: "Put every variant that gave up after maxAttempts back to pending with a fresh attempt budget – all of them, or one media item's (id from params.id or payload.id) – and start the work that regenerates them. A run an event started retries nothing for an unknown id",
       reads: [],
       writes: ["result"],
       input: { type: "object", properties: { id: { type: "string" } }, additionalProperties: false },
