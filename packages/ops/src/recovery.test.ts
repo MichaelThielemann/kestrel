@@ -30,7 +30,7 @@ async function seededWithChange(name: string, listLag = 0) {
   await h.app.start();
   await h.app.seed();
   const backup = await h.run(["backup", "create", "--freeze", "--json"]);
-  expect(backup.code).toBe(0);
+  expect(backup.code, backup.stderr).toBe(0);
   h.app.run(`UPDATE pages SET "body" = 'changed after the backup' WHERE "id" = 'home'`);
   await h.app.export();
   await h.app.sync();
@@ -46,14 +46,14 @@ describe("a restore that failed while it placed its generation", () => {
     try {
       failNext((key) => key.startsWith(PREFIXES.replica) && key.endsWith("/origin.json"));
       const first = await h.run(restoreArgs());
-      expect(first.code).toBe(1);
+      expect(first.code, first.stderr).toBe(1);
       expect(first.stderr).toContain("the app stays stopped");
       const half = (await stableGenerations(h.store, PREFIXES.replica, { delayMs: 5 })).at(-1);
       expect(half?.name).toMatch(/^\d{8}T\d{6}Z$/);
       expect(half?.files["origin.json"]).toBeUndefined();
 
       const second = await h.run(restoreArgs());
-      expect(second.code).toBe(0);
+      expect(second.code, second.stderr).toBe(0);
       expect(second.stderr).not.toContain("stop went without teardown");
       expect(second.stderr).toContain(`generation ${half?.name ?? ""} is an unfinished placement`);
       expect(second.json).toMatchObject({ noop: false, acknowledgement: "applied" });
@@ -73,7 +73,7 @@ describe("a restore that failed while it placed its generation", () => {
       failNext((key) => key.startsWith(PREFIXES.replica) && key.endsWith("/origin.json"));
       expect((await h.run(restoreArgs())).code).toBe(1);
       const report = await h.run(["status"]);
-      expect(report.code).toBe(1);
+      expect(report.code, report.stderr).toBe(1);
       expect(report.stderr).toMatch(/generation \d{8}T\d{6}Z is an unfinished placement/);
     } finally {
       await h.dispose();
@@ -107,7 +107,7 @@ describe("a restore that stopped after it placed a complete generation", () => {
     try {
       failNext((key) => key.endsWith("-promote-done.json"));
       const first = await h.run(restoreArgs());
-      expect(first.code).toBe(1);
+      expect(first.code, first.stderr).toBe(1);
       expect(first.stderr).toContain("the app stays stopped");
       const placed = (await listGenerations(h.store, PREFIXES.replica)).at(-1);
       expect(placed?.files["origin.json"]).toBeDefined();
@@ -115,7 +115,7 @@ describe("a restore that stopped after it placed a complete generation", () => {
       const second = await h.run(restoreArgs());
       expect(second.stderr).not.toContain("stop went without teardown");
       expect(second.stderr).not.toContain("unsealed-stop");
-      expect(second.code).toBe(0);
+      expect(second.code, second.stderr).toBe(0);
       expect(second.json).toMatchObject({ noop: true, safetyBackup: null });
       expect((await h.app.status()).state).toBe("started");
       expect(h.app.restoredFrom).toBe(placed?.name);
@@ -133,7 +133,7 @@ describe("a restore that stopped after it placed a complete generation", () => {
       await h.app.start();
       await h.app.seed();
       const backup = await h.run(["backup", "create", "--freeze", "--json"]);
-      expect(backup.code).toBe(0);
+      expect(backup.code, backup.stderr).toBe(0);
       h.app.run(`UPDATE pages SET "body" = 'changed after the backup' WHERE "id" = 'home'`);
       await h.app.export();
       await h.app.sync();
@@ -144,7 +144,7 @@ describe("a restore that stopped after it placed a complete generation", () => {
 
       h.app.failNextBoot = true;
       const second = await h.run(restoreArgs);
-      expect(second.code).toBe(0);
+      expect(second.code, second.stderr).toBe(0);
       expect(second.json).toMatchObject({ noop: true });
       h.app.run(`INSERT INTO pages VALUES ('news', 'News', 'Not shipped')`);
       h.app.kill();
@@ -173,7 +173,7 @@ describe("a restore that fails after it changed the store", () => {
       failNext((key) => key.endsWith("-restore-done.json"));
       failNext((key) => key.endsWith("-start-done.json"));
       const restored = await h.run(restoreArgs());
-      expect(restored.code).toBe(0);
+      expect(restored.code, restored.stderr).toBe(0);
       expect(restored.stderr).not.toContain("stays stopped");
       expect(restored.stderr).toContain("-restore-done.json");
       expect(restored.stderr).toContain("-start-done.json");
@@ -194,7 +194,7 @@ describe("a restore that fails after it changed the store", () => {
       h.app.waitReady = async () => false;
       const restored = await h.run(restoreArgs());
       h.app.waitReady = waitReady;
-      expect(restored.code).toBe(1);
+      expect(restored.code, restored.stderr).toBe(1);
       expect(restored.stderr).not.toContain("stays stopped");
       expect(restored.stderr).toContain("did not become ready");
       expect(restored.stderr).toMatch(/started the app again before it failed\nhint: check the site, or restore the pre-restore backup prod-\d{8}T\d{6}Z-pre-restore-[0-9a-f]{4}, which discards what was saved since\n/);
@@ -239,7 +239,7 @@ describe("a restore that fails after it changed the store", () => {
     try {
       failNext((key) => key.endsWith("-blobs-done.json"));
       const restored = await h.run(["restore", "--backup", id, "--no-safety-backup", "--yes", "--answers", h.answers({ "access-changes": "accept" })]);
-      expect(restored.code).toBe(1);
+      expect(restored.code, restored.stderr).toBe(1);
       expect(restored.stderr).toContain("the app stays stopped\nhint: run the restore again\n");
       expect(restored.stderr).not.toContain("or restore the pre-restore backup");
       expect((await h.app.status()).state).toBe("stopped");
@@ -262,7 +262,7 @@ describe("a step that fails right after the app stopped", () => {
 
       failNext((key) => key.endsWith("-stop-done.json"));
       const restored = await h.run(restoreArgs());
-      expect(restored.code).toBe(1);
+      expect(restored.code, restored.stderr).toBe(1);
       expect(restored.stderr).toContain("the app was stopped; starting it again");
       expect((await h.app.status()).state).toBe("started");
       expect(h.app.rows("pages")).toContainEqual({ id: "home", title: "Home", body: "changed after the backup" });

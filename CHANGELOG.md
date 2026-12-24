@@ -1684,6 +1684,9 @@ section and later are checked against the rule reference.
   own stop, for which the update commands wait up to `update.sealTimeoutSeconds` and the other two do not; the manifest of
   the backup then reads `unsealed`. The journal names the earlier seal before the stop, so `update resume` and another
   `update rollback` ask as well when the first process was killed while the app stopped.
+- `ops`: two backups of the same kind that begin in the same second no longer get the same id. Within one second only four
+  random digits tell the ids apart, so in rare cases a backup was refused with `refusing to overwrite`, also the
+  `pre-restore` backup of a restore, which then ended before it changed the store.
 - `target-cloudfoundry`: a crashed instance no longer counts as running, so `kestrel status` and the preflight of an update
   show 0 instances until the platform starts it again, and a release that crashes during its boot is rolled back
   automatically.

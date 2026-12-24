@@ -7,7 +7,7 @@ import { openRuns, listRuns, RUN_STALE_MS } from "./journal.ts";
 import { heldLocks } from "./lock.ts";
 import { problemOf, readJsonl, readManifest } from "./manifest.ts";
 import { replicaAge, type ReplicaAge } from "./freshness.ts";
-import { BACKUP_KINDS, backupId, jsonBytes, keys, parseBackupId, parseJson, parseJsonOrNull, stamp, toJsonl, type BackupKind, type BlobEntry, type DerivedEntry, type Manifest, type SiteEntry } from "./layout.ts";
+import { BACKUP_KINDS, jsonBytes, keys, parseBackupId, parseJson, parseJsonOrNull, stamp, toJsonl, unusedBackupId, type BackupKind, type BlobEntry, type DerivedEntry, type Manifest, type SiteEntry } from "./layout.ts";
 import { placedUnstarted, refuseUnfinishedPlacement } from "./placements.ts";
 import { removeStaleProbes } from "./probes.ts";
 import { expiredRunTrails } from "./runTrails.ts";
@@ -175,7 +175,7 @@ export async function createBackup(ctx: OpsContext, options: BackupOptions): Pro
 }
 
 async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclude<BackupMode, { kind: "freeze" }>): Promise<BackupResult> {
-  const id = backupId(ctx.envName, ctx.clock(), options.kind);
+  const id = await unusedBackupId(ctx.backups, ctx.location, ctx.envName, ctx.clock(), options.kind);
   const { app } = ctx.env;
   await ctx.journal.record("backup", "started", { backupId: id, kind: options.kind, mode: mode.kind });
   if (options.pinFor !== undefined) await ctx.backups.put(ctx.location + keys.pin(id, options.pinFor), jsonBytes({ runId: options.pinFor, at: ctx.clock() }), { contentType: "application/json" });

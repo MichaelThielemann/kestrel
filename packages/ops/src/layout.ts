@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type { ObjectStore } from "./store.ts";
 
 /** The four kinds of backup, each with its own retention count. */
 export const BACKUP_KINDS = ["cutover", "scheduled", "manual", "pre-restore"] as const;
@@ -62,6 +63,13 @@ export const keys = {
   recent: (day: string, n: number) => `recent/${day}/${String(n).padStart(6, "0")}.json`,
   placement: (env: string, generation: string, runId: string) => `placements/${env}/${generation}/${runId}.json`,
 };
+
+/** A {@link backupId} under which `store` holds nothing at `location` yet, since backups of one kind and second differ only in its random part. */
+export async function unusedBackupId(store: ObjectStore, location: string, env: string, at: number, kind: BackupKind): Promise<string> {
+  let id = backupId(env, at, kind);
+  while ((await store.list(location + keys.backupDir(id))).length > 0) id = backupId(env, at, kind);
+  return id;
+}
 
 /** One authoritative original as `blobs.jsonl` records it. `object` is the backup copy's key in the backup location, `objectEtag` the ETag the store gave that copy. */
 export interface BlobEntry {
