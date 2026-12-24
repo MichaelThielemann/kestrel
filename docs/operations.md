@@ -1106,7 +1106,10 @@ resume` to continue; `update status` names `update rollback` for it, which goes 
 replica and releases the pin on the cutover backup, also on one that was not finished; after it it rolls back first.
 From the start of that previous release on, editors can save again. When the abort does not end the run after that, such
 as when the release is not ready in time, only `kestrel update abort`, run again, ends it; `update resume` and
-`update rollback` refuse, since both would go back over what was saved since.
+`update rollback` refuse, since both would go back over what was saved since. The second abort waits for the readiness
+check of the release that runs. When the check does not pass, also because the machine cannot reach it, the command ends
+with exit 1 and the run stays open; once you know that the release serves, or accept that it does not, the answer
+`"unready-previous": "accept"` ends the run.
 
 A run whose `swap` is still ahead checks the configuration it would apply with every source of the release
 configuration resolved, so it continues only where those sources resolve, in the deploy job's environment or with
@@ -1185,7 +1188,8 @@ host that holds the lock. A credential of 16 characters or more is masked everyw
 stop; `--yes` answers it), `unsealed-stop` (after a stop that left no seal, one that went without the release's teardown, also when the replica
 still shows the seal of an earlier stop; never answered by `--yes`; without an answer the previous release starts again and the deploy ends with exit 3),
 `break-lock` (with `--break-lock`; never answered by `--yes`), `stale-replica` (before a rollback stops a running release
-whose replica is not current; never answered by `--yes`), `rollback-accepted` (the environment's name, never
+whose replica is not current; never answered by `--yes`), `unready-previous` (`update abort` finds the previous release
+started, but its readiness check does not pass; never answered by `--yes`), `rollback-accepted` (the environment's name, never
 answered by `--yes`), `cleanup-delete` (never answered by `--yes`) and `database-check` (the stored data differs from what the release declares, in `update prepare` and at the gate; never answered by `--yes`); `--answers <file>` answers them in a
 pipeline.
 

@@ -40,7 +40,8 @@ function isPageKey(prefix: string, key: string): boolean {
 
 const check = (name: VerifyCheck["name"], ok: boolean, detail: string, hard = true): VerifyCheck => ({ name, hard, ok, detail });
 
-const describeProbe = (probe: ReadyProbe): string => (probe.outcome === "unverifiable" ? `${probe.reason}${probe.status === null ? "" : ` (${probe.status})`}` : probe.outcome === "starting" ? `the release still boots (${probe.status})` : `answered ${probe.status}`);
+/** What a readiness check found, for a message. */
+export const describeProbe = (probe: ReadyProbe): string => (probe.outcome === "unverifiable" ? `${probe.reason}${probe.status === null ? "" : ` (${probe.status})`}` : probe.outcome === "starting" ? `the release still boots (${probe.status})` : `answered ${probe.status}`);
 
 /**
  * Verifies a started release. Hard checks: an instance runs and the platform recorded no crash since the start, both

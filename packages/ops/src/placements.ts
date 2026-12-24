@@ -2,7 +2,7 @@ import type { OpsContext } from "./context.ts";
 import { jsonBytes, keys, parseJsonOrNull } from "./layout.ts";
 import { OpsError } from "./errors.ts";
 import { fixedText } from "./redact.ts";
-import { markerKey, type Generation } from "./replica.ts";
+import { markerKey, namedByTimeAlone, type Generation } from "./replica.ts";
 import { stableList } from "./store.ts";
 
 /** Records in the backup location that this run places `generation`, before anything of it is written to the replica. */
@@ -44,9 +44,9 @@ export async function placedByUpdate(ctx: Pick<OpsContext, "app" | "env">, gener
   return typeof origin === "object" && origin !== null && Reflect.get(origin, "kind") === "upgrade";
 }
 
-/** Whether run `runId` recorded the placement of `generation` ({@link recordPlacement}), also one it did not finish. */
-export async function recordedPlacement(ctx: OpsContext, generation: string, runId: string): Promise<boolean> {
-  return (await ctx.backups.head(ctx.location + keys.placement(ctx.envName, generation, runId))) !== null;
+/** Whether a placement of `generation` was cut off before its `origin.json`. Only a placement names a generation by its time alone, and no runtime from 6 on starts on such a one without that file. */
+export async function cutPlacement(ctx: Pick<OpsContext, "app" | "env">, generation: string): Promise<boolean> {
+  return namedByTimeAlone(generation) && (await ctx.app.get(markerKey(ctx.env.app.replicaPrefix, generation, "origin"))) === null;
 }
 
 const JOURNAL_KEY = /(\d{6})-(.+)-(?:started|done|failed|skipped)\.json$/;

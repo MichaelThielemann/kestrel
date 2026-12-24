@@ -2117,7 +2117,14 @@ section and later are checked against the rule reference.
 - `kestrel-ops`: what editors saved once `kestrel update abort` had started the previous release again could be lost without
   a question or a backup. When a signal ended that abort, or the release was not ready in time, the run stayed open,
   `update status` named `update resume`, and `resume`, `rollback` and a second `abort` went back over what was saved. A
-  signal keeps such a run open no more; when it stays open, only `update abort` ends it, and the release goes on running.
+  signal keeps such a run open only when it also ends the `cf` that waits for the readiness check; when it stays open, only
+  `update abort` ends it, and the release goes on running.
+- `kestrel-ops`: `kestrel update abort` that finds the previous release started waits for its readiness check. It reported
+  that the release runs and closed the run, also when that release had crashed or was not ready. When the check does not
+  pass, the command ends with exit 1; the new question `unready-previous` ends the run from a machine that cannot reach
+  the check.
+- `kestrel-ops`: `kestrel update abort` that cannot release the pin on the cutover backup says that the previous release
+  runs, that the pin is still held and which command ends the run. It said only that the abort had failed.
 - `kestrel-ops`: an `update` command that continues a run ends at once when a signal arrives before it opened that run;
   it went on reading the journal for about a minute.
 - `replication-sqlite`, `backup-blobstore`, `media-default`, `images-default`, `delivery-static`: a local start of a release

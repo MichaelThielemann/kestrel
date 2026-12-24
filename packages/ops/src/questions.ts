@@ -12,6 +12,7 @@ export const QUESTIONS = {
   "access-changes": { risky: true },
   "unreadable-current": { risky: true },
   "stale-replica": { risky: true },
+  "unready-previous": { risky: true },
   "prune-delete": { risky: false },
   "break-lock": { risky: true },
   "update-stop": { risky: false },

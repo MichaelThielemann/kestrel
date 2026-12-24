@@ -123,7 +123,8 @@ async function runningApp({ migrating = false } = {}) {
   const receipt: UpdateReceipt = { schema: "kestrel-ops/update-receipt@1", env: "prod", runId: "prep01", createdAt: 1, tool: { name: "@michaelthielemann/kestrel-ops", version: "0.0.0-test" }, versions: plan.versions, planHash: hash, plan, rehearsal: { ok: true, checks: [{ name: "database-check", ok: true, detail: "" }], timings: {}, peakRssBytes: null, fullMedia: false } };
   await h.store.put(LOCATION + updateKeys.receipt("prod", hash, "prep01"), jsonBytes(receipt));
   const answers = join(h.root, "answers.json");
-  writeFileSync(answers, JSON.stringify({ "unsealed-stop": "accept", "rollback-accepted": "prod" }));
+  const answer = (more: Record<string, string>): void => writeFileSync(answers, JSON.stringify({ "unsealed-stop": "accept", "rollback-accepted": "prod", ...more }));
+  answer({});
   const command = async (name: string, when: When = () => false, delayMs = 0): Promise<Ended> => {
     const signals = new EventEmitter();
     const calls: string[] = [];
@@ -166,7 +167,7 @@ async function runningApp({ migrating = false } = {}) {
     const pins = (await h.store.list(`${LOCATION}backups/`)).map((info) => info.key).filter((key) => key.includes(`/pins/${UPDATE_PIN_PREFIX}`));
     return pins.filter((key) => !key.endsWith(".released.json") && !pins.includes(key.replace(/\.json$/, ".released.json")));
   };
-  return { h, command, latest, heldPins };
+  return { h, command, latest, heldPins, answer };
 }
 
 type App = Awaited<ReturnType<typeof runningApp>>;
@@ -213,6 +214,8 @@ async function eachPosition(prepare: (app: App) => Promise<void>, command: strin
         if (followed.code !== 0 && followed.code !== 3) problems.push(`${place}: update ${next} ended with ${followed.code}: ${followed.output}`);
       }
       const { state } = await app.latest();
+      const { outcome } = await app.h.target.probeReady();
+      if (outcome !== "ready") problems.push(`${place}: the app is ${outcome} after update ${next ?? command}`);
       const held = await app.heldPins();
       if ((state === "rolled-back" || state === "aborted") && held.length > 0) problems.push(`${place}: ${state}, but still pinned: ${held.join(", ")}`);
       if (saved && !(app.h.target.app?.rows("pages") ?? []).some((row) => isDeepStrictEqual({ ...Object(row) }, KEPT))) problems.push(`${place}: the page saved after the start is gone after update ${next}`);
@@ -245,7 +248,7 @@ function failOnce({ h }: App, fails: (key: string) => boolean | Promise<boolean>
 }
 
 describe("a signal at any step of an update command", { timeout: 300_000 }, () => {
-  it("names only commands that go on, and leaves no closed run with a pin, wherever it arrives in update rollback", async () => {
+  it("names only commands that go on and leave the app running, and leaves no closed run with a pin, wherever it arrives in update rollback", async () => {
     expect(await eachPosition(async ({ h, command }) => {
       await expectDone(command("deploy"));
       h.target.app?.run(`INSERT INTO pages VALUES ('late', 'Late', 'Written after the deploy')`);
@@ -278,6 +281,11 @@ describe("a signal at any step of an update command", { timeout: 300_000 }, () =
       expect(output).toContain("did not become ready within ");
       expect(commandsIn(output)).toEqual(["abort"]);
       expect(await statusNames(app)).toEqual(["abort"]);
+      const again = await command("abort");
+      expect(again.code, again.output).toBe(1);
+      expect(again.output).toContain("the previous release was started, but its readiness check did not pass: answered 503");
+      expect(commandsIn(again.output)).toEqual(["abort"]);
+      expect((await latest()).state).not.toBe("aborted");
       previous.release.ready = "ready";
       expect(await savePage(app)).toBe(true);
       for (const refused of ["resume", "rollback"]) {
@@ -291,6 +299,43 @@ describe("a signal at any step of an update command", { timeout: 300_000 }, () =
       expect(await heldPins()).toEqual([]);
     });
   }
+
+  it("reports no release as running that update abort started and that crashed since, and ends the run once that is accepted", async () => {
+    const app = await runningApp();
+    const { h, command, latest, heldPins } = app;
+    expect((await command("deploy", CUTOVER_BACKUP.finished)).code).toBe(1);
+    failOnce(app, (key) => key.endsWith(".released.json"));
+    expect((await command("abort")).code).toBe(1);
+    await h.target.endInstance(false);
+    const { code, output } = await command("abort");
+    expect(code, output).toBe(1);
+    expect(output).toContain("its readiness check did not pass: no instance answers");
+    expect(output).toContain('"unready-previous": "accept" in --answers');
+    expect(commandsIn(output)).toEqual(["abort"]);
+    expect(await statusNames(app)).toEqual(["abort"]);
+    app.answer({ "unready-previous": "accept" });
+    const accepted = await command("abort");
+    expect(accepted.code, accepted.output).toBe(0);
+    expect(accepted.output).toContain("its readiness check did not pass: no instance answers");
+    expect(accepted.output).not.toContain("the previous release runs");
+    expect((await latest()).state).toBe("aborted");
+    expect(await heldPins()).toEqual([]);
+  });
+
+  it("ends a run from a machine that cannot reach the readiness check of the previous release only once that is accepted", async () => {
+    for (const ready of ["unreachable", "forbidden"] as const) {
+      const app = await runningApp();
+      const { h, command, latest } = app;
+      expect((await command("deploy", CUTOVER_BACKUP.finished)).code).toBe(1);
+      const previous = h.target.droplets.get((await latest()).previousDroplet ?? "");
+      if (previous === undefined) throw new Error("no previous droplet");
+      previous.release.ready = ready;
+      for (const attempt of ["the first", "the second"]) expect((await command("abort")).code, attempt).toBe(1);
+      app.answer({ "unready-previous": "accept" });
+      await expectDone(command("abort"));
+      expect((await latest()).state).toBe("aborted");
+    }
+  });
 
   it("does so in a run whose rollback began and promoted nothing", async () => {
     const app = await runningApp();
@@ -326,7 +371,7 @@ describe("a signal at any step of an update command", { timeout: 300_000 }, () =
     failOnce(app, (key) => key.endsWith(".released.json"));
     const { code, output } = await command("abort");
     expect(code, output).toBe(1);
-    expect(output).toContain("the connection was reset");
+    expect(output).toMatch(/the previous release runs, but the update pin of the run is still held: .*the connection was reset; update abort --env prod --run \S+ ends the run/);
     expect(await statusNames(app)).toEqual(["abort"]);
     expect(await savePage(app)).toBe(true);
     expect(namedCommands((await command("abort", (name, key) => name === "put" && key.endsWith("-run-started.json"))).output)).toEqual(["abort"]);
@@ -384,6 +429,26 @@ describe("a signal at any step of an update command", { timeout: 300_000 }, () =
     expect((await latest()).state).toBe("rolled-back");
     expect(h.target.app?.restoredFrom).not.toBe(placed?.name);
   });
+
+  for (const next of ["abort", "resume", "rollback"]) {
+    it(`leaves the previous release running once update ${next} followed a rollback whose placement it cut off, also when the deploy promoted nothing`, async () => {
+      for (const [cut, ended] of [["/snapshot.db.sha256", next === "abort" ? "aborted" : "rolled-back"], ["/snapshot.db", "rolled-back"]] as const) {
+        const app = await runningApp();
+        const { h, command, latest, heldPins } = app;
+        failOnce(app, (key) => key.endsWith("-promote-started.json"));
+        expect((await command("deploy", (name, key) => name === "put" && key.startsWith(`${PREFIXES.replica}gen/`) && key.endsWith(cut))).code).toBe(1);
+        const run = await latest();
+        expect([run.state, run.promoted]).toEqual(["rolling-back", null]);
+        const placed = (await listGenerations(h.store, PREFIXES.replica)).at(-1);
+        expect(placed?.files["origin.json"]).toBeUndefined();
+        const { code, output } = await command(next);
+        expect([0, 3], output).toContain(code);
+        expect((await latest()).state).toBe(ended);
+        expect(await h.target.probeReady()).toEqual({ outcome: "ready", status: 200 });
+        expect(await heldPins()).toEqual([]);
+      }
+    });
+  }
 
   for (const next of ["abort", "resume"]) {
     it(`leaves no pin on a cutover backup it ended once update ${next} is done`, async () => {

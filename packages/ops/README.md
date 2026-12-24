@@ -504,6 +504,7 @@ migrations through `update.localBoot` with an environment of exactly its configu
 | `access-changes` | a restore of a production environment that changes something, one that brings back revoked access, or one whose access changes cannot be listed; before the stop when the replica of the running app cannot be rebuilt | never |
 | `unreadable-current` | a restore over a replica without a generation or with one that cannot be rebuilt; before the stop when an instance of the app runs. `update rollback`, `update abort` and an `update resume` that rolls back a started release ask it over such a replica too, always before the stop | never |
 | `stale-replica` | `update rollback`, `update abort` or an `update resume` that rolls back a started release, before it stops a running release whose replica shows neither an object nor a proof of a sync younger than `update.syncWindowSeconds`: a stop without a seal would lose what the replica lacks | never |
+| `unready-previous` | `update abort` before the promotion, when the previous release was started already and its readiness check does not pass or cannot be made from this machine; the answer ends the run all the same, and with the answer in `--answers` the command does not wait for the check | never |
 | `prune-delete` | before prune deletes | answers yes |
 | `break-lock` | `--break-lock` finds a lock another run holds | never |
 | `update-stop` | before a deploy stops the app | answers yes |
@@ -592,7 +593,8 @@ Ctrl-C also ends the program a step runs at that moment, such as `cf`. A command
 signal as interrupted and not as failed, and prints the failure as a warning. An update whose stop began stays open,
 and the message names the command that goes on with it: `update resume` in most cases, and while the app is being
 stopped only `update abort`, which starts the previous release. An `update abort` that has started that release ends the
-run all the same.
+run all the same, unless Ctrl-C also ended the `cf` it waits for the readiness check with: it then ends with exit 1, and
+the run stays open for another `update abort`.
 
 A second signal ends the process at once, with exit 130 after SIGINT and 143 after SIGTERM: none of this happens then, and
 the lock stays, so the next command needs `--break-lock`.
