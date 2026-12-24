@@ -2031,6 +2031,10 @@ section and later are checked against the rule reference.
   the write lock only if it was free at that instant and otherwise waited for the next check, so the WAL could grow
   with every commit until the first sync succeeded; a missed `RESTART` now goes to a worker thread that tries again
   without blocking the event loop.
+- `replication-sqlite`: two calls of `replication.sync` in quick succession, such as a manual one after a scheduled one,
+  no longer start the note `sync-behind` and its warning within moments. The interval is measured between calls and
+  now counts as one minute at least, the shortest one of a cron trigger, so the note comes after three minutes at the
+  earliest.
 - `audit-persistence`: a store that throws while a security entry is written, as `persistence-sqlite` does when the disk
   is full, leaves the line `audit/persistence: the security entry <event> was not recorded`. The rejection was not
   handled and ended a server that `kestrel start` runs, so a refused sign-in on a full disk could stop it.

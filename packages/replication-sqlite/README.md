@@ -245,7 +245,10 @@ quiet about it and the file still has to be moved aside as instructed above. Run
 from a cron trigger (`* * * * *` → RPO ≤ 60 s).
 
 `health()` stays `ok: true` and adds a note when no sync has succeeded for three times the longest gap
-between the last five calls of `replication.sync` (three minutes for a sync every minute): it names the last
+between the last five calls of `replication.sync`, but not before three minutes have passed, which is the time for a sync
+every minute, the shortest interval of a cron trigger. Two calls in quick succession, such as a manual one after a
+scheduled one, therefore start no note. With a trigger that runs every three minutes or less often, such calls alone can still
+start one, until the next scheduled sync. The note names the last
 successful sync, or the start of the process when there was none, says whether a sync is still running and
 gives the reason the last one failed for, without the text of an exception, which is in the log. A restart in that state on a fresh disk restores the replica as of the
 last successful sync, so alert on the note or on failed runs of the sync pipeline. The note goes once a sync

@@ -138,6 +138,24 @@ describe("replication/sqlite health while syncs do not succeed", () => {
     expect(note).toContain("a sync is still running");
   });
 
+  it.each([5, 900, 20_000])("counts syncs %i ms apart as a sync every minute, so a manual one after another starts no warning", async (apart) => {
+    const { repl, blobs, insert, advance, lagLines } = setup();
+    insert();
+    expectOk(await repl.sync());
+    advance(apart);
+    expectOk(await repl.sync());
+    blobs.mode = "failing";
+    for (let elapsed = 0; elapsed < 3 * MINUTE; elapsed += MINUTE / 2) {
+      expect(repl.health()).toEqual({ ok: true });
+      await timerTicks();
+      advance(MINUTE / 2);
+    }
+    expect(noteOf(repl.health())).toContain("no sync has succeeded since 2026-01-01T00:00:");
+    expect(noteOf(repl.health())).not.toContain("every 0 s");
+    await timerTicks();
+    expect(lagLines()).toHaveLength(1);
+  });
+
   it("adds no note before the first two syncs show how often syncs run", async () => {
     const { repl, advance } = setup();
     advance(60 * MINUTE);

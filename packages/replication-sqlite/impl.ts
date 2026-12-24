@@ -270,6 +270,7 @@ export async function readOriginNonce(blobs: Blobstore, prefix: string, generati
 }
 
 const SYNC_INTERVALS_BEHIND = 3;
+const SHORTEST_CRON_INTERVAL_MS = 60_000;
 const RETENTION_LISTING_MS = 5 * 60_000;
 const SYNC_CALLS_KEPT = 5;
 const SYNC_BEHIND_LOG = "replication/sqlite: no sync has succeeded for several sync intervals; changes since the last successful sync are lost if this disk is lost";
@@ -1184,12 +1185,11 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   }
 
   const syncBehind = (): string | null => {
-    if (syncCalls.length < 2) return null;
-    let interval = 0;
-    for (let i = 1; i < syncCalls.length; i++) interval = Math.max(interval, (syncCalls[i] ?? 0) - (syncCalls[i - 1] ?? 0));
+    const interval = Math.max(0, ...syncCalls.slice(1).map((at, i) => at - (syncCalls[i] ?? 0)));
     const since = lastSyncAt ?? startedAt;
-    if (interval <= 0 || now() - since < SYNC_INTERVALS_BEHIND * interval) return null;
-    const parts = [lastSyncAt === null ? `replication/sqlite: no sync has succeeded since this process started at ${new Date(since).toISOString()}` : `replication/sqlite: no sync has succeeded since ${new Date(since).toISOString()}`, `syncs are called about every ${Math.round(interval / 1000)} s`];
+    if (interval === 0 || now() - since < SYNC_INTERVALS_BEHIND * Math.max(interval, SHORTEST_CRON_INTERVAL_MS)) return null;
+    const parts = [lastSyncAt === null ? `replication/sqlite: no sync has succeeded since this process started at ${new Date(since).toISOString()}` : `replication/sqlite: no sync has succeeded since ${new Date(since).toISOString()}`];
+    if (interval >= 1000) parts.push(`syncs are called about every ${Math.round(interval / 1000)} s`);
     if (current?.run.started === true) parts.push("a sync is still running");
     if (lastSyncError !== null) parts.push(`the last one failed: ${lastSyncError.message}`);
     parts.push("a start on a fresh disk restores the replica as of the last successful sync and loses every change after it");
