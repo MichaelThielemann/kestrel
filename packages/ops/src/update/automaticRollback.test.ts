@@ -333,6 +333,16 @@ describe("the automatic rollback inside the deploy that started the release", { 
     });
   }
 
+  it("names the backup, and nothing as discarded, when the rollback fails before it changed the store", async () => {
+    const { h, ctx } = await deploying(async () => FAILED);
+    const failing: UpdateContext = { ...ctx, steps: { ...ctx.steps, rollback: async () => Promise.reject(new Error("the store answered 500")) } };
+    const outcome = await deploy(failing);
+    expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.refused });
+    expect(outcome.message).toContain("the automatic rollback did not finish: the store answered 500; ");
+    expect(outcome.message.endsWith(`; the pre-restore backup ${(await safetyBackups(h))[0]} holds the stopped state`), outcome.message).toBe(true);
+    expect(outcome.message).not.toContain("discarded nothing");
+  });
+
   it("stops nothing and holds the run when what the release wrote cannot be read", async () => {
     let before = 0;
     const { h, ctx } = await deploying(async (harness) => {

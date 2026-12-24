@@ -16,7 +16,7 @@ import { ROLLBACK_GUARD_STEP } from "./journal.ts";
 import { startedPrevious, stoppedVersions } from "./previousStart.ts";
 import { replicaLag, type StartedOn } from "./replicaLag.ts";
 import type { UpdateContext, UpdateRun } from "./types.ts";
-import { compareWritten, discardedText, rowsOf, type Discarded, type Written } from "./written.ts";
+import { backupHoldsFrom, backupText, compareWritten, discardedText, rowsOf, type BackupHolds, type Written } from "./written.ts";
 
 interface Discard {
   text: string;
@@ -91,11 +91,11 @@ export type LossMode = "ask" | "backup";
 /**
  * What {@link guardRollback} ended with: the `pre-restore` backup it took, null for a run whose new release never
  * started, and whether it was `neverSynced`: no instance ran and the replica shows no sync of the release since its start;
- * `discarded` ends a message ({@link discardedText}) with what it discards when nobody was asked about it and with the
- * unknown part when the stopped state is not complete, and is empty otherwise;
+ * `discarded` ends the message of the finished rollback ({@link discardedText}), and `held` that of one that did not
+ * finish ({@link backupText}), since it may have discarded nothing yet;
  * or why it refused, with the hint in `cause`, whether the app `runs` as before, and whether the release `wrote`.
  */
-export type GuardResult = { ok: true; backupId: string | null; neverSynced: boolean; discarded: string } | { ok: false; message: string; cause?: unknown; runs: boolean; wrote: boolean };
+export type GuardResult = { ok: true; backupId: string | null; neverSynced: boolean; discarded: string; held: string } | { ok: false; message: string; cause?: unknown; runs: boolean; wrote: boolean };
 
 async function nameRefusal(ctx: UpdateContext, lines: readonly string[]): Promise<string | null> {
   const given = ctx.answers.answers["rollback-accepted"] ?? (await ctx.answers.prompt?.(fixedText`${fixedLines(lines)}\nType the environment's name to roll back (rollback-accepted): `));
@@ -143,7 +143,7 @@ interface StoppedState {
   written: Written | null;
   report: boolean;
   open: string | null;
-  unknown: Discarded["unknown"];
+  holds: BackupHolds;
   unreadable: boolean;
 }
 
@@ -167,7 +167,7 @@ async function stoppedState(ctx: UpdateContext, run: UpdateRun, manifest: Manife
     ({ file } = await rebuildOnce(ctx, seal.listed));
   } catch (cause) {
     if (!(cause instanceof OpsError) || mode === "backup") throw cause;
-    if (before.unreadable !== null) return { neverSynced: false, backup: { kind: "unreadable", reason: messageOf(cause), stoppedAt }, written: null, report: false, open, unknown: null, unreadable: true };
+    if (before.unreadable !== null) return { neverSynced: false, backup: { kind: "unreadable", reason: messageOf(cause), stoppedAt }, written: null, report: false, open, holds: { state: "none" }, unreadable: true };
     ({ seal, file } = before);
     open = fixedText`the replica could not be read again after the stop, so the loss report and the pre-restore backup hold the state rebuilt before it, which ends at ${isoOf(seal.lastFrameAt)}; what the app saved after that can be neither listed nor backed up: ${messageOf(cause)}`;
     ctx.out.warn(open, notesOf(cause));
@@ -175,8 +175,8 @@ async function stoppedState(ctx: UpdateContext, run: UpdateRun, manifest: Manife
   const unsynced = mode === "backup" && before.unreadable === null && !before.running && (await showsNoSync(ctx, run, seal));
   if (open === null && before.unreadable === null && !unsynced) await (mode === "backup" ? refuseUnsealed(ctx, seal) : acceptSeal(ctx, seal, stoppedAt));
   const written = await lossSince(ctx, manifest, discard, file);
-  const why = open !== null ? fixedText`the replica could not be read again after the stop` : seal.state === "unsealed" ? fixedText`the stop left no seal` : null;
-  return { neverSynced: unsynced, backup: { kind: "stopped", seal, stoppedAt }, written, report: written === null || written.content.length > 0 || discard.startedOn === null || open !== null, open, unknown: why === null ? null : { since: seal.lastFrameAt, why }, unreadable: open !== null };
+  const cause = open !== null ? "unread" : seal.state === "unsealed" ? "unsealed" : null;
+  return { neverSynced: unsynced, backup: { kind: "stopped", seal, stoppedAt }, written, report: written === null || written.content.length > 0 || discard.startedOn === null || open !== null, open, holds: cause === null ? { state: "complete" } : { state: "until", since: seal.lastFrameAt, cause }, unreadable: open !== null };
 }
 
 /**
@@ -203,12 +203,12 @@ async function stoppedState(ctx: UpdateContext, run: UpdateRun, manifest: Manife
  *
  * Right before the stop it records `ROLLBACK_GUARD_STEP` as started, so a process that ends before the rollback records
  * its own start leaves the run `rolling-back`, which `update rollback` continues; it records the step `done` with the
- * `pre-restore` backup, `skipped` when it ends without a rollback and the app runs (again), and `failed` when it ends
- * without a rollback and the app stays stopped. A run whose new release never started needs none of this.
+ * `pre-restore` backup and what that holds, `skipped` when it ends without a rollback and the app runs (again), and
+ * `failed` when it ends without a rollback and the app stays stopped. A run whose new release never started needs none of this.
  */
 export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest: Manifest, mode: LossMode): Promise<GuardResult> {
   const discard = discardOf(run, manifest);
-  if (discard === null) return { ok: true, backupId: null, neverSynced: false, discarded: "" };
+  if (discard === null) return { ok: true, backupId: null, neverSynced: false, discarded: "", held: "" };
   let opened = false;
   let stopping = false;
   let stopped = false;
@@ -271,11 +271,20 @@ export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest
     }
     const backupId = await backUp(state);
     const generation = state.backup.kind === "stopped" ? state.backup.seal.generation : ((await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)).at(-1)?.name ?? null);
-    await ctx.journal.record(ROLLBACK_GUARD_STEP, "done", { phase: "rollback", backupId, generation });
-    return { ok: true, backupId, neverSynced: state.neverSynced, discarded: discardedText({ written: state.written, asked: state.report, unknown: state.unknown }, backupId) };
+    await ctx.journal.record(ROLLBACK_GUARD_STEP, "done", { phase: "rollback", backupId, generation, holds: state.holds });
+    return { ok: true, backupId, neverSynced: state.neverSynced, discarded: discardedText(state.written, state.report, state.holds, backupId), held: backupText(state.holds, backupId) };
   } catch (error) {
     return end(stopping ? fixedText`the rollback stopped before it changed the store: ${messageOf(error)}` : messageOf(error), error);
   }
+}
+
+/**
+ * The end of the message of a rollback that goes on without a new guard: the backup of the last {@link guardRollback}
+ * of run `run` that ended `done`, and what it holds ({@link backupText}); empty when the journal names none.
+ */
+export function heldByGuard(run: Pick<UpdateRun, "records">): string {
+  const guard = run.records.filter((r) => r.step === ROLLBACK_GUARD_STEP && r.state === "done").at(-1);
+  return typeof guard?.data.backupId === "string" ? backupText(backupHoldsFrom(guard.data.holds), guard.data.backupId) : "";
 }
 
 /**

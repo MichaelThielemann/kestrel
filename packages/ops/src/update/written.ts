@@ -42,25 +42,45 @@ export function rowsOf(loss: LossReport, tables: readonly string[]): string {
   }));
 }
 
-/** What a stopped release leaves to a rollback. */
-export interface Discarded {
-  /** What it wrote; null when that could not be read. */
-  written: Written | null;
-  /** Whether the operator was asked about it, so a message need not list it again. */
-  asked: boolean;
-  /** Null when the stopped state is complete; otherwise the time of the last state the replica shows, and why nothing after it is known. */
-  unknown: { since: number; why: string } | null;
+/**
+ * What the `pre-restore` backup of a rollback holds of the stopped release: everything (`complete`), the state the
+ * replica shows up to `since`, after which nothing is known because the stop left no seal (`unsealed`) or the replica
+ * could not be read again after it (`unread`), or no database (`none`), since the replica could not be read at all.
+ */
+export type BackupHolds = { state: "complete" } | { state: "until"; since: number; cause: "unsealed" | "unread" } | { state: "none" };
+
+/** What a journal records as {@link BackupHolds}, null when `value` is none. */
+export function backupHoldsFrom(value: unknown): BackupHolds | null {
+  if (typeof value !== "object" || value === null) return null;
+  const state: unknown = Reflect.get(value, "state");
+  if (state === "complete" || state === "none") return { state };
+  const since: unknown = Reflect.get(value, "since");
+  const cause: unknown = Reflect.get(value, "cause");
+  if (state !== "until" || typeof since !== "number" || Number.isNaN(new Date(since).getTime()) || (cause !== "unsealed" && cause !== "unread")) return null;
+  return { state, since, cause };
+}
+
+const shownUntil = (since: number): string => fixedText`what the replica shows up to ${literal(new Date(since).toISOString())}`;
+
+const unknownAfter = (cause: "unsealed" | "unread"): string => fixedText`; ${cause === "unsealed" ? literal("the stop left no seal") : literal("the replica could not be read again after the stop")}, so what the release saved after that is not known and in no backup`;
+
+/** The `pre-restore` backup of a rollback and what it holds, as the end of a message that says nothing about what was discarded; only the backup when that is not known (`holds` null). */
+export function backupText(holds: BackupHolds | null, backupId: string): string {
+  if (holds === null) return fixedText`; the pre-restore backup of the stopped app is ${literal(backupId)}`;
+  const backup = fixedText`; the pre-restore backup ${literal(backupId)} holds`;
+  if (holds.state === "complete") return fixedText`${backup} the stopped state`;
+  if (holds.state === "none") return fixedText`${backup} the originals and delivery keys but no database, since the replica could not be read`;
+  return fixedText`${backup} ${shownUntil(holds.since)}${unknownAfter(holds.cause)}`;
 }
 
 /**
- * What a rollback discarded, as the end of a message: the rows nobody was asked about, with the backup that holds them,
- * and since when it is not known what the release saved. Empty when the operator was asked and the stopped state is complete.
+ * What a finished rollback discarded, as the end of a message: the rows nobody was `asked` about, with the backup that
+ * holds them, and since when it is not known what the release saved. Without such rows it is the unknown part with the
+ * backup, or empty when the stopped state is complete or its database could not be read, which the operator accepted.
  */
-export function discardedText({ written, asked, unknown }: Discarded, backupId: string): string {
-  const backup = fixedText`the pre-restore backup ${literal(backupId)} holds`;
-  const others = written === null || written.bookkeeping.length === 0 ? literal("") : fixedText` and ${rowsOf(written.loss, written.bookkeeping)}`;
-  const rows = asked || written === null ? null : fixedText`discarded nothing but login sessions${others}, and ${backup}`;
-  if (unknown === null) return rows === null ? "" : fixedText`; it ${rows} the stopped state`;
-  const shown = fixedText`what the replica shows up to ${literal(new Date(unknown.since).toISOString())}`;
-  return fixedText`; ${rows === null ? fixedText`${backup} ${shown}` : fixedText`of ${shown} it ${rows} that state`}; ${unknown.why}, so what the release saved after that is not known and in no backup`;
+export function discardedText(written: Written | null, asked: boolean, holds: BackupHolds, backupId: string): string {
+  if (asked || written === null) return holds.state === "until" ? backupText(holds, backupId) : "";
+  const others = written.bookkeeping.length === 0 ? literal("") : fixedText` and ${rowsOf(written.loss, written.bookkeeping)}`;
+  const rows = fixedText`discarded nothing but login sessions${others}, and the pre-restore backup ${literal(backupId)} holds`;
+  return holds.state === "until" ? fixedText`; of ${shownUntil(holds.since)} it ${rows} that state${unknownAfter(holds.cause)}` : fixedText`; it ${rows} the stopped state`;
 }

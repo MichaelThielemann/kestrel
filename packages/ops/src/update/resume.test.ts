@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { listBackups } from "../backup.ts";
 import { abort } from "./abort.ts";
+import { ROLLBACK_GUARD_STEP } from "./journal.ts";
 import { resume } from "./resume.ts";
 import { rollbackCommand } from "./rollback.ts";
 import { waitForSeal } from "./seal.ts";
@@ -287,7 +288,23 @@ describe("update resume", () => {
     expect(records.filter((x) => x === "re-promote done")).toHaveLength(1);
     expect(records.slice(-3)).toEqual(["rollback-verify done", "unpin done", "rollback done"]);
     expect(await listBackups(ctx)).toHaveLength(backups);
+    const safety = (await listBackups(ctx)).find((b) => b.kind === "pre-restore")?.id;
+    expect(outcome.message).toMatch(new RegExp(`the previous release runs verified on generation \\S+; the pre-restore backup ${safety} holds `));
     expect(nextCommand(await runOf(s, runId), "update deploy")).toBeNull();
+  });
+
+  it("still names the backup of the rollback when another one was refused in between", async () => {
+    const { s, runId } = await previousReleaseStarted();
+    s.h.target.release.ready = "ready";
+    const again = await continueRun(s, runId, "update rollback", { answers: { "unsealed-stop": "accept" } });
+    const refused = await rollbackCommand(again.ctx, again.run);
+    expect(refused, refused.message).toMatchObject({ exitCode: UPDATE_EXIT.refused });
+    expect((await runOf(s, runId)).records.filter((r) => r.step === ROLLBACK_GUARD_STEP).at(-1)?.state).toBe("skipped");
+    const { ctx, run } = await continueRun(s, runId, "update resume");
+    const outcome = await resume(ctx, run);
+    expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "rolled-back" });
+    const safety = (await listBackups(ctx)).find((b) => b.kind === "pre-restore")?.id;
+    expect(outcome.message).toContain(`; the pre-restore backup ${safety} holds `);
   });
 
   it("keeps the previous release running and refuses when a resumed rollback still cannot verify it", async () => {
@@ -296,6 +313,7 @@ describe("update resume", () => {
     const outcome = await resume(ctx, run);
     expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
     expect(outcome.message).toContain(`update rollback --env prod --run ${runId}`);
+    expect(outcome.message).toContain(`; the pre-restore backup ${(await listBackups(ctx)).find((b) => b.kind === "pre-restore")?.id} holds `);
     expect((await s.h.target.status()).state).toBe("started");
     expect(JSON.stringify(rowsOf(s.h.target.app?.file ?? ""))).toContain("Written on the previous release");
     expect((await runOf(s, runId)).records.filter((r) => r.step === "re-promote" && r.state === "done")).toHaveLength(1);

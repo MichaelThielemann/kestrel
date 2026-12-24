@@ -834,7 +834,8 @@ sync](#how-a-release-shows-that-its-replica-is-current) is no older than `update
 the release also has to have acknowledged the generation it started on. Later than 24 hours after its start, an app
 whose replication stands still and one on which nobody saves look the same there. When the stop then leaves no seal,
 what the replica lacks is lost, neither listed nor in the backup. A new snapshot with `replication.snapshot` answers
-it: run the command again within the window, and it does not ask.
+it: run the command again within the window, and it does not ask. After a snapshot that took long, wait for the next
+sync before you run the command again: what was saved during the snapshot is not in it.
 
 Then the command stops the app and waits for the seal, so nothing is written between the report and the stop. It
 compares the stopped state with the promoted generation, after `accept` with the cutover backup. When the new
@@ -844,16 +845,18 @@ as it was. Otherwise it asks nothing, and its message names what it discarded an
 replica can no longer be read after the stop, the report and the backup take the state rebuilt before it, and a warning
 names the time where that ends. In that case, and when the stop left no seal and `unsealed-stop` was accepted, the
 message says up to which time the replica shows the state: what the release saved after that is not known and in no
-backup. Every such rollback takes a verified `pre-restore` backup of the stopped app before it changes the store; once the
-command ended, its retention keeps it like any other `pre-restore` backup.
+backup. The message of a rollback that did not finish names the backup and that time too, and so does `update resume`
+once it has finished that rollback, also when the first process was killed. Every such rollback takes a verified
+`pre-restore` backup of the stopped app before it changes the store; once the command ended, its retention keeps it like
+any other `pre-restore` backup.
 `kestrel update abort` of a run whose new release started goes through the same steps.
 
 Right before the stop the command records the step `rollback-guard` as started, so the run reads `rolling-back` from
 then on: a process that ends between the stop and the start of the rollback leaves a stopped app and a run that
 `update status` shows as `rolling-back` with `update rollback` as the next command, which `update accept` and
-`update resume` refuse. The step ends as `done` with the `pre-restore` backup, as `skipped` when no rollback follows
-and the app runs, which lets the run read as it did before, and as `failed` when the app does not start again, which
-keeps it `rolling-back`.
+`update resume` refuse. The step ends as `done` with the `pre-restore` backup and what that holds, as `skipped` when no
+rollback follows and the app runs, which lets the run read as it did before, and as `failed` when the app does not start
+again, which keeps it `rolling-back`.
 
 #### Automatic rollback
 

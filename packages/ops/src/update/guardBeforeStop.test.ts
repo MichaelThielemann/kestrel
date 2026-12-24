@@ -2,8 +2,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { listBackups, readManifest } from "../backup.ts";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { Interrupt } from "../interrupt.ts";
-import { keys } from "../layout.ts";
+import { jsonBytes, keys } from "../layout.ts";
 import type { UpdateHarnessOptions } from "./harness.fixture.ts";
+import { ROLLBACK_GUARD_STEP } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
 import { listGenerations } from "../replica.ts";
 import type { ObjectStore } from "../store.ts";
@@ -348,6 +349,8 @@ describe("update resume of a rollback that ended before it stopped the release",
 
 const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
+const unknownSince = (backup: string | undefined, until: string): string => `the pre-restore backup ${backup} holds what the replica shows up to ${until}; the stop left no seal, so what the release saved after that is not known and in no backup`;
+
 describe("a rollback by hand of a release whose replica is not current", { timeout: 60_000 }, () => {
   const COMMANDS = ["update rollback", "update abort", "update resume"] as const;
   const STALE = [
@@ -362,6 +365,7 @@ describe("a rollback by hand of a release whose replica is not current", { timeo
     return run;
   }
 
+  const failing = (ctx: UpdateContext): UpdateContext => ({ ...ctx, steps: { ...ctx.steps, rollback: async () => Promise.reject(new Error("the store answered 500")) } });
   const shownUntil = async (s: Scenario): Promise<string> => new Date((await listGenerations(s.h.store, PREFIXES.replica)).at(-1)?.lastFrameAt ?? 0).toISOString();
 
   for (const command of COMMANDS) {
@@ -410,12 +414,23 @@ describe("a rollback by hand of a release whose replica is not current", { timeo
       expect(outcome.message.endsWith(`; the pre-restore backup ${backup} holds what the replica shows up to ${until}; the stop left no seal, so what the release saved after that is not known and in no backup`), outcome.message).toBe(true);
     });
 
-    it(`says so too when the rollback of ${command} does not finish`, async () => {
+    it(`names the backup and the unknown part, and nothing as discarded, when the rollback of ${command} fails before it changed the store`, async () => {
       const run = await stale(command, 1);
-      const outcome = await run.begin({ "stale-replica": "accept" }, (ctx) => ({ ...ctx, steps: { ...ctx.steps, rollback: async () => Promise.reject(new Error("the store answered 500")) } }));
+      const until = await shownUntil(run.s);
+      const outcome = await run.begin({ "stale-replica": "accept" }, failing);
       expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
       expect(outcome.message).toContain("the store answered 500");
-      expect(outcome.message).toContain("; the stop left no seal, so what the release saved after that is not known and in no backup");
+      expect(outcome.message).toMatch(/runs it again; the pre-restore backup /);
+      expect(outcome.message.endsWith(`; ${unknownSince((await safety(run.s))[0], until)}`), outcome.message).toBe(true);
+      expect(outcome.message).not.toContain("discarded");
+    });
+
+    it(`names only the backup when the rollback of ${command} fails after a stop that left a seal`, async () => {
+      const run = await started(command);
+      const outcome = await run.begin({}, failing);
+      expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
+      expect(outcome.message.endsWith(`runs it again; the pre-restore backup ${(await safety(run.s))[0]} holds the stopped state`), outcome.message).toBe(true);
+      expect(outcome.message).not.toContain("discarded");
     });
   }
 
@@ -459,12 +474,16 @@ describe("a rollback by hand of a release whose replica is not current", { timeo
 });
 
 describe("update resume of a rollback that ended after it stopped the release", { timeout: 60_000 }, () => {
-  async function broken(step: "re-promote" | "restore-originals"): Promise<Started> {
-    const run = await started("update rollback");
-    const { ctx, run: read } = await continueRun(run.s, run.runId, "update rollback", { answers: { "rollback-accepted": "prod" } });
+  async function broken(step: "re-promote" | "restore-originals", options: { to?: UpdateHarnessOptions["to"]; killed?: boolean } = {}): Promise<Started> {
+    const run = await started("update rollback", options.to === undefined ? {} : { to: options.to });
+    const { ctx, run: read } = await continueRun(run.s, run.runId, "update rollback", { answers: { "unsealed-stop": "accept", "rollback-accepted": "prod" } });
     const record = ctx.journal.record.bind(ctx.journal);
+    let killed = false;
     ctx.journal.record = async (name, state, data) => {
-      if (name === step && state === "done") throw new Error("the store answered 500");
+      if (killed || (name === step && state === "done")) {
+        killed = options.killed === true;
+        throw new Error("the store answered 500");
+      }
       return record(name, state, data);
     };
     const ended = await rollbackCommand(ctx, read);
@@ -504,8 +523,56 @@ describe("update resume of a rollback that ended after it stopped the release", 
       const outcome = await run.begin();
       expect(outcome, outcome.message).toMatchObject({ state: "rolled-back" });
       expect(await safety(run.s)).toEqual(backups);
+      expect(outcome.message).toMatch(new RegExp(`the previous release runs on generation \\S+; the pre-restore backup ${backups[0]} holds the stopped state$`));
     });
   }
+
+  for (const [how, killed] of [["failed", false], ["was killed", true]] as const) {
+    it(`says since when nothing is known at the end of a rollback whose first process ${how} after a stop without a seal`, async () => {
+      const run = await broken("re-promote", { to: { seals: false }, killed });
+      const guard = (await runOf(run.s, run.runId)).records.filter((r) => r.step === ROLLBACK_GUARD_STEP).at(-1);
+      const stopped = (await listGenerations(run.s.h.store, PREFIXES.replica)).find((g) => g.name === guard?.data.generation);
+      const backups = await safety(run.s);
+      const outcome = await run.begin();
+      expect(outcome, outcome.message).toMatchObject({ state: "rolled-back" });
+      expect(await safety(run.s)).toEqual(backups);
+      expect(outcome.message.endsWith(`; ${unknownSince(backups[0], new Date(stopped?.lastFrameAt ?? 0).toISOString())}`), outcome.message).toBe(true);
+      expect(outcome.message).not.toContain("discarded");
+    });
+  }
+
+  it("says that the backup holds no database at the end of a rollback over a replica that could not be read", async () => {
+    const run = await started("update rollback");
+    await damageReplica(run);
+    const failed = await run.begin({ "unreadable-current": "accept", "rollback-accepted": "prod" }, (ctx) => {
+      const record = ctx.journal.record.bind(ctx.journal);
+      ctx.journal.record = async (name, state, data) => (name === "re-promote" && state === "done" ? Promise.reject(new Error("the store answered 500")) : record(name, state, data));
+      return ctx;
+    });
+    const end = `; the pre-restore backup ${(await safety(run.s))[0]} holds the originals and delivery keys but no database, since the replica could not be read`;
+    expect(failed.message.endsWith(end), failed.message).toBe(true);
+    const next = await continueRun(run.s, run.runId, "update resume", { yes: false });
+    const outcome = await resume(next.ctx, next.run);
+    expect(outcome, outcome.message).toMatchObject({ state: "rolled-back" });
+    expect(outcome.message.endsWith(end), outcome.message).toBe(true);
+  });
+
+  it.each<[string, (data: Record<string, unknown>) => Record<string, unknown>, (backup: string) => string]>([
+    ["does not say what the backup holds", ({ backupId, generation }) => ({ backupId, generation }), (backup) => `; the pre-restore backup of the stopped app is ${backup}`],
+    ["says it in a way that cannot be read", (data) => ({ ...data, holds: { state: "until", since: "yesterday", cause: "unsealed" } }), (backup) => `; the pre-restore backup of the stopped app is ${backup}`],
+    ["names no backup", ({ generation }) => ({ generation }), () => ""],
+  ])("claims nothing about the stopped state when the journal %s", async (_what, change, end) => {
+    const run = await broken("re-promote");
+    const { records } = await runOf(run.s, run.runId);
+    const guard = records.filter((r) => r.step === ROLLBACK_GUARD_STEP && r.state === "done").at(-1);
+    if (guard === undefined) throw new Error("a finished guard expected");
+    run.s.h.bucket?.tamper(LOCATION + keys.journal(run.runId, guard.seq, guard.step, guard.state), jsonBytes({ ...guard, runId: run.runId, data: { phase: "rollback", ...change(guard.data) } }));
+    const [backup = ""] = await safety(run.s);
+    const outcome = await run.begin();
+    expect(outcome, outcome.message).toMatchObject({ state: "rolled-back" });
+    expect(await safety(run.s)).toEqual([backup]);
+    expect(outcome.message).toMatch(new RegExp(`the previous release runs on generation [^\\s;]+${end(backup)}$`));
+  });
 });
 
 describe("an automatic rollback after a verification that failed", { timeout: 60_000 }, () => {
