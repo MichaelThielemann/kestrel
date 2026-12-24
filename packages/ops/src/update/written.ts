@@ -40,8 +40,25 @@ export function rowsOf(loss: LossReport, tables: readonly string[]): string {
   }));
 }
 
-/** What a rollback that needed no answer discarded, with the backup that holds it, as the end of a message. */
-export function discardedText(written: Written, backupId: string): string {
-  const rows = written.bookkeeping.length === 0 ? literal("") : fixedText` and ${rowsOf(written.loss, written.bookkeeping)}`;
-  return fixedText`; it discarded nothing but login sessions${rows}, and the pre-restore backup ${literal(backupId)} holds the stopped state`;
+/** What a stopped release leaves to a rollback. */
+export interface Discarded {
+  /** What it wrote; null when that could not be read. */
+  written: Written | null;
+  /** Whether the operator was asked about it, so a message need not list it again. */
+  asked: boolean;
+  /** Null when the stopped state is complete; otherwise the time of the last state the replica shows, and why nothing after it is known. */
+  unknown: { since: number; why: string } | null;
+}
+
+/**
+ * What a rollback discarded, as the end of a message: the rows nobody was asked about, with the backup that holds them,
+ * and since when it is not known what the release saved. Empty when the operator was asked and the stopped state is complete.
+ */
+export function discardedText({ written, asked, unknown }: Discarded, backupId: string): string {
+  const backup = fixedText`the pre-restore backup ${literal(backupId)} holds`;
+  const others = written === null || written.bookkeeping.length === 0 ? literal("") : fixedText` and ${rowsOf(written.loss, written.bookkeeping)}`;
+  const rows = asked || written === null ? null : fixedText`discarded nothing but login sessions${others}, and ${backup}`;
+  if (unknown === null) return rows === null ? "" : fixedText`; it ${rows} the stopped state`;
+  const shown = fixedText`what the replica shows up to ${literal(new Date(unknown.since).toISOString())}`;
+  return fixedText`; ${rows === null ? fixedText`${backup} ${shown}` : fixedText`of ${shown} it ${rows} that state`}; ${unknown.why}, so what the release saved after that is not known and in no backup`;
 }

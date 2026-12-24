@@ -842,8 +842,10 @@ release wrote [stored content](#what-counts-as-stored-content), or after `accept
 needs the environment's name as the answer to `rollback-accepted`; without it the app is started again and the run stays
 as it was. Otherwise it asks nothing, and its message names what it discarded and the backup that holds it. When the
 replica can no longer be read after the stop, the report and the backup take the state rebuilt before it, and a warning
-names the time where that ends. Every such rollback takes a verified `pre-restore` backup of the stopped app before it
-changes the store; once the command ended, its retention keeps it like any other `pre-restore` backup.
+names the time where that ends. In that case, and when the stop left no seal and `unsealed-stop` was accepted, the
+message says up to which time the replica shows the state: what the release saved after that is not known and in no
+backup. Every such rollback takes a verified `pre-restore` backup of the stopped app before it changes the store; once the
+command ended, its retention keeps it like any other `pre-restore` backup.
 `kestrel update abort` of a run whose new release started goes through the same steps.
 
 Right before the stop the command records the step `rollback-guard` as started, so the run reads `rolling-back` from

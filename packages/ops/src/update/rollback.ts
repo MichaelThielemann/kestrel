@@ -370,6 +370,6 @@ export async function rollbackCommand(ctx: UpdateContext, run: UpdateRun): Promi
     if (result.ended === "stopped") return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`${stoppedAfterRollback(ctx, fixedText`run ${literal(run.runId)} was rolled back to the cutover backup ${literal(manifest.id)}`, run.versions?.from ?? null)}${guarded.discarded}`, "rolled-back");
     return outcome(ctx, run.runId, UPDATE_EXIT.done, fixedText`rolled back to the cutover backup ${literal(manifest.id)}; the previous release runs on generation ${literal(result.generation)}${guarded.discarded}`, "rolled-back");
   } catch (error) {
-    return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the rollback did not finish: ${messageOf(error)}; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} runs it again`, "rolling-back", error);
+    return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the rollback did not finish: ${messageOf(error)}; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} runs it again${guarded.discarded}`, "rolling-back", error);
   }
 }

@@ -50,7 +50,7 @@ export async function abort(ctx: UpdateContext, run: UpdateRun): Promise<UpdateO
       return outcome(ctx, run.runId, UPDATE_EXIT.done, fixedText`aborted: the cutover state is promoted again and the previous release runs on generation ${literal(result.generation)}${discarded}`, "rolled-back");
     } catch (error) {
       await recordQuietly(ctx, "abort", "failed", { phase: "abort", promoted: true, message: messageOf(error) });
-      return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the abort did not finish its rollback: ${messageOf(error)}; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} runs it again`, "rolling-back", error);
+      return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the abort did not finish its rollback: ${messageOf(error)}; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} runs it again${discarded}`, "rolling-back", error);
     }
   }
   try {

@@ -31,6 +31,8 @@ async function newest(s: Scenario): Promise<{ name: string; snapshot: string; se
   return { name: found.name, snapshot: found.snapshot.key, segments: found.segments.map((info) => info.key) };
 }
 
+const safety = async (s: Scenario): Promise<string[]> => (await listBackups({ envName: "prod", backups: s.h.store, location: LOCATION })).filter((b) => b.kind === "pre-restore").map((b) => b.id);
+
 async function writeRow(s: Scenario, id: string, synced = true): Promise<void> {
   const app = s.h.target.app;
   if (app === null) throw new Error("no release runs");
@@ -263,8 +265,9 @@ describe("a rollback by hand of a started release", { timeout: 60_000 }, () => {
     const outcome = await run.begin({ "rollback-accepted": "prod" });
     expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "rolled-back" });
     const ctx = { envName: "prod", backups: run.s.h.store, location: LOCATION };
-    const safety = (await listBackups(ctx)).filter((b) => b.kind === "pre-restore");
-    expect((await readManifest(ctx, safety[0]?.id ?? ""))?.db).not.toBeNull();
+    const [backup = ""] = await safety(run.s);
+    expect((await readManifest(ctx, backup))?.db).not.toBeNull();
+    expect(outcome.message).toMatch(new RegExp(`; the pre-restore backup ${backup} holds what the replica shows up to \\d{4}-\\S+Z; the replica could not be read again after the stop, so what the release saved after that is not known and in no backup$`));
   });
 
   it("reads each object of the replica and the cutover database once until the previous release starts", async () => {
@@ -359,6 +362,8 @@ describe("a rollback by hand of a release whose replica is not current", { timeo
     return run;
   }
 
+  const shownUntil = async (s: Scenario): Promise<string> => new Date((await listGenerations(s.h.store, PREFIXES.replica)).at(-1)?.lastFrameAt ?? 0).toISOString();
+
   for (const command of COMMANDS) {
     for (const [what, syncs, cause] of STALE) {
       it(`asks before the stop when ${command} meets a release that ${what} and leaves no seal, and keeps the page without an answer`, async () => {
@@ -377,13 +382,51 @@ describe("a rollback by hand of a release whose replica is not current", { timeo
       });
     }
 
-    it(`goes back when the question of ${command} about a replica that is not current is accepted`, async () => {
-      const run = await stale(command, 1);
-      const outcome = await run.begin({ "stale-replica": "accept" });
+    for (const [what, syncs] of STALE) {
+      it(`says since when nothing is known once ${command} went back over a release that ${what} and left no seal`, async () => {
+        const run = await stale(command, syncs);
+        const until = await shownUntil(run.s);
+        const outcome = await run.begin({ "stale-replica": "accept" });
+        expect(outcome, outcome.message).toMatchObject({ state: "rolled-back" });
+        expect(run.s.h.target.release.runtime).toBe("6.0.0");
+        const [backup, ...others] = await safety(run.s);
+        expect(others).toEqual([]);
+        expect(outcome.message.endsWith(`; of what the replica shows up to ${until} it discarded nothing but login sessions, and the pre-restore backup ${backup} holds that state; the stop left no seal, so what the release saved after that is not known and in no backup`), outcome.message).toBe(true);
+      });
+    }
+
+    it(`says so too when ${command} asked before it discarded a page that the replica shows`, async () => {
+      const run = await started(command, { to: { seals: false }, update: { syncWindowSeconds: 1 } });
+      await writeRow(run.s, "synced");
+      const { app } = run.s.h.target;
+      if (app === null) throw new Error("no release runs");
+      app.options.syncs = 0;
+      await writeRow(run.s, "unsynced");
+      await pause(1200);
+      const until = await shownUntil(run.s);
+      const outcome = await run.begin({ "stale-replica": "accept", "rollback-accepted": "prod" });
       expect(outcome, outcome.message).toMatchObject({ state: "rolled-back" });
-      expect(run.s.h.target.release.runtime).toBe("6.0.0");
+      const [backup] = await safety(run.s);
+      expect(outcome.message.endsWith(`; the pre-restore backup ${backup} holds what the replica shows up to ${until}; the stop left no seal, so what the release saved after that is not known and in no backup`), outcome.message).toBe(true);
+    });
+
+    it(`says so too when the rollback of ${command} does not finish`, async () => {
+      const run = await stale(command, 1);
+      const outcome = await run.begin({ "stale-replica": "accept" }, (ctx) => ({ ...ctx, steps: { ...ctx.steps, rollback: async () => Promise.reject(new Error("the store answered 500")) } }));
+      expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
+      expect(outcome.message).toContain("the store answered 500");
+      expect(outcome.message).toContain("; the stop left no seal, so what the release saved after that is not known and in no backup");
     });
   }
+
+  it("names no unknown part when the stop left a seal after all", async () => {
+    const run = await started("update rollback", { to: { syncs: 1 }, update: { syncWindowSeconds: 1 } });
+    await pause(1200);
+    const outcome = await run.begin({ "stale-replica": "accept" });
+    expect(outcome, outcome.message).toMatchObject({ state: "rolled-back" });
+    expect(outcome.message).toContain(`; it discarded nothing but login sessions, and the pre-restore backup ${(await safety(run.s))[0]} holds the stopped state`);
+    expect(outcome.message).not.toContain("not known");
+  });
 
   it("asks nothing about the replica once the running app has synced again", async () => {
     const run = await stale("update rollback", 1);
@@ -432,8 +475,6 @@ describe("update resume of a rollback that ended after it stopped the release", 
       return resume(next.ctx, next.run);
     } };
   }
-
-  const safety = async (s: Scenario): Promise<string[]> => (await listBackups({ envName: "prod", backups: s.h.store, location: LOCATION })).filter((b) => b.kind === "pre-restore").map((b) => b.id);
 
   for (const step of ["re-promote", "restore-originals"] as const) {
     it(`asks about what the app saved after a start by hand and a stop by hand, and backs it up, when the rollback ended at ${step}`, async () => {
