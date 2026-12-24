@@ -597,7 +597,7 @@ order, and this one is the only writer left. When the next listing, five minutes
 writes a snapshot of this process over it, logs a warning that names both, and the note goes away. That
 covers the instance of a failed rolling deployment and a start on a copy of the data. The other generation
 stays until the retention removes it and can be restored by its name with `kestrel restore --generation <name>`.
-Right before that snapshot the sync lists the replica once more, so a restore placed meanwhile is not written over. It
+Right before that snapshot the sync lists the replica once more, so a restore placed before that listing is not written over. It
 costs one read, one more listing and three writes, once per such generation; a sync without a snapshot makes no additional
 call. A failed snapshot fails that sync and is tried again with the next listing. Nothing is written
 
