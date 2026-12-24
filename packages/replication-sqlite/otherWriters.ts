@@ -16,8 +16,8 @@ const SUPERSEDED = "replication/sqlite: wrote a snapshot over the newer generati
 export interface OtherWriters {
   /** Counts `generation` as one of this process. */
   own(generation: string): void;
-  /** Says that the snapshot of `generation` is written, which makes it the newest one of the replica; `over` is the generation it was written over on purpose. */
-  started(generation: string, over?: Superseded): void;
+  /** Says that the snapshot of `generation` is written, which makes it the newest one of the replica; `over` is the sealed generation of another process that it was written over, if any. */
+  started(generation: string, over: Superseded | null): void;
   /**
    * Looks in a listing made at `listedAt` for what another process wrote, leaving out generations placed by a tool,
    * and logs a warning for each newer generation and for the first other key. Answers the newer generation when it
@@ -25,6 +25,8 @@ export interface OtherWriters {
    * and no generation newer than the one of this process carries `origin.json`.
    */
   observe(listing: ReplicaListing, listedAt: number): string | null;
+  /** The newer generation of another process when the last listing shows it sealed, else null. */
+  ended(): string | null;
   /** The newer generation of another process while there is one, else the first other key; null without either. */
   note(): PlainNote | null;
 }
@@ -94,7 +96,7 @@ export function watchOtherWriters(logger: Logger, retentionSeconds: number, star
       newer = null;
       known = new Set([...(known ?? []), ...seen.points.map((point) => point.key)]);
       since = seen.listedAt;
-      if (over === undefined) logger.info(NEWEST_AGAIN, { generation, otherGeneration: seen.generation });
+      if (over === null) logger.info(NEWEST_AGAIN, { generation, otherGeneration: seen.generation });
       else logWarn(logger, SUPERSEDED, { generation, otherGeneration: over.generation, endedAt: over.sealedAt === null ? null : iso(over.sealedAt), keptUntil: keptUntil(seen.listedAt), hint: `if ${over.generation} holds the wanted data, restore it by its name while it is kept: kestrel restore --generation ${over.generation} of kestrel-ops` });
     },
     observe(listing, listedAt) {
@@ -106,6 +108,7 @@ export function watchOtherWriters(logger: Logger, retentionSeconds: number, star
       const due = newer !== null && !newer.placed && newer.sealedSince !== null && listedAt - newer.sealedSince >= SUPERSEDE_AFTER_MS;
       return due ? (newer?.generation ?? null) : null;
     },
+    ended: () => (newer === null || newer.sealedSince === null ? null : newer.generation),
     note() {
       const prefix = "replication/sqlite: another process writes to this replica";
       if (newer !== null) {

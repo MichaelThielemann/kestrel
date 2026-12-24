@@ -24,6 +24,7 @@ function sharedStore() {
   const written: string[] = [];
   let refused = "";
   let cause: Error | undefined;
+  const hooks: { afterList: () => void; beforeGet: () => Promise<void>; unreadable: string } = { afterList: () => {}, beforeGet: async () => {}, unreadable: "" };
   const store: Blobstore = {
     async put(key, data) {
       calls.put += 1;
@@ -34,6 +35,8 @@ function sharedStore() {
     },
     async get(key) {
       calls.get += 1;
+      await hooks.beforeGet();
+      if (hooks.unreadable !== "" && key.endsWith(hooks.unreadable)) return err(failure("TRANSIENT", "store answered 503 Slow Down"));
       const blob = blobs.get(key);
       return ok(blob === undefined ? null : new Uint8Array(blob));
     },
@@ -51,7 +54,9 @@ function sharedStore() {
     },
     async list(prefix) {
       calls.list += 1;
-      return ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength })));
+      const listed = [...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }));
+      hooks.afterList();
+      return ok(listed);
     },
   };
   const refuse = (suffix: string, why?: Error): void => {
@@ -59,19 +64,19 @@ function sharedStore() {
     cause = why;
   };
   const generations = (): string[] => [...blobs.keys()].flatMap((key) => /gen\/([^/]+)\/snapshot\.db$/.exec(key)?.[1] ?? []).sort();
-  return { store, blobs, calls, written, refuse, generations };
+  return { store, blobs, calls, written, hooks, refuse, generations };
 }
 
 type Shared = ReturnType<typeof sharedStore>;
 
-function live(shared: Shared, clock: { at: number }, name: string, options: ReplicationOptions = {}) {
+function live(shared: Shared, clock: { at: number }, name: string, options: ReplicationOptions = {}, snapshotSeconds = 86_400) {
   const file = join(tempDir("kestrel-repl-writers-"), "live.db");
   const app = new DatabaseSync(file);
   app.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
   const lines: Array<{ level: string; message: string; data: unknown }> = [];
   const log = (level: string) => (message: string, data?: unknown) => void lines.push({ level, message, data });
   const logger: Logger = { ...silentLogger, info: log("info"), warn: log("warn"), error: log("error") };
-  const repl = createReplicationSqlite({ file, prefix: PREFIX, checkpointBytes: 64 * 1024 * 1024, checkpointSeconds: 7 * 86_400, snapshotSeconds: 86_400, retentionSeconds: 172_800, restoreOnStart: false }, shared.store, () => clock.at, { checkIntervalMs: 60_000, logger, ...options });
+  const repl = createReplicationSqlite({ file, prefix: PREFIX, checkpointBytes: 64 * 1024 * 1024, checkpointSeconds: 7 * 86_400, snapshotSeconds, retentionSeconds: 172_800, restoreOnStart: false }, shared.store, () => clock.at, { checkIntervalMs: 60_000, logger, ...options });
   open.push(app, repl);
   const save = (): void => void app.prepare("INSERT INTO t (v) VALUES (?)").run(name);
   const sync = async (): Promise<string> => expectOk(await repl.sync()).generation;
@@ -110,8 +115,8 @@ const aheadWarning = (other: string, own: string, minute: number) => ({
   data: { key: `${PREFIX}gen/${other}/snapshot.db`, generation: other, ownGeneration: own, savedSince: savedSince(other), hint: `${STOP_IT}${afterwards(other, minute)}` },
 });
 
-async function overtaken(shared: Shared, clock: { at: number }) {
-  const app = live(shared, clock, "app");
+async function overtaken(shared: Shared, clock: { at: number }, snapshotSeconds?: number) {
+  const app = live(shared, clock, "app", {}, snapshotSeconds);
   app.save();
   const own = await app.sync();
   clock.at = START + MINUTE / 2;
@@ -177,10 +182,7 @@ describe("replication/sqlite beside a newer generation of another process", () =
   it("is no longer noted once a snapshot of this process is the newest, which a start then restores, also when a listing shows an older segment late", async () => {
     const shared = sharedStore();
     const clock = { at: START };
-    const { app, other, copy } = await overtaken(shared, clock);
-    clock.at = START + MINUTE / 2;
-    expectOk(await copy.repl.seal());
-    clock.at = START;
+    const { app, other } = await overtaken(shared, clock);
     await app.syncUntil(6);
     expect(app.notes()).toHaveLength(1);
 
@@ -188,6 +190,7 @@ describe("replication/sqlite beside a newer generation of another process", () =
     expect(app.notes()).toEqual([]);
     expect(app.repl.health()).toEqual({ ok: true });
     expect(app.lines.at(-1)).toEqual({ level: "info", message: "replication/sqlite: the newest generation of the replica is from this process again", data: { generation, otherGeneration: other } });
+    expect([...shared.blobs.keys()].filter((key) => key.endsWith("/supersedes.json"))).toEqual([]);
     expect(await savedAfterRestore(shared)).toEqual([{ v: "app", n: 1 }]);
 
     const shippedBefore = iso(2).replace(/[-:]/g, "").replace(".000Z", "Z");
@@ -310,7 +313,7 @@ describe("replication/sqlite snapshot over the sealed generation of another proc
     await app.syncUntil(10);
     const generation = shared.generations().at(-1) ?? "";
     expect(shared.generations()).toEqual([own, other, generation]);
-    expect(shared.calls).toEqual({ put: 3, get: 1, list: 1, remove: 0, move: 0 });
+    expect(shared.calls).toEqual({ put: 3, get: 1, list: 2, remove: 0, move: 0 });
     expect(shared.written).toEqual(["supersedes.json", "snapshot.db.sha256", "snapshot.db"].map((name) => file(generation, name)));
     expect(JSON.parse(new TextDecoder().decode(shared.blobs.get(file(generation, "supersedes.json"))))).toEqual({ generation: other, sealedAt });
     expect(app.notes()).toEqual([]);
@@ -327,6 +330,103 @@ describe("replication/sqlite snapshot over the sealed generation of another proc
     await app.syncUntil(120);
     expect(shared.generations()).toEqual([own, other, generation]);
     expect(app.warnings()).toHaveLength(2);
+  });
+
+  const traceOf = (shared: Shared, generation: string): unknown => {
+    const data = shared.blobs.get(file(generation, "supersedes.json"));
+    return data === undefined ? undefined : JSON.parse(new TextDecoder().decode(data));
+  };
+
+  it.each([300, 600])("leaves the same trace when a snapshot of its own is due every %i seconds and comes first", async (snapshotSeconds) => {
+    const shared = sharedStore();
+    const clock = { at: START };
+    const { app, copy, other } = await overtaken(shared, clock, snapshotSeconds);
+    clock.at = START + MINUTE / 2;
+    await ended(copy);
+    const sealedAt = clock.at;
+    clock.at = START;
+    await app.syncUntil(21);
+    const later = shared.generations().filter((generation) => generation > other);
+    expect(later.length).toBeGreaterThanOrEqual(2);
+    expect(later.map((generation) => traceOf(shared, generation))).toEqual(later.map(() => ({ generation: other, sealedAt })));
+    expect(app.warnings().at(-1)).toMatchObject({ message: expect.stringContaining("wrote a snapshot over the newer generation") as unknown, data: { otherGeneration: other, endedAt: new Date(sealedAt).toISOString() } });
+    expect(app.notes()).toEqual([]);
+  });
+
+  it.each([
+    ["when the seal can be read", "", START + MINUTE / 2],
+    ["without its time when the seal cannot be read", "/sealed.json", null],
+  ])("leaves the same trace when replication.snapshot is called first, %s", async (_case, unreadable, sealedAt) => {
+    const shared = sharedStore();
+    const clock = { at: START };
+    const { app, copy, other } = await overtaken(shared, clock);
+    clock.at = START + MINUTE / 2;
+    await ended(copy);
+    clock.at = START;
+    await app.syncUntil(2);
+    shared.hooks.unreadable = unreadable;
+    const { generation } = expectOk(await app.repl.snapshot());
+    expect(traceOf(shared, generation)).toEqual({ generation: other, sealedAt });
+    expect(app.warnings().at(-1)?.data).toMatchObject({ generation, otherGeneration: other, endedAt: sealedAt === null ? null : new Date(sealedAt).toISOString() });
+  });
+
+  it.each([
+    ["replication.snapshot", 2, (app: ReturnType<typeof live>) => app.repl.snapshot()],
+    ["the sync", 9, (app: ReturnType<typeof live>) => app.repl.sync()],
+  ])("does not keep a stop waiting for a seal that %s reads and the store does not answer", async (_case, minute, read) => {
+    const shared = sharedStore();
+    const clock = { at: START };
+    const { app, copy, other } = await overtaken(shared, clock);
+    await ended(copy);
+    await app.syncUntil(minute);
+    clock.at += MINUTE;
+    let asked = (): void => {};
+    const reading = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
+    shared.hooks.beforeGet = () => {
+      asked();
+      return new Promise<void>(() => {});
+    };
+    const answer = read(app);
+    await reading;
+    app.repl.quiesce();
+    await answer;
+    expect(shared.generations().at(-1)).toBe(other);
+  });
+
+  const addedAfterNextListing = (shared: Shared, generation: string, marker: string): void => {
+    shared.hooks.afterList = () => {
+      shared.hooks.afterList = () => {};
+      for (const name of ["snapshot.db", marker]) shared.blobs.set(file(generation, name), new TextEncoder().encode("{}"));
+    };
+  };
+
+  it("gives way to a restore that is placed after the listing that called for it", async () => {
+    const shared = sharedStore();
+    const clock = { at: START };
+    const { app, copy, own, other } = await overtaken(shared, clock);
+    await ended(copy);
+    await app.syncUntil(9);
+    const placed = "20260101T001000Z";
+    addedAfterNextListing(shared, placed, "origin.json");
+    await app.syncUntil(30);
+    expect(shared.generations()).toEqual([own, other, placed]);
+  });
+
+  it("waits five more minutes for a sealed generation that comes after the listing that called for it, and names that one", async () => {
+    const shared = sharedStore();
+    const clock = { at: START };
+    const { app, copy, own, other } = await overtaken(shared, clock);
+    await ended(copy);
+    await app.syncUntil(9);
+    const later = `20260101T001000Z-${(START + 10 * MINUTE).toString(16).padStart(12, "0").repeat(2)}00000000000000000000`;
+    addedAfterNextListing(shared, later, "sealed.json");
+    await app.syncUntil(14);
+    expect(shared.generations()).toEqual([own, other, later]);
+    await app.syncUntil(15);
+    expect(shared.generations()).toHaveLength(4);
+    expect(traceOf(shared, shared.generations().at(-1) ?? "")).toEqual({ generation: later, sealedAt: null });
   });
 
   it("waits for the end of a process that goes on", async () => {

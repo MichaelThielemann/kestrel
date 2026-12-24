@@ -980,7 +980,8 @@ section and later are checked against the rule reference.
 - `replication-sqlite`: once the process that wrote a newer generation has ended in order (`sealed.json`) and two
   listings five minutes apart show that generation as the newest, a sync writes a snapshot of the running process over
   it and logs a warning. A start on an empty disk then restores the data of the running process, where it restored that
-  of the ended one until the next daily snapshot. That generation and the later ones of the process carry the new file
+  of the ended one until the next daily snapshot. A daily or manual snapshot that goes over such a generation first logs
+  the same warning. That generation and the later ones of the process carry the new file
   `supersedes.json` while the other generation is kept, and a start that rebuilds the database from one of them warns
   and carries the new note code `superseded-generation`, which names the other generation and how long it is kept. Two processes on one replica stay unsupported; the one that still runs wins
   ([Another writer](packages/replication-sqlite/README.md)).

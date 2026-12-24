@@ -269,11 +269,6 @@ export async function readOriginNonce(blobs: Blobstore, prefix: string, generati
   return isErr(origin) ? origin : ok(origin.value.nonce);
 }
 
-interface ListedReplica {
-  listing: ReplicaListing;
-  at: number;
-}
-
 const SYNC_INTERVALS_BEHIND = 3;
 const RETENTION_LISTING_MS = 5 * 60_000;
 const SYNC_CALLS_KEPT = 5;
@@ -620,7 +615,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   const sumOf = (key: string, data: Uint8Array): Uint8Array => checksumDocument(data, signing === undefined ? undefined : { signing, key });
   const putChecksum = (key: string, data: Uint8Array): Promise<Result<void, BlobstoreError>> => blobs.put(checksumKey(key), sumOf(key, data), { contentType: "application/json" });
 
-  const observe = ({ listing, at }: ListedReplica): string | null => {
+  const observe = (listing: ReplicaListing, at: number): string | null => {
     for (const listed of new Set([...listing.points.map((p) => p.generation), ...listing.markers.keys()])) newestListed = Math.max(newestListed, generationTime(listed));
     return others.observe(listing, at);
   };
@@ -649,20 +644,25 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
 
   let snapshotOrder = 0;
   let superseded: Superseded | null = null;
-  const takeSnapshot = async (listed?: ListedReplica, over?: Superseded): Promise<Result<{ generation: string; bytes: number } | null, BlobstoreError>> => {
+  const takeSnapshot = async (over?: Superseded): Promise<Result<{ generation: string; bytes: number } | null, BlobstoreError>> => {
     if (guard.lost()) return err(loss.error());
     const cleared = await removeOrphan();
     if (isErr(cleared)) return cleared;
-    let seen = listed;
-    if (seen === undefined) {
-      const at = now();
-      const fresh = generation === null ? await listReplica(blobs, config.prefix) : await unlessStopped(listReplica(blobs, config.prefix));
-      if (fresh === "stopped") return ok(null);
-      if (isErr(fresh)) return fresh;
-      seen = { listing: fresh.value, at };
+    const unlessHalted = <T>(task: Promise<T>): Promise<T | "stopped"> => (generation === null ? task : unlessStopped(task));
+    const listedAt = now();
+    const seen = await unlessHalted(listReplica(blobs, config.prefix));
+    if (seen === "stopped") return ok(null);
+    if (isErr(seen)) return seen;
+    const due = observe(seen.value, listedAt);
+    if (over !== undefined && due !== over.generation) return ok(null);
+    let passed = over ?? null;
+    const ended = passed === null ? others.ended() : null;
+    if (ended !== null) {
+      const seal = await unlessHalted(readSealed(blobs, config.prefix, ended));
+      if (seal === "stopped") return ok(null);
+      passed = (isErr(seal) ? null : seal.value) ?? { generation: ended, sealedAt: null };
     }
-    observe(seen);
-    const named = over ?? whileKept(superseded, seen.listing, config.retentionSeconds, now());
+    const named = passed ?? whileKept(superseded, seen.value, config.retentionSeconds, now());
     restarting?.cancel();
     if (settling) await settling;
     if (closed) return ok(null);
@@ -706,7 +706,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       }
       if (placedRestore) unacknowledged.push(gen);
       generation = gen;
-      others.started(gen, over);
+      others.started(gen, passed);
       superseded = named;
       seq = 0;
       cursor = position === null ? null : { ...position };
@@ -948,21 +948,20 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   };
 
   let retentionListedAt: number | null = null;
-  const supersede = async (listed: ListedReplica, generation: string): ReturnType<typeof takeSnapshot> => {
-    const seal = await readSealed(blobs, config.prefix, generation);
-    if (isErr(seal)) return seal;
-    return seal.value === null ? ok(null) : takeSnapshot(listed, seal.value);
+  const supersede = async (over: string): ReturnType<typeof takeSnapshot> => {
+    const seal = await unlessStopped(readSealed(blobs, config.prefix, over));
+    if (seal !== "stopped" && isErr(seal)) return seal;
+    return seal === "stopped" || seal.value === null ? ok(null) : takeSnapshot(seal.value);
   };
-  const prune = async (): Promise<Result<{ removed: number; due?: { listed: ListedReplica; generation: string } }, BlobstoreError>> => {
-    if (retentionListedAt !== null && now() - retentionListedAt < RETENTION_LISTING_MS) return ok({ removed: 0 });
+  const prune = async (): Promise<Result<{ removed: number; due: string | null }, BlobstoreError>> => {
+    if (retentionListedAt !== null && now() - retentionListedAt < RETENTION_LISTING_MS) return ok({ removed: 0, due: null });
     const mark = listing.mark();
     const list = await unlessStopped(listReplica(blobs, config.prefix));
-    if (list === "stopped") return ok({ removed: 0 });
+    if (list === "stopped") return ok({ removed: 0, due: null });
     if (isErr(list)) return list;
     retentionListedAt = mark.at;
     const removedPoints = new Set<string>();
-    const listed = { listing: list.value, at: mark.at };
-    const due = observe(listed);
+    const due = observe(list.value, mark.at);
     const { points, markers } = list.value;
     const generations = [...new Set([...points.map((p) => p.generation), ...markers.keys()])].sort();
     const cutoff = now() - config.retentionSeconds * 1000;
@@ -974,7 +973,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       const objects = points.filter((x) => x.generation === gen).map((p) => p.key);
       const keys = [...objects, ...[...(markers.get(gen) ?? [])].map((marker) => markerKey(config.prefix, gen, marker))];
       for (const key of keys) {
-        if (stopping) return ok({ removed });
+        if (stopping) return ok({ removed, due: null });
         const removedSum = objects.includes(key) ? await blobs.remove(checksumKey(key)) : ok();
         if (isErr(removedSum)) return removedSum;
         const removedOne = await blobs.remove(key);
@@ -984,7 +983,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       }
     }
     listing.remember(points.filter((p) => !removedPoints.has(p.key)), mark, removedPoints.size);
-    return ok(due === null ? { removed } : { removed, due: { listed, generation: due } });
+    return ok({ removed, due });
   };
 
   const acknowledge = async (): Promise<void> => {
@@ -1052,10 +1051,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     const acknowledging = placedRestore !== null && handled;
     const snapshotTaken = generation === null;
     if (generation === null) {
-      const at = now();
-      const listed = await listReplica(blobs, config.prefix);
-      if (isErr(listed)) return listed;
-      const snap = await takeSnapshot({ listing: listed.value, at });
+      const snap = await takeSnapshot();
       if (isErr(snap)) return snap;
       if (snap.value === null) return err(CLOSED);
     }
@@ -1084,11 +1080,11 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       if (isErr(snap)) return snap;
       written = snap.value !== null;
     }
-    const pruned: Awaited<ReturnType<typeof prune>> = stopping ? ok({ removed: 0 }) : await prune();
+    const pruned: Awaited<ReturnType<typeof prune>> = stopping ? ok({ removed: 0, due: null }) : await prune();
     if (isErr(pruned)) return pruned;
     const { removed, due: over } = pruned.value;
-    if (over !== undefined && written && !stopping && sealedAs === null) {
-      const snap = await supersede(over.listed, over.generation).catch(skippedSnapshot);
+    if (over !== null && written && !stopping && sealedAs === null) {
+      const snap = await supersede(over).catch(skippedSnapshot);
       if (isErr(snap)) return snap;
     }
     if (acknowledging) await acknowledge();

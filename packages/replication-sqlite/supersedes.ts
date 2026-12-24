@@ -9,7 +9,7 @@ import type { SupersededGenerationNote } from "./noteCodes.ts";
 export interface Superseded {
   /** The generation of the other process. */
   generation: string;
-  /** When that process ended, the `at` of its `sealed.json` in epoch milliseconds; null when that file holds none. */
+  /** When that process ended, the `at` of its `sealed.json` in epoch milliseconds; null when that file holds none or could not be read. */
   sealedAt: number | null;
 }
 

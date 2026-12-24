@@ -409,7 +409,7 @@ version; it is not a contract. Every key belongs to one generation and lives und
 | `sealed.json` | teardown, once | `{ "lineage", "lastFrame", "segments", "at", "kestrelVersion"? }` |
 | `origin.json` | whoever placed the generation; a copy, by a process that restored from it, in every generation it starts before writing `applied.json`, ahead of that generation's `snapshot.db` | `{ "kind": "restore" \| "upgrade", "source", "requestedAt", "nonce" }`; this module reads only `nonce` |
 | `synced.json` | every complete sync in the first 24 hours of a process that restored from a generation with `origin.json` and without `applied.json`; each one overwrites it | `{ "lineage", "lastFrame", "segments", "at", "durationMs" }` |
-| `supersedes.json` | a process that writes its snapshot over the sealed generation of another one, ahead of that `snapshot.db`, and into each generation it starts later while the other one is kept (see "Another writer") | `{ "generation", "sealedAt" }`: the other generation, and the `at` of its `sealed.json` |
+| `supersedes.json` | a process that writes its snapshot over the sealed generation of another one, ahead of that `snapshot.db`, and into each generation it starts later while the other one is kept (see "Another writer") | `{ "generation", "sealedAt" }`: the other generation, and the `at` of its `sealed.json`, or `null` when that could not be read |
 | `applied.json` | the process that restored from a generation with `origin.json`, once the restore was acted on | `{ "generation", "nonce", "restoredAt", "kestrelVersion"? }` |
 
 `kestrelVersion` in `sealed.json` and `applied.json` is the version of `@michaelthielemann/kestrel` the writing
@@ -597,8 +597,9 @@ order, and this one is the only writer left. When the next listing, five minutes
 writes a snapshot of this process over it, logs a warning that names both, and the note goes away. That
 covers the instance of a failed rolling deployment and a start on a copy of the data. The other generation
 stays until the retention removes it and can be restored by its name with `kestrel restore --generation <name>`.
-It costs one read and three writes, once per such generation; a sync without a snapshot makes no additional call. A failed
-snapshot fails that sync and is tried again with the next listing. Nothing is written
+Right before that snapshot the sync lists the replica once more, so a restore placed meanwhile is not written over. It
+costs one read, one more listing and three writes, once per such generation; a sync without a snapshot makes no additional
+call. A failed snapshot fails that sync and is tried again with the next listing. Nothing is written
 
 - over a generation without `sealed.json`: its process still runs or crashed. A running process that saves
   nothing looks the same in the store, and two running processes would outbid each other with every listing;
@@ -608,8 +609,13 @@ snapshot fails that sync and is tried again with the next listing. Nothing is wr
 
 The new generation carries `supersedes.json`, and so does every later one of the same process while the retention
 keeps the other generation, for one write each. The file names one generation: when the process writes over another
-one meanwhile, later generations name only that newer one, although the first is still kept. A start that
-rebuilds a missing database from a generation with the file logs a warning and
+one meanwhile, later generations name only that newer one, although the first is still kept.
+
+A snapshot that `snapshotSeconds` or `replication.snapshot` calls for does not wait for the second listing, nor for a
+placed restore. When it goes over a sealed generation, it logs the same warning and leaves the same file, for one more
+read and one more write. When it cannot read `sealed.json`, `sealedAt` in the file is `null`.
+
+A start that rebuilds a missing database from a generation with the file logs a warning and
 carries the note `superseded-generation` until the next start, with the fields `generation`, `supersededGeneration`,
 `sealedAt` and `keptUntil`: what the ended process saved is in the other generation and not in this database.
 The started process does not pass the file on, so a restart of the process that wrote it ends the report as well.
@@ -620,6 +626,14 @@ start of the wanted app on an empty disk restores the data of that server. Witho
 from the next daily snapshot of that server on. Between the end of the other process and the snapshot over it pass up
 to ten minutes, in which a start on an empty disk still restores the other generation, and a restore to a time
 in between picks it as well, unless the restore names the generation.
+
+Two snapshots over a generation of another process leave neither the warning nor the file, so a later start on an
+empty disk does not say that the other generation exists:
+
+- the first one of a process that is restarted on its own disk within those ten minutes. It takes that snapshot
+  at its first sync and does not know which of the listed generations come from the process before it;
+- one over a generation without `sealed.json` at that time, because its process crashed or still runs. The note
+  `other-writer` and its warning in the log of this process are then the only report.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest

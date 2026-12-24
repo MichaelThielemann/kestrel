@@ -43,11 +43,11 @@ function memoryStore() {
 
 type Shared = ReturnType<typeof memoryStore>;
 
-function server(shared: Shared, clock: { at: number }, name: string) {
+function server(shared: Shared, clock: { at: number }, name: string, snapshotSeconds = 86_400) {
   const file = join(tempDir("kestrel-repl-supersedes-"), "live.db");
   const app = new DatabaseSync(file);
   app.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
-  const repl = createReplicationSqlite({ file, prefix: PREFIX, checkpointBytes: 64 * 1024 * 1024, checkpointSeconds: 7 * 86_400, snapshotSeconds: 86_400, retentionSeconds: 172_800, restoreOnStart: true }, shared.store, () => clock.at, { checkIntervalMs: 60_000 });
+  const repl = createReplicationSqlite({ file, prefix: PREFIX, checkpointBytes: 64 * 1024 * 1024, checkpointSeconds: 7 * 86_400, snapshotSeconds, retentionSeconds: 172_800, restoreOnStart: true }, shared.store, () => clock.at, { checkIntervalMs: 60_000 });
   open.push(app, repl);
   return {
     save: () => void app.prepare("INSERT INTO t (v) VALUES (?)").run(name),
@@ -90,11 +90,11 @@ async function startOnEmptyDisk(shared: Shared) {
   return { file, instance, warnings: lines.filter((line) => line.level === "warn") };
 }
 
-async function wantedAppStoppedBesideSecondServer(until = 80) {
+async function wantedAppStoppedBesideSecondServer(until = 80, snapshotSeconds?: number) {
   const shared = memoryStore();
   const start = Date.now() - (until + 100) * MINUTE;
   const clock = { at: start };
-  const second = server(shared, clock, "second server");
+  const second = server(shared, clock, "second server", snapshotSeconds);
   second.save();
   await second.sync();
   clock.at = start + MINUTE;
@@ -144,6 +144,13 @@ describe("a start on an empty disk after a second server wrote its snapshot over
     const own = [expectOk(await instance.sync()).generation, expectOk(await instance.snapshot()).generation];
     expect(own.filter((name) => shared.blobs.has(`${PREFIX}gen/${name}/supersedes.json`))).toEqual([]);
     expect(own).not.toContain(generation);
+  });
+
+  it("says it as well when the second server takes a snapshot every five minutes", async () => {
+    const { shared, wantedGeneration, sealedAt, generation } = await wantedAppStoppedBesideSecondServer(80, 300);
+    const { file, instance } = await startOnEmptyDisk(shared);
+    expect(savedIn(file)).toEqual([{ v: "second server", n: 1 }]);
+    expect(instance.notes()).toEqual([expect.objectContaining({ code: "superseded-generation", generation, supersededGeneration: wantedGeneration, sealedAt })]);
   });
 
   it("says so when the replica no longer holds the generation of the stopped app", async () => {

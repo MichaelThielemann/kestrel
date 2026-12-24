@@ -86,7 +86,7 @@ export interface SupersededGenerationNote {
   generation: string;
   /** The generation of another process that the process of the restored one had written a snapshot over. */
   supersededGeneration: string;
-  /** When the other process ended; null when its `sealed.json` does not say. */
+  /** When the other process ended; null when its `sealed.json` did not say or could not be read. */
   sealedAt: number | null;
   /** The time until which the retention keeps that generation at least; null when the replica no longer holds it. */
   keptUntil: number | null;
