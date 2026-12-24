@@ -1482,6 +1482,6 @@ describe("replication/sqlite readStatus notes", () => {
     const variants = REPLICATION_NOTE_SCHEMA.oneOf.map((variant) => boundaryCast<{ properties: { code: { enum: string[] } } }>(variant, "host").properties.code.enum);
     expect([...new Set(variants.flat())].sort()).toEqual(Object.keys(REPLICATION_NOTE_CODES).sort());
     expect(Object.values(REPLICATION_NOTE_CODES).every((situation) => situation.length > 0)).toBe(true);
-    expect(Object.keys(REPLICATION_NOTE_CODES).sort()).toEqual(["database-size", "earlier-loss", "empty-start", "files-check-failed", "local-start", "lock-check-failed", "lock-lost", "other-writer", "replica-unused", "restore-applied", "restore-prepared", "restore-rejected", "restore-superseded", "superseded-generation", "sync-behind", "wal-lost", "write-back-failed"]);
+    expect(Object.keys(REPLICATION_NOTE_CODES).sort()).toEqual(["database-size", "earlier-loss", "empty-start", "files-check-failed", "local-start", "lock-check-failed", "lock-lost", "other-writer", "replica-unused", "restore-applied", "restore-elsewhere", "restore-prepared", "restore-rejected", "restore-superseded", "superseded-generation", "sync-behind", "wal-lost", "write-back-failed"]);
   });
 });

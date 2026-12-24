@@ -976,7 +976,9 @@ section and later are checked against the rule reference.
   would not bring back and what to do. The note goes away once a snapshot of this process is the newest again. It stayed
   until the restart, and only the first key another process wrote was ever reported, so the last changes of the process
   before a restart hid a second server that came later. The warnings of both findings carry a `hint`. No sync makes an
-  additional call to the store for it.
+  additional call to the store for it. When a restore was placed on purpose (`origin.json`) after the newest snapshot of
+  this process, the note has the new code `restore-elsewhere` and the opposite fix: this process has to stop, since a
+  snapshot of it would take the place of the restore.
 - `replication-sqlite`: once the process that wrote a newer generation has ended in order (`sealed.json`) and two
   listings five minutes apart show that generation as the newest, a sync writes a snapshot of the running process over
   it and logs a warning. A start on an empty disk then restores the data of the running process, where it restored that

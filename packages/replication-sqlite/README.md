@@ -265,7 +265,7 @@ the end: `replication/sqlite: the write-ahead log is not written back into the d
 `replication/sqlite: the write-ahead log is written back into the database file again`.
 
 Each hint has a stable code: `restore-prepared`, `restore-applied`, `restore-rejected`, `restore-superseded`,
-`replica-unused`, `superseded-generation`, `empty-start`, `sync-behind`, `write-back-failed`, `other-writer`, `database-size`, `local-start`, `lock-check-failed`,
+`replica-unused`, `superseded-generation`, `empty-start`, `sync-behind`, `write-back-failed`, `other-writer`, `restore-elsewhere`, `database-size`, `local-start`, `lock-check-failed`,
 when the lock is lost `lock-lost`, and `wal-lost`, `earlier-loss` and `files-check-failed` (see below). `replication.readStatus`
 returns them as `notes`, a list of `{ code, text }` in the order of the joined `note`, with the facts of the text as
 fields where the type `ReplicationNote` names them; the module exports the codes as `REPLICATION_NOTE_CODES`.
@@ -571,22 +571,30 @@ listing fails the sync, and the next sync lists again. Another writer is noticed
 minutes after the last listing. A sync with nothing to ship and no listing due does not touch the store, so
 while the database is idle an unreachable store shows up at the next due listing.
 
-Two findings are told apart. Both log a warning with a `hint`, and `health()` answers `{ ok: true, note }`
-with the code `other-writer`; the first one is the one noted when there are both:
+Three findings are told apart. Each logs a warning with a `hint`, and `health()` answers `{ ok: true, note }`; a
+newer generation is the one noted when there is another key as well:
 
-- **A newer generation.** Another process wrote a snapshot after the newest one of this process. A start on
+- **A newer generation**, code `other-writer`. Another process wrote a snapshot after the newest one of this process. A start on
   an empty disk restores the newest generation, so it would not bring back what only this process saved.
   Stop the other process, then run `replication.snapshot` in this one: its generation is then the newest,
   and the note goes away. The daily snapshot does the same. Each newer generation is logged once, also
   when another writer was noted before.
-- **Any other key** this process did not write: a snapshot that the first listing did not show, or a WAL
+- **A newer generation after a placed restore**, code `restore-elsewhere`. A generation newer than the newest one of
+  this process carries `origin.json`: a restore was placed on purpose, and another process has written a snapshot
+  since. The fix is the opposite one: stop this process and take no snapshot in it. After `replication.snapshot`, or
+  the daily snapshot, the restore is no longer the newest generation, and a start on an empty disk does not use it.
+  Only if the restore is not wanted, stop the other process and run `replication.snapshot` in this one.
+  The listing alone decides, which has two limits. Once this process has written a snapshot after the restore, a later
+  generation of the other process is reported as `other-writer` again. And of two processes that started from the same
+  placed restore before it was acknowledged, the one with the older generation gets this code, whichever is wanted.
+- **Any other key** this process did not write, code `other-writer`: a snapshot that the first listing did not show, or a WAL
   segment shipped after it. What only that process saved is in its generation, until the retention removes
   it, and not in this database. The first such key is logged, and noted until the process restarts. A WAL segment
   counts by the time in its key, so the last frames an older process ships into the generation this one
   restored from are noticed even before the first sync.
 
 The first listing is the one `setup()` made to rebuild a missing file, or else the one of the process's first
-sync. A generation placed by a tool (named by its time alone, with `origin.json`) counts as neither: the next
+sync. A generation placed by a tool (named by its time alone, with `origin.json`) is not a finding by itself: the next
 start is meant to restore it. Health stays ok on purpose: a failing readiness probe gets the process
 restarted, and the restart would restore from the other process's generation. This is
 detection, not a lock: it relies on clocks within seconds of each other and on listings that show new
@@ -612,7 +620,7 @@ keeps the other generation, for one write each. The file names one generation: w
 one meanwhile, later generations name only that newer one, although the first is still kept.
 
 A snapshot that `snapshotSeconds` or `replication.snapshot` calls for does not wait for the second listing, nor for a
-placed restore. When it goes over a sealed generation, it logs the same warning and leaves the same file, for one more
+placed restore, which is then no longer the newest generation and not used by a start on an empty disk. When it goes over a sealed generation, it logs the same warning and leaves the same file, for one more
 read and one more write. When it cannot read `sealed.json`, `sealedAt` in the file is `null`.
 
 A start that rebuilds a missing database from a generation with the file logs a warning and
@@ -633,7 +641,7 @@ empty disk does not say that the other generation exists:
 - the first one of a process that is restarted on its own disk within those ten minutes. It takes that snapshot
   at its first sync and does not know which of the listed generations come from the process before it;
 - one over a generation without `sealed.json` at that time, because its process crashed or still runs. The note
-  `other-writer` and its warning in the log of this process are then the only report.
+  `other-writer` or `restore-elsewhere` and its warning in the log of this process are then the only report.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest

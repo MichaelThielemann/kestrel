@@ -115,6 +115,18 @@ const aheadWarning = (other: string, own: string, minute: number) => ({
   data: { key: `${PREFIX}gen/${other}/snapshot.db`, generation: other, ownGeneration: own, savedSince: savedSince(other), hint: `${STOP_IT}${afterwards(other, minute)}` },
 });
 
+const STOP_THIS = "stop this process and take no snapshot in it: after replication.snapshot, or the one due every snapshotSeconds, the restore is no longer the newest generation and a start does not use it; only if the restore is not wanted, stop the other process instead and run replication.snapshot in this one";
+const PLACED = "replication/sqlite: a restore was placed in this replica on purpose (origin.json) after the newest snapshot of this process, and another process has written a newer one since";
+const placedNote = (other: string, own: string, minute: number) => ({
+  code: "restore-elsewhere",
+  text: `${PLACED}: its generation ${other} (seen ${iso(minute)}) is newer than ${own} of this process, so a start on an empty disk restores ${other}, without what only this process saved, at least everything since ${savedSince(other)}; ${STOP_THIS}`,
+});
+const placedWarning = (other: string, own: string) => ({
+  level: "warn",
+  message: `${PLACED}, so a start on an empty disk does not bring back what only this process saved`,
+  data: { key: `${PREFIX}gen/${other}/snapshot.db`, generation: other, ownGeneration: own, savedSince: savedSince(other), hint: STOP_THIS },
+});
+
 async function overtaken(shared: Shared, clock: { at: number }, snapshotSeconds?: number) {
   const app = live(shared, clock, "app", {}, snapshotSeconds);
   app.save();
@@ -265,6 +277,19 @@ describe("replication/sqlite beside a newer generation of another process", () =
     await app.syncUntil(10);
     expect(app.notes()).toEqual([{ code: "other-writer", text: expect.stringContaining(`(${PREFIX}gen/${other}/snapshot.db, seen`) as unknown }]);
     expect(app.notes()[0]?.text).not.toContain("replication.snapshot");
+  });
+
+  it("has the code and the fix of a placed restore as soon as a listing shows its origin.json, and says so in a warning of its own", async () => {
+    const shared = sharedStore();
+    const clock = { at: START };
+    const { app, own, other } = await overtaken(shared, clock);
+    await app.syncUntil(6);
+    expect(app.notes()).toEqual([aheadNote(other, own, 5)]);
+    shared.blobs.set(`${PREFIX}gen/${other}/origin.json`, new TextEncoder().encode("{}"));
+    await app.syncUntil(30);
+    expect(app.notes()).toEqual([placedNote(other, own, 5)]);
+    expect(app.repl.health()).toEqual({ ok: true, note: placedNote(other, own, 5).text });
+    expect(app.warnings()).toEqual([aheadWarning(other, own, 5), placedWarning(other, own)]);
   });
 
   it("costs no call to the store that a sync beside no other process does not make", async () => {
@@ -491,7 +516,8 @@ describe("replication/sqlite snapshot over the sealed generation of another proc
     await ended(copy);
     await app.syncUntil(60);
     expect(shared.generations().at(-1)).toBe(other);
-    expect(app.notes()).toEqual([aheadNote(other, own, 5, "stop this process when the restore placed with origin.json is wanted, else stop the other process and run replication.snapshot in this one")]);
+    expect(app.notes()).toEqual([placedNote(other, own, 5)]);
+    expect(app.warnings()).toEqual([placedWarning(other, own)]);
   });
 
   it.each([

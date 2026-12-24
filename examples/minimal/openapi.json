@@ -13522,6 +13522,7 @@
                                   "empty-start",
                                   "sync-behind",
                                   "other-writer",
+                                  "restore-elsewhere",
                                   "database-size",
                                   "local-start",
                                   "lock-check-failed",
