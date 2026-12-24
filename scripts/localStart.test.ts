@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync } from "node:fs";
+import { copyFileSync, existsSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -95,6 +95,12 @@ function databaseWith(file: string, rows: number): void {
   db.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (x)");
   for (let i = 0; i < rows; i++) db.exec("INSERT INTO t VALUES (1)");
   db.close();
+  olderThanTheNextBoot(file);
+}
+
+function olderThanTheNextBoot(file: string): void {
+  const born = statSync(file).birthtimeMs;
+  while (Date.now() <= born) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1);
 }
 
 const trigger = { kind: "http", name: "test" } as const;
