@@ -107,9 +107,47 @@ export function parseCron(expression: string): CronSpec {
   };
 }
 
-export function cronMatches(spec: CronSpec, date: Date): boolean {
-  if (!spec.minute.has(date.getMinutes()) || !spec.hour.has(date.getHours()) || !spec.month.has(date.getMonth() + 1)) return false;
-  const domOk = spec.dayOfMonth.has(date.getDate());
-  const dowOk = spec.dayOfWeek.has(date.getDay());
+interface WallClock {
+  minute: number;
+  hour: number;
+  dayOfMonth: number;
+  month: number;
+  dayOfWeek: number;
+}
+
+export type CronClock = (date: Date) => WallClock;
+
+const processClock: CronClock = (date) => ({ minute: date.getMinutes(), hour: date.getHours(), dayOfMonth: date.getDate(), month: date.getMonth() + 1, dayOfWeek: date.getDay() });
+
+/** Whether `name` is an IANA time zone of this runtime; a fixed offset such as `+01:00` is none. */
+export function isTimeZone(name: string): boolean {
+  if (/^[+-]/.test(name)) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: name });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Reads a moment as the wall clock of `timeZone`, or of the process when none is given. */
+export function createCronClock(timeZone?: string): CronClock {
+  if (timeZone === undefined) return processClock;
+  const format = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" });
+  return (date) => {
+    const parts = new Map(format.formatToParts(date).map((part) => [part.type, Number(part.value)]));
+    const part = (type: Intl.DateTimeFormatPartTypes) => parts.get(type) ?? Number.NaN;
+    const year = part("year");
+    const month = part("month");
+    const dayOfMonth = part("day");
+    return { minute: part("minute"), hour: part("hour"), dayOfMonth, month, dayOfWeek: new Date(Date.UTC(year, month - 1, dayOfMonth)).getUTCDay() };
+  };
+}
+
+export function cronMatches(spec: CronSpec, date: Date, clock: CronClock = processClock): boolean {
+  const at = clock(date);
+  if (!spec.minute.has(at.minute) || !spec.hour.has(at.hour) || !spec.month.has(at.month)) return false;
+  const domOk = spec.dayOfMonth.has(at.dayOfMonth);
+  const dowOk = spec.dayOfWeek.has(at.dayOfWeek);
   return spec.anyDay ? domOk || dowOk : domOk && dowOk;
 }

@@ -56,6 +56,7 @@ export const configSchema = z
           .strict(),
       ])
       .prefault({}),
+    cron: z.object({ timezone: z.string().min(1).optional() }).strict().optional(),
     pipelinesDir: z.string().default("./pipelines"),
     shutdownTimeoutMs: z.number().int().nonnegative().default(30_000),
     longRunThresholdMs: z.number().int().positive().default(300_000),

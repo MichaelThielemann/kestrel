@@ -47,6 +47,7 @@ export type BootErrorCode =
   | "invalid-allowlist"
   | "unknown-trigger-pipeline"
   | "invalid-trigger"
+  | "unknown-time-zone"
   | "duplicate-route"
   | "unsatisfied-read"
   | "optional-read-order"

@@ -27,6 +27,7 @@ import { CONTEXT_KEYS, satisfied, stripOptional, writeRoot } from "./writes.ts";
 import { describeConfigIssue, effectiveModuleConfig, unionIssues, zodSchemaProblem, type ConfigDefaults } from "./zodSchema.ts";
 import { sortModules } from "./sort.ts";
 import { createCronEntry, startCron, type CronEntry } from "./triggers/cron.ts";
+import { isTimeZone } from "./triggers/cronMatch.ts";
 import { createAllowlist } from "./triggers/allowlist.ts";
 import { createHttpServer, parseRoute, routePattern, type Route } from "./triggers/http.ts";
 import { listen } from "./triggers/listen.ts";
@@ -575,6 +576,10 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
   const events = eventTriggers;
   const crons: CronEntry[] = [];
   const byPattern = new Map<string, string>();
+  const timeZone = config.cron?.timezone;
+  if (timeZone !== undefined && !isTimeZone(timeZone)) {
+    sink.fail("unknown-time-zone", CORE, `cron.timezone: "${timeZone}" is not an IANA time zone this runtime knows; fix: set a name such as "Europe/Berlin", or remove cron.timezone to use the time zone of the process`);
+  }
   for (const t of config.triggers) {
     if (!pipelines.has(t.pipeline) && !notCheckedPipelines.has(t.pipeline)) {
       sink.fail("unknown-trigger-pipeline", CORE, `trigger references unknown pipeline "${t.pipeline}"`);
@@ -642,7 +647,7 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
   const hub = createObserverHub(logger);
   let manifest: Manifest | undefined;
   const describe = (): Manifest => {
-    manifest ??= buildManifest({ root, modules, uses: modules.map((m) => useByModule.get(m) ?? ""), rawConfigs: configByModule, parsedConfigs: parsedByModule, computedEmits, configDefaults: defaultsByModule, contracts: contracts.names(), steps, pipelines, triggers: { http: routes, events, crons }, warnings });
+    manifest ??= buildManifest({ root, modules, uses: modules.map((m) => useByModule.get(m) ?? ""), rawConfigs: configByModule, parsedConfigs: parsedByModule, computedEmits, configDefaults: defaultsByModule, contracts: contracts.names(), steps, pipelines, triggers: { http: routes, events, crons }, timeZone: config.cron?.timezone, warnings });
     return manifest;
   };
   const healthThrew = new Set<ModuleDefinition>();
@@ -739,7 +744,7 @@ export async function boot(input: BootInput): Promise<Kestrel> {
       const background = input.localStart !== true;
       if (!background) logWarn(logger, "local start: scheduled and event-triggered pipelines are off, and the modules leave stores shared with the deployed app alone, so the database is neither replicated nor backed up", { hint: "unset KESTREL_LOCAL_START when this is the deployed app" });
       if (background && events.length > 0 && eventHook?.triggers?.event) stoppers.push(eventHook.triggers.event(instances.get(eventHook), events, run, logger));
-      if (background && crons.length > 0) cronStoppers.push(startCron(crons, run, logger, undefined, config.longRunThresholdMs));
+      if (background && crons.length > 0) cronStoppers.push(startCron(crons, run, logger, undefined, config.longRunThresholdMs, config.cron?.timezone));
       const http = config.http;
       if (http !== null) {
         server = createHttpServer(routes, run, logger, {

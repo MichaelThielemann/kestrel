@@ -700,6 +700,13 @@ example `-30 3 * * *` as `0-30 3 * * *`. Look in the log of the running 6.x proc
 `kestrel check` against the 7.0 packages, which lists every expression that fails. `kestrel upgrade check`
 reports each one before the update as [`cron/syntax`](#cron-syntax), with the file, the line and the part.
 
+### Time zone of cron expressions
+
+Nothing to change: without `cron.timezone` the expressions are read in the time zone of the process, as in 6.x. With
+`cron: { timezone: "Europe/Berlin" }` they are read in that zone, which moves every cron trigger of the project by the
+difference to the process zone. A time in the hour that zone skips for daylight saving time does not run that day, and a
+time in the hour it repeats runs twice.
+
 ### Request body limits
 
 Two defaults changed, both to protect the routes in front of authentication, which read and parse a body before

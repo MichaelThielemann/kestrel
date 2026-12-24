@@ -53,7 +53,8 @@ export interface PipelineManifest {
 export interface TriggersManifest {
   http: { method: string; path: string; pipeline: string }[];
   events: { event: string; pipeline: string }[];
-  crons: { expression: string; pipeline: string }[];
+  /** `timezone` is `cron.timezone` of the config; absent without it, and the expression is read in the zone of the process. */
+  crons: { expression: string; pipeline: string; timezone?: string }[];
 }
 
 export interface Manifest {
@@ -85,6 +86,8 @@ export interface ManifestInput {
   steps: StepRegistry;
   pipelines: ReadonlyMap<string, ResolvedPipeline>;
   triggers: Triggers;
+  /** `cron.timezone` of the config. */
+  timeZone?: string | undefined;
   /** The warnings of the boot that builds this manifest; absent outside a boot, where the manifest carries `[]`. */
   warnings?: readonly BootWarning[];
 }
@@ -128,6 +131,7 @@ function stepName(spec: string): string {
 }
 
 export function buildManifest(input: ManifestInput): Manifest {
+  const zone = input.timeZone === undefined ? {} : { timezone: input.timeZone };
   const registered = input.steps.list();
   const modules = input.modules.map((mod, i): ModuleManifest => {
     const use = input.uses[i] ?? "";
@@ -165,7 +169,7 @@ export function buildManifest(input: ManifestInput): Manifest {
     triggers: {
       http: input.triggers.http.map((r) => ({ method: r.method, path: `/${r.segments.join("/")}`, pipeline: r.pipeline })),
       events: input.triggers.events.map((e) => ({ event: e.event, pipeline: e.pipeline })),
-      crons: input.triggers.crons.map((c) => ({ expression: c.expression, pipeline: c.pipeline })),
+      crons: input.triggers.crons.map((c) => ({ expression: c.expression, pipeline: c.pipeline, ...zone })),
     },
     warnings: [...(input.warnings ?? [])],
   };

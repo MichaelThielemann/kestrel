@@ -20,6 +20,7 @@ boot. The object is closed: an unknown top-level key aborts the boot.
 | `modules` | `{ use, config? }[]` | required | The active modules, in dependency order |
 | `triggers` | trigger[] | required | What starts which pipeline |
 | `http` | object \| `null` | `{}` | The built-in HTTP server; `null` turns it off (embedded mode) |
+| `cron.timezone` | string | time zone of the process | IANA time zone the cron expressions are read in, such as `Europe/Berlin` (see `triggers`) |
 | `pipelinesDir` | string | `"./pipelines"` | Where the `kestrel` binary looks for pipeline files |
 | `shutdownTimeoutMs` | integer | `30000` | Deadline for draining in-flight runs on `stop()` |
 | `longRunThresholdMs` | integer | `300000` | Run time from which a run is noted in `kestrel.health()` and a cron tick skipped behind it is an error |
@@ -180,9 +181,11 @@ Three forms, all equal-standing inputs to the same runner:
   evaluated at most once, also when a timer fires a little early; minutes missed while the event
   loop was blocked are logged as a warning and not made up, nor are those of a time the process was
   down. When the system clock steps back, the scheduler logs a warning and evaluates the minutes
-  from the new time on, so a minute can run again. The fields are read in the local time zone of
-  the process, so an expression in the hour of a daylight saving change can be skipped or run
-  twice; run the process in UTC to avoid that.
+  from the new time on, so a minute can run again. The fields are read in the time zone of
+  `cron: { timezone: "Europe/Berlin" }`, and without that key in the local time zone of the
+  process. In a zone with daylight saving time, a time in the hour the clock skips does not run on
+  that day, and a time in the hour the clock repeats runs twice. A name the runtime does not know,
+  a fixed offset such as `+01:00` included, stops the boot with `unknown-time-zone`.
 
 Only a pipeline with a trigger is reachable from outside. A pipeline without one can still be run
 through `kestrel.run(name, input)` — that is how an embedded host calls it.
@@ -454,7 +457,7 @@ code it does not recognize rather than assume this list is complete.
 | Module setup | `invalid-config-schema`, `invalid-module-config`, `setup-failed`, `instance-locked`, `pending-migrations`, `local-start-without-database`, `missing-methods` |
 | Step registration | `steps-threw`, `invalid-read-path`, `invalid-write-path`, `invalid-effect`, `invalid-store-flag`, `step-not-function`, `step-registered-twice`, `step-undescribed`, `describe-shape`, `describe-threw`, `describe-unknown-step` |
 | Pipeline resolution | `pipeline-defined-twice`, `pipeline-empty`, `unknown-step`, `step-argument`, `describe-threw`, `atomic-unsafe-step` |
-| Triggers | `svg-without-sanitizer`, `invalid-allowlist`, `unknown-trigger-pipeline`, `invalid-trigger`, `duplicate-route` |
+| Triggers | `svg-without-sanitizer`, `invalid-allowlist`, `unknown-trigger-pipeline`, `invalid-trigger`, `unknown-time-zone`, `duplicate-route` |
 | Dataflow | `unsatisfied-read`, `optional-read-order` |
 | Hooks | `event-hooks-twice`, `event-hook-missing`, `atomic-scope-twice`, `atomic-scope-missing` |
 | Output declarations | `undeclared-output`, `undeclared-required`, `output-fold-contradiction`, `terminal-output-misplaced` |

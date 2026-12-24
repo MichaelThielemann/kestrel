@@ -1,7 +1,7 @@
 import { errorData } from "../errorData.ts";
 import { logWarn, type Logger } from "../logger.ts";
 import type { RunResult, Runner } from "../runner.ts";
-import { cronMatches, parseCron, type CronSpec } from "./cronMatch.ts";
+import { createCronClock, cronMatches, parseCron, type CronSpec } from "./cronMatch.ts";
 
 export interface CronEntry {
   expression: string;
@@ -20,9 +20,10 @@ function refusalData(pipeline: string, res: RunResult): Record<string, unknown> 
 }
 
 /** Starts the scheduler and returns its stop function. It logs a run that was refused (status 400 to 499); a run that failed with 500 or above has the line of the runner. */
-export function startCron(entries: readonly CronEntry[], run: Runner, logger: Logger, now: () => Date = () => new Date(), longRunThresholdMs = Number.POSITIVE_INFINITY): () => void {
+export function startCron(entries: readonly CronEntry[], run: Runner, logger: Logger, now: () => Date = () => new Date(), longRunThresholdMs = Number.POSITIVE_INFINITY, timeZone?: string): () => void {
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
+  const clock = createCronClock(timeZone);
 
   const running = new Map<string, number>();
   let lastMinute = Math.floor(now().getTime() / 60_000);
@@ -45,7 +46,7 @@ export function startCron(entries: readonly CronEntry[], run: Runner, logger: Lo
     }
     lastMinute = minute;
     for (const entry of entries) {
-      if (!cronMatches(entry.spec, date)) continue;
+      if (!cronMatches(entry.spec, date, clock)) continue;
       const startedAt = running.get(entry.pipeline);
       if (startedAt !== undefined) {
         const runningMs = date.getTime() - startedAt;

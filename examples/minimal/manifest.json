@@ -22791,6 +22791,10 @@
                       },
                       "pipeline": {
                         "type": "string"
+                      },
+                      "timezone": {
+                        "type": "string",
+                        "description": "The time zone the expression is read in"
                       }
                     },
                     "required": [
@@ -32614,6 +32618,10 @@
                           },
                           "pipeline": {
                             "type": "string"
+                          },
+                          "timezone": {
+                            "type": "string",
+                            "description": "The time zone the expression is read in"
                           }
                         },
                         "required": [
