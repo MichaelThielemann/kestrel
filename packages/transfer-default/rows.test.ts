@@ -1,12 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { DatabaseSync } from "node:sqlite";
+import { describe, expect, it, vi } from "vitest";
+import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, ok } from "@michaelthielemann/kestrel/result";
-import { storedIdOf, storedKeys } from "./rows.ts";
+import { storedIdOf, storedKeys, uniqueMatches } from "./rows.ts";
 
 const answering = (error: KestrelError): MediaFiles => boundaryCast<MediaFiles>({ file: async () => err(error) }, "host");
 
@@ -53,5 +56,24 @@ describe("storedIdOf", () => {
 
   it("finds nothing for a user or a framing", async () => {
     for (const area of ["users", "framing"] as const) expect(expectOk(await storedIdOf({ media: answering(failure("NOT_FOUND", "gone")) }, { ...medium, area }, 400))).toBeUndefined();
+  });
+});
+
+describe("uniqueMatches", () => {
+  it("finds the stored document of a unique text or number without counting the matches", async () => {
+    const db = createPersistenceSqlite({ file: ":memory:" });
+    const content = await createContentDefault({ locales: ["de", "en"], defaultLocale: "de", types: { pages: { kind: "multi", fields: { slug: { type: "slug", unique: true, localized: true }, number: { type: "number", unique: true } } } } }, db);
+    const first = expectOk(await content.create("pages", { slug: "kontakt", number: 1 })).id;
+    const second = expectOk(await content.create("pages", { slug: "presse", number: 2 })).id;
+    const prepared = vi.spyOn(DatabaseSync.prototype, "prepare");
+    try {
+      expect(expectOk(await uniqueMatches(content, { collection: "pages", locale: "de", data: { slug: "kontakt", number: 1 } }))).toEqual([first]);
+      expect(expectOk(await uniqueMatches(content, { collection: "pages", locale: "de", data: { slug: "kontakt", number: 2 } }))).toEqual([first, second]);
+      expect(expectOk(await uniqueMatches(content, { collection: "pages", locale: "en", data: { slug: "kontakt", number: 3 } }))).toEqual([]);
+      expect(prepared.mock.calls.map(([sql]) => sql).filter((sql) => sql.includes("COUNT("))).toEqual([]);
+    } finally {
+      prepared.mockRestore();
+      db.close();
+    }
   });
 });

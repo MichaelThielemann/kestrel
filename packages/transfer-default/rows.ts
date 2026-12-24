@@ -172,7 +172,7 @@ export async function uniqueMatches(content: Pick<Content, "model" | "list">, { 
   for (const [field, raw] of Object.entries(types[collection]?.fields ?? {})) {
     const value = data[field];
     if (contentFieldDefinition(raw).unique !== true || (typeof value !== "string" && typeof value !== "number")) continue;
-    const found = await content.list(collection, { [field]: value }, { limit: 1, ...at });
+    const found = await content.list(collection, { [field]: value }, { limit: 2, ...at });
     if (isErr(found) && causedOutsideEntry(found.error)) return found;
     if (!isErr(found) && found.value.items[0] !== undefined) matches.add(found.value.items[0].id);
   }
