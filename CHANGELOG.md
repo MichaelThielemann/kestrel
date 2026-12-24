@@ -2076,6 +2076,9 @@ section and later are checked against the rule reference.
   then missing from the file without a warning. An event delivered after its chunk was read started the next one, or was
   refused when that one belonged to another pipeline. An advance that spent longer than `stuckAfterSeconds` on one export
   could also set another one back to a chunk it had read.
+- `transfer-default`: an export with users no longer fails for good when a chunk of them is read a second time, for example
+  after the store was busy while it was added. The second read added an empty `locales` to every user it already had, and
+  packing refused the file with `invalid-entry` (`Unrecognized key: "locales"`). The file now has each user as last read.
 
 ## 6.1.0 – 2026-12-12
 

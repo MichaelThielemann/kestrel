@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { unzipSync } from "fflate";
+import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -508,4 +508,28 @@ describe("the event of a chunk that runs again", () => {
     expect(read).toMatchObject({ plan: { offset: 1, rows: 1 } });
     expect(await rowOf(on.db, id)).toEqual(read);
   });
+});
+
+it("packs the users of a chunk that was read again after the store was busy in the middle of it, as they were read last", async () => {
+  const db = await store();
+  const [ada, bo] = [
+    { id: "0a0a0a0a-0000-4000-8000-00000000000a", username: "ada", roles: ["admin"], active: true },
+    { id: "0b0b0b0b-0000-4000-8000-00000000000b", username: "bo", roles: [], active: true },
+  ];
+  const { id } = await job(db, { generation: 1, plan: { tasks: [USERS], task: 0, offset: 0, scheduledAt: Date.now(), rows: 0 } });
+  const trigger = { kind: "event", name: "transfer.exportUsers.scheduled" } as const;
+  let creates = 0;
+  const busy: Persistence = { ...db, createOne: async (collection, data) => (++creates === 2 ? err(failure("TRANSIENT", "the store is busy")) : db.createOne(collection, data)) };
+  const exporter = createExporter(config, { db: busy, blobs: createFakeBlobstore(), events, now: Date.now }, info);
+  expectOk(await exporter.load("exportUsers", trigger, { jobId: id, nonce: "n", generation: 1 }, "run-1"));
+  expectErr(await exporter.append("run-1", [ada, bo]), "TRANSIENT");
+  exporter.runEnded({ runId: "run-1", pipeline: "exportUsers", trigger, at: 0, ms: 1, status: 503, outcome: "fail", code: "TRANSIENT", retryable: true });
+  await expect.poll(async () => expectOk(await db.findOne<JobRow>(JOBS, { id }))?.generation).toBe(2);
+  await exporter.idle();
+  expectOk(await exporter.load("exportUsers", trigger, { jobId: id, nonce: "n", generation: 2 }, "run-2"));
+  expectOk(await exporter.append("run-2", [{ ...ada, active: false }, bo]));
+  expectOk(await exporter.advance());
+  expect(expectOk(await db.findOne<JobRow>(JOBS, { id }))).toMatchObject({ phase: "finished", failure: null, counts: { users: 2 } });
+  const members = unzipSync(expectOk(await exporter.download(id, "u", 0)).data);
+  expect(strFromU8(members["users.jsonl"] ?? new Uint8Array()).trim().split("\n").map((line) => JSON.parse(line) as unknown)).toEqual([{ ...ada, active: false }, bo]);
 });

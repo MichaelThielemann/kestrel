@@ -315,8 +315,9 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       if (texts !== null && task.area === "content" && plan.omitHiddenBlocks === true && blockFields !== undefined) texts = omitHiddenBlocksIn(texts, blockFields);
       if (task.area === "media") texts = mediaTexts(item);
       const withLocale = task.locale !== null && texts !== null && Object.keys(texts).length > 0 ? { ...locales, [task.locale]: texts } : locales;
+      const user = { id: key, ...pick(item, ["username", "roles", "active"]) };
       if (row !== undefined) {
-        const updated = await db.updateOne<EntryRow>(ENTRIES, row.id, { data: { ...row.data, locales: withLocale }, updatedAt: now() });
+        const updated = await db.updateOne<EntryRow>(ENTRIES, row.id, { data: task.area === "users" ? user : { ...row.data, locales: withLocale }, updatedAt: now() });
         if (isErr(updated)) return updated;
         continue;
       }
@@ -324,7 +325,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
         const created = await db.createOne<EntryRow>(ENTRIES, newRow(job, next++, task, key, { ...(single ? {} : { id: key }), locales: withLocale }, null));
         if (isErr(created)) return created;
       } else if (task.area === "users") {
-        const created = await db.createOne<EntryRow>(ENTRIES, newRow(job, next++, task, key, { id: key, ...pick(item, ["username", "roles", "active"]) }, null));
+        const created = await db.createOne<EntryRow>(ENTRIES, newRow(job, next++, task, key, user, null));
         if (isErr(created)) return created;
       } else {
         const loaded = deps.media === undefined ? null : await deps.media.load(key);
