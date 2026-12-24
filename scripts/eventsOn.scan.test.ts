@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-const NON_EVENT_RECEIVERS: ReadonlySet<string> = new Set(["process", "req", "res", "child", "child.stdout", "child.stderr", "watcher", "source", "rl"]);
+const NON_EVENT_RECEIVERS: ReadonlySet<string> = new Set(["process", "process.stdout", "process.stderr", "req", "res", "child", "child.stdout", "child.stderr", "watcher", "source", "rl"]);
 
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];
@@ -26,7 +26,7 @@ function memberName(name: ts.MemberName | ts.Expression): string | undefined {
 
 /**
  * Receivers of every `.on(...)` call in the source whose receiver is not a known
- * Node emitter (process, sockets, child processes, watchers, readline). Strings
+ * Node emitter (process and its output, sockets, child processes, watchers, readline). Strings
  * and comments never count; element access (`bus["on"](...)`) and optional
  * calls do.
  */
@@ -76,6 +76,8 @@ describe("events.on receiver classification", () => {
 
   it.each([
     'process.on("exit", listener)',
+    'process.stdout.on("error", handler)',
+    'process.stderr.on("error", handler)',
     'req.on("error", reject)',
     'res.on("error", () => undefined)',
     'child.on("exit", handler)',
@@ -96,7 +98,7 @@ describe("events.on receiver classification", () => {
   });
 
   it("counts a subscription on a receiver that is only a prefix of a known emitter", () => {
-    expect(eventReceivers("processor.on(name, handler); child.stdout.extra.on(name, handler);")).toEqual(["processor", "child.stdout.extra"]);
+    expect(eventReceivers("processor.on(name, handler); child.stdout.extra.on(name, handler); process.stdout.bus.on(name, handler);")).toEqual(["processor", "child.stdout.extra", "process.stdout.bus"]);
   });
 });
 

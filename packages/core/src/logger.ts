@@ -208,6 +208,12 @@ function lineOf(level: string, message: unknown, data: unknown): string {
   return JSON.stringify({ time: localIso(new Date()), level, message: text, ...lineFields(data, line) });
 }
 
+function write(to: "log" | "warn" | "error", line: string): void {
+  if (process.stdout.listenerCount("error") === 0) process.stdout.on("error", () => {});
+  if (process.stderr.listenerCount("error") === 0) process.stderr.on("error", () => {});
+  console[to](line);
+}
+
 /**
  * Writes one JSON line per call, `warn` and `error` to stderr and the rest to stdout. An `Error` in the data prints
  * with its name, message, stack and causes, and of its other members only `code`, `errno`, `syscall`, `path`,
@@ -218,19 +224,22 @@ function lineOf(level: string, message: unknown, data: unknown): string {
  * are missing, and `[cut]` stands where members were left out, with their number in an object. The ids of the run and
  * the keys of {@link ErrorData} in the data come out of that length first, wherever they stand. Data under `time`, `level` or `message` stands under `data.time`,
  * `data.level` or `data.message`, so it never replaces what the line itself says.
+ *
+ * A line that cannot be written, because the reader of the pipe has gone or the volume is full, is lost and raises no
+ * error: with the first line, stdout and stderr each get an `error` listener unless they have one.
  */
 export const consoleLogger: Logger = {
   step(entry) {
-    console.log(JSON.stringify({ time: localIso(new Date()), level: "step", ...entry }));
+    write("log", JSON.stringify({ time: localIso(new Date()), level: "step", ...entry }));
   },
   info(message, data = {}) {
-    console.log(lineOf("info", message, data));
+    write("log", lineOf("info", message, data));
   },
   warn(message, data = {}) {
-    console.warn(lineOf("warn", message, data));
+    write("warn", lineOf("warn", message, data));
   },
   error(message, data = {}) {
-    console.error(lineOf("error", message, data));
+    write("error", lineOf("error", message, data));
   },
 };
 

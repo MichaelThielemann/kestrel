@@ -1989,6 +1989,14 @@ section and later are checked against the rule reference.
 - `transfer-default`: an import with `conflictMode` `stop` leaves an entry that had lost a run as `skipped` with the reason
   `no-outcome`, since its document may be written; it said `stopped`, as for an entry that never ran. `transfer.retry`
   runs both again.
+- `kestrel`, `kestrel-cli`: a server goes on when its output can no longer be written, because the reader of the pipe has
+  ended or the volume of the log is full; the lines are lost. After the first lost line, each further one raised
+  `uncaughtException`. The server then stopped the site with exit 1, or logged that error in a loop that took a whole CPU,
+  answered nothing and ignored `SIGTERM`. `consoleLogger` gives stdout and stderr an `error` listener unless they have one,
+  so this holds in an embedded host too.
+- `kestrel-cli`: every command finishes when the reader of its output closes the pipe, as in `kestrel manifest | head`, and
+  ends with its own exit code; `kestrel update`, `backup` and `restore` could end in the middle of their work. When stdout
+  cannot be written for another reason, the command names the cause on stderr and ends with 1.
 
 ## 6.1.0 – 2026-12-12
 

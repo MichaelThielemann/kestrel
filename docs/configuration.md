@@ -261,8 +261,10 @@ kestrel update   cleanup [--run <id>] [--dry-run]
 kestrel help [<command>] | kestrel --help | -h | kestrel --version | -v
 ```
 
-Results go to stdout (text, JSON, Mermaid, OpenAPI); diagnostics go to stderr. Every command except
-`upgrade` refuses an unknown option or a missing value with exit 2 and its usage. `--version` is
+Results go to stdout (text, JSON, Mermaid, OpenAPI); diagnostics go to stderr. A command whose reader closes
+the pipe early, such as `kestrel manifest | head`, finishes its work and ends with its own exit code. When
+stdout cannot be written for another reason, such as a full volume, it names the cause on stderr and ends with 1
+where it would have ended with 0. Every command except `upgrade` refuses an unknown option or a missing value with exit 2 and its usage. `--version` is
 global only as the first argument; after `openapi` it is the document's version.
 
 **`start`** (also no command at all) takes no options. It loads `kestrel.config.ts`, the modules
@@ -271,7 +273,8 @@ current directory, then boots and starts the triggers and logs `kestrel started`
 resolve their relative paths (a SQLite `file`, a blob store `root`) against the current directory
 too, so run it from the project root; a systemd unit sets `WorkingDirectory=`. `SIGINT`/`SIGTERM`
 run the shutdown; it exits 0 once drained and 1 when the deadline is hit or the shutdown fails, and
-logs `unhandledRejection`/`uncaughtException` before stopping with exit 1. A boot failure logs one
+logs `unhandledRejection`/`uncaughtException` before stopping with exit 1. It keeps serving when its output cannot
+be written, and ends as described here also then (see [Logging](#logging)). A boot failure logs one
 `boot failed` line and exits 1. It runs the project's own installed `@michaelthielemann/kestrel`
 and loads nothing else of the CLI: no inspection, OpenAPI or upgrade code. When that core is missing
 or its major differs from the CLI's, it exits 2 before loading anything.
@@ -518,6 +521,11 @@ and the audit trail, are the same in every mode. What the keys of a failure say 
 [`operations.md`](operations.md#log-lines). Under high load `"errors"` or `"off"` saves one synchronous log
 write per step; `"all"` is the setting for debugging. There is no other level or format setting: an
 embedded host passes its own `Logger` to `boot({ logger })`.
+
+A line that cannot be written is lost and never stops the server: the process that read the log has ended and closed
+the pipe, or the volume of the log file is full. The next line is tried again, so a log on a volume with free space
+again goes on. Nothing reports the gap, so watch the log collector and the volume. `consoleLogger`, the default of
+`boot()`, does the same in an embedded host: stdout and stderr each get an `error` listener unless they have one.
 
 With `audit-persistence`, every audit entry it stores is also an `info` line with the message `audit` and a
 `category` field (`security` or `change`); its fields are listed in that package's README,

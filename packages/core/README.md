@@ -126,4 +126,5 @@ order. Once `stop()` has drained and begins tearing modules down, `kestrel.run()
 while `stop()` is draining are accepted as before. The deadline is `stop({ timeoutMs })`
 or the top-level config `shutdownTimeoutMs` (default 30000); the returned `{ drained }` says whether
 everything finished inside it. The `kestrel` binary wires SIGINT/SIGTERM to `stop()` (exit 1 when the
-deadline is hit) and logs `unhandledRejection`/`uncaughtException` before stopping and exiting 1.
+deadline is hit) and logs `unhandledRejection`/`uncaughtException` before stopping and exiting 1. A log line that
+cannot be written raises neither: `consoleLogger` gives stdout and stderr an `error` listener unless they have one.

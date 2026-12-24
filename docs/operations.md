@@ -42,6 +42,10 @@ fixed keys, so a person reads the line and a collector filters it:
 | `hint` | What to do | when known |
 | `stack` | The stacks, joined with `caused by:` | when an `Error` was caught |
 
+A line that cannot be written, because the log collector has closed the pipe or the volume is full, is lost, and the
+server goes on ([configuration](configuration.md#logging)). A log that stopped says nothing about the site: ask its
+health path.
+
 A line holds about 64 000 characters. `… (<n> more characters)` ends a text that was cut, and `[cut]` stands where
 further members were left out. The ids of the run, `id`, `event` and the keys of the failure are kept before the rest.
 
