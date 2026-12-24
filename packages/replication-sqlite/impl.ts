@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { isDatabaseSaved } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
+import { createDatabaseFile, recreatePrivateFile } from "@michaelthielemann/kestrel-contracts/helpers/private-file";
 import { markPreparedRestore, preparedRestoreFiles } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import { storageFailure, storageReasonOf, wroteNothing } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -311,6 +312,8 @@ export interface RestoreOptions {
   acceptMissingChecksums?: boolean;
   /** Check the signature of every checksum with this key, see `verifyChecksum`. */
   signing?: Signing | undefined;
+  /** The database that `outFile` is going to replace, whose group rights the restored file keeps. Default: `outFile`. */
+  replaces?: string;
 }
 
 /**
@@ -381,6 +384,7 @@ export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target:
   const part = partFile(outFile);
   try {
     createDirectorySync(dirname(outFile));
+    recreatePrivateFile(part, options.replaces ?? outFile);
     writeDurably(part, image);
     const verdict = checkImage(part);
     if (verdict !== "ok") {
@@ -517,6 +521,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   const walFile = `${file}-wal`;
   const staged = restoreMarker(resolve(config.file));
   const stagedMarker = preparedRestoreFiles(resolve(config.file), "replication").marker;
+  createDatabaseFile(config.file);
   const conn = new DatabaseSync(file);
   conn.exec("PRAGMA journal_mode = WAL");
   let holding = false;
@@ -1247,7 +1252,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
         const shipped = await shipNewFrames();
         if (isErr(shipped)) return shipped;
         const out = staged;
-        const result = await restoreFromBlobs(blobs, config.prefix, target, out, undefined, undefined, { signing });
+        const result = await restoreFromBlobs(blobs, config.prefix, target, out, undefined, undefined, { signing, replaces: file });
         if (!isErr(result) && result.value.unsigned.length > 0) logWarn(logger, UNSIGNED_RESTORE, { generation: result.value.generation, unsigned: result.value.unsigned.length });
         if (isErr(result)) return result;
         markPreparedRestore(resolve(config.file));

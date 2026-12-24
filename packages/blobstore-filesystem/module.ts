@@ -3,7 +3,12 @@ import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { createBlobstoreFilesystem } from "./impl.ts";
 
-export const configSchema = z.object({ root: z.string().min(1) }).strict();
+export const configSchema = z
+  .object({
+    root: z.string().min(1),
+    privatePrefixes: z.array(z.string().min(1)).default([]).describe("Key prefixes whose files are created for their owner only, such as those of a replica, a backup or a transfer, which hold the database or accounts; a web server that serves the root must not need them"),
+  })
+  .strict();
 
 export default defineModule({
   name: "blobstore/filesystem",

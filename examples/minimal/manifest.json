@@ -38,6 +38,15 @@
             "root": {
               "type": "string",
               "minLength": 1
+            },
+            "privatePrefixes": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "default": [],
+              "description": "Key prefixes whose files are created for their owner only, such as those of a replica, a backup or a transfer, which hold the database or accounts; a web server that serves the root must not need them"
             }
           },
           "required": [
@@ -55,6 +64,17 @@
             "status": "set",
             "value": "./data/blobs",
             "redacted": false
+          },
+          {
+            "path": "privatePrefixes",
+            "type": "array",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": [],
+            "redacted": false,
+            "default": []
           }
         ]
       },

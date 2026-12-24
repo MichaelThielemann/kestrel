@@ -3,12 +3,15 @@ import { lstat, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "no
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { BlobInfo, Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { createDirectory } from "@michaelthielemann/kestrel-contracts/helpers/directory";
+import { shareWithGroup } from "@michaelthielemann/kestrel-contracts/helpers/private-file";
 import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { type Err, err, ok } from "@michaelthielemann/kestrel/result";
 
 export interface Config {
   root: string;
+  /** Files whose key starts with one of these are created for their owner only, or for the group too as `recreatePrivateFile` decides; no directory gets other permissions and a `move` keeps those of the file. */
+  privatePrefixes?: readonly string[] | undefined;
 }
 
 const LEGACY_META = ".meta.json";
@@ -142,7 +145,12 @@ export function createBlobstoreFilesystem(config: Config): Blobstore {
       const tmp = join(dirname(path), `.${randomBytes(12).toString("hex")}${TMP_SUFFIX}`);
       try {
         await inFolderOf(path, async () => {
-          await writeFile(tmp, data);
+          if (config.privatePrefixes?.some((prefix) => key.startsWith(prefix)) === true) {
+            await writeFile(tmp, data, { mode: 0o600 });
+            shareWithGroup(tmp, path);
+          } else {
+            await writeFile(tmp, data);
+          }
           await rename(tmp, path);
         });
         return ok();

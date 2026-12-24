@@ -915,6 +915,16 @@ of the copy: everything saved since would be missing. The snapshot begins a gene
 on the deployed app, a start without a database file ends with `local-start-without-database`. `kestrel upgrade` has no
 rule for this: it is the call in the project's own code.
 
+### Database files are created for their owner only
+
+From 7.0 on a new database file, and every new copy of it, is created with `0600`, or `0660` where its directory lets
+the group write; the user mask no longer decides. Existing files stay as they are. See
+[Permissions of the database files](operations.md#permissions-of-the-database-files).
+
+Check what reads these files under another user before the update: a backup program, a second process, a script that
+copies a snapshot, or a container that runs with another user id. Give it the user of the service, or give the data
+directory a shared group that may write it. `kestrel upgrade` has no rule for this: it is the setup of the machine.
+
 ### Host plugins: `readyPath`, `exportChecks` and `migrationSwitches` are gone
 
 The members of `OpsFacts` (the answer of a host plugin's `ops` hook) were deprecated in 6.1.0 and are removed in 7.0,

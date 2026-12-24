@@ -4,7 +4,12 @@ store keeps bytes only – the `contentType` hint of `put` is ignored, the modul
 knows its type (media from its row, images from the variant row, delivery from the extension).
 Keys must be relative, without `.`/`..` segments, and must not end in `.meta.json` or
 `.kestrel-tmp`: files with either suffix are ignored by `list` and cannot be written. Config:
-`{ root: "./data/blobs" }`. `list(prefix)` visits only the directories that can hold keys with that prefix: the
+`{ root: "./data/blobs" }`.
+`privatePrefixes` (default none) names key prefixes, such as `replica/`, `backup/` and `transfer/`, whose files are
+created for their owner only (`0600`; `0660` where the directory lets the group write, and a replaced file keeps its
+group permissions). Name what holds the database or accounts, never what a web server serves. A key starts with a
+prefix as `list` matches it, so end it with `/`. No directory gets other permissions, existing files stay as they are,
+`move` keeps those of the file, and Windows has no such permissions. `list(prefix)` visits only the directories that can hold keys with that prefix: the
 directory part of the prefix, and below it the entries whose name starts with the last, possibly partial, segment.
 For local development and tests; on ephemeral disks use `blobstore-s3`.
 
@@ -32,5 +37,6 @@ and `move` create the folder a second time when another call removed it as empty
 | Config | Type | Required | Default |
 |---|---|---|---|
 | `root` | string | yes | – |
+| `privatePrefixes` | array | no | `[]` |
 
 <!-- kestrel-docs:end -->

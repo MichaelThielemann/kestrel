@@ -1,5 +1,6 @@
-import { closeSync, copyFileSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { resolve } from "node:path";
+import { copyPrivateFile } from "@michaelthielemann/kestrel-contracts/helpers/private-file";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { instanceLockFile } from "@michaelthielemann/kestrel/instanceLock";
 
@@ -15,7 +16,7 @@ export function moveInto(from: string, to: string): void {
     renameSync(from, to);
   } catch (e) {
     if (!(e instanceof Error && "code" in e && e.code === "EXDEV")) throw e;
-    copyFileSync(from, `${to}.part`);
+    copyPrivateFile(from, `${to}.part`, to);
     renameSync(`${to}.part`, to);
     rmSync(from);
   }

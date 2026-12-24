@@ -9,6 +9,13 @@ section and later are checked against the rule reference.
 
 ### Breaking
 
+- `persistence-sqlite`, `replication-sqlite`, `backup-blobstore`, `contracts`, `ops`: a new database file and every new
+  copy of it (snapshot, prepared or rebuilt restore, the restore `kestrel-ops` places on a local target) is created for
+  its owner only, `0600`, where the user mask decided before. Where the directory lets its group write, the group reads
+  and writes it too. Existing files and all directories stay as they are. A process or a program of another user that
+  reads them has to run as the user of the service or share a group that may write the directory. See
+  `docs/upgrading.md` § Database files are created for their owner only.
+  Upgrade rule: none, by hand
 - `core`, `ops`: a host that calls `boot()` itself passes `localStart: localStartRequested()` to it and calls
   `writeBootReport(kestrel)` after it. `kestrel update prepare` and `update deploy` now start every release on a copy of
   the data, and refuse one whose report does not say that the start is a local one: without the option that start runs
@@ -746,6 +753,10 @@ section and later are checked against the rule reference.
   in the repeated hour runs twice. With the key, each cron trigger of the manifest names its `timezone`, also in the answer of
   the insights manifest route; the table of `kestrel manifest` has a `time zone` column, and `kestrel explain` names the zone
   beside a cron trigger.
+- `persistence-sqlite`: a start warns when other users of the machine can read or write a database file
+  (`database-readable-by-others`, `database-permissions-not-kept`).
+- `blobstore-filesystem`: the setting `privatePrefixes` names key prefixes whose files are created for their owner only.
+  Default: none.
 - `migrations-default`: the option `liveWhen` names per collection when a document is live, `{ field, equals }`,
   `true` for always or `false` for never. With it a migration that would put an empty required place into live content
   fails with `MIGRATION_FAILED`, in the dry run too: a new gap in what is live, and any gap in what the migration takes

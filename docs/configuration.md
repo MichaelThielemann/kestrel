@@ -75,6 +75,9 @@ are not restored with one: a fresh container that rebuilds the database from the
 new lock of its own. Leave both out of copies of the data directory. An in-memory database
 (`:memory:`) takes no lock.
 
+A process of another user cannot open a database Kestrel created, unless the directory lets a shared group write, see
+"Permissions of the database files" in `docs/operations.md`.
+
 The lock needs a local disk, as does the database itself: `persistence-sqlite` runs it in WAL mode,
 which SQLite does not support on a network file system. On Cloud Foundry an instance does not see
 the lock of another instance, so the lock does not keep two app instances apart there.

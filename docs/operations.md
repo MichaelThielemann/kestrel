@@ -563,6 +563,39 @@ To move an environment to another bucket or space, keeping its name:
 5. Start the app, run `kestrel status --env <name>`, then `POST /admin/publish-all/pages` to render the output
    again.
 
+## Permissions of the database files
+
+A database file holds the password hashes of the accounts. Every database file and every copy Kestrel creates is
+readable and writable by its owner only (`0600`): the database with its `-wal` and `-shm`, a snapshot, a prepared or
+applied restore, a database rebuilt from the replica or a backup, and the copy `kestrel-ops` places on a local target.
+Where the directory already lets its group write and the file gets that group, the group reads and writes the new file
+too (`0660`), since it could replace the file anyway. A file that takes the place of another one keeps the group
+permissions of that one when the group is the same. Others never get any.
+
+Existing files are never changed, and no directory gets other permissions, new or existing. The data directory is yours to
+close:
+
+- Nothing but Kestrel reads below it: `chmod 700 <dataDir>`.
+- A web server serves the published pages from `<dataDir>/blobs/site`: add its user to the group of the service and
+  `chmod 750 <dataDir>`.
+
+On a POSIX system a start warns, with the files and the fix, when other users of the machine reach a database file,
+that is when the file grants them access and every directory above lets them in:
+
+| Code | Cause | Fix |
+|---|---|---|
+| `database-readable-by-others` | files created before, or by another program | `chmod o-rwx <files>` |
+| `database-permissions-not-kept` | the file system gives every new file the same permissions | change its mount options, or move the database |
+
+The warning covers the files beside the database. It does not cover what a blob store holds. `blobstore-filesystem`
+creates the files below its `privatePrefixes` for their owner only; name the prefixes of the replica, the backups and
+the transfer files there. The setting changes no existing file, so close those once:
+`chmod -R o-rwx <root>/replica <root>/backup <root>/transfer`, with the prefixes of your configuration.
+
+A second process or a backup program that runs as another user can no longer read the new files. Run it as the user of
+the service, or give both a shared group and let that group write the data directory. A lost group or a changed user id
+in a container has the same effect. Windows has no such permissions: nothing is set and nothing warns there.
+
 ## Permissions of the tool's credentials
 
 The tool reaches the app's bucket with `storage.credentials`, and a backup location in a store of its own with

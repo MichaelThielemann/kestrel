@@ -2,6 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { openDatabaseFile } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
+import { recreatePrivateFile } from "@michaelthielemann/kestrel-contracts/helpers/private-file";
 import { createDirectory } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { DATABASE_MARKER_LINE, preparedRestoreFiles } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
@@ -189,6 +190,7 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
     const part = `${destination}.part`;
     try {
       await createDirectory(dirname(destination));
+      recreatePrivateFile(part, config.file);
       await writeFile(part, blob.value);
       beforeCommit();
       await rename(part, destination);

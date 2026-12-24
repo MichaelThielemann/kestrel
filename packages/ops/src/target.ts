@@ -1,9 +1,10 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { closeSync, copyFileSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { uptime } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { copyPrivateFile } from "@michaelthielemann/kestrel-contracts/helpers/private-file";
 import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { REPLICATION_PACKAGE } from "./context.ts";
 import { OpsError } from "./errors.ts";
@@ -266,7 +267,7 @@ export const localTarget: TargetFactory = (raw, deps) => {
       createDirectorySync(dirname(database));
       const part = `${database}.restore.${randomBytes(4).toString("hex")}.part`;
       try {
-        copyFileSync(file, part);
+        copyPrivateFile(file, part, database);
         const fd = openSync(part, "r+");
         try {
           fsyncSync(fd);

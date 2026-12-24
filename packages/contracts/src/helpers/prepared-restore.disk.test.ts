@@ -18,8 +18,8 @@ vi.mock("node:fs", async (load) => {
       if (stats !== undefined && String(path).endsWith("volume")) Object.defineProperty(stats, "dev", { value: -1 });
       return stats;
     },
-    copyFileSync: (_from: string, to: string) => {
-      actual.writeFileSync(to, "part");
+    writeSync: (fd: number) => {
+      actual.writeSync(fd, "part");
       throw refusal.error;
     },
   };

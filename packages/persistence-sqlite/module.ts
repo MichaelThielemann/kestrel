@@ -5,7 +5,9 @@ import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
+import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Err } from "@michaelthielemann/kestrel/result";
+import { exposureWarning } from "./exposure.ts";
 import { createPersistenceSqlite, persistenceFailure, type PersistenceSqlite } from "./impl.ts";
 
 export const configSchema = z
@@ -66,6 +68,8 @@ export default defineModule({
     try {
       const db = Object.assign(createPersistenceSqlite(config, { logger: deps.logger }), { exclusive: !config.allowConcurrentProcesses });
       locks.set(db, { lock, loss: databaseLossState(config.file) });
+      const exposure = exposureWarning(config.file);
+      if (exposure !== null) logWarn(deps.logger, exposure.message, { module: "persistence/sqlite", code: exposure.code, hint: exposure.hint });
       return db;
     } catch (err) {
       lock.release();

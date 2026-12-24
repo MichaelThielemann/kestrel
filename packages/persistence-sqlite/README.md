@@ -96,6 +96,10 @@ otherwise the module runs a `COUNT(*)` over the same filter. A call that passes 
 gets the page without `total` and no count runs, which matters for a scan over a large collection that only
 walks pages.
 
+A database this module creates, its `-wal` and `-shm` and every snapshot are readable by their owner only, and a start
+warns when other users can reach a database file: see
+[Permissions of the database files](../../docs/operations.md#permissions-of-the-database-files).
+
 `persistence.snapshot:<file>` writes a transactionally consistent copy via
 `VACUUM INTO` (safe while writes are in flight) – back that file up, not the live database.
 `persistence.checkpoint` folds the WAL into the main file. Both are `Promise<void>`, routed through

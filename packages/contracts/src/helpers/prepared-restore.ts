@@ -1,10 +1,11 @@
-import { closeSync, copyFileSync, fsyncSync, lstatSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, fsyncSync, lstatSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { instanceLockFile } from "@michaelthielemann/kestrel/instanceLock";
 import { databaseLossState, openDatabaseFile } from "./database-file.ts";
+import { copyPrivateFile } from "./private-file.ts";
 import { markRestoredThisBoot } from "./restore-sidecar.ts";
 import { storageErrorText } from "./storage-reason.ts";
 
@@ -143,7 +144,7 @@ function settle(target: string, prepared: string, log: Log): void {
 function copyBeside(prepared: string, target: string): string {
   const incoming = `${target}.restore-incoming`;
   try {
-    copyFileSync(prepared, incoming);
+    copyPrivateFile(prepared, incoming, target);
     sync(incoming);
   } catch (cause) {
     rmSync(incoming, { force: true });

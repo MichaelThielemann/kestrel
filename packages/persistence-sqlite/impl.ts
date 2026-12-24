@@ -9,6 +9,7 @@ import type { ModuleHealth, ModuleUsage } from "@michaelthielemann/kestrel/defin
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
+import { createDatabaseFile, recreatePrivateFile } from "@michaelthielemann/kestrel-contracts/helpers/private-file";
 import { checkedIndexes, checkedRetiredFields, fieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/persistence";
 import { STORAGE_REASONS, type StorageReason } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import type { CollectionOptions, Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -60,6 +61,14 @@ function uniqueIndexName(collection: string, field: string): string {
   return `${collection}_${field}_unique`;
 }
 
+function discard(snapshot: string): void {
+  try {
+    rmSync(snapshot, { force: true });
+  } catch {
+    return;
+  }
+}
+
 /** `acquireTimeoutMs` when the config sets it, otherwise `busyTimeoutMs` (or its own 5000 default) plus a 10 second margin. */
 export function resolveAcquireTimeoutMs(config: Pick<Config, "acquireTimeoutMs" | "busyTimeoutMs">): number {
   return config.acquireTimeoutMs ?? (config.busyTimeoutMs ?? 5000) + 10000;
@@ -93,6 +102,7 @@ export interface PersistenceSqliteDeps {
 export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteDeps = {}): PersistenceSqlite {
   const logger = deps.logger ?? silentLogger;
   if (config.file !== ":memory:") createDirectorySync(dirname(config.file));
+  createDatabaseFile(config.file);
   const db = new DatabaseSync(config.file);
   db.exec("PRAGMA journal_mode = WAL");
   db.exec(`PRAGMA busy_timeout = ${Math.trunc(config.busyTimeoutMs ?? 5000)}`);
@@ -426,9 +436,10 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
       maintain(() => {
         try {
           createDirectorySync(dirname(file));
-          rmSync(file, { force: true });
+          recreatePrivateFile(file);
           db.prepare("VACUUM INTO ?").run(file);
         } catch (cause) {
+          discard(file);
           if (storageFaultOf(cause) !== "storage-full") noteFault(cause);
           throw cause;
         }
