@@ -728,8 +728,8 @@ time in the hour it repeats runs twice.
 
 ### Request body limits
 
-Two defaults changed, both to protect the routes in front of authentication, which read and parse a body before
-any step runs.
+Three defaults changed, all to protect the server from bodies, which are read and parsed before any step runs, so before
+authentication.
 
 - `http.maxJsonBodyBytes` is 1 MiB. A body that is not `multipart/form-data` above it answers 413 before the pipeline
   runs. Raise it in the `http` block (never above `maxBodyBytes`), or give `createKestrelHandler` the same
@@ -737,6 +737,13 @@ any step runs.
 - The h3 adapter answers 408 to a body that is not multipart and takes longer than 30 s to arrive. Raise
   `jsonBodyReadTimeoutMs` for slower clients; `bodyReadTimeoutMs`, unset by default, still bounds every body,
   multipart included, and wins when it is lower.
+- The bodies of all requests together are limited to eight times `maxBodyBytes` plus eight times `maxJsonBodyBytes`
+  (88 MiB with the defaults), each counted until its run has ended. A request whose body does not fit answers 503
+  `TRANSIENT` with `details.reason` `body-budget` and `Retry-After`. A client that sends more than eight uploads of the
+  largest size at once, such as an import script, waits that time and sends the request again, or sends fewer at once.
+  Set `http.maxBufferedBodyBytes`, or `maxBufferedBodyBytes` of `createKestrelHandler`, to raise the limit or to lower it for a
+  container with little memory; plan two to three times the value as memory. See
+  [`configuration.md`](configuration.md#request-bodies-held-at-the-same-time).
 
 `transfer-default` admits an import entry of up to 8 MiB (`maxEntryBytes`), so an import can store a document that no
 editor can save any more, because saving sends the whole document as one JSON body. `kestrel check` does not read stored

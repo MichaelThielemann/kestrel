@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { appendResponseHeader, eventHandler, getRequestHeaders, getRequestURL, readRawBody, setResponseHeaders, setResponseStatus, type EventHandler, type H3Event } from "h3";
-import { clientIpResolver, handleHttp, logHttpCrash, logHttpLine, readRequestBody, requestIdOf, type ClientIpOptions, type HttpHandled, type MultipartLimits, type HttpResponse, type Kestrel, type Logger } from "@michaelthielemann/kestrel";
+import { clientIpResolver, createBodyBudget, handleHttp, logHttpCrash, logHttpLine, readRequestBody, requestIdOf, type BodyLease, type ClientIpOptions, type HttpHandled, type MultipartLimits, type HttpResponse, type Kestrel, type Logger } from "@michaelthielemann/kestrel";
 
 /** How long a body that is not `multipart/form-data` may take to arrive when `jsonBodyReadTimeoutMs` is unset: 30 s. */
 export const DEFAULT_JSON_BODY_READ_TIMEOUT_MS = 30_000;
@@ -10,6 +10,8 @@ export interface KestrelHandlerOptions extends ClientIpOptions {
   maxBodyBytes?: number;
   /** The limit for a body that is not `multipart/form-data`; 1 MiB when unset. Never above `maxBodyBytes`. */
   maxJsonBodyBytes?: number;
+  /** The most bytes of request bodies this handler holds at the same time, each until its run has ended; when unset, room for eight bodies of the largest size of each kind. A body that does not fit is answered with 503. */
+  maxBufferedBodyBytes?: number;
   /** How long reading a streamed body that is not `multipart/form-data` may take before the handler answers 408; 30 s when unset. Never above `bodyReadTimeoutMs` when that is set. */
   jsonBodyReadTimeoutMs?: number;
   /** How long reading any streamed body may take before the handler answers 408; unset, a `multipart/form-data` body waits as long as the host lets the request run. */
@@ -42,11 +44,11 @@ function preBuffered(event: H3Event): boolean {
   return event._requestBody !== undefined || event.web?.request?.body != null || Symbol.for("h3RawBody") in req || "rawBody" in req || "body" in req || "__unenv__" in req;
 }
 
-async function readBody(event: H3Event, maxBytes: number, timeoutMs: number | undefined): Promise<Uint8Array> {
+async function readBody(event: H3Event, maxBytes: number, timeoutMs: number | undefined, lease: BodyLease | undefined): Promise<Uint8Array> {
   const contentLength = event.node.req.headers["content-length"];
-  if (!preBuffered(event)) return readRequestBody(event.node.req, maxBytes, contentLength, timeoutMs);
+  if (!preBuffered(event)) return readRequestBody(event.node.req, maxBytes, contentLength, timeoutMs, lease);
   const body = await readRawBody(event, false);
-  return readRequestBody(body === undefined ? [] : [body], maxBytes, contentLength);
+  return readRequestBody(body === undefined ? [] : [body], maxBytes, contentLength, undefined, lease);
 }
 
 async function respond(event: H3Event, response: HttpResponse): Promise<Buffer | string> {
@@ -65,18 +67,19 @@ function positiveInteger(name: string, value: number | undefined): number | unde
   return value;
 }
 
-/** Throws when `maxJsonBodyBytes`, `jsonBodyReadTimeoutMs` or `bodyReadTimeoutMs` is set to anything but a positive integer. */
+/** Throws when `maxJsonBodyBytes`, `maxBufferedBodyBytes`, `jsonBodyReadTimeoutMs` or `bodyReadTimeoutMs` is set to anything but a positive integer, and when `maxBufferedBodyBytes` has no room for one body of `maxBodyBytes` beside the part reserved for bodies that are not `multipart/form-data`. */
 export function createKestrelHandler(kestrel: KestrelRunner, options: KestrelHandlerOptions = {}): EventHandler {
   const maxJsonBodyBytes = positiveInteger("maxJsonBodyBytes", options.maxJsonBodyBytes);
   const bodyReadTimeoutMs = positiveInteger("bodyReadTimeoutMs", options.bodyReadTimeoutMs);
   const jsonReadTimeoutMs = Math.min(positiveInteger("jsonBodyReadTimeoutMs", options.jsonBodyReadTimeoutMs) ?? DEFAULT_JSON_BODY_READ_TIMEOUT_MS, bodyReadTimeoutMs ?? Number.POSITIVE_INFINITY);
   const mountPath = (options.mountPath ?? "").replace(/\/+$/, "");
   const maxBodyBytes = options.maxBodyBytes ?? 10 * 1024 * 1024;
+  const budget = createBodyBudget({ maxBodyBytes, maxJsonBodyBytes, maxBufferedBodyBytes: positiveInteger("maxBufferedBodyBytes", options.maxBufferedBodyBytes), setting: "maxBufferedBodyBytes" });
   const resolveClient = clientIpResolver(options);
   const { logger } = options;
 
   function handle(event: H3Event, headers: Record<string, string>, requestId: string | undefined, ip: string | undefined): Promise<HttpHandled> {
-    const read = (maxBytes: number, multipart: boolean): Promise<Uint8Array | undefined> => (WITH_BODY.has(event.method) ? readBody(event, maxBytes, multipart ? bodyReadTimeoutMs : jsonReadTimeoutMs) : Promise.resolve(undefined));
+    const read = (maxBytes: number, multipart: boolean, lease?: BodyLease): Promise<Uint8Array | undefined> => (WITH_BODY.has(event.method) ? readBody(event, maxBytes, multipart ? bodyReadTimeoutMs : jsonReadTimeoutMs, lease) : Promise.resolve(undefined));
     return handleHttp({
       method: event.method,
       target: event.node.req.originalUrl ?? event.path,
@@ -87,6 +90,7 @@ export function createKestrelHandler(kestrel: KestrelRunner, options: KestrelHan
       routes: kestrel.triggers.http,
       run: (pipeline, input) => kestrel.run(pipeline, input),
       read,
+      budget,
       maxBodyBytes,
       maxJsonBodyBytes,
       multipart: options.multipart,
@@ -99,9 +103,9 @@ export function createKestrelHandler(kestrel: KestrelRunner, options: KestrelHan
 
   function report(event: H3Event, begin: number, requestId: string | undefined, ip: string | undefined, handled: HttpHandled): void {
     if (logger === undefined) return;
-    const { response, pipeline, reason, declaredBytes } = handled;
+    const { response, pipeline, reason, declaredBytes, budgetUse } = handled;
     const path = reason === "invalid path: dot segment" ? rawPathname(event) : getRequestURL(event).pathname;
-    logHttpLine(logger, { runId: response.headers["x-kestrel-run-id"] ?? randomUUID(), requestId, method: event.method, path, pipeline, status: response.status, begin, ip, reason, declaredBytes });
+    logHttpLine(logger, { runId: response.headers["x-kestrel-run-id"] ?? randomUUID(), requestId, method: event.method, path, pipeline, status: response.status, begin, ip, reason, declaredBytes, budgetUse });
   }
 
   return eventHandler(async (event) => {

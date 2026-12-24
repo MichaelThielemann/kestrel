@@ -1,5 +1,6 @@
 import { errorData } from "../errorData.ts";
 import type { Logger } from "../logger.ts";
+import type { BodyBudgetUse } from "./bodyBudget.ts";
 
 const REASON_LIMIT = 200;
 
@@ -18,6 +19,8 @@ export interface HttpLogEntry {
   ip?: string | undefined;
   reason?: string | undefined;
   declaredBytes?: number | undefined;
+  /** Set when the body did not fit beside those of the other requests; its fields join the line. */
+  budgetUse?: BodyBudgetUse | undefined;
 }
 
 /**
@@ -25,7 +28,7 @@ export interface HttpLogEntry {
  * `reason` is cut to 200 characters and `ms` is the time since `begin`, rounded to 0.01.
  */
 export function httpLogLine(entry: HttpLogEntry): Record<string, unknown> {
-  const { runId, requestId, method, path, pipeline, status, begin, ip, reason, declaredBytes } = entry;
+  const { runId, requestId, method, path, pipeline, status, begin, ip, reason, declaredBytes, budgetUse } = entry;
   return {
     runId,
     ...(requestId === undefined ? {} : { requestId }),
@@ -37,6 +40,7 @@ export function httpLogLine(entry: HttpLogEntry): Record<string, unknown> {
     ...(ip === undefined ? {} : { ip }),
     ...(reason === undefined ? {} : { reason: reason.length > REASON_LIMIT ? `${reason.slice(0, REASON_LIMIT)}…` : reason }),
     ...(declaredBytes === undefined ? {} : { declaredBytes }),
+    ...budgetUse,
   };
 }
 

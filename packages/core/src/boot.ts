@@ -720,6 +720,7 @@ export async function boot(input: BootInput): Promise<Kestrel> {
         server = createHttpServer(routes, run, logger, {
           maxBodyBytes: http.maxBodyBytes,
           maxJsonBodyBytes: http.maxJsonBodyBytes,
+          maxBufferedBodyBytes: http.maxBufferedBodyBytes,
           multipart: http.multipart,
           trustProxy: http.trustProxy,
           proxyHops: http.proxyHops,

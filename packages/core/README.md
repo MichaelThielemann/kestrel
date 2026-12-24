@@ -97,7 +97,8 @@ Binary results are served `inline` for a built-in safe set of content types plus
 
 ## HTTP config
 `http` takes `port`, `host`, `corsOrigin`, `maxBodyBytes`, `maxJsonBodyBytes` (the lower limit for a body
-that is not multipart, default 1 MiB, never above `maxBodyBytes`), `multipart`, `trustProxy`, `proxyHops`, `trustedHeader`,
+that is not multipart, default 1 MiB, never above `maxBodyBytes`), `maxBufferedBodyBytes` (the limit for the bodies of all
+requests together, default 88 MiB, past which a request answers 503 with `details.reason` `body-budget`), `multipart`, `trustProxy`, `proxyHops`, `trustedHeader`,
 `trustedProxies`, `allow`, `healthPath`, `inlineTypes`
 and `timeouts: { requestMs, headersMs, keepAliveMs }` (defaults 30000 / 10000 / 5000), which map to
 `server.requestTimeout`, `server.headersTimeout` and `server.keepAliveTimeout`. An incoming

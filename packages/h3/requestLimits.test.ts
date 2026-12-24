@@ -446,6 +446,17 @@ describe("h3 adapter limit options", () => {
       await kestrel.stop({ timeoutMs: 100 });
     }
   });
+
+  it("refuses a maxBufferedBodyBytes that is not a positive integer", async () => {
+    const { kestrel } = await bootProbe(null);
+    try {
+      for (const value of [0, -1, 100_000_000.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+        expect(() => createKestrelHandler(kestrel, { maxBufferedBodyBytes: value }), String(value)).toThrow(/maxBufferedBodyBytes must be a positive integer/);
+      }
+    } finally {
+      await kestrel.stop({ timeoutMs: 100 });
+    }
+  });
 });
 
 describe("h3 adapter body read timeout", () => {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { bodyBudgetProblem } from "./triggers/bodyBudget.ts";
 import { DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_JSON_BODY_BYTES } from "./triggers/bodyRead.ts";
 
 const triggerSchema = z.union([
@@ -29,6 +30,7 @@ export const configSchema = z
         corsOrigin: z.string().min(1).optional(),
         maxBodyBytes: z.number().int().positive().default(DEFAULT_MAX_BODY_BYTES),
         maxJsonBodyBytes: z.number().int().positive().default(DEFAULT_MAX_JSON_BODY_BYTES),
+        maxBufferedBodyBytes: z.number().int().positive().optional(),
             multipart: z
               .object({
                 maxParts: z.number().int().positive().default(120),
@@ -53,7 +55,11 @@ export const configSchema = z
               .strict()
               .prefault({}),
           })
-          .strict(),
+          .strict()
+          .superRefine((http, ctx) => {
+            const problem = bodyBudgetProblem(http);
+            if (problem !== undefined) ctx.addIssue({ code: "custom", path: ["maxBufferedBodyBytes"], message: problem });
+          }),
       ])
       .prefault({}),
     cron: z.object({ timezone: z.string().min(1).optional() }).strict().optional(),

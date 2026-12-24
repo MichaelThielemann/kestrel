@@ -14,6 +14,14 @@ describe("configSchema defaults", () => {
     expect(http).toMatchObject({ port: 4000, multipart: { maxParts: 120, maxFiles: 20, maxFields: 100 }, timeouts: { requestMs: 30_000, headersMs: 10_000, keepAliveMs: 5_000 } });
   });
 
+  it("refuses a maxBufferedBodyBytes below maxBodyBytes and the reserve, judged with the other limits of the block", () => {
+    const problems = (http: Record<string, unknown>) => configSchema.safeParse({ modules: [], triggers: [], http }).error?.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
+    expect(problems({ maxBufferedBodyBytes: 18_874_367 })).toEqual(["http.maxBufferedBodyBytes: must be at least 18874368 (maxBodyBytes plus 8 times maxJsonBodyBytes), got 18874367"]);
+    expect(problems({ maxBufferedBodyBytes: 18_874_368 })).toBeUndefined();
+    expect(problems({ maxBodyBytes: 100, maxJsonBodyBytes: 10, maxBufferedBodyBytes: 180 })).toBeUndefined();
+    expect(problems({ maxBodyBytes: 200 * 1024 * 1024 })).toBeUndefined();
+  });
+
   it("keeps an explicit null http block", () => {
     expect(configSchema.parse({ modules: [], triggers: [], http: null }).http).toBeNull();
   });

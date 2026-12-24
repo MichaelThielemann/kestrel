@@ -206,6 +206,7 @@ event and cron triggers still run.
 | `corsOrigin` | string | – | Single allowed origin; omitted means no CORS headers. The browser may send `Content-Type`, `Authorization` and `X-Request-Id` and may read `X-Kestrel-Run-Id`, `X-Request-Id` and `Retry-After` |
 | `maxBodyBytes` | integer | `10485760` | A larger body answers 413, checked against `Content-Length` and while reading |
 | `maxJsonBodyBytes` | integer | `1048576` | The limit for every body that is not `multipart/form-data`, on every route, chosen by the declared `Content-Type` before reading; it never raises `maxBodyBytes` |
+| `maxBufferedBodyBytes` | integer | 8 × `maxBodyBytes` + 8 × the limit for a body that is not multipart (`92274688`) | The most bytes of request bodies the server holds at the same time; a body that does not fit answers 503, see [Request bodies held at the same time](#request-bodies-held-at-the-same-time) |
 | `multipart.maxParts` | integer | `120` | Parts per `multipart/form-data` body; one more answers 413 |
 | `multipart.maxFiles` | integer | `20` | Parts with a `filename` per body; one more answers 413 |
 | `multipart.maxFields` | integer | `100` | Parts without a `filename` per body; one more answers 413 |
@@ -238,6 +239,35 @@ since platform probes rarely carry those headers.
 
 Request and response behaviour — headers, the `http` log line, client-address resolution, binary
 results — is described in [`pipelines.md`](pipelines.md) § HTTP Operation.
+
+### Request bodies held at the same time
+
+`maxBufferedBodyBytes` limits the bodies of all requests together, so that many uploads at once cannot use up the
+memory of the process. A body counts with the bytes that have arrived, from their arrival until its run has ended,
+also when the run fails or the client has gone. The length a request declares takes no room; a request whose declared
+length does not fit is refused before its body is read. A body that runs out of room on the way is read to its end
+without being kept, and refused then.
+
+A refused request answers 503 `TRANSIENT` with `retryable: true`, `Retry-After: 5` and
+`details: { reason: "body-budget", retryAfterSeconds: 5 }`, and no pipeline runs. Its `http` log line names the bytes held, the
+limit and the option.
+
+Eight times the limit for one body that is not `multipart/form-data` is reserved for such bodies, so signing in and saving
+go on while uploads use up the rest. The smallest valid value has room for this part and one body of `maxBodyBytes`; a
+smaller one aborts the boot with a message that names the smallest. The default has room for eight uploads of
+`maxBodyBytes` at once: 80 MiB and the reserved 8 MiB.
+
+Plan two to three times the value as memory, because a body is put together and parsed into copies. What a step makes
+of it, such as the pixels of a picture, comes on top and is not counted.
+
+The limit protects the process, but not the routes that take a body from being blocked. A body is read before the
+first step runs, so before any authentication: a client without an account can use up the room with bodies it sends
+slowly, the reserved part included. Signing in, saving and uploading then answer 503; requests without a body are not
+affected, and the server does not run out of memory. Such a body holds its room at most until the read deadline: `timeouts.requestMs` in the core server, in the
+h3 adapter `jsonBodyReadTimeoutMs` and `bodyReadTimeoutMs` (without the latter, the request timeout of the host's
+server ends an upload, 300 s by default in Node). A proxy in front shortens that: nginx passes a request on once the
+whole body has arrived (`proxy_request_buffering`, on by default), and its `client_body_timeout`, `client_max_body_size`
+and `limit_conn` limit what one address can send.
 
 ## Command line
 
@@ -550,7 +580,8 @@ The `http` line has the same fields in the core server and in `kestrel-h3`'s han
 | `pipeline` | The pipeline the route names; absent when no route matched |
 | `status`, `ms`, `ip` | The response status, the time to answer, the client address (see `http`) |
 | `reason` | Only on a request answered without running its pipeline, at most 200 characters |
-| `declaredBytes` | Only on a 413, 408 or closed connection: the `Content-Length` the request declared |
+| `declaredBytes` | Only on a 413, 408, `body-budget` or closed connection: the `Content-Length` the request declared |
+| `bufferedBytes`, `bufferLimitBytes`, `hint` | Only on `body-budget`: the bytes held when the request was refused, the limit they count against, and the option that raises it. For a multipart body both are those of the multipart bodies, so the limit is `maxBufferedBodyBytes` without the reserved part |
 
 | Status | `reason` |
 |---|---|
@@ -564,6 +595,7 @@ The `http` line has the same fields in the core server and in `kestrel-h3`'s han
 | 408 | `body not received: request timeout` (the server's request timeout, `http.timeouts.requestMs` in the core server, ended the upload; Node answers the 408) |
 | 413 | `body exceeds <n> bytes`, `multipart body has more than <n> <parts>` |
 | 415 | `unsupported content type`, `this route does not accept multipart/form-data` |
+| 503 | `body-budget` (the bodies of other requests use up `http.maxBufferedBodyBytes`; see [Request bodies held at the same time](#request-bodies-held-at-the-same-time)) |
 | 500 | `handler failed` (the handler threw; the line `http handler failed` before it has the error, its causes and the stack, under the same `runId`) |
 
 `ms` runs from the moment the request's header section has been read and the request handler

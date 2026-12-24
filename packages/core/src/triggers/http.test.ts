@@ -3,7 +3,7 @@ import { afterEach, describe, it, expect, vi } from "vitest";
 import { binaryResult, type ContextInput } from "../context.ts";
 import { silentLogger } from "../logger.ts";
 import type { RunResult, Runner } from "../runner.ts";
-import { BodyTooLarge, DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_JSON_BODY_BYTES, bodyRefusal, buildResponse, clientIpResolver, forwardingWarner, createHttpServer, disposition, errorResponse, handleHttp, hasDotSegment, jsonBodyLimit, matchRoute, parseQuery, parseRequestBody, parseRoute, readRequestBody, responseForRun, routePattern, UnsupportedMediaType, type HttpRequestInput } from "./http.ts";
+import { BodyTooLarge, createBodyBudget, DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_JSON_BODY_BYTES, bodyRefusal, buildResponse, clientIpResolver, forwardingWarner, createHttpServer, disposition, errorResponse, handleHttp, hasDotSegment, jsonBodyLimit, matchRoute, parseQuery, parseRequestBody, parseRoute, readRequestBody, responseForRun, routePattern, UnsupportedMediaType, type HttpRequestInput } from "./http.ts";
 import { listen } from "./listen.ts";
 import { boundaryCast } from "../cast.ts";
 
@@ -347,6 +347,13 @@ describe("http error format", () => {
     expect(JSON.parse(String(errorResponse(413, "too big").body))).toMatchObject({ code: "PAYLOAD_TOO_LARGE", retryable: false });
     expect(JSON.parse(String(errorResponse(500, "internal error").body))).toMatchObject({ code: "INTERNAL", retryable: false });
     expect(JSON.parse(String(errorResponse(408, "request timeout").body))).toMatchObject({ code: "TRANSIENT", retryable: true });
+  });
+
+  it("answers errorResponse with status 503 as retryable, with Retry-After and the details it is given", () => {
+    const response = errorResponse(503, "busy", "req-1", { reason: "body-budget", retryAfterSeconds: 5 });
+    expect(JSON.parse(String(response.body))).toEqual({ error: "busy", code: "TRANSIENT", retryable: true, runId: response.headers["x-kestrel-run-id"], details: { reason: "body-budget", retryAfterSeconds: 5 } });
+    expect([response.headers["retry-after"], response.headers["x-request-id"]]).toEqual(["5", "req-1"]);
+    expect(errorResponse(503, "busy").headers["retry-after"]).toBe("1");
   });
 
   it("sets Retry-After on a retryable 429 or 503, using details.retryAfterSeconds", () => {
@@ -917,6 +924,24 @@ describe("handleHttp", () => {
     await post("application/json", { maxJsonBodyBytes: 4096 });
     await post("application/json", {});
     expect(limits).toEqual([64, 64, 64, 1024, 1024, 1024]);
+  });
+
+  it("holds the bytes of a body until its run has ended, also when the run or the reading rejects", async () => {
+    const budget = createBodyBudget({ setting: "limit" });
+    const heldInRun: number[] = [];
+    const post = (run: Runner, read: HttpRequestInput["read"]) => handleHttp(requestOf("POST", "/echo", { headers: { "content-type": "application/json" }, budget, run, read }));
+    const reading: HttpRequestInput["read"] = (maxBytes, _multipart, lease) => readRequestBody([new TextEncoder().encode('{"a":1}')], maxBytes, "7", undefined, lease);
+    const answering: Runner = async () => {
+      heldInRun.push(budget.bufferedBytes);
+      return { runId: "run-1", status: 200, result: {} };
+    };
+    expect((await post(answering, reading)).response.status).toBe(200);
+    expect([heldInRun, budget.bufferedBytes]).toEqual([[7], 0]);
+    await expect(post(() => Promise.reject(new Error("store gone")), reading)).rejects.toThrow("store gone");
+    await expect(post(() => { throw new Error("no such pipeline"); }, reading)).rejects.toThrow("no such pipeline");
+    expect(budget.bufferedBytes).toBe(0);
+    const broken = await post(answering, async (_maxBytes, _multipart, lease) => { lease?.take(5); throw new Error("spool gone"); });
+    expect([broken.response.status, budget.bufferedBytes]).toEqual([400, 0]);
   });
 
   it("answers a GET whose If-None-Match matches the ETag of the run with 304", async () => {

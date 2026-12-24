@@ -295,6 +295,15 @@ section and later are checked against the rule reference.
   A caller of `handleHttp` that reads with its own deadline can use it; one that ignores it is unaffected, and a
   caller that passes no `maxJsonBodyBytes` now gets the 1 MiB limit above.
   Upgrade rule: none, by hand
+- `core`, `h3`: the request bodies a server holds at the same time are limited, by default to eight times
+  `maxBodyBytes` plus eight times the limit for a body that is not `multipart/form-data`, 88 MiB with the default limits. A body
+  counts with the bytes that arrived until its run has ended. A request whose body does not fit answers 503 `TRANSIENT`
+  with `retryable: true`, `Retry-After: 5` and `details.reason` `body-budget`, and runs no pipeline, where any number of
+  bodies was held until the process ran out of memory. The second part is reserved for bodies that are not multipart, so
+  signing in and saving go on while uploads use up the rest. `http.maxBufferedBodyBytes`, or `maxBufferedBodyBytes` of
+  `createKestrelHandler`, sets another limit; a client that sends more than eight uploads of the largest size at once waits
+  the `Retry-After` and sends the request again. See `docs/upgrading.md` § Request body limits.
+  Upgrade rule: none, by hand
 - `kestrel.run()` once `stop()` has drained and begins tearing modules down answers with status `503`, code `TRANSIENT`, `retryable: true` and a new
   `runId`, and runs no step; it used to log a warning and run the pipeline against modules that were already torn down.
   An unknown pipeline name still throws, and a run that starts while `stop()` is still draining is accepted as before.
@@ -1423,6 +1432,15 @@ section and later are checked against the rule reference.
 - `upgrade`: `SourceRuleContext` and `RuleContext` carry `from`, the version `--from` names, for a rule whose finding depends on it.
 - `upgrade`: `PLUGIN_API_VERSION` is `8`: `from` of `RuleContext` and `SourceRuleContext` and `type` of `DataContentField` are
   plugin API members that 6.1.0 does not have; `PLUGIN_API_MIN` stays `4`.
+- `core`, `h3`: `http.maxBufferedBodyBytes` and the handler option `maxBufferedBodyBytes` limit the bytes of request
+  bodies held at the same time. A value without room for one body of `maxBodyBytes` beside the part reserved for bodies
+  that are not multipart aborts the boot, and `createKestrelHandler` throws, with a text that names the smallest valid
+  value. The `http` log line of a refused request has `reason: "body-budget"` with `bufferedBytes`, `bufferLimitBytes` and
+  a `hint` that names the option.
+- `core`: `createBodyBudget(options)` creates the counter behind that limit for a host with an HTTP path of its own: `handleHttp`
+  takes it as `budget`, hands its `read` callback a lease as the third argument and releases it once the run has ended;
+  `readRequestBody` takes the lease as its fifth argument. `errorResponse` takes `details` as its fourth argument.
+- `openapi`: the `503` of an operation with a request body names `details.reason` `body-budget`.
 - `core`: `jsonBodyLimit(maxBodyBytes?, maxJsonBodyBytes?)` returns the limit the HTTP trigger applies to a body that
   is not `multipart/form-data`, the smaller of the two with their configuration defaults, and
   `DEFAULT_MAX_BODY_BYTES` (10 MiB) names the default of `http.maxBodyBytes`. `kestrel upgrade data` measures stored
@@ -1550,6 +1568,7 @@ section and later are checked against the rule reference.
   a filter that compares the whole `message` has to be adapted; `code`, `module` and `check` are the same.
 - `insights`: the output schema of `insights.readManifest` describes `hint` and `stopsDeploy` of a boot warning.
   A manifest with a warning that carries `stopsDeploy: true` did not match it.
+- `core`: `errorResponse(503, …)` answers `TRANSIENT` with `retryable: true` and `Retry-After`, where it was `INTERNAL`.
 - `openapi`: where several steps of a pipeline declare a text for one error status, the response description names
   every distinct one, in the order of the steps and joined with `; `. It was the text of the last step only.
 - `replication-sqlite`: while the write-ahead log cannot be written back into the database file, a snapshot that is due

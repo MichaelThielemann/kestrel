@@ -1,3 +1,5 @@
+import type { BodyLease } from "./bodyBudget.ts";
+
 export class BodyTooLarge extends Error {}
 
 /** A body that arrived but does not parse; the message says why and answers the caller. */
@@ -51,17 +53,30 @@ async function* withinTimeout(stream: AsyncIterable<Uint8Array> | Iterable<Uint8
  * Reads a request body into one buffer, throwing `BodyTooLarge` before the first chunk when the declared
  * `Content-Length` exceeds `maxBytes`, and otherwise as soon as the bytes read do; no chunk is pulled after that.
  * With `timeoutMs`, a body that has not arrived in full that many milliseconds after the call is refused with the
- * error `bodyRefusal` answers as a request timeout (408).
+ * error `bodyRefusal` answers as a request timeout (408). With `lease`, the declared length is checked against the
+ * room left before the first chunk, and each chunk is taken from it as it arrives; the caller releases the lease. A
+ * body that runs out of room on the way is read to its end without being kept, so that a client which writes the
+ * whole body before it reads gets the answer.
  */
-export async function readRequestBody(stream: AsyncIterable<Uint8Array> | Iterable<Uint8Array>, maxBytes: number, contentLength?: string, timeoutMs?: number): Promise<Buffer> {
+export async function readRequestBody(stream: AsyncIterable<Uint8Array> | Iterable<Uint8Array>, maxBytes: number, contentLength?: string, timeoutMs?: number, lease?: BodyLease): Promise<Buffer> {
   const declared = contentLength === undefined || !/^\d+$/.test(contentLength.trim()) ? undefined : Number(contentLength.trim());
   if (declared !== undefined && declared > maxBytes) throw new BodyTooLarge(`body exceeds ${maxBytes} bytes`);
+  if (declared !== undefined) lease?.check(declared);
   const chunks: Uint8Array[] = [];
   let size = 0;
+  let refusal: { error: unknown } | undefined;
   for await (const chunk of timeoutMs === undefined ? stream : withinTimeout(stream, timeoutMs)) {
     size += chunk.byteLength;
     if (size > maxBytes) throw new BodyTooLarge(`body exceeds ${maxBytes} bytes`);
-    chunks.push(chunk);
+    if (refusal !== undefined) continue;
+    try {
+      lease?.take(chunk.byteLength);
+      chunks.push(chunk);
+    } catch (error) {
+      refusal = { error };
+      chunks.length = 0;
+    }
   }
+  if (refusal !== undefined) throw refusal.error;
   return Buffer.concat(chunks);
 }

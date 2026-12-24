@@ -152,8 +152,9 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   `details.retryAfterSeconds` if it's a positive integer, otherwise `1`). A `TRANSIENT` with
   `retryable: false`, such as a full disk, fails again until somebody changes something on the server. `step` is the name of the
   step the error originated in (absent only for errors before the pipeline starts: unknown route,
-  an unreadable or too-large body — there `retryable: false` and `code` follows from the status
-  alone: 400 → `VALIDATION`, 404 → `NOT_FOUND`, 413 → `PAYLOAD_TOO_LARGE`, 500 → `INTERNAL`).
+  an unreadable or too-large body — there `code` follows from the status
+  alone: 400 → `VALIDATION`, 404 → `NOT_FOUND`, 413 → `PAYLOAD_TOO_LARGE`, 500 → `INTERNAL`, all with
+  `retryable: false`, and 408 and 503 → `TRANSIENT` with `retryable: true`).
   `details` is an optional object the step attaches; typical shapes: validation errors from
   `content@1` deliver `{ "fields": [{ "field": "title", "message": "required" }] }`,
   so the frontend can attach errors to fields without parsing text; a dangling reference
@@ -161,7 +162,10 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   `validate.check` delivers `{ "problems": [{ "path", "message" }] }` and also duplicates one
   problem at the field root into `fields`; an atomic group that ran past `scopeTimeoutMs` answers
   `TRANSIENT` with `{ "reason": "scope-timeout", "pipeline": "<name>" }`, whereas a call that gave up
-  waiting for the database connection answers `TRANSIENT` without a `reason`.
+  waiting for the database connection answers `TRANSIENT` without a `reason`. A request whose body does not
+  fit beside those of the other requests answers `TRANSIENT` with
+  `{ "reason": "body-budget", "retryAfterSeconds": 5 }` before anything has run, so a client sends the
+  same request again after that time.
 - **Every response** carries `X-Kestrel-Run-Id` (for support/logs), `X-Content-Type-Options:
   nosniff` and `Cache-Control: no-store`, except where a file response sets its own caching: the
   public media file at `/media/:id/:name` is `immutable`. If the caller sends `X-Request-Id` (short

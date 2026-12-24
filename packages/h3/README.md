@@ -8,9 +8,13 @@ as soon as a streamed body passes it; the same `readRequestBody` as the core ser
 limits (`multipart: { maxParts, maxFiles, maxFields }`, defaults 120/20/100, 413 at the first part
 past them; 415 for a multipart body to a route whose pipeline reads no files), client ip. Options: `mountPath` (default `""`, e.g. `/api`), `maxBodyBytes`,
 `maxJsonBodyBytes` (the limit for a body that is not multipart, default 1 MiB, never above `maxBodyBytes`),
+`maxBufferedBodyBytes` (the most bytes of request bodies the handler holds at the same time, each until its run has
+ended; default eight times `maxBodyBytes` plus eight times the limit for a body that is not multipart, and the second part is
+reserved for such bodies; a body that does not fit answers 503 with `details.reason` `body-budget` and `Retry-After`, and
+`createKestrelHandler` throws on a value without room for one body of `maxBodyBytes` beside the reserve),
 `jsonBodyReadTimeoutMs` (a streamed body that is not multipart and has not arrived in full within it answers 408; default 30000, never above `bodyReadTimeoutMs` when that is set), `bodyReadTimeoutMs` (optional: the
-same for every body, multipart included; unset, a multipart body waits as long as the host lets the request run; all
-three options must be positive integers, `createKestrelHandler` throws on any other value),
+same for every body, multipart included; unset, a multipart body waits as long as the host lets the request run and
+holds its room that long; all four options must be positive integers, `createKestrelHandler` throws on any other value),
 `inlineTypes`, and the same peer policy as the core server – `trustedProxies` (default loopback;
 forwarding headers of any other peer are ignored and the peer is the client), `trustProxy` (the
 `X-Forwarded-For` entry `proxyHops` from the right, default 1; a shorter chain yields no address),
@@ -45,6 +49,7 @@ matched, no `pipeline`:
 | 408 | `body not received: request timeout`, with `declaredBytes`: the server's `requestTimeout` ended the upload and Node answered 408 |
 | 413 | `body exceeds <n> bytes` or `multipart body has more than <n> <parts>`, with `declaredBytes` when the request sent a `Content-Length` |
 | 415 | `unsupported content type`, `this route does not accept multipart/form-data` |
+| 503 | `body-budget`, with `bufferedBytes`, `bufferLimitBytes`, `hint` and the `declaredBytes` of the request: the bodies of other requests use up `maxBufferedBodyBytes` |
 
 A handler that throws writes the line `"http handler failed"` with `error`, `cause`, `stack` and the ids, then its
 `"http"` line with status 500 and `reason: "handler failed"`, sets the line's

@@ -54,7 +54,7 @@ const demo = defineModule({
     identifyUser: { summary: "Identify the caller if a session exists", reads: [], writes: [], security: "optional" },
     create: (type) => ({ summary: `Create ${type}`, reads: [], writes: ["result"], input: { type: "object", properties: { title: { type: "string" } }, required: ["title"] }, output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] }, errors: { 400: "validation failed" } }),
     get: (type) => ({ summary: `Get ${type}`, reads: [], writes: ["result"], query: { locale: { type: "string" } }, output: { type: "object" }, errors: { 404: "not found" } }),
-    upload: { summary: "Upload a file", reads: ["files"], writes: ["result"], multipart: true, input: { type: "object", properties: { folder: { type: "string" } } }, output: { type: "object" } },
+    upload: { summary: "Upload a file", reads: ["files"], writes: ["result"], multipart: true, input: { type: "object", properties: { folder: { type: "string" } } }, output: { type: "object" }, errors: { 503: "the store is busy" } },
     download: { summary: "Download a file", reads: ["params.id"], writes: ["result"], binary: true, errors: { 404: "not found" } },
     plain: { summary: "Plain step", reads: [], writes: [] },
     publish: { summary: "Publish", reads: [], writes: ["result"], output: { type: "object", properties: { documents: { type: "integer" }, live: { type: "integer" }, errors: { type: "integer" } }, required: ["documents", "live", "errors"] } },
@@ -149,9 +149,18 @@ describe("kestrel-openapi", () => {
     const create = doc.paths["/pages"]?.post;
     expect(create?.responses["500"]?.headers).toBeUndefined();
     expect(create?.responses["503"]?.headers).toEqual({ "Retry-After": { description: "seconds until the client may retry", schema: { type: "integer" } } });
-    expect(create?.responses["503"]?.description).toBe("could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header");
+    expect(doc.paths["/pages/{id}"]?.get?.responses["503"]?.description).toBe("could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header");
     const upload = doc.paths["/media"]?.post;
     expect(upload?.responses["401"]?.headers).toBeUndefined();
+  });
+
+  it("names the 503 for a body that does not fit on every operation that takes one, beside the text a step declares", async () => {
+    const doc = await generate();
+    const noRoom = 'details.reason "body-budget": the bodies of other requests use up the memory set aside for them, and nothing has run';
+    expect(doc.paths["/pages"]?.post?.responses["503"]?.description).toBe(`could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; ${noRoom}`);
+    expect(doc.paths["/media"]?.post?.responses["503"]?.description).toBe(`the store is busy; ${noRoom}`);
+    expect(doc.paths["/publish-all"]?.post?.requestBody).toBeUndefined();
+    expect(doc.paths["/publish-all"]?.post?.responses["503"]?.description).not.toContain("body-budget");
   });
 
   it("describes multipart uploads and binary downloads", async () => {

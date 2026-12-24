@@ -26,6 +26,7 @@ const ERROR_SCHEMA: JsonSchema = {
   required: ["error", "code", "retryable", "runId"],
 };
 const DEFAULT_ERRORS: Record<number, string> = { 500: "internal error", 503: "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header" };
+const NO_ROOM_FOR_BODY = 'details.reason "body-budget": the bodies of other requests use up the memory set aside for them, and nothing has run';
 const RETRY_AFTER_HEADER = {
   description: "seconds until the client may retry",
   schema: { type: "integer" },
@@ -123,6 +124,9 @@ function operation(route: Route, pipeline: ResolvedPipeline, params: string[], s
   const multipart = descriptions.some((d) => d.multipart);
   const errors: Record<number, string> = { ...DEFAULT_ERRORS, ...declaredErrors(descriptions) };
   if (["POST", "PUT", "PATCH"].includes(route.method)) errors[400] = errors[400] ?? "invalid body";
+  const body = mergeObjects(inputs);
+  const takesBody = multipart || (body !== undefined && ["POST", "PUT", "PATCH", "DELETE"].includes(route.method));
+  if (takesBody) errors[503] = `${errors[503]}; ${NO_ROOM_FOR_BODY}`;
   const security = descriptions.map((d) => d.security).filter((s) => s !== undefined);
   const query: Record<string, JsonSchema> = {};
   for (const d of descriptions) Object.assign(query, d.query ?? {});
@@ -156,11 +160,10 @@ function operation(route: Route, pipeline: ResolvedPipeline, params: string[], s
       ),
     },
   };
-  const body = mergeObjects(inputs);
   if (multipart) {
     const properties = { ...boundaryCast<Record<string, unknown>>(body?.properties ?? {}, "json"), file: { type: "string", format: "binary" } };
     op.requestBody = { required: true, content: { "multipart/form-data": { schema: { type: "object", properties, required: ["file"] } } } };
-  } else if (body && ["POST", "PUT", "PATCH", "DELETE"].includes(route.method)) {
+  } else if (takesBody) {
     op.requestBody = { required: true, content: { "application/json": { schema: body } } };
   }
   if (security.includes("required")) op.security = [{ bearerAuth: [] }];
