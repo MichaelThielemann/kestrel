@@ -117,6 +117,51 @@ describe("planImport", () => {
     ]);
   });
 
+  describe("with references to nothing", () => {
+    const broken = [{ field: "body", target: "media", id: id(90), via: "body" as const }];
+    const hiddenBlocks = [{ field: "body", count: 2 }];
+    const left = (reason: string) => ({ run: false, outcome: "skipped", reason });
+
+    it("names them only where they are what keeps the entry out", () => {
+      const notes = (row: PlanRow): PlanRow => ({ ...row, collection: "notes" });
+      const rows = [
+        page(0, 1, [], { broken }),
+        page(1, 2, [], { status: "changed", existingId: id(2), broken }),
+        page(2, 3, [], { status: "conflict", existingId: id(3), broken }),
+        page(3, 4, [], { status: "changed", existingId: id(4), broken, hiddenBlocks }),
+        page(4, 5, [], { status: "unchanged", existingId: id(5), broken }),
+        page(5, 6, [], { status: "conflict", reason: "path", broken }),
+        notes(page(6, 7, [], { broken })),
+        notes(page(7, 8, [], { status: "changed", existingId: id(8), broken, hiddenBlocks })),
+      ];
+      const reasons = (conflictMode: ConflictMode) => rows.map((row) => planImport(rows, ROUTES, { conflictMode, includeBroken: false }).decisions.get(row.n));
+      const unchanged = { run: false, outcome: "unchanged" };
+      for (const mode of ["skip", "stop"] as const) expect(reasons(mode), mode).toEqual([left("broken-reference"), left("changed"), left("conflict"), left("changed"), unchanged, left("path"), left("no-route"), left("changed")]);
+      expect(reasons("overwrite")).toEqual([left("broken-reference"), left("broken-reference"), left("broken-reference"), left("broken-reference"), unchanged, left("path"), left("no-route"), left("no-route")]);
+    });
+
+    it("leaves every other entry with the decision it has under includeBroken, whatever its verdict, its language and the kind of its type", () => {
+      const routes: TransferRoute[] = [...ROUTES, { pipeline: "importSetSettings", save: "setSettings", kind: "set", collection: "settings" }];
+      const checks: Partial<EntryCheck>[] = (["new", "unchanged", "changed", "conflict", "invalid"] as const).flatMap((status) => [{ status }, { status, existingId: id(1) }].flatMap((check) => [check, { ...check, hiddenBlocks }]));
+      const first = [undefined, page(0, 1), page(0, 1, [], { status: "changed", existingId: id(1) }), page(0, 1, [], { status: "conflict" })];
+      for (const check of checks) {
+        for (const primary of first) {
+          for (const collection of ["pages", "settings", "notes"]) {
+            const row = { ...page(1, 1, [], { ...check, broken }, primary === undefined ? "de" : "en"), collection };
+            const rows = [...(primary === undefined ? [] : [{ ...primary, collection }]), row].map((entry) => (collection === "settings" ? { ...entry, sourceId: null } : entry));
+            for (const conflictMode of ["skip", "stop", "overwrite"] as const) {
+              const every = planImport(rows, routes, { conflictMode, includeBroken: true, removeHiddenBlocks: true }).decisions.get(1);
+              for (const removeHiddenBlocks of [false, true]) {
+                const without = planImport(rows, routes, { conflictMode, includeBroken: false, removeHiddenBlocks }).decisions.get(1);
+                expect(without, JSON.stringify([rows, conflictMode, removeHiddenBlocks])).toEqual(every?.run === true ? left("broken-reference") : every);
+              }
+            }
+          }
+        }
+      }
+    });
+  });
+
   it("updates a stored document whose language is still empty, and never empties its references for a cycle", () => {
     const rows = [page(0, 1, [field(2, "parent")], { existingId: id(1), defer: ["parent"] }), page(1, 2, [field(1, "related")], { defer: ["related"] })];
     const { decisions } = planImport(rows, ROUTES, { conflictMode: "skip", includeBroken: false });
@@ -243,11 +288,12 @@ describe("planOverwrite", () => {
       page(8, 8, [], { status: "conflict", reason: "path", broken, incomplete: { action: "skip", gaps: [], total: 1 } }),
     ];
     const { broken: counted } = planOverwrite(rows, ROUTES);
-    expect(counted).toEqual({ total: 4, areas: { "content.pages": 3, media: 1 } });
+    expect(counted).toEqual({ total: { skipped: 2, skippedOverwrite: 3 }, areas: { "content.pages": { skipped: 1, skippedOverwrite: 2 }, media: { skipped: 1, skippedOverwrite: 1 } } });
     for (const conflictMode of ["skip", "overwrite", "stop"] as const) {
       const { decisions } = planImport(rows, ROUTES, { conflictMode, includeBroken: false });
-      expect([...decisions.values()].filter((decision) => !decision.run && decision.reason === "broken-reference")).toHaveLength(counted.total);
+      expect([...decisions.values()].filter((decision) => !decision.run && decision.reason === "broken-reference")).toHaveLength(conflictMode === "overwrite" ? counted.total.skippedOverwrite : counted.total.skipped);
     }
+    expect(planOverwrite([page(0, 1)], ROUTES).broken).toEqual({ total: { skipped: 0, skippedOverwrite: 0 }, areas: {} });
   });
 });
 

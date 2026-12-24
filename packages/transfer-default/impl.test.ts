@@ -385,16 +385,18 @@ describe("what a staged or checked job tells a client", () => {
   const EXPORTS = [{ pipeline: "exportPages", read: "listPages", area: "content", collection: "pages", blockFields: ["body"] }];
 
   it("counts every entry an import without includeBroken skips for references to nothing, past the first page of the report", async () => {
-    const { transfer, upload, db } = await harness();
+    const { transfer, upload, db } = await harness({ routes: [{ pipeline: "importCreatePage", save: "createPage", kind: "create", collection: "pages" }, { pipeline: "importUpdatePage", save: "updatePage", kind: "update", collection: "pages" }] });
     const jobId = await upload(pagesFile(1200, { title: "text" }), ANNA, 1 << 20);
     expect(expectOk(await transfer.stage(jobId, ANNA)).broken).toBeNull();
     expectOk(await transfer.check(jobId, ANNA, "migration"));
     const nowhere = { target: "media", id: randomUUID(), field: "body", via: "body", required: false };
     expectOk(await db.updateMany<EntryRow>(ENTRIES, { jobId, n: { lt: 1100 } }, { state: "settled", passes: ["check"], check: { status: "new", refs: [nowhere] } }));
+    expectOk(await db.updateMany<EntryRow>(ENTRIES, { jobId, n: { lt: 40 } }, { check: { status: "changed", existingId: randomUUID(), refs: [nowhere] } }));
     expectOk(await db.updateMany<EntryRow>(ENTRIES, { jobId, n: { gte: 1100 } }, { state: "settled", passes: ["check"], check: { status: "new" } }));
     expectOk(await transfer.scheduler.advance());
     const checked = expectOk(await transfer.job(jobId));
-    expect(checked).toMatchObject({ phase: "checked", broken: { total: 1100, areas: { "content.pages": 1100 } } });
+    const counts = { skipped: 1060, skippedOverwrite: 1100 };
+    expect(checked).toMatchObject({ phase: "checked", broken: { total: counts, areas: { "content.pages": counts } } });
     const page = expectOk(await transfer.control.report(jobId, 500, 1000));
     expect(page.items.filter((entry) => (entry.problems.broken ?? []).length > 0)).toHaveLength(100);
     expect(expectOk(await transfer.check(jobId, ANNA, "migration")).broken).toBeNull();

@@ -1143,9 +1143,10 @@ section and later are checked against the rule reference.
   the number of changed, conflicting or invalid entries, and `stopBlocked`, whether `conflictMode: "stop"` refuses to
   start; all three are `null` where they do not apply.
 - `transfer-default`: after the check pass, the job carries `broken: { total, areas }`, the number of entries an
-  import without `includeBroken` skips with reason `broken-reference`, in total and per area of `summary`, whatever
-  the `conflictMode`, decided by the same planning the import runs, so a client knows whether to offer
-  `includeBroken` without paging through the report; `null` before the check pass and for an export.
+  import without `includeBroken` skips with reason `broken-reference`, in total and per area of `summary`, each as
+  `{ skipped, skippedOverwrite }` for `conflictMode` `skip` or `stop` and for `overwrite`, decided by the same planning
+  the import runs, so a client knows whether to offer `includeBroken` without paging through the report; `null` before
+  the check pass and for an export.
 - `transfer-default`: the job carries `omittableBlockFields`, per collection the block fields `omitHiddenBlocks`
   applies to, resolved by the code that refuses the option: for an import from staging on, the `json` fields of the
   file that the collections' export routes name in `blockFields` (`transfer.check` refuses the option while it is
@@ -1807,6 +1808,11 @@ section and later are checked against the rule reference.
 - `transfer-default`: an import with `conflictMode` `overwrite` writes the translations of a stored document whose own entry
   it leaves out, for broken references or hidden blocks, as the report of the check announced. They were skipped as
   `parent-not-imported`.
+- `transfer-default`: the report of an import gives `broken-reference` and `hidden-blocks` only for an entry that
+  `includeBroken` and `removeHiddenBlocks` would bring in. An entry with a link to nothing that is unchanged ends as
+  `unchanged`, and one the import would not write either way keeps the reason for that: `changed` or that of its conflict
+  where the import does not overwrite, or `no-route`. Such entries had one of the two reasons, and turning its option on
+  did not import them.
 - `workflow-default`: a process whose claim on a schedule expired during its run no longer overwrites what another
   process stored for that schedule since: a schedule marked `missed` stays so with its reason, where a late failure
   could set it back to pending. Two processes that find the same overdue schedule count it once in `late`.

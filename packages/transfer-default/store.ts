@@ -247,7 +247,7 @@ export interface JobRow extends Document {
   summary: Summary | null;
   /** After the check pass of an import: how many entries an import with `conflictMode` `overwrite` writes over stored ones; `null` before it. */
   overwrite?: OverwriteSummary | null;
-  /** After the check pass of an import: how many entries an import without `includeBroken` skips with reason `broken-reference`; `null` before it. */
+  /** After the check pass of an import: how many entries an import without `includeBroken` skips with reason `broken-reference`, per `conflictMode`; `null` before it. */
   broken?: BrokenSummary | null;
   /** After the check pass of an import: how many entries it leaves out or writes offline because a required field is empty; `null` before it. */
   incomplete?: IncompleteSummary | null;
