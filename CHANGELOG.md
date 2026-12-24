@@ -971,6 +971,12 @@ section and later are checked against the rule reference.
   up; `persistence-sqlite` keeps their values and does not report their columns as unexpected.
 - `core`: `boot()` takes `localStart: true` for a start of the release on a copy of the data. `Kestrel.start()` then starts neither the scheduler nor the event consumers and logs a warning that says so, and every module reads `localStart` in the dependencies of its `setup()` ([Local starts](docs/submodule-template.md#local-starts)). `LOCAL_START_ENV` (`KESTREL_LOCAL_START`) and `localStartRequested()` name the variable a host reads to pass it. `kestrel start` and the server of a host package do; `kestrel update` sets the variable for every local start of the release, so the start for content migrations and for the check of the stored data no longer runs queue workers, cron pipelines or event-triggered pipelines on the copy.
 - `replication-sqlite`: `replication.readStatus` has the note code `local-start` while the process is a local start.
+- `replication-sqlite`: a sync that finds a generation of another process newer than its own says so, also when another
+  writer was noted before: the note `other-writer` and a warning name both generations, what a start on an empty disk
+  would not bring back and what to do. The note goes away once a snapshot of this process is the newest again. It stayed
+  until the restart, and only the first key another process wrote was ever reported, so the last changes of the process
+  before a restart hid a second server that came later. The warnings of both findings carry a `hint`. No sync makes an
+  additional call to the store.
 - `replication-sqlite`, `backup-blobstore`: a local start without the database file is refused with the boot error code
   `local-start-without-database`. `KESTREL_LOCAL_START` is then set on the deployed app by mistake, which would start empty
   on a new disk, and the next ordinary start would bring the replica or the backup back over what was saved.

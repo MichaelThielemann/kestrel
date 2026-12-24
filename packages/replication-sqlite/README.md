@@ -568,15 +568,26 @@ replica when its last successful listing is five minutes old or older, notes ano
 the generations past `retentionSeconds` on that listing, and answers `pruned: 0` in between; a failed
 listing fails the sync, and the next sync lists again. Another writer is noticed by the first sync five
 minutes after the last listing. A sync with nothing to ship and no listing due does not touch the store, so
-while the database is idle an unreachable store shows up at the next due listing. The listing is compared with a first listing: the one `setup()` made to rebuild a missing file, or else
-the process's first sync. When a listing shows a key that this process did not write, outside a
-generation placed by a tool (named by its time alone, with `origin.json`), and that is a snapshot the
-first listing did not show or a WAL segment shipped after it, the module logs a warning and `health()`
-answers `{ ok: true, note }` naming the key until the process restarts. A WAL segment counts by the time
-in its key, so the last frames an older process ships into the generation this one restored from are
-noticed even before the first sync. Health stays ok on purpose: a failing readiness probe gets the process
-restarted, and the restart would restore from the other process's generation. Stop the other process,
-then run `replication.snapshot` in this one, so that the next restore starts from its data. This is
+while the database is idle an unreachable store shows up at the next due listing.
+
+Two findings are told apart. Both log a warning with a `hint`, and `health()` answers `{ ok: true, note }`
+with the code `other-writer`; the first one is the one noted when there are both:
+
+- **A newer generation.** Another process wrote a snapshot after the newest one of this process. A start on
+  an empty disk restores the newest generation, so it would not bring back what only this process saved.
+  Stop the other process, then run `replication.snapshot` in this one: its generation is then the newest,
+  and the note goes away. The daily snapshot does the same. Each newer generation is logged once, also
+  when another writer was noted before.
+- **Any other key** this process did not write: a snapshot that the first listing did not show, or a WAL
+  segment shipped after it. What only that process saved is in its generation, until the retention removes
+  it, and not in this database. The first such key is logged, and noted until the process restarts. A WAL segment
+  counts by the time in its key, so the last frames an older process ships into the generation this one
+  restored from are noticed even before the first sync.
+
+The first listing is the one `setup()` made to rebuild a missing file, or else the one of the process's first
+sync. A generation placed by a tool (named by its time alone, with `origin.json`) counts as neither: the next
+start is meant to restore it. Health stays ok on purpose: a failing readiness probe gets the process
+restarted, and the restart would restore from the other process's generation. This is
 detection, not a lock: it relies on clocks within seconds of each other and on listings that show new
 keys, and nothing keeps a second process from writing.
 

@@ -23,6 +23,7 @@ import { diverged, findTail, readTail, indexInvalid, sameLog, TailReader, type C
 import { applySegments, damagedImage, readVerified, SEGMENT_TARGET_BYTES, type Checks } from "./segmentReads.ts";
 import { readSnapshot, type WalState } from "./snapshot.ts";
 import { databasePath, removeLossNote, writeLossNote } from "./lossNote.ts";
+import { watchOtherWriters } from "./otherWriters.ts";
 import { applySegment, FRAME_HEADER_SIZE, frameSize, WAL_HEADER_SIZE } from "./wal.ts";
 import { emptyWalHeader } from "./walHeader.ts";
 import { SYNCED_PROOF_MS, syncedProofWriter } from "./syncedProof.ts";
@@ -578,11 +579,8 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     return version === undefined ? {} : { kestrelVersion: version };
   };
   const startedAt = now();
-  const own = new Set<string>();
+  const others = watchOtherWriters(logger, now, startedAt, options.listedBefore);
   let newestListed = 0;
-  let known: Set<string> | null = options.listedBefore ? new Set(options.listedBefore.keys) : null;
-  const since = options.listedBefore?.at ?? startedAt;
-  let otherWriter: { key: string; seenAt: number } | null = null;
   let sealedAs: (Seal & { generation: string }) | null = null;
   let placedRestore = options.placedRestore ?? null;
   let handled = false;
@@ -637,13 +635,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
 
   const observe = (listing: ReplicaListing): void => {
     for (const listed of new Set([...listing.points.map((p) => p.generation), ...listing.markers.keys()])) newestListed = Math.max(newestListed, generationTime(listed));
-    known ??= new Set(listing.points.filter((p) => p.kind === "snapshot" || p.at <= since).map((p) => p.key));
-    if (otherWriter !== null) return;
-    const baseline = known;
-    const found = listing.points.find((p) => !own.has(p.generation) && !baseline.has(p.key) && !(TIME_ONLY.test(p.generation) && listing.markers.get(p.generation)?.has("origin") === true) && (p.kind === "snapshot" || p.at > since));
-    if (!found) return;
-    otherWriter = { key: found.key, seenAt: now() };
-    logWarn(logger, "replication/sqlite: another process writes to this replica; only one process may replicate a database to a prefix", { key: found.key, generation: found.generation });
+    others.observe(listing);
   };
 
   const unlessStopped = <T>(task: Promise<T>): Promise<T | "stopped"> => {
@@ -704,7 +696,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       const { image, position, at } = read;
       snapshotOrder = Math.max(at, newestListed + 1, snapshotOrder + 1);
       const gen = `${stamp(snapshotOrder)}-${orderKey(snapshotOrder)}${orderKey(at)}${randomBytes(10).toString("hex")}`;
-      own.add(gen);
+      others.own(gen);
       const originKey = placedRestore ? markerKey(config.prefix, gen, "origin") : null;
       if (placedRestore && originKey !== null) {
         const carried = await blobs.put(originKey, new TextEncoder().encode(placedRestore.origin), { contentType: "application/json" });
@@ -721,6 +713,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       }
       if (placedRestore) unacknowledged.push(gen);
       generation = gen;
+      others.started(gen);
       seq = 0;
       cursor = position === null ? null : { ...position };
       pending = [];
@@ -1218,7 +1211,8 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     if (behind !== null) found.push({ code: "sync-behind", text: behind });
     const unwritten = lost === null ? writeBack.note(startedAt, lastSyncError?.message ?? null) : null;
     if (unwritten !== null) found.push(unwritten);
-    if (otherWriter !== null) found.push({ code: "other-writer", text: `replication/sqlite: another process writes to this replica (${otherWriter.key}, seen ${new Date(otherWriter.seenAt).toISOString()}); stop it, then run replication.snapshot here so the next restore starts from this process's data` });
+    const other = others.note();
+    if (other !== null) found.push(other);
     if (config.databaseSizeNoteBytes !== undefined && databaseBytes !== null && databaseBytes > config.databaseSizeNoteBytes) found.push({ code: "database-size", text: `replication/sqlite: the database is ${databaseBytes} bytes, above databaseSizeNoteBytes (${config.databaseSizeNoteBytes}); every snapshot holds a full copy in memory` });
     return found;
   }
