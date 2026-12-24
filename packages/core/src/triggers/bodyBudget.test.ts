@@ -18,26 +18,26 @@ function limitsOf(options: { maxBodyBytes?: number; maxJsonBodyBytes?: number; m
 }
 
 describe("body budget", () => {
-  it("has room for eight bodies of the largest size of each kind by default", () => {
-    expect(limitsOf({})).toEqual({ files: 80 * MIB, json: 8 * MIB });
-    expect(limitsOf({ maxBodyBytes: 6 * MIB })).toEqual({ files: 48 * MIB, json: 8 * MIB });
+  it("has room for eight uploads and four JSON bodies of the largest size by default", () => {
+    expect(limitsOf({})).toEqual({ files: 80 * MIB, json: 4 * MIB });
+    expect(limitsOf({ maxBodyBytes: 6 * MIB })).toEqual({ files: 48 * MIB, json: 4 * MIB });
     expect([DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_JSON_BODY_BYTES]).toEqual([10 * MIB, MIB]);
   });
 
   it("gives what another limit adds or takes away to the uploads alone", () => {
-    expect(limitsOf({ maxBufferedBodyBytes: 200 * MIB })).toEqual({ files: 192 * MIB, json: 8 * MIB });
-    expect(limitsOf({ maxBufferedBodyBytes: 18 * MIB })).toEqual({ files: 10 * MIB, json: 8 * MIB });
+    expect(limitsOf({ maxBufferedBodyBytes: 200 * MIB })).toEqual({ files: 196 * MIB, json: 4 * MIB });
+    expect(limitsOf({ maxBufferedBodyBytes: 14 * MIB })).toEqual({ files: 10 * MIB, json: 4 * MIB });
   });
 
   it("never sets aside more per JSON body than maxBodyBytes", () => {
-    expect(limitsOf({ maxBodyBytes: 100, maxJsonBodyBytes: 1000 })).toEqual({ files: 800, json: 800 });
+    expect(limitsOf({ maxBodyBytes: 100, maxJsonBodyBytes: 1000 })).toEqual({ files: 800, json: 400 });
   });
 
   it("refuses a limit below maxBodyBytes and the part for JSON", () => {
     const options = { maxBodyBytes: 100, maxJsonBodyBytes: 10, setting: "http.maxBufferedBodyBytes" };
-    expect(() => createBodyBudget({ ...options, maxBufferedBodyBytes: 179 })).toThrow("http.maxBufferedBodyBytes: must be at least 180 (maxBodyBytes plus 8 times maxJsonBodyBytes), got 179");
-    expect(() => createBodyBudget({ ...options, maxBufferedBodyBytes: Number.NaN })).toThrow(/must be at least 180/);
-    expect(() => createBodyBudget({ ...options, maxBufferedBodyBytes: 180 })).not.toThrow();
+    expect(() => createBodyBudget({ ...options, maxBufferedBodyBytes: 139 })).toThrow("http.maxBufferedBodyBytes: must be at least 140 (maxBodyBytes plus 4 times maxJsonBodyBytes), got 139");
+    expect(() => createBodyBudget({ ...options, maxBufferedBodyBytes: Number.NaN })).toThrow(/must be at least 140/);
+    expect(() => createBodyBudget({ ...options, maxBufferedBodyBytes: 140 })).not.toThrow();
   });
 
   it("releases what a request took once, and takes nothing for a request that has ended", () => {
@@ -55,7 +55,7 @@ describe("body budget", () => {
   });
 
   it("claims nothing for a declared length and gives back what a body has taken once its next bytes do not fit", () => {
-    const budget = createBodyBudget({ maxBodyBytes: 100, maxJsonBodyBytes: 10, maxBufferedBodyBytes: 180, setting: "limit" });
+    const budget = createBodyBudget({ maxBodyBytes: 100, maxJsonBodyBytes: 10, maxBufferedBodyBytes: 140, setting: "limit" });
     const lease = budget.open("files");
     lease.check(100);
     expect(budget.bufferedBytes).toBe(0);
@@ -74,15 +74,34 @@ describe("body budget", () => {
     expect(budget.bufferedBytes).toBe(100);
     budget.open("files").take(730);
     expect(() => budget.open("files").check(1)).toThrow(BodyBudgetExceeded);
-    expect(() => budget.open("json").check(51)).toThrow(BodyBudgetExceeded);
+    expect(() => budget.open("json").check(11)).toThrow(BodyBudgetExceeded);
     upload.release();
     expect(budget.bufferedBytes).toBe(730);
-    expect(() => budget.open("json").check(80)).not.toThrow();
+    expect(() => budget.open("json").check(40)).not.toThrow();
     const over = budget.open("files");
     over.take(70);
-    budget.open("json").take(80);
-    expect(() => over.moveToJson(1)).toThrow(expect.objectContaining({ use: { pot: "json", bufferedBytes: 80, bufferLimitBytes: 80, hint: "the limit is 8 times maxJsonBodyBytes; raise maxJsonBodyBytes if the server has the memory for it" } }));
-    expect(budget.bufferedBytes).toBe(810);
+    budget.open("json").take(40);
+    expect(() => over.moveToJson(1)).toThrow(expect.objectContaining({ use: { pot: "json", bufferedBytes: 40, bufferLimitBytes: 40, hint: "the limit is 4 times maxJsonBodyBytes; raise maxJsonBodyBytes if the server has the memory for it" } }));
+    expect(budget.bufferedBytes).toBe(770);
+  });
+
+  it("counts a field whose bytes the lease never took in the JSON part only, and gives the uploads no room for it", () => {
+    const budget = createBodyBudget({ maxBodyBytes: 100, maxJsonBodyBytes: 10, setting: "limit" });
+    const unread = budget.open("files");
+    unread.moveToJson(30);
+    expect(budget.bufferedBytes).toBe(30);
+    budget.open("files").take(796);
+    expect(() => budget.open("files").check(5)).toThrow(expect.objectContaining({ use: { pot: "files", bufferedBytes: 796, bufferLimitBytes: 800, hint: "raise limit if the server has the memory for it" } }));
+    unread.release();
+    expect(budget.bufferedBytes).toBe(796);
+    const partly = budget.open("files");
+    partly.take(4);
+    partly.moveToJson(10);
+    expect(budget.bufferedBytes).toBe(806);
+    expect(() => budget.open("files").check(5)).toThrow(BodyBudgetExceeded);
+    expect(() => budget.open("files").check(4)).not.toThrow();
+    partly.release();
+    expect(budget.bufferedBytes).toBe(796);
   });
 });
 
@@ -99,7 +118,7 @@ describe("readRequestBody with a lease", () => {
   });
 
   it("reads a body that runs out of room to its end and refuses it then, keeping and counting no further chunk", async () => {
-    const budget = createBodyBudget({ maxBodyBytes: 100, maxJsonBodyBytes: 10, maxBufferedBodyBytes: 180, setting: "limit" });
+    const budget = createBodyBudget({ maxBodyBytes: 100, maxJsonBodyBytes: 10, maxBufferedBodyBytes: 140, setting: "limit" });
     budget.open("files").take(90);
     const heldBefore: number[] = [];
     const chunks = async function* () {
@@ -122,7 +141,7 @@ describe("readRequestBody with a lease", () => {
 
   it("keeps the refusal of a body that ran out of room when its rest fails, unless the body is too large for any request", async () => {
     const readFull = (rest: () => Uint8Array): Promise<Buffer> => {
-      const budget = createBodyBudget({ maxBodyBytes: 100, maxJsonBodyBytes: 10, maxBufferedBodyBytes: 180, setting: "limit" });
+      const budget = createBodyBudget({ maxBodyBytes: 100, maxJsonBodyBytes: 10, maxBufferedBodyBytes: 140, setting: "limit" });
       budget.open("files").take(95);
       const chunks = async function* () {
         yield new Uint8Array(8);

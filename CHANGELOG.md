@@ -295,8 +295,8 @@ section and later are checked against the rule reference.
   caller that passes no `maxJsonBodyBytes` now gets the 1 MiB limit above.
   Upgrade rule: none, by hand
 - `core`, `h3`: the request bodies a server holds at the same time are limited, by default to eight times
-  `maxBodyBytes` for uploads and eight times `maxJsonBodyBytes` for JSON bodies and the text fields of uploads, together
-  88 MiB with the default limits. The two parts are separate, because parsed JSON takes many times the memory of its bytes,
+  `maxBodyBytes` for uploads and four times `maxJsonBodyBytes` for JSON bodies and the text fields of uploads, together
+  84 MiB with the default limits. The two parts are separate, because parsed JSON takes many times the memory of its bytes,
   so signing in and saving go on while uploads use up their part. A body counts with the bytes that arrived until its run
   has ended. A request whose body does not fit answers 503 `TRANSIENT` with `retryable: true`, `Retry-After: 5`,
   `details.reason` `body-budget` and `details.pot` `files` or `json`, and runs no pipeline, where any number of
@@ -1443,7 +1443,7 @@ section and later are checked against the rule reference.
 - `upgrade`: `PLUGIN_API_VERSION` is `8`: `from` of `RuleContext` and `SourceRuleContext` and `type` of `DataContentField` are
   plugin API members that 6.1.0 does not have; `PLUGIN_API_MIN` stays `4`.
 - `core`, `h3`: `http.maxBufferedBodyBytes` and the handler option `maxBufferedBodyBytes` limit the bytes of request
-  bodies held at the same time. A value without room for one body of `maxBodyBytes` beside the part for JSON, eight times
+  bodies held at the same time. A value without room for one body of `maxBodyBytes` beside the part for JSON, four times
   `maxJsonBodyBytes`, aborts the boot, and `createKestrelHandler` throws, with a text that names the smallest valid
   value. The `http` log line of a refused request has `reason: "body-budget"` with `pot`, `bufferedBytes`,
   `bufferLimitBytes` and a `hint` that names the option.

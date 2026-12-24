@@ -16,9 +16,9 @@ describe("configSchema defaults", () => {
 
   it("refuses a maxBufferedBodyBytes below maxBodyBytes and the reserve, judged with the other limits of the block", () => {
     const problems = (http: Record<string, unknown>) => configSchema.safeParse({ modules: [], triggers: [], http }).error?.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
-    expect(problems({ maxBufferedBodyBytes: 18_874_367 })).toEqual(["http.maxBufferedBodyBytes: must be at least 18874368 (maxBodyBytes plus 8 times maxJsonBodyBytes), got 18874367"]);
-    expect(problems({ maxBufferedBodyBytes: 18_874_368 })).toBeUndefined();
-    expect(problems({ maxBodyBytes: 100, maxJsonBodyBytes: 10, maxBufferedBodyBytes: 180 })).toBeUndefined();
+    expect(problems({ maxBufferedBodyBytes: 14_680_063 })).toEqual(["http.maxBufferedBodyBytes: must be at least 14680064 (maxBodyBytes plus 4 times maxJsonBodyBytes), got 14680063"]);
+    expect(problems({ maxBufferedBodyBytes: 14_680_064 })).toBeUndefined();
+    expect(problems({ maxBodyBytes: 100, maxJsonBodyBytes: 10, maxBufferedBodyBytes: 140 })).toBeUndefined();
     expect(problems({ maxBodyBytes: 200 * 1024 * 1024 })).toBeUndefined();
   });
 

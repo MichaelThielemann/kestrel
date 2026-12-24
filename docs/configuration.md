@@ -206,7 +206,7 @@ event and cron triggers still run.
 | `corsOrigin` | string | – | Single allowed origin; omitted means no CORS headers. The browser may send `Content-Type`, `Authorization` and `X-Request-Id` and may read `X-Kestrel-Run-Id`, `X-Request-Id` and `Retry-After` |
 | `maxBodyBytes` | integer | `10485760` | A larger body answers 413, checked against `Content-Length` and while reading |
 | `maxJsonBodyBytes` | integer | `1048576` | The limit for every JSON body, on every route, chosen by the declared `Content-Type` before reading, and for the fields of one `multipart/form-data` body together; it never raises `maxBodyBytes` |
-| `maxBufferedBodyBytes` | integer | 8 × `maxBodyBytes` + 8 × `maxJsonBodyBytes` (`92274688`) | The most bytes of request bodies the server holds at the same time, 8 × `maxJsonBodyBytes` of them for JSON; a body that does not fit answers 503, see [Request bodies held at the same time](#request-bodies-held-at-the-same-time) |
+| `maxBufferedBodyBytes` | integer | 8 × `maxBodyBytes` + 4 × `maxJsonBodyBytes` (`88080384`) | The most bytes of request bodies the server holds at the same time, 4 × `maxJsonBodyBytes` of them for JSON; a body that does not fit answers 503, see [Request bodies held at the same time](#request-bodies-held-at-the-same-time) |
 | `multipart.maxParts` | integer | `120` | Parts per `multipart/form-data` body; one more answers 413 |
 | `multipart.maxFiles` | integer | `20` | Parts with a `filename` per body; one more answers 413 |
 | `multipart.maxFields` | integer | `100` | Parts without a `filename` per body; one more answers 413 |
@@ -245,21 +245,36 @@ results — is described in [`pipelines.md`](pipelines.md) § HTTP Operation.
 `maxBufferedBodyBytes` limits the bodies of all requests together, so that many requests at once cannot use up the
 memory of the process. It has two parts, and neither gives room to the other:
 
-| Part | What counts in it | Size | Default | Memory it can take |
+| Part | What counts in it | Size | Default | Memory of the process it can take |
 |---|---|---|---|---|
-| `json` | JSON bodies, and the fields of a `multipart/form-data` body, which a step may parse as JSON | always 8 × `maxJsonBodyBytes` | 8 MiB | up to 30 × its bytes: 240 MiB |
-| `files` | `multipart/form-data` bodies without their fields | the rest of `maxBufferedBodyBytes` | 8 × `maxBodyBytes`, 80 MiB | up to 2 × its bytes: 160 MiB |
+| `json` | JSON bodies, and the fields of a `multipart/form-data` body, which a step may parse as JSON | always 4 × `maxJsonBodyBytes` | 4 MiB | 240 MiB, 200 MiB of it on the heap |
+| `files` | `multipart/form-data` bodies without their fields | the rest of `maxBufferedBodyBytes` | 8 × `maxBodyBytes`, 80 MiB | 240 MiB, 80 MiB of it for the files themselves |
 
-So signing in and saving go on while uploads use up their part. The factors are measured with parts filled to the
-limit: parsed JSON is an object per value, and a list of tiny objects such as `[{},{},…]` takes 21 to 25 times its bytes
-on the heap and up to 30 times as memory of the process; a file is held as its bytes, and twice while it is copied out
-of its body. What a step makes of a body, such as the document it checks or the pixels of a picture, comes on top and is
-not counted.
+So signing in and saving go on while uploads use up their part. The last column is measured with parts filled to the
+limit by the costliest content found:
 
-For a container with little memory, set aside the sum of the last column. Lower `maxJsonBodyBytes` first: each MiB of
-it accounts for 240 MiB, as far as the largest document an editor saves allows. `maxBufferedBodyBytes` then limits
-the uploads; its smallest valid value has room for the `json` part and one body of `maxBodyBytes`, and a smaller one aborts
-the boot with a message that names the smallest. A higher `maxBufferedBodyBytes` makes room for uploads only.
+- Parsed JSON is an object per value. A list of empty objects takes 21 times its bytes on the heap, and objects nested
+  under a numeric key such as `{"34":{"34":…}}` take 50 times their bytes, the most of any content measured. Garbage of
+  the parser comes on top of that.
+- A file is held as its bytes. The copies made while it arrives and is taken out of its body stay in the process until the
+  next garbage collection, which adds up to 2 times its bytes.
+
+Both parts full at once took 430 to 480 MiB with the defaults. What a step makes of a body, such as the document it checks
+or the pixels of a picture, comes on top and is not counted.
+
+For a container with little memory, lower `maxJsonBodyBytes` first, as far as the largest document an editor saves allows:
+the part for JSON is 4 times its value, and up to 50 times that part ends up on the heap.
+
+| `maxJsonBodyBytes` | Part for JSON (4 ×) | On the heap (50 ×) | Memory of the process, measured |
+|---|---|---|---|
+| `1048576`, 1 MiB (default) | 4 MiB | 200 MiB | 240 MiB |
+| `524288`, 512 KiB | 2 MiB | 100 MiB | 135 MiB |
+| `262144`, 256 KiB | 1 MiB | 50 MiB | 80 MiB |
+
+A heap limit of Node (`--max-old-space-size`) below the heap column plus what the application itself needs lets such
+requests end the process. `maxBufferedBodyBytes` then limits the uploads: plan 3 times the bytes that are left for them.
+Its smallest valid value has room for the `json` part and one body of `maxBodyBytes`, and a smaller one aborts the boot
+with a message that names the smallest. A higher `maxBufferedBodyBytes` makes room for uploads only.
 
 A body counts with the bytes that have arrived, from their arrival until its run has ended, also when the run fails or
 the client has gone. The length a request declares takes no room; a request whose declared length does not fit is refused
@@ -272,12 +287,22 @@ pipeline runs. Its `http` log line names the part, the bytes held in it, its lim
 
 The limit protects the process, but not the routes that take a body from being blocked. A body is read before the
 first step runs, so before any authentication: a client without an account can fill either part with bodies it sends
-slowly. Signing in and saving, or uploading, then answer 503 until the read deadline ends those bodies; requests without a
-body are not affected. The read deadline is `timeouts.requestMs` in the core server and, in the h3 adapter,
-`jsonBodyReadTimeoutMs` and `bodyReadTimeoutMs` (without the latter, the request timeout of the host's server ends an
-upload, 300 s by default in Node, which checks it every 30 s). A proxy in front shortens that: nginx passes a request on
-once the whole body has arrived (`proxy_request_buffering`, on by default), and its `client_body_timeout`,
-`client_max_body_size` and `limit_conn` limit what one address can send.
+slowly. Signing in and saving, or uploading, then answer 503 until the read deadline ends those bodies with 408 and frees
+their room; requests without a body are not affected.
+
+| Body | Core server | h3 adapter |
+|---|---|---|
+| JSON | `timeouts.requestMs`, 30 s by default | `jsonBodyReadTimeoutMs`, 30 s by default |
+| `multipart/form-data` | the same | `bodyReadTimeoutMs`; without it the request timeout of the host's server, 300 s by default in Node, which checks it every 30 s |
+
+So with the defaults of the h3 adapter, each stalled upload keeps its room for about five minutes. While such uploads fill
+their part, other uploads answer 503, and signing in and saving go on. A shorter fixed deadline would end large files over slow connections; set `bodyReadTimeoutMs`
+to the time the slowest upload needs.
+
+A reverse proxy that buffers requests keeps stalled bodies away from Node entirely: nginx passes a request on once its
+whole body has arrived (`proxy_request_buffering`, on by default), and its `client_body_timeout`, `client_max_body_size`
+and `limit_conn` limit what one address can send. A proxy or platform router that streams requests passes a stalled body
+through, so only the read deadline ends it.
 
 ## Command line
 

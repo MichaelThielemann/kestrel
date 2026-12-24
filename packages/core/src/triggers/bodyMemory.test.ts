@@ -25,6 +25,16 @@ function listOfEmptyObjects(bytes: number): string {
   return `{"items":[${Array.from({ length: items }, () => "{}").join(",")}]}`;
 }
 
+function chainOfSparseObjects(bytes: number): string {
+  const depth = Math.floor((bytes - '{"items":0}'.length) / '{"34":}'.length);
+  return `{"items":${'{"34":'.repeat(depth)}0${"}".repeat(depth)}}`;
+}
+
+const contents: Array<[string, string, number, number]> = [
+  ["lists of empty objects", listOfEmptyObjects(DEFAULT_MAX_JSON_BODY_BYTES), 15, 25],
+  ["nested objects with the key 34", chainOfSparseObjects(DEFAULT_MAX_JSON_BODY_BYTES), 40, 52],
+];
+
 let stop: (() => Promise<void>) | undefined;
 afterEach(async () => {
   await stop?.();
@@ -39,14 +49,13 @@ async function serve(run: Runner, logger: Logger): Promise<string> {
 }
 
 describe("memory of the request bodies a server holds", () => {
-  it("stays below 25 times the part for JSON while more requests than fit send lists of empty objects", async () => {
+  it.each(contents)("stays within the measured factor of the part for JSON while more requests than fit send %s", async (_name, body, least, most) => {
     const running: Array<() => void> = [];
     let finished = false;
     const url = await serve(async (_pipeline, input) => {
       if (!finished) await new Promise<void>((resolve) => running.push(resolve));
-      return { runId: "run-1", status: 200, result: { items: Array.isArray(input.payload?.items) ? input.payload.items.length : 0 } };
+      return { runId: "run-1", status: 200, result: { arrived: input.payload?.items !== undefined } };
     }, silentLogger);
-    const body = listOfEmptyObjects(DEFAULT_MAX_JSON_BODY_BYTES);
     const before = usedMemory();
     const statuses: number[] = [];
     const requests = Array.from({ length: 24 }, async () => {
@@ -54,15 +63,15 @@ describe("memory of the request bodies a server holds", () => {
       statuses.push(response.status);
       await response.arrayBuffer();
     });
-    await vi.waitFor(() => expect([running.length, statuses.length]).toEqual([8, 16]), { timeout: 30_000 });
+    await vi.waitFor(() => expect([running.length, statuses.length]).toEqual([4, 20]), { timeout: 30_000 });
     const grown = usedMemory() - before;
     expect(statuses.every((status) => status === 503)).toBe(true);
-    expect(grown).toBeGreaterThan(100 * MIB);
-    expect(grown).toBeLessThan(25 * 8 * MIB);
+    expect(grown).toBeGreaterThan(least * 4 * MIB);
+    expect(grown).toBeLessThan(most * 4 * MIB);
     finished = true;
     for (const finish of running) finish();
     await Promise.all(requests);
-    expect(statuses.filter((status) => status === 200)).toHaveLength(8);
+    expect(statuses.filter((status) => status === 200)).toHaveLength(4);
   }, 60_000);
 
   it("is about that of its bytes for a body that arrives byte by byte", async () => {

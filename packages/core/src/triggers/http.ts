@@ -416,7 +416,7 @@ export interface HttpOptions extends ClientIpOptions {
   maxBodyBytes?: number;
   /** The limit for a JSON body, and for the fields of a `multipart/form-data` body together; 1 MiB when unset. Never above `maxBodyBytes`. */
   maxJsonBodyBytes?: number;
-  /** The most bytes of request bodies held at the same time, see `createBodyBudget`; when unset, room for eight bodies of the largest size of each kind. */
+  /** The most bytes of request bodies held at the same time, see `createBodyBudget`; when unset, room for eight uploads and four JSON bodies of the largest size. */
   maxBufferedBodyBytes?: number | undefined;
   multipart?: MultipartLimits;
   healthPath?: string | null;

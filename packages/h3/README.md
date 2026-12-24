@@ -10,14 +10,14 @@ past them; 415, without reading it, for a multipart body to a route whose pipeli
 neither JSON nor multipart), client ip. Options: `mountPath` (default `""`, e.g. `/api`), `maxBodyBytes`,
 `maxJsonBodyBytes` (the limit for a JSON body and for the fields of a multipart body, default 1 MiB, never above `maxBodyBytes`),
 `maxBufferedBodyBytes` (the most bytes of request bodies the handler holds at the same time, each until its run has
-ended; eight times `maxJsonBodyBytes` of it are for JSON bodies and form fields, the rest is for uploads, eight times
+ended; four times `maxJsonBodyBytes` of it are for JSON bodies and form fields, the rest is for uploads, eight times
 `maxBodyBytes` by default, and neither part gives room to the other; a body that does not fit answers 503 with
 `details.reason` `body-budget`, `details.pot` `json` or `files` and `Retry-After`, and `createKestrelHandler` throws on a
 value without room for one body of `maxBodyBytes` beside the part for JSON; `docs/configuration.md` § Request bodies held
 at the same time has the memory to plan for each part),
 `jsonBodyReadTimeoutMs` (a streamed body that is not multipart and has not arrived in full within it answers 408; default 30000, never above `bodyReadTimeoutMs` when that is set), `bodyReadTimeoutMs` (optional: the
-same for every body, multipart included; unset, a multipart body waits as long as the host lets the request run and
-holds its room that long; all four options must be positive integers, `createKestrelHandler` throws on any other value),
+same for every body, multipart included; unset, a multipart body waits as long as the host lets the request run, 300 s
+in Node by default, and holds its room that long; all four options must be positive integers, `createKestrelHandler` throws on any other value),
 `inlineTypes`, and the same peer policy as the core server – `trustedProxies` (default loopback;
 forwarding headers of any other peer are ignored and the peer is the client), `trustProxy` (the
 `X-Forwarded-For` entry `proxyHops` from the right, default 1; a shorter chain yields no address),
