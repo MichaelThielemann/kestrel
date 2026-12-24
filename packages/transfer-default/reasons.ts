@@ -88,7 +88,7 @@ export type TransferEntryReason = keyof typeof TRANSFER_ENTRY_REASONS;
 /** Why a file is refused while it is staged; the request and the job then carry the same reason. */
 export type TransferFileReason = keyof typeof FILE;
 
-/** The values \`details.limit\` of a refused request and \`failure.limit\` of a job take, each the config option that was exceeded, with the situation it stands for. */
+/** The values `details.limit` of a refused request and `failure.limit` of a job take, each the config option that was exceeded, with the situation it stands for. */
 export const TRANSFER_LIMITS = {
   maxArchiveBytes: "the upload is opened with more bytes than allowed",
   maxParts: "the upload is sent in more parts than allowed",

@@ -256,6 +256,11 @@ describe("media.restore when storage fails in the middle of a block", () => {
 });
 
 describe("the trash and restore step descriptions", () => {
+  it("say how to read a purge reason that a client does not know", () => {
+    const described = module.describe!(boundaryCast<Media>({ listLimits: () => ({ max: 200, fallback: 200 }), publicCopyEnabled: () => true }, "host"));
+    expect(JSON.stringify(described.purge?.output)).toContain("a client treats one it does not know as delete-failed");
+  });
+
   it("list copyFailed and failed as optional fields of the answer", () => {
     const described = module.describe!(boundaryCast<Media>({ listLimits: () => ({ max: 200, fallback: 200 }), publicCopyEnabled: () => true }, "host"));
     for (const name of ["trash", "restore"] as const) {

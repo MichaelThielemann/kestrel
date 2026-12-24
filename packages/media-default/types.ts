@@ -148,7 +148,6 @@ export interface Config {
   replaceOriginals?: boolean | undefined;
 }
 
-
 /** The ids a selection or purge acted on, and the ids it left alone with the reason. */
 export interface TrashOutcome {
   ids: string[];
@@ -330,7 +329,7 @@ export interface Media extends MediaFiles, MediaView {
   trashIds(options?: { expired?: boolean }): Promise<Result<string[], MediaError>>;
   /** Keeps the trashed ids among `ids`, and those whose purge stopped halfway, reporting every other id as not found or not trashed. */
   selectTrash(ids: string[]): Promise<Result<TrashOutcome, MediaError>>;
-  /** Deletes trashed items for good, each as `remove` does, and finishes the delete of an item whose purge stopped halfway; any other id is left alone. It goes on past an item the store refuses, stops when the store refuses two in a row or can answer later, and answers the failure only when it deleted nothing. */
+  /** Deletes trashed items for good, each as `remove` does, and finishes the delete of an item whose purge stopped halfway; any other id is left alone. It goes on past an item the store refuses, stops when the store refuses two in a row or can answer later, and answers the failure only when it deleted nothing, with `failed` and `skipped` of the outcome in its `details`. */
   purge(ids: string[]): Promise<Result<PurgeOutcome, MediaError>>;
   /** Removes the metadata of the ready JPEG, PNG, WebP and GIF originals that were stored with it, in pages of at most `limit` items (100 without it) after the id `after`: rewrites the blob and the public copy, and records the new `size` and `checksum` with the earlier checksum in `sourceChecksum`. An item without such metadata is left alone, one that cannot be cleaned is named in `failed`, and a failure for one item does not stop the others. `CONFLICT` while `stripImageMetadata` is off. */
   stripStored(options?: { limit?: number; after?: string }): Promise<Result<StripStoredOutcome, MediaError>>;

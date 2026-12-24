@@ -210,7 +210,7 @@ export function createTrash(rt: Runtime) {
     if (stopped !== null) for (const id of untried) failed.push({ id, message: `not tried, because the store refused another item: ${stopped.message}`, reason: "not-tried" });
     if (failed.length > 0) outcome.failed = failed;
     const first = stopped ?? [...refusals.values()][0];
-    return outcome.ids.length === 0 && first !== undefined ? err(first) : ok(outcome);
+    return outcome.ids.length === 0 && first !== undefined ? err({ ...first, details: { ...first.details, failed, skipped: outcome.skipped } }) : ok(outcome);
   };
 
   return { trash, trashFolder, restore, listTrash, trashIds, selectTrash, purge };

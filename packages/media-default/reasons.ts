@@ -19,7 +19,7 @@ export const MEDIA_REASONS = {
 
 export type MediaReason = keyof typeof MEDIA_REASONS;
 
-/** The values the \`reason\` of a skipped id takes from media/default, with the situation each one stands for. A step of another module can add its own, such as \`referenced\`. */
+/** The values the `reason` of a skipped id takes from media/default, with the situation each one stands for. A step of another module can add its own, such as `referenced`. */
 export const TRASH_SKIP_REASONS = {
   not_found: "there is no item with this id that the call can act on",
   not_trashed: "the item is not in the trash, so it is neither selected nor deleted",
@@ -29,7 +29,7 @@ export const TRASH_SKIP_REASONS = {
 /** Why a trash, restore, selection or purge of media/default left an id alone; {@link TRASH_SKIP_REASONS} says what each stands for. */
 export type TrashSkipReason = keyof typeof TRASH_SKIP_REASONS;
 
-/** The values the \`reason\` of an entry in \`failed\` of \`media.purge\` takes, with the situation each one stands for. */
+/** The values the `reason` of an entry in `failed` of `media.purge` takes, with the situation each one stands for. */
 export const PURGE_FAILURE_REASONS = {
   "delete-failed": "the delete of the item was tried and did not finish",
   "not-tried": "the delete of the item was not tried, because the store refused another item",

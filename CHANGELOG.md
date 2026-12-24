@@ -1718,8 +1718,8 @@ section and later are checked against the rule reference.
   indexes on `transfer_entries` for it are built at the first start.
 - `media-default`: `media.purge` deletes the other items when the store refuses one, where it stopped there and answered
   the error, so `images.removeMany` and `media.deleted` never ran for the items it had already deleted. The answer has the
-  new optional field `failed: [{ id, message }]`, absent when nothing failed, and `ids` holds only what is deleted. The step
-  still answers the error when it deleted nothing. A client that takes a `200` as "everything is deleted" has to read
+  new optional field `failed: [{ id, message, reason }]`, absent when nothing failed, and `ids` holds only what is deleted. The step
+  still answers the error when it deleted nothing, with `failed` and `skipped` in its `details`. A client that takes a `200` as "everything is deleted" has to read
   `failed`.
 - `media-default`: an item whose delete has begun and is not finished, because the store refused it for example, stays in the
   trash: `media.listTrash` lists it, and `media.selectAllTrash` and `media.selectExpiredTrash` hand it to the next

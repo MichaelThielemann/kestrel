@@ -80,7 +80,8 @@ describe("media.purge while the store refuses to delete", () => {
     const w = await world();
     const ids = await w.trashed("a", "b", "c", "d");
     w.refused.set("", refusal);
-    expect(expectErr(await w.media.purge(ids), "TRANSIENT")).toBe(refusal);
+    const unfinished = ids.map((id, index) => (index < tried ? { id, message: refusal.message, reason: "delete-failed" } : { id, message: `not tried, because the store refused another item: ${refusal.message}`, reason: "not-tried" }));
+    expect(expectErr(await w.media.purge(ids), "TRANSIENT")).toEqual({ ...refusal, details: { ...refusal.details, failed: unfinished, skipped: [] } });
     expect(w.tried).toHaveLength(tried);
     expect(await Promise.all(ids.slice(tried).map(w.statusOf))).toEqual(ids.slice(tried).map(() => "trashed"));
   });
@@ -111,6 +112,19 @@ describe("media.purge while the store refuses to delete", () => {
     const purged = await runPipeline(definePipeline({ name: "test", steps: ["media.selectTrash", "media.purge", "test.later"] }), { body: { ids: [first, second, third, "no-such-id"] } }, { modules: [{ module, instance: w.media }], steps: later });
     expect(purged).toMatchObject({ status: 200, result: { ids: [first, third], skipped: [{ id: "no-such-id", reason: "not_found" }], failed: [{ id: second, message: DENIED.message, reason: "delete-failed" }] } });
     expect(handed).toEqual([[first, third]]);
+  });
+
+  it("names the skipped and the failed ids in the error when it deleted nothing", async () => {
+    const w = await world();
+    const [first = "", second = ""] = await w.trashed("a", "b");
+    w.refused.set(second, DENIED);
+    const select = { "test.select": async (ctx: Context) => ok({ ...ctx, result: { ids: [second], skipped: [{ id: first, reason: "referenced" }] } }) };
+    const purged = await runPipeline(definePipeline({ name: "test", steps: ["test.select", "media.purge"] }), {}, { modules: [{ module, instance: w.media }], steps: select });
+    expect(purged).toMatchObject({
+      status: 503,
+      code: "TRANSIENT",
+      details: { reason: "storage-access-denied", skipped: [{ id: first, reason: "referenced" }], failed: [{ id: second, message: DENIED.message, reason: "delete-failed" }] },
+    });
   });
 });
 
