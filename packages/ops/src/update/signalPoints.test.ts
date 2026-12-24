@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ok } from "@michaelthielemann/kestrel";
 import type { ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
+import { FakeApp } from "../fakeApp.fixture.ts";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { jsonBytes } from "../layout.ts";
 import { listGenerations, markerKey } from "../replica.ts";
@@ -12,7 +13,7 @@ import { restoreBackup } from "../restore.ts";
 import type { ObjectStore } from "../store.ts";
 import { runUpdate } from "./command.ts";
 import type { FakeUpdateTarget } from "./fakeUpdateTarget.fixture.ts";
-import { createUpdateHarness, useVirtualTime, type UpdateHarness } from "./harness.fixture.ts";
+import { createUpdateHarness, passTime, useVirtualTime, type UpdateHarness } from "./harness.fixture.ts";
 import { latestDeployRun } from "./journal.ts";
 import { UPDATE_PIN_PREFIX, updateKeys } from "./layout.ts";
 import { planHash, versionSet } from "./plan.ts";
@@ -648,6 +649,23 @@ async function restoreCutover({ h, latest }: App): Promise<void> {
   expect(promoted?.generation).not.toBe(placedBefore);
 }
 
+async function writeOverAnother({ h }: App): Promise<void> {
+  if (h.target.app === null) throw new Error("no app runs");
+  const another = new FakeApp({ store: h.store, dir: join(h.root, "another"), prefixes: PREFIXES, runtime: "6.0.0" });
+  await passTime(1000);
+  await another.start();
+  await another.stop();
+  const over = (await listGenerations(h.store, PREFIXES.replica)).at(-1);
+  expect(over?.files["sealed.json"]).toBeDefined();
+  for (let listing = 1; listing <= 2; listing++) {
+    await passTime(301_000);
+    await h.target.app.sync();
+  }
+  const newest = (await listGenerations(h.store, PREFIXES.replica)).at(-1);
+  expect(newest?.name).not.toBe(over?.name);
+  expect(newest?.files["supersedes.json"]).toBeDefined();
+}
+
 const BY_HAND: Record<string, (app: App) => Promise<void>> = {
   "that runs": async (app) => {
     await app.h.target.start();
@@ -827,6 +845,45 @@ describe("a start by hand while a run is open", { timeout: 300_000 }, () => {
     const { code, output } = await command("rollback");
     expect(code, output).toBe(0);
     expect(output).toContain("pages: 1 newer row(s) dropped");
+  });
+
+  it("is neither seen in a snapshot that the running app wrote over the generation of another process during update prepare or the deploy, nor missed when the app started by hand wrote such a one", async () => {
+    for (const [cut, byHand, next] of [[CUTOVER_BACKUP.finished, BY_HAND["that runs"], "abort"], [CUTOVER_BACKUP.finished, BY_HAND[RESTORED], "abort"], [REPLICA_SNAPSHOT, BY_HAND[RESTORED], "abort"], [STOOD["promoted the release"]?.cut, BY_HAND["that runs"], "rollback"]] as const) {
+      const app = await runningApp();
+      const { h, command, latest } = app;
+      const put = h.store.put.bind(h.store);
+      let during = "-plan-done.json";
+      h.store.put = async (key, data, options) => {
+        const written = await put(key, data, options);
+        if (during !== "" && key.endsWith(during)) {
+          during = "";
+          await writeOverAnother(app);
+        }
+        return written;
+      };
+      await expectDone(command("prepare"));
+      expect(during).toBe("");
+      during = "-stage-done.json";
+      expect((await command("deploy", cut)).code).toBe(1);
+      expect(during).toBe("");
+      expect(await app.statusCommand()).toBe("resume");
+      await byHand?.(app);
+      await writeOverAnother(app);
+      expect(await app.statusCommand()).toBe(next);
+      const ended = await command(next);
+      expect(ended.code, ended.output).toBe(0);
+      expect((await latest()).state).toBe(next === "abort" ? "aborted" : "rolled-back");
+      if (next === "abort") expect(h.target.app?.rows("pages")).toContainEqual(KEPT);
+      else expect(ended.output).toContain("pages: 1 newer row(s) dropped");
+    }
+  });
+
+  it("of nobody lets update resume finish a deploy during which the running app wrote its snapshot over the generation of another process", async () => {
+    const app = await runningApp();
+    await writeOverAnother(app);
+    expect((await app.command("deploy", REPLICA_SNAPSHOT)).code).toBe(1);
+    await expectDone(app.command("resume"));
+    expect((await app.latest()).state).toBe("verified");
   });
 
   it("is not seen in a generation that an earlier update placed", async () => {
