@@ -1524,6 +1524,9 @@ section and later are checked against the rule reference.
   path of the site on each save. The paths a save stores or refuses are the same. `site.announcePaths` and
   `site.resumePaths` also bring in the paths another process stored on the same database, which a running process did not
   see before. The collection of path runs has two indexes, created at the first start.
+- `redirects-default`: writing `redirects.json`, checking the rules and listing the automatic redirects read only the
+  automatic redirects and ask for their targets in one query per 200. They read every path of the site and asked for one
+  target at a time. The collection of paths has an index on the kind, created at the first start.
 - The boot warnings of the core and of every module name the fix in the new field `hint` and no longer in `message`, so
   a filter that compares the whole `message` has to be adapted; `code`, `module` and `check` are the same.
 - `insights`: the output schema of `insights.readManifest` describes `hint` and `stopsDeploy` of a boot warning.

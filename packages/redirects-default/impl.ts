@@ -1,7 +1,7 @@
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content, ContentError } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import type { Document, Filter, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { Document, IndexDeclaration, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { unobserved } from "@michaelthielemann/kestrel/reads";
 import { matchWildcardPath } from "./match.ts";
@@ -111,12 +111,12 @@ function transientOnly(error: ContentError | BlobstoreError | PersistenceError, 
 export async function createRedirects(config: Config, deps: { content: Content; blobs: Blobstore; db: Persistence; logger: Logger }): Promise<Redirects> {
   const { content, blobs, db, logger } = deps;
 
-  const collections: Array<[string, Schema]> = [
-    [PATHS, { kind: "string", type: "string", docId: "string", locale: "string", seq: "number" }],
-    [TARGETS, { path: "json", seq: "number" }],
+  const collections: Array<[string, Schema, IndexDeclaration[]]> = [
+    [PATHS, { kind: "string", type: "string", docId: "string", locale: "string", seq: "number" }, [["kind"]]],
+    [TARGETS, { path: "json", seq: "number" }, []],
   ];
-  for (const [collection, schema] of collections) {
-    const prepared = await db.ensureCollection(collection, schema);
+  for (const [collection, schema, indexes] of collections) {
+    const prepared = await db.ensureCollection(collection, schema, { indexes });
     if (isErr(prepared)) throw new Error(`redirects/default: cannot prepare collection "${collection}": ${prepared.error.message}`);
   }
 
@@ -167,33 +167,24 @@ export async function createRedirects(config: Config, deps: { content: Content; 
     return ok(found.value);
   }
 
-  async function eachPathRow(visit: (row: PathRow) => Promise<Result<void, RedirectsError>>): Promise<Result<void, RedirectsError>> {
-    let last: string | null = null;
-    for (;;) {
-      const filter: Filter = last === null ? {} : { id: { gt: last } };
-      const page = await db.findMany<PathRow>(PATHS, filter, { sort: { id: "asc" }, limit: PAGE });
-      if (isErr(page)) return err(transientOnly(page.error, "persistence@2"));
-      for (const row of page.value.items) {
-        const visited = await visit(row);
-        if (isErr(visited)) return visited;
-      }
-      if (page.value.items.length < PAGE) return ok(undefined);
-      last = page.value.items[page.value.items.length - 1]!.id;
-    }
-  }
-
   async function effectiveAutoRedirects(): Promise<Result<AutoRedirect[], RedirectsError>> {
     const out: AutoRedirect[] = [];
-    const walked = await eachPathRow(async (row) => {
-      if (row.kind !== "redirect") return ok(undefined);
-      const target = await targetOf(row.type, row.docId, row.locale);
-      if (isErr(target)) return target;
-      if (target.value && target.value.path !== null && target.value.path !== row.id) {
-        out.push({ from: row.id, to: target.value.path, type: row.type, docId: row.docId, locale: row.locale, seq: row.seq });
+    let last: string | undefined;
+    do {
+      const page = await db.findMany<PathRow>(PATHS, { kind: "redirect", ...(last === undefined ? {} : { id: { gt: last } }) }, { sort: { id: "asc" }, limit: PAGE });
+      if (isErr(page)) return err(transientOnly(page.error, "persistence@2"));
+      const rows = page.value.items;
+      if (rows.length === 0) break;
+      const keys = [...new Set(rows.map((row) => targetKey(row.type, row.docId, row.locale)))];
+      const targets = await db.findMany<TargetRow>(TARGETS, { id: { in: keys } }, { limit: keys.length });
+      if (isErr(targets)) return err(transientOnly(targets.error, "persistence@2"));
+      const pathOf = new Map(targets.value.items.map((target) => [target.id, target.path]));
+      for (const { id: from, type, docId, locale, seq } of rows) {
+        const to = pathOf.get(targetKey(type, docId, locale)) ?? null;
+        if (to !== null && to !== from) out.push({ from, to, type, docId, locale, seq });
       }
-      return ok(undefined);
-    });
-    if (isErr(walked)) return walked;
+      last = rows.length < PAGE ? undefined : rows.at(-1)?.id;
+    } while (last !== undefined);
     return ok(out);
   }
 
