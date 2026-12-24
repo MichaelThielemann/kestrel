@@ -5,7 +5,7 @@ import { messageOf, notesOf, OpsError } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
 import { hex, parseJsonOrNull, type Manifest, type SealState, type SiteEntry } from "../layout.ts";
 import { placedByUpdate } from "../placements.ts";
-import { checkBackupSite, markerKey, promote, readAcknowledgement, refuseRuntimeBefore6, stableGenerations, type Promoted } from "../replica.ts";
+import { checkBackupSite, markerKey, namedByTimeAlone, promote, readAcknowledgement, refuseRuntimeBefore6, stableGenerations, type Promoted } from "../replica.ts";
 import { restoreDelivery, restoreOriginals } from "../restore.ts";
 import { appClock, checkClockForPromotion, waitUntilStartable, type ServerClock } from "../serverTime.ts";
 import { deleteSessions, sha256 } from "../sqlite.ts";
@@ -20,7 +20,7 @@ import { readUpdateRun, reportOf } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
 import { sealedBeforeStops, stoppedVersions, type StartedPrevious } from "./previousStart.ts";
 import { runtimeOf } from "./plan.ts";
-import { endedOnlyBy } from "./startedByHand.ts";
+import { endedOnlyBy, EndedOnlyByError, guardedUpTo, unlessNamed } from "./startedByHand.ts";
 import { stoppedAfterRollback } from "./status.ts";
 import { laterDeploys, recordSuperseded } from "./superseded.ts";
 import type { ConfigurationRestore, ReadyProbe, RecordedConfiguration } from "./target.ts";
@@ -168,11 +168,19 @@ async function verifyPrevious(ctx: UpdateContext, promoted: Pick<Promoted, "gene
   throw new OpsError(fixedText`the previous release did not acknowledge generation ${literal(promoted.generation)} in applied.json within ${ctx.update.syncWindowSeconds} s (update.syncWindowSeconds), so it is not known whether it runs on the restored database`, 1, ctx.env.app.replicaPrefix, { hint: fixedText`look for a failed boot run or replication.sync in the log of the app` });
 }
 
+async function refuseSavedSince(ctx: UpdateContext, run: UpdateRun): Promise<void> {
+  const ends = await endedOnlyBy(ctx, run);
+  if (ends !== null) throw new EndedOnlyByError(ends.text, 1, "rollback");
+  const guarded = guardedUpTo(run);
+  if (guarded === "") return;
+  const saved = (await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)).filter((g) => g.name > guarded && !namedByTimeAlone(g.name)).at(-1);
+  if (saved !== undefined) throw new OpsError(fixedText`the app was started by hand after the rollback had stopped it, and it saved generation ${literal(saved.name)} since, which neither the question of the rollback nor its pre-restore backup covers; nothing was promoted over it`, 1, `gen/${saved.name}`);
+}
+
 async function rollBackStopped(ctx: UpdateContext, run: UpdateRun, manifest: Manifest, progress: { started: boolean }): Promise<RollbackResult> {
   const cutover = await cutoverDatabase(ctx, manifest);
   const seal = await stopAndSeal(ctx, run);
-  const ends = await endedOnlyBy(ctx, await readUpdateRun(ctx, run.runId));
-  if (ends !== null) throw new OpsError(ends.text, 1, "rollback");
+  await refuseSavedSince(ctx, await readUpdateRun(ctx, run.runId));
 
   const dbFile = ctx.workspace.path(`rollback-${hex(4)}.db`);
   copyFileSync(cutover, dbFile);
@@ -237,7 +245,8 @@ async function concludeRollback(ctx: UpdateContext, run: UpdateRun, generation: 
  * promotion would refuse it changes nothing but the journal, which reads `rolling-back` for `update resume`. The
  * database of the cutover backup is read next, so one that is missing or damaged stops nothing either. Then it stops
  * the app if it runs and waits for the seal after STOPPED, and ends there, the app stopped, when the replica then
- * shows what an app that was started by hand saved and no guard asked about ({@link endedOnlyBy}); promotes the cutover
+ * shows what an app that was started by hand saved and no guard asked about ({@link endedOnlyBy}, or a generation
+ * after {@link guardedUpTo}, about which `update resume` asks); promotes the cutover
  * backup's database again (before any old droplet can start); copies back originals whose key holds other bytes; sets
  * the delivery prefix to the backup's and lists it again until no key is newer than the start of the replacement;
  * checks the derived prefixes against the backup's ETag listing; restores the recorded configuration verbatim, without
@@ -267,7 +276,7 @@ export async function rollback(ctx: UpdateContext, run: UpdateRun, reason: Rollb
   } catch (caught) {
     const error = await failureOf(ctx, caught);
     await recordFailure(ctx, "rollback", { message: messageOf(error) });
-    ctx.out.error(fixedText`the rollback of run ${literal(run.runId)} did not finish: ${messageOf(error)}; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} ${progress.started ? literal("verifies the started previous release again") : literal("runs it again from its first step")}`);
+    ctx.out.error(fixedText`the rollback of run ${literal(run.runId)} did not finish: ${messageOf(error)}${unlessNamed(error, fixedText`; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} ${progress.started ? literal("verifies the started previous release again") : literal("runs it again from its first step")}`)}`);
     throw error;
   }
 }
@@ -375,6 +384,6 @@ export async function rollbackCommand(ctx: UpdateContext, run: UpdateRun): Promi
     if (result.ended === "stopped") return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`${stoppedAfterRollback(ctx, fixedText`run ${literal(run.runId)} was rolled back to the cutover backup ${literal(manifest.id)}`, run.versions?.from ?? null)}${guarded.discarded}`, "rolled-back");
     return outcome(ctx, run.runId, UPDATE_EXIT.done, fixedText`rolled back to the cutover backup ${literal(manifest.id)}; the previous release runs on generation ${literal(result.generation)}${guarded.discarded}`, "rolled-back");
   } catch (error) {
-    return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the rollback did not finish: ${messageOf(error)}; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} runs it again${guarded.held}`, "rolling-back", error);
+    return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the rollback did not finish: ${messageOf(error)}${unlessNamed(error, fixedText`; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} runs it again`)}${guarded.held}`, "rolling-back", error);
   }
 }

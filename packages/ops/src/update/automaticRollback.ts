@@ -11,7 +11,7 @@ import { readUpdateRun } from "./journal.ts";
 import { outcomeOf } from "./outcome.ts";
 import { previousReleaseStart, startedPrevious } from "./previousStart.ts";
 import { replicaLag } from "./replicaLag.ts";
-import { endedOnlyBy } from "./startedByHand.ts";
+import { endedOnlyBy, EndedOnlyByError } from "./startedByHand.ts";
 import { stoppedAfterRollback } from "./status.ts";
 import { UPDATE_EXIT, type RollbackResult, type UpdateContext, type UpdateOutcome, type UpdatePhase, type UpdateRun, type VerifyResult } from "./types.ts";
 import { rowsOf, type Written } from "./written.ts";
@@ -151,6 +151,7 @@ async function unfinished(ctx: UpdateContext, failed: FailedRun, run: UpdateRun,
   const scope = scopeOf(ctx);
   const lost = literal("once the run goes on, it asks before it discards what the app saves after a start by hand");
   if (isClockRefusal(cause)) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`${failed.what}, and the automatic rollback stopped before it changed anything: ${messageOf(cause)}; the app stays stopped, and ${lost}; update resume ${scope} rolls back from a machine whose clock is within ${MAX_SKEW_MS / 1000} s of the store's${run.promoted === null ? fixedText`, update abort ${scope} starts the previous release on the unchanged replica` : literal("")}${held}`, cause);
+  if (cause instanceof EndedOnlyByError) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`${failed.what}, and the automatic rollback stopped the app and did not finish: ${messageOf(cause)}${held}`, cause);
   const attempt = await readUpdateRun(ctx, ctx.run.id).catch(() => null);
   const reached = attempt === null ? "none" : previousReleaseStart(attempt);
   const state =

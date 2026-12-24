@@ -1101,8 +1101,14 @@ before the unfinished promotion, as with an app whose clock is behind, the messa
 --generation` to run before that. When no instance runs, as for an app that was started after the promotion and
 crashes on it, `update rollback` and `update abort` stop the app and roll back without that question, unless the app
 shipped something until that stop: then they end with exit 1, the app stopped, and `update status` names `update
-abort`. Only an app that was also stopped by hand, before its first sync and without its teardown, leaves no trace:
-what was saved on it is lost with that stop, and no message can name it.
+abort`. The same look after the stop finds an app that someone started again while a rollback of a started release
+took its `pre-restore` backup or read the cutover backup: the rollback ends with exit 1, and `update resume` asks
+before it discards what was saved since. A deploy that is not interrupted goes on over an app that was started and
+stopped again while its promotion uploaded and whose clock is behind, and warns with the generation that app saved.
+`update rollback` and then `kestrel restore --generation` bring it back on the previous release; before that rollback
+the restore refuses, since the generation holds the data of the other release. Only an app that was also stopped by
+hand, before its first sync and without its teardown, leaves no trace: what was saved on it is lost with that stop,
+and no message can name it.
 A rollback that already started the previous release on the promoted cutover state is not promoted again while the app
 runs that release: `update resume` waits for its readiness and verifies it again, and when that still fails it refuses
 with exit 1 and leaves the release running, so what editors wrote on it since stays. When the app is stopped, its

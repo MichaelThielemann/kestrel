@@ -7,6 +7,7 @@ import { abortStartedPrevious, begunRollback, failedAfterStop, passedGuard, resu
 import { guardRollback, guardStillHolds, stoppedBefore } from "./guard.ts";
 import { startedPrevious, type StartedPrevious } from "./previousStart.ts";
 import { finishStartedRollback } from "./rollback.ts";
+import { unlessNamed } from "./startedByHand.ts";
 import { stoppedAfterRollback } from "./status.ts";
 import { laterDeploys, recordSuperseded } from "./superseded.ts";
 import { retireStep, verifyCommand } from "./verify.ts";
@@ -33,7 +34,7 @@ async function rollBackAgain(ctx: UpdateContext, run: UpdateRun, reason: Rollbac
     if (result.ended === "stopped") return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`${stoppedAfterRollback(ctx, fixedText`the rollback of run ${literal(run.runId)} ran again`, run.versions?.from ?? null)}${discarded}`, "rolled-back");
     return outcome(ctx, run.runId, reason.kind === "automatic" ? UPDATE_EXIT.rolledBack : UPDATE_EXIT.done, fixedText`rolled back: the previous release runs on generation ${literal(result.generation)}${discarded}`, "rolled-back");
   } catch (error) {
-    return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the rollback did not finish: ${messageOf(error)}; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} runs it again${held}`, "rolling-back", error);
+    return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the rollback did not finish: ${messageOf(error)}${unlessNamed(error, fixedText`; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} runs it again`)}${held}`, "rolling-back", error);
   }
 }
 

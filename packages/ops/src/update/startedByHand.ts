@@ -1,4 +1,5 @@
 import type { OpsContext } from "../context.ts";
+import { OpsError } from "../errors.ts";
 import { readManifest } from "../manifest.ts";
 import { newestPlaced, placedSince } from "../placements.ts";
 import { fixedText, literal } from "../redact.ts";
@@ -38,7 +39,8 @@ async function instanceRuns(ctx: HandContext): Promise<boolean> {
   return probe.outcome !== "unverifiable" || notCheckedFromHere(probe);
 }
 
-const guardedUpTo = (run: UpdateRun): string => {
+/** The newest generation of the app the last finished `guardRollback` of run `run` stopped, asked about and backed up, or an empty text when it recorded none. */
+export const guardedUpTo = (run: Pick<UpdateRun, "records">): string => {
   const guarded = run.records.filter((r) => r.step === ROLLBACK_GUARD_STEP && r.state === "done").at(-1)?.data.generation;
   return typeof guarded === "string" ? guarded : "";
 };
@@ -72,6 +74,12 @@ export interface EndedOnlyBy {
   command: "abort" | "rollback";
   text: string;
 }
+
+/** Ends a rollback that finds, after its own stop, what {@link endedOnlyBy} names; its message names the command that goes on, which is not `update resume`. */
+export class EndedOnlyByError extends OpsError {}
+
+/** `next`, the end of a message that names a command to go on with, or nothing when `error` names another one itself ({@link EndedOnlyByError}). */
+export const unlessNamed = (error: unknown, next: string): string => (error instanceof EndedOnlyByError ? "" : next);
 
 /** Why nothing but the command it names ends run `run` over an app that was started by hand, and what is to be done before that. */
 export function byHandText(run: Pick<UpdateRun, "env" | "runId">, { placed, cutOff }: Pick<StartedByHand, "placed" | "cutOff">): string {

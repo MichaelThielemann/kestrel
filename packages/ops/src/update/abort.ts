@@ -7,6 +7,7 @@ import { confirm } from "../questions.ts";
 import { stableGenerations } from "../replica.ts";
 import { releaseUnfinishedBackups, releaseUpdatePin } from "./cleanup.ts";
 import { guardRollback } from "./guard.ts";
+import { unlessNamed } from "./startedByHand.ts";
 import { stoppedAfterRollback } from "./status.ts";
 import { readUpdateRun, reportOf } from "./journal.ts";
 import { notCheckedFromHere } from "./probe.ts";
@@ -78,7 +79,7 @@ export async function abort(ctx: UpdateContext, run: UpdateRun): Promise<UpdateO
       return outcome(ctx, run.runId, UPDATE_EXIT.done, fixedText`aborted: the cutover state is promoted again and the previous release runs on generation ${literal(result.generation)}${discarded}`, "rolled-back");
     } catch (error) {
       await recordQuietly(ctx, "abort", "failed", { phase: "abort", promoted: true, message: messageOf(error) });
-      return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the abort did not finish its rollback: ${messageOf(error)}; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} runs it again${held}`, "rolling-back", error);
+      return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the abort did not finish its rollback: ${messageOf(error)}${unlessNamed(error, fixedText`; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} runs it again`)}${held}`, "rolling-back", error);
     }
   }
   const scope = fixedText`--env ${literal(ctx.envName)} --run ${literal(run.runId)}`;
