@@ -1983,6 +1983,9 @@ section and later are checked against the rule reference.
   now, and the cancel is answered as done. An import cancelled before it was planned shows its entries as `cancelled`. An
   entry that had lost a run and was still to get its outcome is `cancelled` with the reason `no-outcome`, since its
   document may be written.
+- `migrations-default`: a dry run hands `up` the shared fields an earlier language of the same document would have written,
+  as the real run does. It handed on the stored ones, so a migration whose languages depend on each other could answer
+  differently in the dry run.
 
 ## 6.1.0 – 2026-12-12
 
