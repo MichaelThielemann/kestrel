@@ -151,11 +151,16 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     return { phase: "failed", failure: refusal, runId: null, claimedAt: null, exportLock: null, finishedAt: at, expiresAt: at + config.exportTtlSeconds * 1000, busyAt: 0, updatedAt: at };
   };
 
-  const afterFailing = async (job: JobRow, refusal: Refusal): Promise<KestrelError | null> => {
+  const cleanUp = async (job: JobRow, phase: "finished" | "failed", work: () => Promise<KestrelError | null>): Promise<void> => {
+    const failed = await work().catch((thrown: unknown) => thrown);
+    if (failed !== null) deps.logger?.error(`transfer/default: the export ${phase}, and removing what it left behind failed; transfer.sweep removes it after exportTtlSeconds`, { jobId: job.id, ...errorData(failed) });
+  };
+
+  const afterFailing = async (job: JobRow, refusal: Refusal): Promise<null> => {
     if (deps.logger !== undefined) logWarn(deps.logger, `transfer/default: the export failed and has no file: ${refusal.message}`, failedLine(job.id, refusal));
     await raiseFailed(events, deps.logger, job, refusal.reason);
-    const parts = await removePrefix(archivePrefix(job.id));
-    return parts ?? removeRead(job.id);
+    await cleanUp(job, "failed", async () => (await removePrefix(archivePrefix(job.id))) ?? removeRead(job.id));
+    return null;
   };
 
   const fail = async (job: JobRow, refusal: Refusal): Promise<KestrelError | null> => {
@@ -225,10 +230,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     if (packed === undefined) return null;
     if (!done.value || "lost" in packed) return removePrefix(own);
     if ("refused" in packed) return afterFailing(job, packed.refused);
-    const others = await removeOthers(job.id, own);
-    if (others !== null) return others;
-    const read = await removeRead(job.id);
-    if (read !== null) return read;
+    await cleanUp(job, "finished", async () => (await removeOthers(job.id, own)) ?? removeRead(job.id));
     try {
       await events.emit("transfer.finished", { jobId: job.id, userId: job.userId, kind: "export", counts: packed.counts, failed: 0 });
     } catch (error) {

@@ -13,6 +13,7 @@ import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/test
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { configSchema } from "./config.ts";
 import { createExporter } from "./exports.ts";
+import { createTransferDefault } from "./impl.ts";
 import { stagedPrefix } from "./staging.ts";
 import { ENTRIES, ENTRIES_SCHEMA, JOBS, JOBS_SCHEMA, UNCHECKED, UNSCHEDULED, type ExportTask, type JobRow } from "./store.ts";
 
@@ -324,4 +325,56 @@ describe("a store that fails while an export is packed", () => {
     expect(on.errors).toHaveLength(1);
     await complete(on, id);
   });
+});
+
+const ENDS = [
+  { phase: "finished", refuse: async () => undefined },
+  { phase: "failed", refuse: async (on: Awaited<ReturnType<typeof packing>>, id: string) => expectOk(await on.db.updateMany(ENTRIES, { jobId: id, area: "media" }, { data: { id: "no uuid" } })) },
+] as const;
+
+describe.each(ENDS)("an export that $phase", ({ phase, refuse }) => {
+  const ending = async (faultOf: (operation: number) => Fault | null) => {
+    const on = await packing();
+    const { id } = await on.add(1);
+    await refuse(on, id);
+    const cleaning: number[] = [];
+    const exporter = on.exporter({
+      before: async (operation) => {
+        if ((await on.row(id)).phase === phase) cleaning.push(operation);
+      },
+      fault: faultOf,
+    });
+    await exporter.nudged();
+    return { on, id, exporter, cleaning };
+  };
+
+  it.each(["answers an error", "throws"] as const)("is reported once when removing what it left behind fails, and transfer.sweep removes it (the store %s)", async (fault) => {
+    const { cleaning } = await ending(() => null);
+    expect(cleaning.length).toBeGreaterThan(2);
+    for (const failing of cleaning) {
+      const { on, id, exporter } = await ending((operation) => (operation === failing ? fault : null));
+      expect([on.finished.length, on.failed.length], `at operation ${failing}`).toEqual(phase === "finished" ? [1, 0] : [0, 1]);
+      expect(on.errors, `at operation ${failing}`).toEqual([`transfer/default: the export ${phase}, and removing what it left behind failed; transfer.sweep removes it after exportTtlSeconds`]);
+      expectOk(await exporter.advance());
+      expect(on.finished.length + on.failed.length).toBe(1);
+      expect(await on.row(id)).toMatchObject({ phase, busyAt: 0 });
+      on.wait(inParts.exportTtlSeconds * 1000 + STUCK_MS);
+      const transfer = await createTransferDefault(inParts, { db: on.db, blobs: on.blobs, events, now: () => on.wait(0) });
+      expect(expectOk(await transfer.sweep())).toEqual({ removed: 1 });
+      expect(expectOk(await on.blobs.list(inParts.prefix)), `at operation ${failing}`).toEqual([]);
+      expect(expectOk(await on.db.count(ENTRIES, { jobId: id }))).toBe(0);
+    }
+  });
+});
+
+it("fails an export whose read was refused, and does not promise another try when removing what it read fails", async () => {
+  const on = await packing();
+  const { id } = await on.add(1);
+  expectOk(await on.db.updateMany<JobRow>(JOBS, { id }, { phase: "exporting", runId: "run-1", claimedAt: 0 }));
+  const exporter = on.exporter({ fault: (operation) => (operation === 1 ? "answers an error" : null) });
+  exporter.runEnded({ runId: "run-1", pipeline: "exportMedia", trigger: { kind: "event", name: "transfer.exportMedia.scheduled" }, at: 0, ms: 1, status: 403, outcome: "fail", code: "FORBIDDEN" });
+  await exporter.quiet();
+  expect(await on.row(id)).toMatchObject({ phase: "failed", failure: { reason: "forbidden" } });
+  expect(on.errors).toEqual(["transfer/default: the export failed, and removing what it left behind failed; transfer.sweep removes it after exportTtlSeconds"]);
+  expect(on.failed).toHaveLength(1);
 });
