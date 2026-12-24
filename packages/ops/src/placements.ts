@@ -1,5 +1,5 @@
 import type { OpsContext } from "./context.ts";
-import { jsonBytes, keys } from "./layout.ts";
+import { jsonBytes, keys, parseJsonOrNull } from "./layout.ts";
 import { OpsError } from "./errors.ts";
 import { fixedText } from "./redact.ts";
 import { markerKey, type Generation } from "./replica.ts";
@@ -35,6 +35,18 @@ export async function unfinishedPlacements(ctx: OpsContext, gens: readonly Gener
     unfinished.unshift(generation.name);
   }
   return unfinished;
+}
+
+/** Whether an update placed `generation`, as its `origin.json` names it. A generation a runtime wrote holds none, and one a restore or a rollback placed names another kind. */
+export async function placedByUpdate(ctx: Pick<OpsContext, "app" | "env">, generation: string): Promise<boolean> {
+  const data = await ctx.app.get(markerKey(ctx.env.app.replicaPrefix, generation, "origin"));
+  const origin: unknown = data === null ? null : parseJsonOrNull(data);
+  return typeof origin === "object" && origin !== null && Reflect.get(origin, "kind") === "upgrade";
+}
+
+/** Whether run `runId` recorded the placement of `generation` ({@link recordPlacement}), also one it did not finish. */
+export async function recordedPlacement(ctx: OpsContext, generation: string, runId: string): Promise<boolean> {
+  return (await ctx.backups.head(ctx.location + keys.placement(ctx.envName, generation, runId))) !== null;
 }
 
 const JOURNAL_KEY = /(\d{6})-(.+)-(?:started|done|failed|skipped)\.json$/;

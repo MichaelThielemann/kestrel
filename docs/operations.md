@@ -1102,6 +1102,9 @@ resume` to continue; `update status` names `update rollback` for it, which goes 
 `pre-restore` backup again and rolls back.
 `kestrel update abort` ends an open run: before the promotion it starts the previous release on the unchanged
 replica and releases the pin on the cutover backup, also on one that was not finished; after it it rolls back first.
+From the start of that previous release on, editors can save again. When the abort does not end the run after that, such
+as when the release is not ready in time, only `kestrel update abort`, run again, ends it; `update resume` and
+`update rollback` refuse, since both would go back over what was saved since.
 
 A run whose `swap` is still ahead checks the configuration it would apply with every source of the release
 configuration resolved, so it continues only where those sources resolve, in the deploy job's environment or with

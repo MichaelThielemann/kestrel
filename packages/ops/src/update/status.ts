@@ -2,7 +2,7 @@ import { parseJsonOrNull } from "../layout.ts";
 import { fixedText, literal } from "../redact.ts";
 import { stableList } from "../store.ts";
 import { listUpdateRuns, readUpdateRun, reportOf, RUN_STEP } from "./journal.ts";
-import { resumeAction } from "./resumeAction.ts";
+import { abortStartedPrevious, resumeAction } from "./resumeAction.ts";
 import { obsoleteSavedCode } from "./savedCode.ts";
 import { OPEN_STATES, type UpdateContext, type UpdateReport, type UpdateRun, type UpdateRunState, type VersionSet } from "./types.ts";
 
@@ -74,7 +74,7 @@ export function stoppedAfterRollback(ctx: Pick<UpdateContext, "envName">, what: 
  * verification failed after `accept`, needs `update rollback`, and so does a run
  * held after a failed verification because the replica cannot be read while no instance runs, or because the stop left
  * no seal of its own. Any other held run needs `update resume`, which verifies the release again and loses
- * nothing.
+ * nothing. An open run whose previous release `update abort` began to start needs `update abort` again.
  */
 export function nextCommand(run: UpdateRun, command: string): string | null {
   const scope = fixedText`--env ${literal(run.env)} --run ${literal(run.runId)}`;
@@ -85,6 +85,7 @@ export function nextCommand(run: UpdateRun, command: string): string | null {
   const rollback = fixedText`kestrel update rollback ${scope}`;
   const abort = fixedText`kestrel update abort ${scope}`;
   if (action === "retire") return resume;
+  if (abortStartedPrevious(run)) return abort;
   switch (run.state) {
     case "deploying":
       return abort;

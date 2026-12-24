@@ -2105,6 +2105,10 @@ section and later are checked against the rule reference.
   for ever, and named `update resume` as well.
 - `kestrel-ops`: `kestrel update abort`, and an `update resume` that rolls back, release the pin on a cutover backup that a
   signal or a failure ended before it was finished. The pin stayed, and `kestrel backup prune` kept that backup for ever.
+- `kestrel-ops`: what editors saved once `kestrel update abort` had started the previous release again could be lost without
+  a question or a backup. When a signal ended that abort, or the release was not ready in time, the run stayed open,
+  `update status` named `update resume`, and `resume`, `rollback` and a second `abort` went back over what was saved. A
+  signal keeps such a run open no more; when it stays open, only `update abort` ends it, and the release goes on running.
 - `kestrel-ops`: an `update` command that continues a run ends at once when a signal arrives before it opened that run;
   it went on reading the journal for about a minute.
 - `replication-sqlite`, `backup-blobstore`, `media-default`, `images-default`, `delivery-static`: a local start of a release

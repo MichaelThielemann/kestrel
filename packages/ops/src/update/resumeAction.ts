@@ -1,5 +1,5 @@
 import { retirePending, ROLLBACK_GUARD_STEP, RUN_STEP } from "./journal.ts";
-import type { UpdateRecord, UpdateRun } from "./types.ts";
+import { OPEN_STATES, type UpdateRecord, type UpdateRun } from "./types.ts";
 
 /**
  * What `update resume` does with a run: `retire` retires the previous releases again, `rollback` runs a rollback again
@@ -30,6 +30,16 @@ export function passedGuard(run: Pick<UpdateRun, "records">): UpdateRecord | und
 }
 
 /**
+ * Whether `update abort` began to start the previous release of the open run `run` on the unchanged replica and neither
+ * the deploy nor a rollback went on since. That release can save from then on, and only `update abort` ends the run
+ * without discarding what it saved.
+ */
+export function abortStartedPrevious(run: Pick<UpdateRun, "state" | "records">): boolean {
+  const last = run.records.filter((r) => r.state === "started" && r.step !== RUN_STEP && (r.phase === "deploy" || r.phase === "rollback" || (r.phase === "abort" && r.step === "start"))).at(-1);
+  return OPEN_STATES.has(run.state) && last?.phase === "abort";
+}
+
+/**
  * The failure of the last deploy step of `run`, as `<step>: <error>`, when the run is `down` or `verifying` and that
  * step failed after the stop; null otherwise.
  */
@@ -43,10 +53,12 @@ export function failedAfterStop(run: Pick<UpdateRun, "state" | "records">): stri
 /**
  * The action `update resume` takes on `run`, or null when it refuses with nothing to resume: a `rolling-back` run
  * whose rollback did not begin is resumed only once the guard before it is done ({@link passedGuard}), or when its
- * verification failed and it was never accepted.
+ * verification failed and it was never accepted. A run whose previous release `update abort` began to start
+ * ({@link abortStartedPrevious}) is not resumed.
  */
 export function resumeAction(run: Pick<UpdateRun, "state" | "records">): ResumeAction | null {
   if (retirePending(run)) return "retire";
+  if (abortStartedPrevious(run)) return null;
   switch (run.state) {
     case "rolling-back": {
       if (begunRollback(run) !== undefined || passedGuard(run) !== undefined) return "rollback";

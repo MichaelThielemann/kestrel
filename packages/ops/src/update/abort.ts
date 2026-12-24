@@ -1,11 +1,14 @@
 import { readManifest } from "../backup.ts";
 import { messageOf, notesOf } from "../errors.ts";
 import { failureOf, recordQuietly, startTarget } from "../context.ts";
+import { Interrupted } from "../interrupt.ts";
+import { placedByUpdate, recordedPlacement } from "../placements.ts";
 import { stableGenerations } from "../replica.ts";
 import { releaseUnfinishedBackups, releaseUpdatePin } from "./cleanup.ts";
 import { guardRollback } from "./guard.ts";
 import { stoppedAfterRollback } from "./status.ts";
 import { readUpdateRun, reportOf } from "./journal.ts";
+import { resumeAction } from "./resumeAction.ts";
 import { OPEN_STATES, UPDATE_EXIT, type UpdateContext, type UpdateExitCode, type UpdateOutcome, type UpdateRun, type UpdateRunState } from "./types.ts";
 import { fixedText, literal } from "../redact.ts";
 
@@ -18,19 +21,28 @@ async function placedAfterCutover(ctx: UpdateContext, run: UpdateRun): Promise<b
   if (run.cutoverBackup === null) return false;
   const manifest = await readManifest(ctx, run.cutoverBackup);
   const source = manifest?.source.generation ?? null;
-  if (source === null) return true;
-  return (await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)).some((g) => g.name > source);
+  if (source === null || run.records.some((r) => r.step === "re-promote" && r.state === "done")) return true;
+  for (const { name } of await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)) {
+    if (name > source && ((await placedByUpdate(ctx, name)) || (await recordedPlacement(ctx, name, run.runId)))) return true;
+  }
+  return false;
+}
+
+async function releasePins(ctx: UpdateContext, run: UpdateRun): Promise<void> {
+  await releaseUnfinishedBackups(ctx, run);
+  if (run.cutoverBackup !== null && (await releaseUpdatePin(ctx, run.cutoverBackup, run.runId))) await recordQuietly(ctx, "unpin", "done", { backupId: run.cutoverBackup });
 }
 
 /**
  * `update abort`: ends an open run without finishing it. Before the promotion it starts the previous release again on
  * the unchanged replica, releases the run's update pins, also on a cutover backup that was not finished, and records
- * `abort` with `promoted: false`; after the promotion it rolls back first (`RollbackReason` `abort`), so the old
+ * `abort` with `promoted: false`; a signal that arrives once that release started does not keep the run open. After the
+ * promotion it rolls back first (`RollbackReason` `abort`), so the old
  * droplet never starts on a converted generation; once the new release started, that rollback goes through
  * `guardRollback` like `update rollback`: the checks of the cutover backup and the replica, the stop, the question when
  * the new release wrote since its start, and a verified `pre-restore` backup; over a replica that cannot be read every
- * question comes before the stop. A generation newer than the cutover backup's source counts as promoted even when the
- * journal did not record the promotion.
+ * question comes before the stop. A generation the run placed after the cutover backup's source, whole or cut off, counts
+ * as promoted even when the journal did not record the promotion; one the previous release wrote does not.
  */
 export async function abort(ctx: UpdateContext, run: UpdateRun): Promise<UpdateOutcome> {
   if (!OPEN_STATES.has(run.state)) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`run ${literal(run.runId)} is ${literal(run.state)}, not open; there is nothing to abort`, run.state);
@@ -56,6 +68,7 @@ export async function abort(ctx: UpdateContext, run: UpdateRun): Promise<UpdateO
       return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the abort did not finish its rollback: ${messageOf(error)}; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} runs it again${held}`, "rolling-back", error);
     }
   }
+  let resumes = resumeAction(run) !== null && run.state !== "deploying";
   try {
     const status = await ctx.target.status();
     if (status.state !== "started") {
@@ -64,16 +77,20 @@ export async function abort(ctx: UpdateContext, run: UpdateRun): Promise<UpdateO
         await ctx.target.setDroplet(run.previousDroplet);
         await ctx.journal.record("restore-droplet", "done", { droplet: run.previousDroplet });
       }
+      resumes = false;
       await ctx.journal.record("start", "started", { reason: "abort before the promotion" });
       await startTarget(ctx);
     }
   } catch (caught) {
     const error = await failureOf(ctx, caught);
     await recordQuietly(ctx, "abort", "failed", { phase: "abort", promoted: false, message: messageOf(error) });
-    return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the abort could not start the previous release, so the app may be down: ${messageOf(error)}; update abort --env ${literal(ctx.envName)} --run ${literal(run.runId)} tries it again`, run.state, error);
+    const scope = fixedText`--env ${literal(ctx.envName)} --run ${literal(run.runId)}`;
+    return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the abort could not start the previous release, so the app may be down: ${messageOf(error)}; update abort ${scope} tries it again${resumes ? fixedText`, and update resume ${scope} goes on with the run` : literal("")}`, run.state, error);
   }
-  await releaseUnfinishedBackups(ctx, run);
-  if (run.cutoverBackup !== null && (await releaseUpdatePin(ctx, run.cutoverBackup, run.runId))) await recordQuietly(ctx, "unpin", "done", { backupId: run.cutoverBackup });
+  await releasePins(ctx, run).catch((error: unknown) => {
+    if (!(error instanceof Interrupted)) throw error;
+    return releasePins(ctx, run);
+  });
   await ctx.journal.record("abort", "done", { phase: "abort", promoted: false });
   return outcome(ctx, run.runId, UPDATE_EXIT.done, "aborted before the promotion: the previous release runs on the unchanged replica", "aborted");
 }

@@ -4,6 +4,7 @@ import { failureOf, READY_HINT, recordQuietly, startTarget } from "../context.ts
 import { messageOf, notesOf, OpsError } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
 import { hex, parseJsonOrNull, type Manifest, type SealState, type SiteEntry } from "../layout.ts";
+import { placedByUpdate } from "../placements.ts";
 import { checkBackupSite, markerKey, promote, readAcknowledgement, refuseRuntimeBefore6, stableGenerations, type Promoted } from "../replica.ts";
 import { restoreDelivery, restoreOriginals } from "../restore.ts";
 import { appClock, checkClockForPromotion, waitUntilStartable, type ServerClock } from "../serverTime.ts";
@@ -13,6 +14,7 @@ import { stableList, type ObjectInfo } from "../store.ts";
 import { releaseUnfinishedBackups, releaseUpdatePin } from "./cleanup.ts";
 import { cutoverDatabase, cutoverEntries, recordedConfiguration } from "./cutover.ts";
 import { guardRollback, reasonData } from "./guard.ts";
+import { abortStartedPrevious } from "./resumeAction.ts";
 import { holdsUpdatePin } from "./savedCode.ts";
 import { readUpdateRun, reportOf } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
@@ -291,13 +293,9 @@ async function promotedInPlace(ctx: UpdateContext, run: UpdateRun): Promise<stri
   if (run.stagedDroplet !== null && (await ctx.target.currentDroplet()) === run.stagedDroplet) return fixedText`the app's current droplet is ${literal(run.stagedDroplet)}, the one run ${literal(run.runId)} staged`;
   const newest = (await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)).at(-1);
   if (newest === undefined) return null;
-  const read = async (marker: "origin" | "applied"): Promise<unknown> => {
-    const data = await ctx.app.get(markerKey(ctx.env.app.replicaPrefix, newest.name, marker));
-    return data === null ? null : parseJsonOrNull(data);
-  };
-  const origin = await read("origin");
-  const kind: unknown = typeof origin === "object" && origin !== null ? Reflect.get(origin, "kind") : null;
-  if (kind === "upgrade" && (await read("applied")) === null) return `the newest generation ${newest.name} was placed by an update and no release acknowledged it`;
+  if (!(await placedByUpdate(ctx, newest.name))) return null;
+  const applied = await ctx.app.get(markerKey(ctx.env.app.replicaPrefix, newest.name, "applied"));
+  if (applied === null || parseJsonOrNull(applied) === null) return `the newest generation ${newest.name} was placed by an update and no release acknowledged it`;
   return null;
 }
 
@@ -357,6 +355,7 @@ async function supersededRefusal(ctx: UpdateContext, run: UpdateRun, later: read
  * `rolled-back`. Exit 0 once the previous release runs verified, 1 when the rollback could not finish or was refused.
  */
 export async function rollbackCommand(ctx: UpdateContext, run: UpdateRun): Promise<UpdateOutcome> {
+  if (abortStartedPrevious(run)) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`run ${literal(run.runId)} is ${literal(run.state)}, and update abort began to start the previous release on the unchanged replica, so a rollback would discard what that release saved since; update abort --env ${literal(ctx.envName)} --run ${literal(run.runId)} ends the run and keeps it`, run.state);
   if (!ROLLBACK_FROM.has(run.state) || run.cutoverBackup === null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`run ${literal(run.runId)} is ${literal(run.state)}${run.cutoverBackup === null ? literal(" without a cutover backup") : literal("")}; there is nothing to roll back${run.state === "deploying" || run.state === "down" ? literal(" (update abort ends a run before its cutover backup)") : literal("")}`, run.state);
   const manifest = await readManifest(ctx, run.cutoverBackup);
   if (manifest === null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the cutover backup ${literal(run.cutoverBackup)} of run ${literal(run.runId)} does not exist or is incomplete`, run.state);

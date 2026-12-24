@@ -3,7 +3,7 @@ import { failureOf } from "../context.ts";
 import { messageOf, notesOf } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
 import { readUpdateRun, reportOf } from "./journal.ts";
-import { begunRollback, failedAfterStop, passedGuard, resumeAction } from "./resumeAction.ts";
+import { abortStartedPrevious, begunRollback, failedAfterStop, passedGuard, resumeAction } from "./resumeAction.ts";
 import { guardRollback, guardStillHolds, stoppedBefore } from "./guard.ts";
 import { startedPrevious, type StartedPrevious } from "./previousStart.ts";
 import { finishStartedRollback } from "./rollback.ts";
@@ -97,7 +97,7 @@ async function guardAgain(ctx: UpdateContext, run: UpdateRun, reason: RollbackRe
  */
 export async function resume(ctx: UpdateContext, run: UpdateRun): Promise<UpdateOutcome> {
   const action = resumeAction(run);
-  if (action === null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`run ${literal(run.runId)} is ${literal(run.state)}; there is nothing to resume${run.state === "rolling-back" ? literal(" (no rollback began; update rollback starts one)") : literal("")}`, run.state);
+  if (action === null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`run ${literal(run.runId)} is ${literal(run.state)}; there is nothing to resume${abortStartedPrevious(run) ? fixedText` (update abort began to start the previous release; update abort --env ${literal(ctx.envName)} --run ${literal(run.runId)} ends the run)` : run.state === "rolling-back" ? literal(" (no rollback began; update rollback starts one)") : literal("")}`, run.state);
   await ctx.journal.record("resume", "started", { phase: "resume", state: run.state, lastDone: run.lastDone });
   switch (action) {
     case "rollback": {

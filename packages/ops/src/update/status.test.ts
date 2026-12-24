@@ -3,7 +3,7 @@ import { LOCATION } from "../harness.fixture.ts";
 import { jsonBytes, keys } from "../layout.ts";
 import type { ObjectStore } from "../store.ts";
 import { createUpdateHarness, type UpdateHarness } from "./harness.fixture.ts";
-import { ROLLBACK_GUARD_STEP, RUN_STEP } from "./journal.ts";
+import { readUpdateRun, ROLLBACK_GUARD_STEP, RUN_STEP } from "./journal.ts";
 import { rollbackCommand } from "./rollback.ts";
 import { resumeAction } from "./resumeAction.ts";
 import { continueRun, createScenario, deployUntil, runOf, type Scenario } from "./scenario.fixture.ts";
@@ -236,5 +236,25 @@ describe("the next command of a run and update resume", () => {
     expect(rollbackNamed).toBeGreaterThan(0);
     expect(guardsOpen).toBeGreaterThan(0);
     expect(guardsClosed).toBeGreaterThan(0);
+  });
+
+  it("names update abort for an open run whose previous release update abort began to start, until the deploy went on", async () => {
+    const h = createUpdateHarness();
+    harnesses.push(h);
+    const command = (name: string): Entry => ({ step: RUN_STEP, state: "started", at: minutes(8), data: { command: `update ${name}`, env: "prod", phase: name } });
+    const phase = (step: string, name: string): Entry => ({ step, state: "started", at: minutes(8), data: { phase: name } });
+    const aborting = [...deployRun.slice(0, deployRun.findIndex((e) => e.step === "migrate")), command("abort"), phase("abort", "abort")];
+    const started = [...aborting, { step: "start", state: "started", at: minutes(8) } satisfies Entry];
+    const refused = [...started, command("rollback"), command("resume")];
+    const wentOn = [...refused, phase("resume", "resume"), phase("migrate", "deploy")];
+    for (const [runId, entries, next] of [["aborting", aborting, "resume"], ["started", started, "abort"], ["refused", refused, "abort"], ["went-on", wentOn, "resume"]] as const) {
+      await writeRun(h.store, runId, entries);
+      const run = await readUpdateRun({ backups: h.store, location: LOCATION, poll: h.poll }, runId);
+      expect(run.state).toBe("down");
+      expect(nextCommand(run, "update deploy")).toBe(`kestrel update ${next} --env prod --run ${runId}`);
+      expect(resumeAction(run)).toBe(next === "resume" ? "deploy" : null);
+    }
+    await writeRun(h.store, "ended", [...started, { step: "abort", state: "done", at: minutes(9), data: { phase: "abort", promoted: false } }]);
+    expect(nextCommand(await readUpdateRun({ backups: h.store, location: LOCATION, poll: h.poll }, "ended"), "update deploy")).toBeNull();
   });
 });
