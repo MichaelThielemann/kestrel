@@ -1,8 +1,8 @@
-import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as ScratchModule from "./scratch.ts";
+import { quotaError } from "../../../test-fixtures/quotaError.ts";
 
 const refusal = vi.hoisted<{ error: Error | undefined }>(() => ({ error: undefined }));
 
@@ -23,7 +23,7 @@ afterEach(() => {
 describe("a command that cannot write its scratch copy", () => {
   it.each([
     ["a full disk", Object.assign(new Error("ENOSPC: no space left on device, copyfile"), { code: "ENOSPC" }), ["check failed: ENOSPC: no space left on device, copyfile", "hint: free space or raise the quota"]],
-    ["an exhausted quota", Object.assign(new Error("UNKNOWN: unknown error, copyfile"), { code: "UNKNOWN", errno: -constants.errno.EDQUOT, syscall: "copyfile" }), ["check failed: no space left (UNKNOWN: unknown error, copyfile)", "hint: free space or raise the quota"]],
+    ["an exhausted quota", quotaError("UNKNOWN", "copyfile"), ["check failed: no space left (UNKNOWN: unknown error, copyfile)", "hint: free space or raise the quota"]],
     ["any other cause", new Error("boom"), ["check failed: boom"]],
   ])("ends with exit code 2 and names the cause and the fix for %s", async (_name, error, lines) => {
     const { runUpgradeCli } = await import("./plugin.ts");

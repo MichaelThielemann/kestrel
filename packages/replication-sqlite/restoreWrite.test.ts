@@ -1,5 +1,4 @@
 import * as fs from "node:fs";
-import { constants } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,8 +7,9 @@ import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testin
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { errorData } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
-import { createReplicationSqlite, restoreMarker, type Replication } from "./impl.ts";
+import { createReplicationSqlite, restoreFromBlobs, restoreMarker, type Replication } from "./impl.ts";
 import { applyModuleRestore } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
+import { quotaError, quotaMkdirError } from "../../test-fixtures/quotaError.ts";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const diskFull = vi.hoisted(() => ({ paths: new Set<string>(), code: "ENOSPC" }));
@@ -18,11 +18,16 @@ vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof fs>();
   return {
     ...actual,
+    mkdirSync(...args: Parameters<typeof actual.mkdirSync>) {
+      const [path, options] = args;
+      if (typeof path === "string" && diskFull.paths.has(path)) throw quotaMkdirError(path, options);
+      return actual.mkdirSync(...args);
+    },
     writeFileSync(...args: Parameters<typeof actual.writeFileSync>) {
       const [path, data] = args;
       if (typeof path === "string" && [...diskFull.paths].some((full) => path.startsWith(full)) && data instanceof Uint8Array) {
         actual.writeFileSync(path, data.subarray(0, Math.floor(data.byteLength / 2)));
-        throw diskFull.code === "EDQUOT" ? Object.assign(new Error("UNKNOWN: unknown error, write"), { code: "UNKNOWN", errno: -constants.errno.EDQUOT, syscall: "write" }) : Object.assign(new Error(`${diskFull.code}: no space left on device, write '${path}'`), { code: diskFull.code });
+        throw diskFull.code === "EDQUOT" ? quotaError() : Object.assign(new Error(`${diskFull.code}: no space left on device, write '${path}'`), { code: diskFull.code });
       }
       actual.writeFileSync(...args);
     },
@@ -64,9 +69,10 @@ function setup() {
   const insert = (n: number) => {
     for (let i = 0; i < n; i++) app.prepare("INSERT INTO t (v) VALUES (?)").run("x".repeat(500));
   };
-  const repl = createReplicationSqlite({ file, prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: true }, memoryBlobs());
+  const blobs = memoryBlobs();
+  const repl = createReplicationSqlite({ file, prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: true }, blobs);
   open.push(repl, app);
-  return { dir, file, app, repl, insert };
+  return { dir, file, app, blobs, repl, insert };
 }
 
 const rows = (file: string): number => {
@@ -109,6 +115,16 @@ describe("replication/sqlite prepareRestore and a disk that fills while it write
     expect(error.retryable).toBe(false);
     expect(error.details).toMatchObject({ reason: "storage-full", diskFull: true });
     expect(fs.readdirSync(dir).filter((name) => name.startsWith("live.db.restore"))).toEqual([]);
+  });
+
+  it("answers an exhausted quota the same way when it keeps the folder of the restored file from being created", async () => {
+    const { dir, blobs, repl, insert } = setup();
+    insert(50);
+    expectOk(await repl.sync());
+    diskFull.paths.add(join(dir, "rebuilt"));
+    const error = expectErr(await restoreFromBlobs(blobs, "replica/", {}, join(dir, "rebuilt", "app.db")), "TRANSIENT");
+    expect(error.message).toMatch(/could not write the restored image.*: no space left$/);
+    expect(error.details).toMatchObject({ reason: "storage-full", diskFull: true });
   });
 
   it("can prepare the restore again once the disk has room", async () => {

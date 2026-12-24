@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
-import { lstat, mkdir, mkdtemp, readdir, readlink, rm, stat, symlink, copyFile } from "node:fs/promises";
+import { lstat, mkdtemp, readdir, readlink, rm, stat, symlink, copyFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
+import { createFolder } from "@michaelthielemann/kestrel-contracts/helpers/folder";
 import { trackTempDir, untrackTempDir } from "./cleanup.ts";
 
 const run = promisify(execFile);
@@ -88,10 +89,10 @@ async function symlinkNodeModules(root: string, scratch: string): Promise<void> 
   } catch {
     return;
   }
-  await mkdir(targetModules, { recursive: true });
+  await createFolder(targetModules);
   for (const name of entries) {
     if (name === ".cache") {
-      await mkdir(join(targetModules, ".cache"), { recursive: true });
+      await createFolder(join(targetModules, ".cache"));
       continue;
     }
     try {
@@ -120,7 +121,7 @@ export async function createScratchCopy(root: string): Promise<ScratchCopy> {
     for (const file of files) {
       const from = join(root, file);
       const to = join(dir, file);
-      await mkdir(dirname(to), { recursive: true });
+      await createFolder(dirname(to));
       const info = await lstat(from);
       if (info.isSymbolicLink()) {
         const target = await readlink(from);
@@ -134,7 +135,7 @@ export async function createScratchCopy(root: string): Promise<ScratchCopy> {
       await copyFile(from, to);
     }
     await symlinkNodeModules(root, dir);
-    await mkdir(join(dir, "sandbox"), { recursive: true });
+    await createFolder(join(dir, "sandbox"));
     return { dir, root };
   } catch (err) {
     untrackTempDir(dir);

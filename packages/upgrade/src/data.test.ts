@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import type * as FsPromises from "node:fs/promises";
-import { constants, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +13,7 @@ import { runDataStep, storageFindings } from "./data.ts";
 import { runUpgradeCli } from "./plugin.ts";
 import type { LoadedProject, LoadResult, UpgradePlugin } from "./plugin.ts";
 import type { Finding, UpgradeReport } from "./report.ts";
+import { quotaError } from "../../../test-fixtures/quotaError.ts";
 import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const createdCopyDirs: string[] = [];
@@ -153,7 +154,7 @@ describe("runDataStep", () => {
 
   it.each([
     ["a full disk", Object.assign(new Error("ENOSPC: no space left on device, copyfile"), { code: "ENOSPC" }), "ENOSPC: no space left on device, copyfile"],
-    ["an exhausted quota", Object.assign(new Error("UNKNOWN: unknown error, copyfile"), { code: "UNKNOWN", errno: -constants.errno.EDQUOT, syscall: "copyfile" }), "no space left (UNKNOWN: unknown error, copyfile)"],
+    ["an exhausted quota", quotaError("UNKNOWN", "copyfile"), "no space left (UNKNOWN: unknown error, copyfile)"],
   ])("names the cause and the fix when the copy runs into %s", async (_name, refused, cause) => {
     const file = join(dir, "db.sqlite");
     await writeFile(file, "content");

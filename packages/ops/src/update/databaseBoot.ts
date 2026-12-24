@@ -1,5 +1,6 @@
-import { copyFileSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { createFolderSync } from "@michaelthielemann/kestrel-contracts/helpers/folder";
 import { OpsError } from "../errors.ts";
 import { fixedText, literal } from "../redact.ts";
 import { answeredByAnother, LOCAL_BOOT_HINT, startLocally, type LocalStart } from "./contentMigrations.ts";
@@ -48,7 +49,7 @@ export function localBootCheck(context: () => UpdateContext): DatabaseCheck {
     if (boot === undefined) throw noLocalBoot(ctx.envName);
     const dir = ctx.workspace.path("database-check");
     rmSync(dir, { recursive: true, force: true });
-    mkdirSync(dir, { recursive: true });
+    createFolderSync(dir);
     const copy = join(dir, "db.sqlite");
     copyFileSync(database, copy);
     const report = join(dir, "boot-report.json");

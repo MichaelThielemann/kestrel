@@ -29,6 +29,7 @@ const targetPackages = ["!@michaelthielemann/kestrel-contracts", "!@michaelthiel
 const targetMessage = "A target adapter imports the core, the contracts, the kestrel-ops run that loads it, its own files, Node and its dependencies.";
 
 const BUT_THE_TEMP_DIR_HELPER = "(?!(?:\\.\\./)*test-fixtures/tempDir\\.ts$)";
+const BUT_THE_TEST_HELPERS = "(?!(?:\\.\\./)*test-fixtures/(?:tempDir|quotaError)\\.ts$)";
 const outsideThePackage = (message) => ({ regex: `^\\.\\./${BUT_THE_TEMP_DIR_HELPER}`, message });
 const aboveTheSources = (message) => ({ regex: `^\\.\\./\\.\\./${BUT_THE_TEMP_DIR_HELPER}`, message });
 
@@ -95,7 +96,7 @@ export default tseslint.config(
     files: ["packages/*/**/*.test.ts", "packages/*/__fixtures__/**/*.ts"],
     ignores: ["packages/core/**", "packages/contracts/**", "packages/cli/**"],
     rules: {
-      "no-restricted-imports": ["error", { patterns: [{ regex: `^\\.\\./${BUT_THE_TEMP_DIR_HELPER}(?!\\.\\./scripts/objectBinding\\.globalSetup\\.ts$)`, message: moduleMessage }] }],
+      "no-restricted-imports": ["error", { patterns: [{ regex: `^\\.\\./${BUT_THE_TEST_HELPERS}(?!\\.\\./scripts/objectBinding\\.globalSetup\\.ts$)`, message: moduleMessage }] }],
     },
   },
   {

@@ -1,5 +1,5 @@
-import { STATUS_OF } from "@michaelthielemann/kestrel/errors";
-import { systemErrorName } from "@michaelthielemann/kestrel/logger";
+import { isKestrelError, STATUS_OF } from "@michaelthielemann/kestrel/errors";
+import { errorCodeOf } from "@michaelthielemann/kestrel/logger";
 import { customFailure, type KestrelError } from "../errors.ts";
 import { isRecord } from "./guards.ts";
 
@@ -153,7 +153,7 @@ function isStorageReason(value: string): value is StorageReason {
 function signOf(link: object): StorageReason | undefined {
   const errcode: unknown = Reflect.get(link, "errcode");
   if (typeof errcode === "number") return BY_SQLITE_EXTENDED_RESULT.get(errcode) ?? BY_SQLITE_RESULT.get(errcode & 0xff);
-  const known = BY_CODE.get(systemErrorName(link) ?? Reflect.get(link, "code")) ?? BY_NAME.get(Reflect.get(link, "name"));
+  const known = BY_CODE.get(errorCodeOf(link)) ?? BY_NAME.get(Reflect.get(link, "name"));
   if (known !== undefined) return known;
   const metadata: unknown = Reflect.get(link, "$metadata");
   const status = isRecord(metadata) ? metadata.httpStatusCode : undefined;
@@ -178,13 +178,13 @@ export function storageReasonOf(cause: unknown): StorageReason {
 }
 
 /**
- * The message of a thrown value, or its text when it is no error. The message of a system error Node has no name for
- * says nothing about the cause; where the reason is known, its text stands in front:
+ * The message of a thrown value or of a `KestrelError`, or the text of any other value. The message of a system error
+ * Node has no name for says nothing about the cause; where the reason is known, its text stands in front:
  * `no space left (UNKNOWN: unknown error, write)`.
  */
 export function storageErrorText(thrown: unknown): string {
-  if (!(thrown instanceof Error)) return String(thrown);
-  const reason = systemErrorName(thrown) === undefined ? "storage-unknown" : storageReasonOf(thrown);
+  if (!(thrown instanceof Error)) return isKestrelError(thrown) ? thrown.message : String(thrown);
+  const reason = errorCodeOf(thrown) === Reflect.get(thrown, "code") ? "storage-unknown" : storageReasonOf(thrown);
   return reason === "storage-unknown" ? thrown.message : `${STORAGE_REASONS[reason].text} (${thrown.message})`;
 }
 

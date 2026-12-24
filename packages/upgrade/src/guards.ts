@@ -7,6 +7,12 @@ export function spaceHint(thrown: unknown, fix = STORAGE_REASONS["storage-full"]
   return storageReasonOf(thrown) === "storage-full" ? `\nhint: ${fix ?? ""}` : "";
 }
 
+/** The line with the fix below the message of any failure: its own `hint`, or the one of {@link spaceHint}. */
+export function hintLine(failure: unknown): string {
+  const hint = isRecord(failure) ? failure.hint : undefined;
+  return typeof hint === "string" ? `\nhint: ${hint}` : spaceHint(failure);
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

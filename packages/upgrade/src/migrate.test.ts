@@ -12,11 +12,13 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err } from "@michaelthielemann/kestrel/result";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { runCli } from "./cli-run.ts";
 import { importInstalled } from "./installed.ts";
 import { runMigrateStep, type MigrateReport } from "./migrate.ts";
 import type { LoadedProject, UpgradePlugin } from "./plugin.ts";
+import { quotaError } from "../../../test-fixtures/quotaError.ts";
 import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -119,14 +121,14 @@ function failingAfter(limit: number, calls: { n: number }): (method: string) => 
   };
 }
 
-function interposed<T extends object>(real: T, methods: readonly string[], fails: (method: string) => boolean): T {
+function interposed<T extends object>(real: T, methods: readonly string[], fails: (method: string) => boolean, answer: (method: string) => unknown = (method) => err(failure("TRANSIENT", `interrupted at ${method}`))): T {
   return new Proxy(real, {
     get(target, prop) {
       const value: unknown = Reflect.get(target, prop, target);
       if (typeof value !== "function") return value;
       const method = boundaryCast<(...args: unknown[]) => unknown>(value, "host").bind(target);
       if (typeof prop !== "string" || !methods.includes(prop)) return method;
-      return async (...args: unknown[]) => (fails(prop) ? err(failure("TRANSIENT", `interrupted at ${prop}`)) : method(...args));
+      return async (...args: unknown[]) => (fails(prop) ? answer(prop) : method(...args));
     },
   });
 }
@@ -402,13 +404,30 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
     for (const stop of stops) {
       const stopped = await runMigrateStep({ dbFile: copy.db, blobsDir: copy.blobs, root: PROJECT, answers: KEEP, now: () => NOW, wrap: stop.wrap });
       expect(stopped.exitCode, stop.name).toBe(2);
-      expect(stopped.error, stop.name).toContain("running migrate again continues from here");
+      expect(stopped.error, stop.name).toMatch(/running migrate again continues from here$/);
       const now = files(copy.blobs);
       for (const [path, sha] of Object.entries(original)) expect(now[path], `${stop.name}: ${path}`).toBe(sha);
     }
     const finished = await runMigrateStep({ dbFile: copy.db, blobsDir: copy.blobs, root: PROJECT, answers: KEEP, now: () => NOW });
     expect(finished.exitCode).toBe(0);
     expect(state(copy)).toEqual(expected);
+  });
+
+  it.each([
+    ["answers", (method: string) => err(storageFailure(`store: could not ${method} the file`, quotaError())), (method: string) => `store: could not ${method} the file: no space left`],
+    [
+      "throws",
+      () => {
+        throw quotaError();
+      },
+      () => "no space left (UNKNOWN: unknown error, write)",
+    ],
+  ])("names the fix below the message when the blob store %s that the quota is used up, before and during the conversion", async (_how, answer, cause) => {
+    const copy = fixtureCopy();
+    const always = (): boolean => true;
+    const full = (method: "list" | "put") => runMigrateStep({ dbFile: copy.db, blobsDir: copy.blobs, root: PROJECT, answers: KEEP, now: () => NOW, wrap: (s) => ({ db: s.db, blobs: interposed(s.blobs, [method], always, answer) }) });
+    expect(await full("list")).toEqual({ exitCode: 2, error: `${cause("list")}; nothing was converted\nhint: free space or raise the quota` });
+    expect(await full("put")).toEqual({ exitCode: 2, error: `${cause("put")}; nothing that ran before this is undone, so running migrate again continues from here\nhint: free space or raise the quota` });
   });
 
   it("answers exit code 2 and how to continue when the blob store throws, and a later run finishes the conversion", async () => {

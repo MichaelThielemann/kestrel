@@ -1,7 +1,8 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { BootInput } from "@michaelthielemann/kestrel";
+import { createFolderSync } from "@michaelthielemann/kestrel-contracts/helpers/folder";
 import { describeThrown } from "./thrown.ts";
 
 const PERSISTENCE_SQLITE = "@michaelthielemann/kestrel-persistence-sqlite";
@@ -44,7 +45,7 @@ export function copyDatabase(source: string, target: string): void {
 }
 
 function copyCompacted(from: string, target: string): void {
-  mkdirSync(dirname(target), { recursive: true });
+  createFolderSync(dirname(target));
   const aside = mkdtempSync(join(dirname(target), ".source-"));
   try {
     const copy = join(aside, "source.db");

@@ -5,7 +5,7 @@ import { err, isErr, type Result } from "@michaelthielemann/kestrel/result";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { runShapeMigrations, type ModuleRun } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
-import { errorText, isRecord } from "./guards.ts";
+import { errorText, hintLine, isRecord } from "./guards.ts";
 import { importInstalled } from "./installed.ts";
 import type { UpgradePlugin } from "./plugin.ts";
 import { CONSISTENT_COPY_HINT, quickCheck } from "./quickCheck.ts";
@@ -70,12 +70,11 @@ async function blobstoreOf(root: string): Promise<BlobstoreFilesystemModule | un
   return isRecord(mod) && typeof mod.createBlobstoreFilesystem === "function" ? boundaryCast<BlobstoreFilesystemModule>(mod, "host") : undefined;
 }
 
-async function guarded<T>(task: () => Promise<Result<T, { message: string }>>): Promise<Result<T, string>> {
+async function guarded<T>(task: () => Promise<Result<T, unknown>>): Promise<Result<T, unknown>> {
   try {
-    const result = await task();
-    return isErr(result) ? err(result.error.message) : result;
+    return await task();
   } catch (thrown) {
-    return err(errorText(thrown));
+    return err(thrown);
   }
 }
 
@@ -244,7 +243,7 @@ export async function runMigrateStep(options: MigrateStepOptions): Promise<Migra
     const shared = { storages, db, blobs, blobWrites: true, ...(options.answers === undefined ? {} : { answers: options.answers }), ...(options.now === undefined ? {} : { now: options.now }) };
     if (options.plan !== true) {
       const preview = await guarded(() => runShapeMigrations({ ...shared, apply: false }));
-      if (isErr(preview)) return { exitCode: 2, error: `${preview.error}; nothing was converted` };
+      if (isErr(preview)) return { exitCode: 2, error: `${errorText(preview.error)}; nothing was converted${hintLine(preview.error)}` };
       const unknown = unknownSanitizer(preview.value.modules, project);
       if (unknown !== undefined) return { exitCode: 2, error: `${unknown}; nothing was converted` };
       const nowhere = originalsNowhere(preview.value.modules) && (await holdsNothingUnder(stores.blobs, convertsTo));
@@ -253,7 +252,7 @@ export async function runMigrateStep(options: MigrateStepOptions): Promise<Migra
       if (checked.note !== undefined) notes.push(checked.note);
     }
     const run = await guarded(() => runShapeMigrations({ ...shared, apply: options.plan !== true }));
-    if (isErr(run)) return { exitCode: 2, error: `${run.error}; nothing that ran before this is undone, so running migrate again continues from here` };
+    if (isErr(run)) return { exitCode: 2, error: `${errorText(run.error)}; nothing that ran before this is undone, so running migrate again continues from here${hintLine(run.error)}` };
     if (options.plan === true) {
       const nowhere = originalsNowhere(run.value.modules) && (await holdsNothingUnder(stores.blobs, convertsTo));
       const checked = missingOriginals(run.value.modules, options.answers, { blobsDir, prefix: convertsTo, nowhere, originalsGone: options.originalsGone === true });

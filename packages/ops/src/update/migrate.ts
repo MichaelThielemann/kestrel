@@ -1,10 +1,11 @@
-import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { createFolderSync } from "@michaelthielemann/kestrel-contracts/helpers/folder";
 import { runShapeMigrations, STORAGE_VERSIONS, type BlobOps, type ModuleRun, type ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { readManifest } from "../backup.ts";
 import { OpsError } from "../errors.ts";
@@ -149,7 +150,7 @@ export async function migrateCopy(ctx: UpdateContext, input: MigrateInput): Prom
   if (manifest.db === null) throw new OpsError(`the cutover backup ${input.cutoverBackup} holds no database, so there is nothing to migrate from`, 1, input.cutoverBackup);
   const data = await ctx.backups.get(ctx.location + keys.db(manifest.id));
   if (data === null || sha256(data) !== manifest.db.sha256) throw new OpsError(`the cutover backup ${input.cutoverBackup}: db.sqlite is ${data === null ? "missing" : "damaged: it differs from its manifest"}`, 1, "db.sqlite");
-  mkdirSync(dirname(outFile), { recursive: true });
+  createFolderSync(dirname(outFile));
   for (const file of [outFile, cutover]) for (const suffix of ["", "-wal", "-shm", "-journal", ".instance", ".instance-lock", ".instance-lock.info"]) rmSync(file + suffix, { force: true });
   writeFileSync(cutover, data, { mode: 0o600 });
   copyFileSync(cutover, outFile);

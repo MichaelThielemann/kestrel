@@ -761,7 +761,8 @@ section and later are checked against the rule reference.
   `STORAGE_REASONS`), builds the failure a store answers (`storageFailure`), gives the message of an error with its cause
   where Node has no name for it (`storageErrorText`) and says whether a failed write left nothing behind (`wroteNothing`).
   `helpers/entry-failure` runs a loop over entries (`createEntryLoop`, with `countWrites` and `causedOutsideEntry`): it
-  goes on past one entry a store refuses and halts when the store refuses the next one too.
+  goes on past one entry a store refuses and halts when the store refuses the next one too. `helpers/folder` creates a
+  folder with the missing ones above it (`createFolder`, `createFolderSync`) and names the cause when it cannot.
   `createFakeBlobstore` fails every call after `failWith(cause)` until `recover()`.
 - `delivery-static`: the outcome of an export in `delivery.readStaleStatus` has `reason`, and an export that stops on an
   unexpected error is recorded as failed, where the last success stayed.
@@ -793,8 +794,8 @@ section and later are checked against the rule reference.
 - `events-queue`: an entry of `events.listDead` has `requestId` and `failure`, with `runId`, `step`, `code` and `reason` of
   the event run that failed last. The new nullable column `failure` of `events_queue` keeps it; a dead letter of an
   earlier release has none.
-- `core`: `systemErrorName(error)` of `@michaelthielemann/kestrel/logger` answers the name the system has for an error
-  number that Node has none for, such as `EDQUOT`.
+- `core`: `errorCodeOf(error)` of `@michaelthielemann/kestrel/logger` answers the `code` of an error, and the name the
+  system has, such as `EDQUOT`, for an error number that Node has no name for.
 - `core`: `errorData(error)` gives the log keys of a failure, with the texts of its causes, for a module's own lines.
   `logHttpCrash()` writes the line `http handler failed`, which `kestrel-h3` now writes too.
 - `core`: `runEnd` of a run observer says in `retryable` whether a failed run can succeed without a change.
@@ -1624,15 +1625,19 @@ section and later are checked against the rule reference.
 
 - `contracts`, `core`, `blobstore-filesystem`, `backup-blobstore`, `replication-sqlite`, `cli`, `upgrade`, `ops`: a write
   over a disk quota is recognized. Node has no name for this error and reports `UNKNOWN: unknown error, write` or
-  `Unknown system error -122`, so `ops` said `cause unknown`, the other tools printed that text alone, and
+  `Unknown system error` with a number, so `ops` said `cause unknown`, the other tools printed that text alone, and
   `blobstore/filesystem` and the restore of a backup or a replica threw, which ended the call with 500. The cause is now
   `storage-full` with the hint `free space or raise the quota`: a call that writes ends with 503 `TRANSIENT`, and the tools
   say `no space left`. A log line shows the `code` as `EDQUOT`, and a module that runs into the quota at the start is
   reported with `(EDQUOT)` behind the message.
+- `blobstore-filesystem`, `backup-blobstore`, `persistence-sqlite`, `replication-sqlite`, `media-default`,
+  `images-default`, `cli`, `upgrade`, `ops`: a folder that an exhausted quota, a read-only mount or a failing disk keeps
+  from being created is reported with that cause. Node says `ENOENT: no such file or directory` for each of them, so an
+  upload into a new folder ended with `bucket or folder missing` and the advice to create it.
 - `blobstore-filesystem`: every error number of the system answers `TRANSIENT`, also one Node has no name for, where the
   call threw.
 - `upgrade`: `check`, `fix`, `data` and `migrate` name the fix below the message when the disk is full or the quota is used
-  up while they write their copies.
+  up. `migrate` also names the fix of every other error that the database or the blob store answers with one.
 - `ops`: when SQLite cannot write the compact copy of a database, which it also reports for an exhausted quota, the hint
   names free space, the quota and the disk.
 - `media-default`: a delete whose row is gone counts as done when the store then refuses to list or remove the files left

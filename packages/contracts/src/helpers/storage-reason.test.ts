@@ -26,7 +26,7 @@ describe("storageReasonOf", () => {
     ["storage-full", "EDQUOT", errorWith({ code: "EDQUOT" })],
     ["storage-full", "an exhausted quota, which Node reports as UNKNOWN", quotaError()],
     ["storage-full", "an exhausted quota, which Node reports by its number", quotaError("numbered")],
-    ["storage-full", "an exhausted quota without a code", errorWith({ errno: QUOTA_ERRNO })],
+    ["storage-unknown", "the number of an exhausted quota without a code", errorWith({ errno: QUOTA_ERRNO })],
     ["storage-full", "SQLITE_FULL", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 13 })],
     ["storage-full", "QuotaExceeded", answer("QuotaExceeded", 403)],
     ["storage-full", "a 507", answer("XMinioStorageFull", 507)],
@@ -141,6 +141,11 @@ describe("storageErrorText", () => {
   it("puts the cause in front of a message that names none", () => {
     expect(storageErrorText(quotaError())).toBe("no space left (UNKNOWN: unknown error, write)");
     expect(storageErrorText(quotaError("numbered", "open 'a.txt'"))).toBe(`no space left (Unknown system error ${QUOTA_ERRNO}: Unknown system error ${QUOTA_ERRNO}, open 'a.txt')`);
+  });
+
+  it("answers the message of a failure a module returned", () => {
+    expect(storageErrorText(storageFailure("store: could not write the file", quotaError()))).toBe("store: could not write the file: no space left");
+    expect(storageErrorText(failure("NOT_FOUND", "no backup at backups/kestrel.db"))).toBe("no backup at backups/kestrel.db");
   });
 
   it("keeps the message of every other error, and the text of what is none", () => {

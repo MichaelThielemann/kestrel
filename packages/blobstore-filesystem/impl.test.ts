@@ -1,19 +1,17 @@
 import { chmod, lstat, mkdir, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import type * as FsPromises from "node:fs/promises";
-import { constants } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { afterAll, afterEach, describe, it, expect, vi } from "vitest";
 import { blobstoreContractTests } from "@michaelthielemann/kestrel-contracts/blobstore.contract.test";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { assertKey, createBlobstoreFilesystem } from "./impl.ts";
+import { quotaError, quotaMkdirError } from "../../test-fixtures/quotaError.ts";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof FsPromises>();
   return { ...actual, mkdir: vi.fn(actual.mkdir), writeFile: vi.fn(actual.writeFile), readdir: vi.fn(actual.readdir), stat: vi.fn(actual.stat), lstat: vi.fn(actual.lstat) };
 });
-
-const quotaErrors = ["UNKNOWN", `Unknown system error ${-constants.errno.EDQUOT}`].map((code) => Object.assign(new Error(`${code}: over the quota`), { code, errno: -constants.errno.EDQUOT, syscall: "write" }));
 
 const roots: string[] = [];
 const fresh = async () => {
@@ -103,12 +101,31 @@ describe("blobstore/filesystem", () => {
     expect(error.cause).toMatchObject({ message: 'write "a.txt"', cause });
   });
 
-  it.each(quotaErrors)("answers an exhausted quota as a full storage ($code)", async (cause) => {
+  it.each(["UNKNOWN", "numbered"] as const)("answers an exhausted quota as a full storage (%s)", async (kind) => {
     const store = createBlobstoreFilesystem({ root: await fresh() });
+    const cause = quotaError(kind);
     vi.mocked(writeFile).mockRejectedValueOnce(cause);
     const error = expectErr(await store.put("a.txt", new Uint8Array([1])), "TRANSIENT");
     expect(error).toMatchObject({ message: "blobstore/filesystem: could not write the file: no space left", retryable: false, details: { reason: "storage-full" }, hint: "free space or raise the quota" });
     expect(error.cause).toMatchObject({ message: 'write "a.txt"', cause });
+  });
+
+  it("answers an exhausted quota as a full storage when it keeps the folder of the file from being created", async () => {
+    const root = await fresh();
+    const store = createBlobstoreFilesystem({ root });
+    expectOk(await store.put("a.txt", new Uint8Array([1])));
+    const real = vi.mocked(mkdir).getMockImplementation() ?? mkdir;
+    vi.mocked(mkdir).mockImplementation(async (path, options) => {
+      throw quotaMkdirError(String(path), options);
+    });
+    try {
+      for (const [action, call] of [["write", () => store.put("new/b.txt", new Uint8Array([1]))], ["move", () => store.move("a.txt", "new/a.txt")]] as const) {
+        expect(expectErr(await call(), "TRANSIENT"), action).toMatchObject({ message: `blobstore/filesystem: could not ${action} the file: no space left`, retryable: false, details: { reason: "storage-full" }, hint: "free space or raise the quota" });
+      }
+    } finally {
+      vi.mocked(mkdir).mockImplementation(real);
+    }
+    expect(expectOk(await store.list("")).map((info) => info.key)).toEqual(["a.txt"]);
   });
 
   it("answers an error number nobody has a name for with the reason storage-unknown", async () => {

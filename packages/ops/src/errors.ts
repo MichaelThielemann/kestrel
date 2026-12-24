@@ -90,8 +90,7 @@ export function describeFailure(error: unknown, what?: string): string {
 }
 
 function textOf(cause: unknown): string {
-  if (isKestrelError(cause)) return cause.message;
-  if (!(cause instanceof Error)) return String(cause);
+  if (!(cause instanceof Error)) return storageErrorText(cause);
   if (cause.message !== "") return cause.message;
   const code: unknown = Reflect.get(cause, "code");
   return typeof code === "string" ? code : cause.name;
@@ -99,5 +98,5 @@ function textOf(cause: unknown): string {
 
 /** The message of a caught value, as `storageErrorText` of kestrel-contracts answers it; one without a message is named by its code or its name. */
 export function messageOf(cause: unknown): string {
-  return cause instanceof Error && cause.message !== "" ? storageErrorText(cause) : textOf(cause);
+  return cause instanceof Error && cause.message === "" ? textOf(cause) : storageErrorText(cause);
 }

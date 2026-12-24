@@ -1,6 +1,5 @@
-import { rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import type * as FsPromises from "node:fs/promises";
-import { constants } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -10,17 +9,16 @@ import { isErr } from "@michaelthielemann/kestrel/result";
 import blobstoreS3 from "@michaelthielemann/kestrel-blobstore-s3";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { blobstoreStandIn, providesBlobstore } from "./blobstoreStandIn.ts";
+import { quotaError, quotaMkdirError } from "../../../test-fixtures/quotaError.ts";
 import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof FsPromises>();
-  return { ...actual, writeFile: vi.fn(actual.writeFile) };
+  return { ...actual, mkdir: vi.fn(actual.mkdir), writeFile: vi.fn(actual.writeFile) };
 });
 
 const FAKE_DEPS = boundaryCast<Deps>({}, "host");
 const VALID_S3_CONFIG = { bucket: "prod", region: "eu-west-1", accessKeyId: "x", secretAccessKey: "y" };
-
-const quotaErrors = ["UNKNOWN", `Unknown system error ${-constants.errno.EDQUOT}`].map((code) => Object.assign(new Error(`${code}: over the quota`), { code, errno: -constants.errno.EDQUOT, syscall: "write" }));
 
 let dir: string;
 beforeEach(async () => {
@@ -81,10 +79,21 @@ describe("blobstoreStandIn", () => {
     expect(isErr(moved) && moved.error.message).toBe(`blobstore stand-in: could not move "${long}": cause unknown (ENAMETOOLONG)`);
   });
 
-  it.each(quotaErrors)("names an exhausted quota as the system does ($code)", async (cause) => {
+  it.each(["UNKNOWN", "numbered"] as const)("names an exhausted quota as the system does (%s)", async (kind) => {
     const mod = blobstoreStandIn("blobstore/s3", dir, blobstoreS3.configSchema);
     const store = boundaryCast<Blobstore>(await mod.setup(VALID_S3_CONFIG, FAKE_DEPS), "host");
-    vi.mocked(writeFile).mockRejectedValueOnce(cause);
+    vi.mocked(writeFile).mockRejectedValueOnce(quotaError(kind));
+    const written = await store.put("media/a.png", new Uint8Array([1]));
+    expect(isErr(written) && written.error.message).toBe('blobstore stand-in: could not write "media/a.png": no space left (EDQUOT)');
+  });
+
+  it("names an exhausted quota that keeps the folder of a file from being created", async () => {
+    const mod = blobstoreStandIn("blobstore/s3", dir, blobstoreS3.configSchema);
+    const store = boundaryCast<Blobstore>(await mod.setup(VALID_S3_CONFIG, FAKE_DEPS), "host");
+    const refused = async (path: Parameters<typeof mkdir>[0], options: Parameters<typeof mkdir>[1]): Promise<never> => {
+      throw quotaMkdirError(String(path), options);
+    };
+    vi.mocked(mkdir).mockImplementationOnce(refused).mockImplementationOnce(refused);
     const written = await store.put("media/a.png", new Uint8Array([1]));
     expect(isErr(written) && written.error.message).toBe('blobstore stand-in: could not write "media/a.png": no space left (EDQUOT)');
   });

@@ -1,9 +1,9 @@
-import { constants } from "node:os";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { describe, expect, it } from "vitest";
 import { describeFailure, messageOf, notesOf, OpsError } from "./errors.ts";
+import { quotaError } from "../../../test-fixtures/quotaError.ts";
 
-const overQuota = Object.assign(new Error("UNKNOWN: unknown error, write"), { code: "UNKNOWN", errno: -constants.errno.EDQUOT, syscall: "write" });
+const overQuota = quotaError();
 
 describe("OpsError", () => {
   it("keeps the fix, the program output and the cause beside the message", () => {

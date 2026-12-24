@@ -1,5 +1,6 @@
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync } from "node:fs";
 import { failure, err, isErr } from "@michaelthielemann/kestrel-contracts/errors";
+import { createFolderSync } from "@michaelthielemann/kestrel-contracts/helpers/folder";
 import { runShapeMigrations, type BlobOps } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { describeFailure, messageOf, OpsError } from "../errors.ts";
 import { MemoryBucket, memoryStore } from "../memoryStore.ts";
@@ -178,7 +179,7 @@ async function rehearse(ctx: UpdateContext, plan: UpdatePlan, copy: string, opti
   checks.push(await timed("database-check", () => rehearseDatabase(ctx, database)).catch(thrown("database-check")));
   if (plan.content.length > 0) {
     const blobsDir = ctx.workspace.path("rehearsal-blobs");
-    mkdirSync(blobsDir, { recursive: true });
+    createFolderSync(blobsDir);
     checks.push(
       await timed("content", async (): Promise<RehearsalCheck> => {
         const result = await runContentMigrations(ctx, { database, blobsDir, expected: plan.content });

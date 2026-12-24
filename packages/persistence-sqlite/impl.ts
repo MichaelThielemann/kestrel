@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { AtomicOutcome, AtomicScopeInfo, AtomicVerdict } from "@michaelthielemann/kestrel/atomic";
@@ -8,6 +8,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { createFolderSync } from "@michaelthielemann/kestrel-contracts/helpers/folder";
 import { checkedIndexes, checkedRetiredFields, fieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/persistence";
 import { STORAGE_REASONS, type StorageReason } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import type { CollectionOptions, Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -83,7 +84,7 @@ export interface PersistenceSqliteDeps {
 
 export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteDeps = {}): PersistenceSqlite {
   const logger = deps.logger ?? silentLogger;
-  if (config.file !== ":memory:") mkdirSync(dirname(config.file), { recursive: true });
+  if (config.file !== ":memory:") createFolderSync(dirname(config.file));
   const db = new DatabaseSync(config.file);
   db.exec("PRAGMA journal_mode = WAL");
   db.exec(`PRAGMA busy_timeout = ${Math.trunc(config.busyTimeoutMs ?? 5000)}`);
@@ -411,7 +412,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     snapshot(file) {
       const run = () => {
         try {
-          mkdirSync(dirname(file), { recursive: true });
+          createFolderSync(dirname(file));
           rmSync(file, { force: true });
           db.prepare("VACUUM INTO ?").run(file);
         } catch (cause) {

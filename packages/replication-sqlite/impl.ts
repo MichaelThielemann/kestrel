@@ -1,11 +1,12 @@
 import type { ReplicationNote } from "./noteCodes.ts";
 export { readSiteId, siteMarkerKey } from "./siteMarker.ts";
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, openSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { isDatabaseSaved } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
+import { createFolderSync } from "@michaelthielemann/kestrel-contracts/helpers/folder";
 import { markPreparedRestore, preparedRestoreFiles } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import { storageFailure, storageReasonOf, wroteNothing } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -374,9 +375,9 @@ export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target:
     checks,
   );
   if (isErr(applying)) return applying;
-  mkdirSync(dirname(outFile), { recursive: true });
   const part = partFile(outFile);
   try {
+    createFolderSync(dirname(outFile));
     writeDurably(part, image);
     const verdict = checkImage(part);
     if (verdict !== "ok") {
@@ -528,13 +529,12 @@ const SYNC_ENDED = "replication/sqlite: the sync ended early";
 const COPY_BACK_ROUNDS = 4;
 const COPY_BACK_BYTES = 8 * 1024 * 1024;
 
-
 export function createReplicationSqlite(config: Config, store: Blobstore, now: () => number = Date.now, options: ReplicationOptions = {}): Replication {
   const listing = createListingCache(store, config.prefix, now, (counted) => listPoints(counted, config.prefix));
   const blobs = listing.blobs;
   const copyBackBytes = options.copyBackBytes ?? COPY_BACK_BYTES;
   if (Number.isNaN(copyBackBytes) || copyBackBytes < 0) throw new RangeError(`replication/sqlite: copyBackBytes is ${String(copyBackBytes)}, but has to be 0 or more`);
-  mkdirSync(dirname(resolve(config.file)), { recursive: true });
+  createFolderSync(dirname(resolve(config.file)));
   const file = databasePath(config.file);
   const walFile = `${file}-wal`;
   const staged = restoreMarker(resolve(config.file));

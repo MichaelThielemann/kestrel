@@ -1,10 +1,11 @@
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { ZodTypeAny } from "zod";
 import type { ModuleDefinition } from "@michaelthielemann/kestrel";
 import { failure } from "@michaelthielemann/kestrel/errors";
-import { systemErrorName } from "@michaelthielemann/kestrel/logger";
+import { errorCodeOf } from "@michaelthielemann/kestrel/logger";
 import { err, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { createFolder } from "@michaelthielemann/kestrel-contracts/helpers/folder";
 import { STORAGE_REASONS, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { BLOBSTORE, type BlobInfo, type Blobstore, type BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 
@@ -17,8 +18,8 @@ function isEnoent(cause: unknown): boolean {
 }
 
 function refused(action: string, cause: unknown): Result<never, BlobstoreError> {
-  const name = systemErrorName(cause) ?? (isErrno(cause) ? cause.code : undefined);
-  return err(failure("TRANSIENT", `blobstore stand-in: could not ${action}: ${STORAGE_REASONS[storageReasonOf(cause)].text}${name === undefined ? "" : ` (${name})`}`, { cause }));
+  const code = errorCodeOf(cause);
+  return err(failure("TRANSIENT", `blobstore stand-in: could not ${action}: ${STORAGE_REASONS[storageReasonOf(cause)].text}${code === undefined ? "" : ` (${code})`}`, { cause }));
 }
 
 function createStandInBlobstore(root: string): Blobstore {
@@ -27,7 +28,7 @@ function createStandInBlobstore(root: string): Blobstore {
     async put(key, data) {
       const path = pathOf(key);
       try {
-        await mkdir(dirname(path), { recursive: true });
+        await createFolder(dirname(path));
         await writeFile(path, data);
         return ok();
       } catch (cause) {
@@ -55,7 +56,7 @@ function createStandInBlobstore(root: string): Blobstore {
         return refused(`move ${JSON.stringify(from)}`, cause);
       }
       const target = pathOf(to);
-      await mkdir(dirname(target), { recursive: true });
+      await createFolder(dirname(target));
       await rename(source, target);
       return ok();
     },
@@ -96,7 +97,7 @@ export function blobstoreStandIn(name: string, scratchDir: string, configSchema:
     configSchema,
     async setup() {
       const root = join(scratchDir, "sandbox", "blobstore-standin");
-      await mkdir(root, { recursive: true });
+      await createFolder(root);
       return createStandInBlobstore(root);
     },
   };

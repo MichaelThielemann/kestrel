@@ -1,6 +1,6 @@
 import { causeChain, isError, memberOf, stringMember } from "./causes.ts";
 import { isKestrelError } from "./errors.ts";
-import { systemErrorName } from "./systemError.ts";
+import { errorCodeOf } from "./errorCode.ts";
 
 /** What a log line says about a failure, read along its `cause` chain from the outside in. */
 export interface ErrorData extends Record<string, unknown> {
@@ -48,11 +48,11 @@ export function thrownName(thrown: unknown): string {
   return isError(thrown) ? limited(stringMember(thrown, "name") || "Error", NAME_LIMIT) : typeof thrown;
 }
 
-/** The message of a thrown `Error` with the {@link systemErrorName} where it has one, or the text of any other thrown value. */
+/** The message of a thrown `Error`, with the name of the system behind it where Node has none for the error number, or the text of any other thrown value. */
 export function thrownMessage(thrown: unknown): string {
   if (!(thrown instanceof Error)) return String(thrown);
-  const name = systemErrorName(thrown);
-  return name === undefined ? thrown.message : `${thrown.message} (${name})`;
+  const code = errorCodeOf(thrown);
+  return code === undefined || code === stringMember(thrown, "code") ? thrown.message : `${thrown.message} (${code})`;
 }
 
 /** The stack of an `Error` with its message and itself cut to a bounded length. */
@@ -71,7 +71,7 @@ function errorText(error: Error, depth: number): string {
   const members = depth < MEMBER_DEPTH ? membersOf(error).map((member) => textOf(member, depth + 1)).join("; ") : "";
   const text = [stringMember(error, "message") ?? "", members].filter((part) => part !== "").join(": ") || thrownName(error);
   const request = stringMember(memberOf(error, "$metadata"), "requestId");
-  return withKnown(limited(text), [systemErrorName(error) ?? stringMember(error, "code"), request === undefined ? undefined : `request ${request}`]);
+  return withKnown(limited(text), [errorCodeOf(error), request === undefined ? undefined : `request ${request}`]);
 }
 
 function objectText(value: object): string {

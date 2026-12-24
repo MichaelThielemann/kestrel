@@ -115,4 +115,10 @@ describe("project-specific ESLint rules", () => {
     expect(messagesByFile.has(file)).toBe(true);
     expect((messagesByFile.get(file) ?? []).filter((m) => m.ruleId === "no-restricted-imports")).toEqual([]);
   });
+
+  it("lets a test of a module import the quota errors, and no shipped file", () => {
+    const refused = (file: string) => messagesByFile.get(file)?.filter((m) => m.ruleId === "no-restricted-imports").map((m) => m.message.split(" import ")[0]);
+    expect(refused("packages/some-module/quota-error.test.ts")).toEqual([]);
+    expect(refused("packages/some-module/src/shipped-quota-error-import.ts")).toEqual([expect.stringContaining("test-fixtures/quotaError.ts")]);
+  });
 });

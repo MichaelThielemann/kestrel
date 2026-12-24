@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from "node:fs";
+import { readFileSync, rmSync, statSync, writeFileSync, type Stats } from "node:fs";
 import { hostname } from "node:os";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -7,6 +7,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { heartbeatLockFile, instanceLockFile, type InstanceLock, type InstanceLockOptions } from "@michaelthielemann/kestrel/instanceLock";
+import { createFolderSync } from "./folder.ts";
 
 interface HolderRecord {
   instanceId: string;
@@ -142,7 +143,7 @@ function infoPath(lockPath: string): string {
 function take(file: string, lockPath: string, opts: InstanceLockOptions): Holder {
   const legacy = heartbeatLockFile(file);
   if (legacy !== undefined) refuseHeartbeatLock(file, legacy, opts);
-  mkdirSync(dirname(lockPath), { recursive: true });
+  createFolderSync(dirname(lockPath));
   const { connection, identity } = lockExclusively(file, lockPath, opts);
   const record: HolderRecord = { instanceId: randomUUID(), pid: process.pid, host: hostname(), startedAt: new Date().toISOString() };
   writeFileSync(infoPath(lockPath), JSON.stringify(record));
