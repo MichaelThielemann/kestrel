@@ -70,7 +70,7 @@ describe.concurrent("Ctrl-C in the terminal while a program of the platform runs
     });
     const goesOn = `update resume --env prod --run ${swap?.runId} continues the run, update abort --env prod --run ${swap?.runId} ends it\n`;
     expect(swap).toMatchObject({ code: 1, state: "down", app: "STOPPED", release: "6.0.0" });
-    expect(swap?.output).toContain(`error: interrupted by SIGINT; the app is stopped, and what the app saves after a start by hand is lost once the run goes on; ${goesOn}`);
+    expect(swap?.output).toContain(`error: interrupted by SIGINT; the app is stopped, and a start by hand keeps the run from going on; ${goesOn}`);
     expect(swap?.output).not.toContain("rolling back");
     expect(start).toMatchObject({ code: 1, state: "verifying", app: "STOPPED", release: "6.0.1" });
     expect(start?.output).toContain(`error: interrupted by SIGINT; the new release may be starting and is not verified; ${goesOn}`);

@@ -2,7 +2,7 @@ import { readManifest } from "../backup.ts";
 import { messageOf, notesOf } from "../errors.ts";
 import { failureOf, READY_HINT, recordQuietly, startTarget } from "../context.ts";
 import { Interrupted } from "../interrupt.ts";
-import { cutPlacement, placedByUpdate } from "../placements.ts";
+import { placedByRun } from "../placements.ts";
 import { confirm } from "../questions.ts";
 import { stableGenerations } from "../replica.ts";
 import { releaseUnfinishedBackups, releaseUpdatePin } from "./cleanup.ts";
@@ -25,7 +25,7 @@ async function placedAfterCutover(ctx: UpdateContext, run: UpdateRun): Promise<b
   const source = manifest?.source.generation ?? null;
   if (source === null || run.records.some((r) => r.step === "re-promote" && r.state === "done")) return true;
   for (const { name } of await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)) {
-    if (name > source && ((await placedByUpdate(ctx, name)) || (await cutPlacement(ctx, name)))) return true;
+    if (name > source && (await placedByRun(ctx, name, run.cutoverBackup))) return true;
   }
   return false;
 }

@@ -1085,15 +1085,18 @@ of the Kestrel version the seal names, or, when the seal names none, neither, wi
 migration starts again from the cutover backup, a promotion whose generation is no longer the newest is refused, after `promote` it swaps and starts, after `start` it verifies. A rollback that
 ended before it stopped the app goes through the checks, the stop, the `rollback-accepted` question and the `pre-restore`
 backup of `update rollback` first; one that ended after the stop and before it started the previous release runs again
-from its first step, and goes through the same question and backup when the app was started by hand since. Only an app
-that was also stopped by hand, before its first sync and without its teardown, leaves no trace: what was saved on it is
-lost with that stop, and no message can name it. A rollback that already started the
-previous release on the promoted cutover state is not promoted again while the app runs that release: `update
-resume` waits for its readiness and verifies it again, and when that still fails it refuses with exit 1 and leaves the release
-running, so what editors wrote on it since stays. When the app is stopped, its instance has crashed or it runs other
-code, the rollback runs again through the same stop, question and `pre-restore` backup as `update rollback`, which
-compare the stopped replica with the generation that rollback promoted. `update rollback` and `update abort` on such a
-run make the same comparison.
+from its first step, and goes through the same question and backup when the app was started by hand since. A deploy
+that ended before it started its release does not go on then, and an automatic rollback does not begin: `update resume`
+refuses and names the command that `update status` shows as well. Before the promotion that is `update abort`, which
+keeps what was saved on that app and ends the run, also when a rollback began and promoted nothing yet; after it, it is
+`update rollback`, which asks and takes the backup. Only an app that was also stopped by hand, before its first sync
+and without its teardown, leaves no trace: what was saved on it is lost with that stop, and no message can name it. A
+rollback that already started the previous release on the promoted cutover state is not promoted again while the app
+runs that release: `update resume` waits for its readiness and verifies it again, and when that still fails it refuses
+with exit 1 and leaves the release running, so what editors wrote on it since stays. When the app is stopped, its
+instance has crashed or it runs other code, the rollback runs again through the same stop, question and `pre-restore`
+backup as `update rollback`, which compare the stopped replica with the generation that rollback promoted. `update
+rollback` and `update abort` on such a run make the same comparison.
 A run whose failed verification is recorded but whose rollback did not begin, and a deploy
 whose step after the stop failed before its automatic rollback began, go through that stop, question and
 `pre-restore` backup too and are rolled back; a halted run is verified again, and a verified run whose retire did

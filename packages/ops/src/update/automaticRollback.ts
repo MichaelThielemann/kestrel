@@ -1,5 +1,6 @@
 import { readManifest } from "../backup.ts";
 import { readReplica, type ReplicaCheck } from "../beforeStop.ts";
+import { failureOf } from "../context.ts";
 import { describeFailure, messageOf, OpsError } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
 import { fixedText, literal } from "../redact.ts";
@@ -10,6 +11,7 @@ import { readUpdateRun } from "./journal.ts";
 import { outcomeOf } from "./outcome.ts";
 import { previousReleaseStart, startedPrevious } from "./previousStart.ts";
 import { replicaLag } from "./replicaLag.ts";
+import { byHandText, endedOnlyBy } from "./startedByHand.ts";
 import { stoppedAfterRollback } from "./status.ts";
 import { UPDATE_EXIT, type RollbackResult, type UpdateContext, type UpdateOutcome, type UpdatePhase, type UpdateRun, type VerifyResult } from "./types.ts";
 import { rowsOf, type Written } from "./written.ts";
@@ -147,7 +149,7 @@ async function heldOrNull(ctx: UpdateContext, failed: FailedRun): Promise<Rollba
 
 async function unfinished(ctx: UpdateContext, failed: FailedRun, run: UpdateRun, cause: unknown, held: string): Promise<UpdateOutcome> {
   const scope = scopeOf(ctx);
-  const lost = newReleaseStart(run) === null ? literal("what the app saves after a start by hand is lost once the run goes on") : literal("once the run goes on, it asks before it discards what the app saves after a start by hand");
+  const lost = literal("once the run goes on, it asks before it discards what the app saves after a start by hand");
   if (isClockRefusal(cause)) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`${failed.what}, and the automatic rollback stopped before it changed anything: ${messageOf(cause)}; the app stays stopped, and ${lost}; update resume ${scope} rolls back from a machine whose clock is within ${MAX_SKEW_MS / 1000} s of the store's${run.promoted === null ? fixedText`, update abort ${scope} starts the previous release on the unchanged replica` : literal("")}${held}`, cause);
   const attempt = await readUpdateRun(ctx, ctx.run.id).catch(() => null);
   const reached = attempt === null ? "none" : previousReleaseStart(attempt);
@@ -167,7 +169,7 @@ async function unfinished(ctx: UpdateContext, failed: FailedRun, run: UpdateRun,
  * once it is stopped, and takes a `pre-restore` backup. Otherwise the run is held, without a stop or with the release
  * started again: it reads `halted` and ends with exit 1. Exit 3 once the cutover state is back, with what was discarded
  * and the backup in the message. Exit 1 when the rollback did not finish or had no previous droplet to start, so the app
- * stays stopped.
+ * stays stopped, and when it did not begin because the app was started by hand ({@link endedOnlyBy}).
  */
 export async function rollBackAutomatically(ctx: UpdateContext, failed: FailedRun): Promise<UpdateOutcome> {
   const { what, phase } = failed;
@@ -200,9 +202,11 @@ export async function rollBackAutomatically(ctx: UpdateContext, failed: FailedRu
   }
   let ended: RollbackResult["ended"];
   try {
+    const ends = await endedOnlyBy(ctx, run);
+    if (ends !== null) return await outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`${what}, and the automatic rollback did not begin: ${byHandText(run, ends)}`);
     ended = (await ctx.steps.rollback(ctx, run, { kind: "automatic", failure: failed.failure })).ended;
-  } catch (cause) {
-    return unfinished(ctx, failed, run, cause, held);
+  } catch (caught) {
+    return unfinished(ctx, failed, run, await failureOf(ctx, caught), held);
   }
   if (ended === "stopped") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`${stoppedAfterRollback(ctx, what, run.versions?.from ?? null)}${kept}`);
   return outcomeOf(ctx, UPDATE_EXIT.rolledBack, run.cutoverBackup === null ? fixedText`${what} before its cutover backup; nothing was promoted, and the previous release runs again on the unchanged replica` : fixedText`${what}; rolled back to the cutover state${kept}`);

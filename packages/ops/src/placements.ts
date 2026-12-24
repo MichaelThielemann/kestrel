@@ -44,9 +44,17 @@ export async function placedByUpdate(ctx: Pick<OpsContext, "app" | "env">, gener
   return typeof origin === "object" && origin !== null && Reflect.get(origin, "kind") === "upgrade";
 }
 
-/** Whether a placement of `generation` was cut off before its `origin.json`. Only a placement names a generation by its time alone, and no runtime from 6 on starts on such a one without that file. */
-export async function cutPlacement(ctx: Pick<OpsContext, "app" | "env">, generation: string): Promise<boolean> {
-  return namedByTimeAlone(generation) && (await ctx.app.get(markerKey(ctx.env.app.replicaPrefix, generation, "origin"))) === null;
+/**
+ * Whether an update run with the cutover backup `cutoverBackup` placed `generation`: the release it promoted, that
+ * backup again, or a placement cut off before its `origin.json`. Only a placement names a generation by its time alone,
+ * and no runtime from 6 on starts on such a one without that file. A restore someone ran by hand is none of them.
+ */
+export async function placedByRun(ctx: Pick<OpsContext, "app" | "env">, generation: string, cutoverBackup: string): Promise<boolean> {
+  if (!namedByTimeAlone(generation)) return false;
+  const data = await ctx.app.get(markerKey(ctx.env.app.replicaPrefix, generation, "origin"));
+  const origin: unknown = data === null ? null : parseJsonOrNull(data);
+  if (typeof origin !== "object" || origin === null) return true;
+  return Reflect.get(origin, "kind") === "upgrade" || Reflect.get(origin, "source") === cutoverBackup;
 }
 
 const JOURNAL_KEY = /(\d{6})-(.+)-(?:started|done|failed|skipped)\.json$/;

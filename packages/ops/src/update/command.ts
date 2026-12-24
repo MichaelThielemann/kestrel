@@ -18,7 +18,7 @@ import { prepare, type PrepareOptions, type PrepareResult } from "./prepare.ts";
 import { resume } from "./resume.ts";
 import { resumeAction } from "./resumeAction.ts";
 import { rollbackCommand } from "./rollback.ts";
-import { nextCommand, renderStatus, updateStatus } from "./status.ts";
+import { nextCommandNow, renderStatus, updateStatus } from "./status.ts";
 import { defaultSteps } from "./steps.ts";
 import { localBootCheck, noLocalBoot } from "./databaseBoot.ts";
 import { isUpdateTarget } from "./target.ts";
@@ -119,7 +119,7 @@ async function endedBy(ctx: UpdateContext, caught: unknown, journaled: boolean):
   const error = await failureOf(ctx, caught);
   if (!journaled || !(error instanceof Interrupted) || error.message !== new Interrupted(error.signal).message) return error;
   const run = await readUpdateRun(ctx, ctx.run.id).catch(() => null);
-  const next = run === null || (resumeAction(run) === null && !OPEN_STATES.has(run.state)) ? null : nextCommand(run, "update deploy");
+  const next = run === null || (resumeAction(run) === null && !OPEN_STATES.has(run.state)) ? null : await nextCommandNow(ctx, run, "update deploy");
   return run === null || next === null ? error : new Interrupted(error.signal, fixedText`update run ${literal(run.runId)} is ${literal(run.state)}; ${next} goes on from there`);
 }
 

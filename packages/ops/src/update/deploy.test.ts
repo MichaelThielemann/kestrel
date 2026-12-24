@@ -326,7 +326,7 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
     const outcome = await deploy(s.ctx);
     expect(outcome.exitCode).toBe(1);
     expect(outcome.message).toContain("the automatic rollback did not finish: cf curl /v3/apps/app-guid/processes/web answered no JSON");
-    expect(outcome.message).toContain("the app stays stopped, and what the app saves after a start by hand is lost once the run goes on");
+    expect(outcome.message).toContain("the app stays stopped, and once the run goes on, it asks before it discards what the app saves after a start by hand");
     expect(outcome.message).toContain("runs the rollback again");
   });
 

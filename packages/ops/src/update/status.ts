@@ -1,9 +1,11 @@
+import { Interrupted } from "../interrupt.ts";
 import { parseJsonOrNull } from "../layout.ts";
 import { fixedText, literal } from "../redact.ts";
 import { stableList } from "../store.ts";
 import { listUpdateRuns, readUpdateRun, reportOf, RUN_STEP } from "./journal.ts";
 import { abortStartedPrevious, resumeAction } from "./resumeAction.ts";
 import { obsoleteSavedCode } from "./savedCode.ts";
+import { endedOnlyBy, startedByHand, type HandContext } from "./startedByHand.ts";
 import { OPEN_STATES, type UpdateContext, type UpdateReport, type UpdateRun, type UpdateRunState, type VersionSet } from "./types.ts";
 
 /** One update run as `update status` shows it. */
@@ -36,6 +38,25 @@ export interface UpdateStatusReport {
 }
 
 const LOCK_START = /^locks\/([^/]+)\/\d{8}T\d{6}Z-start-[0-9a-f]{4}\.json$/;
+
+/**
+ * {@link nextCommand} of `run`, but `update abort` when the app was started by hand on a replica the run placed
+ * nothing in, since only that command keeps what the app saved, and `update rollback` when neither the deploy nor its
+ * automatic rollback goes on for such an app ({@link endedOnlyBy}). An app or a replica that cannot be read changes
+ * nothing.
+ */
+export async function nextCommandNow(ctx: HandContext, run: UpdateRun, command: string): Promise<string | null> {
+  const next = nextCommand(run, command);
+  if ((run.state !== "down" && run.state !== "rolling-back") || abortStartedPrevious(run)) return next;
+  try {
+    const action = resumeAction(run);
+    const ends = action === "deploy" || action === "rollback-failed-step" ? await endedOnlyBy(ctx, run) : run.cutoverBackup !== null && (await startedByHand(ctx, run))?.placed === false ? "abort" : null;
+    return ends === null ? next : fixedText`kestrel update ${literal(ends)} --env ${literal(run.env)} --run ${literal(run.runId)}`;
+  } catch (cause) {
+    if (cause instanceof Interrupted) throw cause;
+    return next;
+  }
+}
 
 async function lockHosts(ctx: UpdateContext): Promise<Map<string, string>> {
   const hosts = new Map<string, string>();
@@ -109,7 +130,7 @@ export function nextCommand(run: UpdateRun, command: string): string | null {
   }
 }
 
-function statusOf(run: UpdateRun, command: string, hosts: Map<string, string>): UpdateRunStatus {
+async function statusOf(ctx: UpdateContext, run: UpdateRun, command: string, hosts: Map<string, string>): Promise<UpdateRunStatus> {
   const processes = new Set<string>([run.runId]);
   for (const record of run.records) {
     const process = record.data.process;
@@ -128,7 +149,7 @@ function statusOf(run: UpdateRun, command: string, hosts: Map<string, string>): 
     hosts: [...new Set(where)],
     versions: run.versions,
     cutoverBackup: run.cutoverBackup,
-    next: nextCommand(run, command),
+    next: await nextCommandNow(ctx, run, command),
     report: reportOf(run),
   };
 }
@@ -145,7 +166,7 @@ export async function updateStatus(ctx: UpdateContext, runId: string | null): Pr
   const read = async (id: string): Promise<UpdateRunStatus> => {
     const known = statuses.get(id);
     if (known !== undefined) return known;
-    const status = statusOf(await readUpdateRun(ctx, id), commandOf.get(id) ?? "update deploy", hosts);
+    const status = await statusOf(ctx, await readUpdateRun(ctx, id), commandOf.get(id) ?? "update deploy", hosts);
     statuses.set(id, status);
     return status;
   };

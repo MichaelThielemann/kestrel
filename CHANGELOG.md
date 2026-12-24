@@ -2125,6 +2125,11 @@ section and later are checked against the rule reference.
   the check.
 - `kestrel-ops`: `kestrel update abort` that cannot release the pin on the cutover backup says that the previous release
   runs, that the pin is still held and which command ends the run. It said only that the abort had failed.
+- `kestrel-ops`: what editors saved on an app that someone started by hand while an update had stopped it is no longer
+  dropped without a question or a backup. When the update had not started its release yet, `update resume`, `update
+  rollback` and an automatic rollback went back over it. `update resume` now refuses to go on with such a deploy, and an
+  automatic rollback does not begin; the message and `update status` name `update abort`, which keeps what was saved. Where
+  going back is still possible, the rollback asks `rollback-accepted` and takes a `pre-restore` backup first.
 - `kestrel-ops`: an `update` command that continues a run ends at once when a signal arrives before it opened that run;
   it went on reading the journal for about a minute.
 - `replication-sqlite`, `backup-blobstore`, `media-default`, `images-default`, `delivery-static`: a local start of a release

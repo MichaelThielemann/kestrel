@@ -23,6 +23,7 @@ import { outcomeOf } from "./outcome.ts";
 import { UPDATE_PIN_PREFIX, updateKeys } from "./layout.ts";
 import { computePlan, pinsCutover, planHash, releaseContentMigrations, replicaCopy, runtimeOf, sameVersions, versionSet } from "./plan.ts";
 import { sealedBeforeStops } from "./previousStart.ts";
+import { byHandText, endedOnlyBy } from "./startedByHand.ts";
 import type { RecordedConfiguration } from "./target.ts";
 import { UPDATE_EXIT, type DeployStep, type UpdateContext, type UpdateOutcome, type UpdatePlan, type UpdateReceipt, type UpdateRecord, type UpdateRun, type VerifyResult, type VersionSet } from "./types.ts";
 import { concludeVerify } from "./verify.ts";
@@ -168,8 +169,6 @@ export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
 
 const abortEndsRun = (ctx: UpdateContext): string => fixedText`update abort --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)} starts the previous release and ends the run, while a start by hand leaves the run open, and an open run refuses every later deploy`;
 
-const LOST_BY_HAND = fixedText`what the app saves after a start by hand is lost once the run goes on`;
-
 async function failedStop(ctx: UpdateContext, error: unknown): Promise<UpdateOutcome> {
   const now = await ctx.target.status().catch(() => null);
   const runs = now?.state === "started";
@@ -180,7 +179,7 @@ async function failedStop(ctx: UpdateContext, error: unknown): Promise<UpdateOut
 
 function interruptedAfterStop(ctx: UpdateContext, step: DeployStep): string {
   const scope = fixedText`--env ${literal(ctx.envName)} --run ${literal(ctx.run.id)}`;
-  const state = step === "verify" ? fixedText`the new release runs and is not verified` : step === "start" ? fixedText`the new release may be starting and is not verified` : fixedText`the app is stopped, and ${LOST_BY_HAND}`;
+  const state = step === "verify" ? fixedText`the new release runs and is not verified` : step === "start" ? fixedText`the new release may be starting and is not verified` : fixedText`the app is stopped, and a start by hand keeps the run from going on`;
   return fixedText`${state}; update resume ${scope} continues the run, update abort ${scope} ends it`;
 }
 
@@ -315,7 +314,8 @@ const startedStep = (run: UpdateRun, step: string): boolean => run.records.some(
  * (the gate records both), or, while the swap is still ahead, by the fingerprint of the configuration it would apply
  * (`UpdateTarget.checkReleaseConfiguration`); and checks the last step's postcondition first: a plan of the cutover database that
  * differs from the receipt or from the plan the gate recorded is refused; a migration that did not finish starts again from the cutover backup's database; a promotion whose generation
- * is not the newest any more is refused; after `promote` it swaps and starts; after `start` it verifies. A run whose
+ * is not the newest any more is refused, and so is a run whose app was started by hand before its release started
+ * ({@link endedOnlyBy}); after `promote` it swaps and starts; after `start` it verifies. A run whose
  * `start` began keeps its recorded start time, so verification counts the render and every crash since that start;
  * a failed verification or a failure of the start ends as in {@link deploy}.
  */
@@ -331,14 +331,17 @@ export async function continueDeploy(ctx: UpdateContext, run: UpdateRun): Promis
   if (mismatch !== null) return outcomeOf(ctx, UPDATE_EXIT.usage, fixedText`refusing to continue update run ${literal(run.runId)}: ${mismatch}; the bundle or checkout that started it continues it (node .kestrel-ops/run.mjs update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)}), and update rollback goes back to the previous release`);
   const pin = gate?.data.pin;
   const flow: Flow = { plan: null, from: run.versions?.from ?? null, pin: pin !== false, staged: run.stagedDroplet, stoppedAt, sealedBefore: sealedBeforeStops(run), cutoverBackup: run.cutoverBackup, promoted: run.promoted === null ? null : { ...run.promoted, at: unstamp(run.promoted.generation) }, startedAt: typeof recordedStart === "number" ? recordedStart : null };
+  const ends = await endedOnlyBy(ctx, run);
   if (flow.promoted !== null) {
     if (!startedStep(run, "start")) {
       const newest = (await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)).at(-1);
       if (newest?.name !== flow.promoted.generation) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the promoted generation ${literal(flow.promoted.generation)} is not the newest any more (${newest?.name ?? literal("none")} is); starting the release now would restore other data; update rollback --env ${literal(ctx.envName)} --run ${literal(run.runId)} goes back to the cutover state`);
+      if (ends !== null) return outcomeOf(ctx, UPDATE_EXIT.refused, byHandText(run, ends));
       return afterStop(ctx, flow, doneStep(run, "swap") ? "start" : "swap");
     }
     return afterStop(ctx, flow, doneStep(run, "start") ? "verify" : "start");
   }
+  if (ends !== null) return outcomeOf(ctx, UPDATE_EXIT.refused, byHandText(run, ends));
   if (flow.cutoverBackup !== null) {
     const recorded: unknown = gate?.data.planHash;
     const expected = run.receipt?.split("/")[0] ?? (typeof recorded === "string" ? recorded : null);

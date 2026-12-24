@@ -109,11 +109,11 @@ else createServer((_req, res) => res.end()).listen(Number(process.env.PORT), "12
 `;
 
 describe("a deploy interrupted after the stop", { timeout: 60_000 }, () => {
-  it("says that the app is stopped, that it must not be started by hand, and which command continues or ends the run", async () => {
+  it("says that the app is stopped, that a start by hand keeps the run from going on, and which command continues or ends the run", async () => {
     const { h, run, stderr } = await interruptedDeploy((key) => key.startsWith(`${PREFIXES.replica}gen/`) && key.endsWith("/snapshot.db"));
     expect(run.state).toBe("down");
     expect((await h.target.status()).state).toBe("stopped");
-    expect(stderr).toContain("the app is stopped, and what the app saves after a start by hand is lost once the run goes on");
+    expect(stderr).toContain("the app is stopped, and a start by hand keeps the run from going on");
     expect(stderr).toContain(`update resume --env prod --run ${run.runId}`);
     expect(stderr).toContain(`update abort --env prod --run ${run.runId}`);
   });
@@ -129,7 +129,7 @@ describe("a deploy interrupted after the stop", { timeout: 60_000 }, () => {
     const { code, stderr } = await command(["deploy"], { signals });
     const run = await latest();
     expect(code).toBe(1);
-    expect(stderr).toContain(`warning: the running step failed after the signal: the program of the platform ended\nerror: interrupted by SIGTERM; the app is stopped, and what the app saves after a start by hand is lost once the run goes on; update resume --env prod --run ${run.runId} continues the run`);
+    expect(stderr).toContain(`warning: the running step failed after the signal: the program of the platform ended\nerror: interrupted by SIGTERM; the app is stopped, and a start by hand keeps the run from going on; update resume --env prod --run ${run.runId} continues the run`);
     expect(run.records.filter((r) => r.step === "swap").map((r) => r.state)).toEqual(["started"]);
     h.target.applyReleaseConfiguration = apply;
     expect((await command(["resume"])).code).toBe(0);
@@ -165,7 +165,7 @@ describe("a deploy interrupted after the stop", { timeout: 60_000 }, () => {
     const { code, stderr } = await deploy;
     const run = await latest();
     expect(code).toBe(1);
-    expect(stderr).toContain(`interrupted by SIGINT; the app is stopped, and what the app saves after a start by hand is lost once the run goes on; update resume --env prod --run ${run.runId} continues the run`);
+    expect(stderr).toContain(`interrupted by SIGINT; the app is stopped, and a start by hand keeps the run from going on; update resume --env prod --run ${run.runId} continues the run`);
     expect(run.records.filter((r) => r.step === "database-check").map((r) => r.state)).toEqual(["started"]);
     expect(run.state).toBe("down");
     const resumed = await command(["resume"]);

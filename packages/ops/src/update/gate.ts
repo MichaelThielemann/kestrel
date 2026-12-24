@@ -4,7 +4,7 @@ import { stableList } from "../store.ts";
 import { updateKeys } from "./layout.ts";
 import { retirePending } from "./journal.ts";
 import { needsReceipt, planHash as hashOf, sameVersions } from "./plan.ts";
-import { nextCommand } from "./status.ts";
+import { nextCommandNow } from "./status.ts";
 import type { TargetPreflight } from "./target.ts";
 import { OPEN_STATES, type UpdateContext, type UpdatePlan, type UpdateReceipt, type UpdateRun } from "./types.ts";
 import { fixedText, literal } from "../redact.ts";
@@ -89,7 +89,7 @@ export async function checkGate(ctx: UpdateContext, plan: UpdatePlan, earlier: r
     ctx.out.warn(unreachable, { hint: fixedText`make the readiness check reachable from here, or set update.refuseUnreachableReadiness to true, which ends such a deploy before the stop` });
   }
   const open = earlier.find((run) => OPEN_STATES.has(run.state));
-  if (open !== undefined) throw new OpsError(fixedText`update run ${literal(open.runId)} is ${literal(open.state)}, and a second one beside it would mix the states of both; ${nextCommand(open, "update deploy") ?? fixedText`kestrel update abort --env ${literal(ctx.envName)} --run ${literal(open.runId)}`} ends it`, 1, "gate");
+  if (open !== undefined) throw new OpsError(fixedText`update run ${literal(open.runId)} is ${literal(open.state)}, and a second one beside it would mix the states of both; ${(await nextCommandNow(ctx, open, "update deploy")) ?? fixedText`kestrel update abort --env ${literal(ctx.envName)} --run ${literal(open.runId)}`} ends it`, 1, "gate");
   const retiring = earlier.find(retirePending);
   if (retiring !== undefined) throw new OpsError(fixedText`update run ${literal(retiring.runId)} is ${literal(retiring.state)}, but its previous releases are not retired, so they can still start on its data; kestrel update resume --env ${literal(ctx.envName)} --run ${literal(retiring.runId)} retires them`, 1, "gate");
   const previous = earlier.filter((run) => run.state !== "untouched").at(-1) ?? null;

@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { listBackups } from "../backup.ts";
 import { PREFIXES } from "../harness.fixture.ts";
-import { listGenerations, promote } from "../replica.ts";
+import { buildDatabase, listGenerations, promote } from "../replica.ts";
 import { appClock } from "../serverTime.ts";
 import { abort } from "./abort.ts";
 import { continueRun, createScenario, deployUntil, guardStarts, newestOrigin, rowsOf, runOf, type Scenario } from "./scenario.fixture.ts";
+import { nextCommandNow } from "./status.ts";
 import { UPDATE_EXIT, type DeployStep } from "./types.ts";
 
 const scenarios: Scenario[] = [];
@@ -47,6 +48,14 @@ describe("update abort", () => {
     });
   }
 
+  it("ends a run that never began to stop the app without a look at its readiness", async () => {
+    const s = await scenario();
+    const deployed = await deployUntil(s, "stage");
+    s.h.target.release.ready = "unreachable";
+    const { ctx, run } = await continueRun(s, deployed.runId, "update abort");
+    expect(await abort(ctx, run)).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "aborted" });
+  });
+
   for (const step of ["promote", "swap", "start"] as const satisfies readonly DeployStep[]) {
     it(`after ${step} rolls back first, so the previous release starts only on the cutover state promoted again`, async () => {
       const s = await scenario();
@@ -81,6 +90,29 @@ describe("update abort", () => {
     expect(outcome.state).toBe("rolled-back");
     expect(violations).toEqual([]);
     expect(s.h.target.release.runtime).toBe("6.0.0");
+  });
+
+  it("keeps the state a restore placed since the cutover backup, and what an app started by hand saved on it", async () => {
+    for (const saves of [false, true]) {
+      const s = await scenario();
+      const deployed = await deployUntil(s, "cutover-backup");
+      const clock = await appClock(deployed.ctx);
+      const [newest] = (await listGenerations(s.h.store, PREFIXES.replica)).slice(-1);
+      if (newest === undefined) throw new Error("no generation");
+      const database = deployed.ctx.workspace.path("restored.db");
+      await buildDatabase(s.h.store, PREFIXES.replica, newest, database);
+      const placed = await promote({ store: s.h.store, prefix: PREFIXES.replica, target: s.h.target, database, origin: { kind: "restore", source: "prod-other" }, serverNow: clock.now, skewMs: clock.skewMs, clock: Date.now, poll: { delayMs: 5 } });
+      const { ctx, run } = await continueRun(s, deployed.runId, "update abort");
+      if (saves) {
+        await s.h.target.start();
+        s.h.target.app?.run(`INSERT INTO pages VALUES ('kept', 'Saved by hand', '')`);
+        await s.h.target.app?.sync();
+        expect(await nextCommandNow(ctx, run, "update deploy")).toBe(`kestrel update abort --env prod --run ${deployed.runId}`);
+      }
+      expect(await abort(ctx, run)).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "aborted" });
+      expect(s.h.target.app?.restoredFrom).toBe(placed.generation);
+      if (saves) expect(JSON.stringify(rowsOf(s.h.target.app?.file ?? ""))).toContain("Saved by hand");
+    }
   });
 
   it("refuses a run that is not open", async () => {

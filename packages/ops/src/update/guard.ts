@@ -16,6 +16,7 @@ import { cutoverDatabase, cutoverEntries, recordedConfiguration } from "./cutove
 import { ROLLBACK_GUARD_STEP, RUN_STEP } from "./journal.ts";
 import { sealedBeforeStops, startedPrevious, stoppedVersions } from "./previousStart.ts";
 import { replicaLag, type StartedOn } from "./replicaLag.ts";
+import { startedByHand } from "./startedByHand.ts";
 import type { RollbackReason, UpdateContext, UpdateRecord, UpdateRun } from "./types.ts";
 import { backupHoldsFrom, compareWritten, discardedText, heldText, rowsOf, writtenRows, writtenRowsFrom, type BackupHolds, type StoppedApp, type Written } from "./written.ts";
 
@@ -48,6 +49,14 @@ function discardOf(run: UpdateRun, manifest: Manifest): Discard | null {
   return { text: fixedText`the new release of run ${literal(run.runId)} has run since ${isoOf(start.since)} and is not accepted; rolling back discards what it wrote since then`, since: start.since, startedOn: start.generation, running: run.promoted, instanceState: run.instanceState };
 }
 
+async function discardByHand(ctx: UpdateContext, run: UpdateRun): Promise<Discard | null> {
+  const hand = await startedByHand(ctx, run);
+  if (hand === null || hand.startedOn === null) return null;
+  const { startedOn, since, placed } = hand;
+  const kept = placed ? literal("") : fixedText`; update abort ${scopeOf(ctx)} ends the run and keeps it`;
+  return { text: fixedText`the app was started by hand on generation ${literal(startedOn)} after run ${literal(run.runId)} had stopped it; rolling back discards what it wrote since then${kept}`, since, startedOn, running: { generation: startedOn, nonce: null }, instanceState: [] };
+}
+
 /** Compares the database `current` with the generation `startedOn` a release started on at `since`; `instanceState` names the tables of that release that hold only instance state ({@link compareWritten}). */
 export async function writtenSince(ctx: UpdateContext, current: string, startedOn: string, since: number, instanceState: readonly string[]): Promise<Written> {
   const prefix = ctx.env.app.replicaPrefix;
@@ -71,7 +80,7 @@ async function cutoverPlacedSince(ctx: UpdateContext, run: UpdateRun, startedOn:
 
 async function lossSince(ctx: UpdateContext, run: UpdateRun, manifest: Manifest, discard: Discard, current: string): Promise<Written | null> {
   try {
-    if (discard.startedOn !== null && !(await cutoverPlacedSince(ctx, run, discard.startedOn))) return await writtenSince(ctx, current, discard.startedOn, discard.since, discard.instanceState);
+    if (discard.startedOn !== null && discard.startedOn !== manifest.source.generation && !(await cutoverPlacedSince(ctx, run, discard.startedOn))) return await writtenSince(ctx, current, discard.startedOn, discard.since, discard.instanceState);
     return compareWritten(current, await cutoverDatabase(ctx, manifest), discard.since, discard.instanceState);
   } catch (cause) {
     if (cause instanceof Interrupted) throw cause;
@@ -102,8 +111,8 @@ export const scopeOf = (ctx: UpdateContext): string => fixedText`--env ${literal
 export type LossMode = "ask" | "backup";
 
 /**
- * What {@link guardRollback} ended with: the `pre-restore` backup it took, null for a run whose new release never
- * started, and whether it was `neverSynced`: no instance ran and the replica shows no sync of the release since its start;
+ * What {@link guardRollback} ended with: the `pre-restore` backup it took, null for a run after whose stop no app
+ * ran, and whether it was `neverSynced`: no instance ran and the replica shows no sync of the release since its start;
  * `discarded` ends the message of the finished rollback ({@link discardedText}) and `held` that of one that did not
  * finish ({@link heldText}); both also name the backups of the earlier attempts of the run;
  * or why it refused, with the hint in `cause`, whether the app `runs` as before, and whether the release `wrote`.
@@ -240,10 +249,10 @@ async function stoppedState(ctx: UpdateContext, run: UpdateRun, manifest: Manife
  * `reason` of the rollback that follows, the `pre-restore` backup, what that holds and what the release wrote, after
  * which `update resume` runs that rollback, `skipped` when it ends without a rollback and the app runs (again), and
  * `failed` when it ends without a rollback and the app stays stopped. A run whose new release never started needs none
- * of this.
+ * of this, unless the app was started by hand after the run had stopped it ({@link startedByHand}).
  */
 export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest: Manifest, mode: LossMode, reason: RollbackReason): Promise<GuardResult> {
-  const discard = discardOf(run, manifest);
+  const discard = discardOf(run, manifest) ?? (await discardByHand(ctx, run));
   if (discard === null) return { ok: true, backupId: null, neverSynced: false, discarded: "", held: "" };
   let opened = false;
   let stopping = false;
