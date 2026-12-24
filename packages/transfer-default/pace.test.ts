@@ -176,6 +176,7 @@ async function site(pages: Array<[string, FoundRef[]]> = TREE, { raiseBatch = 20
 }
 
 type Site = Awaited<ReturnType<typeof site>>;
+type Running = Awaited<ReturnType<Site["host"]>>;
 
 async function checked(on: Site): Promise<void> {
   const process = await on.host();
@@ -511,6 +512,138 @@ describe("a cancel while an import goes from step to step", () => {
       expect(on.raised.length - raisedBefore, `at operation ${cancelAt}`).toBeLessThanOrEqual(1);
       expect((await on.rows()).filter((row) => row.state !== "settled"), `at operation ${cancelAt}`).toEqual([]);
     }
+  });
+
+  const imported = async (on: Site, options: HostOptions = {}): Promise<Running> => {
+    await checked(on);
+    const process = await on.host(options);
+    expectOk(await process.transfer.confirm(on.job, ANNA, "overwrite", false));
+    return process;
+  };
+  const cancelledSite = async (cancelAt: number, faultAfter: number | null, fault: Fault): Promise<{ on: Site; process: Running; reached: boolean }> => {
+    const on = await site(TREE, { users: [page(9)] });
+    let first = Number.POSITIVE_INFINITY;
+    const process: Running = await imported(on, {
+      before: async (operation) => {
+        if (operation !== cancelAt) return;
+        first = process.operations() + 1;
+        await process.transfer.cancel(on.job).catch(() => undefined);
+      },
+      fault: (operation) => (faultAfter !== null && operation === first + faultAfter ? fault : null),
+    });
+    await on.drain(process);
+    return { on, process, reached: process.operations() > cancelAt };
+  };
+  const open = async (on: Site): Promise<EntryRow[]> => (await on.rows()).filter((row) => row.state !== "settled" || row.outcome === null || (row.outcome === "deferred" && row.reason === null));
+
+  it("leaves no entry open, those the plan adds included", async () => {
+    for (let cancelAt = 2; ; cancelAt++) {
+      const { on, reached } = await cancelledSite(cancelAt, null, "throws");
+      if (!reached) break;
+      if ((await on.phase()) === "finished") continue;
+      expect((await on.rows()).filter((row) => row.state !== "settled"), `at operation ${cancelAt}`).toEqual([]);
+    }
+  });
+
+  it.each(["answers an error", "throws"] as const)("leaves no entry open after the next transfer.advance when the store fails meanwhile (it %s)", async (fault) => {
+    for (let cancelAt = 2; ; cancelAt++) {
+      const { reached } = await cancelledSite(cancelAt, null, fault);
+      if (!reached) break;
+      for (let faultAfter = 0; faultAfter < 8; faultAfter++) {
+        const { on, process } = await cancelledSite(cancelAt, faultAfter, fault);
+        if ((await on.phase()) === "finished") continue;
+        expectOk(await process.transfer.scheduler.advance());
+        on.wait(STUCK_MS + 1);
+        expectOk(await process.transfer.scheduler.advance());
+        expect(await open(on), `at operation ${cancelAt}, ${faultAfter} later`).toEqual([]);
+        expect(await on.jobRow()).toMatchObject({ phase: "cancelled", busyAt: 0 });
+      }
+    }
+  });
+
+  it("is answered as done when the entries could not be settled at once, and says who settles them", async () => {
+    const on = await site();
+    let refused = Number.NaN;
+    const process = await imported(on, { fault: (operation) => (operation === refused ? "answers an error" : null) });
+    await on.quiet(process);
+    refused = process.operations() + 1;
+    expect(expectOk(await process.transfer.cancel(on.job))).toMatchObject({ phase: "cancelled" });
+    expect(on.errors).toEqual(["transfer/default: the import was cancelled, and settling its entries failed; the next transfer.advance settles them"]);
+    await on.quiet(process);
+    expect(await open(on)).toEqual([]);
+  });
+
+  it("ends an entry whose run fails for now after it, and one whose run is never heard of again", async () => {
+    const on = await site([[page(1), []], [page(2), []]]);
+    const process = await imported(on);
+    await on.quiet(process);
+    const [flaky, lost] = on.queue.splice(0);
+    if (flaky === undefined || lost === undefined) throw new Error("two entries are raised");
+    const trigger = { kind: "event" as const, name: flaky.name };
+    for (const [runId, { data }] of [["flaky", flaky], ["lost", lost]] as const) expect(expectOk(await process.transfer.scheduler.load("importCreatePage", trigger, data, runId))).not.toHaveProperty("skipped");
+    expectOk(await process.transfer.cancel(on.job));
+    process.transfer.scheduler.runEnded({ runId: "flaky", pipeline: "importCreatePage", trigger, at: START, ms: 1, status: 503, outcome: "fail", code: "TRANSIENT", retryable: true });
+    await on.quiet(process);
+    expectOk(await process.transfer.scheduler.advance());
+    expect(await on.rows()).toMatchObject([{ state: "settled", outcome: "cancelled" }, { state: "running", outcome: null }]);
+    on.wait(STUCK_MS + 1);
+    expectOk(await process.transfer.scheduler.advance());
+    expect(await on.rows()).toMatchObject([{ outcome: "cancelled" }, { state: "settled", outcome: "failed", failure: { reason: "no-outcome" } }]);
+    expect(await on.jobRow()).toMatchObject({ busyAt: 0 });
+    const settled = process.operations();
+    expectOk(await process.transfer.scheduler.advance());
+    expect(process.operations()).toBe(settled);
+  });
+
+  it("settles what a step that was under way changes after it, and waits for a run that began meanwhile", async () => {
+    const on = await site([[page(1), []], [page(2), []]]);
+    const process = await imported(on);
+    await on.quiet(process);
+    expectOk(await process.transfer.cancel(on.job));
+    await on.quiet(process);
+    expectOk(await on.db.updateMany<EntryRow>(ENTRIES, { jobId: on.job, n: 0 }, { state: "pending", outcome: null }));
+    on.wait(STUCK_MS / 2);
+    expectOk(await on.db.updateMany<EntryRow>(ENTRIES, { jobId: on.job, n: 1 }, { state: "running", outcome: null, runId: "late", updatedAt: START + STUCK_MS / 2 }));
+    expectOk(await process.transfer.scheduler.advance());
+    expect(await on.rows()).toMatchObject([{ state: "settled", outcome: "cancelled" }, { state: "running" }]);
+    on.wait(STUCK_MS / 2 + 1);
+    expectOk(await process.transfer.scheduler.advance());
+    expect(await on.rows()).toMatchObject([{ outcome: "cancelled" }, { state: "running" }]);
+    on.wait(STUCK_MS / 2);
+    expectOk(await process.transfer.scheduler.advance());
+    expect(await on.rows()).toMatchObject([{ outcome: "cancelled" }, { state: "settled", outcome: "failed" }]);
+    expect(await on.jobRow()).toMatchObject({ busyAt: 0 });
+  });
+
+  it("looks through the entries once until transfer.advance runs, however many entries of another job end", async () => {
+    const on = await site();
+    let looks = 0;
+    const process = await imported(on, {
+      before: (_operation, collection) => {
+        if (collection === ENTRIES) looks++;
+      },
+    });
+    await on.quiet(process);
+    expectOk(await process.transfer.cancel(on.job));
+    await on.quiet(process);
+    looks = 0;
+    for (let end = 0; end < 5; end++) {
+      process.transfer.scheduler.nudge();
+      await on.quiet(process);
+    }
+    expect(looks).toBe(0);
+    expectOk(await process.transfer.scheduler.advance());
+    expect(looks).toBeGreaterThan(0);
+  });
+
+  it("leaves the entries of a cancelled check as the check left them", async () => {
+    const on = await site();
+    const process = await on.host();
+    expectOk(await process.transfer.check(on.job, ANNA, "import"));
+    expectOk(await process.transfer.cancel(on.job));
+    const left = await on.rows();
+    expectOk(await process.transfer.scheduler.advance());
+    expect(await on.rows()).toEqual(left);
   });
 });
 

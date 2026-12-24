@@ -102,20 +102,20 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       return isErr(after) ? after : after.value === null ? err(failure("NOT_FOUND", "transfer/default: no such job")) : ok(after.value);
     },
 
-    /** Cancels a job in its check pass, import or export; what an import wrote stays, what an export read is removed by the next sweep. With `kind`, a job of the other kind is not found, exactly like an unknown id. */
+    /** Cancels a job in its check pass, import or export; what an import wrote stays, and `transfer.advance` settles the entries this request could not. What an export read is removed by the next sweep. With `kind`, a job of the other kind is not found, exactly like an unknown id. */
     async cancel(jobId: string, kind?: JobKind): Promise<Result<JobRow, KestrelError>> {
       const job = await db.findOne<JobRow>(JOBS, { id: jobId });
       if (isErr(job)) return job;
       if (job.value === null || (kind !== undefined && job.value.kind !== kind)) return err(failure("NOT_FOUND", "transfer/default: no such job"));
       const phase = job.value.phase;
       if (phase !== "staged" && phase !== "checking" && phase !== "checked" && phase !== "importing" && phase !== "relinking" && phase !== "exporting" && phase !== "packing") return err(wrongPhase(job.value, `a job in phase ${phase} cannot be cancelled`));
-      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase }, { phase: "cancelled", finishedAt: now(), updatedAt: now(), ...(job.value.kind === "export" ? { expiresAt: now(), runId: null, exportLock: null } : {}) });
+      const at = now();
+      const importing = phase === "importing" || phase === "relinking";
+      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase }, { phase: "cancelled", finishedAt: at, updatedAt: at, busyAt: importing ? at : 0, ...(job.value.kind === "export" ? { expiresAt: at, runId: null, exportLock: null } : {}) });
       if (isErr(updated)) return updated;
       if (updated.value !== 1) return changedMeanwhile(db, jobId, "this request changed nothing");
-      if (phase === "importing" || phase === "relinking") {
-        const failed = await cancelEntries(db, jobId, now);
-        if (failed !== null) return err(failed);
-      }
+      const unsettled = importing ? await cancelEntries(db, jobId, now) : null;
+      if (unsettled !== null) deps.logger?.error("transfer/default: the import was cancelled, and settling its entries failed; the next transfer.advance settles them", { jobId, ...errorData(unsettled) });
       const after = await db.findOne<JobRow>(JOBS, { id: jobId });
       return isErr(after) ? after : after.value === null ? err(failure("NOT_FOUND", "transfer/default: no such job")) : ok(after.value);
     },

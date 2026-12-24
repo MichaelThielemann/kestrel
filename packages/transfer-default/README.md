@@ -264,7 +264,8 @@ so a cancelled one ends there.
 a failure of the store. Give it a cron pipeline of its own that runs every minute or so, and
 `transfer.sweep` another that runs hourly or daily. It also releases an entry whose run reported nothing for
 `stuckAfterSeconds` (a crashed process) and counts that as an attempt. Each run claims its entry first, so an event
-delivered twice writes once, and several processes can move the same job on.
+delivered twice writes once, and several processes can move the same job on. The entries a cancelled import had not run end
+as `cancelled`; those the cancel itself could not settle, and a run that never reports back, are settled here as well.
 
 When a store fails while a check is completed, an import planned or an export packed, the log names the cause, the other
 jobs go on, and the next `transfer.advance` tries again; after `stuckAfterSeconds` when the store refuses the release of the

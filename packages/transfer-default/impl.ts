@@ -277,7 +277,7 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
     attached,
     check: async (jobId, userId, mode, omitHiddenBlocks = false) => started(await control.check(jobId, userId, mode, omitHiddenBlocks)),
     confirm: async (jobId, userId, conflictMode, includeBroken, removeHiddenBlocks = false) => started(await control.confirm(jobId, userId, conflictMode, includeBroken, removeHiddenBlocks)),
-    cancel: async (jobId, kind) => view(await control.cancel(jobId, kind)),
+    cancel: async (jobId, kind) => started(await control.cancel(jobId, kind)),
     retry: async (jobId, userId) => started(await control.retry(jobId, userId)),
 
     async createUpload(userId, size, sha256) {

@@ -11,8 +11,8 @@ const stateOf = (job: JobRow): string => `${job.phase}:${job.generation}`;
 /**
  * Runs `pass`, which moves every running job on, one pass at a time: for `transfer.advance` with `advance`, and in the
  * background with `nudge`. A pass takes the steps of the jobs through `step`, so that a job that fails holds up no other
- * one. A failed job is left out of the passes `nudge` starts while it is in the same phase and generation, since the end
- * of every entry's run starts one; the next `advance` takes it again, and so does a `nudge` that names it.
+ * one. A job that failed or rests is left out of the passes `nudge` starts while it is in the same phase and generation,
+ * since the end of every entry's run starts one; the next `advance` takes it again, and so does a `nudge` that names it.
  */
 export function createAdvancing(logger: Logger | undefined, what: "jobs" | "exports", pass: () => Promise<Result<{ jobs: number; cut: boolean }, KestrelError>>) {
   let stopped = false;
@@ -22,7 +22,7 @@ export function createAdvancing(logger: Logger | undefined, what: "jobs" | "expo
   let failures: unknown[] = [];
   const pending = new Set<Promise<unknown>>();
   const held = new WeakSet<object>();
-  const failed = new Map<string, string>();
+  const resting = new Map<string, string>();
   const seen = new Set<string>();
 
   const log = (cause: unknown): void => {
@@ -31,13 +31,13 @@ export function createAdvancing(logger: Logger | undefined, what: "jobs" | "expo
   };
 
   const onePass = async (): Promise<Result<{ jobs: number }, KestrelError>> => {
-    if (afresh) failed.clear();
+    if (afresh) resting.clear();
     afresh = false;
     failures = [];
     seen.clear();
     const passed = await pass();
     if (isErr(passed)) return passed;
-    for (const id of failed.keys()) if (!seen.has(id)) failed.delete(id);
+    for (const id of resting.keys()) if (!seen.has(id)) resting.delete(id);
     if (passed.value.cut) nudge();
     const [first, ...others] = failures;
     others.forEach(log);
@@ -74,7 +74,7 @@ export function createAdvancing(logger: Logger | undefined, what: "jobs" | "expo
   };
 
   const nudge = (jobId?: string): void => {
-    if (jobId !== undefined) failed.delete(jobId);
+    if (jobId !== undefined) resting.delete(jobId);
     if (stopped) return;
     setImmediate(() => {
       if (stopped) return;
@@ -107,10 +107,10 @@ export function createAdvancing(logger: Logger | undefined, what: "jobs" | "expo
     /** Runs the next step of `job` within a pass; one that failed, or a job that is left out, ends the job's part of the pass. */
     step: async (job: JobRow, work: () => Promise<Result<Step, KestrelError>>): Promise<Step> => {
       seen.add(job.id);
-      if (failed.get(job.id) === stateOf(job)) return WAITS;
+      if (resting.get(job.id) === stateOf(job)) return WAITS;
       const done = await work().catch((error: unknown) => ({ ok: false as const, error }));
+      if (!done.ok || done.value.rests === true) resting.set(job.id, stateOf(job));
       if (done.ok) return done.value;
-      failed.set(job.id, stateOf(job));
       failures.push(done.error);
       return WAITS;
     },

@@ -10,7 +10,7 @@ import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { FoundRef, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
-import { isClaimed, resumeClaim, settleIfCancelled, UNLINKED_YET } from "./claims.ts";
+import { cancelledImports, closeCancelled, isClaimed, resumeClaim, UNLINKED_YET } from "./claims.ts";
 import type { TransferConfig } from "./config.ts";
 import { checkPipelineOf, CONTENT_KINDS, scheduledEvent, type RouteKind, type TransferRoute } from "./derive.ts";
 import { documentOf, dropSettledNotes, eventData, givenUp, isStored, LANDED, withLines } from "./entryRun.ts";
@@ -24,7 +24,7 @@ import { createRecorder } from "./record.ts";
 import { judgedRows } from "./rejudge.ts";
 import { chunks, compactRows, incomingData, requestOf, storedIdOf, storedKeys, type LoadedEntry } from "./rows.ts";
 import { sinceCheck, staleEnd } from "./sinceCheck.ts";
-import { advanceInSteps, moveJob, stepOf, WAITS, type Step } from "./steps.ts";
+import { advanceInSteps, moveJob, RESTS, stepOf, WAITS, type Step } from "./steps.ts";
 import { ENTRIES, JOBS, UNSCHEDULED, type EntryFailure, type EntryRow, type EntryState, type JobRow, type Outcome, type Pass, type Phase } from "./store.ts";
 import { failedEntries } from "./failed-event.ts";
 
@@ -63,7 +63,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   const routeOf = (kind: RouteKind, collection?: string | null): TransferRoute | undefined => config.routes.find((route) => route.kind === kind && route.collection === (collection ?? undefined));
   const relinkRoute = (row: Pick<EntryRow, "collection">): string | null => (routeOf("update", row.collection) ?? routeOf("set", row.collection))?.pipeline ?? null;
   const stuckMs = config.stuckAfterSeconds * 1000;
-  const advancing = createAdvancing(deps.logger, "jobs", () => advanceInSteps(db, config.raiseBatch, advancing.stopped, (job, limit) => advancing.step(job, () => advanceJob(job, limit))));
+  const advancing = createAdvancing(deps.logger, "jobs", () => advanceAll());
   const { nudge } = advancing;
   const hold = { now, stuckMs, staysHeld: advancing.staysHeld };
   const reported = new Map<string, TransferReportLine[]>();
@@ -273,8 +273,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
 
   const plan = async (job: JobRow): Promise<KestrelError | null> => {
     const done = await whileHeld(db, job, hold, (held) => planned(job, held));
-    if (isErr(done)) return done.error;
-    return done.value ? null : settleIfCancelled(db, job.id, now);
+    return isErr(done) ? done.error : null;
   };
 
   const finish = async (job: JobRow): Promise<KestrelError | null> => {
@@ -364,8 +363,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (isErr(relink)) return relink.error;
     if (relink.value === 0) return finish(job);
     const moved = await moveJob(db, job, { phase: "relinking", wave: null, updatedAt: now() });
-    if (isErr(moved)) return moved.error;
-    return moved.value ? null : settleIfCancelled(db, job.id, now);
+    return isErr(moved) ? moved.error : null;
   };
 
   const advanceJob = async (job: JobRow, limit: number): Promise<Result<Step, KestrelError>> => {
@@ -418,6 +416,20 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       return left.value > 0 ? ok(WAITS) : stepOf(finish(job));
     }
     return ok(WAITS);
+  };
+
+  const advanceAll = async (): Promise<Result<{ jobs: number; cut: boolean }, KestrelError>> => {
+    const advanced = await advanceInSteps(db, config.raiseBatch, advancing.stopped, (job, limit) => advancing.step(job, () => advanceJob(job, limit)));
+    const cancelled = await cancelledImports(db);
+    if (isErr(cancelled)) return cancelled;
+    for (const job of cancelled.value) {
+      if (advancing.stopped()) break;
+      await advancing.step(job, async () => {
+        const failed = await closeCancelled(db, job, hold);
+        return failed === null ? ok(RESTS) : err(failed);
+      });
+    }
+    return advanced;
   };
 
   const recordEnd = async (event: RunEndEvent, lines: TransferReportLine[]): Promise<KestrelError | null> => {

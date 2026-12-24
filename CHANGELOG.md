@@ -1948,6 +1948,10 @@ section and later are checked against the rule reference.
   still does when the store refuses the release of the job as well, and the line then says so. A job that fails holds up no
   other import or export, each failure has a line of its own, and the end of another job's entry does not try it again.
   Packing an export again first removes the parts the attempt before had written.
+- `transfer-default`: every entry of a cancelled import ends with an outcome. An entry stayed open when the cancel fell into
+  the planning, when its run failed for now or never reported back afterwards, or when the store failed during the cancel,
+  which was then answered with that failure although the import was cancelled. `transfer.advance` settles such entries now,
+  and the cancel is answered as done. An import cancelled before it was planned shows its entries as `cancelled`.
 
 ## 6.1.0 – 2026-12-12
 

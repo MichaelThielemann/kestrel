@@ -5,14 +5,18 @@ import { JOBS, type JobRow, type Phase } from "./store.ts";
 
 const ADVANCED: Phase[] = ["checking", "importing", "relinking"];
 
-/** What one step of a job did: `goesOn` when the next step need not wait for the run of an entry or for another holder of the job, and how many entries it `took`. */
+/** What one step of a job did: `goesOn` when the next step need not wait for the run of an entry or for another holder of the job, and how many entries it `took`. `rests` when only the next `transfer.advance` or a request on the job finds something to do. */
 export interface Step {
   goesOn: boolean;
   took: number;
+  rests?: boolean;
 }
 
 /** A step that waits for the run of an entry or for another holder of the job. */
 export const WAITS: Step = { goesOn: false, took: 0 };
+
+/** A step after which the job rests. */
+export const RESTS: Step = { goesOn: false, took: 0, rests: true };
 
 /** The step that `work` was, once it is done; the next one follows at once. */
 export async function stepOf(work: Promise<KestrelError | null>): Promise<Result<Step, KestrelError>> {
