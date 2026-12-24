@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { cpSync, existsSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { createConnection, createServer } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { tempDir as makeTempDir } from "../../../test-fixtures/tempDir.ts";
@@ -77,16 +77,24 @@ export function loadTrace(dir: string): { nodeArgs: string[]; env: Record<string
   return { nodeArgs: ["--import", pathToFileURL(hook).href], env: { KESTREL_LOAD_TRACE: trace }, urls: () => readFileSync(trace, "utf8").split("\n").filter((line) => line !== "") };
 }
 
-export function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const port = typeof address === "object" && address !== null ? address.port : 0;
-      server.close(() => resolve(port));
-    });
-  });
+/** The configuration `config` of the example project with another port; 0 lets the system choose one when the server listens. */
+export function onPort(config: string, port: number): string {
+  if (!config.includes("port: 4000")) throw new Error("the example configuration does not name port 4000 any more");
+  return config.replace("port: 4000", `port: ${port}`);
+}
+
+/** An address of this machine that refuses connections until `release` is called: a client holds its port, so no server gets it. */
+export async function refusingAddress(): Promise<{ url: string; release: () => Promise<void> }> {
+  const server = createServer();
+  await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  const holder = createConnection({ host: "127.0.0.1", port: typeof address === "object" && address !== null ? address.port : 0 });
+  await new Promise<void>((resolve, reject) => holder.once("error", reject).once("connect", resolve));
+  const release = async (): Promise<void> => {
+    holder.destroy();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  };
+  return { url: `http://127.0.0.1:${holder.localPort ?? 0}`, release };
 }
 
 /** Starts a long-running CLI process, waits for `marker` on stdout, sends SIGTERM and returns the exit code and output. */

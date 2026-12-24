@@ -22,7 +22,7 @@ import persistenceSqlite from "../packages/persistence-sqlite/module.ts";
 import { checksumDocument, checksumKey as replicaChecksumKey } from "../packages/replication-sqlite/impl.ts";
 import replicationSqlite from "../packages/replication-sqlite/module.ts";
 import { sandboxBootInput } from "../packages/upgrade/src/sandbox.ts";
-import { copyProject, FIXTURES, freePort, MINIMAL, runCli, startAndStop } from "../packages/cli/test/harness.ts";
+import { copyProject, FIXTURES, MINIMAL, onPort, runCli, startAndStop } from "../packages/cli/test/harness.ts";
 import { tempDir } from "../test-fixtures/tempDir.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -368,8 +368,7 @@ describe("boot checks and the instance lock", () => {
     const replication = '{ use: "@michaelthielemann/kestrel-replication-sqlite", config: { file: "./data/kestrel.db", siteId: "minimal-example" } }';
     const source = readFileSync(config, "utf8");
     expect(source).toContain(replication);
-    expect(source).toContain("port: 4000");
-    writeFileSync(config, source.replace(replication, '{ use: "@michaelthielemann/kestrel-replication-sqlite", config: { file: "./data/other.db", siteId: "minimal-example", allowConcurrentProcesses: true } }').replace("port: 4000", `port: ${await freePort()}`));
+    writeFileSync(config, onPort(source.replace(replication, '{ use: "@michaelthielemann/kestrel-replication-sqlite", config: { file: "./data/other.db", siteId: "minimal-example", allowConcurrentProcesses: true } }'), 0));
 
     const check = await runCli(["check", "--json", "--root", project]);
     const openapi = await runCli(["openapi", "--root", project, "--out", join(project, "generated.json")]);
@@ -380,7 +379,7 @@ describe("boot checks and the instance lock", () => {
     expect(openapi.stdout + openapi.stderr).not.toContain("boot failed");
     expect(openapi.code).toBe(0);
     expect(existsSync(join(project, "generated.json"))).toBe(true);
-    expect(start.started).toBe(true);
+    expect(start.started, start.stderr).toBe(true);
     expect(start.code).toBe(0);
     expect(readdirSync(join(project, "data")).filter((name) => name.includes(".instance"))).toEqual([]);
   });

@@ -11,7 +11,7 @@ import { describedLines, describeThrown } from "../src/thrown.ts";
 import { TransferClient, TransferError, type TransferStep } from "../src/transfer/client.ts";
 import { runImport } from "../src/transfer/import.ts";
 import { networkCause, shownUrl } from "../src/transfer/network.ts";
-import { CLI_DIR, freePort, removeDir, runCli, runWithInput, tempDir } from "./harness.ts";
+import { CLI_DIR, refusingAddress, removeDir, runCli, runWithInput, tempDir } from "./harness.ts";
 
 const dirs: string[] = [];
 const closing: Array<() => Promise<void>> = [];
@@ -94,8 +94,14 @@ describe("kestrel transfer: a server that does not answer as expected", () => {
     return `http://127.0.0.1:${boundaryCast<AddressInfo>(server.address(), "host").port}`;
   }
 
+  async function refusing(): Promise<string> {
+    const { url, release } = await refusingAddress();
+    closing.push(release);
+    return url;
+  }
+
   it("names the address and why nothing answered, for the description and for a request", async () => {
-    const url = `http://127.0.0.1:${await freePort()}`;
+    const url = await refusing();
     const described = await exportFrom(url);
     expect(described.code).toBe(1);
     expect(described.stderr).toContain(`cannot read the API description at ${url}/openapi.json, so the operations of authn.login, transfer.startExport, transfer.job, transfer.exportPart are unknown: nothing accepts connections there (ECONNREFUSED)\nhint: check that --url names the API of the site`);
@@ -106,7 +112,7 @@ describe("kestrel transfer: a server that does not answer as expected", () => {
   });
 
   it("refuses an address of the description that holds credentials or cannot be read, and never prints them", async () => {
-    const url = `http://127.0.0.1:${await freePort()}`;
+    const url = await refusing();
     const refused = await exportFrom(url, "--openapi", "https://ada:pass-phrase@example.org/openapi.json");
     expect(refused.code).toBe(1);
     expect(refused.stderr).toContain("cannot read the API description at https://example.org/openapi.json, so the operations of authn.login, transfer.startExport, transfer.job, transfer.exportPart are unknown: the address holds a user name or a password, which is not sent\nhint: download the description and give the file with --openapi <file>\n");

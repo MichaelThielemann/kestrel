@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { createServer, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { CLI_DIR, copyProject, freePort, loadTrace, MINIMAL, removeDir, runCli, startAndStop } from "./harness.ts";
+import { CLI_DIR, copyProject, loadTrace, MINIMAL, onPort, removeDir, runCli, startAndStop } from "./harness.ts";
 
 const FORBIDDEN = /kestrel-upgrade|kestrel-openapi|\/packages\/(upgrade|openapi)\/|@babel\/|jiti|\/cli\/src\/(inspectProject|inspect\/|commands\/(?!start))/;
 
@@ -12,11 +12,11 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) removeDir(dir);
 });
 
-async function minimalCopy(): Promise<string> {
+function minimalCopy(port = 0): string {
   const dir = copyProject(MINIMAL, "start");
   dirs.push(dir);
   const config = join(dir, "kestrel.config.ts");
-  writeFileSync(config, readFileSync(config, "utf8").replace("port: 4000", `port: ${await freePort()}`));
+  writeFileSync(config, onPort(readFileSync(config, "utf8"), port));
   return dir;
 }
 
@@ -32,10 +32,10 @@ describe("kestrel start loads the project's core and nothing else", { timeout: 1
     ["through the kestrel-cli entry", [], join(CLI_DIR, "src", "kestrel-cli.ts")],
   ] as const) {
     it(`starts, stops cleanly on SIGTERM and loads no upgrade, openapi or inspection code, ${label}`, async () => {
-      const dir = await minimalCopy();
+      const dir = minimalCopy();
       const trace = loadTrace(dir);
       const result = await startAndStop(args, { cwd: dir, nodeArgs: trace.nodeArgs, env: trace.env, ...(entry === undefined ? {} : { entry }) });
-      expect(result.started).toBe(true);
+      expect(result.started, result.stderr).toBe(true);
       expect(result.code).toBe(0);
       const urls = trace.urls();
       expect(urls.some((url) => url.includes("/packages/core/src/boot.ts"))).toBe(true);
@@ -44,24 +44,24 @@ describe("kestrel start loads the project's core and nothing else", { timeout: 1
   }
 
   it("writes the report of its boot into the file KESTREL_BOOT_REPORT names before it answers", async () => {
-    const dir = await minimalCopy();
+    const dir = minimalCopy();
     const report = join(dir, "out", "boot-report.json");
     const result = await startAndStop([], { cwd: dir, env: { KESTREL_BOOT_REPORT: report } });
-    expect(result.started).toBe(true);
+    expect(result.started, result.stderr).toBe(true);
     expect(boundaryCast<{ schema: number; warnings: unknown[] }>(JSON.parse(readFileSync(report, "utf8")), "json")).toEqual({ schema: 1, warnings: [] });
   });
 
   it("starts no scheduler and no event consumer and says so when KESTREL_LOCAL_START is 1", async () => {
-    const dir = await minimalCopy();
+    const dir = minimalCopy();
     const result = await startAndStop([], { cwd: dir, env: { KESTREL_LOCAL_START: "1" } });
-    expect(result.started).toBe(true);
+    expect(result.started, result.stderr).toBe(true);
     expect(result.stdout + result.stderr).toContain("scheduled and event-triggered pipelines are off");
     const quiet = await startAndStop([], { cwd: dir, env: {} });
     expect(quiet.stdout + quiet.stderr).not.toContain("scheduled and event-triggered pipelines are off");
   });
 
   it("fails a broken boot with exit 1, names the host package that starts the project, and never imports its plugin", async () => {
-    const dir = await minimalCopy();
+    const dir = minimalCopy();
     const trace = loadTrace(dir);
     writeFileSync(join(dir, "kestrel.config.ts"), 'import { defineConfig } from "@michaelthielemann/kestrel/defineConfig";\nexport default defineConfig({ modules: [{ use: "./modules/missing.ts", config: {} }], triggers: [] });\n');
     const hostDir = join(dir, "local_modules", "example-host");
@@ -83,12 +83,11 @@ describe("kestrel start loads the project's core and nothing else", { timeout: 1
   });
 
   it("names the address, the cause and the setting when the port is in use, with exit 1", async () => {
-    const dir = await minimalCopy();
-    const port = Number(/port: (\d+)/.exec(readFileSync(join(dir, "kestrel.config.ts"), "utf8"))?.[1]);
     const other = createServer();
-    await new Promise<void>((resolve) => other.listen(port, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+    const { port } = boundaryCast<AddressInfo>(other.address(), "host");
     try {
-      const result = await runCli([], { cwd: dir });
+      const result = await runCli([], { cwd: minimalCopy(port) });
       expect(result.code).toBe(1);
       expect(errorLine(result.stderr, "boot failed")).toMatchObject({ module: "kestrel", code: "listen-failed", reason: `http: cannot listen on 127.0.0.1:${port}: port in use; stop the other process or change http.port` });
     } finally {
@@ -97,7 +96,7 @@ describe("kestrel start loads the project's core and nothing else", { timeout: 1
   });
 
   it("the same trace sees the inspection code when a command needs it", async () => {
-    const dir = await minimalCopy();
+    const dir = minimalCopy();
     const trace = loadTrace(dir);
     const result = await runCli(["check"], { cwd: dir, nodeArgs: trace.nodeArgs, env: trace.env });
     expect(result.code).toBe(0);
@@ -105,7 +104,7 @@ describe("kestrel start loads the project's core and nothing else", { timeout: 1
   });
 
   it("refuses any argument after start with exit 2", async () => {
-    const dir = await minimalCopy();
+    const dir = minimalCopy();
     const result = await runCli(["start", "--port", "1"], { cwd: dir });
     expect(result.code).toBe(2);
     expect(result.stderr).toContain("start takes no options");

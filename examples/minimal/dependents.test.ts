@@ -179,7 +179,7 @@ async function bootExample(options: Options): Promise<Example> {
     definePipeline({ name: "requeueCoveredPaths", steps: ["delivery.servedPaths", "redirects.coveredPaths", "delivery.markPaths"] }),
     definePipeline({ name: "buildCheck", steps: ["replication.checkRestored", "delivery.checkBuild"] }),
   );
-  let triggers = [...configInput.triggers];
+  let triggers = configInput.triggers.filter((t) => !("cron" in t));
   triggers.push(
     { event: "speaker.created", pipeline: "speakerDependents" },
     { event: "speaker.updated", pipeline: "speakerDependents" },
