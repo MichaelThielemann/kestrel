@@ -13389,7 +13389,7 @@
             }
           },
           "409": {
-            "description": "the session belongs to another account than the one the request names",
+            "description": "the session belongs to another account than the one the request names; the replica holds a newer generation than the one expectedNewerGeneration names (`NEWER_GENERATION`, `details` with its `generation`, `at` and `origin`); nothing was written",
             "content": {
               "application/json": {
                 "schema": {
@@ -13422,6 +13422,25 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expectedNewerGeneration": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "`newerGeneration.generation` of `replication.readStatus` as the caller saw it; without it the snapshot is taken whatever the replica holds"
+                  }
                 }
               }
             }

@@ -1,5 +1,7 @@
+import { customFailure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { namedByTimeAlone, snapshotTime, type Point, type ReplicaListing } from "./impl.ts";
 import type { LatestListing } from "./listingCache.ts";
+import type { OtherWriters } from "./otherWriters.ts";
 
 /** The generation a start takes that rebuilds a missing file, and a restore that names none: of those with a snapshot in `points`, taken at or before `until` when that is given, the one whose name sorts last. Null without one. */
 export function newestGeneration(points: readonly Point[], until = Number.POSITIVE_INFINITY): string | null {
@@ -57,14 +59,38 @@ export const NEWER_GENERATION_SCHEMA = {
   ],
 };
 
-/** Reads the {@link NewerGeneration} from `latest`; `isNewer` says whether a generation, with the key of its snapshot when the listing shows one, is newer than what this process wrote or was restored from. */
-export function newerGenerationIn(latest: LatestListing, isNewer: (generation: string, snapshotKey: string | undefined) => boolean): NewerGeneration {
+/** Reads the {@link NewerGeneration} from `latest`, compared with what this process wrote or was restored from, which `others` knows. A snapshot of this process counts once the store has acknowledged it. */
+export function newerGenerationIn(latest: LatestListing, others: Pick<OtherWriters, "isNewer" | "isOwn">): NewerGeneration {
   if (typeof latest === "string") return { replicaChecked: false, reason: latest };
   const { listing, at: listedAt } = latest;
-  const newest = newestGeneration(listing.points);
+  const newest = newestGeneration(listing.points.filter((point) => !others.isOwn(point.generation)));
   const generation = placedWithoutSnapshot(listing, newest).at(-1) ?? newest;
   const points = listing.points.filter((point) => point.generation === generation);
-  if (generation === null || !isNewer(generation, points.find((point) => point.kind === "snapshot")?.key)) return { replicaChecked: true, listedAt, generation: null };
+  if (generation === null || !others.isNewer(generation, points.find((point) => point.kind === "snapshot")?.key)) return { replicaChecked: true, listedAt, generation: null };
   const placed = namedByTimeAlone(generation) && listing.markers.get(generation)?.has("origin") === true;
   return { replicaChecked: true, listedAt, generation, at: Math.max(snapshotTime(generation), ...points.map((point) => point.at)), origin: placed ? "placed-restore" : "other-process" };
+}
+
+/** What a caller of `replication.snapshot` can say. */
+export interface SnapshotOptions {
+  /**
+   * The newer generation the caller saw in the {@link NewerGeneration}, or null when it saw none. When the listing the
+   * snapshot starts with shows another one, the snapshot is refused with a {@link NewerGenerationError} before anything
+   * is written. Without it the snapshot is taken whatever the listing shows.
+   */
+  expectedNewerGeneration?: string | null | undefined;
+}
+
+/** Status 409; `details` has the `generation`, `at` and `origin` of the {@link NewerGenerationFound} the caller had not named. */
+export type NewerGenerationError = KestrelError<"NEWER_GENERATION">;
+
+/** The error of a snapshot whose caller expected `expected` as the newer generation while the listing showed `found`; null when they agree or nothing is newer. */
+export function unexpectedGeneration(found: NewerGeneration, expected: string | null): NewerGenerationError | null {
+  if (!found.replicaChecked || found.generation === null || found.generation === expected) return null;
+  const { generation, at, origin } = found;
+  const whose = origin === "placed-restore" ? "a placed restore" : "a generation of another process";
+  return customFailure("NEWER_GENERATION", 409, `replication/sqlite: no snapshot was taken, because the replica holds ${generation}, ${whose} that is newer than the newest one of this process and that the caller did not name; a start on an empty disk restores it, and a snapshot would have taken its place`, {
+    details: { generation, at, origin },
+    hint: `decide which data is to go on; to go on with that of this process, call replication.snapshot again with expectedNewerGeneration ${JSON.stringify(generation)}: a start then no longer restores ${generation}, and what only that one holds is not in this database, but stays restorable by its name until the retention removes it`,
+  });
 }

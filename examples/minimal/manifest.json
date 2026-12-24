@@ -5660,6 +5660,18 @@
         "writes": [
           "result"
         ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "expectedNewerGeneration": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "`newerGeneration.generation` of `replication.readStatus` as the caller saw it; without it the snapshot is taken whatever the replica holds"
+            }
+          }
+        },
         "output": {
           "type": "object",
           "properties": {
@@ -5674,6 +5686,9 @@
             "generation",
             "bytes"
           ]
+        },
+        "errors": {
+          "409": "the replica holds a newer generation than the one expectedNewerGeneration names (`NEWER_GENERATION`, `details` with its `generation`, `at` and `origin`); nothing was written"
         }
       }
     },
@@ -43533,6 +43548,18 @@
             "writes": [
               "result"
             ],
+            "input": {
+              "type": "object",
+              "properties": {
+                "expectedNewerGeneration": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "`newerGeneration.generation` of `replication.readStatus` as the caller saw it; without it the snapshot is taken whatever the replica holds"
+                }
+              }
+            },
             "output": {
               "type": "object",
               "properties": {
@@ -43547,6 +43574,9 @@
                 "generation",
                 "bytes"
               ]
+            },
+            "errors": {
+              "409": "the replica holds a newer generation than the one expectedNewerGeneration names (`NEWER_GENERATION`, `details` with its `generation`, `at` and `origin`); nothing was written"
             }
           }
         }

@@ -17,7 +17,7 @@ import { instanceLockFile, type InstanceLock } from "@michaelthielemann/kestrel/
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
-import { checksumDocument, checksumKey, REPLICATION_NOTE_SCHEMA, restoreFromBlobs, type Replication } from "./impl.ts";
+import { checksumDocument, checksumKey, REPLICATION_NOTE_SCHEMA, restoreFromBlobs, snapshotTime, type Replication } from "./impl.ts";
 import module, { configSchema, REPLICATION_NOTE_CODES } from "./module.ts";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
 
@@ -1262,6 +1262,30 @@ describe("replication/sqlite readStatus newerGeneration", () => {
     expect(result.result).toMatchObject({ generation: expect.any(String) as unknown, newerGeneration: { replicaChecked: true, listedAt: expect.any(Number) as unknown, generation: null }, note: null });
     const output = module.describe?.(instance).readStatus?.output;
     expect(output).toMatchObject({ properties: { newerGeneration: { oneOf: [{ required: ["replicaChecked", "listedAt", "generation", "at", "origin"] }, { required: ["replicaChecked", "listedAt", "generation"] }, { required: ["replicaChecked", "reason"] }] } }, required: expect.arrayContaining(["newerGeneration"]) as unknown });
+  });
+});
+
+describe("replication/sqlite snapshot with expectedNewerGeneration", () => {
+  const snapshot = definePipeline({ name: "snapshot", steps: ["replication.snapshot"] });
+
+  it("answers 409 with its own code and the generation, and is taken when that one is named or nothing is", async () => {
+    const { instance, blobs } = await boot();
+    const run = (body: Record<string, unknown>) => runPipeline(snapshot, { body }, { modules: [{ module, instance }] });
+    expect((await run({})).status).toBe(200);
+    const placed = `${new Date(Date.now() + 2000).toISOString().replace(/[-:]/g, "").slice(0, 15)}Z`;
+    for (const file of ["snapshot.db", "origin.json"]) await blobs.put(`replica/gen/${placed}/${file}`, new Uint8Array());
+    expect(await run({ expectedNewerGeneration: null })).toMatchObject({ status: 409, code: "NEWER_GENERATION", retryable: false, details: { generation: placed, at: snapshotTime(placed), origin: "placed-restore" } });
+    expect(await run({ expectedNewerGeneration: "20260101T000000Z" })).toMatchObject({ status: 409, details: { generation: placed } });
+    expect((await run({ expectedNewerGeneration: placed })).status).toBe(200);
+    for (const file of ["snapshot.db", "origin.json"]) await blobs.put(`replica/gen/29990101T000000Z/${file}`, new Uint8Array());
+    expect((await run({})).status).toBe(200);
+  });
+
+  it("refuses a name that is neither text nor null, and ignores members it does not know", async () => {
+    const { instance } = await boot();
+    const run = (body: Record<string, unknown>) => runPipeline(snapshot, { body }, { modules: [{ module, instance }] });
+    expect(await run({ expectedNewerGeneration: { generation: null } })).toMatchObject({ status: 400, code: "VALIDATION" });
+    expect((await run({ comment: "before the release" })).status).toBe(200);
   });
 });
 

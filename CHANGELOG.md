@@ -1004,6 +1004,10 @@ section and later are checked against the rule reference.
   `replication.snapshot`, also for a placed restore without a second process, which no note reports. It comes from a
   listing at most a minute old, and says `replicaChecked: false` with a reason when the replica could not be listed.
   Reading the status lists the replica at most once a minute for it and waits for the store for at most three seconds.
+- `replication-sqlite`: `replication.snapshot` and `POST /admin/replication/snapshot` take the optional
+  `expectedNewerGeneration`, the name the status gave or `null`. When the listing every snapshot starts with shows another
+  newer generation, such as one uploaded since the status was read, the answer is 409 `NEWER_GENERATION` with its
+  `generation`, `at` and `origin` in `details`, and nothing is written. Without it a snapshot is taken as before.
 - `replication-sqlite`, `backup-blobstore`: a local start without the database file is refused with the boot error code
   `local-start-without-database`. `KESTREL_LOCAL_START` is then set on the deployed app by mistake, which would start empty
   on a new disk, and the next ordinary start would bring the replica or the backup back over what was saved.

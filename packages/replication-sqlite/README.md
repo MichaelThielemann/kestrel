@@ -332,7 +332,7 @@ wrote in between shows up with the next listing, at the latest five minutes late
 |---|---|---|---|
 | `replication.checkRestored` | – | `result._databaseRestoredAt` | – |
 | `replication.sync` | – | `result` | `TRANSIENT` |
-| `replication.snapshot` | – | `result` | `TRANSIENT` |
+| `replication.snapshot` | – | `result` | `NEWER_GENERATION`, `TRANSIENT` |
 | `replication.listPoints` | – | `result` | `TRANSIENT` |
 | `replication.readStatus` | – | `result` | `TRANSIENT` |
 | `replication.prepareRestore` | – | `result` (writes `<file>.restore`; applied by setup on the next start on the same disk – the live database cannot be replaced while open; lost on an ephemeral disk) | `VALIDATION`, `NOT_FOUND`, `TRANSIENT` |
@@ -617,16 +617,30 @@ that is, chosen by the code that chooses for the start, so ask before `replicati
 | `{ replicaChecked: true, listedAt, generation: null }` | A start takes the newest generation of this process, so a snapshot changes nothing about whose data it restores. The note `other-writer` or `restore-elsewhere` can still stand then. |
 | `{ replicaChecked: false, reason }` | Unknown, which is not the same as `null`: `listing-failed`, `listing-slow` (no answer within three seconds) or `local-start`, which does not read the replica. |
 
-Times are epoch milliseconds. The listing behind the answer is at most one minute old, `listedAt` says when it was made, so
-a generation written or placed since then can be missing. A sync, a snapshot and `replication.listPoints` leave their
-listing for it. When none is recent enough the read makes one, at most one a minute however often the status is read, also
-after one that failed.
+Times are epoch milliseconds. `reason` and `origin` can gain values in a minor release: treat a `reason` you do not know as
+unknown, and an `origin` you do not know as data that is not from this process.
 
-Before the first sync after a start this process has no generation yet. After a start that rebuilt the file, the generation
-it was rebuilt from counts as its own; after a start on a file that was there, the newest one is named as `other-process`,
-also when an earlier run of the same app wrote it. A start on an empty disk is refused while a generation with `origin.json` has no
-snapshot, or while one named by its time alone has no `origin.json`; both are named here as well, the second as
-`other-process`.
+The listing behind the answer is at most one minute old, `listedAt` says when it was made, so a generation written or placed
+since then can be missing. A sync, a snapshot and `replication.listPoints` leave their listing for it. When none is recent
+enough the read makes one, at most one a minute however often the status is read, also after one that failed or did not end.
+A snapshot of this process counts once the store has acknowledged its upload.
+
+So that nothing goes unseen in that minute, pass what the status said to `replication.snapshot`, as
+`expectedNewerGeneration` in the body or as an option of `snapshot()`: the name in `generation`, or `null` when that was
+`null` or unknown. The snapshot lists the replica before it writes, as every snapshot does. When that listing shows another
+newer generation than the named one, it answers 409 `NEWER_GENERATION` with `generation`, `at` and `origin` of that one in
+`details`, and writes nothing: ask with those, and pass that name to go ahead. When the named one is gone and nothing is
+newer, the snapshot is taken. Without `expectedNewerGeneration` it is taken whatever the listing shows. A generation uploaded
+between that listing and the end of the upload is still not seen.
+
+While `generation` in the status is `null`, this process has not synced since its start, and there is no need to ask: its
+first sync writes a snapshot over any newer generation anyway. Until then the generation a start rebuilt the file from counts
+as its own; after a start on a file that was there, the newest one is named as `other-process`, also when an earlier run of
+the same app wrote it.
+
+The answer names the generation a start chooses, also when that start is then refused: because its snapshot is damaged, has
+no checksum, is stamped in the future or, beside `origin.json`, is missing, or because it is named by its time alone without
+`origin.json`, which is named as `other-process`.
 
 **After the other process has ended.** When the newer generation carries `sealed.json`, its process has ended in
 order, and this one is the only writer left. When the next listing, five minutes later, still shows that generation as the newest, the sync
@@ -694,7 +708,7 @@ empty disk does not say that the other generation exists:
 |---|---|---|---|---|---|---|---|---|
 | `replication.checkRestored` | When the latest restore of the file was a prepared restore, a restore of a missing file from a periodic backup or a rebuild of a missing file from a generation placed with origin.json, by this module or another one (adds `_databaseRestoredAt`, the start of the boot that wrote it or null, to the result) | – | `result._databaseRestoredAt` | – | { _databaseRestoredAt: number \| null, … } | – | – | no |
 | `replication.sync` | Ship new WAL frames, checkpoint, snapshot and prune when due | – | `result` | – | { generation: string, shippedBytes: number, frames: number, checkpointed: boolean, pruned: number, … } | – | – | no |
-| `replication.snapshot` | Start a new generation with a full snapshot | – | `result` | – | { generation: string, bytes: number, … } | – | – | no |
+| `replication.snapshot` | Start a new generation with a full snapshot | – | `result` | { expectedNewerGeneration?: string \| null, … } | { generation: string, bytes: number, … } | 409 the replica holds a newer generation than the one expectedNewerGeneration names (`NEWER_GENERATION`, `details` with its `generation`, `at` and `origin`); nothing was written | – | no |
 | `replication.listPoints` | Restore points (snapshots and WAL segments) | – | `result` | – | object[] | – | – | no |
 | `replication.readStatus` | Replication status; `note` carries the same hint as the module health, null when there is none; `notes` lists the same hints one by one, each with a stable code and the facts of its text as fields | – | `result` | – | { generation: string \| null, lineage: number, shippedFrames: number, lastSyncAt: number \| null, lastSnapshotAt: number \| null, lastCheckpointAt: number \| null, walBytes: number, segmentsSinceSnapshot: number, pendingRestore: string \| null, newerGeneration: object, note: string \| null, notes: object[], … } | – | – | no |
 | `replication.prepareRestore` | Rebuild the database at a point in time next to the live file; applied on the next start on the same disk, lost on an ephemeral disk | – | `result` | { generation?: string, at?: number \| string } | { generation: string, at: number, file: string, restartRequired: true, … } | 400 invalid "at" value; 404 no snapshot before the requested point; 409 a snapshot or segment has no checksum, does not match it or, with signingKey, carries no valid signature | – | no |

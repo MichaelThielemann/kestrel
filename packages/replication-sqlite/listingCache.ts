@@ -8,14 +8,20 @@ export const LISTING_REUSE_MS = 5 * 60_000;
 const LATEST_LISTING_MS = 60_000;
 const LATEST_WAIT_MS = 3_000;
 
-/** A listing with the time it was started, or why there is none that is recent enough. */
-export type LatestListing = { listing: ReplicaListing; at: number } | "listing-failed" | "listing-slow";
+/** A listing with the time it was started. */
+export interface SeenListing {
+  listing: ReplicaListing;
+  at: number;
+}
+
+/** The latest listing, or why there is none that is recent enough. */
+export type LatestListing = SeenListing | "listing-failed" | "listing-slow";
 
 const POINT_NAME = /^[^/]+\/(?:snapshot\.db|wal\/[^/]+\.wal)$/;
 
 /** The listing an instance made last, and the blobstore through which every write of a snapshot or segment makes it stale. */
 export interface ListingCache {
-  /** `store`, counting each put, remove and move of a snapshot or segment under `<prefix>gen/`. */
+  /** `store`, counting each put, remove and move of a snapshot or segment under `<prefix>gen/` when it starts and when it has settled, since a listing made in between can lack it. */
   blobs: Blobstore;
   /** The reused listing while it is at most {@link LISTING_REUSE_MS} old and no snapshot or segment was written since, else a new one. */
   points: () => Promise<Result<Point[], BlobstoreError>>;
@@ -27,8 +33,8 @@ export interface ListingCache {
   seen: (listing: ReplicaListing, at: number) => void;
   /**
    * The latest listing of the instance while it is at most a minute old, whatever was written since, else a new one.
-   * One new listing runs at a time and at most one is started a minute, also after one that failed, however often this
-   * is called. Answers `listing-slow` when it takes longer than three seconds; it goes on, and a later call takes it.
+   * At most one new listing is started a minute, also after one that failed or has not ended, however often this is
+   * called. Answers `listing-slow` when it takes longer than three seconds; it goes on, and a later call takes it.
    */
   latest: () => Promise<LatestListing>;
 }
@@ -49,30 +55,26 @@ async function settledIn(task: Promise<unknown>, ms: number): Promise<boolean> {
 export function createListingCache(store: Blobstore, prefix: string, now: () => number, list: (blobs: Blobstore) => Promise<Result<ReplicaListing, BlobstoreError>>): ListingCache {
   let writes = 0;
   let listed: { points: Point[]; at: number; writes: number } | null = null;
-  const counted = (key: string): void => {
-    if (key.startsWith(`${prefix}gen/`) && POINT_NAME.test(key.slice(prefix.length + 4))) writes += 1;
+  const counted = async <T>(keys: string[], write: () => Promise<T>): Promise<T> => {
+    const touched = keys.filter((key) => key.startsWith(`${prefix}gen/`) && POINT_NAME.test(key.slice(prefix.length + 4))).length;
+    writes += touched;
+    try {
+      return await write();
+    } finally {
+      writes += touched;
+    }
   };
   const blobs: Blobstore = {
     get: (key) => store.get(key),
     list: (listPrefix) => store.list(listPrefix),
-    put: (key, data, options) => {
-      counted(key);
-      return store.put(key, data, options);
-    },
-    remove: (key) => {
-      counted(key);
-      return store.remove(key);
-    },
-    move: (from, to) => {
-      counted(from);
-      counted(to);
-      return store.move(from, to);
-    },
+    put: (key, data, options) => counted([key], () => store.put(key, data, options)),
+    remove: (key) => counted([key], () => store.remove(key)),
+    move: (from, to) => counted([from, to], () => store.move(from, to)),
   };
   const mark = (): { at: number; writes: number } => ({ at: now(), writes });
   const recent = (at: number): boolean => now() >= at && now() - at <= LATEST_LISTING_MS;
-  let latest: { listing: ReplicaListing; at: number } | null = null;
-  let attempt: { at: number; running: boolean; ended: Promise<void> } | null = null;
+  let latest: SeenListing | null = null;
+  let attempt: { at: number; ended: Promise<unknown> } | null = null;
   const seen = (listing: ReplicaListing, at: number): void => {
     if (latest === null || at >= latest.at || latest.at > now()) latest = { listing, at };
   };
@@ -84,19 +86,11 @@ export function createListingCache(store: Blobstore, prefix: string, now: () => 
     if (writes === at.writes) listed = { points: fresh.value.points, at: at.at, writes };
     return ok([...fresh.value.points]);
   };
-  const start = (): { at: number; running: boolean; ended: Promise<void> } => {
-    const started = { at: now(), running: true, ended: Promise.resolve() };
-    const end = (): void => {
-      started.running = false;
-    };
-    started.ended = listNow().then(end, end);
-    return started;
-  };
   return {
     blobs,
     mark,
     remember: (points, at, removed) => {
-      if (writes - at.writes === removed) listed = { points, at: at.at, writes };
+      if (writes - at.writes === 2 * removed) listed = { points, at: at.at, writes };
     },
     points: async () => {
       const reusable = listed;
@@ -106,7 +100,7 @@ export function createListingCache(store: Blobstore, prefix: string, now: () => 
     seen,
     latest: async () => {
       if (latest !== null && recent(latest.at)) return latest;
-      if (attempt === null || (!attempt.running && !recent(attempt.at))) attempt = start();
+      if (attempt === null || !recent(attempt.at)) attempt = { at: now(), ended: listNow().catch(() => null) };
       const ended = await settledIn(attempt.ended, LATEST_WAIT_MS);
       if (latest !== null && recent(latest.at)) return latest;
       return ended ? "listing-failed" : "listing-slow";

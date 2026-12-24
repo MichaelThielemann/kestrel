@@ -46,7 +46,7 @@ export const configSchema = z
 const POINT = { type: "object", properties: { generation: { type: "string" }, at: { type: "number" }, kind: { type: "string", enum: ["snapshot", "wal"] }, key: { type: "string" } }, required: ["generation", "at", "kind", "key"] };
 
 export { REPLICATION_NOTE_CODES } from "./noteCodes.ts";
-export type { NewerGeneration, NewerGenerationFound, NewerGenerationUnknown, NoNewerGeneration } from "./newerGeneration.ts";
+export type { NewerGeneration, NewerGenerationError, NewerGenerationFound, NewerGenerationUnknown, NoNewerGeneration, SnapshotOptions } from "./newerGeneration.ts";
 export type { PlainNote, ReplicaUncheckedNote, ReplicaUnusedNote, ReplicationNote, ReplicationNoteCode, RestorePreparedNote, RestoreStartNote, WriteBackFailedNote } from "./noteCodes.ts";
 
 type ReplicationInstance = Replication & { loss: DatabaseLossState; logger: Logger; lock: ProcessLock; reportedRestoreAt: () => number | null; reportRuns: Set<string> | null; useKestrelVersion: (version: string) => void; behindBackup: boolean };
@@ -335,7 +335,8 @@ export default defineModule({
       return ok({ ...ctx, result: result.value });
     },
     snapshot: async (ctx: Context) => {
-      const result = await replication.snapshot();
+      const expected = ctx.payload.expectedNewerGeneration;
+      const result = await replication.snapshot(typeof expected === "string" || expected === null ? { expectedNewerGeneration: expected } : {});
       if (isErr(result)) return ctx.fail(result.error);
       return ok({ ...ctx, result: result.value });
     },
@@ -380,7 +381,7 @@ export default defineModule({
       extendsOutput: { type: "object", properties: { _databaseRestoredAt: { type: ["number", "null"] } }, required: ["_databaseRestoredAt"] },
     },
     sync: { effect: "write", summary: "Ship new WAL frames, checkpoint, snapshot and prune when due", reads: [], writes: ["result"], output: { type: "object", properties: { generation: { type: "string" }, shippedBytes: { type: "number" }, frames: { type: "number" }, checkpointed: { type: "boolean" }, pruned: { type: "number" } }, required: ["generation", "shippedBytes", "frames", "checkpointed", "pruned"] } },
-    snapshot: { effect: "write", summary: "Start a new generation with a full snapshot", reads: [], writes: ["result"], output: { type: "object", properties: { generation: { type: "string" }, bytes: { type: "number" } }, required: ["generation", "bytes"] } },
+    snapshot: { effect: "write", summary: "Start a new generation with a full snapshot", reads: [], writes: ["result"], input: { type: "object", properties: { expectedNewerGeneration: { type: ["string", "null"], description: "`newerGeneration.generation` of `replication.readStatus` as the caller saw it; without it the snapshot is taken whatever the replica holds" } } }, output: { type: "object", properties: { generation: { type: "string" }, bytes: { type: "number" } }, required: ["generation", "bytes"] }, errors: { 409: "the replica holds a newer generation than the one expectedNewerGeneration names (`NEWER_GENERATION`, `details` with its `generation`, `at` and `origin`); nothing was written" } },
     listPoints: { effect: "read", summary: "Restore points (snapshots and WAL segments)", reads: [], writes: ["result"], output: { type: "array", items: POINT } },
     readStatus: {
       effect: "read",

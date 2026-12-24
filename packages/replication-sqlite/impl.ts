@@ -18,8 +18,8 @@ import { checksumDocument, checksumKey, signingOf, UNSIGNED_RESTORE, type Signin
 import { asFailure } from "./causes.ts";
 import { copyBackOnWorker, prepareCopyBack, restartOnWorker, type CopyBack } from "./copyBack.ts";
 import { discardDatabase, guardDatabaseFiles, shipAfterLoss } from "./databaseFiles.ts";
-import { createListingCache } from "./listingCache.ts";
-import { newerGenerationIn, newestGeneration, placedWithoutSnapshot, type NewerGeneration } from "./newerGeneration.ts";
+import { createListingCache, type SeenListing } from "./listingCache.ts";
+import { newerGenerationIn, newestGeneration, placedWithoutSnapshot, unexpectedGeneration, type NewerGeneration, type NewerGenerationError, type SnapshotOptions } from "./newerGeneration.ts";
 import { diverged, findTail, readTail, indexInvalid, sameLog, TailReader, type CommittedTail, type WalPosition } from "./logTail.ts";
 import { isMarker, markerKey, readSealed, readSealedSegments, type GenerationMarker } from "./markers.ts";
 import { applySegments, damagedImage, readVerified, SEGMENT_TARGET_BYTES, type Checks } from "./segmentReads.ts";
@@ -180,7 +180,8 @@ export interface Replication {
    * After the seal it writes the `applied.json` files a sync would write.
    */
   seal(): Promise<Result<(Seal & { generation: string }) | null, BlobstoreError>>;
-  snapshot(): Promise<Result<{ generation: string; bytes: number }, BlobstoreError>>;
+  /** Starts a new generation with a full snapshot, which a start on an empty disk then restores in place of any other. */
+  snapshot(options?: SnapshotOptions): Promise<Result<{ generation: string; bytes: number }, BlobstoreError | NewerGenerationError>>;
   /** The restore points; a listing of this instance at most `LISTING_REUSE_MS` old, such as a sync's, answers while it wrote no snapshot or segment since. */
   points(): Promise<Result<Point[], BlobstoreError>>;
   prepareRestore(target: { generation?: string; at?: number }): Promise<Result<{ generation: string; at: number; file: string; restartRequired: true }, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>>;
@@ -286,7 +287,7 @@ export function restoreMarker(file: string): string {
 export { checksumDocument, checksumKey, signingOf, UNSIGNED_RESTORE, verifyChecksum, type ChecksumError, type Signing } from "./checksum.ts";
 export { LISTING_REUSE_MS } from "./listingCache.ts";
 export { markerKey, type GenerationMarker } from "./markers.ts";
-export type { NewerGeneration, NewerGenerationFound, NewerGenerationUnknown, NoNewerGeneration } from "./newerGeneration.ts";
+export type { NewerGeneration, NewerGenerationError, NewerGenerationFound, NewerGenerationUnknown, NoNewerGeneration, SnapshotOptions } from "./newerGeneration.ts";
 export { SYNCED_PROOF_MS, type SyncedProof } from "./syncedProof.ts";
 
 /** What {@link restoreFromBlobs} rebuilt. */
@@ -643,7 +644,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
 
   let snapshotOrder = 0;
   let superseded: Superseded | null = null;
-  const takeSnapshot = async (over?: Superseded): Promise<Result<{ generation: string; bytes: number } | null, BlobstoreError>> => {
+  const takeSnapshot = async <E = never>(over?: Superseded, agree?: (seen: SeenListing) => Promise<Result<unknown, E>>): Promise<Result<{ generation: string; bytes: number } | null, BlobstoreError | E>> => {
     if (guard.lost()) return err(loss.error());
     const cleared = await removeOrphan();
     if (isErr(cleared)) return cleared;
@@ -654,6 +655,8 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     if (isErr(seen)) return seen;
     const due = observe(seen.value, listedAt);
     if (over !== undefined && due !== over.generation) return ok(null);
+    const agreed = await agree?.({ listing: seen.value, at: listedAt });
+    if (agreed !== undefined && isErr(agreed)) return agreed;
     let passed = over ?? null;
     const ended = passed === null ? others.ended() : null;
     if (ended !== null) {
@@ -947,7 +950,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   };
 
   let retentionListedAt: number | null = null;
-  const supersede = async (over: string): ReturnType<typeof takeSnapshot> => {
+  const supersede = async (over: string): Promise<Result<{ generation: string; bytes: number } | null, BlobstoreError>> => {
     const seal = await unlessStopped(readSealed(blobs, config.prefix, over));
     if (seal !== "stopped" && isErr(seal)) return seal;
     return seal === "stopped" || seal.value === null ? ok(null) : takeSnapshot(seal.value);
@@ -1126,11 +1129,15 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     return ok(sealedAs);
   };
 
-  const snapshotNow = async (): Promise<Result<{ generation: string; bytes: number }, BlobstoreError>> => {
+  const snapshotNow = async (expected?: string | null): Promise<Result<{ generation: string; bytes: number }, BlobstoreError | NewerGenerationError>> => {
     if (guard.lost()) return refusedAfterLoss();
-    const shipped = await shipNewFrames();
-    if (isErr(shipped)) return shipped;
-    const snap = await takeSnapshot();
+    const shipped = expected === undefined ? await shipNewFrames() : null;
+    if (shipped !== null && isErr(shipped)) return shipped;
+    const agree = async (seen: SeenListing, named: string | null): Promise<Result<unknown, BlobstoreError | NewerGenerationError>> => {
+      const refusal = unexpectedGeneration(newerGenerationIn(seen, others), named);
+      return refusal === null ? shipNewFrames() : err(refusal);
+    };
+    const snap = expected === undefined ? await takeSnapshot() : await takeSnapshot(undefined, (seen) => agree(seen, expected));
     if (isErr(snap)) return snap;
     return snap.value === null ? err(closed ? CLOSED : STOPPING) : ok(snap.value);
   };
@@ -1231,10 +1238,10 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       followUp = next;
       return next;
     },
-    snapshot: () => exclusive(() => answered("replication/sqlite: the snapshot ended early", snapshotNow)),
+    snapshot: (options) => exclusive(() => answered("replication/sqlite: the snapshot ended early", () => snapshotNow(options?.expectedNewerGeneration))),
     seal: () => exclusive(() => (guard.lost() ? loss.save() : answered("replication/sqlite: sealing the generation ended early", sealNow))),
     points: listing.points,
-    newerGeneration: async () => newerGenerationIn(await listing.latest(), others.isNewer),
+    newerGeneration: async () => newerGenerationIn(await listing.latest(), others),
     prepareRestore: (target) =>
       exclusive(async () => {
         const shipped = await shipNewFrames();

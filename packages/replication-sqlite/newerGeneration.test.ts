@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
@@ -28,10 +28,11 @@ afterEach(() => {
 
 function sharedStore() {
   const blobs = new Map<string, Uint8Array>();
-  const state: { lists: number; mode: "working" | "failing" | "hanging"; hidden: string } = { lists: 0, mode: "working", hidden: "" };
+  const state: { lists: number; mode: "working" | "failing" | "throwing" | "hanging"; hidden: string; stored: ((key: string) => Promise<boolean>) | null } = { lists: 0, mode: "working", hidden: "", stored: null };
   const store: Blobstore = {
     async put(key, data) {
       blobs.set(key, new Uint8Array(data));
+      if (state.stored !== null && !(await state.stored(key))) return err(failure("TRANSIENT", "store answered 503 Slow Down"));
       return ok();
     },
     get: async (key) => ok(blobs.get(key) ?? null),
@@ -43,6 +44,7 @@ function sharedStore() {
     async list(prefix) {
       state.lists += 1;
       if (state.mode === "hanging") return new Promise(() => {});
+      if (state.mode === "throwing") throw new Error("socket hang up");
       if (state.mode === "failing") return err(failure("TRANSIENT", "store answered 503 Slow Down"));
       return ok([...blobs].filter(([key]) => key.startsWith(prefix) && (state.hidden === "" || !key.endsWith(state.hidden))).map(([key, data]) => ({ key, size: data.byteLength })));
     },
@@ -207,6 +209,124 @@ describe("the generation in the replica that is newer than the one of this proce
   });
 });
 
+describe("the newer generation while this process uploads a snapshot", () => {
+  it.each([
+    ["null when nothing else is newer", false],
+    ["the one of another process until the store has acknowledged the upload", true],
+  ])("is %s", async (_case, beside) => {
+    const { shared, clock, app, other, generation } = await besideAnother();
+    if (!beside) await app.snapshot();
+    clock.at += 2 * MINUTE;
+    if (beside) {
+      other.save();
+      await other.sync();
+    }
+    const during: unknown[] = [];
+    shared.state.stored = async (key) => {
+      if (!key.endsWith("/snapshot.db")) return true;
+      clock.at += 2 * MINUTE;
+      during.push(await app.repl.newerGeneration());
+      return true;
+    };
+    await app.snapshot();
+    clock.at += 2 * MINUTE;
+    expect(during).toEqual([expect.objectContaining({ replicaChecked: true, generation: beside ? generation : null })]);
+    expect(await app.repl.newerGeneration()).toMatchObject({ replicaChecked: true, generation: null });
+  });
+
+  it("stays the one of another process when the upload fails after the listing showed it", async () => {
+    const { shared, clock, app, generation } = await besideAnother();
+    shared.state.stored = async (key) => {
+      if (!key.endsWith("/snapshot.db")) return true;
+      clock.at += 2 * MINUTE;
+      await app.repl.newerGeneration();
+      return false;
+    };
+    expectErr(await app.repl.snapshot(), "TRANSIENT");
+    shared.state.stored = null;
+    expect(await app.repl.newerGeneration()).toMatchObject({ replicaChecked: true, generation });
+    expect(await startTakes(shared)).toBe(generation);
+  });
+});
+
+describe("a snapshot whose caller names the newer generation it saw", () => {
+  const keysOf = (shared: Shared): string[] => [...shared.blobs.keys()].sort();
+
+  it("is refused without a write when another process uploaded one since, and goes ahead once that one is named", async () => {
+    const { shared, clock, app, other } = await besideAnother();
+    await app.snapshot();
+    clock.at += 2 * MINUTE;
+    expect(await app.repl.newerGeneration()).toMatchObject({ listedAt: clock.at, generation: null });
+    clock.at += 2 * SECOND;
+    const uploaded = await other.snapshot();
+    expect(await app.repl.newerGeneration()).toMatchObject({ generation: null });
+    app.save();
+    const before = keysOf(shared);
+    shared.state.lists = 0;
+
+    const refused = await app.repl.snapshot({ expectedNewerGeneration: null });
+    expect(expectErr(refused, "NEWER_GENERATION")).toMatchObject({ status: 409, retryable: false, details: { generation: uploaded, at: snapshotTime(uploaded), origin: "other-process" } });
+    expect(keysOf(shared)).toEqual(before);
+    expect(shared.state.lists).toBe(1);
+    expect(await app.repl.newerGeneration()).toMatchObject({ generation: uploaded });
+    expect(shared.state.lists).toBe(1);
+    expect(await startTakes(shared)).toBe(uploaded);
+
+    const own = expectOk(await app.repl.snapshot({ expectedNewerGeneration: uploaded })).generation;
+    expect(await startTakes(shared)).toBe(own);
+  });
+
+  it("is refused when a restore was placed over the one it names", async () => {
+    const { shared, clock, app, own, generation } = await besideAnother();
+    const placed = place(shared, own, clock.at);
+    clock.at += SECOND;
+    const before = keysOf(shared);
+    const { message, hint, details } = expectErr(await app.repl.snapshot({ expectedNewerGeneration: generation }), "NEWER_GENERATION");
+    expect(details).toEqual({ generation: placed, at: snapshotTime(placed), origin: "placed-restore" });
+    expect(message).toContain(`${placed}, a placed restore`);
+    expect(hint).toContain(`expectedNewerGeneration ${JSON.stringify(placed)}`);
+    expect(keysOf(shared)).toEqual(before);
+  });
+
+  it("is refused when the one it names is gone and one it did not name is the newest", async () => {
+    const { shared, clock, app, other, generation } = await besideAnother();
+    clock.at += SECOND;
+    const named = await other.snapshot();
+    for (const key of [...shared.blobs.keys()]) if (key.includes(named)) shared.blobs.delete(key);
+    expect(expectErr(await app.repl.snapshot({ expectedNewerGeneration: named }), "NEWER_GENERATION")).toMatchObject({ details: { generation, origin: "other-process" } });
+  });
+
+  it.each([
+    ["the one it names is still the newest", (generation: string) => ({ expectedNewerGeneration: generation }), false],
+    ["the one it names is gone and nothing else is newer", (generation: string) => ({ expectedNewerGeneration: generation }), true],
+    ["nothing is newer, as it says", () => ({ expectedNewerGeneration: null }), true],
+    ["it names none, although another one is newer", () => undefined, false],
+    ["it leaves the name undefined, although another one is newer", () => ({ expectedNewerGeneration: undefined }), false],
+  ])("is taken when %s, for one listing", async (_case, expected, gone) => {
+    const { shared, app, generation } = await besideAnother();
+    if (gone) for (const key of [...shared.blobs.keys()]) if (key.includes(generation)) shared.blobs.delete(key);
+    shared.state.lists = 0;
+    app.save();
+    const own = expectOk(await app.repl.snapshot(expected(generation))).generation;
+    expect(shared.state.lists).toBe(1);
+    expect(await startTakes(shared)).toBe(own);
+  });
+
+  it("ships what the generation before still lacks, as one without a name does", async () => {
+    const shipped: string[][] = [];
+    for (const expected of [undefined, { expectedNewerGeneration: null }]) {
+      const shared = sharedStore();
+      const app = server(shared, { at: START }, "app");
+      const first = await app.sync();
+      app.save();
+      expectOk(await app.repl.snapshot(expected));
+      shipped.push(keysOf(shared).filter((key) => key.startsWith(fileOf(first, "wal/"))).map((key) => key.slice(fileOf(first, "wal/").length, -".wal".length).split("-")[0] ?? ""));
+    }
+    expect(shipped[0]).not.toEqual([]);
+    expect(shipped[1]).toEqual(shipped[0]);
+  });
+});
+
 describe("the newer generation before the first snapshot of the process", () => {
   async function started(shared: Shared, file: string) {
     const deps: Deps = {
@@ -305,9 +425,9 @@ describe("the listing behind the newer generation", () => {
     expect(shared.state.lists).toBe(2);
   });
 
-  it("leaves the newer generation unknown when it fails, and is tried again a minute later, not by every read", async () => {
+  it.each(["failing", "throwing"] as const)("leaves the newer generation unknown when it is %s, and is tried again a minute later, not by every read", async (mode) => {
     const { shared, clock, app, generation } = await besideAnother();
-    shared.state.mode = "failing";
+    shared.state.mode = mode;
     shared.state.lists = 0;
     const failedAt = clock.at;
     for (let second = 0; second <= 60; second += 5) {
@@ -321,17 +441,21 @@ describe("the listing behind the newer generation", () => {
     expect(shared.state.lists).toBe(2);
   });
 
-  it("leaves the newer generation unknown after three seconds without an answer, without a second one beside it", async () => {
-    const { shared, clock, app } = await besideAnother();
+  it("leaves the newer generation unknown after three seconds without an answer, with at most one more a minute beside it", async () => {
+    const { shared, clock, app, generation } = await besideAnother();
     shared.state.mode = "hanging";
     shared.state.lists = 0;
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    for (let read = 0; read < 3; read++) {
+    const hangingSince = clock.at;
+    for (const [second, lists] of [[0, 1], [30, 1], [60, 1], [61, 2], [121, 2]] as const) {
+      clock.at = hangingSince + second * SECOND;
       const answer = app.repl.newerGeneration();
       await vi.advanceTimersByTimeAsync(3 * SECOND);
       expect(await answer).toEqual({ replicaChecked: false, reason: "listing-slow" });
-      clock.at += 2 * MINUTE;
+      expect(shared.state.lists).toBe(lists);
     }
-    expect(shared.state.lists).toBe(1);
+    shared.state.mode = "working";
+    clock.at = hangingSince + 122 * SECOND;
+    expect(await app.repl.newerGeneration()).toMatchObject({ replicaChecked: true, listedAt: clock.at, generation });
   });
 });

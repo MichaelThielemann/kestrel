@@ -29,6 +29,8 @@ export interface OtherWriters {
   observe(listing: ReplicaListing, listedAt: number): string | null;
   /** Whether `generation` is newer than the newest one of this process or, before that has one, was not listed before the instance was created, going by the key of its snapshot. */
   isNewer: (generation: string, snapshotKey: string | undefined) => boolean;
+  /** Whether `generation` is one of this process, from before its upload starts and also when that failed. */
+  isOwn: (generation: string) => boolean;
   /** The newer generation of another process when the last listing shows it sealed, else null. */
   ended(): string | null;
   /** The newer generation of another process while there is one, else the first other key; null without either. */
@@ -129,6 +131,7 @@ export function watchOtherWriters(logger: Logger, retentionSeconds: number, star
       return due ? (newer?.generation ?? null) : null;
     },
     isNewer: (generation, snapshotKey) => (ownNewest === null ? snapshotKey === undefined || before?.has(snapshotKey) !== true : generation > ownNewest),
+    isOwn: (generation) => ownGenerations.has(generation),
     ended: () => (newer === null || newer.sealedSince === null ? null : newer.generation),
     note() {
       const prefix = "replication/sqlite: another process writes to this replica";

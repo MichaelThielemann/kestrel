@@ -6,7 +6,8 @@ import { isKestrelError, type KestrelError } from "@michaelthielemann/kestrel/er
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr } from "@michaelthielemann/kestrel/result";
 import { asFailure, bootError } from "./causes.ts";
-import type { Config, PlacedRestore } from "./impl.ts";
+import { listReplica, type Config, type PlacedRestore } from "./impl.ts";
+import { newestGeneration } from "./newerGeneration.ts";
 import type { ReplicaUncheckedNote, ReplicaUnusedNote } from "./noteCodes.ts";
 
 function holdsNoRows(file: string): boolean {
@@ -19,14 +20,10 @@ function holdsNoRows(file: string): boolean {
   }
 }
 
-async function newestGeneration(blobs: Blobstore, prefix: string): Promise<string | null> {
-  const list = await blobs.list(`${prefix}gen/`);
-  if (isErr(list)) throw bootError(list.error);
-  return list.value.flatMap((info) => /gen\/(\d{8}T\d{6}Z(?:-[0-9a-f]+)?)\/snapshot\.db$/.exec(info.key)?.[1] ?? []).sort().at(-1) ?? null;
-}
-
-async function hasSnapshot(blobs: Blobstore, prefix: string): Promise<boolean> {
-  return (await newestGeneration(blobs, prefix)) !== null;
+async function newestInReplica(blobs: Blobstore, prefix: string): Promise<string | null> {
+  const listed = await listReplica(blobs, prefix);
+  if (isErr(listed)) throw bootError(listed.error);
+  return newestGeneration(listed.value.points);
 }
 
 /** The reported restore from a placed generation that the `restoreSidecar` of `file` records as not acknowledged yet, or null. */
@@ -76,7 +73,7 @@ export async function checkSkippedRestore(config: Config, blobs: Blobstore, logg
   }
   let hasPoint: boolean;
   try {
-    hasPoint = await hasSnapshot(blobs, config.prefix);
+    hasPoint = (await newestInReplica(blobs, config.prefix)) !== null;
   } catch (err) {
     throw new Error(`replication/sqlite: could not check whether a restore point exists for ${config.file} before judging the skipped restore over it: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
   }
@@ -99,7 +96,7 @@ export async function unusedReplicaNote(config: Config, blobs: Blobstore, backed
     `replication/sqlite: the database file ${config.file} was missing and was restored from the backup, which holds the data of ${backedUpAt ?? "a time the store does not record"}; ${replica}. List replication-sqlite before backup-blobstore in kestrel.config.modules. This note goes away with the next start`;
   let generation: string | null;
   try {
-    generation = await newestGeneration(blobs, config.prefix);
+    generation = await newestInReplica(blobs, config.prefix);
   } catch (cause) {
     const failed = asFailure("the replica could not be listed", cause instanceof Error && isKestrelError(cause.cause) ? cause.cause : cause);
     return { note: { ...facts, replicaChecked: false, text: text(`the replica could not be checked (${failed.message}) and the replica was not used, because backup-blobstore is set up before this module`) }, failed };
