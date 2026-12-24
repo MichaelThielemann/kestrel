@@ -68,49 +68,85 @@ describe("redirects/default: asking for redirects.json", () => {
 });
 
 describe("redirects/default: whether redirects.json is up to date", () => {
-  async function checkedOnce(rules: unknown = [], logger?: Logger) {
+  async function refreshed(rules: unknown = [], logger?: Logger) {
     const site = await domain({ rules, ...(logger === undefined ? {} : { logger }) });
-    expect(expectOk(await site.redirects.isCurrent())).toBe(false);
-    expectOk(await site.redirects.export());
-    expect(expectOk(await site.redirects.isCurrent())).toBe(true);
-    return site;
+    let run = 0;
+    const refresh = async (): Promise<"written" | "current"> => {
+      const id = `refresh-${run += 1}`;
+      if (expectOk(await site.redirects.isCurrent(id))) return "current";
+      expectOk(await site.redirects.export(id));
+      return "written";
+    };
+    expect(await refresh()).toBe("written");
+    expect(await refresh()).toBe("current");
+    return { ...site, refresh };
   }
 
   it("is not while the file is missing or differs, and is after an export", async () => {
-    const { redirects } = await checkedOnce();
+    const { redirects, refresh } = await refreshed();
     expectOk(await redirects.recordMoves([moved("p1", "/a", "/b", 1)]));
-    expect(expectOk(await redirects.isCurrent())).toBe(false);
-    expectOk(await redirects.export());
-    expect(expectOk(await redirects.isCurrent())).toBe(true);
+    expect(await refresh()).toBe("written");
+    expect(await refresh()).toBe("current");
   });
 
   it("stays up to date when a page without a former path gets one", async () => {
-    const { redirects } = await checkedOnce();
+    const { redirects, refresh } = await refreshed();
     expectOk(await redirects.recordMoves([moved("p1", null, "/a", 1)]));
-    expect(expectOk(await redirects.isCurrent())).toBe(true);
+    expect(await refresh()).toBe("current");
   });
 
-  it("is not after a change that another export already wrote, until an export follows the check", async () => {
-    const { redirects } = await checkedOnce();
+  it("is not after a redirect that came and went since the last export, although the list is the same", async () => {
+    const { redirects, blobs, refresh } = await refreshed();
+    expectOk(await redirects.recordMoves([moved("p1", "/x", "/y", 1)]));
+    expect(expectOk(await redirects.lookup("/x"))).toEqual({ to: "/y", status: 301 });
+    expectOk(await redirects.recordMoves([moved("p2", null, "/x", 2)]));
+    expect(blobs.text()).toBe("[]");
+    expect(await refresh()).toBe("written");
+    expect(blobs.text()).toBe("[]");
+    expect(await refresh()).toBe("current");
+  });
+
+  it("is not when such a redirect came and went between a check and its export", async () => {
+    const { redirects, refresh } = await refreshed();
     expectOk(await redirects.recordMoves([moved("p1", "/a", "/b", 1)]));
-    expectOk(await redirects.export());
-    expect(expectOk(await redirects.isCurrent())).toBe(false);
-    expect(expectOk(await redirects.isCurrent())).toBe(false);
-    expectOk(await redirects.export());
-    expect(expectOk(await redirects.isCurrent())).toBe(true);
+    expect(expectOk(await redirects.isCurrent("slow"))).toBe(false);
+    expectOk(await redirects.recordMoves([moved("p2", "/x", "/y", 2)]));
+    expectOk(await redirects.recordMoves([moved("p3", null, "/x", 3)]));
+    expectOk(await redirects.export("slow"));
+    expect(await refresh()).toBe("written");
+    expect(await refresh()).toBe("current");
+  });
+
+  it("is not after an admin removed an automatic redirect", async () => {
+    const { redirects, refresh } = await refreshed();
+    expectOk(await redirects.recordMoves([moved("p1", "/a", "/b", 1)]));
+    expect(await refresh()).toBe("written");
+    expectOk(await redirects.removeAuto("/a"));
+    expectOk(await redirects.export("removal"));
+    expect(await refresh()).toBe("written");
+    expect(await refresh()).toBe("current");
+  });
+
+  it("is not for a retry of a run that ended after its check, although another export wrote the list meanwhile", async () => {
+    const { redirects, refresh } = await refreshed();
+    expectOk(await redirects.recordMoves([moved("p1", "/a", "/b", 1)]));
+    expect(expectOk(await redirects.isCurrent("ended"))).toBe(false);
+    expectOk(await redirects.export("other"));
+    expect(await refresh()).toBe("written");
+    expect(await refresh()).toBe("current");
   });
 
   it("is not for the first check of a process, whose file may hold a change nobody heard of", async () => {
     const { redirects } = await domain();
-    expectOk(await redirects.export());
-    expect(expectOk(await redirects.isCurrent())).toBe(false);
+    expectOk(await redirects.export("other"));
+    expect(expectOk(await redirects.isCurrent("first"))).toBe(false);
   });
 
   it("does not log the rows an export leaves out", async () => {
     const lines: string[] = [];
-    const { redirects } = await checkedOnce([{ from: "", to: "/x" }], { step() {}, info: (m) => void lines.push(m), error: (m) => void lines.push(m) });
+    const { redirects } = await refreshed([{ from: "", to: "/x" }], { step() {}, info: (m) => void lines.push(m), error: (m) => void lines.push(m) });
     expect(lines).toHaveLength(1);
-    expectOk(await redirects.isCurrent());
+    expectOk(await redirects.isCurrent("again"));
     expect(lines).toHaveLength(1);
   });
 });
@@ -120,10 +156,10 @@ describe("redirects/default: exports at the same time", () => {
     const { redirects, blobs } = await domain();
     let release: () => void = () => {};
     blobs.hold.push(new Promise((resolve) => { release = resolve; }));
-    const older = redirects.export();
+    const older = redirects.export("older");
     await new Promise((resolve) => setTimeout(resolve, 5));
     const recorded = redirects.recordMoves([moved("p1", "/a", "/b", 1)]);
-    const newer = redirects.export();
+    const newer = redirects.export("newer");
     await new Promise((resolve) => setTimeout(resolve, 5));
     release();
     expectOk(await older);
@@ -214,6 +250,6 @@ describe("redirects/default: a store that fails", () => {
     const blobs = memoryBlobs();
     blobs.get = async () => err(failure("TRANSIENT", "blobstore: timeout"));
     const redirects = await createRedirects(CONFIG, { content: contentWith([]), blobs, db: createFakePersistence(), events: undefined, logger: silentLogger });
-    expect(expectErr(await redirects.isCurrent(), "TRANSIENT").message).toBe("blobstore: timeout");
+    expect(expectErr(await redirects.isCurrent("run"), "TRANSIENT").message).toBe("blobstore: timeout");
   });
 });

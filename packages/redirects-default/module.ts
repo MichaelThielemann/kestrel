@@ -118,7 +118,7 @@ export default defineModule({
     },
     export: async (ctx: Context) => {
       const previous = isRecord(ctx.result) ? ctx.result : {};
-      const exported = await redirects.export();
+      const exported = await redirects.export(ctx.runId);
       if (isErr(exported)) return ctx.fail(exported.error);
       return ok({ ...ctx, result: { ...previous, redirects: exported.value } });
     },
@@ -128,7 +128,7 @@ export default defineModule({
       return ok(ctx);
     },
     skipCurrent: async (ctx: Context) => {
-      const current = await redirects.isCurrent();
+      const current = await redirects.isCurrent(ctx.runId);
       if (isErr(current)) return ctx.fail(current.error);
       return current.value ? ctx.done({ skipped: "current" }) : ok(ctx);
     },
@@ -218,7 +218,7 @@ export default defineModule({
     },
     skipCurrent: {
       effect: "read",
-      summary: "End the pipeline with { skipped: \"current\" } while redirects.json holds the list an export would write, so no later step runs, events.emit included; goes on when the file is missing or differs, on the first check of a process, and when another export wrote the change",
+      summary: "End the pipeline with { skipped: \"current\" } while redirects.json holds the list an export would write, so no later step runs, events.emit included; goes on when the file is missing or differs, on the first check of a process, when an automatic redirect changed since the last run with redirects.export after this step, and when another run exported the change",
       reads: [],
       writes: ["result?"],
       terminalOutput: { type: "object", properties: { skipped: { type: "string", enum: ["current"] } }, required: ["skipped"], additionalProperties: false },

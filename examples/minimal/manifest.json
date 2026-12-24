@@ -21461,7 +21461,7 @@
       "factory": false,
       "description": {
         "effect": "read",
-        "summary": "End the pipeline with { skipped: \"current\" } while redirects.json holds the list an export would write, so no later step runs, events.emit included; goes on when the file is missing or differs, on the first check of a process, and when another export wrote the change",
+        "summary": "End the pipeline with { skipped: \"current\" } while redirects.json holds the list an export would write, so no later step runs, events.emit included; goes on when the file is missing or differs, on the first check of a process, when an automatic redirect changed since the last run with redirects.export after this step, and when another run exported the change",
         "reads": [],
         "writes": [
           "result?"
@@ -42819,7 +42819,7 @@
           "module": "redirects/default",
           "description": {
             "effect": "read",
-            "summary": "End the pipeline with { skipped: \"current\" } while redirects.json holds the list an export would write, so no later step runs, events.emit included; goes on when the file is missing or differs, on the first check of a process, and when another export wrote the change",
+            "summary": "End the pipeline with { skipped: \"current\" } while redirects.json holds the list an export would write, so no later step runs, events.emit included; goes on when the file is missing or differs, on the first check of a process, when an automatic redirect changed since the last run with redirects.export after this step, and when another run exported the change",
             "reads": [],
             "writes": [
               "result?"

@@ -58,15 +58,16 @@ export interface Redirects {
    * that list of rows instead. Automatic redirects are not considered. Throws `RedirectRuleError` when `draft` is not a list.
    */
   match(paths: readonly string[], draft?: unknown): Promise<Result<{ matches: Array<{ path: string; rule: RedirectMatch | null }>; skippedRules: RedirectRuleDetails[] }, RedirectsError>>;
-  export(): Promise<Result<{ rules: number; skipped: string[]; skippedRules: RedirectRuleDetails[] }, RedirectsError>>;
+  export(run?: string): Promise<Result<{ rules: number; skipped: string[]; skippedRules: RedirectRuleDetails[] }, RedirectsError>>;
   /** Raises `redirects.stale`, for a pipeline that exports the list. A queue makes one run of the requests that wait in it. */
   requestRefresh(): Promise<Result<void, RedirectsError>>;
   /**
-   * Whether the stored file holds the list `export` would write and an `export` followed the check that saw this list.
-   * `false` therefore for the first call of a process and for a change that another export wrote, so whoever acts on
-   * a change of the list between the check and the export hears of every one.
+   * Whether the stored file holds the list `export` would write and every change of the list was announced: the same
+   * `run` checked this list and exported it, and no change of an automatic redirect followed. `false` therefore for the
+   * first call of a process, after a run that ended between the two, for a change that another run exported, and for a
+   * redirect that came and went in between.
    */
-  isCurrent(): Promise<Result<boolean, RedirectsError>>;
+  isCurrent(run: string): Promise<Result<boolean, RedirectsError>>;
   render(): Promise<Result<RedirectRule[], RedirectsError>>;
   listAuto(): Promise<Result<AutoRedirect[], RedirectsError>>;
   removeAuto(path: string): Promise<Result<void, RedirectsError | KestrelError<"NOT_FOUND">>>;
@@ -134,8 +135,12 @@ export async function createRedirects(config: Config, deps: { content: Content; 
 
   const fileKey = `${config.prefix}${config.key}`;
   let cache: { updatedAt: number; rules: RedirectRule[] } | undefined;
-  let checked: string | undefined;
+  let checked: { run: string; text: string } | undefined;
   let settled: string | undefined;
+  const redirectsChanged = (): void => {
+    checked = undefined;
+    settled = undefined;
+  };
   let queue: Promise<unknown> = Promise.resolve();
   const serial = <T>(work: () => Promise<T>): Promise<T> => {
     const run = queue.then(work, work);
@@ -252,10 +257,12 @@ export async function createRedirects(config: Config, deps: { content: Content; 
     if (isErr(found)) return err(transientOnly(found.error, "persistence@2"));
     const patch = { kind, type: move.type, docId: move.id, locale: move.locale, seq: move.seq };
     if (!found.value) {
+      if (kind === "redirect") redirectsChanged();
       const created = await db.createOne<PathRow>(PATHS, { id: path, ...patch });
       return isErr(created) ? err(transientOnly(created.error, "persistence@2")) : ok(undefined);
     }
     if (!wins(found.value)) return ok(undefined);
+    if (kind === "redirect" || found.value.kind === "redirect") redirectsChanged();
     const updated = await db.updateOne<PathRow>(PATHS, path, patch);
     return isErr(updated) ? err(transientOnly(updated.error, "persistence@2")) : ok(undefined);
   }
@@ -265,6 +272,7 @@ export async function createRedirects(config: Config, deps: { content: Content; 
     const target = await db.findOne<TargetRow>(TARGETS, { id: key });
     if (isErr(target)) return err(transientOnly(target.error, "persistence@2"));
     if (!target.value || move.seq > target.value.seq) {
+      if (target.value && target.value.path !== move.to) redirectsChanged();
       const written = target.value ? await db.updateOne<TargetRow>(TARGETS, key, { path: move.to, seq: move.seq }) : await db.createOne<TargetRow>(TARGETS, { id: key, path: move.to, seq: move.seq });
       if (isErr(written)) return err(transientOnly(written.error, "persistence@2"));
     }
@@ -340,15 +348,17 @@ export async function createRedirects(config: Config, deps: { content: Content; 
       });
       return ok({ matches, skippedRules: compiled.skippedRules });
     },
-    export: () =>
+    export: (run) =>
       serial(async () => {
         const list = await publishedList();
         if (isErr(list)) return list;
         const { rules, skipped, skippedRules } = list.value;
         const put = await blobs.put(fileKey, new TextEncoder().encode(serializeRedirects(rules)), { contentType: "application/json" });
         if (isErr(put)) return err(transientOnly(put.error, "blobstore@1"));
-        settled = checked ?? settled;
-        checked = undefined;
+        if (checked !== undefined && checked.run === run) {
+          settled = checked.text;
+          checked = undefined;
+        }
         return ok({ rules: rules.length, skipped, skippedRules });
       }),
     async requestRefresh() {
@@ -359,7 +369,7 @@ export async function createRedirects(config: Config, deps: { content: Content; 
       }
       return ok(undefined);
     },
-    isCurrent: () =>
+    isCurrent: (run) =>
       serial(async () => {
         const list = await publishedList(true);
         if (isErr(list)) return list;
@@ -367,7 +377,7 @@ export async function createRedirects(config: Config, deps: { content: Content; 
         if (isErr(stored)) return err(transientOnly(stored.error, "blobstore@1"));
         const text = serializeRedirects(list.value.rules);
         const current = settled === text && stored.value !== null && new TextDecoder().decode(stored.value) === text;
-        checked = current ? undefined : text;
+        if (!current) checked = { run, text };
         return ok(current);
       }),
     async render() {
@@ -385,6 +395,7 @@ export async function createRedirects(config: Config, deps: { content: Content; 
         const at = await autoAt(path);
         if (isErr(at)) return at;
         if (!at.value) return err(failure("NOT_FOUND", `redirects: no automatic redirect at ${path}`));
+        redirectsChanged();
         const updated = await db.updateOne<PathRow>(PATHS, path, { kind: "removed" });
         return isErr(updated) ? err(transientOnly(updated.error, "persistence@2")) : ok(undefined);
       }),

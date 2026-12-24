@@ -217,8 +217,12 @@ definePipeline({ name: "refreshRedirects", steps: ["redirects.skipCurrent", "red
 - To act on every change of the list, put the step between the two, such as
   `["redirects.skipCurrent", "events.emit:redirects.autoRecorded", "redirects.export"]`. A process that ends in
   between runs both again; after the export the file would be up to date and the event would never go out.
-  For the same reason the first check of a process always goes on, and so does the check after a change that
-  another pipeline with `redirects.export` wrote.
+  A listener that runs before the export still finds the old file, so it reads the redirects from the database,
+  as `redirects.lookup` and `redirects.coveredPaths` do.
+- For the same reason the step goes on although the file is up to date: on the first check of a process, after a run
+  that ended between the check and the export, when another pipeline with `redirects.export` wrote the change, and
+  when an automatic redirect came and went since the last run. Of that last case a process knows only the moves it
+  recorded itself; a list that differs it notices whichever process changed it.
 
 A pipeline with `redirects.requestRefresh` stops the boot when no module provides `events@1` or no trigger on
 `redirects.stale` runs a pipeline with `redirects.export`. Without a cron on such a pipeline the boot warns
@@ -260,7 +264,7 @@ on every request.
 | `redirects.coveredPaths` | Answer the paths a stored editor rule redirects, out of payload.paths or else out of result.paths, as result.paths; matches as redirects.match does | `payload`, `result.paths?` | `result` | { paths?: string[], … } | { paths: string[], … } | 400 neither payload.paths nor result.paths is a list of strings, or payload.paths is longer than 1000 | – | no |
 | `redirects.export` | Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result) | – | `result.redirects` | – | { redirects: object, … } | – | – | no |
 | `redirects.requestRefresh` | Ask for an export of redirects.json: raises redirects.stale; requests that wait in a queue become one run | – | – | – | – | 503 the request could not be stored | – | no |
-| `redirects.skipCurrent` | End the pipeline with { skipped: "current" } while redirects.json holds the list an export would write, so no later step runs, events.emit included; goes on when the file is missing or differs, on the first check of a process, and when another export wrote the change | – | `result?` | – | – (ends: { skipped: "current" }) | 503 redirects.json could not be read | – | no |
+| `redirects.skipCurrent` | End the pipeline with { skipped: "current" } while redirects.json holds the list an export would write, so no later step runs, events.emit included; goes on when the file is missing or differs, on the first check of a process, when an automatic redirect changed since the last run with redirects.export after this step, and when another run exported the change | – | `result?` | – | – (ends: { skipped: "current" }) | 503 redirects.json could not be read | – | no |
 | `redirects.render` | The compiled redirect list (same content as redirects.json) | – | `result` | – | object[] | – | – | no |
 | `redirects.listAuto` | Effective automatic redirects (a moved document's old path, sorted by from) | – | `result` | – | object[] | – | – | no |
 | `redirects.removeAuto` | Turn the automatic redirect at params.path into a removed tombstone; a replay of the move that created it cannot restore it | `params.path` | – | – | – | 400 missing path; 404 no automatic redirect at that path | – | no |
