@@ -2027,6 +2027,10 @@ section and later are checked against the rule reference.
   and the ready path still answers after the release was stopped, the refusal says that another process answers there.
   A release that ends before it is ready is refused with the error in its output, where only the last three lines were
   shown, for a crash of Node the end of its dump.
+- `kestrel-ops`: a local start of a release (`update.localBoot`) leaves no process behind. The release went on, with its port
+  and the database copy open, when the tool was killed or a CI job was cut off, and the server behind a start script that
+  does not pass `SIGTERM` on went on after every start. A `SIGTERM` to the tool ends a run that waits for the local start at
+  once, as Ctrl-C does.
 
 ## 6.1.0 – 2026-12-12
 

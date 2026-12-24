@@ -8,6 +8,7 @@ import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helper
 import { messageOf, OpsError } from "../errors.ts";
 import { fixedText, literal } from "../redact.ts";
 import { tables } from "../sqlite.ts";
+import { HOLDER_SCRIPT, type HeldRelease, type HolderMessage } from "./localStartHolder.ts";
 import type { UpdateContext } from "./types.ts";
 
 /** The variable every local start of the release gets, which makes the release start no scheduler and no event consumer. */
@@ -150,7 +151,10 @@ export async function answeredByAnother(start: LocalStart): Promise<string | nul
  * in, `localBoot.env` winning, `extraEnv` after it and {@link LOCAL_START_ENV} last), never a variable of this process's environment, waits until it
  * answers its ready path with 200 and stops it. A release that says another process took its port meanwhile is started
  * again on another one, up to 5 starts in all. Returns the start that became ready; refuses with
- * exit 1 when the process ends before it is ready, is not ready in time or finds its port taken at every start.
+ * exit 1 when the process ends before it is ready, is not ready in time or finds its port taken at every start, and
+ * throws `Interrupted` when a signal arrives. No process of the release is left afterwards, also when this process is
+ * killed: a process in between holds the release in a process group of its own and ends it, with `SIGTERM` and after
+ * 10 s with `SIGKILL`, as soon as the connection to this process closes.
  */
 export async function startLocally(ctx: UpdateContext, boot: LocalBoot, input: LocalStartInput): Promise<LocalStart> {
   createDirectorySync(input.blobsDir);
@@ -164,6 +168,14 @@ export async function startLocally(ctx: UpdateContext, boot: LocalBoot, input: L
   throw new OpsError(`the local start of the release found its port taken by another process ${PORT_TRIES} times in a row, the last time port ${port}`, 1, input.element, { hint: fixedText`run the command again; when it fails the same way, look for a program that opens many ports on this machine` });
 }
 
+function endGroup(pid: number): void {
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    void 0;
+  }
+}
+
 async function startOn(port: number, url: string, ctx: UpdateContext, boot: LocalBoot, input: LocalStartInput): Promise<number | null> {
   const dir = resolve(ctx.release.dir, boot.dir);
   const places = { database: input.database, blobs: input.blobsDir, port: String(port), build: `kestrel-ops-local-${ctx.runId}` };
@@ -172,41 +184,47 @@ async function startOn(port: number, url: string, ctx: UpdateContext, boot: Loca
   Object.assign(env, input.extraEnv, { [LOCAL_START_ENV]: "1" });
   const [command = "", ...args] = boot.command;
   const started = Date.now();
-  const child = spawn(executable(command, dir), args.map((arg) => fill(arg, places)), { cwd: dir, env, stdio: ["ignore", "ignore", "pipe"] });
+  const release: HeldRelease = { command: executable(command, dir), args: args.map((arg) => fill(arg, places)), dir, env };
+  const holder = spawn(process.execPath, ["-e", HOLDER_SCRIPT], { env: {}, stdio: ["ignore", "ignore", "pipe", "ipc"], detached: true });
+  holder.send(release, () => undefined);
+  let pid: number | null = null;
   let ended: string | null = null;
   let stderr = "";
   let portTaken = false;
-  child.stderr?.setEncoding("utf8");
-  child.stderr?.addListener("data", (chunk: string) => {
+  holder.stderr?.setEncoding("utf8");
+  holder.stderr?.addListener("data", (chunk: string) => {
     stderr += chunk;
     portTaken ||= saysTaken(stderr, port);
     stderr = stderr.slice(-STDERR_KEPT);
   });
-  const outputRead = new Promise<void>((done) => child.once("close", () => done()));
-  const exited = new Promise<void>((done) => {
-    child.once("exit", (code, signal) => {
-      ended = signal === null ? `exit code ${code ?? "?"}` : `signal ${signal}`;
+  const outputRead = new Promise<void>((done) => holder.once("close", () => done()));
+  holder.addListener("message", (told) => {
+    const message = boundaryCast<HolderMessage>(told, "json");
+    if ("pid" in message) pid = message.pid;
+    else ended = message.ended;
+  });
+  const released = new Promise<void>((done) => {
+    holder.once("exit", (code, signal) => {
+      ended ??= signal === null ? `exit code ${code ?? "?"}` : `signal ${signal}`;
+      if (signal !== null && pid !== null) endGroup(pid);
       done();
     });
-    child.once("error", (cause) => {
-      ended = messageOf(cause);
+    holder.once("error", (cause) => {
+      ended ??= messageOf(cause);
       done();
     });
   });
   try {
-    const listens = await ready(url, started, boot.timeoutSeconds, { ended: () => ended, portTaken: () => portTaken, outputRead }, input.element);
+    const answered = ready(url, started, boot.timeoutSeconds, { ended: () => ended, portTaken: () => portTaken, outputRead }, input.element);
+    const listens = await (ctx.interrupt?.race(answered) ?? answered);
     return listens ? Date.now() - started : null;
   } catch (error) {
     const last = ctx.redactor.apply(lastOutput(stderr));
     if (last !== "" && error instanceof OpsError) throw new OpsError(`${error.message}; its last output: ${last}`, error.exitCode, error.element, { cause: error });
     throw error;
   } finally {
-    if (ended === null) {
-      child.kill("SIGTERM");
-      const forced = setTimeout(() => child.kill("SIGKILL"), 10_000);
-      await exited;
-      clearTimeout(forced);
-    }
+    if (holder.connected) holder.disconnect();
+    await released;
   }
 }
 

@@ -3,6 +3,7 @@ import { failure, err, isErr } from "@michaelthielemann/kestrel-contracts/errors
 import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { runShapeMigrations, type BlobOps } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { describeFailure, messageOf, OpsError } from "../errors.ts";
+import { Interrupted } from "../interrupt.ts";
 import { MemoryBucket, memoryStore } from "../memoryStore.ts";
 import { blobstoreOf, headOf, MAX_SKEW_MS, refuseRuntimeBefore6, storeResult } from "../replica.ts";
 import { serverClock } from "../serverTime.ts";
@@ -162,6 +163,7 @@ async function rehearse(ctx: UpdateContext, plan: UpdatePlan, copy: string, opti
   const checks: RehearsalCheck[] = [];
   const causes: unknown[] = [];
   const thrown = (name: string) => (cause: unknown): RehearsalCheck => {
+    if (cause instanceof Interrupted) throw cause;
     causes.push(cause);
     return { name, ok: false, detail: messageOf(cause) };
   };

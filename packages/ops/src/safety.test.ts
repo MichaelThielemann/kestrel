@@ -234,7 +234,8 @@ describe("source", () => {
     expect(spawning.sort()).toEqual(["credentials.ts", "target.ts", "update/contentMigrations.ts"]);
     const calls = (file: string): string[] => [...readFileSync(join(SRC, file), "utf8").matchAll(/\b(spawn|execFileSync|execFile|exec|execSync|spawnSync|fork)\(([^,]+),/g)].map((m) => `${m[1] ?? ""}(${m[2] ?? ""})`);
     expect(calls("target.ts")).toEqual(['execFileSync("ps")', "spawn(file)"]);
-    expect(calls("update/contentMigrations.ts")).toEqual(["spawn(executable(command)"]);
-    expect(readFileSync(join(SRC, "update", "contentMigrations.ts"), "utf8")).not.toMatch(/process\.env(?!\.PATH)/);
+    expect(calls("update/contentMigrations.ts")).toEqual(["spawn(process.execPath)"]);
+    expect(calls("update/localStartHolder.ts")).toEqual(["spawn(command)"]);
+    for (const file of ["contentMigrations.ts", "localStartHolder.ts"]) expect(readFileSync(join(SRC, "update", file), "utf8")).not.toMatch(/process\.env(?!\.PATH)/);
   });
 });

@@ -1019,6 +1019,9 @@ with exit 1 in that case. When a migration or the boot report is missing and the
 was stopped, the refusal names that address: another process answers there, one that took the port or a server the start
 command left running.
 
+A local start leaves no process behind, also when the tool itself is killed: the release and the processes it started in
+its process group get `SIGTERM`, and `SIGKILL` 10 s later.
+
 `localBoot` is required for `update prepare` and `update deploy`: besides the content migrations, the release is started
 through it on a throw-away copy of the data to check what is stored against what the release declares. The start gets
 the variable `KESTREL_BOOT_REPORT`, the path of a file. A kestrel 7 host (`kestrel start`, and the server of a host package)

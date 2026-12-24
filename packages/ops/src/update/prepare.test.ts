@@ -5,6 +5,7 @@ import { err, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { storageMigrationFailed, type ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { OpsError } from "../errors.ts";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
+import { Interrupted } from "../interrupt.ts";
 import { checkGate } from "./gate.ts";
 import { createUpdateHarness, type UpdateHarness, type UpdateHarnessOptions } from "./harness.fixture.ts";
 import { readUpdateRun } from "./journal.ts";
@@ -160,6 +161,13 @@ describe("the readiness check of the running app in prepare", { timeout: 30_000 
       expect(h.output.warn.join("\n")).toContain(probe.outcome === "unverifiable" ? probe.reason : "");
       expect((await h.store.list(`${LOCATION}updates/prod/receipts/`)).length).toBeGreaterThan(0);
     }
+  });
+
+  it("ends the rehearsal when a signal ends one of its checks", async () => {
+    const { h, mark } = await seeded();
+    const ctx = await h.context({ command: "update prepare", checkDatabase: () => Promise.reject(new Interrupted("SIGINT")) });
+    await expect(prepare(ctx, { fullMedia: false })).rejects.toMatchObject({ exitCode: 1, message: "rehearsal: interrupted by SIGINT" });
+    expect(appWrites(h, mark)).toEqual([]);
   });
 
   it("gives no warning when the check answers ready or the app does not run", async () => {
