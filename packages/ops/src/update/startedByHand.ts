@@ -39,11 +39,13 @@ async function instanceRuns(ctx: HandContext): Promise<boolean> {
   return probe.outcome !== "unverifiable" || notCheckedFromHere(probe);
 }
 
-/** The newest generation of the app the last finished `guardRollback` of run `run` stopped, asked about and backed up, or an empty text when it recorded none. */
-export const guardedUpTo = (run: Pick<UpdateRun, "records">): string => {
-  const guarded = run.records.filter((r) => r.step === ROLLBACK_GUARD_STEP && r.state === "done").at(-1)?.data.generation;
-  return typeof guarded === "string" ? guarded : "";
-};
+const guardedGenerations = (run: Pick<UpdateRun, "records">): string[] => run.records.filter((r) => r.step === ROLLBACK_GUARD_STEP && r.state === "done").map(({ data: { generation } }) => (typeof generation === "string" ? generation : ""));
+
+/** The newest generation of the replica when the last finished `guardRollback` of run `run` had stopped the app, asked about it and backed it up, or an empty text when it recorded none. */
+export const guardedUpTo = (run: Pick<UpdateRun, "records">): string => guardedGenerations(run).at(-1) ?? "";
+
+/** Like {@link guardedUpTo}, of the last such guard that found a generation of the app newest and not a placement, which can sort after what the app saved. */
+export const guardedOwnUpTo = (run: Pick<UpdateRun, "records">): string => guardedGenerations(run).filter((name) => name !== "" && !namedByTimeAlone(name)).at(-1) ?? "";
 
 /**
  * Whether the app runs, or wrote a generation of its own into the replica, although run `run` left it stopped and

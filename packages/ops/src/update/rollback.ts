@@ -20,7 +20,7 @@ import { readUpdateRun, reportOf } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
 import { sealedBeforeStops, stoppedVersions, type StartedPrevious } from "./previousStart.ts";
 import { runtimeOf } from "./plan.ts";
-import { endedOnlyBy, EndedOnlyByError, guardedUpTo, unlessNamed, warnSavedBelow } from "./startedByHand.ts";
+import { endedOnlyBy, EndedOnlyByError, guardedOwnUpTo, guardedUpTo, unlessNamed, warnSavedBelow } from "./startedByHand.ts";
 import { stoppedAfterRollback } from "./status.ts";
 import { laterDeploys, recordSuperseded } from "./superseded.ts";
 import type { ConfigurationRestore, ReadyProbe, RecordedConfiguration } from "./target.ts";
@@ -180,11 +180,13 @@ async function refuseSavedSince(ctx: UpdateContext, run: UpdateRun): Promise<voi
 }
 
 async function warnSavedDuringPlacement(ctx: UpdateContext, run: UpdateRun, manifest: Manifest, placed: string): Promise<void> {
-  const floor = guardedUpTo(run) || manifest.source.generation;
+  const floor = guardedOwnUpTo(run) || manifest.source.generation;
   if (floor === null) return;
   await warnSavedBelow(ctx, floor, placed, (saved) => {
     const restore = fixedText`kestrel restore --generation ${literal(saved)} --env ${literal(ctx.envName)}`;
     const below = run.records.filter((r) => r.state === "done" && (r.step === "promote" || r.step === "re-promote") && typeof r.data.generation === "string" && r.data.generation < saved).at(-1);
+    const restored = run.records.some((r) => r.step === "restore-droplet" && (r.state === "done" || r.state === "skipped") && r.seq > (below?.seq ?? 0));
+    if (below?.step === "re-promote" && !restored) return fixedText`enter again what is missing`;
     return below?.step === "promote" ? fixedText`run update deploy --env ${literal(ctx.envName)} with the release that was rolled back, whose data it holds, then ${restore}` : fixedText`run ${restore} once this rollback ended`;
   });
 }

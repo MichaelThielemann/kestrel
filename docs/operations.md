@@ -1108,9 +1108,11 @@ stopped again while its promotion uploaded and whose clock is behind, and warns 
 `update rollback` and then `kestrel restore --generation` bring it back on the previous release; before that rollback
 the restore refuses, since the generation holds the data of the other release. A rollback warns the same way about an
 app that ran while it uploaded the cutover state. When that generation holds the data of the release that was rolled
-back, the warning names `update deploy` with that release before the restore. Only an app that was also stopped by
-hand, before its first sync and without its teardown, leaves no trace: what was saved on it is lost with that stop,
-and no message can name it.
+back, the warning names `update deploy` with that release before the restore. It names no command when an earlier
+attempt of that rollback had placed the cutover state and was cut off before it set the previous droplet: the release
+that was rolled back can then have written the generation on the state of the previous one, and what is missing is to
+be entered again. Only an app that was also stopped by hand, before its first sync and without its teardown, leaves no
+trace: what was saved on it is lost with that stop, and no message can name it.
 A rollback that already started the previous release on the promoted cutover state is not promoted again while the app
 runs that release: `update resume` waits for its readiness and verifies it again, and when that still fails it refuses
 with exit 1 and leaves the release running, so what editors wrote on it since stays. When the app is stopped, its
