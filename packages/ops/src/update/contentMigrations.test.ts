@@ -200,7 +200,7 @@ describe("content migrations through a local start of the release", () => {
     await new Promise<void>((resolve) => foreign.listen(port, "127.0.0.1", resolve));
     try {
       const error = await run;
-      expect(error instanceof OpsError ? [error.exitCode, error.element, error.message] : []).toEqual([1, "content-migrations", `the local start ended without applying count-hits, so the stored documents are not converted: http://127.0.0.1:${port}/ready still answers with 200 after the release was stopped, so another process may have answered before the release was ready`]);
+      expect(error instanceof OpsError ? [error.exitCode, error.element, error.message] : []).toEqual([1, "content-migrations", `the local start ended without applying count-hits, so the stored documents are not converted: http://127.0.0.1:${port}/ready still answers with 200 after the release was stopped, so another process answers there: one that took the port, or a server the start command left running`]);
       expect(notesOf(error).hint).toBe("run the command again, which starts the release on another port; when it fails the same way, check that update.localBoot.env switches the content migrations to apply, and that the migrations module is given the list of the project's migration files");
     } finally {
       foreign.closeAllConnections();

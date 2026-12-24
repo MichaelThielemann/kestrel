@@ -66,7 +66,7 @@ describe("the check of a database copy by the local start of the release", { tim
     const foreign = createServer((_req, res) => res.end());
     await new Promise<void>((resolve) => foreign.listen(port, "127.0.0.1", resolve));
     try {
-      expect(await checked).toEqual({ problems: [], refusal: `the release ended without writing its boot report: http://127.0.0.1:${port}/ready still answers with 200 after the release was stopped, so another process may have answered before the release was ready; run the command again, which starts the release on another port; when it fails the same way, its host must write the report (kestrel 7 hosts do)` });
+      expect(await checked).toEqual({ problems: [], refusal: `the release ended without writing its boot report: http://127.0.0.1:${port}/ready still answers with 200 after the release was stopped, so another process answers there: one that took the port, or a server the start command left running; run the command again, which starts the release on another port; when it fails the same way, its host must write the report (kestrel 7 hosts do)` });
     } finally {
       foreign.closeAllConnections();
       await new Promise((resolve) => foreign.close(resolve));

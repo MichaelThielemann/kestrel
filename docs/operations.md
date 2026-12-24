@@ -1016,7 +1016,8 @@ it again on another port, up to 5 starts. A content migration that was finished 
 still running 10 s after `SIGTERM` is cut off and runs again on every document, which its `up` must allow (it must be
 [idempotent](../packages/migrations-default/README.md)). A command that keeps the server's stderr to itself ends the step
 with exit 1 in that case. When a migration or the boot report is missing and the ready path still answers after the release
-was stopped, the refusal names that address: another process may have answered before the release was ready.
+was stopped, the refusal names that address: another process answers there, one that took the port or a server the start
+command left running.
 
 `localBoot` is required for `update prepare` and `update deploy`: besides the content migrations, the release is started
 through it on a throw-away copy of the data to check what is stored against what the release declares. The start gets

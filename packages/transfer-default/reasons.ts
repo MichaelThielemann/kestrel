@@ -44,7 +44,7 @@ export const TRANSFER_JOB_REASONS = {
   unknown: UNKNOWN,
 } as const;
 
-/** What the report says about an entry: the values `reason`, `check.reason`, `overwrite.reason` and the `reason` of a note take, with the situation each one stands for. */
+/** What the report says about an entry: the values `reason`, `check.reason`, `overwrite.reason`, the `reason` of a note and, when no run left a cause, `failure.reason` take, with the situation each one stands for. */
 export const TRANSFER_ENTRY_REASONS = {
   "missing-target": "a ref field points at something neither the file nor the site holds",
   "required-cycle": "entries refer to each other in required fields, so none of them can be written first",

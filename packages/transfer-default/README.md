@@ -434,8 +434,9 @@ a failure is the `details.reason` of the run that could not read an area, for ex
 | `unknown` | the failure names no reason of this list |
 
 **An entry of the report.** `TRANSFER_ENTRY_REASONS` lists the values of `reason`, of `overwrite.reason` and of the `reason` of
-a note, those the check steps of the other modules give included. A step of a project can add its own. The `reason` of an
-entry's `failure` is the `details.reason` of the step that failed.
+a note, those the check steps of the other modules give included. A step of a project can add its own. `failure.reason` is
+the `details.reason` of the step that failed or, when no run left a cause, `no-outcome`, `links-no-outcome` or `attempts`
+of this list.
 
 | Reason | Situation |
 |---|---|

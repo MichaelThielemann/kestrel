@@ -2024,7 +2024,7 @@ section and later are checked against the rule reference.
 - `kestrel-ops`: when another process takes the port of the local start of a release (`update.localBoot`) before the release
   listens on it, the tool starts the release again on another port, up to 5 starts. The step failed, for a host that goes
   on without listening only after `update.localBoot.timeoutSeconds`. When a content migration or the boot report is missing
-  and the ready path still answers after the release was stopped, the refusal says that another process may have answered.
+  and the ready path still answers after the release was stopped, the refusal says that another process answers there.
   A release that ends before it is ready is refused with the error in its output, where only the last three lines were
   shown, for a crash of Node the end of its dump.
 

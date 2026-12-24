@@ -139,9 +139,9 @@ export interface LocalStart {
   url: string;
 }
 
-/** The statement that another process may have answered the ready path of `start`, whose release is stopped; `null` when its address does not answer with 200 any more. */
+/** The statement that another process answers the ready path of `start`, whose release is stopped; `null` when its address does not answer with 200 any more. */
 export async function answeredByAnother(start: LocalStart): Promise<string | null> {
-  return (await statusOf(start.url)) === 200 ? `${start.url} still answers with 200 after the release was stopped, so another process may have answered before the release was ready` : null;
+  return (await statusOf(start.url)) === 200 ? `${start.url} still answers with 200 after the release was stopped, so another process answers there: one that took the port, or a server the start command left running` : null;
 }
 
 /**
