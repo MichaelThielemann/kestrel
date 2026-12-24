@@ -15,7 +15,7 @@ export const REPLICATION_NOTE_CODES = {
   "sync-behind": "no sync has succeeded for several sync intervals",
   "write-back-failed": "the write-ahead log could not be written back into the database file, so it grows, and no snapshot is taken while that fails; syncs still ship every change",
   "other-writer": "another process writes into the same replica",
-  "restore-elsewhere": "a restore was placed in the replica on purpose after the newest snapshot of this process, and another process has written a newer one since; this process has to stop, and a snapshot of it would take the place of the restore",
+  "restore-elsewhere": "another process writes into the same replica, and a listing showed origin.json, which marks a placed restore, in a generation newer than the one this process had then; the replica does not say which of the two processes is to go on",
   "superseded-generation": "the missing database was restored from a generation whose process had written a snapshot over the sealed one of another process; what only the other process saved is in that one",
   "database-size": "the database file is larger than databaseSizeNoteBytes",
   "local-start": "the process is a local start on a copy of the data; the database is neither restored from the replica nor replicated into it",

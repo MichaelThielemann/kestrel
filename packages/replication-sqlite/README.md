@@ -571,27 +571,31 @@ listing fails the sync, and the next sync lists again. Another writer is noticed
 minutes after the last listing. A sync with nothing to ship and no listing due does not touch the store, so
 while the database is idle an unreachable store shows up at the next due listing.
 
-Three findings are told apart. Each logs a warning with a `hint`, and `health()` answers `{ ok: true, note }`; a
-newer generation is the one noted when there is another key as well:
+Two findings are told apart, and a placed restore beside them. Each logs a warning with a `hint`, and `health()`
+answers `{ ok: true, note }`; a newer generation is the one noted when there is another key as well:
 
 - **A newer generation**, code `other-writer`. Another process wrote a snapshot after the newest one of this process. A start on
   an empty disk restores the newest generation, so it would not bring back what only this process saved.
   Stop the other process, then run `replication.snapshot` in this one: its generation is then the newest,
   and the note goes away. The daily snapshot does the same. Each newer generation is logged once, also
   when another writer was noted before.
-- **A newer generation after a placed restore**, code `restore-elsewhere`. A generation newer than the newest one of
-  this process carries `origin.json`: a restore was placed on purpose, and another process has written a snapshot
-  since. The fix is the opposite one: stop this process and take no snapshot in it. After `replication.snapshot`, or
-  the daily snapshot, the restore is no longer the newest generation, and a start on an empty disk does not use it.
-  Only if the restore is not wanted, stop the other process and run `replication.snapshot` in this one.
-  The listing alone decides, which has two limits. Once this process has written a snapshot after the restore, a later
-  generation of the other process is reported as `other-writer` again. And of two processes that started from the same
-  placed restore before it was acknowledged, the one with the older generation gets this code, whichever is wanted.
 - **Any other key** this process did not write, code `other-writer`: a snapshot that the first listing did not show, or a WAL
   segment shipped after it. What only that process saved is in its generation, until the retention removes
   it, and not in this database. The first such key is logged, and noted until the process restarts. A WAL segment
   counts by the time in its key, so the last frames an older process ships into the generation this one
   restored from are noticed even before the first sync.
+- **Either of the two beside a placed restore**, code `restore-elsewhere`. A listing showed `origin.json`, which marks a
+  placed restore, in a generation newer than the one this process had then. The other process may run from a restore
+  that was placed to replace the data of this one. It may as well be a second one that started from the same restore as
+  this process, before that was acknowledged. The replica does not say which one is to go on, so decide that first:
+  - If it is the other process, stop this one and take no snapshot in it. A start on an empty disk restores the newest
+    generation, so `replication.snapshot` here, or the daily snapshot, takes the place of the restore. When this process
+    has written a snapshot since, run `replication.snapshot` in the other one.
+  - If it is this process, stop the other one, then run `replication.snapshot` here.
+
+  What the stopped process saved stays in its generation, restorable by its name while the retention keeps it. The
+  process remembers that it saw `origin.json` until it ends. After a restart only the listings count again: once
+  a snapshot of this process is newer than every generation with `origin.json`, the code is `other-writer`.
 
 The first listing is the one `setup()` made to rebuild a missing file, or else the one of the process's first
 sync. A generation placed by a tool (named by its time alone, with `origin.json`) is not a finding by itself: the next
@@ -611,7 +615,7 @@ call. A failed snapshot fails that sync and is tried again with the next listing
 
 - over a generation without `sealed.json`: its process still runs or crashed. A running process that saves
   nothing looks the same in the store, and two running processes would outbid each other with every listing;
-- while a generation newer than the one of this process carries `origin.json`: a restore was placed on purpose;
+- while the listing shows `origin.json` in a generation newer than the one of this process: a restore was placed;
 - by a process that is stopping, has sealed its own generation, lost its database files or cannot write its
   write-ahead log back.
 
@@ -620,8 +624,8 @@ keeps the other generation, for one write each. The file names one generation: w
 one meanwhile, later generations name only that newer one, although the first is still kept.
 
 A snapshot that `snapshotSeconds` or `replication.snapshot` calls for does not wait for the second listing, nor for a
-placed restore, which is then no longer the newest generation and not used by a start on an empty disk. When it goes over a sealed generation, it logs the same warning and leaves the same file, for one more
-read and one more write. When it cannot read `sealed.json`, `sealedAt` in the file is `null`.
+placed restore, which is then no longer the newest generation and not used by a start on an empty disk. When it goes
+over a sealed generation, it logs the same warning and leaves the same file, for one more read and one more write. When it cannot read `sealed.json`, `sealedAt` in the file is `null`.
 
 A start that rebuilds a missing database from a generation with the file logs a warning and
 carries the note `superseded-generation` until the next start, with the fields `generation`, `supersededGeneration`,

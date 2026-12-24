@@ -7,8 +7,6 @@ import type { Superseded } from "./supersedes.ts";
 export const SUPERSEDE_AFTER_MS = 5 * 60_000;
 
 const NEWER = "replication/sqlite: another process writes to this replica and its generation is newer than the one of this process, so a start on an empty disk does not bring back what only this process saved";
-const PLACED = "replication/sqlite: a restore was placed in this replica on purpose (origin.json) after the newest snapshot of this process, and another process has written a newer one since";
-const PLACED_FIX = "stop this process and take no snapshot in it: after replication.snapshot, or the one due every snapshotSeconds, the restore is no longer the newest generation and a start does not use it; only if the restore is not wanted, stop the other process instead and run replication.snapshot in this one";
 const WRITES = "replication/sqlite: another process writes to this replica; what only that process saved is not in this database";
 const WRITES_FIX = "stop the other process if it still runs; only one process may write to a prefix";
 const NEWEST_AGAIN = "replication/sqlite: the newest generation of the replica is from this process again";
@@ -22,9 +20,11 @@ export interface OtherWriters {
   started(generation: string, over: Superseded | null): void;
   /**
    * Looks in a listing made at `listedAt` for what another process wrote, leaving out generations placed by a tool,
-   * and logs a warning for each newer generation, once more when a placed restore appears beside it or goes away, and for the first other key. Answers the newer generation when it
+   * and logs a warning for each newer generation, once more when a listing first shows `origin.json` in a generation
+   * newer than the one of this process, and for the first other key. From then on the warnings and the note leave open
+   * which process is to go on. Answers the newer generation when it
    * is time to write a snapshot over it: it is sealed, it was the newest in every listing for {@link SUPERSEDE_AFTER_MS},
-   * and no generation newer than the one of this process carries `origin.json`.
+   * and this listing shows `origin.json` in no generation newer than the one of this process.
    */
   observe(listing: ReplicaListing, listedAt: number): string | null;
   /** The newer generation of another process when the last listing shows it sealed, else null. */
@@ -44,6 +44,9 @@ interface Newer {
 }
 
 const iso = (at: number): string => new Date(at).toISOString();
+const placedIn = (generation: string): string => `a listing showed origin.json, which marks a placed restore, in ${generation} than the one this process had then, so either process can be the one that is to go on`;
+const KEEP_ONE = "keep only the process that is to go on: if that is the other one, stop this process";
+const PLACED_WRITES_FIX = `${KEEP_ONE}, then run replication.snapshot in that one, since a start restores the newest one; if it is this one, stop the other process if it still runs; what the stopped process saved stays in its newest generation, restorable by its name while it is kept`;
 
 /** The {@link OtherWriters} of an instance created at `startedAt`; `listedBefore` is the one of its options. */
 export function watchOtherWriters(logger: Logger, retentionSeconds: number, startedAt: number, listedBefore: { keys: Iterable<string>; at: number } | undefined): OtherWriters {
@@ -53,13 +56,23 @@ export function watchOtherWriters(logger: Logger, retentionSeconds: number, star
   let ownNewest: string | null = null;
   let newer: Newer | null = null;
   let written: { key: string; seenAt: number } | null = null;
+  let origin: { generation: string; seenAt: number } | null = null;
   const keptUntil = (from: number): string => iso(from + retentionSeconds * 1000);
 
-  const fixOf = ({ generation, seenAt, sealedSince, placed }: Newer): string => {
+  const fixOf = ({ generation, ownGeneration, seenAt, sealedSince, placed }: Newer): string => {
+    const stillNewest = `when its next listing, five minutes after the one that showed the end, still shows ${generation} as the newest`;
+    if (origin !== null) {
+      const alone = sealedSince === null || placed ? "" : `; if nothing is done, this process writes a snapshot over ${generation} itself, since the other one has ended, ${stillNewest}`;
+      return `${KEEP_ONE} and take no snapshot in it, since a start restores the newest one; if it is this one, stop the other process, then run replication.snapshot in this one; what the stopped process saved stays in its generation, restorable by its name while it is kept: ${ownGeneration} of this process, ${generation} of the other one${alone}`;
+    }
     const after = `a start then restores the data of this process, and ${generation} stays at least until ${keptUntil(seenAt)}, restorable by its name`;
-    if (placed) return PLACED_FIX;
     if (sealedSince === null) return `stop the other process, then run replication.snapshot in this one: ${after}`;
-    return `run replication.snapshot in this process, or wait: the other process has ended, and this one writes the snapshot itself when its next listing, five minutes after the one that showed the end, still shows ${generation} as the newest; ${after}`;
+    return `run replication.snapshot in this process, or wait: the other process has ended, and this one writes the snapshot itself ${stillNewest}; ${after}`;
+  };
+
+  const warn = (message: string, data: Record<string, unknown>, hint: string): void => {
+    if (origin === null) logWarn(logger, message, { ...data, hint });
+    else logWarn(logger, `${message}; ${placedIn("a generation newer")}`, { ...data, originGeneration: origin.generation, hint });
   };
 
   const findNewer = ({ points, markers }: ReplicaListing, listedAt: number, foreign: (generation: string) => boolean): void => {
@@ -75,9 +88,11 @@ export function watchOtherWriters(logger: Logger, retentionSeconds: number, star
     }
     const { generation, key } = newest;
     const again = seen?.generation === generation ? seen : null;
-    const placed = [...markers].some(([name, files]) => name > ownGeneration && files.has("origin") && !ownGenerations.has(name));
-    newer = { generation, ownGeneration, seenAt: again?.seenAt ?? listedAt, points, listedAt, sealedSince: markers.get(generation)?.has("sealed") === true ? (again?.sealedSince ?? listedAt) : null, placed };
-    if (again === null || again.placed !== placed) logWarn(logger, placed ? `${PLACED}, so a start on an empty disk does not bring back what only this process saved` : NEWER, { key, generation, ownGeneration, savedSince: iso(snapshotTime(generation)), hint: fixOf(newer) });
+    const carrying = [...markers].find(([name, files]) => name > ownGeneration && files.has("origin") && !ownGenerations.has(name))?.[0];
+    const first = origin === null && carrying !== undefined;
+    if (first) origin = { generation: carrying, seenAt: listedAt };
+    newer = { generation, ownGeneration, seenAt: again?.seenAt ?? listedAt, points, listedAt, sealedSince: markers.get(generation)?.has("sealed") === true ? (again?.sealedSince ?? listedAt) : null, placed: carrying !== undefined };
+    if (again === null || first) warn(NEWER, { key, generation, ownGeneration, savedSince: iso(snapshotTime(generation)) }, fixOf(newer));
   };
 
   const findWritten = (points: readonly Point[], listedAt: number, baseline: ReadonlySet<string>, foreign: (generation: string) => boolean): void => {
@@ -86,7 +101,7 @@ export function watchOtherWriters(logger: Logger, retentionSeconds: number, star
     const found = points.find((point) => foreign(point.generation) && !baseline.has(point.key) && (point.kind === "snapshot" || point.at > since) && (below === undefined || point.generation < below));
     if (!found) return;
     written = { key: found.key, seenAt: listedAt };
-    logWarn(logger, WRITES, { key: found.key, generation: found.generation, hint: WRITES_FIX });
+    warn(WRITES, { key: found.key, generation: found.generation }, origin === null ? WRITES_FIX : PLACED_WRITES_FIX);
   };
 
   return {
@@ -113,12 +128,14 @@ export function watchOtherWriters(logger: Logger, retentionSeconds: number, star
     ended: () => (newer === null || newer.sealedSince === null ? null : newer.generation),
     note() {
       const prefix = "replication/sqlite: another process writes to this replica";
+      const code = origin === null ? "other-writer" : "restore-elsewhere";
+      const placed = origin === null ? "" : `; ${placedIn(`generation ${origin.generation} (seen ${iso(origin.seenAt)}), newer`)}`;
       if (newer !== null) {
-        const { generation, ownGeneration, seenAt, placed } = newer;
+        const { generation, ownGeneration, seenAt } = newer;
         const effect = namedByTimeAlone(generation) ? "a start on an empty disk is refused while it is there" : `a start on an empty disk restores ${generation}, without what only this process saved, at least everything since ${iso(snapshotTime(generation))}`;
-        return { code: placed ? "restore-elsewhere" : "other-writer", text: `${placed ? PLACED : prefix}: its generation ${generation} (seen ${iso(seenAt)}) is newer than ${ownGeneration} of this process, so ${effect}; ${fixOf(newer)}` };
+        return { code, text: `${prefix}: its generation ${generation} (seen ${iso(seenAt)}) is newer than ${ownGeneration} of this process, so ${effect}${placed}; ${fixOf(newer)}` };
       }
-      if (written !== null) return { code: "other-writer", text: `${prefix} (${written.key}, seen ${iso(written.seenAt)}); what only that process saved is not in this database; stop it if it still runs` };
+      if (written !== null) return { code, text: `${prefix} (${written.key}, seen ${iso(written.seenAt)}); what only that process saved is not in this database${placed}; ${origin === null ? "stop it if it still runs" : PLACED_WRITES_FIX}` };
       return null;
     },
   };

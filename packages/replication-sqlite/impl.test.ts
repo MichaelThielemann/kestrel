@@ -865,7 +865,7 @@ describe("replication/sqlite acknowledgement of a placed restore", () => {
     clock.advance(5 * 60_000);
     first.insert(1);
     expectOk(await first.repl.sync());
-    expect(first.repl.health()).toEqual({ ok: true, note: expect.stringContaining("a restore was placed in this replica on purpose (origin.json) after the newest snapshot of this process") as unknown });
+    expect(first.repl.health()).toEqual({ ok: true, note: expect.stringContaining("another process writes to this replica") as unknown });
     expect(first.repl.notes().map((note) => note.code)).toEqual(["restore-elsewhere"]);
     expect(log).toHaveLength(1);
   });
