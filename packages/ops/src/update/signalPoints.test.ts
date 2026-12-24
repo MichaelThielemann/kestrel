@@ -339,25 +339,27 @@ describe("a signal at any step of an update command", { timeout: 300_000 }, () =
     }
   });
 
-  it("waits in update abort for a previous release that still boots, but not once the operator accepts that it is not ready", async () => {
-    for (const accepted of [false, true]) {
+  it("waits in update abort for a previous release that still boots, also once the operator accepts one that is not ready, but not for a check this machine cannot make", async () => {
+    for (const [found, accepted, waited] of [["booting", false, 1], ["booting", true, 1], ["starting its instance", true, 1], ["ready", true, 1], ["unreachable", false, 1], ["unreachable", true, 0], ["forbidden", true, 0]] as const) {
       const app = await runningApp();
       const { h, command, latest } = app;
       expect((await command("deploy", CUTOVER_BACKUP.finished)).code).toBe(1);
       failOnce(app, (key) => key.endsWith(".released.json"));
       expect((await command("abort")).code).toBe(1);
       let waits = 0;
-      if (!accepted) h.target.release.ready = "booting";
+      if (found === "starting its instance") await h.target.endInstance(false);
+      else h.target.release.ready = found;
       h.target.waitReady = async () => {
         waits += 1;
+        if (found === "starting its instance") await h.target.startInstance();
         h.target.release.ready = "ready";
         return true;
       };
       app.answer(accepted ? { "unready-previous": "accept" } : {});
       const { code, output } = await command("abort");
       expect(code, output).toBe(0);
-      expect(output).toContain("aborted before the promotion: the previous release runs on the unchanged replica");
-      expect(waits).toBe(accepted ? 0 : 1);
+      expect(output, found).toContain(`aborted before the promotion: ${waited === 1 ? "the previous release runs on the unchanged replica" : "the previous release was started, but its readiness check did not pass: "}`);
+      expect(waits, found).toBe(waited);
       expect((await latest()).state).toBe("aborted");
     }
   });

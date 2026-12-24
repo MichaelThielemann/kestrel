@@ -4,6 +4,7 @@ import { stableList } from "../store.ts";
 import { updateKeys } from "./layout.ts";
 import { retirePending } from "./journal.ts";
 import { needsReceipt, planHash as hashOf, sameVersions } from "./plan.ts";
+import { notCheckedFromHere } from "./probe.ts";
 import { refuseMissingEnv } from "./requiredEnv.ts";
 import { nextCommandNow } from "./status.ts";
 import type { TargetPreflight } from "./target.ts";
@@ -37,7 +38,7 @@ export async function unreachableReadiness(ctx: UpdateContext, preflight: Target
   if (preflight.running < 1) return null;
   let probe = await ctx.target.probeReady().catch(() => null);
   if (probe?.outcome === "unverifiable" && probe.unanswered === true) probe = await ctx.target.probeReady().catch(() => null);
-  if (probe === null || probe.outcome !== "unverifiable" || (probe.status === null && probe.unanswered !== true)) return null;
+  if (probe === null || !notCheckedFromHere(probe)) return null;
   const subject = "the readiness check of the running app";
   const consequence = "so the verification after the stop would halt the same way unless the new release answers it differently";
   if (probe.unanswered === true && probe.reason.startsWith("no answer within")) return `${subject} timed out twice from this machine (${probe.reason}), ${consequence}`;

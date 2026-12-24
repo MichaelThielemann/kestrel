@@ -9,6 +9,7 @@ import { releaseUnfinishedBackups, releaseUpdatePin } from "./cleanup.ts";
 import { guardRollback } from "./guard.ts";
 import { stoppedAfterRollback } from "./status.ts";
 import { readUpdateRun, reportOf } from "./journal.ts";
+import { notCheckedFromHere } from "./probe.ts";
 import { resumeAction } from "./resumeAction.ts";
 import { OPEN_STATES, UPDATE_EXIT, type UpdateContext, type UpdateExitCode, type UpdateOutcome, type UpdateRun, type UpdateRunState } from "./types.ts";
 import { fixedText, literal } from "../redact.ts";
@@ -33,7 +34,8 @@ async function releasePins(ctx: UpdateContext, run: UpdateRun): Promise<void> {
 }
 
 async function acceptedUnready(ctx: UpdateContext): Promise<string | null> {
-  if (ctx.answers.answers["unready-previous"] === undefined && (await ctx.target.waitReady(ctx.readyTimeoutMs))) return null;
+  const accepted = ctx.answers.answers["unready-previous"] !== undefined;
+  if (!(accepted && notCheckedFromHere(await ctx.target.probeReady())) && (await ctx.target.waitReady(ctx.readyTimeoutMs))) return null;
   const probe = await ctx.target.probeReady();
   if (probe.outcome === "ready") return null;
   const unready = fixedText`the previous release was started, but its readiness check did not pass: ${describeProbe(probe)}`;

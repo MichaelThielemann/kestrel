@@ -1117,7 +1117,8 @@ as when the release is not ready in time, only `kestrel update abort`, run again
 `update rollback` refuse, since both would go back over what was saved since. The second abort waits for the readiness
 check of the release that runs. When the check does not pass, also because the machine cannot reach it, the command ends
 with exit 1 and the run stays open; once you know that the release serves, or accept that it does not, the answer
-`"unready-previous": "accept"` ends the run.
+`"unready-previous": "accept"` ends the run. With that answer in the file from the start, the abort still waits for a
+release that starts, and only leaves out the wait for a check the machine cannot make.
 
 A run whose `swap` is still ahead checks the configuration it would apply with every source of the release
 configuration resolved, so it continues only where those sources resolve, in the deploy job's environment or with
