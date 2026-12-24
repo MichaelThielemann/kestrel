@@ -26,4 +26,4 @@ export { consoleLogger, silentLogger, logWarn, errorData, type ErrorData, type L
 export type { RunResult, Runner, RunTracker } from "./runner.ts";
 export { checkDataflow } from "./dataflow.ts";
 export { validateSchema, coerceQuery, type SchemaProblem, type UnknownProperty } from "./schema.ts";
-export type { StartOptions, StopOptions, StopResult } from "./boot.ts";
+export type { StopOptions, StopResult } from "./boot.ts";

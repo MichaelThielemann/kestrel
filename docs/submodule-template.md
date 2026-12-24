@@ -74,6 +74,7 @@ export default defineModule({
   async setup(config, deps): Promise<Authn> {
     deps.logger.info("authn/multi: setup");             // deps.logger writes JSON lines like the core
     // deps.root: absolute directory of the loaded kestrel.config (defaults to process.cwd()); resolve relative file paths in config against it, not process.cwd().
+    // deps.localStart: true in a start on a copy of the data, see § Local starts.
     return createAuthnMulti(config, deps.get(PERSISTENCE));
   },
 
@@ -143,6 +144,28 @@ module providing the event trigger hook (unless it already depends on it), so th
 subscribed once the module's own `setup()` raises its event. Skipping the declaration is not just a
 missed warning — with `events-queue` as the delivery module, an event raised during a `setup()`
 that runs before the queue exists is lost, since nothing is subscribed yet to store it.
+
+## Local starts
+
+`kestrel update` starts a release on a copy of the data while the deployed app keeps running, and any host does the same
+with `boot({ localStart: true })`. The copy covers the database; a blob store or an outside service in the configuration
+can be the one of the deployed app. Boot leaves the scheduler and the event consumers off, and every `setup()` reads
+`deps.localStart`. A module that starts work of its own, in `setup()`, in `attach()`, on a timer or in `teardown()`,
+skips the part that reaches beyond the database then:
+
+```ts
+async setup(config, deps) {
+  const instance = createSearchPing(config, deps.get(PERSISTENCE), deps.get(BLOBSTORE));
+  if (deps.localStart !== true) await instance.finishInterrupted();
+  return instance;
+},
+```
+
+- Write nothing there, remove nothing, and decide nothing by what is read there.
+- Leave work that is due recorded as due: the copy can become the database of the next deployed release, whose first
+  ordinary start then does the work.
+- A step whose whole purpose is such work answers `TRANSIENT` with `retryable: false` and `details.reason: "local-start"`.
+- Do not read `KESTREL_LOCAL_START` in a module; the host decides whether a start is local.
 
 ## Contributing triggers
 
@@ -316,6 +339,8 @@ Not included: self-service registration, password reset (own pipelines).
 - [ ] If the submodule holds a connection, a watcher, etc.: `teardown` closes it
 - [ ] If the submodule starts work of its own (claims queued jobs, polls on a timer): `quiesce`
       stops it synchronously, so nothing new starts while `stop()` drains
+- [ ] If the submodule starts work of its own that reaches a blob store or an outside service:
+      it skips that work when `deps.localStart` is true (§ Local starts)
 - [ ] If the submodule contributes a trigger (`triggers.event`): the returned stop function
       unregisters all of it
 - [ ] Config fields that hold credentials carry `.describe("secret")`: the manifest

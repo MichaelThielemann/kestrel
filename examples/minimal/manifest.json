@@ -5800,6 +5800,7 @@
                           "sync-behind",
                           "other-writer",
                           "database-size",
+                          "local-start",
                           "lock-check-failed",
                           "lock-lost"
                         ]
@@ -43564,6 +43565,7 @@
                               "sync-behind",
                               "other-writer",
                               "database-size",
+                              "local-start",
                               "lock-check-failed",
                               "lock-lost"
                             ]

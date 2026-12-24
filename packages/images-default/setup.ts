@@ -99,7 +99,7 @@ export async function prepareEnv(config: Config, deps: ImagesDeps, now: () => nu
   const renders = await prepareRenders(config, deps);
 
   return {
-    env: { config, blobs, writes, db, logger, library, ...renders, bus, now, baseSizes, baseSource, maxAttempts, writerId: randomUUID() },
+    env: { config, blobs, writes, db, logger, library, ...renders, bus, now, localStart: deps.localStart === true, baseSizes, baseSource, maxAttempts, writerId: randomUUID() },
     state: {
       effective: initialSizes.value,
       registrySeen: false,

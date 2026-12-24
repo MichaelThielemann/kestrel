@@ -10,6 +10,7 @@ import { defineModule, type Deps } from "@michaelthielemann/kestrel/defineModule
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { backupTime, createBackupBlobstore, exists, type Backup, type Config } from "./impl.ts";
+import { createLocalBackup, LOCAL_START_NOTE } from "./localStart.ts";
 import { checkSkippedRestore } from "./restoreFreshness.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
@@ -46,6 +47,10 @@ function restoreReport(file: string, restores: Record<RestoreModule, ModuleResto
 }
 
 async function start(cfg: Config, deps: Deps): Promise<Backup & { reportedRestoreAt: () => number | null; restoreNote: string | undefined; forgetStart: () => void }> {
+  if (deps.localStart === true) {
+    deps.logger.info("backup/blobstore: local start, the file is neither restored from a backup nor backed up", { file: cfg.file });
+    return { ...createLocalBackup(cfg), reportedRestoreAt: () => reportedRestoreAt(cfg.file), restoreNote: LOCAL_START_NOTE, forgetStart: () => {} };
+  }
   const blobs = deps.get(BLOBSTORE);
   if (cfg.restoreOnStart && cfg.versions === 0) logWarn(deps.logger, NO_VERSIONS, { file: cfg.file, key: cfg.key });
   const bootStartedAt = deps.bootStartedAt ?? Date.now();

@@ -11,6 +11,8 @@ export interface Env {
   db: Persistence;
   logger: Logger;
   now: () => number;
+  /** A start on a copy of the data, which leaves the deletes the deployed app did not finish to that app. */
+  localStart: boolean;
   fallbackLocale: string;
   retentionMs: number;
 }

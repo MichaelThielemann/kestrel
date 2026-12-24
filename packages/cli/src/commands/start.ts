@@ -91,9 +91,9 @@ export async function run(argv: readonly string[]): Promise<number | undefined> 
     const config = await core.loadConfig(resolve(root, "kestrel.config.ts"));
     const modules = await core.loadModules(root, config);
     const pipelines = await core.loadPipelines(root, config.pipelinesDir ?? "./pipelines");
-    const kestrel = await core.boot({ config, modules, pipelines, logger: core.consoleLogger, root });
+    const kestrel = await core.boot({ config, modules, pipelines, logger: core.consoleLogger, root, localStart: core.localStartRequested?.() === true });
     core.writeBootReport?.(kestrel.warnings);
-    await kestrel.start({ localStart: core.localStartRequested?.() === true });
+    await kestrel.start();
     installFatalHandlers(core, kestrel);
     installShutdown(core, kestrel);
     core.consoleLogger.info("kestrel started", { modules: config.modules.length, pipelines: kestrel.pipelines.size, triggers: kestrel.config.triggers.length });

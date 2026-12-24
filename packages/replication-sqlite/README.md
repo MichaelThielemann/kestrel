@@ -265,8 +265,8 @@ the end: `replication/sqlite: the write-ahead log is not written back into the d
 `replication/sqlite: the write-ahead log is written back into the database file again`.
 
 Each hint has a stable code: `restore-prepared`, `restore-applied`, `restore-rejected`, `restore-superseded`,
-`replica-unused`, `empty-start`, `sync-behind`, `write-back-failed`, `other-writer`, `database-size`, `lock-check-failed`, when the lock
-is lost `lock-lost`, and `wal-lost`, `earlier-loss` and `files-check-failed` (see below). `replication.readStatus`
+`replica-unused`, `empty-start`, `sync-behind`, `write-back-failed`, `other-writer`, `database-size`, `local-start`, `lock-check-failed`,
+when the lock is lost `lock-lost`, and `wal-lost`, `earlier-loss` and `files-check-failed` (see below). `replication.readStatus`
 returns them as `notes`, a list of `{ code, text }` in the order of the joined `note`, with the facts of the text as
 fields where the type `ReplicationNote` names them; the module exports the codes as `REPLICATION_NOTE_CODES`.
 
@@ -280,6 +280,13 @@ sync, or the start of the process) and, on the warning, `lastSyncError` with the
 that failure; `cause` names the object. The check runs on a timer, so the warning also appears when a sync hangs and no
 further sync is called, and before the first sync has succeeded. Alert on the warning text when no administrator looks at
 the status.
+
+In a local start (`boot({ localStart: true })`, a start of the release on a copy of the data) the module neither reads nor
+writes the blobstore, from the start to the stop: no marker, no restore, no sync, no snapshot, no pruning and no seal, so
+the start works beside the deployed app whose replica the configuration names, whatever `siteId` its marker holds.
+`replication.readStatus` answers with `generation: null` and the note `local-start`, and `health()` stays `ok` with that
+note. `replication.sync`, `replication.snapshot`, `replication.listPoints` and `replication.prepareRestore` answer
+`TRANSIENT`, not retryable, with `details.reason: "local-start"`. The instance lock on the database file is taken as usual.
 
 The optional `databaseSizeNoteBytes` has no default. When set, the size of the database file is measured after
 each successful sync, and `health()` adds a note, still `ok: true`, while it is larger than that many bytes:

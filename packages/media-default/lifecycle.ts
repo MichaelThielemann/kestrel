@@ -8,7 +8,7 @@ import { isNamingStep, isUploadStep, unsanitisedUpload } from "./helpers.ts";
 import { isCanonicalKey, publicTreeOf } from "./names.ts";
 
 export function createLifecycle(rt: Runtime) {
-  const { config, logger } = rt.env;
+  const { config, logger, localStart } = rt.env;
   const { sanitizedRuns } = rt.state;
 
   async function startup(): Promise<void> {
@@ -31,6 +31,7 @@ export function createLifecycle(rt: Runtime) {
     if (layoutViolations > 0) {
       throw new Error(`media/default: ${layoutViolations} stored item(s) use a blob key other than "${config.prefix}<id>/<name>" (first: ${firstViolation!.id} at "${firstViolation!.key}") – this version reads no other layout; convert them with the storage migration media-default:id-key-layout: run \`kestrel upgrade migrate --db <file> --blobs-dir <dir>\` on a copy of the data, or let \`kestrel update\` run it`);
     }
+    if (localStart) return;
     const interrupted: string[] = [];
     try {
       const listed = await rt.rows.eachItem({ status: REMOVING }, async (item) => {

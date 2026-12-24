@@ -30,7 +30,7 @@ export interface Walk {
 }
 
 export function createSync(rt: Runtime) {
-  const { config, db, logger, library, now, endRenders, writes } = rt.env;
+  const { config, db, logger, library, now, localStart, endRenders, writes } = rt.env;
   const { state } = rt;
   const { calls, detections } = state;
 
@@ -221,7 +221,7 @@ export function createSync(rt: Runtime) {
   }
 
   async function detectAndStartSync(): Promise<void> {
-    if (rt.leases.stopping()) return;
+    if (localStart || rt.leases.stopping()) return;
     const total = await library.count(ELIGIBLE);
     if (isErr(total)) {
       logger.error("images: could not check for a size-set shortfall", errorData(total.error));
@@ -316,7 +316,7 @@ export function createSync(rt: Runtime) {
     return refused === null || isErr(resumed) ? resumed : err(refused);
   }
 
-  const attach: Images["attach"] = (kestrel) => {
+  const startWork = (): void => {
     const detecting = rt.removal.removeRowsOfGoneItems()
       .then(
         (swept) => {
@@ -332,6 +332,10 @@ export function createSync(rt: Runtime) {
       });
     detections.add(detecting);
     void detecting.then(() => detections.delete(detecting));
+  };
+
+  const attach: Images["attach"] = (kestrel) => {
+    if (!localStart) startWork();
     const { pipelines, triggers } = kestrel.describe();
     const running = (name: string): string[] => pipelines.filter((p) => p.steps.some((s) => s.module === "images/default" && s.name === name)).map((p) => p.name);
     const { http, events, crons } = triggers;

@@ -313,7 +313,7 @@ describe("events/direct in a booted instance", () => {
 describe("events/direct events raised before start", () => {
   const trigger = (event: string) => ({ event, pipeline: "onThing" });
 
-  async function bootEmitting(raise: ReadonlyArray<{ event: string; data: EventData }>) {
+  async function bootEmitting(raise: ReadonlyArray<{ event: string; data: EventData }>, localStart = false) {
     const seen: Array<{ event: unknown; n: unknown }> = [];
     const warnings: string[] = [];
     const emitter = defineModule({
@@ -357,6 +357,7 @@ describe("events/direct events raised before start", () => {
       modules: { "@michaelthielemann/kestrel-events-inmemory": busModule, "@michaelthielemann/kestrel-events-direct": module, "./emit.ts": emitter, "./record.ts": record },
       pipelines: [definePipeline({ name: "onThing", steps: ["probe.see"] })],
       logger: { ...silentLogger, warn: (message) => void warnings.push(message) },
+      localStart,
     });
     return { kestrel, seen, warnings };
   }
@@ -384,11 +385,11 @@ describe("events/direct events raised before start", () => {
   });
 
   it.each([
-    ["without a start", async () => {}],
-    ["after a local start", async (kestrel: { start(options: { localStart: boolean }): Promise<unknown> }) => void (await kestrel.start({ localStart: true }))],
-  ])("names the events it drops on stop, %s", async (_name, begin) => {
-    const { kestrel, seen, warnings } = await bootEmitting(raised);
-    await begin(kestrel);
+    ["without a start", false],
+    ["after a local start", true],
+  ])("names the events it drops on stop, %s", async (_name, localStart) => {
+    const { kestrel, seen, warnings } = await bootEmitting(raised, localStart);
+    if (localStart) await kestrel.start();
     await kestrel.stop();
 
     expect(seen).toEqual([]);

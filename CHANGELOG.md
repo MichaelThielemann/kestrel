@@ -962,7 +962,8 @@ section and later are checked against the rule reference.
   start, naming the collection and the field; it cannot fire on the first start of 7.0, so it is not breaking.
 - `contracts`: `CollectionOptions.retiredFields` of `persistence@2` lists fields outside the schema that the caller gave
   up; `persistence-sqlite` keeps their values and does not report their columns as unexpected.
-- `core`: `Kestrel.start()` takes `{ localStart: true }`, which starts neither the scheduler nor the event consumers and logs a warning that scheduled and event-triggered pipelines are off; `LOCAL_START_ENV` (`KESTREL_LOCAL_START`) and `localStartRequested()` name the variable a host reads to pass it. `kestrel start` and the server of a host package do; `kestrel update` sets the variable for every local start of the release, so the start for content migrations and for the check of the stored data no longer runs queue workers, cron pipelines or event-triggered pipelines on the copy.
+- `core`: `boot()` takes `localStart: true` for a start of the release on a copy of the data. `Kestrel.start()` then starts neither the scheduler nor the event consumers and logs a warning that says so, and every module reads `localStart` in the dependencies of its `setup()` ([Local starts](docs/submodule-template.md#local-starts)). `LOCAL_START_ENV` (`KESTREL_LOCAL_START`) and `localStartRequested()` name the variable a host reads to pass it. `kestrel start` and the server of a host package do; `kestrel update` sets the variable for every local start of the release, so the start for content migrations and for the check of the stored data no longer runs queue workers, cron pipelines or event-triggered pipelines on the copy.
+- `replication-sqlite`: `replication.readStatus` has the note code `local-start` while the process is a local start.
 - `core`: `writeBootReport()` and `BOOT_REPORT_ENV` write the module warnings of a boot into the file the variable `KESTREL_BOOT_REPORT` names; `kestrel start` calls it after the boot, and `kestrel update` sets the variable for the local start of the release.
 - `core`: a boot warning has an optional field `hint`, which says what to do about it, while `message` says what is wrong
   and why. A module passes it with `kestrel.warn({ check, message, hint })`. It is in `kestrel.warnings`, in the
@@ -2057,6 +2058,12 @@ section and later are checked against the rule reference.
 - `kestrel-ops`: a signal that arrived while an update saved the code of the previous release, or while a rollback read
   the seal of the stopped app, was lost. The update then deleted the previous release without having saved its code, so a
   rollback would have left the app stopped, and the rollback ran on.
+- `replication-sqlite`, `backup-blobstore`, `media-default`, `images-default`, `delivery-static`: a local start of a release
+  leaves the blob store of the deployed app alone when the configuration names that store directly. Replication restored
+  from it, wrote its site marker, a snapshot and a seal there, so the next start of the app could be refused, and a store
+  with the marker of another site ended `kestrel update prepare`; media and images removed files of interrupted deletes and
+  rendered variants, and delivery exported pages. That work stays due for the next ordinary start. The steps of
+  `replication` and `backup` that reach the store answer 503 with `details.reason: "local-start"` in a local start.
 - `kestrel-ops`: the refusal that quotes the last output of a local start masks the values of its secret variables, those
   the host or `update.secretEnvNames` lists and those whose name contains `SECRET`, `TOKEN`, `PASSWORD`, `KEY` or `HASH`.
 - `images-default`: a picture that is removed right after its upload no longer leaves a failed event.

@@ -13,8 +13,8 @@ export { MEDIA_REASONS, PURGE_FAILURE_REASONS, TRASH_SKIP_REASONS, type MediaRea
 export { matchesMediaKind, sortItems, keyFor, parseProvenance, checkPlainText, safeFolder } from "./helpers.ts";
 export type { MediaCode, MediaError, Origin, Provenance, Texts, MediaStatus, MediaItem, MetadataState, MetadataStatus, PublicMediaItem, TextField, TextOrigins, TextPatch, PublicCopyConfig, Config, TrashSkipReason, TrashOutcome, MoveFailure, MoveFailures, PurgeFailure, PurgeFailureReason, StripFailure, StripFailureReason, MoveOutcome, RestoreOutcome, TrashedItem, TrashListOptions, SortField, MediaKind, ListOptions, Reconciliation, PublicSync, StripStoredOutcome, Upload, Replacement, Media } from "./types.ts";
 
-export async function createMediaDefault(config: Config, blobs: Blobstore, db: Persistence, logger: Logger, now: () => number = Date.now): Promise<Media> {
-  const rt = new Runtime(await prepareEnv(config, blobs, db, logger, now));
+export async function createMediaDefault(config: Config, blobs: Blobstore, db: Persistence, logger: Logger, now: () => number = Date.now, options: { localStart?: boolean } = {}): Promise<Media> {
+  const rt = new Runtime(await prepareEnv(config, blobs, db, logger, now, options.localStart === true));
 
   const api: Media = {
     upload: rt.uploads.upload,

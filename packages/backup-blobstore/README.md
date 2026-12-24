@@ -41,6 +41,11 @@ the database: a step in between that writes `result` replaces it and drops the m
 instead, or render everything again yourself (for delivery-static, `delivery.markAll` for every
 delivered type).
 
+In a local start (`boot({ localStart: true })`, a start of the release on a copy of the data) the module neither reads nor
+writes the blobstore: a missing file stays missing, a prepared restore is left for the next ordinary start, `health()`
+carries a note, and `backup.run`, `backup.restore` and `backup.listVersions` answer `TRANSIENT`, not retryable, with
+`details.reason: "local-start"`.
+
 `versions` (default 24) keeps timestamped copies `<key>.<iso-time>` next to the latest one and
 prunes older ones; `backup.restore` takes an optional `key` from the payload to restore a specific
 version, `backup.listVersions` lists them.

@@ -16,6 +16,7 @@ import { errorData, logWarn, type Logger } from "@michaelthielemann/kestrel/logg
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, signingOf, UNSIGNED_RESTORE, unplacedNewerGenerations, REPLICATION_NOTE_SCHEMA, type Config, type GenerationMarker, type ReplicationNote, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
 import { bootError } from "./causes.ts";
+import { createLocalReplication } from "./localStart.ts";
 import { checkSkippedRestore, unacknowledgedRestore, unusedReplicaNote } from "./restoreFreshness.ts";
 import { segmentGapError } from "./segmentGap.ts";
 import { databasePath, lossWarning, moveInto, removeLossNote } from "./lossNote.ts";
@@ -194,6 +195,12 @@ function reportingSteps(manifest: Manifest): Set<string> {
   return new Set(manifest.pipelines.flatMap((pipeline) => pipeline.steps.filter((step) => step.description.writes.includes("result._databaseRestoredAt")).map((step) => step.spec)));
 }
 
+function startLocally(config: Config, deps: Deps, lock: ProcessLock): ReplicationInstance {
+  const replication = createLocalReplication(config);
+  deps.logger.info("replication/sqlite: local start, the database is neither restored from the replica nor replicated into it", { file: config.file });
+  return { ...replication, loss: databaseLossState(config.file), logger: deps.logger, lock, reportedRestoreAt: () => reportedRestoreAt(config.file), reportRuns: null, useKestrelVersion: () => {}, behindBackup: false };
+}
+
 async function start(config: Config & { siteId: string }, deps: Deps, lock: ProcessLock): Promise<ReplicationInstance> {
   const blobs = deps.get(BLOBSTORE);
   const bootStartedAt = deps.bootStartedAt ?? Date.now();
@@ -263,7 +270,7 @@ export default defineModule({
   async setup(config, deps): Promise<ReplicationInstance> {
     const lock = lockDatabaseFile(config.file, "replication/sqlite", config.allowConcurrentProcesses);
     try {
-      return await start(config, deps, lock);
+      return deps.localStart === true ? startLocally(config, deps, lock) : await start(config, deps, lock);
     } catch (err) {
       lock.release();
       throw err;

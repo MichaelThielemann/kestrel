@@ -30,6 +30,14 @@ export interface Deps extends ContractLookup {
    * unknown one afterwards.
    */
   eventTriggers: readonly EventEntry[];
+  /**
+   * True when this process is a start of the release on a copy of the data, beside the deployed app: `boot()` got
+   * `localStart`. A module that starts work of its own, in `setup()`, in `attach()`, on a timer or in `teardown()`,
+   * leaves everything it shares with the deployed app alone then: it writes nothing there, removes nothing and decides
+   * nothing by what it reads there. Work that is due stays recorded in the store for the next start. Optional so a
+   * `Deps` built outside `boot()` still type-checks; without it the start is an ordinary one.
+   */
+  localStart?: boolean;
 }
 
 export type JsonSchema = Record<string, unknown>;

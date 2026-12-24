@@ -27,6 +27,8 @@ export interface Env {
   endRenders: () => Promise<void>;
   bus: Events | undefined;
   now: () => number;
+  /** A start on a copy of the data, which starts no work of its own. */
+  localStart: boolean;
   baseSizes: Size[];
   baseSource: "default" | "config";
   maxAttempts: number;

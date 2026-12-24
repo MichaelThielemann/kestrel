@@ -1858,16 +1858,18 @@ describe("boot", () => {
     }
   });
 
-  it("starts no scheduler and no event consumer with start({ localStart: true }) and says so, and starts both without it", async () => {
+  it("starts no scheduler and no event consumer after boot({ localStart: true }), says so and tells every module at setup, and starts both without it", async () => {
     let ticks = 0;
     let consumers = 0;
+    const told: unknown[] = [];
     const warnings: string[] = [];
     const mod = defineModule({
       name: "local/step",
       provides: [],
       requires: [],
       configSchema: z.object({}).strict(),
-      async setup() {
+      async setup(_config, deps) {
+        told.push(deps.localStart);
         return {};
       },
       triggers: {
@@ -1892,13 +1894,15 @@ describe("boot", () => {
         consumers = 0;
         warnings.length = 0;
         vi.setSystemTime(new Date("2026-01-01T00:00:59.500Z"));
-        const instance = await boot(input);
-        await instance.start({ localStart });
+        const instance = await boot({ ...input, localStart });
+        await instance.start();
         await vi.advanceTimersByTimeAsync(120_000);
         await instance.stop();
         expect({ localStart, ticks: ticks > 0, consumers }).toEqual(localStart ? { localStart, ticks: false, consumers: 0 } : { localStart, ticks: true, consumers: 1 });
         expect(warnings.filter((message) => /scheduled and event-triggered pipelines are off/.test(message))).toHaveLength(localStart ? 1 : 0);
       }
+      await (await boot(input)).stop();
+      expect(told).toEqual([true, false, false]);
     } finally {
       vi.useRealTimers();
     }

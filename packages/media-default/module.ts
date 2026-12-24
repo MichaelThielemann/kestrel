@@ -233,7 +233,7 @@ export default defineModule({
     if (config.maxBytes > LARGE_FILE_THRESHOLD) {
       logWarn(deps.logger, "media/default: a file is held in memory whole on upload and on media.serve, and media.serve answers no Range requests; with this maxBytes large files and video belong on an external service or in the build", { maxBytes: config.maxBytes, threshold: LARGE_FILE_THRESHOLD });
     }
-    const media = await createMediaDefault(config, deps.get(BLOBSTORE), deps.get(PERSISTENCE), deps.logger);
+    const media = await createMediaDefault(config, deps.get(BLOBSTORE), deps.get(PERSISTENCE), deps.logger, Date.now, { localStart: deps.localStart === true });
     const status = await media.metadataStatus();
     if (isErr(status)) throw new Error(status.error.message);
     const withStatus = Object.assign(media, { bootWarnings: metadataWarnings(status.value, config.unstrippableImages) });

@@ -187,7 +187,7 @@ export default defineModule({
   configSchema,
 
   async setup(config, deps): Promise<Instance> {
-    const delivery = await createDeliveryStatic(config, { content: deps.get(CONTENT), site: deps.get(SITE), renderer: deps.get(RENDERER), blobs: deps.get(BLOBSTORE), db: deps.get(PERSISTENCE), logger: deps.logger, events: deps.find(EVENTS), media: deps.find(MEDIA), mediaView: deps.find(MEDIA_VIEW), images: deps.find(IMAGES) });
+    const delivery = await createDeliveryStatic(config, { content: deps.get(CONTENT), site: deps.get(SITE), renderer: deps.get(RENDERER), blobs: deps.get(BLOBSTORE), db: deps.get(PERSISTENCE), logger: deps.logger, events: deps.find(EVENTS), media: deps.find(MEDIA), mediaView: deps.find(MEDIA_VIEW), images: deps.find(IMAGES), localStart: deps.localStart === true });
     return { ...delivery, render: config.dependencies.render, llmsFull: config.llms.full, search: config.search.enabled, dataCollections: Object.keys(config.data.collections), dataMedia: mediaFieldsOf(planData(config, deps.get(CONTENT).model())) };
   },
 

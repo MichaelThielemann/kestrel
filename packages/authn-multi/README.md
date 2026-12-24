@@ -111,7 +111,7 @@ An `events@1` provider of your own that requires `authn@1` cannot be used with t
 fails with a dependency cycle.
 
 With `events/direct`, `emit` only hands the event to memory until `start()` runs, and the row is marked as sent then.
-If the process ends, or the boot fails, between the end of boot and `start()`, or `start({ localStart: true })` leaves
+If the process ends, or the boot fails, between the end of boot and `start()`, or `boot({ localStart: true })` leaves
 event triggers off, there is no entry and none follows: the warning the applying start logs is then the only record.
 The same holds for a recovery whose event is raised after 1000 others are already held: `events/direct` drops it,
 and its warning names the event.

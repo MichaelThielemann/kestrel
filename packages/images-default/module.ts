@@ -152,7 +152,7 @@ export default defineModule({
     if (isErr(guarded)) throw new Error(guarded.error.message);
     const bus = deps.find(EVENTS);
     const db = ownedPersistence(deps.get(PERSISTENCE), "images/default", COLLECTIONS);
-    return createImages(config, { blobs: deps.get(BLOBSTORE), db, media: deps.get(MEDIA), logger: deps.logger, ...(bus ? { events: bus } : {}) });
+    return createImages(config, { blobs: deps.get(BLOBSTORE), db, media: deps.get(MEDIA), logger: deps.logger, localStart: deps.localStart === true, ...(bus ? { events: bus } : {}) });
   },
 
   attach: (images, kestrel) => images.attach(kestrel),

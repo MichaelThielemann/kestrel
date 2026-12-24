@@ -194,7 +194,8 @@ delete, `media.update` of its id (which then answers 404), `media.syncPublic` �
 the module finishes each such item before it answers anything, with or without `publicCopy`. Each
 item is finished on its own: one the start cannot finish — the blob store answers an error or throws —
 is logged with its id and left for the next start, and the start goes on with the others and never
-fails because of it.
+fails because of it. A local start (`boot({ localStart: true })`, a start of the release on a copy of the data)
+finishes none, so the files of the deployed app stay as they are.
 
 Uploading is idempotent: same folder, same filename and the same bytes return the item that is
 already there — no second row, no second blob write, no second variant folder — and `media.upload`

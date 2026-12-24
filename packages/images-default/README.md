@@ -23,7 +23,9 @@ module removes the rows, private variants and public copies of every item that h
 no longer ready (a delete whose `images.remove` never ran, for example after it failed midway), so
 such leftovers disappear with the next start in every deployment. The sweep runs in the background
 and stops between chunks of 200 items once the module is closed, so a shutdown never waits for it;
-the next start picks up what is left. An item that is
+the next start picks up what is left. In a local start (`boot({ localStart: true })`, a start of the release on a copy of
+the data) neither the sweep nor the sync job starts by itself, so the files of the deployed app stay as they are; the
+next ordinary start does both. An item that is
 not ready — still uploading, failed, or being deleted — is never planned, rendered, served,
 exported or counted, and `images.generate` or `images.retryFailed` with its id answers `NOT_FOUND`.
 An item in the trash is still `file(id)`'s: it keeps its rows and renders, without public copies. When

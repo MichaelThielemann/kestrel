@@ -283,6 +283,8 @@ export interface DeliveryDeps {
   images?: ImageVariants | undefined;
   /** Picks the robots.txt policy when `robots.policy` is not set: `allow` for `production`, otherwise `disallow`. Defaults to `process.env.NODE_ENV`. */
   nodeEnv?: string | undefined;
+  /** A start on a copy of the data: no background loop runs and no stored files are searched, so the files of the deployed site stay as they are; what is due stays recorded. */
+  localStart?: boolean;
 }
 
 export interface DependencyRow extends Document {

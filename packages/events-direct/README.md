@@ -24,7 +24,7 @@ An event raised before `start()`, for instance in a module's `setup()`, is held 
 one at a time, without making the caller wait; an event raised after `start()` is delivered at once and can overtake
 held ones. At most 1000 are held: a further one is dropped, `emit` still resolves, and `start()`, or a `stop()` before
 it, logs each dropped name once with its count. Nothing held is stored: if the
-process ends, or the boot fails, before `start()`, or `start({ localStart: true })` leaves event
+process ends, or the boot fails, before `start()`, or `boot({ localStart: true })` leaves event
 triggers off, those events are never delivered. A `stop()` in these cases logs one `warn` naming
 them; a process that is killed logs nothing. This also holds for the `user.passwordSet` and
 `user.secondFactorReset` a lockout recovery raises: `authn-multi` and `mfa-totp` count them as sent once `emit`

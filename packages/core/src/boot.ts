@@ -41,6 +41,8 @@ export interface BootInput {
   pipelines: readonly PipelineDefinition[];
   logger?: Logger;
   root?: string;
+  /** A start of the release on a copy of the data beside the deployed app: `start()` starts neither the scheduler nor the event consumers and logs a warning that says so, and every module reads it as `localStart` of its `setup()` dependencies. Default false. */
+  localStart?: boolean;
   /** Dev/test only: after every step that writes to `result`, validates it against the pipeline's `describe().output` folded up to that step; a mismatch fails the run like a `writes` mismatch does. Off by default, so production pays nothing for it. */
   validateOutput?: boolean;
 }
@@ -59,12 +61,6 @@ export interface StopResult {
   drained: boolean;
 }
 
-/** What {@link Kestrel.start} takes. */
-export interface StartOptions {
-  /** Starts neither the scheduler nor the event consumers, for a start of the release on a copy of the data; logs a warning that says so. Default false. */
-  localStart?: boolean;
-}
-
 export interface Kestrel extends Introspection {
   config: KestrelConfig;
   contracts: ContractLookup & { names(): string[] };
@@ -73,7 +69,7 @@ export interface Kestrel extends Introspection {
   triggers: Triggers;
   warnings: readonly BootWarning[];
   run(pipeline: string, input: ContextInput): Promise<RunResult>;
-  start(options?: StartOptions): Promise<{ http?: AddressInfo }>;
+  start(): Promise<{ http?: AddressInfo }>;
   stop(options?: StopOptions): Promise<StopResult>;
 }
 
@@ -417,7 +413,7 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
     root,
     bootStartedAt,
   };
-  const deps: Deps = { ...contracts, eventTriggers };
+  const deps: Deps = { ...contracts, eventTriggers, localStart: input.localStart === true };
   const instances = state.instances;
   const parsedByModule = new Map<ModuleDefinition, unknown>();
   const computedEmits = new Map<ModuleDefinition, readonly string[]>();
@@ -735,10 +731,10 @@ export async function boot(input: BootInput): Promise<Kestrel> {
     observe: introspection.observe,
     health: introspection.health,
     run,
-    async start(options: StartOptions = {}) {
+    async start() {
       const started: { http?: AddressInfo } = {};
-      const background = options.localStart !== true;
-      if (!background) logWarn(logger, "local start: scheduled and event-triggered pipelines are off");
+      const background = input.localStart !== true;
+      if (!background) logWarn(logger, "local start: scheduled and event-triggered pipelines are off, and the modules leave stores shared with the deployed app alone, so the database is neither replicated nor backed up", { hint: "unset KESTREL_LOCAL_START when this is the deployed app" });
       if (background && events.length > 0 && eventHook?.triggers?.event) stoppers.push(eventHook.triggers.event(instances.get(eventHook), events, run, logger));
       if (background && crons.length > 0) cronStoppers.push(startCron(crons, run, logger, undefined, config.longRunThresholdMs));
       const http = config.http;

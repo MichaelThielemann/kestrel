@@ -1035,11 +1035,28 @@ migrations; a release that becomes ready without writing the report does too. `k
 check for developers and CI.
 
 Every local start of the release, for the content migrations and for the check, gets `KESTREL_LOCAL_START=1`, set by
-the tool after `localBoot.env`. A host reads it and calls `start({ localStart: true })`, which starts no scheduler and no
-event consumer and logs a warning that says so: no queue worker drains the copy's queue and no cron or event-triggered
-pipeline, such as one that sends mail or calls an outside service, runs on a copy of production data. Content
-migrations run at boot and are not affected. A production manifest that sets the variable by mistake shows the warning at
-every start.
+the tool after `localBoot.env`. A host reads it with `localStartRequested()` and passes it on as
+`boot({ localStart: true })`. The start then runs no scheduler and no event consumer and logs a warning that says so: no
+queue worker drains the copy's queue and no cron or event-triggered pipeline, such as one that sends mail or calls an
+outside service, runs on a copy of production data. Content migrations run at boot and are not affected.
+
+The modules get `localStart` too and leave the blob store to the deployed app, so a configuration that names its store
+directly is safe to start this way:
+
+| Module | What a local start leaves out |
+|---|---|
+| `replication-sqlite` | the site marker, restores, syncs, snapshots, pruning and the seal; `replication.readStatus` has the note `local-start`, and the other `replication` steps that reach the replica answer 503 with `details.reason: "local-start"` |
+| `backup-blobstore` | restores and the check of the newest backup; `backup.run`, `backup.restore` and `backup.listVersions` answer 503 with the same reason |
+| `media-default` | finishing a delete an earlier process did not finish |
+| `images-default` | rendering, and removing the variants of deleted items |
+| `delivery-static` | the background loop that exports what is due, and the search for files of an earlier release |
+
+What is due stays recorded in the database, and the next ordinary start does it. The instance lock of the database copy is
+taken as usual. A pipeline that is called during a local start still runs with all its steps, so an upload or a publish
+reaches the store the configuration names; the tool calls the ready path only.
+
+Never set the variable for the deployed app: its database is then neither restored nor replicated nor backed up, and on
+an ephemeral disk every change is lost with the next restart. The warning at the start and the notes of the health show it.
 
 ### Interrupted runs
 

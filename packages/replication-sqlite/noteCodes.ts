@@ -16,6 +16,7 @@ export const REPLICATION_NOTE_CODES = {
   "write-back-failed": "the write-ahead log could not be written back into the database file, so it grows, and no snapshot is taken while that fails; syncs still ship every change",
   "other-writer": "another process writes into the same replica",
   "database-size": "the database file is larger than databaseSizeNoteBytes",
+  "local-start": "the process is a local start on a copy of the data; the database is neither restored from the replica nor replicated into it",
   "lock-check-failed": "the instance lock could not be checked",
   "lock-lost": "the instance lock is lost, so the process no longer holds the database alone; the health is not ok",
 } as const;

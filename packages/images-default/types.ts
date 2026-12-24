@@ -250,4 +250,6 @@ export interface ImagesDeps {
   /** The file a render process runs, with `isolation.process`; the module's own by default. */
   renderFile?: string;
   events?: Events;
+  /** A start on a copy of the data: `attach` and `register` start no work of their own, which leaves the files of the deployed app alone. */
+  localStart?: boolean;
 }

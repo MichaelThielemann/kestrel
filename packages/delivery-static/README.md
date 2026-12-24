@@ -809,7 +809,9 @@ definePipeline({ name: "pathsMovedDelivery", steps: ["delivery.markMoved"] });
 
 - `"background"` (default): the process that marked it, in a background loop of its own that starts with the first
   mark and renders one output at a time. The loop is detached from the request: the request never waits for it.
-  Other processes' loops never render a row claimed here.
+  Other processes' loops never render a row claimed here. In a local start (`boot({ localStart: true })`, a start of the
+  release on a copy of the data) the loop does not run and the stored files are not searched: what is due stays
+  recorded for the next ordinary start.
 - `"events"`: every mark raises `delivery.outputStale` (`{ type, docId, locale, coalesceKey }`) through `events@1`,
   and a pipeline with `delivery.republishOutput` subscribed to it renders the output. With `events-queue`, at
   most one job per output is pending at a time, and the pipelines belong in lanes of their own, so re-renders and
