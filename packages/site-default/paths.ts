@@ -505,7 +505,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
   async function refuseLiveWithoutTitle(type: string, id: string, fresh: readonly Base[], written: string, current: readonly DocRow[], route: Route): Promise<void> {
     const stored = new Map(current.filter((r) => r.type === type && r.docId === id).map((r) => [r.locale, r.live]));
     const candidates = fresh.filter((b) => needsTranslation(b, defaultLocale) && (b.locale === written || stored.get(b.locale) !== true));
-    const refusal = await untitledRefusal({ type, fields: model.types[type]?.fields ?? {} }, candidates.map((b) => b.locale), async (locale) => need(await content.get(type, id, localeOption(locale)), "content@1"), defaultLocale, (locale) => stored.get(locale) === true);
+    const refusal = await untitledRefusal({ type, fields: model.types[type]?.fields ?? {} }, candidates.map((b) => b.locale), async (locale) => need(await content.get(type, id, localeOption(locale)), "content@1"), defaultLocale, (locale) => stored.get(locale) === true, route.slugField);
     if (refusal === null) return;
     const { message, locale, ...beside } = refusal;
     throw fieldError(route.slugField, message, "translationIncomplete", { locale }, beside);

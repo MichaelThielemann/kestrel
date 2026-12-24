@@ -195,15 +195,16 @@ describe("site/default a live language under the shared address that has none of
   }
 
   const gone = {
-    fields: [{ field: "slug", message: expect.stringContaining('"en" would stay live') as unknown, reason: "translationIncomplete", locale: "en" }],
+    fields: [{ field: "slug", message: '"en" is live under the shared address and needs its translated texts; empty: title, summary (en)', reason: "translationIncomplete", locale: "en" }],
+    reason: "translationIncomplete",
   };
 
-  it("refuses removing the translation without gaps and without asking to fill anything in", async () => {
+  it("refuses removing the translation without gaps", async () => {
     const { content, id } = await published();
     const error = expectErr(await content.removeTranslation("pages", id, "en"), "VALIDATION");
     expect(error.details).toEqual(gone);
     expect(error.message).not.toContain("required");
-    expect(error.hint).toBe("take the document offline first");
+    expect(error.hint).toBe("keep or fill in the texts; with address and state shared the document cannot be live without them, unless the route sets requireTranslatedFields: false");
   });
 
   it("treats a save that empties every translated field as that removal", async () => {
@@ -216,6 +217,8 @@ describe("site/default a live language under the shared address that has none of
     const { content, id } = await published();
     const error = expectErr(await content.update("pages", id, { summary: null }, { locale: "en" }), "VALIDATION");
     expect(error.details).toMatchObject({ reason: "incomplete", gaps: [{ locale: "en", paths: ["/summary"], total: 1 }] });
+    expect(error.message).toBe('publishing in "en" needs the required translated fields of that locale; empty: summary (en); add them');
+    expect(error.hint).not.toContain("slug");
   });
 
   it("names the gaps when a language that was never translated is published", async () => {

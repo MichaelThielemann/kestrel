@@ -1684,8 +1684,8 @@ section and later are checked against the rule reference.
   every locale concerned, and a `hint`. Where only optional translated fields are empty, the reason is
   `translationFieldsEmpty` and the message names them. The message names every locale concerned; `details.fields` still
   holds one entry. A language that was live and has no translated field left, after removing its translation or
-  emptying every field, gets no `details.reason`; the message says it would stay live without its texts and the `hint` is
-  to take the document offline first.
+  emptying every field, has the reason `translationIncomplete` and no `gaps`; the `hint` is to keep or fill in the texts.
+  Removing the slug is offered only where the slug field is localized.
 - `contracts`, `core`, `blobstore-filesystem`, `backup-blobstore`, `replication-sqlite`, `cli`, `upgrade`, `ops`: a write
   over a disk quota is recognized. Node has no name for this error and reports `UNKNOWN: unknown error, write` or
   `Unknown system error` with a number, so `ops` said `cause unknown`, the other tools printed that text alone, and

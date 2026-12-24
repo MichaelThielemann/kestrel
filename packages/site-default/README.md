@@ -178,8 +178,9 @@ published for delivery and the API, so the render fails for good. Beside `detail
 `kestrel-contracts/helpers/completeness`): for every locale concerned, the required localized fields that are `null`, and a `hint`. Where
 only optional localized fields are empty, `details.reason` is `translationFieldsEmpty` instead, without `gaps`, and the message names them.
 A locale that was live and has no localized field left counts as a removed translation, whether `content.removeTranslation` or a
-save emptied it: the field error stays `translationIncomplete`, there is no `details.reason` and no `gaps`, and the `hint` is to
-take the document offline first. The remedy is to add the missing
+save emptied it: `details.reason` and the field error are `translationIncomplete`, there are no `gaps`, and the `hint` is to keep or
+fill in the texts, since with address and state shared the document cannot be live without them unless the route sets
+`requireTranslatedFields: false`. The message and the hint offer removing the slug only where the slug field is localized. The remedy is to add the missing
 fields or to remove the slug in that locale. The check covers the written locale and every locale
 that the save turns live (a status field that is not localized turns every locale live at once). The
 default locale is never checked, and a row stored in that state before keeps working: saving another locale
