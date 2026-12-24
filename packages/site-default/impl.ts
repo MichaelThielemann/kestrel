@@ -123,7 +123,7 @@ export function createSiteDefault(content: Content, paths?: SitePaths): SiteDefa
     const effective = parsed.locale ?? model.defaultLocale;
     const missed: Array<{ locale: string | undefined; filter: Filter }> = [];
     const answered = await unobserved(async (): Promise<Result<{ candidate: string | null; doc: ContentDocument | null }, SiteError>> => {
-      const page = await content.list(type, lookup, { ...read, limit: 1 });
+      const page = await content.list(type, lookup, { ...read, limit: 2 });
       if (isErr(page)) return err(transientOnly(page.error));
       const candidate: ContentDocument | undefined = page.value.items[0];
       if (!candidate) missed.push({ locale: effective, filter: lookup });

@@ -1,3 +1,4 @@
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
@@ -10,6 +11,7 @@ import { renderFailed } from "@michaelthielemann/kestrel-contracts/helpers/rende
 import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { createFakePersistence, type FakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
@@ -497,6 +499,24 @@ describe("delivery/static dependencies: the store decides list membership", () =
     expect(await h.marked()).toEqual([]);
     const joined = expectOk(await h.content.create("speakers", { name: "New", status: "published" })).id;
     expectOk(await h.delivery.markDependents("speakers", [joined]));
+    expect(await h.marked()).toEqual([`${list}/de`]);
+  });
+
+  it("asks a recorded list about a changed document without counting its matches", async () => {
+    const db = createPersistenceSqlite({ file: ":memory:" });
+    const h = await harness({ db });
+    await seed(h);
+    const list = await listing(h, { status: "published" });
+    const draft = expectOk(await h.content.create("speakers", { name: "Draft", status: "draft" })).id;
+    const joined = expectOk(await h.content.create("speakers", { name: "New", status: "published" })).id;
+    const prepared = vi.spyOn(DatabaseSync.prototype, "prepare");
+    try {
+      expectOk(await h.delivery.markDependents("speakers", [draft]));
+      expectOk(await h.delivery.markDependents("speakers", [joined]));
+      expect(prepared.mock.calls.map(([sql]) => sql).filter((sql) => sql.includes("COUNT(") && sql.includes('"speakers"'))).toEqual([]);
+    } finally {
+      prepared.mockRestore();
+    }
     expect(await h.marked()).toEqual([`${list}/de`]);
   });
 

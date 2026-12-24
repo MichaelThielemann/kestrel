@@ -36,7 +36,7 @@ export async function satisfiesFilter(content: Content, type: string, id: string
   if (!single && id === undefined) return ok(false);
   const fields = definition?.fields ?? {};
   if (!Object.keys(filter).every((f) => RESERVED_FIELDS.has(f) || f in fields)) return ok(false);
-  const page = await content.list(type, { ...filter, ...(single ? {} : { id }) }, { ...(locale === undefined ? {} : { locale }), limit: 1 });
+  const page = await content.list(type, { ...filter, ...(single ? {} : { id }) }, { ...(locale === undefined ? {} : { locale }), limit: 2 });
   if (isErr(page)) return page;
   return ok(page.value.total > 0);
 }

@@ -1514,6 +1514,10 @@ section and later are checked against the rule reference.
 
 ### Changed
 
+- `contracts`, `site-default`, `delivery-static`: the check whether a document is live, `site.resolve` for a type without
+  a route and the check of recorded lists after a change ask the store for at most two documents instead of one, so
+  `persistence-sqlite` answers them without counting the matches. A save and a delivery run one statement less per
+  document and locale they check.
 - The boot warnings of the core and of every module name the fix in the new field `hint` and no longer in `message`, so
   a filter that compares the whole `message` has to be adapted; `code`, `module` and `check` are the same.
 - `insights`: the output schema of `insights.readManifest` describes `hint` and `stopsDeploy` of a boot warning.

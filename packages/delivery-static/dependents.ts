@@ -57,7 +57,7 @@ export function createDependents(rt: Runtime) {
         if (idExcludes(group.filter, id)) continue;
         let member = true;
         try {
-          const page = await content.list(type, { ...group.filter, id }, { ...(group.locale === null ? {} : { locale: group.locale }), limit: 1 });
+          const page = await content.list(type, { ...group.filter, id }, { ...(group.locale === null ? {} : { locale: group.locale }), limit: 2 });
           if (!isErr(page)) member = page.value.items.length > 0;
         } catch {
           member = true;
