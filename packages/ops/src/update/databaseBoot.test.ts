@@ -1,6 +1,7 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { BOOT_REPORT_ENV as CORE_ENV, LOCAL_START_ENV as CORE_LOCAL } from "@michaelthielemann/kestrel";
 import { LOCAL_START_ENV } from "./contentMigrations.ts";
 import { localBootCheck, BOOT_REPORT_ENV } from "./databaseBoot.ts";
@@ -25,7 +26,7 @@ async function check(script: string) {
   const ctx = await h.context({});
   const database = ctx.workspace.path("source.db");
   writeFileSync(database, "not touched");
-  return { run: localBootCheck(() => ctx), database, ctx };
+  return { run: localBootCheck(() => ctx), database, ctx, portFile: join(h.releaseDir, "port.txt") };
 }
 
 describe("the check of a database copy by the local start of the release", { timeout: 30_000 }, () => {
@@ -56,6 +57,20 @@ describe("the check of a database copy by the local start of the release", { tim
   it("refuses when the release becomes ready without a report", async () => {
     const { run, database } = await check(SERVER(""));
     expect((await run(database)).refusal).toContain("without writing its boot report");
+  });
+
+  it("names another process that answered in place of the release as the cause of a missing report", async () => {
+    const { run, database, portFile } = await check(`import { writeFileSync } from "node:fs"; writeFileSync("port.txt", process.env.PORT + "\\n"); setTimeout(() => process.exit(9), 60_000);`);
+    const checked = run(database);
+    const port = await vi.waitFor(() => Number(/^(\d+)\n/.exec(readFileSync(portFile, "utf8"))?.[1] ?? expect.unreachable("the port is not written yet")), { timeout: 20_000, interval: 10 });
+    const foreign = createServer((_req, res) => res.end());
+    await new Promise<void>((resolve) => foreign.listen(port, "127.0.0.1", resolve));
+    try {
+      expect(await checked).toEqual({ problems: [], refusal: `the release ended without writing its boot report: http://127.0.0.1:${port}/ready still answers with 200 after the release was stopped, so another process may have answered before the release was ready; run the command again, which starts the release on another port; when it fails the same way, its host must write the report (kestrel 7 hosts do)` });
+    } finally {
+      foreign.closeAllConnections();
+      await new Promise((resolve) => foreign.close(resolve));
+    }
   });
 
   it("never starts the file it was given", async () => {

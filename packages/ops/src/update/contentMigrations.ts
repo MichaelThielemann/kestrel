@@ -73,9 +73,30 @@ const fill = (value: string, places: Readonly<Record<string, string>>): string =
 
 const PORT_TRIES = 5;
 
-const saysTaken = (text: string, port: number): boolean => /EADDRINUSE|port in use/.test(text) && new RegExp(`:${port}(?!\\d)`).test(text);
+const STDERR_KEPT = 8000;
+
+const saysTaken = (stderr: string, port: number): boolean => stderr.split("\n").some((line) => /EADDRINUSE|port in use/.test(line) && new RegExp(`:${port}(?!\\d)`).test(line));
+
+function lastOutput(stderr: string): string {
+  const lines = stderr.split("\n").map((line) => line.trim()).filter((line) => !/^(?:}?|Node\.js v\S+)$/.test(line));
+  const last = lines.slice(-3);
+  const error = lines.filter((line) => /\b\w*Error(?: \[\w+\])?: /.test(line)).at(-1);
+  return (error === undefined || last.includes(error) ? last : [error, ...last]).join(" | ");
+}
+
+async function statusOf(url: string): Promise<number | null> {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(2000) });
+    await response.body?.cancel();
+    return response.status;
+  } catch {
+    return null;
+  }
+}
 
 const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+const MISSING_HINT = fixedText`check that update.localBoot.env switches the content migrations to apply, and that the migrations module is given the list of the project's migration files`;
 
 interface LocalProcess {
   ended: () => string | null;
@@ -89,13 +110,7 @@ async function ready(url: string, started: number, timeoutSeconds: number, local
     if (ended !== null) await Promise.race([local.outputRead, wait(1000)]);
     if (local.portTaken()) return false;
     if (ended !== null) throw new OpsError(`the local start of the release ended before it was ready (${ended})`, 1, element);
-    const status = await fetch(url, { signal: AbortSignal.timeout(2000) }).then(
-      async (response) => {
-        await response.body?.cancel();
-        return response.status;
-      },
-      () => null,
-    );
+    const status = await statusOf(url);
     if (status === 200) return !local.portTaken();
     if (Date.now() > started + timeoutSeconds * 1000) throw new OpsError(`the local start of the release did not answer ${url} with 200 within ${timeoutSeconds} s (update.localBoot.timeoutSeconds); its last answer was ${status === null ? "none" : `status ${status}`}`, 1, element, { hint: fixedText`look at what the release logs at its start; when it only takes longer, raise update.localBoot.timeoutSeconds` });
     await wait(200);
@@ -115,26 +130,40 @@ export interface LocalStartInput {
   element: string;
 }
 
+/** A local start that became ready and was stopped again. */
+export interface LocalStart {
+  /** Milliseconds from the start of the process until it was ready. */
+  bootMs: number;
+  /** The address that answered with 200. */
+  url: string;
+}
+
+/** The statement that another process may have answered the ready path of `start`, whose release is stopped; `null` when its address does not answer with 200 any more. */
+export async function answeredByAnother(start: LocalStart): Promise<string | null> {
+  return (await statusOf(start.url)) === 200 ? `${start.url} still answers with 200 after the release was stopped, so another process may have answered before the release was ready` : null;
+}
+
 /**
  * Starts the release on this machine through `update.localBoot`, with an environment of exactly the host's
  * `localBootEnv` and the `localBoot.env` values (placeholders `{database}`, `{blobs}`, `{port}` and `{build}` filled
  * in, `localBoot.env` winning, `extraEnv` after it and {@link LOCAL_START_ENV} last), never a variable of this process's environment, waits until it
  * answers its ready path with 200 and stops it. A release that says another process took its port meanwhile is started
- * again on another one, up to 5 starts in all. Returns the milliseconds the last start took until ready; refuses with
+ * again on another one, up to 5 starts in all. Returns the start that became ready; refuses with
  * exit 1 when the process ends before it is ready, is not ready in time or finds its port taken at every start.
  */
-export async function startLocally(ctx: UpdateContext, boot: LocalBoot, input: LocalStartInput): Promise<number> {
+export async function startLocally(ctx: UpdateContext, boot: LocalBoot, input: LocalStartInput): Promise<LocalStart> {
   mkdirSync(input.blobsDir, { recursive: true });
   let port = 0;
   for (let start = 0; start < PORT_TRIES; start += 1) {
     port = await freePort();
-    const bootMs = await startOn(port, ctx, boot, input);
-    if (bootMs !== null) return bootMs;
+    const url = `http://127.0.0.1:${port}${boot.readyPath}`;
+    const bootMs = await startOn(port, url, ctx, boot, input);
+    if (bootMs !== null) return { bootMs, url };
   }
   throw new OpsError(`the local start of the release found its port taken by another process ${PORT_TRIES} times in a row, the last time port ${port}`, 1, input.element, { hint: fixedText`run the command again; when it fails the same way, look for a program that opens many ports on this machine` });
 }
 
-async function startOn(port: number, ctx: UpdateContext, boot: LocalBoot, input: LocalStartInput): Promise<number | null> {
+async function startOn(port: number, url: string, ctx: UpdateContext, boot: LocalBoot, input: LocalStartInput): Promise<number | null> {
   const dir = resolve(ctx.release.dir, boot.dir);
   const places = { database: input.database, blobs: input.blobsDir, port: String(port), build: `kestrel-ops-local-${ctx.runId}` };
   const env: Record<string, string> = { ...ctx.host.localBootEnv };
@@ -150,7 +179,7 @@ async function startOn(port: number, ctx: UpdateContext, boot: LocalBoot, input:
   child.stderr?.addListener("data", (chunk: string) => {
     stderr += chunk;
     portTaken ||= saysTaken(stderr, port);
-    stderr = stderr.slice(-2000);
+    stderr = stderr.slice(-STDERR_KEPT);
   });
   const outputRead = new Promise<void>((done) => child.once("close", () => done()));
   const exited = new Promise<void>((done) => {
@@ -164,10 +193,10 @@ async function startOn(port: number, ctx: UpdateContext, boot: LocalBoot, input:
     });
   });
   try {
-    const listens = await ready(`http://127.0.0.1:${port}${boot.readyPath}`, started, boot.timeoutSeconds, { ended: () => ended, portTaken: () => portTaken, outputRead }, input.element);
+    const listens = await ready(url, started, boot.timeoutSeconds, { ended: () => ended, portTaken: () => portTaken, outputRead }, input.element);
     return listens ? Date.now() - started : null;
   } catch (error) {
-    const last = ctx.redactor.apply(stderr.trim().split("\n").slice(-3).join(" | "));
+    const last = ctx.redactor.apply(lastOutput(stderr));
     if (last !== "" && error instanceof OpsError) throw new OpsError(`${error.message}; its last output: ${last}`, error.exitCode, error.element, { cause: error });
     throw error;
   } finally {
@@ -195,11 +224,13 @@ export async function runContentMigrations(ctx: UpdateContext, input: ContentMig
   if (pending.length === 0) return { ran: false, applied: [], bootMs: null };
   const boot = ctx.update.localBoot;
   if (boot === undefined) throw new OpsError(fixedText`content migrations ${pending.join(", ")} are pending, and update.localBoot of ${literal(ctx.envName)} names no local start of the release to apply them with`, 2, "update.localBoot", { hint: LOCAL_BOOT_HINT });
-  const bootMs = await startLocally(ctx, boot, { database: input.database, blobsDir: input.blobsDir, element: "content-migrations" });
+  const start = await startLocally(ctx, boot, { database: input.database, blobsDir: input.blobsDir, element: "content-migrations" });
   const after = ledgerIds(input.database).filter((id) => !before.has(id));
   const unplanned = after.filter((id) => !input.expected.includes(id));
   if (unplanned.length > 0) throw new OpsError(`the local start applied content migrations the plan does not name: ${unplanned.join(", ")}; the plan is older than the release or than the stored data`, 1, "content-migrations", { hint: fixedText`run update prepare again for this release` });
   const missing = pending.filter((id) => !after.includes(id));
-  if (missing.length > 0) throw new OpsError(`the local start became ready without applying ${missing.join(", ")}, so the stored documents are not converted`, 1, "content-migrations", { hint: fixedText`check that update.localBoot.env switches the content migrations to apply, and that the migrations module is given the list of the project's migration files` });
-  return { ran: true, applied: pending.filter((id) => after.includes(id)), bootMs };
+  const foreign = missing.length > 0 ? await answeredByAnother(start) : null;
+  if (foreign !== null) throw new OpsError(`the local start ended without applying ${missing.join(", ")}, so the stored documents are not converted: ${foreign}`, 1, "content-migrations", { hint: fixedText`run the command again, which starts the release on another port; when it fails the same way, ${MISSING_HINT}` });
+  if (missing.length > 0) throw new OpsError(`the local start became ready without applying ${missing.join(", ")}, so the stored documents are not converted`, 1, "content-migrations", { hint: MISSING_HINT });
+  return { ran: true, applied: pending.filter((id) => after.includes(id)), bootMs: start.bootMs };
 }

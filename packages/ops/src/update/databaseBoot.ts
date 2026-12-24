@@ -2,7 +2,7 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { OpsError } from "../errors.ts";
 import { fixedText, literal } from "../redact.ts";
-import { LOCAL_BOOT_HINT, startLocally } from "./contentMigrations.ts";
+import { answeredByAnother, LOCAL_BOOT_HINT, startLocally, type LocalStart } from "./contentMigrations.ts";
 import type { DatabaseCheck, DatabaseCheckResult, DatabaseProblem, UpdateContext } from "./types.ts";
 
 /** The variable that makes a host write the report of its boot into the file it names. */
@@ -52,8 +52,9 @@ export function localBootCheck(context: () => UpdateContext): DatabaseCheck {
     const copy = join(dir, "db.sqlite");
     copyFileSync(database, copy);
     const report = join(dir, "boot-report.json");
+    let start: LocalStart;
     try {
-      await startLocally(ctx, boot, { database: copy, blobsDir: join(dir, "blobs"), extraEnv: { [BOOT_REPORT_ENV]: report }, element: "database-check" });
+      start = await startLocally(ctx, boot, { database: copy, blobsDir: join(dir, "blobs"), extraEnv: { [BOOT_REPORT_ENV]: report }, element: "database-check" });
     } catch (error) {
       if (error instanceof OpsError && error.exitCode === 1) return { problems: [], refusal: error.message };
       throw error;
@@ -62,6 +63,8 @@ export function localBootCheck(context: () => UpdateContext): DatabaseCheck {
     try {
       written = readFileSync(report, "utf8");
     } catch {
+      const foreign = await answeredByAnother(start);
+      if (foreign !== null) return { problems: [], refusal: `the release ended without writing its boot report: ${foreign}; run the command again, which starts the release on another port; when it fails the same way, its host must write the report (kestrel 7 hosts do)` };
       return { problems: [], refusal: `the release became ready without writing its boot report to the file ${BOOT_REPORT_ENV} names; its host must write the report (kestrel 7 hosts do)` };
     }
     const problems = problemsOf(written);

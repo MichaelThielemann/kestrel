@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { LocalBootConfig } from "../environments.ts";
 import { notesOf, OpsError } from "../errors.ts";
@@ -61,6 +62,23 @@ if (readFileSync(process.env.STARTS, "utf8").trim().split("\\n").length <= Numbe
 await import("./release.mjs");
 `;
 
+const SECOND_LISTENER = `import { appendFileSync } from "node:fs";
+import { createServer } from "node:net";
+setTimeout(() => process.exit(9), 60_000).unref();
+appendFileSync(process.env.STARTS, process.env.PORT + "\\n");
+console.error("listening on http://127.0.0.1:" + process.env.PORT);
+const metrics = createServer();
+await new Promise((done) => metrics.listen(0, "127.0.0.1", done));
+if (process.env.ON_TAKEN === "goes on") process.on("uncaughtException", (error) => console.error("[metrics]", error));
+createServer().listen(metrics.address().port, "127.0.0.1");
+await import("./release.mjs");
+`;
+
+const NEVER_LISTENS = `import { appendFileSync } from "node:fs";
+appendFileSync(process.env.STARTS, process.env.PORT + "\\n");
+setTimeout(() => process.exit(9), 60_000);
+`;
+
 function counterDatabase(file: string): void {
   const db = new DatabaseSync(file);
   db.exec(`CREATE TABLE counters ("id" TEXT PRIMARY KEY, "n" INTEGER);
@@ -101,12 +119,12 @@ function setup(extra: Record<string, string> = {}) {
   return { h, out, database, blobsDir: join(work, "blobs") };
 }
 
-function setupTaken(taken: number, onTaken = "ends") {
+function setupTaken(taken: number, onTaken = "ends", script = PORT_TAKEN) {
   const starts = join(workDir(), "starts.txt");
   const prepared = setup({ STARTS: starts, TAKEN: String(taken), ON_TAKEN: onTaken });
   writeFileSync(join(prepared.h.releaseDir, "release.mjs"), STAND_IN);
-  writeFileSync(join(prepared.h.releaseDir, "stand-in.mjs"), PORT_TAKEN);
-  return { ...prepared, ports: () => readFileSync(starts, "utf8").trim().split("\n") };
+  writeFileSync(join(prepared.h.releaseDir, "stand-in.mjs"), script);
+  return { ...prepared, ports: () => (existsSync(starts) ? readFileSync(starts, "utf8").trim().split("\n") : []) };
 }
 
 describe("content migrations through a local start of the release", () => {
@@ -152,6 +170,42 @@ describe("content migrations through a local start of the release", () => {
     expect(error instanceof OpsError ? [error.exitCode, error.element] : []).toEqual([1, "content-migrations"]);
     expect(error instanceof Error ? error.message : "").toBe(`the local start of the release found its port taken by another process 5 times in a row, the last time port ${ports().at(-1)}`);
     expect(notesOf(error).hint).toBe("run the command again; when it fails the same way, look for a program that opens many ports on this machine");
+  });
+
+  it("accepts a release that goes on when a second listener of it finds its own port in use", async () => {
+    const { h, database, blobsDir, ports } = setupTaken(0, "goes on", SECOND_LISTENER);
+    expect(await runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"] })).toMatchObject({ ran: true, applied: ["count-hits"] });
+    expect(ports()).toHaveLength(1);
+  });
+
+  it("names the port of the second listener when that ends the release, and does not start it again", async () => {
+    const { h, database, blobsDir, ports } = setupTaken(0, "ends", SECOND_LISTENER);
+    const error = await runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"] }).catch((caught: unknown) => caught);
+    const message = error instanceof OpsError ? error.message : "";
+    expect(message).toContain("the local start of the release ended before it was ready (exit code 1); its last output: ");
+    const taken = /EADDRINUSE: address already in use 127\.0\.0\.1:(\d+)/.exec(message)?.[1];
+    expect(Number(taken)).toBeGreaterThan(0);
+    expect(ports()).toHaveLength(1);
+    expect(ports()).not.toContain(taken);
+  });
+
+  it("names another process that answered in place of the release as the cause of a migration that is missing", async () => {
+    const { h, database, blobsDir, ports } = setupTaken(0, "ends", NEVER_LISTENS);
+    const run = runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"] }).catch((caught: unknown) => caught);
+    const port = await vi.waitFor(() => {
+      expect(ports()).toHaveLength(1);
+      return Number(ports()[0]);
+    }, { timeout: 20_000, interval: 10 });
+    const foreign = createServer((_req, res) => res.end());
+    await new Promise<void>((resolve) => foreign.listen(port, "127.0.0.1", resolve));
+    try {
+      const error = await run;
+      expect(error instanceof OpsError ? [error.exitCode, error.element, error.message] : []).toEqual([1, "content-migrations", `the local start ended without applying count-hits, so the stored documents are not converted: http://127.0.0.1:${port}/ready still answers with 200 after the release was stopped, so another process may have answered before the release was ready`]);
+      expect(notesOf(error).hint).toBe("run the command again, which starts the release on another port; when it fails the same way, check that update.localBoot.env switches the content migrations to apply, and that the migrations module is given the list of the project's migration files");
+    } finally {
+      foreign.closeAllConnections();
+      await new Promise((resolve) => foreign.close(resolve));
+    }
   });
 
   it("starts nothing when no content migration is pending", async () => {
