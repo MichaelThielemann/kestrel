@@ -103,7 +103,8 @@ export function shareWithGroup(path: string, replaces: string): void {
   }
 }
 
-function discard(path: string): void {
+/** Removes a file left half written; a removal that fails is ignored, so the failure that led here stays the one reported. */
+export function discardFile(path: string): void {
   try {
     rmSync(path, { force: true });
   } catch {
@@ -134,7 +135,7 @@ export function copyPrivateFile(from: string, to: string, replaces: string = to)
       }
       complete = true;
     } finally {
-      if (!complete) discard(to);
+      if (!complete) discardFile(to);
     }
   } finally {
     closeSync(source);

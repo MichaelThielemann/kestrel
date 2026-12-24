@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { AtomicOutcome, AtomicScopeInfo, AtomicVerdict } from "@michaelthielemann/kestrel/atomic";
@@ -9,7 +8,7 @@ import type { ModuleHealth, ModuleUsage } from "@michaelthielemann/kestrel/defin
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
-import { createDatabaseFile, recreatePrivateFile } from "@michaelthielemann/kestrel-contracts/helpers/private-file";
+import { createDatabaseFile, discardFile, recreatePrivateFile } from "@michaelthielemann/kestrel-contracts/helpers/private-file";
 import { checkedIndexes, checkedRetiredFields, fieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/persistence";
 import { STORAGE_REASONS, type StorageReason } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import type { CollectionOptions, Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -59,14 +58,6 @@ export const COLUMN_TYPE: Readonly<Record<FieldType, string>> = { string: "TEXT"
 
 function uniqueIndexName(collection: string, field: string): string {
   return `${collection}_${field}_unique`;
-}
-
-function discard(snapshot: string): void {
-  try {
-    rmSync(snapshot, { force: true });
-  } catch {
-    return;
-  }
 }
 
 /** `acquireTimeoutMs` when the config sets it, otherwise `busyTimeoutMs` (or its own 5000 default) plus a 10 second margin. */
@@ -439,7 +430,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
           recreatePrivateFile(file);
           db.prepare("VACUUM INTO ?").run(file);
         } catch (cause) {
-          discard(file);
+          discardFile(file);
           if (storageFaultOf(cause) !== "storage-full") noteFault(cause);
           throw cause;
         }
