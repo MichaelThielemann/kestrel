@@ -436,6 +436,72 @@ describe("replication/sqlite snapshot over the sealed generation of another proc
     expect(app.notes()).toEqual([]);
   });
 
+  it("is named by every later generation of this process while the other one is kept, for one write each, and by none after that", async () => {
+    const shared = sharedStore();
+    const clock = { at: START };
+    const { app, copy, other } = await overtaken(shared, clock);
+    await ended(copy);
+    await app.syncUntil(10);
+    const marker = (generation: string): string | undefined => {
+      const data = shared.blobs.get(file(generation, "supersedes.json"));
+      return data === undefined ? undefined : new TextDecoder().decode(data);
+    };
+    const named = marker(shared.generations().at(-1) ?? "");
+    expect(named).toContain(other);
+    const writesOf = async (snapshot: () => Promise<unknown>): Promise<number> => {
+      const before = shared.calls.put;
+      await snapshot();
+      return shared.calls.put - before;
+    };
+
+    clock.at = START + 24.5 * 60 * MINUTE;
+    expect(await writesOf(app.sync)).toBe(3);
+    expect(marker(shared.generations().at(-1) ?? "")).toBe(named);
+    for (const hour of [30, 40, 47]) {
+      clock.at = START + hour * 60 * MINUTE;
+      expect(await writesOf(async () => expectOk(await app.repl.snapshot()))).toBe(3);
+      expect(marker(shared.generations().at(-1) ?? "")).toBe(named);
+    }
+
+    clock.at = START + 49 * 60 * MINUTE;
+    await app.sync();
+    expect(shared.generations()).not.toContain(other);
+    clock.at += MINUTE;
+    expect(await writesOf(async () => expectOk(await app.repl.snapshot()))).toBe(2);
+    expect(marker(shared.generations().at(-1) ?? "")).toBeUndefined();
+  });
+
+  it("is replaced in the later generations by the one of a second process that ended meanwhile, although the first is still kept", async () => {
+    const shared = sharedStore();
+    const clock = { at: START };
+    const { app, copy, other } = await overtaken(shared, clock);
+    await ended(copy);
+    await app.syncUntil(12);
+    const second = live(shared, clock, "second copy");
+    second.save();
+    const later = await second.sync();
+    await ended(second);
+    const sealedAt = clock.at;
+    await app.syncUntil(25);
+    clock.at += MINUTE;
+    expectOk(await app.repl.snapshot());
+    const named = shared.generations().filter((generation) => shared.blobs.has(file(generation, "supersedes.json"))).map((generation): unknown => JSON.parse(new TextDecoder().decode(shared.blobs.get(file(generation, "supersedes.json")))));
+    expect(named).toEqual([{ generation: other, sealedAt: expect.any(Number) as unknown }, { generation: later, sealedAt }, { generation: later, sealedAt }]);
+    expect(shared.generations()).toContain(other);
+  });
+
+  it("is not named by a snapshot in the sync that removes the other one", async () => {
+    const shared = sharedStore();
+    const clock = { at: START };
+    const { app, copy, other } = await overtaken(shared, clock);
+    await ended(copy);
+    await app.syncUntil(10);
+    clock.at = START + 49 * 60 * MINUTE;
+    await app.sync();
+    expect(shared.generations()).not.toContain(other);
+    expect(shared.blobs.has(file(shared.generations().at(-1) ?? "", "supersedes.json"))).toBe(false);
+  });
+
   it("is removed with its supersedes.json once the retention is over", async () => {
     const shared = sharedStore();
     const clock = { at: START };

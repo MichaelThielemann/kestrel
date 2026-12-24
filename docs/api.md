@@ -1134,7 +1134,7 @@ whenever its row says so, times are in ms, and the other codes have `code` and `
 | `restore-rejected` | `preparedBy` (`replication` or `backup`), `setAsideFile` |
 | `replica-unused`, `replicaChecked: true` | `dataAt` (the time of the backup, or `null` where the store does not record it), `generation` (the newest one of the replica), `keptUntil` (the retention keeps it at least that long) |
 | `replica-unused`, `replicaChecked: false` | the replica could not be listed: `dataAt` |
-| `superseded-generation` | `generation` (the one the start restored), `supersededGeneration` (the one of another process it was written over), `sealedAt` (when that process ended, or `null`), `keptUntil` (or `null` when the replica no longer holds it) |
+| `superseded-generation` | `generation` (the one the start restored), `supersededGeneration` (the one of another process that its process had written a snapshot over), `sealedAt` (when that process ended, or `null`), `keptUntil` (or `null` when the replica no longer holds it) |
 | `write-back-failed` | `since`, `reason`, `failing` (`false` once writing works again and only a reader holds a part of the log), `walBytes`, `shippedUntil` (or `null`) |
 
 The files are paths on the server's disk. Leave them out for a reader who has no access to it.

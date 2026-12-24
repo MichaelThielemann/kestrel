@@ -5,7 +5,7 @@ import { snapshotTime, type ReplicaListing } from "./impl.ts";
 import { readMarker, timeOrNull } from "./markers.ts";
 import type { SupersededGenerationNote } from "./noteCodes.ts";
 
-/** The content of `supersedes.json`: the sealed generation of another process that a process wrote its own snapshot over. */
+/** The content of `supersedes.json`: the sealed generation of another process that a process wrote its own snapshot over. Its later generations carry it too, while the retention keeps the other one. */
 export interface Superseded {
   /** The generation of the other process. */
   generation: string;
@@ -21,6 +21,11 @@ export function keptUntil(listing: ReplicaListing, generation: string, retention
   return Math.max(...own.map((point) => point.at), next === undefined ? 0 : Math.floor(snapshotTime(next) / 1000) * 1000) + retentionSeconds * 1000;
 }
 
+/** `superseded` while the retention keeps its generation at `now`, going by `listing`, else null. */
+export function whileKept(superseded: Superseded | null, listing: ReplicaListing, retentionSeconds: number, now: number): Superseded | null {
+  return superseded !== null && (keptUntil(listing, superseded.generation, retentionSeconds) ?? 0) > now ? superseded : null;
+}
+
 const iso = (at: number): string => new Date(at).toISOString();
 
 /**
@@ -32,13 +37,13 @@ export async function supersededNote(config: { file: string; prefix: string; ret
   const read = await readMarker(blobs, config.prefix, generation, "supersedes");
   const superseded = isErr(read) ? undefined : read.value?.generation;
   if (typeof superseded !== "string") {
-    logWarn(logger, "replication/sqlite: the generation restored from was written over one of another process, but its supersedes.json, which names that one, could not be read; what only the other process saved is not in this database", { file: config.file, generation, ...(isErr(read) ? errorData(read.error) : {}), hint: "look for an older generation with sealed.json in the replica and compare its data" });
+    logWarn(logger, "replication/sqlite: the process that wrote the generation restored from had written a snapshot over one of another process, but the supersedes.json, which names that one, could not be read; what only the other process saved is not in this database", { file: config.file, generation, ...(isErr(read) ? errorData(read.error) : {}), hint: "look for an older generation with sealed.json in the replica and compare its data" });
     return null;
   }
   const sealedAt = isErr(read) ? null : timeOrNull(read.value?.sealedAt);
   const kept = keptUntil(listing, superseded, config.retentionSeconds);
   const facts = { generation, supersededGeneration: superseded, sealedAt, keptUntil: kept };
-  const situation = `replication/sqlite: the missing database file ${config.file} was restored from generation ${generation}, which one process wrote over generation ${superseded} of another process with the configuration of this site, after that one had ended${sealedAt === null ? "" : ` at ${iso(sealedAt)}`}; what only the ended process saved is not in this database`;
+  const situation = `replication/sqlite: the missing database file ${config.file} was restored from generation ${generation}, whose process had written a snapshot over generation ${superseded} of another process with the configuration of this site, after that one had ended${sealedAt === null ? "" : ` at ${iso(sealedAt)}`}; what only the ended process saved is not in this database`;
   const place = kept === null ? "the replica no longer holds that generation" : `the retention keeps that generation at least until ${iso(kept)}`;
   const fix = kept === null ? "" : `if it holds the wanted data, run kestrel restore --generation ${superseded} of kestrel-ops, or call replication.prepareRestore with that generation and restart on this disk`;
   logWarn(logger, `${situation}, and ${place}`, { file: config.file, ...facts, ...(fix === "" ? {} : { hint: fix }) });

@@ -90,9 +90,9 @@ async function startOnEmptyDisk(shared: Shared) {
   return { file, instance, warnings: lines.filter((line) => line.level === "warn") };
 }
 
-async function wantedAppStoppedBesideSecondServer() {
+async function wantedAppStoppedBesideSecondServer(until = 80) {
   const shared = memoryStore();
-  const start = Date.now() - 180 * MINUTE;
+  const start = Date.now() - (until + 100) * MINUTE;
   const clock = { at: start };
   const second = server(shared, clock, "second server");
   second.save();
@@ -106,7 +106,7 @@ async function wantedAppStoppedBesideSecondServer() {
   await wanted.stop();
   const sealedAt = clock.at;
   let generation = "";
-  for (let minute = 61; minute <= 80; minute++) {
+  for (let minute = 61; minute <= until; minute++) {
     clock.at = start + minute * MINUTE;
     generation = await second.sync();
   }
@@ -122,7 +122,7 @@ describe("a start on an empty disk after a second server wrote its snapshot over
     const listed = Number.parseInt(generation.slice(17, 29), 16);
     const kept = Math.floor(listed / 1000) * 1000 + 172_800_000;
     const facts = { generation, supersededGeneration: wantedGeneration, sealedAt, keptUntil: kept };
-    const situation = `replication/sqlite: the missing database file ${file} was restored from generation ${generation}, which one process wrote over generation ${wantedGeneration} of another process with the configuration of this site, after that one had ended at ${new Date(sealedAt).toISOString()}; what only the ended process saved is not in this database, and the retention keeps that generation at least until ${new Date(kept).toISOString()}`;
+    const situation = `replication/sqlite: the missing database file ${file} was restored from generation ${generation}, whose process had written a snapshot over generation ${wantedGeneration} of another process with the configuration of this site, after that one had ended at ${new Date(sealedAt).toISOString()}; what only the ended process saved is not in this database, and the retention keeps that generation at least until ${new Date(kept).toISOString()}`;
     const hint = `if it holds the wanted data, run kestrel restore --generation ${wantedGeneration} of kestrel-ops, or call replication.prepareRestore with that generation and restart on this disk`;
     expect(instance.notes()).toEqual([{ code: "superseded-generation", ...facts, text: `${situation}; ${hint}. This note goes away with the next start` }]);
     expect(instance.health()).toMatchObject({ ok: true, note: expect.stringContaining(wantedGeneration) as unknown });
@@ -131,6 +131,19 @@ describe("a start on an empty disk after a second server wrote its snapshot over
     const out = join(tempDir("kestrel-repl-supersedes-"), "by-name.db");
     expectOk(await restoreFromBlobs(shared.store, PREFIX, { generation: wantedGeneration }, out));
     expect(savedIn(out)).toEqual([{ v: "wanted app", n: 2 }]);
+  });
+
+  it("says it as well a day later, from a generation the second server took since, and does not pass it on", async () => {
+    const { shared, wantedGeneration, sealedAt, generation } = await wantedAppStoppedBesideSecondServer(61 + 24.5 * 60);
+    const [taken] = [...shared.blobs.keys()].filter((key) => key.endsWith("/supersedes.json")).sort();
+    expect(taken).not.toContain(generation);
+    const { file, instance } = await startOnEmptyDisk(shared);
+    expect(savedIn(file)).toEqual([{ v: "second server", n: 1 }]);
+    expect(instance.notes()).toEqual([expect.objectContaining({ code: "superseded-generation", generation, supersededGeneration: wantedGeneration, sealedAt })]);
+
+    const own = [expectOk(await instance.sync()).generation, expectOk(await instance.snapshot()).generation];
+    expect(own.filter((name) => shared.blobs.has(`${PREFIX}gen/${name}/supersedes.json`))).toEqual([]);
+    expect(own).not.toContain(generation);
   });
 
   it("says so when the replica no longer holds the generation of the stopped app", async () => {
@@ -149,7 +162,7 @@ describe("a start on an empty disk after a second server wrote its snapshot over
     const { file, instance, warnings } = await startOnEmptyDisk(shared);
     expect(savedIn(file)).toEqual([{ v: "second server", n: 1 }]);
     expect(instance.notes()).toEqual([]);
-    expect(warnings).toContainEqual({ level: "warn", message: expect.stringContaining("its supersedes.json, which names that one, could not be read") as unknown, data: expect.objectContaining({ generation, hint: expect.any(String) as unknown }) as unknown });
+    expect(warnings).toContainEqual({ level: "warn", message: expect.stringContaining("the supersedes.json, which names that one, could not be read") as unknown, data: expect.objectContaining({ generation, hint: expect.any(String) as unknown }) as unknown });
   });
 
   it("says nothing after a start from any other generation", async () => {

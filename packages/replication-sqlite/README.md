@@ -409,7 +409,7 @@ version; it is not a contract. Every key belongs to one generation and lives und
 | `sealed.json` | teardown, once | `{ "lineage", "lastFrame", "segments", "at", "kestrelVersion"? }` |
 | `origin.json` | whoever placed the generation; a copy, by a process that restored from it, in every generation it starts before writing `applied.json`, ahead of that generation's `snapshot.db` | `{ "kind": "restore" \| "upgrade", "source", "requestedAt", "nonce" }`; this module reads only `nonce` |
 | `synced.json` | every complete sync in the first 24 hours of a process that restored from a generation with `origin.json` and without `applied.json`; each one overwrites it | `{ "lineage", "lastFrame", "segments", "at", "durationMs" }` |
-| `supersedes.json` | a process that writes its snapshot over the sealed generation of another one, ahead of that `snapshot.db` (see "Another writer") | `{ "generation", "sealedAt" }`: the other generation, and the `at` of its `sealed.json` |
+| `supersedes.json` | a process that writes its snapshot over the sealed generation of another one, ahead of that `snapshot.db`, and into each generation it starts later while the other one is kept (see "Another writer") | `{ "generation", "sealedAt" }`: the other generation, and the `at` of its `sealed.json` |
 | `applied.json` | the process that restored from a generation with `origin.json`, once the restore was acted on | `{ "generation", "nonce", "restoredAt", "kestrelVersion"? }` |
 
 `kestrelVersion` in `sealed.json` and `applied.json` is the version of `@michaelthielemann/kestrel` the writing
@@ -597,7 +597,7 @@ order, and this one is the only writer left. When the next listing, five minutes
 writes a snapshot of this process over it, logs a warning that names both, and the note goes away. That
 covers the instance of a failed rolling deployment and a start on a copy of the data. The other generation
 stays until the retention removes it and can be restored by its name with `kestrel restore --generation <name>`.
-It costs one read and three writes, once per such generation; no sync makes an additional call otherwise. A failed
+It costs one read and three writes, once per such generation; a sync without a snapshot makes no additional call. A failed
 snapshot fails that sync and is tried again with the next listing. Nothing is written
 
 - over a generation without `sealed.json`: its process still runs or crashed. A running process that saves
@@ -606,10 +606,13 @@ snapshot fails that sync and is tried again with the next listing. Nothing is wr
 - by a process that is stopping, has sealed its own generation, lost its database files or cannot write its
   write-ahead log back.
 
-The new generation carries `supersedes.json`. A start that rebuilds a missing database from it logs a warning and
+The new generation carries `supersedes.json`, and so does every later one of the same process while the retention
+keeps the other generation, for one write each. The file names one generation: when the process writes over another
+one meanwhile, later generations name only that newer one, although the first is still kept. A start that
+rebuilds a missing database from a generation with the file logs a warning and
 carries the note `superseded-generation` until the next start, with the fields `generation`, `supersededGeneration`,
 `sealedAt` and `keptUntil`: what the ended process saved is in the other generation and not in this database.
-Later generations of the same process do not carry the file.
+The started process does not pass the file on, so a restart of the process that wrote it ends the report as well.
 
 **Limits.** Two processes on one replica stay unsupported. The process that is still running wins: when the wanted
 app is stopped for longer than two listings while a second server with the same configuration runs, the next

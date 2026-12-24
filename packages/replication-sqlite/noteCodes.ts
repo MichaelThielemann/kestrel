@@ -15,7 +15,7 @@ export const REPLICATION_NOTE_CODES = {
   "sync-behind": "no sync has succeeded for several sync intervals",
   "write-back-failed": "the write-ahead log could not be written back into the database file, so it grows, and no snapshot is taken while that fails; syncs still ship every change",
   "other-writer": "another process writes into the same replica",
-  "superseded-generation": "the missing database was restored from a generation that one process wrote over the sealed one of another process; what only the other process saved is in that one",
+  "superseded-generation": "the missing database was restored from a generation whose process had written a snapshot over the sealed one of another process; what only the other process saved is in that one",
   "database-size": "the database file is larger than databaseSizeNoteBytes",
   "local-start": "the process is a local start on a copy of the data; the database is neither restored from the replica nor replicated into it",
   "lock-check-failed": "the instance lock could not be checked",
@@ -84,7 +84,7 @@ export interface SupersededGenerationNote {
   text: string;
   /** The generation the start restored. */
   generation: string;
-  /** The generation of the other process that this one was written over. */
+  /** The generation of another process that the process of the restored one had written a snapshot over. */
   supersededGeneration: string;
   /** When the other process ended; null when its `sealed.json` does not say. */
   sealedAt: number | null;

@@ -25,7 +25,7 @@ import { applySegments, damagedImage, readVerified, SEGMENT_TARGET_BYTES, type C
 import { readSnapshot, type WalState } from "./snapshot.ts";
 import { databasePath, removeLossNote, writeLossNote } from "./lossNote.ts";
 import { watchOtherWriters } from "./otherWriters.ts";
-import type { Superseded } from "./supersedes.ts";
+import { whileKept, type Superseded } from "./supersedes.ts";
 import { applySegment, FRAME_HEADER_SIZE, frameSize, WAL_HEADER_SIZE } from "./wal.ts";
 import { emptyWalHeader } from "./walHeader.ts";
 import { SYNCED_PROOF_MS, syncedProofWriter } from "./syncedProof.ts";
@@ -648,18 +648,21 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   };
 
   let snapshotOrder = 0;
+  let superseded: Superseded | null = null;
   const takeSnapshot = async (listed?: ListedReplica, over?: Superseded): Promise<Result<{ generation: string; bytes: number } | null, BlobstoreError>> => {
     if (guard.lost()) return err(loss.error());
     const cleared = await removeOrphan();
     if (isErr(cleared)) return cleared;
-    if (listed) observe(listed);
-    else {
+    let seen = listed;
+    if (seen === undefined) {
       const at = now();
       const fresh = generation === null ? await listReplica(blobs, config.prefix) : await unlessStopped(listReplica(blobs, config.prefix));
       if (fresh === "stopped") return ok(null);
       if (isErr(fresh)) return fresh;
-      observe({ listing: fresh.value, at });
+      seen = { listing: fresh.value, at };
     }
+    observe(seen);
+    const named = over ?? whileKept(superseded, seen.listing, config.retentionSeconds, now());
     restarting?.cancel();
     if (settling) await settling;
     if (closed) return ok(null);
@@ -691,19 +694,20 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
         if (isErr(carried)) return carried;
       }
       const snapshotKey = `${config.prefix}gen/${gen}/snapshot.db`;
-      const overKey = over === undefined ? null : markerKey(config.prefix, gen, "supersedes");
-      const traced = overKey === null ? ok() : await blobs.put(overKey, new TextEncoder().encode(JSON.stringify(over)), { contentType: "application/json" });
+      const namedKey = named === null ? null : markerKey(config.prefix, gen, "supersedes");
+      const traced = namedKey === null ? ok() : await blobs.put(namedKey, new TextEncoder().encode(JSON.stringify(named)), { contentType: "application/json" });
       const summed = isErr(traced) ? traced : await putChecksum(snapshotKey, image);
       const put = isErr(summed) ? summed : await blobs.put(snapshotKey, image, { contentType: "application/vnd.sqlite3" });
       if (isErr(put)) {
-        if (overKey === null && wroteNothing(put.error)) return put;
-        orphan = { snapshot: snapshotKey, markers: [originKey, overKey].filter((key) => key !== null) };
+        if (namedKey === null && wroteNothing(put.error)) return put;
+        orphan = { snapshot: snapshotKey, markers: [originKey, namedKey].filter((key) => key !== null) };
         await removeOrphan();
         return put;
       }
       if (placedRestore) unacknowledged.push(gen);
       generation = gen;
       others.started(gen, over);
+      superseded = named;
       seq = 0;
       cursor = position === null ? null : { ...position };
       pending = [];
