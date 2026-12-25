@@ -166,7 +166,7 @@ export const STATS_SCHEMA: JsonSchema = {
 const described = (description: string): JsonSchema => ({ type: "number", description });
 const LOAD_SAMPLE: JsonSchema = {
   type: "object",
-  description: "What the process used in one stretch of time. In a merged one the shares are the mean, memory and delays the highest",
+  description: "What the process used in one stretch of time. In a merged one the shares are the mean, memory and delays the highest, and the counts add up",
   properties: {
     at: described("When it ended, in epoch milliseconds"),
     ms: described("How much time it measured. Where that is less than the time since the end of the one before, the rest could not be measured: in recent before the sample, in sinceStart anywhere in between"),
@@ -179,8 +179,10 @@ const LOAD_SAMPLE: JsonSchema = {
     loopDelayMaxMs: NUMBER,
     groupShare: described("Share of the time an atomic group held its store, counted where the group ended, so it can be over 1"),
     busyShare: described("Share of the time calls of the modules that report their usage ran, added up"),
+    timedOutCalls: described("Calls outside an atomic group that gave up waiting for their turn"),
+    abortedGroups: described("Atomic groups that did not begin or were aborted at the time limit"),
   },
-  required: ["at", "ms", "rssBytes", "heapUsedBytes", "externalBytes", "cpuShare", "loopShare", "loopDelayP99Ms", "loopDelayMaxMs", "groupShare", "busyShare"],
+  required: ["at", "ms", "rssBytes", "heapUsedBytes", "externalBytes", "cpuShare", "loopShare", "loopDelayP99Ms", "loopDelayMaxMs", "groupShare", "busyShare", "timedOutCalls", "abortedGroups"],
 };
 export const LOAD_SCHEMA: JsonSchema = {
   type: "object",

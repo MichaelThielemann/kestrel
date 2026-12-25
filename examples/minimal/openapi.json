@@ -2546,7 +2546,7 @@
                       "type": "array",
                       "items": {
                         "type": "object",
-                        "description": "What the process used in one stretch of time. In a merged one the shares are the mean, memory and delays the highest",
+                        "description": "What the process used in one stretch of time. In a merged one the shares are the mean, memory and delays the highest, and the counts add up",
                         "properties": {
                           "at": {
                             "type": "number",
@@ -2589,6 +2589,14 @@
                           "busyShare": {
                             "type": "number",
                             "description": "Share of the time calls of the modules that report their usage ran, added up"
+                          },
+                          "timedOutCalls": {
+                            "type": "number",
+                            "description": "Calls outside an atomic group that gave up waiting for their turn"
+                          },
+                          "abortedGroups": {
+                            "type": "number",
+                            "description": "Atomic groups that did not begin or were aborted at the time limit"
                           }
                         },
                         "required": [
@@ -2602,7 +2610,9 @@
                           "loopDelayP99Ms",
                           "loopDelayMaxMs",
                           "groupShare",
-                          "busyShare"
+                          "busyShare",
+                          "timedOutCalls",
+                          "abortedGroups"
                         ]
                       },
                       "description": "The newest samples of about a minute, at most 60, oldest first"
@@ -2611,7 +2621,7 @@
                       "type": "array",
                       "items": {
                         "type": "object",
-                        "description": "What the process used in one stretch of time. In a merged one the shares are the mean, memory and delays the highest",
+                        "description": "What the process used in one stretch of time. In a merged one the shares are the mean, memory and delays the highest, and the counts add up",
                         "properties": {
                           "at": {
                             "type": "number",
@@ -2654,6 +2664,14 @@
                           "busyShare": {
                             "type": "number",
                             "description": "Share of the time calls of the modules that report their usage ran, added up"
+                          },
+                          "timedOutCalls": {
+                            "type": "number",
+                            "description": "Calls outside an atomic group that gave up waiting for their turn"
+                          },
+                          "abortedGroups": {
+                            "type": "number",
+                            "description": "Atomic groups that did not begin or were aborted at the time limit"
                           }
                         },
                         "required": [
@@ -2667,7 +2685,9 @@
                           "loopDelayP99Ms",
                           "loopDelayMaxMs",
                           "groupShare",
-                          "busyShare"
+                          "busyShare",
+                          "timedOutCalls",
+                          "abortedGroups"
                         ]
                       },
                       "description": "The whole time since the start in at most 360 samples, oldest first"

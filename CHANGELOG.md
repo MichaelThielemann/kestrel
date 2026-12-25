@@ -883,8 +883,8 @@ section and later are checked against the rule reference.
   calls ran, and `waits`, how long they waited for their turn. `kestrel.usage()`, also in the view `attach` gets, lists them
   per module. The core only collects them.
 - `insights`: `load()` and the step `insights.readLoad` say what the process uses: its memory and the limit the system sets,
-  its CPU, how busy and how late the event loop was, and how long atomic groups and calls kept a store busy or waited for
-  it. There is one sample a minute for the last hour and up to 360 for the whole time since the start, in a buffer that
+  its CPU, how busy and how late the event loop was, how long atomic groups and calls kept a store busy or waited for
+  it, and how many of them it gave up or aborted. There is one sample a minute for the last hour and up to 360 for the whole time since the start, in a buffer that
   never grows; a restart empties it. No value is kept per account, address, request or run. Route it behind `insights.read`
   as `examples/minimal` does with `GET /admin/insights/load`.
 - `persistence-sqlite`: the store declares `usage()`: how long its calls, transactions and checkpoints ran on the event

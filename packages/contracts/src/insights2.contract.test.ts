@@ -27,7 +27,7 @@ const TIMING_KEYS = ["count", "errors", "failed", "maxMs", "p50Ms", "p95Ms"];
 const GROUP_KEYS = ["count", "failed", "group", "holdMaxMs", "holdP50Ms", "holdP95Ms", "pipeline", "rollbacks", "waitMaxMs"];
 const LOAD_KEYS = ["groupShareOver50", "limitBytes", "peakRssBytes", "recent", "sinceStart", "waits"];
 const WAIT_KEYS = ["count", "maxMs", "over10Ms", "timedOut", "totalMs"];
-const SAMPLE_KEYS = ["at", "busyShare", "cpuShare", "externalBytes", "groupShare", "heapUsedBytes", "loopDelayMaxMs", "loopDelayP99Ms", "loopShare", "ms", "rssBytes"];
+const SAMPLE_KEYS = ["abortedGroups", "at", "busyShare", "cpuShare", "externalBytes", "groupShare", "heapUsedBytes", "loopDelayMaxMs", "loopDelayP99Ms", "loopShare", "ms", "rssBytes", "timedOutCalls"];
 const FAILURE_KEYS = ["at", "code", "message", "ms", "pipeline", "reason", "requestId", "runId", "status", "step", "trigger"];
 
 export function insightsContractTests(make: () => Promise<InsightsFixture>) {
@@ -124,6 +124,13 @@ export function insightsContractTests(make: () => Promise<InsightsFixture>) {
         expect(sample.rssBytes).toBeLessThanOrEqual(peakRssBytes);
         for (const value of Object.values(sample)) expect(Number.isFinite(value) && value >= 0).toBe(true);
       }
+    });
+
+    it("counts no group the store settled as aborted, neither a committed one nor one rolled back", async () => {
+      await f.group("commit");
+      await f.group("rollback");
+      f.endSample();
+      expect(f.insights.load().recent).toMatchObject([{ timedOutCalls: 0, abortedGroups: 0 }]);
     });
 
     it("names no run, no pipeline, no request and no user in the load, and has no further member", async () => {

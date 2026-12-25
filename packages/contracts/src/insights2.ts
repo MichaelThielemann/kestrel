@@ -91,7 +91,8 @@ export interface Stats {
 
 /**
  * What the process used in one stretch of time. A share is a part of `ms`, so 0.5 is half of the time. When several samples
- * are merged into one, the shares are the mean weighted by `ms`, and memory and delays the highest of them.
+ * are merged into one, the shares are the mean weighted by `ms`, memory and delays the highest of them, and
+ * `timedOutCalls` and `abortedGroups` their sum; those of a stretch that could not be measured are in the sample after it.
  */
 export interface LoadSample {
   /** When the sample ended, in epoch milliseconds. */
@@ -118,6 +119,10 @@ export interface LoadSample {
   groupShare: number;
   /** The share of the time calls of the modules that report `usage()` ran, all of them added up. */
   busyShare: number;
+  /** How many calls outside an atomic group gave up waiting for their turn, of all modules that report `usage()`. */
+  timedOutCalls: number;
+  /** How many atomic groups did not begin, or were aborted at the time limit; a group rolled back because a step failed is none of them. */
+  abortedGroups: number;
 }
 
 /**

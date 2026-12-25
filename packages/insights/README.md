@@ -25,10 +25,12 @@ the start. Counts and times are kept per pipeline, step and group; none of them 
 length `ms`: the resident memory, the used heap and the memory outside it (`rssBytes`, `heapUsedBytes`, `externalBytes`), the
 CPU time of all threads as a share of one core (`cpuShare`), the share of the time the event loop was not idle
 (`loopShare`), how late a timer of 20 ms fired (`loopDelayP99Ms`, `loopDelayMaxMs`), the share of the time an atomic group
-held its store (`groupShare`) and the share calls of a store ran (`busyShare`). `recent` holds the newest 60 samples,
-`sinceStart` the whole time since the start in at most 360: when they are full, each two neighbours become one, with the
-mean of the shares and the highest memory and delays, and later entries cover twice the time. Both live in a buffer of
-36,960 bytes that is taken once and never grows, and are empty after a restart. `limitBytes` is the memory limit the
+held its store (`groupShare`) and the share calls of a store ran (`busyShare`). Two counts say what failed meanwhile:
+`timedOutCalls`, the calls outside an atomic group that gave up waiting for the store, and `abortedGroups`, the atomic
+groups that did not begin or were aborted at the time limit. `recent` holds the newest 60 samples, `sinceStart` the whole
+time since the start in at most 360: when they are full, each two neighbours become one, with the mean of the shares, the
+highest memory and delays and the sum of the counts, and later entries cover twice the time. Both live in a buffer of
+43,680 bytes that is taken once and never grows, and are empty after a restart. `limitBytes` is the memory limit the
 system sets for the process, `null` without one, `peakRssBytes` the highest memory measured.
 `busyShare` and `waits`, how many calls waited for their turn and how long, add up what every module with the `usage()`
 hook reports. `groupShareOver50` counts the samples since the start whose `groupShare` was over 0.5, before they were
@@ -39,8 +41,9 @@ account, a role, an address, a request, a run or a pipeline.
 A minute the process cannot be measured in, for example because it has no file descriptor left, is missing: the time since
 the `at` of the sample before is then longer than `ms`. In `recent` the gap lies before the sample, which began at
 `at - ms`; in `sinceStart`, where samples are merged, it lies anywhere between the two `at`, so only its length is known.
-The cause is logged once, and the server runs on. A module whose `usage()` hook fails is left out of `busyShare` until it
-answers again, and `waits` keeps what it reported last.
+`timedOutCalls` and `abortedGroups` of that time are in the next sample. The cause is logged once, and the server runs on.
+A module whose `usage()` hook fails is left out of `busyShare` until it answers again, and `waits` keeps what it reported
+last.
 
 Every config variable in the manifest carries its effective value: `value` is what the config sets,
 otherwise the default, `null` when nothing applies, and `status` says which of the two it is. The

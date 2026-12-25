@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { boot, defineModule, silentLogger, type Introspection, type Logger, type ModuleUsage, type ModuleWaits } from "@michaelthielemann/kestrel";
+import { boot, defineModule, silentLogger, type GroupEndEvent, type Introspection, type Logger, type ModuleUsage, type ModuleWaits } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { LoadSample } from "@michaelthielemann/kestrel-contracts/insights2";
 import { z } from "zod";
@@ -9,7 +9,7 @@ import { LoadHistory, memoryLimit, processReadings, SAMPLE_MS, type ProcessReadi
 const MINUTE = 60_000;
 
 function sample(over: Partial<LoadSample> = {}): LoadSample {
-  return { at: 0, ms: MINUTE, rssBytes: 100, heapUsedBytes: 50, externalBytes: 10, cpuShare: 0, loopShare: 0, loopDelayP99Ms: 0, loopDelayMaxMs: 0, groupShare: 0, busyShare: 0, ...over };
+  return { at: 0, ms: MINUTE, rssBytes: 100, heapUsedBytes: 50, externalBytes: 10, cpuShare: 0, loopShare: 0, loopDelayP99Ms: 0, loopDelayMaxMs: 0, groupShare: 0, busyShare: 0, timedOutCalls: 0, abortedGroups: 0, ...over };
 }
 
 describe("the history of the load", () => {
@@ -24,12 +24,12 @@ describe("the history of the load", () => {
     const history = new LoadHistory();
     for (let i = 1; i <= 361; i++) {
       const peak = i === 100;
-      history.add(sample({ at: i * MINUTE, rssBytes: peak ? 900 : 100, heapUsedBytes: peak ? 800 : 50, externalBytes: peak ? 700 : 10, loopDelayP99Ms: peak ? 60 : 1, loopDelayMaxMs: peak ? 400 : 2, cpuShare: peak ? 0.9 : 0.1, groupShare: peak ? 0.6 : 0.2 }));
+      history.add(sample({ at: i * MINUTE, rssBytes: peak ? 900 : 100, heapUsedBytes: peak ? 800 : 50, externalBytes: peak ? 700 : 10, loopDelayP99Ms: peak ? 60 : 1, loopDelayMaxMs: peak ? 400 : 2, cpuShare: peak ? 0.9 : 0.1, groupShare: peak ? 0.6 : 0.2, timedOutCalls: peak ? 3 : 1, abortedGroups: peak ? 2 : 0 }));
     }
     const series = history.sinceStart();
     expect(series).toHaveLength(181);
     expect(series[0]).toMatchObject({ at: 2 * MINUTE, ms: 2 * MINUTE });
-    expect(series[49]).toEqual({ at: 100 * MINUTE, ms: 2 * MINUTE, rssBytes: 900, heapUsedBytes: 800, externalBytes: 700, loopDelayP99Ms: 60, loopDelayMaxMs: 400, cpuShare: 0.5, loopShare: 0, groupShare: 0.4, busyShare: 0 });
+    expect(series[49]).toEqual({ at: 100 * MINUTE, ms: 2 * MINUTE, rssBytes: 900, heapUsedBytes: 800, externalBytes: 700, loopDelayP99Ms: 60, loopDelayMaxMs: 400, cpuShare: 0.5, loopShare: 0, groupShare: 0.4, busyShare: 0, timedOutCalls: 4, abortedGroups: 2 });
     expect(series[180]).toMatchObject({ at: 361 * MINUTE, ms: MINUTE });
     expect(history.recent()).toHaveLength(60);
     expect(history.recent().every((s) => s.ms === MINUTE)).toBe(true);
@@ -50,12 +50,19 @@ describe("the history of the load", () => {
     expect(history.sinceStart()[0]).toMatchObject({ ms: 4 * MINUTE, cpuShare: 0.6, busyShare: 0.3 });
   });
 
-  it("covers the whole time since the start without a gap, in the same 36,960 bytes after 10,000 samples", () => {
+  it("adds up the counts of merged samples, so none is lost however often they are merged", () => {
     const history = new LoadHistory();
-    expect(history.bytes).toBe(36_960);
+    for (let i = 1; i <= 3000; i++) history.add(sample({ at: i * MINUTE, timedOutCalls: i % 7 === 0 ? 2 : 0, abortedGroups: i === 11 || i === 2990 ? 1 : 0 }));
+    const sum = (key: "timedOutCalls" | "abortedGroups") => history.sinceStart().reduce((all, s) => all + s[key], 0);
+    expect([sum("timedOutCalls"), sum("abortedGroups")]).toEqual([856, 2]);
+  });
+
+  it("covers the whole time since the start without a gap, in the same 43,680 bytes after 10,000 samples", () => {
+    const history = new LoadHistory();
+    expect(history.bytes).toBe(43_680);
     for (let i = 1; i <= 10_000; i++) history.add(sample({ at: i * MINUTE, loopDelayMaxMs: i === 1234 ? 5000 : 1 }));
     const series = history.sinceStart();
-    expect(history.bytes).toBe(36_960);
+    expect(history.bytes).toBe(43_680);
     expect(series.length).toBeGreaterThan(180);
     expect(series.length).toBeLessThanOrEqual(360);
     expect(series.reduce((sum, s) => sum + s.ms, 0)).toBe(10_000 * MINUTE);
@@ -156,7 +163,7 @@ describe("the samples of the load", () => {
     group(20_000);
     group(10_000);
     pass(120_000);
-    expect(insights.load().recent).toEqual([{ at: 120_000, ms: 120_000, rssBytes: 400, heapUsedBytes: 50, externalBytes: 10, cpuShare: 0.375, loopShare: 0.25, loopDelayP99Ms: 12, loopDelayMaxMs: 300, groupShare: 0.25, busyShare: 0.1 }]);
+    expect(insights.load().recent).toEqual([{ at: 120_000, ms: 120_000, rssBytes: 400, heapUsedBytes: 50, externalBytes: 10, cpuShare: 0.375, loopShare: 0.25, loopDelayP99Ms: 12, loopDelayMaxMs: 300, groupShare: 0.25, busyShare: 0.1, timedOutCalls: 0, abortedGroups: 0 }]);
     pass(MINUTE);
     expect(insights.load().recent[1]).toMatchObject({ cpuShare: 0, loopShare: 0, groupShare: 0, busyShare: 0.1 });
   });
@@ -206,6 +213,76 @@ describe("the samples of the load", () => {
     pass(MINUTE);
     expect(insights.load().recent.map((s) => s.busyShare)).toEqual([0.1, 0.1, 0.1]);
     expect(insights.load().waits).toMatchObject({ count: 43, maxMs: 90 });
+  });
+
+  it("counts in every sample the calls that gave up during it, over all modules and also between two reads of the load", () => {
+    const timedOut = { store: 4, queue: 0 };
+    const { insights, pass } = attached(() => [
+      { module: "store/memory", busyMs: 0, waits: { ...NO_WAITS, timedOut: timedOut.store } },
+      { module: "queue/memory", busyMs: 0, waits: { ...NO_WAITS, timedOut: timedOut.queue } },
+    ]);
+    pass(MINUTE);
+    timedOut.store = 6;
+    insights.load();
+    timedOut.queue = 1;
+    pass(MINUTE);
+    pass(MINUTE);
+    expect(insights.load().recent.map((s) => s.timedOutCalls)).toEqual([0, 3, 0]);
+    expect(insights.load().waits.timedOut).toBe(7);
+  });
+
+  it("counts nothing for a counter that goes back, and goes on from where it is", () => {
+    let timedOut = 5;
+    const { insights, pass } = attached(() => [{ module: "store/memory", busyMs: 0, waits: { ...NO_WAITS, timedOut } }]);
+    for (const next of [2, 2, 3]) {
+      timedOut = next;
+      pass(MINUTE);
+    }
+    expect(insights.load().recent.map((s) => s.timedOutCalls)).toEqual([0, 0, 1]);
+  });
+
+  it("starts without the calls that gave up before it was attached, as after a restart of the process", () => {
+    const usage = () => [{ module: "store/memory", busyMs: 0, waits: { ...NO_WAITS, timedOut: 9 } }];
+    for (const { insights, pass } of [attached(usage), attached(usage)]) {
+      expect(insights.load()).toMatchObject({ recent: [], sinceStart: [], waits: { timedOut: 9 } });
+      pass(MINUTE);
+      expect(insights.load().sinceStart).toMatchObject([{ timedOutCalls: 0, abortedGroups: 0 }]);
+    }
+  });
+
+  it("counts the groups the store did not begin or cut off at the time limit, and none that ended otherwise", () => {
+    const { insights, pass } = attached();
+    const end = (over: Partial<GroupEndEvent>) => insights.observer.groupEnd!({ pipeline: "save", group: 1, waitMs: 0, holdMs: 10, ...over });
+    insights.observer.groupEnd!({ pipeline: "save", group: 1, waitMs: 5000, failed: "begin" });
+    end({ failed: "timeout", holdMs: 5000 });
+    end({ failed: "commit" });
+    end({ failed: "rollback" });
+    end({ verdict: "commit" });
+    end({ verdict: "rollback" });
+    end({});
+    pass(MINUTE);
+    pass(MINUTE);
+    expect(insights.load().recent.map((s) => s.abortedGroups)).toEqual([2, 0]);
+  });
+
+  it("keeps the counts of a minute it could not measure for the next sample", () => {
+    let timedOut = 0;
+    let fails = false;
+    const { at, insights, pass } = attached(() => (fails ? [] : [{ module: "store/memory", busyMs: 0, waits: { ...NO_WAITS, timedOut } }]));
+    insights.observer.groupEnd!({ pipeline: "save", group: 1, waitMs: 5000, failed: "begin" });
+    timedOut = 2;
+    at.rss = EMFILE;
+    pass(MINUTE);
+    at.cpuMs = EMFILE;
+    timedOut = 3;
+    pass(MINUTE);
+    Object.assign(at, { rss: 100, cpuMs: 0 });
+    fails = true;
+    pass(MINUTE);
+    pass(MINUTE);
+    fails = false;
+    pass(MINUTE);
+    expect(insights.load().recent.map((s) => [s.at, s.timedOutCalls, s.abortedGroups])).toEqual([[4 * MINUTE, 2, 1], [5 * MINUTE, 1, 0]]);
   });
 
   it("skips a sample it cannot take, leaves a gap where it was and goes on with the next", () => {

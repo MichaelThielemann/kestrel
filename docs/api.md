@@ -1214,7 +1214,9 @@ last hour, `sinceStart` the whole time since the start in at most 360 samples, b
 minute. A minute that could not be measured is missing: the time since the `at` of the sample before is then
 longer than `ms`. In `recent` that gap lies before the sample, which began at `at - ms`. In `sinceStart` a merged sample
 may hold it anywhere between the two `at`; only its length is known, so a chart marks that whole stretch as incomplete.
-A share is a part of the sample's length `ms`; `cpuShare` can be over 1 with several threads. `waits` says how long
+A share is a part of the sample's length `ms`; `cpuShare` can be over 1 with several threads. `timedOutCalls`
+counts the calls outside an atomic group that gave up waiting for the store in that time, `abortedGroups` the atomic groups
+that did not begin or were aborted at the time limit; a merged sample adds them up. `waits` says how long
 the calls outside an atomic group waited for the store, with `count` for all of them, and `groupShareOver50` counts the
 minutes in which atomic groups held it for more than half of the time. The answer has up to 420 samples, so a client asks for it once a minute, not with every `stats`.
 
@@ -1222,7 +1224,7 @@ minutes in which atomic groups held it for more than half of the time. The answe
 |---|---|---|
 | GET | `/admin/insights/manifest` | `{ generatedAt, core: { version }, contracts: ["persistence@2", …], modules: [Module], steps: [Step], pipelines: [Pipeline], triggers: { http: [{ method, path, pipeline }], events: [{ event, pipeline }], crons: [{ expression, pipeline, timezone? }] }, warnings: [BootWarning] }` — computed once at boot, `generatedAt` is the response time; `timezone` is absent without `cron.timezone`: the expression is read in the time zone of the process |
 | GET | `/admin/insights/stats` | `{ generatedAt, process: { pid, startedAt, uptimeMs }, runs: { active, total, failed, errors }, pipelines: [{ name, count, failed, errors, p50Ms, p95Ms, maxMs, lastAt }], steps: [{ pipeline, step, count, failed, errors, p50Ms, p95Ms, maxMs }], events: [{ name, count, lastAt }], groups: [{ pipeline, group, count, rollbacks, failed: { begin, commit, rollback, timeout }, holdP50Ms, holdP95Ms, holdMaxMs, waitMaxMs }], recentFailures: [{ at, runId, requestId?, pipeline, trigger: { kind, name }, status, ms, code?, reason?, step?, message? }] }` |
-| GET | `/admin/insights/load` | `{ limitBytes: number \| null, peakRssBytes, waits: { count, over10Ms, timedOut, totalMs, maxMs }, groupShareOver50, recent: [Sample], sinceStart: [Sample] }`, `Sample` being `{ at, ms, rssBytes, heapUsedBytes, externalBytes, cpuShare, loopShare, loopDelayP99Ms, loopDelayMaxMs, groupShare, busyShare }` |
+| GET | `/admin/insights/load` | `{ limitBytes: number \| null, peakRssBytes, waits: { count, over10Ms, timedOut, totalMs, maxMs }, groupShareOver50, recent: [Sample], sinceStart: [Sample] }`, `Sample` being `{ at, ms, rssBytes, heapUsedBytes, externalBytes, cpuShare, loopShare, loopDelayP99Ms, loopDelayMaxMs, groupShare, busyShare, timedOutCalls, abortedGroups }` |
 
 `Module`: `{ name: "authn/multi", use: "@michaelthielemann/kestrel-authn-multi", version: string | null (null when the package cannot be resolved from the boot root, and for path entries), provides, requires, optional: ["<contract>@<major>"], config: { schema: JsonSchema, variables: [{ path: "bootstrap.passwordHash", type, required, default?, secret, set, status, source?, value, redacted }] }, steps: ["authn.login", …], eventHook: boolean, emits: ["migrations.applied"] (events the module emits from a contract method, its static `emits` followed by the names its `emitsFromConfig` computed from the parsed config, `[]` for most modules) }`.
 `type` is one of `string number integer boolean array object record enum union literal function unknown`. `required` is true only when neither the variable nor any of its ancestors is optional or

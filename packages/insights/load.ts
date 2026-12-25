@@ -1,6 +1,6 @@
 import { totalmem } from "node:os";
 import { monitorEventLoopDelay, performance } from "node:perf_hooks";
-import type { ModuleUsage, ModuleWaits } from "@michaelthielemann/kestrel";
+import type { GroupEndEvent, ModuleUsage, ModuleWaits } from "@michaelthielemann/kestrel";
 import { errorCodeOf, errorData, logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { Load, LoadSample } from "@michaelthielemann/kestrel-contracts/insights2";
 
@@ -12,8 +12,9 @@ const SINCE_START = 360;
 const LOOP_TIMER_MS = 20;
 
 type Field = keyof LoadSample;
-const FIELDS = ["at", "ms", "rssBytes", "heapUsedBytes", "externalBytes", "cpuShare", "loopShare", "loopDelayP99Ms", "loopDelayMaxMs", "groupShare", "busyShare"] as const satisfies readonly Field[];
-const DECIMALS: Readonly<Record<Field, number>> = { at: 0, ms: 0, rssBytes: 0, heapUsedBytes: 0, externalBytes: 0, cpuShare: 4, loopShare: 4, loopDelayP99Ms: 2, loopDelayMaxMs: 2, groupShare: 4, busyShare: 4 };
+const FIELDS = ["at", "ms", "rssBytes", "heapUsedBytes", "externalBytes", "cpuShare", "loopShare", "loopDelayP99Ms", "loopDelayMaxMs", "groupShare", "busyShare", "timedOutCalls", "abortedGroups"] as const satisfies readonly Field[];
+const DECIMALS: Readonly<Record<Field, number>> = { at: 0, ms: 0, rssBytes: 0, heapUsedBytes: 0, externalBytes: 0, cpuShare: 4, loopShare: 4, loopDelayP99Ms: 2, loopDelayMaxMs: 2, groupShare: 4, busyShare: 4, timedOutCalls: 0, abortedGroups: 0 };
+const SUMMED: ReadonlySet<Field> = new Set<Field>(["ms", "timedOutCalls", "abortedGroups"]);
 
 function sampleOf(value: (field: Field) => number): LoadSample {
   return {
@@ -28,6 +29,8 @@ function sampleOf(value: (field: Field) => number): LoadSample {
     loopDelayMaxMs: value("loopDelayMaxMs"),
     groupShare: value("groupShare"),
     busyShare: value("busyShare"),
+    timedOutCalls: value("timedOutCalls"),
+    abortedGroups: value("abortedGroups"),
   };
 }
 
@@ -39,10 +42,9 @@ function rounded(sample: LoadSample): LoadSample {
 }
 
 function merged(a: LoadSample, b: LoadSample): LoadSample {
-  const ms = a.ms + b.ms;
   return sampleOf((field) => {
-    if (field === "ms") return ms;
-    if (field.endsWith("Share")) return (a[field] * a.ms + b[field] * b.ms) / ms;
+    if (SUMMED.has(field)) return a[field] + b[field];
+    if (field.endsWith("Share")) return (a[field] * a.ms + b[field] * b.ms) / (a.ms + b.ms);
     return Math.max(a[field], b[field]);
   });
 }
@@ -214,6 +216,8 @@ export class LoadMonitor {
   private peakRssBytes = 0;
   private groupShareOver50 = 0;
   private heldMs = 0;
+  private timedOutCalls = 0;
+  private abortedGroups = 0;
   private usage: () => ModuleUsages = () => [];
 
   constructor({ now, logger, readings = processReadings }: LoadMonitorDeps) {
@@ -224,8 +228,9 @@ export class LoadMonitor {
   }
 
   /** Counts a group in the sample it ends in. */
-  groupEnded(holdMs: number): void {
+  groupEnded({ holdMs = 0, failed }: Pick<GroupEndEvent, "holdMs" | "failed">): void {
     this.heldMs += holdMs;
+    if (failed === "begin" || failed === "timeout") this.abortedGroups += 1;
   }
 
   start(usage: () => ModuleUsages): () => void {
@@ -234,6 +239,7 @@ export class LoadMonitor {
     this.attempt(() => this.readMemory());
     let last = this.attempt(() => this.counters());
     this.heldMs = 0;
+    this.abortedGroups = 0;
     const timer = setInterval(() => {
       const from = last;
       const heldMs = this.heldMs;
@@ -280,7 +286,10 @@ export class LoadMonitor {
 
   private readUsage(): ReadonlyMap<string, number> {
     const usages = this.usage();
-    for (const { module, waits } of usages) this.waits.set(module, waits);
+    for (const { module, waits } of usages) {
+      this.timedOutCalls += Math.max(0, waits.timedOut - (this.waits.get(module)?.timedOut ?? waits.timedOut));
+      this.waits.set(module, waits);
+    }
     return new Map(usages.map(({ module, busyMs }) => [module, busyMs]));
   }
 
@@ -294,6 +303,8 @@ export class LoadMonitor {
     const { rss, heapUsed, external } = this.readMemory();
     const groupShare = heldMs / ms;
     if (groupShare > 0.5) this.groupShareOver50 += 1;
-    this.history.add({ at: this.now(), ms, rssBytes: rss, heapUsedBytes: heapUsed, externalBytes: external, cpuShare: (to.cpuMs - from.cpuMs) / ms, loopShare: (to.loopActiveMs - from.loopActiveMs) / ms, loopDelayP99Ms: late.p99Ms, loopDelayMaxMs: late.maxMs, groupShare, busyShare: busyBetween(from, to) / ms });
+    this.history.add({ at: this.now(), ms, rssBytes: rss, heapUsedBytes: heapUsed, externalBytes: external, cpuShare: (to.cpuMs - from.cpuMs) / ms, loopShare: (to.loopActiveMs - from.loopActiveMs) / ms, loopDelayP99Ms: late.p99Ms, loopDelayMaxMs: late.maxMs, groupShare, busyShare: busyBetween(from, to) / ms, timedOutCalls: this.timedOutCalls, abortedGroups: this.abortedGroups });
+    this.timedOutCalls = 0;
+    this.abortedGroups = 0;
   }
 }

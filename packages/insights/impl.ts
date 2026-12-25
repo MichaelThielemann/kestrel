@@ -217,7 +217,7 @@ export function createInsights(options: InsightsOptions = {}): InsightsDefault {
         groups.set(key, entry);
       }
       entry.record(e);
-      if (e.holdMs !== undefined) monitor.groupEnded(e.holdMs);
+      monitor.groupEnded(e);
     },
   };
   const detach: Detach = () => {
