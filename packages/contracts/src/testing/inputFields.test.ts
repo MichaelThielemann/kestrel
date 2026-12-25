@@ -96,6 +96,26 @@ describe("probeInputField", () => {
     expect(findingsOf(await observed([[field("a"), slugs], [field("b", { sample: "about" }), slugs]])).filter((finding) => finding.startsWith("difference"))).toEqual([]);
   });
 
+  it("tells what changed a value before it arrived from what the code under test did with it", async () => {
+    const byBrowser = (arrived: string, then: InputAnswer): InputAnswer => ({ ...then, arrived: { value: arrived, by: "the browser" } });
+    const send = (value: unknown): InputAnswer => {
+      if (value === "Text\nText") return byBrowser("Text Text", { value: "Text Text" });
+      if (value === "Text\r\nText") return byBrowser("Text\nText", { value: "TextText" });
+      if (value === "  Text  ") return byBrowser("  Text  ", { value: "Text" });
+      if (value === "\t\n") return byBrowser("", { refused: true });
+      if (value === "   ") return byBrowser("", { value: null, corrected: true });
+      return { value };
+    };
+    expect(await outcomes(send)).toMatchObject({
+      "line break": 'changed on the way in by the browser: to "{sample} {sample}"',
+      CRLF: 'changed on the way in by the browser: to "{sample}\\n{sample}", then changed: to "{sample}{sample}"',
+      "outer spaces": "changed: trimmed",
+      "tab and line break only": "changed on the way in by the browser: trimmed, then refused",
+      spaces: "changed on the way in by the browser: trimmed, then corrected: to null",
+      HTML: "unchanged",
+    });
+  });
+
   it("rejects when the check throws or does not answer, and never counts it as refused", async () => {
     const fails = (value: unknown): InputAnswer => {
       if (value === "") throw new Error("disk full");
@@ -154,6 +174,53 @@ describe("compareInputFields", () => {
     expect(findingsOf(await observed([[field("a"), trims], [field("b"), trims]]), [listed])).toEqual([]);
     const said = findingsOf(await observed([[field("a"), trims], [field("b"), trimsAndSaysSo]]), [listed]);
     expect(said).toContain('known-difference-changed b, probe "spaces": corrected: trimmed, listed as changed: trimmed');
+  });
+
+  it("does not hold the code under test for what changed a value on the way in, only for what it did itself", async () => {
+    const arrives = (then: (value: string) => string) => (value: unknown): InputAnswer => (value === "Text\nText" ? { value: then("Text Text"), arrived: { value: "Text Text", by: "the browser" } } : takesText(value));
+    expect(findingsOf(await observed([[field("a"), arrives((value) => value)], [field("b"), arrives((value) => value)]]))).toEqual([]);
+    expect(findingsOf(await observed([[field("a"), arrives(() => "x")], [field("b"), arrives(() => "x")]]))).toEqual([
+      'silent-change title, probe "line break"\n    changed on the way in by the browser: to "{sample} {sample}", then changed: to "x", and the answer does not say so: a, b',
+    ]);
+  });
+
+  describe("with an expected answer", () => {
+    const asEntered = (id: string): InputField => field(id, { expected: (probe) => (probe.name === "outer spaces" ? { value: "  Text  " } : undefined) });
+    const padding = (outcome: InputOutcome): KnownDifference => ({ fields: ["a", "b"], probes: ["outer spaces"], outcome, reason: "known" });
+    const onlyPadding = (value: unknown): InputAnswer => (value === "  Text  " ? { value: "Text", corrected: true } : takesText(value));
+
+    it("finds a change all fields of a kind make alike", async () => {
+      const alike = await observed([[asEntered("a"), onlyPadding], [asEntered("b"), onlyPadding]]);
+      expect(findingsOf(alike)).toEqual(['unexpected title, probe "outer spaces"\n    corrected: trimmed, expected unchanged: a, b']);
+      expect(findingsOf(alike, [padding("corrected: trimmed")])).toEqual([]);
+    });
+
+    it("reports a known difference that is gone because the answer is the expected one", async () => {
+      const mended = await observed([[asEntered("a"), takesText], [asEntered("b"), onlyPadding]]);
+      expect(findingsOf(mended, [{ ...padding("unchanged"), fields: ["a"] }, { ...padding("corrected: trimmed"), fields: ["b"] }])).toEqual(['known-difference-gone a, probe "outer spaces": unchanged, as expected']);
+    });
+
+    it("takes a value the text stands for, and compares the field with the expected answer alone", async () => {
+      const paragraphs = (value: unknown): InputAnswer => ({ value: typeof value === "string" ? `<p>${value}</p>` : value });
+      const probes = INPUT_PROBES.filter((probe) => ["tab", "HTML"].includes(probe.name));
+      const typed = field("a", { expected: (probe) => ({ value: probe.name === "tab" ? "<p>Text\tText</p>" : "<p>&lt;b&gt;Text&lt;/b&gt;</p>" }) });
+      const observations = [...(await probeInputField(typed, paragraphs, { probes })), ...(await probeInputField(field("b"), takesText, { probes }))];
+      expect(findingsOf(observations)).toEqual(['unexpected title, probe "HTML"\n    changed: to "<p><b>{sample}</b></p>", expected changed: to "<p>&lt;b&gt;{sample}&lt;/b&gt;</p>": a']);
+    });
+
+    it("can expect a refusal", async () => {
+      const probes = INPUT_PROBES.filter((probe) => probe.name === "empty");
+      const needed = field("a", { expected: () => ({ refused: true }) });
+      expect(findingsOf(await probeInputField(needed, refusesBlank, { probes }))).toEqual([]);
+      expect(findingsOf(await probeInputField(needed, takesText, { probes }))).toEqual(['unexpected title, required, probe "empty"\n    unchanged, expected refused: a']);
+    });
+
+    it("is no field compared with nothing", async () => {
+      const probes = INPUT_PROBES.filter((probe) => probe.name === "outer spaces");
+      const observations = await probeInputField(asEntered("a"), takesText, { probes });
+      const report = inputFieldReport({ title: "Fields", statements: [], fields: [asEntered("a")], observations, findings: [], known: [], limits: [], gaps: [] }, { short: true });
+      expect(report).toContain("Compared with an expected answer: 1\nCompared with nothing: 0 of 0 groups have a single field");
+    });
   });
 
   it("does not compare another kind, other rules, or for an empty value a required field with an optional one", async () => {
@@ -255,6 +322,7 @@ describe("inputFieldReport", () => {
         "  - refused at empty, spaces", "    first", "    a", "    b",
         "  - unchanged at tab", "    second", "    c", "",
         "Kinds with known different limits: 1", "  - title: 20 for 2, 100 for 1, none for 1", "    third", "",
+        "Compared with an expected answer: 0", "",
         "Compared with nothing: 2 of 4 groups have a single field", "  - account name: a: empty, spaces", "",
         "Not covered: 3", "  open objects", "  - c", "  query parameters", "  - a", "  - b", "",
       ].join("\n"),
@@ -265,7 +333,7 @@ describe("inputFieldReport", () => {
     const short = inputFieldReport(await report(), { short: true });
     expect(short).toContain("Findings: 4\n  difference\n  - title, probe");
     expect(short.slice(short.indexOf("Known differences"))).toBe(
-      ["Known differences: 2 (what differs and why it is so today, not which answer is right)", "Kinds with known different limits: 1", "Compared with nothing: 2 of 4 groups have a single field", "Not covered: 3", "  open objects: 1", "  query parameters: 2", ""].join("\n"),
+      ["Known differences: 2 (what differs and why it is so today, not which answer is right)", "Kinds with known different limits: 1", "Compared with an expected answer: 0", "Compared with nothing: 2 of 4 groups have a single field", "Not covered: 3", "  open objects: 1", "  query parameters: 2", ""].join("\n"),
     );
   });
 });

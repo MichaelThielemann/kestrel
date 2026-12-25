@@ -45,6 +45,10 @@ outcome is `refused`, `unchanged`, `corrected: …` for a correction the answer 
 finding for each difference, for a silent change even where the whole kind makes it, for each kind whose fields declare
 different numbers of characters, and for each `KnownDifference` and `KnownLimits` that is out of date. What these two list
 is no finding: they say what differs, where and why it is so today, not which answer is right.
+A field with `expected(probe)` is compared with the answer that returns, such as the HTML a typed text stands for, instead
+of with the other fields, so a change all of them make alike shows as well; for a probe it returns `undefined` for, nothing
+changes. A test that sees the value the code under test got adds `arrived: { value, by }` to its answer: what happened
+before is `changed on the way in by <by>: …`, and only what the code did with the arrived value counts as its own change.
 `inputFieldReport(report)` prints a run, the same bytes for the same input, with every field that has no other to be
 compared with; `{ short: true }` leaves the number of entries of each section but the findings. The module imports nothing
 of Node or a test runner, so a test in a browser environment can use it.

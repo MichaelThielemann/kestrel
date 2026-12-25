@@ -21,6 +21,12 @@ export interface InputField {
   types?: readonly string[];
   /** A value the field takes. The text probes are built around it, so it must not have an outer blank. */
   sample: unknown;
+  /**
+   * What a probe should come to, such as the HTML a typed text stands for. A probe with an expected answer is compared
+   * with that and with no other field, so a change every field of the kind makes shows. Without one the fields are
+   * compared with each other.
+   */
+  expected?: (probe: InputProbe) => { refused: true } | { value: unknown; corrected?: boolean } | undefined;
 }
 
 /** One value sent in place of a valid one. */
@@ -37,23 +43,36 @@ export interface InputProbe {
  * What became of a probe. The value held afterwards is compared with the one sent: `corrected` is another value and an
  * answer that says so, `changed` is another value without a word about it. Other letter case in the sample itself counts
  * at no probe, since a sample without capitals could not show it: the probe `mixed case` tells it for every field alike.
+ *
+ * `changed on the way in by …` is a value that already arrived changed. What the code under test did with the arrived
+ * value follows after `, then`, unless it kept it.
  */
-export type InputOutcome = "refused" | "unchanged" | `corrected: ${string}` | `changed: ${string}` | `not judged: ${string}`;
+export type InputOutcome = "refused" | "unchanged" | `corrected: ${string}` | `changed: ${string}` | `changed on the way in by ${string}` | `not judged: ${string}`;
+
+/** The value the code under test got, where a test can see that, and what stands between it and the one entered. */
+export interface InputArrival {
+  value: unknown;
+  /** What may have changed it, such as `the browser` or the name of a library. */
+  by: string;
+}
 
 /**
  * What a test found out about one value: refused, held as `value` ({@link MISSING} for nothing), or nothing to say.
- * `corrected` is set when the answer itself told the sender that the value was corrected.
+ * `corrected` is set when the answer itself told the sender that the value was corrected. With `arrived` the code under
+ * test answers only for what it did with the arrived value.
  */
-export type InputAnswer = { refused: true } | { value: unknown; corrected?: boolean } | { notJudged: string };
+export type InputAnswer = { refused: true; arrived?: InputArrival } | { value: unknown; corrected?: boolean; arrived?: InputArrival } | { notJudged: string };
 
 /** The outcome of one probe at one field. */
 export interface InputObservation {
   field: InputField;
   probe: InputProbe;
   outcome: InputOutcome;
+  /** What {@link InputField.expected} comes to for the probe. */
+  expected?: InputOutcome;
 }
 
-/** Fields that answer some probes otherwise than the rest of their kind or change a value silently, and why that is so today. It does not say which of the answers is right. */
+/** Fields that answer some probes otherwise than the rest of their kind or than expected, or change a value silently, and why that is so today. It does not say which of the answers is right. */
 export interface KnownDifference {
   /** The {@link InputField.id} of each. */
   fields: readonly string[];
@@ -75,11 +94,12 @@ export interface KnownLimits {
   reason: string;
 }
 
-/** A difference, a silent change or different limits nobody listed, or a listed one that is not there as it is described. */
+/** A difference, a silent change, an unexpected answer or different limits nobody listed, or a listed one that is not there as it is described. */
 export interface InputFinding {
   problem:
     | "difference"
     | "silent-change"
+    | "unexpected"
     | "limits"
     | "known-difference-changed"
     | "known-difference-gone"
@@ -189,13 +209,23 @@ function withSample(value: string, sample: string): string {
   return value.replace(new RegExp(sample.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"), "giu"), () => sample);
 }
 
-function outcomeOf(sent: unknown, answered: unknown, corrected: boolean, sample: string): InputOutcome {
-  const held = typeof answered === "string" ? withSample(answered, sample) : answered;
-  if (deepEqual(sent, held)) return "unchanged";
-  return `${corrected ? "corrected" : "changed"}: ${changeOf(sent, held, sample)}`;
+function changeBetween(sent: unknown, answered: unknown, sample: string): string | undefined {
+  const held = typeof answered === "string" ? withSample(answered, sample) : answered === undefined ? MISSING : answered;
+  return deepEqual(sent, held) ? undefined : changeOf(sent, held, sample);
 }
 
-const isSilentChange = (outcome: InputOutcome): boolean => outcome.startsWith("changed: ");
+function outcomeOf(sent: unknown, answer: InputAnswer, sample: string): InputOutcome {
+  if ("notJudged" in answer) return `not judged: ${answer.notJudged}`;
+  const { arrived } = answer;
+  const onTheWay = arrived === undefined ? undefined : changeBetween(sent, arrived.value, sample);
+  const got = arrived === undefined || onTheWay === undefined ? sent : arrived.value === undefined ? MISSING : arrived.value;
+  const change = "refused" in answer ? undefined : changeBetween(got, answer.value, sample);
+  const own: InputOutcome = "refused" in answer ? "refused" : change === undefined ? "unchanged" : `${answer.corrected === true ? "corrected" : "changed"}: ${change}`;
+  if (arrived === undefined || onTheWay === undefined) return own;
+  return `changed on the way in by ${arrived.by}: ${onTheWay}${own === "unchanged" ? "" : `, then ${own}`}`;
+}
+
+const isSilentChange = (outcome: InputOutcome): boolean => outcome.startsWith("changed: ") || (outcome.startsWith("changed on the way in by ") && outcome.includes(", then changed: "));
 
 async function inTime<T>(answer: T | Promise<T>, timeoutMs: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -235,18 +265,18 @@ export async function probeInputField(field: InputField, send: (value: unknown) 
     }
   };
   const observations: InputObservation[] = [];
-  const observe = async (probe: InputProbe): Promise<InputOutcome> => {
+  const observe = async (probe: InputProbe): Promise<InputObservation> => {
     const built = probe.build(field);
-    if ("notJudged" in built) return `not judged: ${built.notJudged}`;
-    const answer = await ask(probe.name, built.value);
-    if ("refused" in answer) return "refused";
-    return "notJudged" in answer ? `not judged: ${answer.notJudged}` : outcomeOf(built.value, answer.value === undefined ? MISSING : answer.value, answer.corrected === true, textOf(field));
+    if ("notJudged" in built) return { field, probe, outcome: `not judged: ${built.notJudged}` };
+    const outcome = outcomeOf(built.value, await ask(probe.name, built.value), textOf(field));
+    const expected = field.expected?.(probe);
+    return { field, probe, outcome, ...(expected === undefined ? {} : { expected: outcomeOf(built.value, expected, textOf(field)) }) };
   };
   try {
     if ("refused" in (await ask("valid value", field.sample))) throw new InputProbeError(field.id, "valid value", "refused, so the input around the field is not valid");
     for (const probe of probes) {
       try {
-        observations.push({ field, probe, outcome: await observe(probe) });
+        observations.push(await observe(probe));
       } catch (error) {
         if (onError === undefined || !(error instanceof InputProbeError)) throw error;
         onError(error);
@@ -286,7 +316,11 @@ function comparedWith({ field, probe }: InputObservation): string {
 
 const isNotJudged = (outcome: InputOutcome): boolean => outcome.startsWith("not judged: ");
 
-const groupsOf = (observations: readonly InputObservation[]): Array<[string, InputObservation[]]> => grouped(observations.filter(({ outcome }) => !isNotJudged(outcome)), comparedWith);
+const groupsOf = (observations: readonly InputObservation[]): Array<[string, InputObservation[]]> => grouped(observations.filter(({ outcome, expected }) => !isNotJudged(outcome) && expected === undefined), comparedWith);
+
+const withExpected = (observations: readonly InputObservation[]): InputObservation[] => observations.filter(({ outcome, expected }) => !isNotJudged(outcome) && expected !== undefined);
+
+const idsOf = (observations: readonly InputObservation[]): string => observations.map(({ field }) => field.id).sort(byText).join(", ");
 
 const NO_LIMIT = "none";
 const byLimit = (a: string, b: string): number => (a === NO_LIMIT ? 1 : b === NO_LIMIT ? -1 : Number(a) - Number(b));
@@ -320,7 +354,8 @@ function fieldsByLimit(limits: ReadonlyMap<string, readonly InputField[]>): stri
  * Compares the outcome of each probe among the fields of one kind with the same rules, and for `requiredCounts` probes
  * among those that are required or optional alike. The fields left without the known differences must all agree, and
  * none of them may change a value silently, not even when all of them do. Every known difference must still be one, with
- * the outcome it names. A probe that is not judged at a field is not compared there. The numbers of characters the fields
+ * the outcome it names. A probe that is not judged at a field is not compared there. One with an expected answer is
+ * compared with that alone, and a silent change that is expected is none. The numbers of characters the fields
  * of one kind declare are compared as well, with one finding for the kind.
  */
 export function compareInputFields(observations: readonly InputObservation[], known: readonly KnownDifference[] = [], knownLimits: readonly KnownLimits[] = []): InputFinding[] {
@@ -357,11 +392,19 @@ export function compareInputFields(observations: readonly InputObservation[], kn
       continue;
     }
     const agreed = unlisted[0]?.outcome;
-    if (agreed !== undefined && isSilentChange(agreed)) findings.push({ problem: "silent-change", message: `${group}\n    ${agreed}, and the answer does not say so: ${unlisted.map(({ field }) => field.id).sort(byText).join(", ")}` });
+    if (agreed !== undefined && isSilentChange(agreed)) findings.push({ problem: "silent-change", message: `${group}\n    ${agreed}, and the answer does not say so: ${idsOf(unlisted)}` });
     for (const { field, probe, outcome } of members.filter(isListed)) {
       if (outdated.has(placeOf(field.id, probe.name)) || isSilentChange(outcome) || (agreed !== undefined && agreed !== outcome)) continue;
       findings.push({ problem: "known-difference-gone", message: `${field.id}, probe "${probe.name}": ${agreed === undefined ? "no field of its kind is left to differ from" : `the other fields of its kind answer ${outcome} as well`}` });
     }
+  }
+  for (const observation of withExpected(observations).filter(isListed)) {
+    const { field, probe, outcome, expected } = observation;
+    if (outcome === expected && !outdated.has(placeOf(field.id, probe.name))) findings.push({ problem: "known-difference-gone", message: `${field.id}, probe "${probe.name}": ${outcome}, as expected` });
+  }
+  for (const [group, members] of grouped(withExpected(observations).filter((member) => !isListed(member) && member.outcome !== member.expected), comparedWith)) {
+    const answers = grouped(members, ({ outcome, expected }) => `${outcome}, expected ${expected}`).map(([answer, own]) => `${answer}: ${idsOf(own)}`);
+    findings.push({ problem: "unexpected", message: `${group}\n    ${answers.join("\n    ")}` });
   }
   return findings.sort((a, b) => byText(a.problem, b.problem) || byText(a.message, b.message));
 }
@@ -380,11 +423,14 @@ export interface InputReport {
   gaps: ReadonlyArray<{ reason: string; items: readonly string[] }>;
 }
 
+function probesByField(observations: readonly InputObservation[]): string[] {
+  return grouped(observations, ({ field }) => `${kindOf(field)}: ${field.id}`).map(([field, own]) => `  - ${field}: ${own.map(({ probe }) => probe.name).sort(byText).join(", ")}`);
+}
+
 function comparedWithNothing(observations: readonly InputObservation[]): { head: string; lines: string[] } {
   const groups = groupsOf(observations);
   const alone = groups.flatMap(([, members]) => (members.length === 1 ? members : []));
-  const lines = grouped(alone, ({ field }) => `${kindOf(field)}: ${field.id}`).map(([field, own]) => `  - ${field}: ${own.map(({ probe }) => probe.name).sort(byText).join(", ")}`);
-  return { head: `Compared with nothing: ${alone.length} of ${groups.length} groups have a single field`, lines };
+  return { head: `Compared with nothing: ${alone.length} of ${groups.length} groups have a single field`, lines: probesByField(alone) };
 }
 
 /**
@@ -405,6 +451,8 @@ export function inputFieldReport({ title, statements, fields, observations, find
   const told = known.map(({ fields: own, probes, outcome, reason }) => [`  - ${outcome} at ${[...probes].sort(byText).join(", ")}`, `    ${reason}`, ...[...own].sort(byText).map((field) => `    ${field}`)].join("\n"));
   section(`Known differences: ${known.length} (what differs and why it is so today, not which answer is right)`, told.sort(byText));
   section(`Kinds with known different limits: ${limits.length}`, limits.map((entry) => `  - ${entry.kind}: ${limitsText(entry.limits)}\n    ${entry.reason}`).sort(byText));
+  const expected = withExpected(observations);
+  section(`Compared with an expected answer: ${expected.length}`, probesByField(expected));
   const single = comparedWithNothing(observations);
   section(single.head, single.lines);
   const open = gaps.filter(({ items }) => items.length > 0).sort((a, b) => byText(a.reason, b.reason));
