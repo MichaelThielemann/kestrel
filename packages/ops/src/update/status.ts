@@ -2,6 +2,7 @@ import { Interrupted } from "../interrupt.ts";
 import { parseJsonOrNull } from "../layout.ts";
 import { fixedText, literal } from "../redact.ts";
 import { stableList } from "../store.ts";
+import { describeFailures, firstOf } from "../stored.ts";
 import { listUpdateRuns, readUpdateRun, reportOf, RUN_STEP } from "./journal.ts";
 import { abortStartedPrevious, resumeAction } from "./resumeAction.ts";
 import { obsoleteSavedCode } from "./savedCode.ts";
@@ -212,6 +213,12 @@ function runLines(status: UpdateRunStatus): string[] {
     const sample = [...derived.keys.added, ...derived.keys.changed, ...derived.keys.missing].slice(0, 5);
     if (derived.problem !== undefined) lines.push(fixedText`  derived keys after the rollback: not compared, ${derived.problem}`);
     else lines.push(fixedText`  derived keys after the rollback: ${derived.added} added, ${derived.changed} changed, ${derived.missing} missing${sample.length === 0 ? literal("") : fixedText`, such as ${sample.join(", ")}`}`);
+  }
+  const stored = status.report.stored;
+  if (stored !== undefined) {
+    if (stored.failed.length > 0) lines.push(fixedText`  ${stored.failed.length} stored file(s) the rollback could not compare or put back: ${describeFailures(stored.failed)}`);
+    if (stored.kept.length > 0) lines.push(fixedText`  ${stored.kept.length} stored file(s) changed since the cutover backup and stay: ${firstOf(stored.kept)}`);
+    if (stored.left.length > 0) lines.push(fixedText`  ${stored.left.length} file(s) of the cutover backup not put back, since the environment keeps something else there: ${firstOf(stored.left)}`);
   }
   lines.push(status.next === null ? fixedText`  nothing to do` : fixedText`  next: ${status.next}`);
   return lines;

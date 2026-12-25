@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { amountOf, AreaMap, describeGroups } from "./areas.ts";
 import { acceptUnreadableReplica, beforeStop, checkTransport, confirmUnreadable, noTransport } from "./beforeStop.ts";
-import { acceptSeal, createBackup, entryCountMismatch, verifyBackup, type BackupMode } from "./backup.ts";
+import { acceptSeal, createBackup, entryCountMismatch, verifiedText, verifyBackup, type BackupMode, type BackupResult } from "./backup.ts";
 import { holdsVersion, isVersionOf } from "./copies.ts";
 import { OTHER_BACKUP_HINT, readManifest } from "./manifest.ts";
 import { failureOf, recordQuietly, reportUnchecked, runtimeVersion, startAfterFailure, startTarget, type OpsContext } from "./context.ts";
@@ -37,7 +37,7 @@ export interface RestoreOptions {
 /** What a restore did. */
 export interface RestoreResult {
   backupId: string;
-  /** Nothing differed from the backup: the app was started again without promoting or copying anything. */
+  /** Nothing differed from the backup: the app was started again without promoting or copying anything. False as well when nothing was promoted or copied, but `stored` names files that differ and stay or could not be compared. */
   noop: boolean;
   /** Null when the current replica could not be read, after the `unreadable-current` answer. */
   loss: LossReport | null;
@@ -47,7 +47,7 @@ export interface RestoreResult {
   /** Originals the store holds that the backup's rows do not reference, such as uploads made after it; they stay. */
   newerOriginals: string[];
   delivery: { written: string[]; removed: string[] };
-  /** Files outside the originals and the public site: those put back, and those that differ from the backup and stay, since no backup holds their present version. None is deleted. */
+  /** Files outside the originals and the public site: those put back, those that differ from the backup and stay, since no backup holds their present version, those that could be neither compared nor put back, and those left out since the environment keeps something else there. None is deleted. */
   stored: StoredRestore;
   promoted: Promoted | null;
   acknowledgement: Acknowledgement | null;
@@ -245,11 +245,17 @@ export async function readCurrent(ctx: OpsContext, stop: Stopped, accepted: bool
 
 const NO_COPY = "no backup holds their present version";
 
+function reportStored(ctx: OpsContext, manifest: Manifest, stored: StoredRestore): Record<string, unknown> {
+  warnKept(ctx, manifest.id, stored.kept, NO_COPY);
+  warnFailed(ctx, manifest.id, stored.failed);
+  return { storedWritten: stored.written.length, storedKept: stored.kept, storedFailed: stored.failed, storedLeft: stored.left };
+}
+
 async function restoreStopped(ctx: OpsContext, { manifest, restoredDb, blobs, files, unreadableAccepted }: PreparedBackup, stop: Stopped, state: RestoreState, options: RestoreOptions): Promise<Omit<RestoreResult, "secrets">> {
   const current = await readCurrent(ctx, stop, unreadableAccepted);
   const originals = await restoreOriginals(ctx, blobs, true);
   const delivery = await restoreDelivery(ctx, files, true);
-  const planned = await restoreStored(ctx, files.stored, { replaces: () => options.noSafetyBackup !== true, dryRun: true });
+  const planned = await restoreStored(ctx, files, { replaces: () => options.noSafetyBackup !== true, dryRun: true });
   const unchangedStore = originals.length === 0 && delivery.written.length === 0 && delivery.removed.length === 0 && planned.written.length === 0;
   const startable = current.unfinished.length === 0 && (current.kind === "unreadable" || !namedByTimeAlone(current.seal.generation) || current.seal.listed.files["origin.json"] !== undefined);
   const loss = await reportLoss(ctx, current, restoredDb, manifest.source.lastFrameAt ?? manifest.createdAt, "the backup", (report) => !(report.identical && unchangedStore && startable));
@@ -259,7 +265,8 @@ async function restoreStopped(ctx: OpsContext, { manifest, restoredDb, blobs, fi
   if (newerOriginals.length > 0) ctx.out.info(`${newerOriginals.length} original(s) in the store are not in the backup and stay: ${newerOriginals.slice(0, 10).join(", ")}${newerOriginals.length > 10 ? ", …" : ""}`);
   const base: Omit<RestoreResult, "secrets"> = { backupId: manifest.id, noop: false, loss, safetyBackup: null, sessionsDeleted: 0, originalsRestored: originals, newerOriginals, delivery, stored: planned, promoted: null, acknowledgement: null };
   if (loss?.identical === true && unchangedStore && startable) {
-    ctx.out.info("nothing differs from the backup apart from login sessions, which stay; starting the app again");
+    const noop = planned.kept.length === 0 && planned.failed.length === 0;
+    ctx.out.info(noop ? "nothing differs from the backup apart from login sessions, which stay; starting the app again" : "the database, the originals and the public site are those of the backup apart from login sessions, which stay; starting the app again");
     const from = current.kind === "readable" && ctx.target.transport === "promote" && (await isUnacknowledgedPromotion(ctx.app, ctx.env.app.replicaPrefix, current.seal.listed)) ? current.seal.listed : null;
     if (current.kind === "readable" && current.seal.state === "placed") await recordPlacement(ctx, current.seal.generation);
     if (from !== null) await waitUntilStartable(ctx, from.at, await appClock(ctx));
@@ -267,10 +274,8 @@ async function restoreStopped(ctx: OpsContext, { manifest, restoredDb, blobs, fi
     await startTarget(ctx, () => {
       state.started = true;
     });
-    await recordQuietly(ctx, "restore", "done", { backupId: manifest.id, noop: true });
-    warnKept(ctx, manifest.id, planned.kept, NO_COPY);
-    warnFailed(ctx, manifest.id, planned.failed);
-    return { ...base, noop: true };
+    await recordQuietly(ctx, "restore", "done", { backupId: manifest.id, noop, ...reportStored(ctx, manifest, planned) });
+    return { ...base, noop };
   }
 
   const clock = await transportClock(ctx);
@@ -281,10 +286,8 @@ async function restoreStopped(ctx: OpsContext, { manifest, restoredDb, blobs, fi
   await restoreOriginals(ctx, blobs, false, beforeWrite);
   await restoreDelivery(ctx, files, false, beforeWrite);
   const held = safetyBackup === null || files.stored.length === 0 ? new Map<string, string>() : await heldVersions(ctx, safetyBackup);
-  const stored = await restoreStored(ctx, files.stored, { replaces: (current) => held.get(current.key) === current.etag, beforeWrite });
-  warnKept(ctx, manifest.id, stored.kept, NO_COPY);
-  warnFailed(ctx, manifest.id, stored.failed);
-  await ctx.journal.record("blobs", "done", { originals: originals.length, deliveryWritten: delivery.written.length, deliveryRemoved: delivery.removed.length, storedWritten: stored.written.length, storedKept: stored.kept.length, storedFailed: stored.failed });
+  const stored = await restoreStored(ctx, files, { replaces: (current) => held.get(current.key) === current.etag, beforeWrite });
+  await ctx.journal.record("blobs", "done", { originals: originals.length, deliveryWritten: delivery.written.length, deliveryRemoved: delivery.removed.length, ...reportStored(ctx, manifest, stored) });
 
   const placed = await placeAndStart(ctx, restoredDb, clock, manifest.id, state);
   await recordQuietly(ctx, "restore", "done", { backupId: manifest.id, safetyBackup, acknowledgement: placed.acknowledgement });
@@ -344,17 +347,17 @@ export async function writeSafetyBackup(ctx: OpsContext, current: Current, stopp
     return null;
   }
   const mode: BackupMode = current.kind === "unreadable" ? { kind: "unreadable", reason: current.reason, stoppedAt } : { kind: "stopped", seal: current.seal, stoppedAt };
-  let safetyBackup: string;
+  let written: BackupResult;
   try {
-    safetyBackup = (await createBackup(ctx, { kind: "pre-restore", mode, pinFor: ctx.runId })).id;
+    written = await createBackup(ctx, { kind: "pre-restore", mode, pinFor: ctx.runId });
   } catch (caught) {
     const cause = await failureOf(ctx, caught);
     if (!(cause instanceof Interrupted)) ctx.out.error("the pre-restore backup failed, so nothing was restored; with --no-safety-backup the restore runs without one, and then nothing brings back the state it replaces");
     throw cause;
   }
-  state.safetyBackup = safetyBackup;
-  ctx.out.info(`pre-restore backup ${safetyBackup} written and verified`);
-  return safetyBackup;
+  state.safetyBackup = written.id;
+  ctx.out.info(fixedText`pre-restore backup ${literal(written.id)} written and ${literal(verifiedText(written.verification))}`);
+  return written.id;
 }
 
 /** What {@link placeAndStart} did. */

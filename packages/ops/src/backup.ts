@@ -18,7 +18,7 @@ import { recordSecrets } from "./secrets.ts";
 import { rebuildOnce } from "./rebuilt.ts";
 import { kestrelMajor, majorOf, noGeneration, readReplicaSite, refuseRuntimeBefore6, sealOf, sealOfStop, stableGenerations, type SealReport } from "./replica.ts";
 import { prepareStop, stopTarget } from "./stop.ts";
-import { backUpStored, deliveryFiles, listStore, precopy } from "./stored.ts";
+import { backUpStored, deliveryFiles, lackingStored, listStore, precopy } from "./stored.ts";
 import { UPDATE_PIN_PREFIX } from "./update/layout.ts";
 import { obsoleteSavedCode } from "./update/savedCode.ts";
 import { integrityCheck, referencedBlobs, sha256, sha256File, tableCounts, vacuumInto } from "./sqlite.ts";
@@ -227,7 +227,7 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
   for (const key of missing) ctx.out.warn(`original ${key} is referenced by a media row but missing in the store, so the backup lacks it`, { hint: fixedText`put back the file of an earlier backup, or upload it again` });
   for (const key of mismatched.keys()) ctx.out.warn(`original ${key} does not hash to the checksum of its media row; the ${options.kind} backup keeps it as the store holds it`);
   const verification = await verifyBackup(ctx, id);
-  await ctx.journal.record("backup", verification.ok ? "done" : "failed", { backupId: id, problems: verification.problems });
+  await ctx.journal.record("backup", verification.ok ? "done" : "failed", { backupId: id, problems: verification.problems, lacks: verification.lacks });
   if (!verification.ok) throw new OpsError(`backup ${id} failed verification: ${verification.problems.map((p) => `${p.element}: ${p.message}`).join("; ")}; a restore refuses it`, 1, verification.problems[0]?.element, { hint: fixedText`fix what the line names, then take another backup` });
   return { id, manifest, verification, ...(replica === undefined ? {} : { replica }) };
 }
@@ -245,7 +245,12 @@ export interface Verification {
   ok: boolean;
   checked: { tables: number; blobs: number; site: number; stored: number; sampled: number };
   problems: Problem[];
+  /** Stored files the backup is known to lack since it was taken, which is no `problem`: a restore leaves the store's own version of them. */
+  lacks: Problem[];
 }
+
+/** `verified`, with the addition that the backup lacks files when the output named some. */
+export const verifiedText = ({ lacks }: Pick<Verification, "lacks">): string => (lacks.length === 0 ? "verified" : "verified, but it lacks the files named above");
 
 /** How many originals verification hashes: 25 or 2 %, whichever is more, at most 200. */
 export function sampleSize(total: number): number {
@@ -284,8 +289,9 @@ function countedEntries(manifest: Manifest | null, part: "blobs" | "site" | "sto
 export async function verifyBackup(ctx: OpsContext, id: string): Promise<Verification> {
   const problems: Problem[] = [];
   const checked = { tables: 0, blobs: 0, site: 0, stored: 0, sampled: 0 };
+  let lacks: Problem[] = [];
   const finish = async (): Promise<Verification> => {
-    const result: Verification = { id, at: ctx.clock(), ok: problems.length === 0, checked, problems };
+    const result: Verification = { id, at: ctx.clock(), ok: problems.length === 0, checked, problems, lacks };
     await ctx.backups.put(ctx.location + keys.verification(id, result.at), new TextEncoder().encode(ctx.redactor.document(result, 2) + "\n"), { contentType: "application/json" });
     return result;
   };
@@ -298,10 +304,11 @@ export async function verifyBackup(ctx: OpsContext, id: string): Promise<Verific
     return finish();
   }
   if (manifest === null) {
-    if ((await ctx.backups.list(ctx.location + keys.backupDir(id))).length === 0) return { id, at: ctx.clock(), ok: false, checked, problems: [{ element: "manifest.json", message: `backup ${id} does not exist` }] };
+    if ((await ctx.backups.list(ctx.location + keys.backupDir(id))).length === 0) return { id, at: ctx.clock(), ok: false, checked, problems: [{ element: "manifest.json", message: `backup ${id} does not exist` }], lacks };
     problems.push({ element: "manifest.json", message: `backup ${id} has no manifest` });
     return finish();
   }
+  lacks = lackingStored(manifest);
   let file: string | null = null;
   if (manifest.db !== null) {
     const data = await ctx.backups.get(ctx.location + keys.db(id));

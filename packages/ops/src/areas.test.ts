@@ -209,6 +209,8 @@ describe("resolving the areas of an environment", () => {
     expect(findings[0]?.message).toContain("the host names an area without a prefix, a role or a module");
     const broken = resolveEnvironment(environment(), { blobAreas: [...NAMED, { ...REDIRECTS, rest: "(" }] });
     expect(broken.findings[0]?.message).toContain("the host names an area without a prefix, a role or a module, or with a pattern that is no regular expression");
+    const escaping = resolveEnvironment(environment(), { blobAreas: [...NAMED, { ...REDIRECTS, rest: "a)|(?:.*" }] });
+    expect(escaping.findings[0]?.message).toContain("a pattern that is no regular expression");
   });
 });
 
@@ -424,6 +426,85 @@ describe("a stored file the store refuses", () => {
     expect(restored.json).toMatchObject({ stored: { written: [GONE], failed: [{ key: LOCKED, reason: DENIED }] } });
     expect(restored.stderr).toMatch(/warning: 1 stored file\(s\) could not be compared or put back.*inbox\/locked\.txt/);
     expect((await h.app.status()).state).toBe("started");
+  });
+
+  const recordOf = async (h: Harness, step: string): Promise<unknown> => {
+    const found = (await h.store.list(`${LOCATION}runs/`)).map((info) => info.key).filter((key) => key.endsWith(`-${step}-done.json`)).sort().at(-1);
+    return found === undefined ? null : Reflect.get(Object(JSON.parse((await textOf(h, found)) ?? "{}")), "data");
+  };
+
+  it("keeps a restore from saying that nothing differs when it is the only file and cannot be compared", async () => {
+    const { h, deny } = await guardedProject();
+    const backup = idOf(await h.run(["backup", "create", "--json"]));
+    await h.store.delete(GONE);
+    deny(({ call, key }) => call === "head" && key === GONE);
+    const restored = await restore(h, backup);
+    expect(restored.code, restored.stderr).toBe(0);
+    expect(restored.json).toMatchObject({ noop: false, promoted: null, stored: { written: [], failed: [{ key: GONE, reason: DENIED }] } });
+    expect(restored.stderr).toMatch(/1 stored file\(s\) could not be compared or put back: inbox\/gone\.txt/);
+    expect(await recordOf(h, "restore")).toMatchObject({ noop: false, storedFailed: [{ key: GONE, reason: DENIED }] });
+    const told = await h.run(["restore", "--backup", backup, "--yes"]);
+    expect(told.code, told.stderr).toBe(0);
+    expect(told.stdout).toContain("the database, the originals and the public site are those of the backup");
+    expect(told.stdout).not.toMatch(/nothing differs|nothing to do/);
+    expect((await h.app.status()).state).toBe("started");
+  });
+
+  it("keeps a restore without a pre-restore backup from saying that nothing differs when changed files stay, and names all of them in the journal", async () => {
+    const { h } = await guardedProject();
+    const changed = Array.from({ length: 7 }, (_, i) => `inbox/changed-${i}.txt`);
+    for (const key of changed) await h.store.put(key, encode("first"));
+    const backup = idOf(await h.run(["backup", "create", "--json"]));
+    for (const key of changed) await h.store.put(key, encode("second version"));
+    const restored = await h.run(["restore", "--backup", backup, "--no-safety-backup", "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
+    expect(restored.code, restored.stderr).toBe(0);
+    expect(restored.json).toMatchObject({ noop: false, stored: { written: [], kept: changed } });
+    expect(await recordOf(h, "restore")).toMatchObject({ noop: false, storedKept: changed });
+    const told = await h.run(["restore", "--backup", backup, "--no-safety-backup", "--yes"]);
+    expect(told.code, told.stderr).toBe(0);
+    expect(told.stdout).not.toMatch(/nothing differs|nothing to do/);
+  });
+
+  it("names in the journal every file a restore leaves out since another system writes there today", async () => {
+    const { h } = await guardedProject();
+    const foreign = Array.from({ length: 7 }, (_, i) => `drop/${i}.txt`);
+    for (const key of foreign) await h.store.put(key, encode("first"));
+    const backup = idOf(await h.run(["backup", "create", "--json"]));
+    for (const key of [...foreign, GONE]) await h.store.delete(key);
+    h.editEnvironments((file) => {
+      const prod = file.environments.prod ?? {};
+      prod.app = { ...FILE, foreignPrefixes: ["drop/"] };
+    });
+    const restored = await restore(h, backup);
+    expect(restored.code, restored.stderr).toBe(0);
+    expect(restored.json).toMatchObject({ stored: { written: [GONE], left: foreign } });
+    expect(await recordOf(h, "blobs")).toMatchObject({ storedWritten: 1, storedLeft: foreign });
+    expect(await textOf(h, "drop/0.txt")).toBeNull();
+  });
+
+  it("is named by backup verify as missing in the pre-restore backup, and so is a store that could not be listed", async () => {
+    const { h, deny } = await guardedProject();
+    const backup = idOf(await h.run(["backup", "create", "--json"]));
+    await h.store.put(LOCKED, encode("second version"));
+    await h.store.delete(GONE);
+    deny(({ call, key }) => call === "copy" && key === LOCKED);
+    const copied = await restore(h, backup);
+    expect(copied.stderr).not.toContain("so there is no backup");
+    await h.store.delete(GONE);
+    deny(({ call, key }) => call === "list" && key === "");
+    const listed = await restore(h, backup);
+    deny(null);
+    const verify = async (restored: RunOutcome): Promise<RunOutcome> => h.run(["backup", "verify", String(restored.json.safetyBackup), "--json"]);
+    const lacksFile = await verify(copied);
+    expect(lacksFile.json).toMatchObject({ ok: true, verification: { ok: true, lacks: [{ element: LOCKED, message: DENIED }] } });
+    expect(lacksFile.stderr).toMatch(/warning: inbox\/locked\.txt: .*not in the backup/);
+    expect((await h.run(["backup", "verify", String(copied.json.safetyBackup)])).stdout).toContain(": verified, but it lacks the files named above (");
+    const lacksListing = await verify(listed);
+    expect(lacksListing.json).toMatchObject({ ok: true, verification: { lacks: [{ element: "stored.jsonl", message: expect.stringMatching(/^the whole store could not be listed/) as unknown }] } });
+    const manifest = boundaryCast<Manifest>(JSON.parse((await textOf(h, LOCATION + keys.manifest(String(listed.json.safetyBackup)))) ?? "{}"), "json");
+    expect(manifest.stored).toMatchObject({ count: 0, incomplete: DENIED });
+    expect((await h.run(["backup", "verify", backup, "--json"])).json).toMatchObject({ verification: { lacks: [] } });
+    expect((await h.run(["backup", "verify", backup])).stdout).toContain(": verified (");
   });
 
   it("does not leave the app stopped when the lists of the pre-restore backup cannot be read again", async () => {

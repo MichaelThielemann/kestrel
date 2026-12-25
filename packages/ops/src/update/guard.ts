@@ -1,4 +1,4 @@
-import { acceptSeal, createBackup, type BackupMode } from "../backup.ts";
+import { acceptSeal, createBackup, verifiedText, type BackupMode } from "../backup.ts";
 import { beforeStop, readReplica, UNTOUCHED, warnUnreadable, type ReplicaCheck } from "../beforeStop.ts";
 import { failureOf, startTarget } from "../context.ts";
 import { describeFailure, messageOf, notesOf, OpsError } from "../errors.ts";
@@ -290,8 +290,8 @@ export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest
     return { ok: false, message: why, cause, runs, wrote };
   };
   const backUp = async (state: StoppedState): Promise<string> => {
-    const { id } = await createBackup(ctx, { kind: "pre-restore", mode: state.backup, pinFor: ctx.run.id });
-    ctx.out.info(fixedText`pre-restore backup ${literal(id)} written and verified`);
+    const { id, verification } = await createBackup(ctx, { kind: "pre-restore", mode: state.backup, pinFor: ctx.run.id });
+    ctx.out.info(fixedText`pre-restore backup ${literal(id)} written and ${literal(verifiedText(verification))}`);
     return id;
   };
   try {

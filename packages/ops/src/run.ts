@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { amountOf, AREAS_NOTICE_HINT, areaError, describeAreas, resolveEnvironment } from "./areas.ts";
-import { createBackup, listBackups, prune, unpin, verifyBackup } from "./backup.ts";
+import { createBackup, listBackups, prune, unpin, verifiedText, verifyBackup } from "./backup.ts";
 import { projectFacts } from "./bundle.ts";
 import { failureOf, type OpsContext, type UncheckedRebuild } from "./context.ts";
 import { resolveCredential, type CommandRunner } from "./credentials.ts";
@@ -507,7 +507,8 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
       case "backup-verify": {
         const result = await verifyBackup(ctx, cmd.id);
         for (const p of result.problems) out.error(`${p.element}: ${p.message}`);
-        out.info(`backup ${cmd.id}: ${result.ok ? "verified" : "FAILED"} (${result.checked.tables} tables, ${result.checked.blobs} originals, ${result.checked.site} delivery keys, ${result.checked.stored} other stored files, ${result.checked.sampled} hashed)`);
+        for (const { element, message } of result.lacks) out.warn(fixedText`${element}: ${message}`);
+        out.info(`backup ${cmd.id}: ${result.ok ? verifiedText(result) : "FAILED"} (${result.checked.tables} tables, ${result.checked.blobs} originals, ${result.checked.site} delivery keys, ${result.checked.stored} other stored files, ${result.checked.sampled} hashed)`);
         await finish(result.ok, { backupId: cmd.id });
         emit("backup-verify", { ok: result.ok, verification: result });
         return result.ok ? 0 : 1;

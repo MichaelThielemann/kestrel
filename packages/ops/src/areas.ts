@@ -95,7 +95,7 @@ export interface ResolvedEnvironment {
 
 const ANY_REST = ".*";
 
-const wholeRest = (rest: string): RegExp => new RegExp(`^(?:${rest})$`, "s");
+const wholeRest = (rest: string): RegExp => new RegExp(`^(?:${new RegExp(rest, "s").source})$`, "s");
 
 function isSpan(value: unknown): value is KeySpan {
   if (typeof value !== "object" || value === null || typeof Reflect.get(value, "prefix") !== "string") return false;

@@ -3,9 +3,9 @@ import type { OpsContext } from "../context.ts";
 import { OpsError } from "../errors.ts";
 import { fixedText } from "../redact.ts";
 import type { Journal } from "../journal.ts";
-import { parseJsonOrNull } from "../layout.ts";
+import { parseJsonOrNull, type FileFailure } from "../layout.ts";
 import { inGroups, stableList } from "../store.ts";
-import { UPDATE_PHASES, type DerivedReport, type StepTiming, type UpdatePhase, type UpdateRecord, type UpdateReport, type UpdateRun, type UpdateRunState, type VersionChange } from "./types.ts";
+import { UPDATE_PHASES, type DerivedReport, type StepTiming, type StoredReport, type UpdatePhase, type UpdateRecord, type UpdateReport, type UpdateRun, type UpdateRunState, type VersionChange } from "./types.ts";
 
 /** The journal step that opens each command of an update run, with `{ command, env, phase }` as its data. */
 export const RUN_STEP = "run";
@@ -253,12 +253,21 @@ function isDerivedReport(value: unknown): value is DerivedReport {
   return counts.every((name) => typeof field(value, name) === "number") && counts.every((name) => isKeyList(field(listed, name)));
 }
 
+const isFailure = (value: unknown): value is FileFailure => typeof field(value, "key") === "string" && typeof field(value, "reason") === "string";
+
+function storedReport(value: unknown): StoredReport | undefined {
+  const kept = field(value, "kept");
+  const failed = field(value, "failed");
+  const left = field(value, "left");
+  return isKeyList(kept) && Array.isArray(failed) && failed.every(isFailure) && isKeyList(left) ? { kept, failed, left } : undefined;
+}
+
 /**
  * The timings of a run from its journal: one entry per step from its `started` record (or the record before it, for a
  * step recorded only as `done`) to its `done`, `failed` or `skipped` record. The app counts as down from a `stop` until
  * a `start` that became ready, a `verify` that passed or a `rollback-verify`; `downtimeMs` sums those periods and is
  * null while the app is still down. `derived` is
- * the comparison of the derived prefixes the last rollback recorded.
+ * the comparison of the derived prefixes the last rollback recorded, `stored` the stored files it did not bring back.
  */
 export function reportOf(run: Pick<UpdateRun, "runId" | "records">): UpdateReport {
   const steps: StepTiming[] = [];
@@ -268,8 +277,12 @@ export function reportOf(run: Pick<UpdateRun, "runId" | "records">): UpdateRepor
   let total = 0;
   let previousAt = run.records[0]?.at ?? 0;
   let derived: DerivedReport | undefined;
+  let stored: StoredReport | undefined;
   for (const r of run.records) {
-    if (r.step === "restore-delivery" && r.state === "done" && isDerivedReport(r.data.derived)) derived = r.data.derived;
+    if (r.step === "restore-delivery" && r.state === "done") {
+      if (isDerivedReport(r.data.derived)) derived = r.data.derived;
+      stored = storedReport(r.data.stored);
+    }
     const id = `${r.phase}:${r.step}`;
     if (r.step === RUN_STEP || r.step === "run-done" || r.step === "run-failed") {
       previousAt = r.at;
@@ -297,5 +310,5 @@ export function reportOf(run: Pick<UpdateRun, "runId" | "records">): UpdateRepor
     }
     previousAt = r.at;
   }
-  return { runId: run.runId, steps, downtimeMs: down ? null : total, ...(derived === undefined ? {} : { derived }) };
+  return { runId: run.runId, steps, downtimeMs: down ? null : total, ...(derived === undefined ? {} : { derived }), ...(stored === undefined ? {} : { stored }) };
 }

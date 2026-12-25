@@ -142,8 +142,8 @@ export interface Manifest {
   blobs: { count: number; bytes: number; missingAtBackup: string[]; mismatchAtBackup?: Array<{ key: string; sha256: string }> };
   site: { prefix: string; count: number; bytes: number; pathsSha256: string };
   derived: Record<string, { count: number; bytes: number }>;
-  /** Files outside the originals, the public site and the derived prefixes, listed in `stored.jsonl`, by where they are. The backup lacks the files in `changing`, which changed each time they were copied, and, only in a `pre-restore` backup, those in `unreadable`, which could not be copied; a key there that ends with `/` stands for an area that could not be listed. Absent in a backup of a release before 7. */
-  stored?: { count: number; bytes: number; groups: StoredGroup[]; changing?: string[]; unreadable?: FileFailure[] };
+  /** Files outside the originals, the public site and the derived prefixes, listed in `stored.jsonl`, by where they are. The backup lacks the files in `changing`, which changed each time they were copied, and, only in a `pre-restore` backup, those in `unreadable`, which could not be copied; a key there that ends with `/` stands for an area that could not be listed. `incomplete` says why the whole store could not be listed; the backup then lacks the files outside the named areas, and nothing tells which. Absent in a backup of a release before 7. */
+  stored?: { count: number; bytes: number; groups: StoredGroup[]; changing?: string[]; unreadable?: FileFailure[]; incomplete?: string };
   /** The areas the backup was taken with; absent in a backup of a release before 7. */
   areas?: SiteAreas;
   target: Record<string, unknown>;

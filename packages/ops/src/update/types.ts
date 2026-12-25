@@ -368,7 +368,12 @@ export interface UpdateReport {
   downtimeMs: number | null;
   /** The comparison of the derived prefixes by the run's last rollback that got that far; absent without one. */
   derived?: DerivedReport;
+  /** The stored files the run's last rollback that got that far did not bring back to the cutover backup; absent without one. */
+  stored?: StoredReport;
 }
+
+/** Stored files a rollback did not bring back to the cutover backup, as the journal names them: those that changed and stay, those that could be neither compared nor put back, and those left out since the environment keeps something else there. */
+export type StoredReport = Pick<StoredRestore, "kept" | "failed" | "left">;
 
 /** How an update command ended. */
 export interface UpdateOutcome {

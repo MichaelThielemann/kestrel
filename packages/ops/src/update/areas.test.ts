@@ -79,7 +79,7 @@ describe("the places of the files during an update", { timeout: 120_000 }, () =>
     expect(status.code, status.stderr).toBe(0);
     await expectRolledBack(s, await s.update(["rollback"], { app: {}, host: BROKEN, answers: { "rollback-accepted": "accept" } }));
     const restored = (await s.run(runId)).records.find((r) => r.step === "restore-delivery" && r.state === "done");
-    expect(restored?.data).toMatchObject({ stored: { written: 1, kept: 1 } });
+    expect(restored?.data).toMatchObject({ stored: { written: 1, kept: ["inbox/changed.txt"] } });
   });
 
   it("rolls back from the journal although the settings and the modules name other places by then", async () => {
@@ -172,7 +172,7 @@ describe("the places of the files during an update", { timeout: 120_000 }, () =>
     expect(rolled.code, rolled.stderr).toBe(0);
     expect(s.current().version).toBe("6.0.0");
     expect(rolled.stderr).toContain("1 stored file(s) could not be compared or put back");
-    expect(await deliveryRecord(s, runId)).toMatchObject({ stored: { written: 0, kept: 0, failed: [{ key: list, reason: DENIED }] } });
+    expect(await deliveryRecord(s, runId)).toMatchObject({ stored: { written: 0, kept: [], failed: [{ key: list, reason: DENIED }] } });
     expect(await textOf(s, "inbox/gone.txt")).toBeNull();
   });
 
@@ -183,7 +183,11 @@ describe("the places of the files during an update", { timeout: 120_000 }, () =>
     expect(rolled.code, rolled.stderr).toBe(0);
     expect(s.current().version).toBe("6.0.0");
     expect(rolled.stderr).toMatch(/warning: 1 stored file\(s\) could not be compared or put back.*inbox\/gone\.txt/);
-    expect(await deliveryRecord(s, runId)).toMatchObject({ stored: { written: 1, kept: 1, failed: [{ key: "inbox/gone.txt" }] } });
+    expect(await deliveryRecord(s, runId)).toMatchObject({ stored: { written: 1, kept: ["inbox/changed.txt"], failed: [{ key: "inbox/gone.txt" }] } });
+    const status = (await s.update(["status"], { app: {}, json: false })).stdout;
+    expect(status).toMatch(/1 stored file\(s\) the rollback could not compare or put back: inbox\/gone\.txt \(.*access/);
+    expect(status).toContain("1 stored file(s) changed since the cutover backup and stay: inbox/changed.txt");
+    expect((await s.update(["status"], { app: {} })).json).toMatchObject({ run: { report: { stored: { kept: ["inbox/changed.txt"], failed: [{ key: "inbox/gone.txt", reason: DENIED }] } } } });
     expect([await textOf(s, "inbox/kept.txt"), await textOf(s, "inbox/gone.txt")]).toEqual(["kept", null]);
   });
 
@@ -202,16 +206,18 @@ describe("the places of the files during an update", { timeout: 120_000 }, () =>
     expect(rolled.code, rolled.stderr).toBe(0);
     expect(s.current().version).toBe("6.0.0");
     expect(rolled.stderr).toContain("the whole store could not be listed");
-    expect(await safetyManifest(s, runId)).toMatchObject({ stored: { count: 0 } });
+    expect(await safetyManifest(s, runId)).toMatchObject({ stored: { count: 0, incomplete: expect.stringContaining("list") as unknown } });
     expect([await textOf(s, "inbox/gone.txt"), await textOf(s, "inbox/changed.txt")]).toEqual(["gone", "changed by the new release"]);
   });
 
-  it("leaves out files of another system that kestrel.environments.json names only now", async () => {
+  it("puts back a file the cutover backup holds although kestrel.environments.json gives its place to another system by now, and backs up nothing there", async () => {
     const { s, runId } = await deployed({}, NAMED);
     const rolled = await s.update(["rollback"], { app: { foreignPrefixes: ["inbox/"] }, ...denying(({ call, key }) => call === "copy" && key.startsWith("inbox/")) });
     expect(rolled.code, rolled.stderr).toBe(0);
     expect(await safetyManifest(s, runId)).toMatchObject({ stored: { count: 0, groups: [] }, areas: { originals: RUN_PREFIXES.media, foreign: ["inbox/"] } });
-    expect(await textOf(s, "inbox/gone.txt")).toBeNull();
+    expect([await textOf(s, "inbox/gone.txt"), await textOf(s, "inbox/changed.txt")]).toEqual(["gone", "changed by the new release"]);
+    expect(await deliveryRecord(s, runId)).toMatchObject({ stored: { written: 1, kept: ["inbox/changed.txt"], failed: [], left: [] } });
+    expect(rolled.stderr).not.toContain("are not put back");
   });
 
   it("goes on when the files the app writes again cannot be compared", async () => {

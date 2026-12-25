@@ -96,7 +96,7 @@ export async function status(ctx: OpsContext, appCredentialStore: ObjectStore | 
   const warnings: string[] = [
     ...(notice === null ? [] : [fixedText`${notice}; ${AREAS_NOTICE_HINT}`]),
     ...(unnamed.length === 0 ? [] : [fixedText`${unnamedFiles(unnamed)}; ${UNNAMED_HINT}`]),
-    ...(listing.complete ? [] : [fixedText`${PARTIAL_LISTING}; ${PARTIAL_LISTING_HINT}`]),
+    ...(listing.incomplete === null ? [] : [fixedText`${PARTIAL_LISTING}; ${PARTIAL_LISTING_HINT}`]),
   ];
   const ageMs = newest === null ? undefined : clock.now() - newest.lastFrameAt;
   if (newest !== null && targetStatus.state === "started") {

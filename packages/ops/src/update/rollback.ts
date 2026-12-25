@@ -224,14 +224,14 @@ async function rollBackStopped(ctx: UpdateContext, run: UpdateRun, manifest: Man
   await record(ctx, "restore-originals", "done", { restored: originalsRestored });
 
   const storedList = await readableEntries(ctx.location + keys.stored(manifest.id), () => cutoverEntries(ctx, manifest, "stored"));
-  const files = sortBackedUp(ctx, manifest, await cutoverEntries(ctx, manifest, "site"), storedList.entries);
+  const files = sortBackedUp(ctx, manifest, await cutoverEntries(ctx, manifest, "site"), storedList.entries, true);
   const delivery = await replaceDelivery(ctx, files, clock);
-  const restored = await restoreStored(ctx, files.stored, { replaces: () => false });
+  const restored = await restoreStored(ctx, files, { replaces: () => false });
   const stored = { ...restored, failed: [...storedList.failed, ...restored.failed] };
   warnKept(ctx, manifest.id, stored.kept, "a rollback replaces no stored file");
   warnFailed(ctx, manifest.id, stored.failed);
   const derived = await reportDerived(ctx, manifest);
-  await record(ctx, "restore-delivery", "done", { written: delivery.written.length, removed: delivery.removed.length, relisted: delivery.relisted, stored: { written: stored.written.length, kept: stored.kept.length, failed: stored.failed }, derived: derivedRecord(derived) });
+  await record(ctx, "restore-delivery", "done", { written: delivery.written.length, removed: delivery.removed.length, relisted: delivery.relisted, stored: { ...stored, written: stored.written.length }, derived: derivedRecord(derived) });
   const differing = [...derived.added, ...derived.changed, ...derived.missing];
   if (differing.length > 0) ctx.out.warn(fixedText`derived keys differ from the cutover backup ${literal(manifest.id)}: ${derived.added.length} added, ${derived.changed.length} changed, ${derived.missing.length} missing, such as ${differing.slice(0, 5).join(", ")}; the release writes them again`);
 
