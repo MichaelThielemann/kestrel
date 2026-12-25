@@ -54,6 +54,10 @@
       "hash": "841fdaa371fabdd6b943479126e65d712e05e078861e75220aefa428058e57de",
       "addedIn": "6.0.1"
     },
+    "detachedTranslations.ts": {
+      "hash": "3c155a109b40d8378e3cfb28fbf2f24f2501536738b36733ba677ec3dd9e1c2e",
+      "addedIn": "Unreleased"
+    },
     "events.contract.test.ts": {
       "hash": "0b36fec7da1c6344053fcd7363e24f32531f09e9cafefaffa46123d9f2a31198",
       "addedIn": "6.0.1"

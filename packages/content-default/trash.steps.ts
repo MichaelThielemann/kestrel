@@ -130,12 +130,12 @@ export function loadTrashStep(content: Instance) {
     return async (ctx: Context) => {
       const entryId = ctx.params.entry;
       if (!entryId) return ctx.fail("VALIDATION", "missing entry");
-      const read = await trash.read(entryId);
+      const read = await trash.find(type, entryId);
       if (isErr(read)) return ctx.fail(read.error);
       const entry = read.value;
       if (entry === null || entry.type !== type || (kind !== undefined && entry.kind !== kind)) return ctx.fail("NOT_FOUND", `the trash of ${type} has no ${kind ?? "entry"} "${entryId}"`);
       const fields = { ...entry.fields, ...(entry.locale === null ? {} : { locale: entry.locale }) };
-      return ok({ ...ctx, params: { ...ctx.params, id: entry.documentId }, body: fields, payload: fields });
+      return ok({ ...ctx, params: { ...ctx.params, entry: entry.id, id: entry.documentId }, body: fields, payload: fields });
     };
   });
 }
@@ -230,8 +230,9 @@ export function dropTrashStep(content: Instance) {
       }
       const dropped = await trash.drop(entryId);
       if (isErr(dropped)) return ctx.fail(dropped.error);
-      if (ctx.incompleteRestore === undefined) return ok(ctx);
-      return ok({ ...ctx, result: { ...(isRecord(ctx.result) ? ctx.result : {}), _incomplete: ctx.incompleteRestore } });
+      const left = { ...ctx, detachedTranslations: dropped.value };
+      if (ctx.incompleteRestore === undefined) return ok(left);
+      return ok({ ...left, result: { ...(isRecord(ctx.result) ? ctx.result : {}), _incomplete: ctx.incompleteRestore } });
     };
   });
 }

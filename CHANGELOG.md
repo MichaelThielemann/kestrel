@@ -1285,7 +1285,9 @@ section and later are checked against the rule reference.
   `recordsActor`, and `content.requireRestorable` takes `liveField` and `live`, or `always`, to refuse a live
   document, or a translation that comes back onto one, unless the request carries `confirmed=true`; its path refusal names the entry that holds the path as `details.holderId`. A restored locale keeps the
   translation state it had when it was trashed (`TranslationStates.restore`): `content.dropTrash` puts the stamps back,
-  so a restore does not confirm a translation as up to date.
+  so a restore does not confirm a translation as up to date. `content.loadTrash` also finds a deleted document by
+  `<document id>@<updatedAt>`, the version it was deleted in, and `content.dropTrash` names the translations a restored
+  document left in the trash in `detachedTranslations` (`kestrel-contracts/detachedTranslations`).
 - `revisions-default`: `revisions.removeTrashed:<collection>` drops the revisions of the entries a select step of the
   content trash selected, so the history stays as long as the entry. `missingWriteCompanions` takes an `instead`
   list on a companion, and the boot warning for a delete without `revisions.remove` accepts `content.trash`; a

@@ -1,5 +1,6 @@
 import type { ContentError, ContentModel, FieldDefinition, FieldType } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import type { DetachedTranslation } from "@michaelthielemann/kestrel-contracts/detachedTranslations";
 import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -18,19 +19,21 @@ const PAGE = 500;
 const SCALAR_TEXT_LIMIT = 300;
 const NO_PARENT = "";
 const NO_LOCALE = "";
+const DELETION = /^(.+)@([0-9]+)$/;
 
 interface Stamps {
   changedAt: number | null;
   basedOn: number | null;
 }
 
-/** The secondary indexes of {@link TRASH_COLLECTION}: the list of a type, the entries that belong to a document, and the expiry sweep. */
-export const TRASH_INDEXES: readonly (readonly string[])[] = [["type", "parentEntry", "deletedAt"], ["parentEntry"], ["type", "expiresAt"]];
+/** The secondary indexes of {@link TRASH_COLLECTION}: the list of a type, the entries that belong to a document, the expiry sweep, and the entry of one deletion. */
+export const TRASH_INDEXES: readonly (readonly string[])[] = [["type", "parentEntry", "deletedAt"], ["parentEntry"], ["type", "expiresAt"], ["type", "documentId", "version"]];
 
 /** The persistence schema of {@link TRASH_COLLECTION}. */
 export const TRASH_SCHEMA: Schema = {
   type: "string",
   documentId: "string",
+  version: "number",
   kind: "string",
   locale: "string",
   parentEntry: "string",
@@ -106,8 +109,10 @@ export interface ContentTrash {
   /** One page of the entries, newest first, translations taken from a stored document included. */
   list(type: string, options?: { limit?: number; offset?: number }): Promise<Result<{ items: TrashItem[]; total: number }, ContentError>>;
   read(id: string): Promise<Result<TrashEntry | null, ContentError>>;
-  /** Removes the entry; the entries of a document's other locales stay and no longer belong to it. */
-  drop(id: string): Promise<Result<void, ContentError>>;
+  /** The entry `address` names: by its own id, or a deleted document of `type` as `<document id>@<updatedAt>`, the version it was deleted in. */
+  find(type: string, address: string): Promise<Result<TrashEntry | null, ContentError>>;
+  /** Removes the entry; the entries of a document's other locales stay, no longer belong to it and are answered in the order of the model's locales. */
+  drop(id: string): Promise<Result<DetachedTranslation[], ContentError>>;
   select(type: string, ids: readonly string[]): Promise<Result<TrashSelection, ContentError>>;
   selectAll(type: string): Promise<Result<TrashSelection, ContentError>>;
   selectExpired(type: string): Promise<Result<TrashSelection, ContentError>>;
@@ -128,6 +133,7 @@ export interface ContentTrash {
 interface Row extends Document {
   type: string;
   documentId: string;
+  version: number | null;
   kind: string;
   locale: string;
   parentEntry: string;
@@ -216,9 +222,10 @@ export async function createContentTrash(model: ContentModel, db: Persistence, n
     return { shared, byLocale };
   };
 
-  const rowOf = (typeName: string, documentId: string, kind: "document" | "translation", locale: string | null, parentEntry: string, fields: Record<string, unknown>, at: number, by: TrashActor, stamps: Stamps): Omit<Row, "id"> => ({
+  const rowOf = (typeName: string, stored: Document, kind: "document" | "translation", locale: string | null, parentEntry: string, fields: Record<string, unknown>, at: number, by: TrashActor): Omit<Row, "id"> => ({
     type: typeName,
-    documentId,
+    documentId: stored.id,
+    version: numberOrNull(stored.updatedAt),
     kind,
     locale: locale ?? NO_LOCALE,
     parentEntry,
@@ -227,8 +234,7 @@ export async function createContentTrash(model: ContentModel, db: Persistence, n
     expiresAt: at + retentionDays * DAY_MS,
     deletedById: recordsActor ? (by.id ?? "") : "",
     deletedByName: recordsActor ? (by.name ?? "") : "",
-    changedAt: stamps.changedAt,
-    basedOn: stamps.basedOn,
+    ...stampsFrom(stored, locale),
   });
 
   const stampsFrom = (row: Document, locale: string | null): Stamps => (locale === null ? { changedAt: null, basedOn: null } : { changedAt: numberOrNull(row[stampColumn(CHANGED, locale)]), basedOn: numberOrNull(row[stampColumn(BASED_ON, locale)]) });
@@ -254,6 +260,13 @@ export async function createContentTrash(model: ContentModel, db: Persistence, n
     }
   };
 
+  const entryWith = async (filter: Record<string, unknown>): Promise<Result<TrashEntry | null, ContentError>> => {
+    const row = await db.findOne<Row>(TRASH_COLLECTION, filter);
+    if (isErr(row)) return row;
+    return ok(row.value === null ? null : entryOf(row.value, recordsActor));
+  };
+  const read = (id: string): Promise<Result<TrashEntry | null, ContentError>> => entryWith({ id });
+
   return {
     retentionDays,
     recordsActor,
@@ -269,11 +282,11 @@ export async function createContentTrash(model: ContentModel, db: Persistence, n
       const first = held.includes(defaultLocale ?? "") ? defaultLocale : held[0];
       const own = first ?? (Object.values(typeOf(typeName).fields).some((raw) => definition(raw).localized) ? (defaultLocale ?? locales[0]) : undefined);
       const at = now();
-      const document = await db.createOne<Row>(TRASH_COLLECTION, rowOf(typeName, id, "document", own ?? null, NO_PARENT, { ...shared, ...(own === undefined ? {} : (byLocale.get(own) ?? {})) }, at, by, stampsFrom(stored, own ?? null)));
+      const document = await db.createOne<Row>(TRASH_COLLECTION, rowOf(typeName, stored, "document", own ?? null, NO_PARENT, { ...shared, ...(own === undefined ? {} : (byLocale.get(own) ?? {})) }, at, by));
       if (isErr(document)) return document;
       const others = held.filter((locale) => locale !== own);
       if (others.length > 0) {
-        const translations = await db.createMany<Row>(TRASH_COLLECTION, others.map((locale) => rowOf(typeName, id, "translation", locale, document.value.id, byLocale.get(locale) ?? {}, at, by, stampsFrom(stored, locale))));
+        const translations = await db.createMany<Row>(TRASH_COLLECTION, others.map((locale) => rowOf(typeName, stored, "translation", locale, document.value.id, byLocale.get(locale) ?? {}, at, by)));
         if (isErr(translations)) return translations;
       }
       return ok(refOf(document.value));
@@ -287,7 +300,7 @@ export async function createContentTrash(model: ContentModel, db: Persistence, n
       if (found.value === null) return err(failure("NOT_FOUND", `${typeName}/${id} not found`));
       const fields = split(typeName, found.value).byLocale.get(locale);
       if (fields === undefined) return ok(null);
-      const created = await db.createOne<Row>(TRASH_COLLECTION, rowOf(typeName, id, "translation", locale, NO_PARENT, fields, now(), by, stampsFrom(found.value, locale)));
+      const created = await db.createOne<Row>(TRASH_COLLECTION, rowOf(typeName, found.value, "translation", locale, NO_PARENT, fields, now(), by));
       if (isErr(created)) return created;
       return ok(refOf(created.value));
     },
@@ -317,18 +330,24 @@ export async function createContentTrash(model: ContentModel, db: Persistence, n
       return ok({ items, total: page.value.total });
     },
 
-    async read(id) {
-      const row = await db.findOne<Row>(TRASH_COLLECTION, { id });
-      if (isErr(row)) return row;
-      return ok(row.value === null ? null : entryOf(row.value, recordsActor));
+    read,
+
+    async find(typeName, address) {
+      const own = await read(address);
+      if (isErr(own) || own.value !== null) return own;
+      const [, documentId, version] = DELETION.exec(address) ?? [];
+      if (documentId === undefined) return ok(null);
+      return entryWith({ type: typeName, documentId, version: Number(version), kind: "document" });
     },
 
     async drop(id) {
+      const siblings = await db.findMany<Row>(TRASH_COLLECTION, { parentEntry: id }, { withTotal: false });
+      if (isErr(siblings)) return siblings;
       const detached = await db.updateMany(TRASH_COLLECTION, { parentEntry: id }, { parentEntry: NO_PARENT });
       if (isErr(detached)) return detached;
       const removed = await db.deleteOne(TRASH_COLLECTION, id);
       if (isErr(removed)) return removed;
-      return ok();
+      return ok(siblings.value.items.map(({ id, locale }) => ({ id, locale: locale === NO_LOCALE ? null : locale })).sort((a, b) => locales.indexOf(a.locale ?? "") - locales.indexOf(b.locale ?? "")));
     },
 
     async select(typeName, ids) {

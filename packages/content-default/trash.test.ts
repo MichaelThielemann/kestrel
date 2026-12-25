@@ -276,6 +276,54 @@ describe("restoring an entry with the import steps", () => {
     expect(after.ok && after.value?.status).toBe("published");
   });
 
+  it("finds the entry of a deleted document by its id and the version it was deleted in, and no earlier one", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance);
+    const versions: number[] = [];
+    for (const title of ["Früher", "Zuletzt"]) {
+      const { updatedAt } = expectOk(await instance.update("notes", id, { title }, { locale: "de" }));
+      versions.push(updatedAt);
+      await run(["content.trash:notes"], { params: { id } }, instance);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+    await instance.remove("notes", id);
+    const steps = await restoreSteps("document", "content.createWithId:notes?origin=trash");
+    const [earlier = 0, last = 0] = versions;
+    expect((await run(steps, { params: { entry: `${id}@${last + 1}` } }, instance)).status).toBe(404);
+    expect((await run(steps, { params: { entry: `someone-else@${last}` } }, instance)).status).toBe(404);
+    const res = await run(steps, { params: { entry: `${id}@${last}` } }, instance);
+    expect(res.status, res.error).toBe(200);
+    expect(res.result).toMatchObject({ id, title: "Zuletzt" });
+    expect(await items(instance)).toMatchObject([{ kind: "document", documentId: id, fields: { title: "Früher" } }]);
+    expect((await run(steps, { params: { entry: `${id}@${last}` } }, instance)).status).toBe(404);
+    expect(earlier).toBeLessThan(last);
+  });
+
+  it("tells the steps behind it which translations of a restored document stay in the trash", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance);
+    await addTranslation(instance, id, "en", "First");
+    await addTranslation(instance, id, "fr", "Premier");
+    await run(["content.trash:notes"], { params: { id } }, instance);
+    await instance.remove("notes", id);
+    const [entry] = await items(instance);
+    const told: unknown[] = [];
+    const restored = async (kind: "document" | "translation", write: string, of: string | undefined) => {
+      const steps = [...(await restoreSteps(kind, write)), "test.left"];
+      const res = await runPipeline(definePipeline({ name: "test", steps }), { params: { entry: of ?? "" } }, {
+        modules: [{ module, instance }],
+        steps: { "test.left": async (ctx: Context) => { told.push(ctx.detachedTranslations); return ok(ctx); } },
+      });
+      expect(res.status, res.error).toBe(200);
+    };
+    await restored("document", "content.createWithId:notes?origin=trash", entry?.id);
+    const left = entry?.translations ?? [];
+    expect(left.map(({ locale }) => locale).sort()).toEqual(["en", "fr"]);
+    expect(told).toEqual([[...left].sort((a, b) => MODEL.locales.indexOf(a.locale ?? "") - MODEL.locales.indexOf(b.locale ?? ""))]);
+    await restored("translation", "content.update:notes?origin=trash", left[0]?.id);
+    expect(told[1]).toEqual([]);
+  });
+
   it("writes a translation back onto the stored document", async () => {
     const { instance } = await boot();
     const id = await seed(instance);

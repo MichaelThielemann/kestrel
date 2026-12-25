@@ -16751,11 +16751,12 @@
       "factory": true,
       "description": {
         "effect": "read",
-        "summary": "Put the trash entry of params.entry into the body and set params.id to its document, so the steps behind it write it back like a save; the entry stays until content.dropTrash",
+        "summary": "Put the trash entry of params.entry into the body and set params.id to its document, so the steps behind it write it back like a save; the entry stays until content.dropTrash. params.entry names it by its id, or a deleted document as <document id>@<updatedAt>, the version it was deleted in, and holds the id of the entry from here on",
         "reads": [
           "params.entry"
         ],
         "writes": [
+          "params.entry",
           "params.id",
           "body",
           "payload"
@@ -16799,13 +16800,14 @@
       "factory": true,
       "description": {
         "effect": "write",
-        "summary": "Remove the <arg> entry of params.entry once it is written back, and put back the translation state the locale had when it was trashed; the entries of a restored document's other locales stay as translations to restore",
+        "summary": "Remove the <arg> entry of params.entry once it is written back, and put back the translation state the locale had when it was trashed; the entries of a restored document's other locales stay as translations to restore, and detachedTranslations names them",
         "reads": [
           "params.entry",
           "incompleteRestore?",
           "result?"
         ],
         "writes": [
+          "detachedTranslations",
           "result._incomplete?"
         ],
         "extendsOutput": {
