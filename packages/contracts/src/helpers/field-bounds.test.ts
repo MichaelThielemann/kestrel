@@ -71,12 +71,13 @@ describe("decimalsSentence", () => {
     [0, "must have at most 0 decimal places"],
     [1, "must have at most 1 decimal place"],
     [2, "must have at most 2 decimal places"],
+    [MAX_DECIMALS, "must have at most 100 decimal places"],
   ])("says what %i allows and leads back to it", (decimals, sentence) => {
     expect(decimalsSentence(decimals)).toBe(sentence);
     expect(decimalsOfSentence(sentence)).toBe(decimals);
   });
 
-  it.each(["must be number", "must have at most two decimal places", "must have at most 2 decimal places.", ""])("knows no number of places in %j", (sentence) => {
+  it.each(["must be number", "must have at most two decimal places", "must have at most 2 decimal places.", "must have at most 1 decimal places", "must have at most 2 decimal place", "must have at most 002 decimal places", "must have at most 999 decimal places", ""])("knows no number of places in %j", (sentence) => {
     expect(decimalsOfSentence(sentence)).toBeUndefined();
   });
 });

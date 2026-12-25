@@ -502,4 +502,24 @@ describe("a refusal without a failed keyword of its own", () => {
     const validator = await createValidator({ ...config, schemas: { "docs.rows": { oneOf: [{ type: "object" }, { type: "object" }] } } }, dir, stubLogger());
     expect(validator.check("docs.rows", {}).problems).toEqual([{ path: "/", message: "does not match the schema: more than one alternative of oneOf matches" }]);
   });
+
+  it("names it at the value it judges, also behind a condition and beside another problem", async () => {
+    const either = { oneOf: [{ required: ["a"] }, { required: ["b"] }] };
+    const problem = { path: "/row", message: "does not match the schema: more than one alternative of oneOf matches" };
+    const both = { row: { a: 1, b: 1 } };
+    const count = { type: "number" };
+    for (const row of [either, { if: { required: ["a"] }, then: either }, { if: { required: ["c"] }, else: either }]) {
+      const validator = await createValidator({ ...config, schemas: { "docs.body": { type: "object", properties: { row, count } } } }, dir, stubLogger());
+      expect(validator.check("docs.body", both).problems).toEqual([problem]);
+      expect(validator.check("docs.body", { ...both, count: "1" }).problems).toEqual([problem, { path: "/count", message: "must be number" }]);
+    }
+  });
+
+  it("does not name oneOf when no alternative matches", async () => {
+    const validator = await createValidator({ ...config, schemas: { "docs.rows": { oneOf: [{ type: "string" }, { type: "number" }] } } }, dir, stubLogger());
+    expect(validator.check("docs.rows", {}).problems).toEqual([
+      { path: "/", message: "must be string" },
+      { path: "/", message: "must be number" },
+    ]);
+  });
 });

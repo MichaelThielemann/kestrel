@@ -4,8 +4,9 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { boundaryCast } from "../packages/core/src/cast.ts";
-import type { JsonSchema } from "../packages/core/src/index.ts";
+import { silentLogger, type JsonSchema } from "../packages/core/src/index.ts";
 import { compareInputFields, inputFieldReport, InputProbeError, type InputFinding } from "../packages/contracts/src/testing/inputFields.ts";
+import { createValidator } from "../packages/validate-jsonschema/impl.ts";
 import { tempDir } from "../test-fixtures/tempDir.ts";
 import { KNOWN_DIFFERENCES, KNOWN_LIMITS } from "./inputFields/knownDifferences.ts";
 import { inputRegister, observeFields, registerText, type InputRegister, type RegisterTables } from "./inputFields/register.ts";
@@ -160,6 +161,27 @@ describe("the register of input fields", () => {
     await observeFields(register);
     expect(seen[0]).toEqual({ locales: { key: { text: "Text" } } });
     expect(seen.at(-1)).toMatchObject({ locales: { key: { text: "Text" } } });
+  });
+
+  it("gives a place behind a condition the kind of its field, and fills a list up to what the condition asks for", async () => {
+    const text: JsonSchema = { type: "string", maxLength: 40 };
+    const schema: JsonSchema = {
+      type: "object",
+      properties: { title: { ...text, if: { minLength: 1 }, then: { minLength: 1, maxLength: 20 } }, tags: { type: ["array", "null"], items: text, if: { minItems: 1 }, then: { minItems: 2 } } },
+      required: ["title"],
+      additionalProperties: false,
+    };
+    const validator = await createValidator({ schemas: { "notes.body": schema }, maxDepth: 9, maxNodes: 99 }, root, silentLogger);
+    const notes: InputSource = { source: "step", step: "planted/e notes", schema, check: (input) => (validator.check("notes.body", input).ok ? { value: input } : { refused: true }) };
+    const register = inputRegister([notes], tables({ [notes.step]: { "$.title": "one-line text", "$.tags[]": "one-line text" } }));
+    expect(register).toMatchObject({ withoutKind: [], unused: [] });
+    expect(register.fields.map(({ field }) => [field.id, field.kind, field.maxLength])).toEqual([
+      ["planted/e notes $.title", "one-line text", 40],
+      ["planted/e notes $.title<then>", "one-line text", 20],
+      ["planted/e notes $.tags[]", "one-line text", 40],
+    ]);
+    const observed = await observeFields(register);
+    expect(observed.filter(({ probe }) => probe.name === "outer spaces").map(({ outcome }) => outcome)).toEqual(["unchanged", "unchanged", "unchanged"]);
   });
 
   it("names a step that reads the body undeclared and is not listed, and a listed one that no longer does", () => {

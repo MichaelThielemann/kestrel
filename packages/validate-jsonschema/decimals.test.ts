@@ -43,6 +43,15 @@ describe("x-kestrel-decimals", () => {
     await expect(validator({ ...node, "x-kestrel-decimals": 2 })).rejects.toThrow('items.price: x-kestrel-decimals at # is on a node whose type is not "number"; put it on a node with "type": "number"');
   });
 
+  it("starts with a wrong value where nothing uses the schema, like the other keywords of the module", async () => {
+    const wrong = { "x-kestrel-ascending": [1], "x-kestrel-decimals": -1, "x-kestrel-filled": [], "x-kestrel-rules": ["phone"] };
+    for (const [keyword, value] of Object.entries(wrong)) {
+      const $defs = { entry: { type: ["object", "number", "string"], [keyword]: value } };
+      await expect(validator({ type: "object", $defs }), keyword).resolves.toBeDefined();
+      await expect(validator({ type: "object", properties: { price: { $ref: "#/$defs/entry" } }, $defs }), keyword).rejects.toThrow(keyword);
+    }
+  });
+
   it("stops the boot beside a $ref", async () => {
     const schema = { $ref: "#/$defs/price", "x-kestrel-decimals": 2, $defs: { price: { type: "number" } } };
     await expect(validator(schema)).rejects.toThrow("items.price: x-kestrel-decimals at # stands beside $ref; put it on the referenced node");

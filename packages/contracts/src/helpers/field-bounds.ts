@@ -21,7 +21,7 @@ export function withinDecimals(value: number, decimals: number): boolean {
   return Number(value.toFixed(decimals)) === value;
 }
 
-const DECIMALS_SENTENCE = /^must have at most (\d+) decimal places?$/;
+const DECIMALS_SENTENCE = /^must have at most (\d+) decimal /;
 
 /** The English sentence of a number with more than `decimals` decimal places. */
 export function decimalsSentence(decimals: number): string {
@@ -30,6 +30,6 @@ export function decimalsSentence(decimals: number): string {
 
 /** The `decimals` whose {@link decimalsSentence} this is, or `undefined` for any other text. */
 export function decimalsOfSentence(sentence: string): number | undefined {
-  const decimals = DECIMALS_SENTENCE.exec(sentence)?.[1];
-  return decimals === undefined ? undefined : Number(decimals);
+  const decimals = Number(DECIMALS_SENTENCE.exec(sentence)?.[1]);
+  return isDecimals(decimals) && decimalsSentence(decimals) === sentence ? decimals : undefined;
 }

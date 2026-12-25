@@ -38,10 +38,64 @@ describe("schemaFields", () => {
     expect(read(schema).fields.map(({ path }) => path)).toEqual(["$.block<text>.type", "$.block<text>.body", "$.block<image>.type", "$.block<image>.alt", "$.note", "$.owner", "$.owner<object>.id"]);
   });
 
+  it("reads the members of an object and the entries of a list that may be `null`", () => {
+    const schema = object({ owner: { ...object({ id: TEXT }), type: ["object", "null"] }, tags: { type: ["array", "null"], items: TEXT } });
+    expect(read(schema).fields.map(({ path }) => path)).toEqual(["$.owner.id", "$.tags[]"]);
+    expect(fieldAt(schema, "$.owner.id").whole("x")).toEqual({ owner: { id: "x" }, tags: ["sample of $.tags[]"] });
+  });
+
   it("reads a schema that contains itself once", () => {
     const schema: JsonSchema = { $ref: "#/$defs/node", $defs: { node: object({ id: TEXT, children: { type: "array", items: { $ref: "#/$defs/node" } } }) } };
     expect(read(schema).fields.map(({ path }) => path)).toEqual(["$.id"]);
     expect(fieldAt(schema, "$.id").whole("x")).toEqual({ id: "x", children: [] });
+  });
+
+  it("reads a bound behind a condition as one more place of a text, and as none of a list whose entries it does not describe", () => {
+    const text = { type: ["string", "null"], maxLength: 9, if: { minLength: 1 }, then: { minLength: 3 } };
+    const list = { type: ["array", "null"], items: TEXT, maxItems: 5, if: { minItems: 1 }, then: { minItems: 3 } };
+    const schema = object({ text, list });
+    expect(read(schema).fields.map((field) => [field.path, field.schema])).toEqual([
+      ["$.text", { type: ["string", "null"], maxLength: 9 }],
+      ["$.text<then>", { type: ["string", "null"], maxLength: 9, minLength: 3 }],
+      ["$.list[]", TEXT],
+    ]);
+    expect(fieldAt(schema, "$.list[]").whole("x")).toEqual({ text: "sample of $.text", list: ["x", "sample of $.list[]", "sample of $.list[]"] });
+    expect(fieldAt(schema, "$.text<then>").whole("x")).toEqual({ text: "x", list: ["sample of $.list[]", "sample of $.list[]", "sample of $.list[]"] });
+  });
+
+  it("reads what then and else say of the members, and leaves out what they repeat", () => {
+    const schema: JsonSchema = {
+      type: "object",
+      properties: { kind: TEXT, label: { type: "string", maxLength: 9 }, link: TEXT },
+      if: { properties: { kind: { const: "short" } } },
+      then: { required: ["link"], properties: { label: { maxLength: 3 } } },
+      else: { $ref: "#/$defs/noted" },
+      $defs: { noted: { properties: { note: TEXT } } },
+    };
+    const { fields, open } = read(schema);
+    expect(fields.map(({ path, required, schema: own }) => [path, required, own.maxLength])).toEqual([
+      ["$.kind", false, undefined],
+      ["$.label", false, 9],
+      ["$.link", false, undefined],
+      ["$<then>.label", false, 3],
+      ["$<then>.link", true, undefined],
+      ["$<else>.note", false, undefined],
+    ]);
+    expect(open).toEqual(["$"]);
+    expect(fieldAt(schema, "$<then>.link").whole("x")).toEqual({ kind: "sample of $<then>.kind", label: "sample of $<then>.label", link: "x" });
+  });
+
+  it("takes the narrower of two bounds, and a condition that allows everything or nothing adds no place", () => {
+    const text = (then: unknown): JsonSchema => ({ type: "string", minLength: 2, maxLength: 5, if: { minLength: 1 }, then });
+    expect(fieldAt(text({ minLength: 1, maxLength: 9 }), "$").schema).toEqual({ type: "string", minLength: 2, maxLength: 5 });
+    expect(read(text({ minLength: 1, maxLength: 9 })).fields).toHaveLength(1);
+    expect(fieldAt(text({ minLength: 3, maxLength: 4 }), "$<then>").schema).toEqual({ type: "string", minLength: 3, maxLength: 4 });
+    for (const then of [true, false]) expect(read(text(then)).fields.map(({ path }) => path)).toEqual(["$"]);
+  });
+
+  it("fills a list up to the entries it needs", () => {
+    expect(fieldAt({ type: "array", items: TEXT, minItems: 2 }, "$[]").whole("x")).toEqual(["x", "sample of $[]"]);
+    expect(fieldAt(object({ title: TEXT, tags: { type: "array", items: TEXT, minItems: 2 } }), "$.title").whole("x")).toEqual({ title: "x", tags: ["sample of $.tags[]", "sample of $.tags[]"] });
   });
 
   it("names the objects that take other members and those whose members have any name", () => {
@@ -57,6 +111,9 @@ describe("schemaFields", () => {
     expect(() => read(object({ a: { ...object({ b: TEXT }), oneOf: [{ required: ["b"] }] } }))).toThrow("$.a: type beside oneOf is not read, so a field behind it would be missed");
     expect(() => read(object({ a: { anyOf: [TEXT], properties: { b: TEXT } } }))).toThrow("$.a: properties beside anyOf is not read");
     expect(() => read(object({ a: { anyOf: [TEXT], oneOf: [object({ b: TEXT })] } }))).toThrow("$.a: anyOf beside oneOf is not read");
+    expect(() => read(object({ a: { ...TEXT, then: { minLength: 1 } } }))).toThrow("$.a: the keyword then is not read");
+    expect(() => read(object({ a: { ...TEXT, pattern: "a", if: { minLength: 1 }, then: { pattern: "b" } } }))).toThrow("$.a<then>: pattern in the condition as well as around it is not read, so a field behind it would be missed");
+    expect(() => read(object({ a: { ...TEXT, if: { minLength: 1 }, then: { oneOf: [TEXT] } } }))).toThrow("$.a<then>: type beside oneOf is not read");
     expect(() => read(object({ a: { $ref: "other.json#/b" } }))).toThrow("$.a: the reference other.json#/b leaves the schema");
   });
 });

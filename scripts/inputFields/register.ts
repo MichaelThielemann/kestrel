@@ -2,7 +2,7 @@ import { isRecord } from "../../packages/core/src/guards.ts";
 import type { JsonSchema } from "../../packages/core/src/index.ts";
 import { DATE_PROBES, INPUT_PROBES, MISSING, probeInputField, type InputField, type InputObservation } from "../../packages/contracts/src/testing/inputFields.ts";
 import { derivedKind, FIELD_KINDS, FIELD_SAMPLES, KINDS, LEFT_OUT, type Kind } from "./kinds.ts";
-import { schemaFields, type SchemaField } from "./schemaFields.ts";
+import { schemaFields, unconditioned, type SchemaField } from "./schemaFields.ts";
 import { gapByModule, type Gap, type InputSource } from "./sources.ts";
 
 interface RegisteredField {
@@ -21,7 +21,7 @@ export interface InputRegister {
   gaps: Gap[];
 }
 
-/** The lists beside the test that say what the declarations do not. */
+/** The lists beside the test that say what the declarations do not. A place behind a condition has the entry of its field. */
 export interface RegisterTables {
   kinds: typeof FIELD_KINDS;
   samples: typeof FIELD_SAMPLES;
@@ -47,7 +47,7 @@ function rulesOf(schema: JsonSchema): string[] {
 }
 
 function contentTypeOf(input: InputSource, path: string) {
-  return input.contentField?.(path.slice("$.".length))?.type;
+  return input.contentField?.(unconditioned(path).slice("$.".length))?.type;
 }
 
 function sampleOfKind(kind: Kind | undefined, schema: JsonSchema): unknown {
@@ -65,9 +65,9 @@ export function inputRegister(inputs: readonly InputSource[], { kinds, samples: 
   const open: Array<{ step: string; what: string[] }> = [];
   const anyName: typeof open = [];
   for (const input of inputs) {
-    const kindOf = (path: string, schema: JsonSchema): Kind | undefined => derivedKind(schema, contentTypeOf(input, path)) ?? kinds[input.step]?.[path];
+    const kindOf = (path: string, schema: JsonSchema): Kind | undefined => derivedKind(schema, contentTypeOf(input, path)) ?? kinds[input.step]?.[unconditioned(path)];
     const sampleOf = (path: string, schema: JsonSchema): unknown => {
-      const id = `${input.step} ${path}`;
+      const id = `${input.step} ${unconditioned(path)}`;
       return Object.hasOwn(ownSamples, id) ? ownSamples[id] : sampleOfKind(kindOf(path, schema), schema);
     };
     const read = schemaFields(input.schema, sampleOf);
@@ -76,13 +76,14 @@ export function inputRegister(inputs: readonly InputSource[], { kinds, samples: 
     anyName.push(named(read.named));
     for (const place of read.fields) {
       const id = `${input.step} ${place.path}`;
+      const listed = `${input.step} ${unconditioned(place.path)}`;
       const kind = kindOf(place.path, place.schema);
       if (kind === undefined) withoutKind.push(id);
-      if (derivedKind(place.schema, contentTypeOf(input, place.path)) === undefined) entries.delete(id);
-      samples.delete(id);
+      if (derivedKind(place.schema, contentTypeOf(input, place.path)) === undefined) entries.delete(listed);
+      samples.delete(listed);
       const { maxLength } = place.schema;
       const rules = rulesOf(place.schema);
-      const away = leftOut[id]?.split(".").slice(1);
+      const away = leftOut[listed]?.split(".").slice(1);
       fields.push({
         place: away === undefined ? place : { ...place, whole: (value) => without(place.whole(value), away) },
         input,

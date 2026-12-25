@@ -58,18 +58,25 @@ export function measure(value: unknown): { depth: number; nodes: number } {
   return { depth, nodes };
 }
 
+function reportsNothing(e: ErrorObject): boolean {
+  if (e.keyword === "oneOf") return !Array.isArray((e.params as { passingSchemas?: unknown }).passingSchemas);
+  return e.keyword === "anyOf" || e.keyword === "if";
+}
+
+function messageOf(e: ErrorObject): string {
+  if (e.keyword === "oneOf") return "does not match the schema: more than one alternative of oneOf matches";
+  if (e.keyword === "discriminator") return `unknown type ${JSON.stringify((e.params as { tagValue?: unknown }).tagValue)}`;
+  if (e.keyword === "additionalProperties") return `unexpected property "${String((e.params as { additionalProperty?: string }).additionalProperty)}"`;
+  return e.message ?? e.keyword;
+}
+
 function format(errors: ErrorObject[] | null | undefined): Problem[] {
   const out: (Problem & { nullBranch: boolean })[] = [];
   const seen = new Set<string>();
   for (const e of errors ?? []) {
-    if (e.keyword === "oneOf" || e.keyword === "anyOf" || e.keyword === "if") continue;
-    const problem =
-      e.keyword === "discriminator"
-        ? { path: `${e.instancePath}/type`, message: `unknown type ${JSON.stringify((e.params as { tagValue?: unknown }).tagValue)}` }
-        : {
-            path: e.instancePath === "" ? "/" : e.instancePath,
-            message: e.keyword === "additionalProperties" ? `unexpected property "${String((e.params as { additionalProperty?: string }).additionalProperty)}"` : (e.message ?? e.keyword),
-          };
+    if (reportsNothing(e)) continue;
+    const place = e.keyword === "discriminator" ? `${e.instancePath}/type` : e.instancePath;
+    const problem = { path: place === "" ? "/" : place, message: messageOf(e) };
     const key = `${problem.path}|${problem.message}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -77,9 +84,7 @@ function format(errors: ErrorObject[] | null | undefined): Problem[] {
   }
   const kept = out.filter((p) => !p.nullBranch || !out.some((other) => other !== p && other.path.startsWith(`${p.path}/`)));
   const problems = kept.map(({ path, message }) => ({ path, message }));
-  if (problems.length > 0) return problems;
-  const ambiguous = (errors ?? []).some((e) => e.keyword === "oneOf");
-  return [{ path: "/", message: ambiguous ? "does not match the schema: more than one alternative of oneOf matches" : "does not match the schema: cause unknown; compare the value with the schema" }];
+  return problems.length > 0 ? problems : [{ path: "/", message: "does not match the schema: cause unknown; compare the value with the schema" }];
 }
 
 function inAlternative(root: unknown, schemaPath: string): boolean {

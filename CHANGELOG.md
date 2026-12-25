@@ -1945,6 +1945,8 @@ section and later are checked against the rule reference.
   answers it as a document does.
 - `validate-jsonschema`: a value refused by `then` or `else` of a condition is reported once, by what it breaks. The problem
   `must match "then" schema` beside it is gone.
+- `validate-jsonschema`: a `oneOf` that more than one alternative matches is reported at the path of its value. It was
+  reported at `/`, and not at all when the write had another problem.
 - `backup-blobstore`: a file of somebody else whose name begins with the backup key and a dot, such as
   `kestrel.db.old`, no longer counts as a version. It used to take the place of a real version in the rotation, could be
   removed by it, was listed by `backup.listVersions`, and alone refused the first start of an app with

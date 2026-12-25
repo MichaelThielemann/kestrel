@@ -42,6 +42,8 @@ value is stored content like any other: the next save that carries the field is 
 `origin=trash` in a pipeline without `content.loadTrash:<type>` before it, and any other argument.
 A schema that wraps its type in `anyOf` with a `null` branch reports the problem of the null branch (`must be null`) next to the real one; write
 `"type": ["string", "null"]` to get one problem per violation.
+A `oneOf` that more than one alternative matches is a problem of its own at the path of the value, `does not match the
+schema: more than one alternative of oneOf matches`.
 A condition reports what `then` or `else` refuses and nothing for the `if` itself. A minimum that spares the empty value is
 therefore one problem, `must NOT have fewer than 2 items`, for a list with one entry:
 
@@ -62,6 +64,10 @@ whole string field (richtext content fields). `oneOf` unions whose branches carr
 discriminators at load time: only the matching branch is validated, an unknown `type` yields one
 problem. A plain nullable wrapper (`anyOf: [schema, { type: "null" }]`) carries no discriminator, so
 the sanitizer selects its branch by `type` instead. Not included: `$ref` to remote schemas.
+
+A custom keyword `x-kestrel-…` of the wrong form stops the boot wherever the schema can judge a value. A `$defs` entry that no
+`$ref` names is not looked at. A `pattern` that does not compile and a wrong keyword of JSON Schema itself, such as
+`"maxLength": -1`, stop the boot there as well.
 
 Custom keyword `x-kestrel-ascending` (always registered): on an object schema, `"x-kestrel-ascending": ["from", "to"]`
 requires for each adjacent pair of the listed properties that the later value is not smaller than the earlier one,
