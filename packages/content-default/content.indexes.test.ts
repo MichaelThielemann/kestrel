@@ -104,6 +104,20 @@ describe("content/default creates the configured indexes", () => {
 });
 
 describe("content/default indexes of a stored database", () => {
+  it("builds one index on updatedAt when the project declares that index itself", async () => {
+    const file = join(tempDir("content-indexes-"), "db.sqlite");
+    const db = createPersistenceSqlite({ file });
+    await createContentDefault(MODEL, db, () => 1_000, { indexes: { pages: [["updatedAt"]] } });
+    db.close();
+    const raw = new DatabaseSync(file, { readOnly: true });
+    try {
+      const columns = raw.prepare("PRAGMA index_list(pages)").all().filter((row) => String(row["name"]).startsWith("pages_idx_")).map((row) => raw.prepare(`PRAGMA index_info(${String(row["name"])})`).all().map((column) => column["name"]));
+      expect(columns).toEqual([["updatedAt"]]);
+    } finally {
+      raw.close();
+    }
+  });
+
   it("keeps the index on updatedAt and drops the configured ones when a later start configures none", async () => {
     const dir = tempDir("content-indexes-");
     const file = join(dir, "db.sqlite");
