@@ -61,6 +61,23 @@ describe.skipIf(process.platform === "win32")("blobstore/filesystem private pref
     expect(mode(join(root, "backup/moved"))).toBe(0o700);
   });
 
+  it("keeps the permissions somebody set on a directory directly below the root when its last file goes", async () => {
+    const root = tempDir("kestrel-blobs-");
+    const store = createBlobstoreFilesystem({ root });
+    for (const [dir, set] of [["media", 0o700], ["variants", 0o710]] as const) {
+      mkdirSync(join(root, dir));
+      chmodSync(join(root, dir), set);
+    }
+    expectOk(await store.put("media/1/a.png", bytes));
+    expectOk(await store.remove("media/1/a.png"));
+    expectOk(await store.put("variants/1/a.webp", bytes));
+    expectOk(await store.move("variants/1/a.webp", "site/a.webp"));
+    for (const key of ["media/2/b.png", "variants/2/b.webp"]) expectOk(await store.put(key, bytes));
+    expect(mode(join(root, "media"))).toBe(0o700);
+    expect(mode(join(root, "variants"))).toBe(0o710);
+    expect(mode(join(root, "media/2"))).toBe(0o755);
+  });
+
   it("lets the group into a new directory where the one above lets it write", async () => {
     const root = tempDir("kestrel-blobs-");
     mkdirSync(join(root, "backup"));

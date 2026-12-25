@@ -10,8 +10,15 @@ created for their owner only (`0600`; `0660` where the directory lets the group 
 group permissions). A directory the store newly creates at or below a prefix gets `0700` (`0770` where the directory
 above lets the group write). Name what holds the database or accounts, never what a web server serves. A key starts with
 a prefix as `list` matches it, so end it with `/`. Existing files and directories and every directory outside the
-prefixes stay as they are, `move` keeps the permissions of the file, and Windows has no such permissions. `list(prefix)` visits only the directories that can hold keys with that prefix: the
+prefixes stay as they are, `move` keeps the permissions of the file, and Windows has no such permissions.
+
+`remove` and `move` delete the directories they leave empty, except the root and the directories directly below it. The
+owner and the permissions you set on one of those, such as `<root>/media`, therefore stay when its last file goes. A
+directory further down goes, and the next one of that name gets the permissions of a new directory.
+
+`list(prefix)` visits only the directories that can hold keys with that prefix: the
 directory part of the prefix, and below it the entries whose name starts with the last, possibly partial, segment.
+
 For local development and tests; on ephemeral disks use `blobstore-s3`.
 
 `put` replaces a file atomically: it writes the bytes to a temporary file in the same directory

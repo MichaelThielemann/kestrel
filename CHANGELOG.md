@@ -1787,6 +1787,10 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `blobstore-filesystem`: `remove` and `move` keep an emptied directory directly below the root, such as `media/`,
+  so the owner and the permissions somebody set on it stay. It was deleted with its last file, and the next
+  upload created it with the user mask, open to the group or everybody again. Emptied directories further down are
+  deleted as before. Where `delivery-static` writes with an empty `prefix`, the directory of a removed page stays, empty.
 - `core`: when the `attach` hook of a module throws, `boot()` calls the detach functions of the modules attached before it,
   then tears down. Their timers and observers kept running in a process that went on after the failed boot. A detach
   function that throws is logged and no longer keeps `stop()` from tearing the modules down.

@@ -140,7 +140,7 @@ export function createBlobstoreFilesystem(config: Config): Blobstore {
   const PRUNABLE = new Set(["ENOTEMPTY", "ENOENT", "EBUSY", "EEXIST"]);
   const prune = async (dir: string): Promise<void> => {
     let current = dir;
-    while (current.startsWith(root + sep)) {
+    while (dirname(current).startsWith(root + sep)) {
       try {
         await rmdir(current);
       } catch (cause) {

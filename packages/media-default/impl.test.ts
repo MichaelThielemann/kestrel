@@ -1149,7 +1149,8 @@ describe("media/default", () => {
       expect(await exists("media", item.id, "bild.png")).toBe(true);
 
       expect(expectOk(await media.removeFolder("archiv"))).toEqual({ ok: true, removed: 1, ids: [item.id] });
-      expect(await readdir(root)).toEqual([]);
+      expect(await readdir(root)).toEqual(["media"]);
+      expect(await readdir(join(root, "media"))).toEqual([]);
     });
   });
 

@@ -48,19 +48,24 @@ describe("blobstore/filesystem", () => {
     await expect(store.get("../../etc/passwd")).rejects.toThrow(/invalid key/);
   });
 
-  it("prunes directories emptied by move and remove, but never the root", async () => {
+  it("prunes directories emptied by move and remove, but never the root or a directory directly below it", async () => {
     const root = await fresh();
     const store = createBlobstoreFilesystem({ root });
     const bytes = new Uint8Array([1]);
     expectOk(await store.put("a/b/x.txt", bytes, { contentType: "text/plain" }));
     expectOk(await store.move("a/b/x.txt", "c/x.txt"));
-    await expect(readdir(root)).resolves.toEqual(["c"]);
+    await expect(readdir(join(root, "a"))).resolves.toEqual([]);
 
     expectOk(await store.put("c/d/y.txt", bytes));
     expectOk(await store.remove("c/d/y.txt"));
     await expect(readdir(join(root, "c"))).resolves.toEqual(["x.txt"]);
     expectOk(await store.remove("c/x.txt"));
-    await expect(readdir(root)).resolves.toEqual([]);
+    await expect(readdir(join(root, "c"))).resolves.toEqual([]);
+    expect(expectOk(await store.list(""))).toEqual([]);
+
+    expectOk(await store.put("top.txt", bytes));
+    expectOk(await store.remove("top.txt"));
+    expect((await readdir(root)).sort()).toEqual(["a", "c"]);
   });
 
   it("ignores legacy content-type sidecars in listings", async () => {
