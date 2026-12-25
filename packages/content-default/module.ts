@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CONTENT, type ContentModel } from "@michaelthielemann/kestrel-contracts/content";
+import { CONTENT, type ContentModel, type FieldDefinition, type FieldType } from "@michaelthielemann/kestrel-contracts/content";
 import { narrowListTranslations, publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
@@ -137,7 +137,7 @@ function describeContent(content: ContentInstance) {
     const required: string[] = [];
     for (const [name, raw] of Object.entries(fields)) {
       const def = contentFieldDefinition(raw);
-      properties[name] = fieldSchema(raw, !refusesEmpty(def, null, presence, content.rejectNullRequired));
+      properties[name] = writtenSchema(raw, !refusesEmpty(def, null, presence, content.rejectNullRequired));
       if (refusesEmpty(def, undefined, presence, content.rejectNullRequired)) required.push(name);
     }
     if (model.locales) properties.locale = { type: "string", enum: model.locales };
@@ -357,6 +357,14 @@ const STATE_SCHEMA = {
   },
   required: ["id", "source", "sourceChangedAt", "locales"],
 };
+
+const MAX_DATE_LENGTH = 64;
+
+function writtenSchema(raw: FieldType | FieldDefinition, nullable: boolean): JsonSchema {
+  if (contentFieldDefinition(raw).type !== "date") return fieldSchema(raw, nullable);
+  const date: JsonSchema = { ...fieldSchema(raw, false), type: ["number", "string"], maxLength: MAX_DATE_LENGTH };
+  return nullable ? { anyOf: [date, { type: "null" }] } : date;
+}
 
 const FIELD_SCHEMA = {
   oneOf: [

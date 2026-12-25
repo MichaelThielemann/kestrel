@@ -1925,6 +1925,9 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `content-default`: a `date` field written over HTTP as an ISO date or date-time is accepted, as documented; the
+  declared input of the write steps refused every string with `expected number, got string`. The answer stays
+  milliseconds.
 - `backup-blobstore`: a file of somebody else whose name begins with the backup key and a dot, such as
   `kestrel.db.old`, no longer counts as a version. It used to take the place of a real version in the rotation, could be
   removed by it, was listed by `backup.listVersions`, and alone refused the first start of an app with
