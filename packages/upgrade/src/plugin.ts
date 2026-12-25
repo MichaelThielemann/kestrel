@@ -364,6 +364,17 @@ export interface OpsFacts {
   contentMigrations?: readonly string[];
   /** Tables that hold only instance state, collected from the lists the project's modules export (`Object.keys(DELIVERY_INSTANCE_STATE)` of `kestrel-delivery-static`, for example). A rollback of an update discards them without a question; a table that is not listed counts as stored content and holds the automatic rollback. */
   instanceStateTables?: readonly string[];
+  /** The parts of the blob store the project's modules write to, collected from the `blobAreas` functions the module packages export, called with the effective configuration of each. Files in none of them count as stored content: a backup holds them, and no command deletes them. */
+  blobAreas?: readonly OpsBlobArea[];
+  /** Why `blobAreas` could not be collected, such as a configuration that does not load. The prefixes of `kestrel.environments.json` then apply alone, and the commands that read them name this reason. */
+  blobAreasProblem?: string;
+}
+
+/** A part of the blob store by the prefix of its keys, as the module `module` names it with `role`: `replica`, `originals`, `delivery`, `derived` or `transient`. Any other role counts as stored content. */
+export interface OpsBlobArea {
+  prefix: string;
+  role: string;
+  module: string;
 }
 
 /** What the running kestrel CLI passes to a plugin factory. */

@@ -29,7 +29,7 @@ const PLANNING = new Set(["prepare", "bundle", "deploy", "verify", "resume"]);
  * `kestrel update`: the update assistant of the installed kestrel-ops. `--help` lists the seven commands an operator
  * runs. `prepare`, `bundle`, `deploy`, `verify` and `resume` hand the facts the project's host plugin contributes (its
  * readiness path, secret variable names, migration switches, export checks, local start variables, the ids of its
- * content migrations) to kestrel-ops, so a run continued on this machine plans with the same facts as the bundle;
+ * content migrations, the areas of the blob store) to kestrel-ops, so a run continued on this machine plans with the same facts as the bundle;
  * `status`, `accept`, `rollback`, `abort` and `cleanup` load no host plugin, so a broken one never blocks the way
  * back. Exit 2 when kestrel-ops is missing or has no update assistant.
  */

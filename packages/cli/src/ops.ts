@@ -24,12 +24,9 @@ function operands(argv: readonly string[]): string[] {
   return found;
 }
 
-function readsHostFacts(command: string, argv: readonly string[]): boolean {
-  if (command === "backup") return operands(argv)[0] === "create";
-  if (command !== "restore") return false;
-  const flags = new Set(argv);
-  return flags.has("--backup") && !flags.has("--to") && !flags.has("--at") && !flags.has("--generation");
-}
+const READS_HOST_FACTS: ReadonlySet<string | undefined> = new Set(["create", "prune"]);
+
+const readsHostFacts = (command: string, argv: readonly string[]): boolean => command === "status" || command === "restore" || (command === "backup" && READS_HOST_FACTS.has(operands(argv)[0]));
 
 interface LoadedOps {
   version: string;
@@ -73,7 +70,12 @@ async function loadOps(root: string): Promise<LoadedOps | null> {
   return { version, runOps, runUpdate: isRunner(runUpdate) ? runUpdate : null };
 }
 
-/** Runs `kestrel <command> ...argv` through the kestrel-ops installed for the project in the current directory, or next to the CLI; without one it explains how to install it and answers 2. */
+/**
+ * Runs `kestrel <command> ...argv` through the kestrel-ops installed for the project in the current directory, or next
+ * to the CLI; without one it explains how to install it and answers 2. `status`, `backup create`, `backup prune` and
+ * `restore` hand it the facts of the project's host plugin. `backup create` ends with 2 when that plugin is refused;
+ * the others go on without its facts and name the reason, so a broken project never blocks the way back.
+ */
 export async function runOpsCommand(command: "status" | "backup" | "restore" | "update", argv: readonly string[]): Promise<number> {
   const ops = await loadOps(process.cwd());
   if (ops === null) {
@@ -82,18 +84,17 @@ export async function runOpsCommand(command: "status" | "backup" | "restore" | "
   }
   if (command !== "update") {
     if (!readsHostFacts(command, argv) || isHelp(argv)) return ops.runOps([command, ...argv]);
-    const facts = await hostFacts(process.cwd());
+    const needsFacts = command === "backup" && operands(argv)[0] === "create";
+    const facts = await hostFacts(process.cwd()).catch((cause: unknown) => {
+      if (needsFacts) throw cause;
+      return { ok: false as const, message: cause instanceof Error ? cause.message : String(cause) };
+    });
     if (!facts.ok) {
+      if (!needsFacts) return ops.runOps([command, ...argv], { host: { unavailable: facts.message } });
       process.stderr.write(`kestrel ${command}: ${facts.message}\n`);
       return 2;
     }
-    for (const host of facts.outdated) {
-      if (command === "restore") {
-        process.stderr.write(`kestrel restore: ${host.message}; its stored-data keys are unknown, so this restore cannot tell whether a differing key would lock the project out\n`);
-        return 2;
-      }
-      process.stderr.write(`kestrel backup: ${host.message}; the backup goes on without that host's facts\n`);
-    }
+    if (needsFacts) for (const host of facts.outdated) process.stderr.write(`kestrel backup: ${host.message}; the backup goes on without that host's facts\n`);
     return ops.runOps([command, ...argv], { host: facts.facts });
   }
   if (ops.runUpdate === null) {
