@@ -67,7 +67,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   const advancing = createAdvancing(deps.logger, "jobs", () => advanceAll());
   const { nudge } = advancing;
   const hold = { now, stuckMs, staysHeld: advancing.staysHeld };
-  const runs = createEntryRuns<EntryRow>(db, ENTRIES, now);
+  const runs = createEntryRuns<EntryRow>(db, ENTRIES, () => ({ updatedAt: now() }));
   const reported = new Map<string, TransferReportLine[]>();
 
   const settle = async (row: EntryRow, patch: Partial<EntryRow>): Promise<KestrelError | null> => {
@@ -295,7 +295,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   };
 
   const release = async (job: JobRow): Promise<KestrelError | null> => {
-    const released = await runs.release({ filter: { jobId: job.id }, stuckMs, maxAttempts: config.maxAttempts, limit: config.raiseBatch, putBack, givenUp });
+    const released = await runs.release({ filter: { jobId: job.id, updatedAt: { lt: now() - stuckMs } }, maxAttempts: config.maxAttempts, limit: config.raiseBatch, whenRetrying: "givenUp", putBack, givenUp });
     return isErr(released) ? released.error : null;
   };
 
@@ -524,7 +524,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       if (isErr(ids)) return ids;
       const since = await sinceCheck(deps, row, route.kind, target, incoming, ids.value);
       if (isErr(since)) return since;
-      const claimed = await runs.claim(row, runId, { claimedAt: now(), claims: row.claims + (event.pass === "import" ? 1 : 0), targetId: target, ...since.value.held });
+      const claimed = await runs.claim(row, event, runId, { claimedAt: now(), claims: row.claims + (event.pass === "import" ? 1 : 0), targetId: target, ...since.value.held });
       if (isErr(claimed)) return claimed;
       if (!claimed.value) return ok({ skipped: "claimed by another run" });
       const ownAccount = (route.kind === "updateUser" || route.kind === "activateUser" || route.kind === "deactivateUser") && target === job.value.userId;

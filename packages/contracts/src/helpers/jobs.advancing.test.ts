@@ -6,7 +6,7 @@ import { expectErr, expectOk } from "../testing/result.ts";
 import { createAdvancing, type Advancing } from "./jobs.advancing.ts";
 import { RESTS, type JobState } from "./jobs.steps.ts";
 
-const jobState = (id: string, more: Partial<JobState> = {}): JobState => ({ id, phase: "running", generation: 0, busyAt: 0, updatedAt: 0, ...more });
+const jobState = (id: string, more: Partial<JobState> = {}): JobState => ({ id, phase: "running", generation: 0, updatedAt: 0, ...more });
 
 describe("passes over the running jobs", () => {
   let jobs: JobState[];

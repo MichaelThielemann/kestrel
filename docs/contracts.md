@@ -412,8 +412,15 @@ Not every file under `packages/contracts/src/` is a contract plus its test. The 
 - **`links.ts`** declares the frozen `content@1` underpinning (`INTERNAL_REF`, `InternalRef`,
   `LinkTarget`) at the package's top level; **`helpers/links.ts`**'s `collectInternalRefs` is its
   runtime counterpart and may change independently. **`helpers/persistence.owned`,
-  `helpers/mediaType`, `helpers/storage-reason`, `helpers/directory`, `helpers/entry-failure`, `helpers/completeness`, `helpers/blocks`, `helpers/content-schema`, `helpers/guards`, `helpers/content-locale`, `helpers/step-argument`, `helpers/json-schema`, `helpers/html-allowlist`, `helpers/session-headers`, `helpers/instance-lock`, `helpers/process-lock`, `helpers/local-start`, `helpers/restore-sidecar`, `helpers/database-file`, `helpers/prepared-restore`, `helpers/recipient` and `helpers/deleteRefusals`**, documented in
-  `packages/contracts/README.md`, are pure helpers shared by modules — not contracts either.
+  `helpers/mediaType`, `helpers/storage-reason`, `helpers/directory`, `helpers/entry-failure`, `helpers/completeness`, `helpers/blocks`, `helpers/content-schema`, `helpers/guards`, `helpers/content-locale`, `helpers/step-argument`, `helpers/json-schema`, `helpers/html-allowlist`, `helpers/session-headers`, `helpers/instance-lock`, `helpers/process-lock`, `helpers/local-start`, `helpers/restore-sidecar`, `helpers/database-file`, `helpers/prepared-restore`, `helpers/private-file`,
+  `helpers/recipient`, `helpers/deleteRefusals`, `helpers/events.recovery`, `helpers/fixed-word`, `helpers/live-when`, `helpers/migrations`, `helpers/shape-migrations`, `helpers/paging`, `helpers/password`, `helpers/persistence`, `helpers/renderer`, `helpers/session`, `helpers/transfer` and `helpers/user-names`**, documented in
+  `packages/contracts/README.md`, are helpers shared by modules — not contracts either.
+- **The core of a module that works through stored jobs**, each entry in a run of its own (`transfer-default`):
+  **`helpers/jobs.steps`** moves the jobs on step by step, **`helpers/jobs.advancing`** runs one pass at a time,
+  **`helpers/jobs.hold`** gives a job to one process, **`helpers/jobs.entries`** raises, claims, ends and releases an entry,
+  and **`helpers/jobs.pipelines`** derives pipelines from booted ones and compares them at boot. They write only through
+  `persistence@2` and know a module's collections by the names it gives them; which jobs a pass takes, when a run counts
+  as lost, what becomes of a refused entry and whether an entry carries a time is the module's choice. Not contracts.
 - **Content writes in a booted manifest** (`helpers/content-writes.ts`): `isContentWrite` tells a stored document
   from a read by a `content@1` step's `describe()` (`storesDocument: false` marks a step that writes `result` and may answer
   `409` without storing one), `contentChangeOf` sorts a step into a save, a removal or a

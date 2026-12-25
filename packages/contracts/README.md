@@ -283,7 +283,16 @@ entry the store refuses and halts at its place when the store refuses every entr
 `requestBoundSteps`, `manifestPipelines`, `compareWithBooted`, `IDENTIFYING_STEPS`) — the parts of a module that works
 through the entries of stored jobs, each entry in a run of its own: one pass over the jobs at a time, a job held
 by one process, an entry raised, claimed, ended and released, and pipelines derived from booted ones and compared with
-what the server boots. They write through `persistence@2` and know the collections only by the names they are given —,
+what the server boots. They write through `persistence@2` and know the collections only by the names they are given; the
+module says how many jobs a pass takes in turn and whether it reaches the others too, which entries count as lost, whether
+a refused one starts again, and what an entry's change writes besides, such as a time —,
+`helpers/content-writes` (`isContentWrite`, `contentChangeOf`, `missingWriteCompanions` — which steps of a booted manifest
+change a document, and the pipelines that lack a module's companion step for it),
+`helpers/live-when` (`isScalar`, `isStatable`, `stated`, `requirement` — a `liveWhen` condition compared with the value
+one step argument names),
+`helpers/private-file` (`createPrivateDirectory`, `createPrivateFile`, `recreatePrivateFile`, `shareWithGroup`, `discardFile`,
+`copyPrivateFile`, `databaseFilePath`, `createDatabaseFile` — files and folders created for their owner only, and for the
+group too where the folder around them lets it write),
 `helpers/paging` (`eachPage` — visits the rows of a collection page by page in `id` order, with an optional
 first `id` and an early end when the visitor answers `"stop"`; a page's error and the visitor's come back unchanged),
 `helpers/mediaType` (`parseMediaType`, `mediaTypeEssence`, `canonicalMediaType`, `publicFormOf`,

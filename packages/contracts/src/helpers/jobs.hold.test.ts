@@ -3,20 +3,19 @@ import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { createFakePersistence } from "../testing/fakePersistence.ts";
 import { expectErr, expectOk } from "../testing/result.ts";
-import { whileHeld } from "./jobs.hold.ts";
-import type { JobState } from "./jobs.steps.ts";
+import { whileHeld, type HoldState } from "./jobs.hold.ts";
 
 const JOBS = "jobs";
 const NOTES = "notes";
 
 describe("holding a job", () => {
   let db: ReturnType<typeof createFakePersistence>;
-  let job: JobState;
+  let job: HoldState;
   let clock: number;
   const staysHeld = vi.fn();
   const options = { now: () => clock, stuckMs: 100, staysHeld };
   const held = () => ({ module: "acme/default", jobs: JOBS, job });
-  const stored = async (): Promise<JobState | null> => expectOk(await db.findOne<JobState>(JOBS, { id: "one" }));
+  const stored = async (): Promise<HoldState | null> => expectOk(await db.findOne<HoldState>(JOBS, { id: "one" }));
 
   beforeEach(async () => {
     clock = 1000;
@@ -24,7 +23,7 @@ describe("holding a job", () => {
     db = createFakePersistence();
     expectOk(await db.ensureCollection(JOBS, { phase: "string", generation: "number", busyAt: "number", updatedAt: "number" }));
     expectOk(await db.ensureCollection(NOTES, { text: "string" }));
-    job = expectOk(await db.createOne<JobState>(JOBS, { id: "one", phase: "running", generation: 1, busyAt: 0, updatedAt: 1 }));
+    job = expectOk(await db.createOne<HoldState>(JOBS, { id: "one", phase: "running", generation: 1, busyAt: 0, updatedAt: 1 }));
   });
 
   it("writes what the work answers and gives the job up", async () => {
@@ -37,7 +36,7 @@ describe("holding a job", () => {
 
   it("is refused while another one holds the job, until that hold is not renewed for so long that it is stuck", async () => {
     const work = vi.fn(() => Promise.resolve(ok({})));
-    expectOk(await db.updateOne<JobState>(JOBS, "one", { busyAt: 950 }));
+    expectOk(await db.updateOne<HoldState>(JOBS, "one", { busyAt: 950 }));
     expect(expectOk(await whileHeld(db, held(), options, work))).toBe(false);
     expect(work).not.toHaveBeenCalled();
     clock = 1051;
@@ -47,7 +46,7 @@ describe("holding a job", () => {
   it("writes nothing more once another one took the job", async () => {
     const answered = await whileHeld(db, held(), options, async (store) => {
       expectOk(await store.createOne(NOTES, { text: "before" }));
-      expectOk(await db.updateOne<JobState>(JOBS, "one", { busyAt: 5000 }));
+      expectOk(await db.updateOne<HoldState>(JOBS, "one", { busyAt: 5000 }));
       expect(expectErr(await store.createOne(NOTES, { text: "after" }), "CONFLICT").message).toBe("acme/default: another process or a cancel took the job, so its entries were left as they are");
       return ok({ phase: "finished" });
     });

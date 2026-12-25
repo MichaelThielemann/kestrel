@@ -10,11 +10,16 @@ export interface HoldOptions {
   staysHeld: (cause: unknown) => void;
 }
 
+/** What the row of a job holds besides for {@link whileHeld}: `busyAt` is the holder's own time, 0 while nobody holds the job. */
+export interface HoldState extends JobState {
+  busyAt: number;
+}
+
 /** The job {@link whileHeld} holds: its row in the collection `jobs`, what else must `still` hold when it is taken, and the `module` a refused write names. */
 export interface HeldJob {
   module: string;
   jobs: string;
-  job: JobState;
+  job: HoldState;
   still?: Record<string, unknown>;
 }
 

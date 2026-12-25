@@ -396,3 +396,15 @@ describe("a module that logs a warning from setup() directly", () => {
     expect(unexpected).toEqual([{ level: "warn", message: "setup emitted a warning directly through the logger" }]);
   });
 });
+
+describe("the lists of shared helpers", () => {
+  const helpers = readdirSync(new URL("../packages/contracts/src/helpers/", import.meta.url))
+    .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
+    .map((file) => file.slice(0, -".ts".length));
+
+  it.each(["docs/contracts.md", "packages/contracts/README.md"])("name every helper in %s", (doc) => {
+    const text = readFileSync(new URL(`../${doc}`, import.meta.url), "utf8");
+    const named = (helper: string) => new RegExp(`helpers/${helper.replaceAll(".", "\\.")}(?:\\.ts)?(?![\\w-]|\\.\\w)`).test(text);
+    expect(helpers.filter((helper) => !named(helper))).toEqual([]);
+  });
+});
