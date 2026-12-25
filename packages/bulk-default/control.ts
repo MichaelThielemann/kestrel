@@ -28,6 +28,8 @@ export interface BulkJob {
   action: string;
   /** The collection of the entries, `media` for media. */
   collection: string;
+  /** The body every entry runs with: the one the start was sent, with the fields the action sets. */
+  body: Record<string, unknown>;
   total: number;
   done: number;
   failed: number;
@@ -112,6 +114,7 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
       id: job.id,
       action: job.action,
       collection: job.collection,
+      body: job.body,
       total: job.total,
       done: done.value,
       failed: failed.value,

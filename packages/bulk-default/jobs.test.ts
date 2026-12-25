@@ -14,7 +14,7 @@ describe.each(["direct", "queue"] as const)("a bulk job with events-%s", (delive
     const site = await bootSite({ delivery });
     const pages = await site.addPages(["One", "Two", "Three"]);
     const started = await site.start("startPublishPages", "owner", pages);
-    expect(started).toEqual({ id: expect.any(String) as unknown, action: "publish", collection: "pages", total: 3, done: 0, failed: 0, open: 3, retryable: 0, state: "running" });
+    expect(started).toEqual({ id: expect.any(String) as unknown, action: "publish", collection: "pages", total: 3, done: 0, failed: 0, open: 3, retryable: 0, state: "running", body: {} });
     const job = await site.until("owner", started.id, "finished");
     expect(job).toMatchObject({ done: 3, failed: 0, open: 0, failures: { items: [], total: 0 }, left: { items: [], total: 0 }, expiresAt: expect.any(Number) as unknown });
     expect(await statuses(site, pages)).toEqual(["published", "published", "published"]);
@@ -29,6 +29,26 @@ describe.each(["direct", "queue"] as const)("a bulk job with events-%s", (delive
     const { id } = await site.start("startUpdatePages", "owner", pages, { body: { title: "Renamed" } });
     expect(await site.until("owner", id, "finished")).toMatchObject({ done: 2, failed: 0 });
     expect(await Promise.all(pages.map(async (page) => (await site.page(page.id))?.title))).toEqual(["Renamed", "Renamed"]);
+  });
+
+  it("shows the starter the body of the action in every answer about the job, with the fields the action sets", async () => {
+    const site = await bootSite({ delivery, bulk: { raiseAhead: 1 }, starts: { startSetting: "bulkUpdatePage?action=rename&set.title=Renamed" } });
+    const pages = await site.addPages(["One", "Two"]);
+    const answers: object[] = [];
+    const started = await site.start("startSetting", "owner", pages, { body: { locale: "en" }, query: { confirmed: "true" } });
+    site.hooks.after = async () => {
+      if (answers.length === 0) answers.push(await site.answered("cancelBulkJob", "owner", { params: { id: started.id } }));
+    };
+    answers.push(await site.until("owner", started.id, "cancelled"));
+    answers.push(await site.answered("retryBulkJob", "owner", { params: { id: started.id } }));
+    answers.push(await site.until("owner", started.id, "finished"));
+    const { items } = await site.answered<{ items: object[] }>("bulkJobs", "owner");
+    const jobs = [started, ...answers, ...items];
+    expect(jobs).toHaveLength(6);
+    for (const job of jobs) {
+      expect(job).toMatchObject({ action: "rename", body: { title: "Renamed", locale: "en" } });
+      expect(job).not.toHaveProperty("query");
+    }
   });
 
   it("leaves an entry alone that changed since it was selected, deletes the others, and says so as the single action does", async () => {
