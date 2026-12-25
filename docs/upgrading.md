@@ -641,7 +641,8 @@ lists match. Best call `deriveTransferPipelines` with the save pipelines and the
 list, write `transfer.recordCheck:importCheck` where `transfer.recordCheck` stood and start once: the boot error names each
 pipeline that differs and its derived steps, which you copy. Among them is `transfer.recordWrite` behind every write of a
 document, without which an import would take its own writes for changes somebody made after the check, and
-`media.importTexts` in place of `media.update`, without which an import would replace a text somebody typed meanwhile.
+`media.importTexts` in place of `media.update` and `images.importFraming` in place of `images.setFraming`, without which an
+import would replace a text or a crop somebody set meanwhile.
 
 ### Uploads of transfer files
 
@@ -834,6 +835,12 @@ it for example, therefore belongs in the renderer.
 
 ### Media and images
 
+- **A focus or crop is saved against the version that was read** (`images-default`). `images.attach` gives a signed-in
+  reader `framing.updatedAt`, and `images.setFraming` takes it as `?expectedUpdatedAt=` (`0` for none) and answers `409`
+  with `details: { reason: "stale", updatedAt }` when the framing changed since. A save whose content is stored already
+  succeeds. Without the parameter nothing changes for a client; to refuse such a request, put `images.expectFraming` in
+  front of `images.setFraming`, and then a script of your own that sets crops sends the parameter. Where the admin
+  replaces originals, `images.reframe` behind `media.replace` fits the stored crops to the new picture and names them.
 - **Texts of a file are written against the version that was read** (`media-default`). `media.update` takes
   `?expectedUpdatedAt=`, the `updatedAt` of the item as the client read it, and answers `409` with
   `details: { reason: "stale", updatedAt }` when the item changed since; read it again and compare. Without the

@@ -106,7 +106,7 @@ describe("images/default setFraming and attach steps", () => {
     const steps = boundaryCast<Steps>(module.steps!(images), "host");
     const description = boundaryCast<{ input: Record<string, unknown>; output: Record<string, unknown> }>(module.describe!(images).setFraming, "host");
     const done = expectOk(await steps.setFraming(ctx({ params: { id: "m1" }, payload: CORNER_FOCUS, body: CORNER_FOCUS })));
-    expect(done.result).toEqual({ id: "m1", framing: { focus: CORNER_FOCUS.focus, crops: {} } });
+    expect(done.result).toEqual({ id: "m1", framing: { focus: CORNER_FOCUS.focus, crops: {}, updatedAt: 1000 } });
     expect(validateSchema(description.output, done.result)).toEqual([]);
     expect(validateSchema(description.input, CORNER_FOCUS)).toEqual([]);
     expect(validateSchema(description.input, { focus: null, crops: { "1:1": { x: 0, y: 0, w: 0.6, h: 1 } } })).toEqual([]);

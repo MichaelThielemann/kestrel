@@ -1,5 +1,6 @@
 import { z } from "zod";
 import "@michaelthielemann/kestrel-contracts/authn";
+import type {} from "@michaelthielemann/kestrel-contracts/transferContext";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { IMAGES } from "@michaelthielemann/kestrel-contracts/images";
@@ -9,9 +10,11 @@ import { ownedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/p
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { binaryResult, first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
-import type { KestrelError } from "@michaelthielemann/kestrel/errors";
+import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { attachedOf } from "./attached.ts";
+import type { FramingView, StampedFramingView } from "./framed.ts";
+import type { FramingRefit } from "./refit.ts";
 import { DEFAULT_LIMIT_INPUT_PIXELS, eligible } from "./generate.ts";
 import { DEFAULT_DECODE_ONCE_MAX_BYTES } from "./session.ts";
 import { DEFAULT_RENDER_CONCURRENCY } from "./slots.ts";
@@ -89,7 +92,27 @@ function removedFile(ctx: Context, id: string, skipped: unknown) {
 
 const ZERO_VARIANT_COUNTS: VariantCounts = { done: 0, pending: 0, error: 0, failed: 0 };
 
-async function attachTo(images: Images, items: ReadonlyArray<Record<string, unknown>>): Promise<Result<Array<Record<string, unknown>>, KestrelError>> {
+function expectedOf(ctx: Context): Result<{ expectedUpdatedAt?: number }, KestrelError> {
+  const raw = ctx.query.expectedUpdatedAt;
+  if (raw === undefined) return ok({});
+  const text = typeof raw === "number" ? String(raw) : first(raw);
+  if (text === undefined || !/^\d+$/.test(text)) return ctx.fail("VALIDATION", "images: expectedUpdatedAt must be the framing.updatedAt of the item as read, a non-negative integer");
+  return ok({ expectedUpdatedAt: Number(text) });
+}
+
+async function refreshOne(images: Images, id: string, ctx: Context): Promise<Result<{ variants: Variant[]; framingRefit?: FramingRefit }, KestrelError>> {
+  let framingRefit: FramingRefit | undefined;
+  const variants = await images.refresh(id, { ...runOptions(ctx), reframed: (refit) => { framingRefit = refit; } });
+  if (isErr(variants)) return variants;
+  return ok({ variants: variants.value, ...(framingRefit === undefined ? {} : { framingRefit }) });
+}
+
+function readerView(view: StampedFramingView | undefined, signedIn: boolean): FramingView | undefined {
+  if (view === undefined || signedIn) return view;
+  return { focus: view.focus, crops: view.crops, width: view.width, height: view.height, ratios: view.ratios };
+}
+
+async function attachTo(images: Images, items: ReadonlyArray<Record<string, unknown>>, signedIn: boolean): Promise<Result<Array<Record<string, unknown>>, KestrelError>> {
   const ids = items.map((item) => item.id).filter((id): id is string => typeof id === "string");
   const byMedia = await images.variantsOf(ids);
   if (isErr(byMedia)) return byMedia;
@@ -103,7 +126,7 @@ async function attachTo(images: Images, items: ReadonlyArray<Record<string, unkn
     const id = typeof item.id === "string" ? item.id : undefined;
     const stored = {
       rows: id === undefined ? [] : (byMedia.value.get(id) ?? []),
-      framing: id === undefined ? undefined : views.value.get(id),
+      framing: id === undefined ? undefined : readerView(views.value.get(id), signedIn),
       hidden: id !== undefined && hidden.value.has(id),
       eligible: typeof item.contentType !== "string" || eligible(item.contentType),
     };
@@ -130,10 +153,12 @@ const ATTACHED_VARIANT_SCHEMA = { type: "object", properties: { size: { type: "s
 const VARIANT_COUNTS_SCHEMA = { type: "object", properties: { done: { type: "number" }, pending: { type: "number" }, error: { type: "number" }, failed: { type: "number" } }, required: ["done", "pending", "error", "failed"] };
 const RECT_SCHEMA = { type: "object", properties: { x: { type: "number", minimum: 0, maximum: 1 }, y: { type: "number", minimum: 0, maximum: 1 }, w: { type: "number", minimum: 0, maximum: 1 }, h: { type: "number", minimum: 0, maximum: 1 } }, required: ["x", "y", "w", "h"], additionalProperties: false };
 const FRAMING_PROPERTIES = { focus: { oneOf: [RECT_SCHEMA, { type: "null" }] }, crops: { type: "object", additionalProperties: RECT_SCHEMA, description: "manual crops keyed by reduced ratio, e.g. \"16:9\"" } };
-const FRAMING_SCHEMA = { type: "object", properties: FRAMING_PROPERTIES, required: ["focus", "crops"] };
+const REFIT_SCHEMA = { type: "object", properties: { limited: { type: "array", items: { type: "string" } }, removed: { type: "array", items: { type: "string" } } }, required: ["limited", "removed"], description: "the ratio keys of the stored crops the new original made narrower or remove; absent when none changed" };
+const STAMP_SCHEMA = { type: ["integer", "null"], description: "version of the stored framing, sent back as expectedUpdatedAt (0 for null); images.attach gives it to a signed-in reader only" };
+const SAVED_FRAMING_SCHEMA = { type: "object", properties: { ...FRAMING_PROPERTIES, updatedAt: STAMP_SCHEMA }, required: ["focus", "crops", "updatedAt"] };
 const FRAMING_INPUT_SCHEMA = { type: "object", properties: FRAMING_PROPERTIES, additionalProperties: false };
 const FRAMING_RATIO_SCHEMA = { type: "object", properties: { key: { type: "string" }, sizes: { type: "array", items: { type: "string" } }, manual: { type: "boolean" }, fits: { type: "boolean" }, crop: { oneOf: [PIXEL_CROP_SCHEMA, { type: "null" }] } }, required: ["key", "sizes", "manual", "fits", "crop"] };
-const FRAMING_VIEW_SCHEMA = { type: "object", properties: { ...FRAMING_PROPERTIES, width: { type: ["integer", "null"], minimum: 1, description: "width of the original after its EXIF orientation, which the rectangles and pixel crops refer to" }, height: { type: ["integer", "null"], minimum: 1, description: "height of the original after its EXIF orientation" }, ratios: { type: "array", items: FRAMING_RATIO_SCHEMA } }, required: ["focus", "crops", "width", "height", "ratios"] };
+const FRAMING_VIEW_SCHEMA = { type: "object", properties: { ...FRAMING_PROPERTIES, width: { type: ["integer", "null"], minimum: 1, description: "width of the original after its EXIF orientation, which the rectangles and pixel crops refer to" }, height: { type: ["integer", "null"], minimum: 1, description: "height of the original after its EXIF orientation" }, ratios: { type: "array", items: FRAMING_RATIO_SCHEMA }, updatedAt: STAMP_SCHEMA }, required: ["focus", "crops", "width", "height", "ratios"] };
 const PUBLIC_SYNC_SCHEMA = { type: "object", properties: { written: { type: "number" }, removed: { type: "number" }, planned: { type: "number" }, missing: { type: "number" } }, required: ["written", "removed", "planned", "missing"] };
 
 export { IMAGE_FAILURE_CODES, type ImageFailureCode };
@@ -207,14 +232,14 @@ export default defineModule({
     refresh: async (ctx: Context) => {
       const idsPayload = mediaIds(ctx);
       if (idsPayload !== undefined) {
-        const items: Array<{ id: string; variants: Variant[] }> = [];
+        const items: Array<{ id: string; variants: Variant[]; framingRefit?: FramingRefit }> = [];
         for (const id of idsPayload) {
           const known = await images.exists(id);
           if (isErr(known)) return ctx.fail(known.error);
           if (!known.value) continue;
-          const variants = await images.refresh(id, runOptions(ctx));
-          if (isErr(variants)) return ctx.fail(variants.error);
-          items.push({ id, variants: variants.value });
+          const refreshed = await refreshOne(images, id, ctx);
+          if (isErr(refreshed)) return ctx.fail(refreshed.error);
+          items.push({ id, ...refreshed.value });
         }
         return ok({ ...ctx, result: { items } });
       }
@@ -223,9 +248,18 @@ export default defineModule({
       const known = await images.exists(id);
       if (isErr(known)) return ctx.fail(known.error);
       if (!known.value) return removedFile(ctx, id, { items: [] });
-      const variants = await images.refresh(id, runOptions(ctx));
-      if (isErr(variants)) return ctx.fail(variants.error);
-      return ok({ ...ctx, result: { id, variants: variants.value } });
+      const refreshed = await refreshOne(images, id, ctx);
+      if (isErr(refreshed)) return ctx.fail(refreshed.error);
+      return ok({ ...ctx, result: { id, ...refreshed.value } });
+    },
+
+    reframe: async (ctx: Context) => {
+      const id = ctx.params.id;
+      if (!id) return ctx.fail("VALIDATION", "images: missing id");
+      const refit = await images.reframe(id);
+      if (isErr(refit)) return ctx.fail(refit.error);
+      if (refit.value === null) return ok(ctx);
+      return ok({ ...ctx, result: { ...(isRecord(ctx.result) ? ctx.result : {}), framingRefit: refit.value } });
     },
 
     sync: async (ctx: Context) => {
@@ -296,8 +330,27 @@ export default defineModule({
     setFraming: async (ctx: Context) => {
       const id = ctx.params.id;
       if (!id) return ctx.fail("VALIDATION", "images: missing id");
-      const framed = await images.setFraming(id, framingInput(ctx));
+      const expected = expectedOf(ctx);
+      if (isErr(expected)) return expected;
+      const framed = await images.setFraming(id, framingInput(ctx), expected.value);
       if (isErr(framed)) return ctx.fail(framed.error);
+      return ok({ ...ctx, result: framed.value });
+    },
+
+    expectFraming: async (ctx: Context) => {
+      if (ctx.query.expectedUpdatedAt !== undefined) return ok(ctx);
+      return ctx.fail(failure("VALIDATION", "images: the request changes the framing without expectedUpdatedAt, so it could replace a focus or crop nobody has seen, and nothing was stored", { hint: "send expectedUpdatedAt in the query, the framing.updatedAt of the item as read, 0 where nothing is stored" }));
+    },
+
+    importFraming: async (ctx: Context) => {
+      const id = ctx.params.id;
+      if (!id) return ctx.fail("VALIDATION", "images: missing id");
+      const framed = await images.setFraming(id, framingInput(ctx), { expectedUpdatedAt: 0 });
+      if (isErr(framed)) {
+        if (framed.error.code !== "CONFLICT" || framed.error.details?.reason !== "stale") return ctx.fail(framed.error);
+        ctx.transferJob?.report({ reason: "text-kept", document: id, field: "framing" });
+        return ctx.done({});
+      }
       return ok({ ...ctx, result: framed.value });
     },
 
@@ -305,7 +358,7 @@ export default defineModule({
       const result = boundaryCast<{ id?: unknown; items?: unknown } | undefined>(ctx.result, "host");
       const single = typeof result?.id === "string";
       if (single || Array.isArray(result?.items)) {
-        const attached = await attachTo(images, single ? [{ ...result }] : boundaryCast<Array<Record<string, unknown>>>(result?.items, "host"));
+        const attached = await attachTo(images, single ? [{ ...result }] : boundaryCast<Array<Record<string, unknown>>>(result?.items, "host"), ctx.identity !== undefined);
         if (isErr(attached)) return ctx.fail(attached.error);
         return ok({ ...ctx, result: single ? attached.value[0] : { ...result, items: attached.value } });
       }
@@ -348,7 +401,7 @@ export default defineModule({
     listSizes: { effect: "read", summary: "Effective sizes (defaults/config merged with the sizes registered in this process)", reads: [], writes: ["result"], output: { type: "array", items: SIZE_SCHEMA } },
     plan: { effect: "write", summary: "Decide every effective size's format, extension, dimensions and path for one media item (id from params.id or payload.id), or for each id in payload.ids, and make its public copies answer with the original's bytes; never renders", reads: [], writes: ["result"], input: GENERATE_INPUT_SCHEMA, output: { oneOf: [{ type: "object", properties: { id: { type: "string" } }, required: ["id"] }, { type: "object", properties: { ids: { type: "array", items: { type: "string" } } }, required: ["ids"] }] }, errors: { 400: "missing media id" } },
     generate: { effect: "write", summary: "Generate variants for one media item (id from params.id or payload.id), or for each id in payload.ids (unknown ids are skipped). A run an event started leaves out an unknown id given alone too, with result.items empty", reads: [], writes: ["result"], input: GENERATE_INPUT_SCHEMA, output: { oneOf: [{ type: "object", properties: { id: { type: "string" }, variants: { type: "array", items: VARIANT_SCHEMA } }, required: ["id", "variants"] }, { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { id: { type: "string" }, variants: { type: "array", items: VARIANT_SCHEMA } }, required: ["id", "variants"] } } }, required: ["items"] }] }, errors: { 400: "missing media id", 404: "media item not found or not ready" } },
-    refresh: { effect: "write", summary: "Plan the variants of one media item (id from params.id or payload.id), or of each id in payload.ids (unknown ids are skipped), again from its original's current bytes and render them again at their paths: for an item whose original was replaced, so dimensions, crops and every rendered size follow the new bytes. An item without variants gets them as images.generate gives them. A run an event started leaves out an unknown id given alone too, with result.items empty", reads: [], writes: ["result"], input: GENERATE_INPUT_SCHEMA, output: { oneOf: [{ type: "object", properties: { id: { type: "string" }, variants: { type: "array", items: VARIANT_SCHEMA } }, required: ["id", "variants"] }, { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { id: { type: "string" }, variants: { type: "array", items: VARIANT_SCHEMA } }, required: ["id", "variants"] } } }, required: ["items"] }] }, errors: { 400: "missing media id", 404: "media item not found or not ready" } },
+    refresh: { effect: "write", summary: "Plan the variants of one media item (id from params.id or payload.id), or of each id in payload.ids (unknown ids are skipped), again from its original's current bytes and render them again at their paths: for an item whose original was replaced, so dimensions, crops and every rendered size follow the new bytes. A stored framing is fitted to the new picture as images.reframe does. An item without variants gets them as images.generate gives them. A run an event started leaves out an unknown id given alone too, with result.items empty", reads: [], writes: ["result"], input: GENERATE_INPUT_SCHEMA, output: { oneOf: [{ type: "object", properties: { id: { type: "string" }, variants: { type: "array", items: VARIANT_SCHEMA }, framingRefit: REFIT_SCHEMA }, required: ["id", "variants"] }, { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { id: { type: "string" }, variants: { type: "array", items: VARIANT_SCHEMA }, framingRefit: REFIT_SCHEMA }, required: ["id", "variants"] } } }, required: ["items"] }] }, errors: { 400: "missing media id", 404: "media item not found or not ready" } },
     sync: { effect: "write", summary: "Start a sync job, or resume a paused/error/stale one", reads: [], writes: ["result"], output: JOB_SCHEMA, errors: { 409: "a fresh job is already running" } },
     resume: { effect: "write", summary: "Place and render any item left unfinished (a repair pass), then resume a paused/error/stale sync job, or no-op (for cron)", reads: [], writes: ["result"], output: { oneOf: [JOB_SCHEMA, { type: "null" }] }, errors: { 409: "images are shutting down" } },
     retryFailed: {
@@ -382,19 +435,23 @@ export default defineModule({
     removeMany: { effect: "write", summary: "Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge)", reads: ["result.ids"], writes: [] },
     hideMany: { effect: "write", summary: "Hide the variants of every id in result.ids (from media.trash or media.trashFolder): their public copies are removed and their paths are neither served, exported nor copied again until images.showMany, while rows and stored variants stay; raises no images.variantsChanged; with result.trashVersions (from the same steps), an id whose variants a later move already showed is left alone", reads: ["result.ids", "result.trashVersions?"], writes: [] },
     showMany: { effect: "write", summary: "Show the variants of every id in result.ids again (from media.restore) and write their public copies; raises no images.variantsChanged; with result.trashVersions, an id whose variants a later move already hid stays hidden", reads: ["result.ids", "result.trashVersions?"], writes: [] },
+    expectFraming: { effect: "read", summary: "Refuse a request without expectedUpdatedAt, the framing.updatedAt of the item as read (0 where nothing is stored), which a following images.setFraming compares. Place it before images.setFraming in a pipeline served over HTTP", reads: ["query"], writes: [], query: { expectedUpdatedAt: { type: "integer", minimum: 0, description: "framing.updatedAt of the item as last read, 0 where nothing is stored; a different stored version answers 409" } }, errors: { 400: "a request without expectedUpdatedAt" } },
+    importFraming: { effect: "write", summary: "Write the framing a transfer file holds for the item params.id, only where none is stored; another stored one stays and is named in the job's report (text-kept, field framing), and the step then ends the pipeline itself (200) with an empty answer, so no following step runs", reads: ["params.id", "payload", "transferJob?"], writes: ["result"], input: FRAMING_INPUT_SCHEMA, output: { type: "object", properties: { id: { type: "string" }, framing: SAVED_FRAMING_SCHEMA }, required: ["id", "framing"] }, terminalOutput: { type: "object", properties: {}, required: [], additionalProperties: false }, errors: { 400: "missing id, or an invalid focus or crop", 404: "media item not found, not ready, hidden or without variants" } },
+    reframe: { effect: "write", summary: "After the original of the item params.id was replaced: fit its stored framing to the new picture, narrowing or removing each crop that does not fit, raise its version and add framingRefit to the result when a crop changed. Place it behind media.replace; images.refresh does the same", reads: ["params.id", "result?"], writes: ["result.framingRefit?"], extendsOutput: { type: "object", properties: { framingRefit: REFIT_SCHEMA }, required: [] }, errors: { 400: "missing id" } },
     setFraming: {
       effect: "write",
-      summary: "Replace the framing of one media item (params.id): a focus rectangle and manual crops keyed by reduced ratio, normalised to 0..1 on the oriented original; an empty one removes it. Re-plans the item, so each cover size whose crop changes renders again at its path while the old variant keeps being served; raises images.variantsChanged when the focus changes",
+      summary: "Replace the framing of one media item (params.id): a focus rectangle and manual crops keyed by reduced ratio, normalised to 0..1 on the oriented original; an empty one removes it. With expectedUpdatedAt, a framing changed since it was read answers 409 and stays as it is, unless the request is what is stored already. Re-plans the item, so each cover size whose crop changes renders again at its path while the old variant keeps being served; raises images.variantsChanged when the focus changes",
       reads: ["params.id"],
       writes: ["result"],
       input: FRAMING_INPUT_SCHEMA,
-      output: { type: "object", properties: { id: { type: "string" }, framing: FRAMING_SCHEMA }, required: ["id", "framing"] },
-      errors: { 400: "missing id, or an invalid focus or crop", 404: "media item not found, not ready, hidden or without variants" },
+      query: { expectedUpdatedAt: { type: "integer", minimum: 0, description: "framing.updatedAt of the item as last read, 0 where nothing is stored; a different stored version answers 409" } },
+      output: { type: "object", properties: { id: { type: "string" }, framing: SAVED_FRAMING_SCHEMA }, required: ["id", "framing"] },
+      errors: { 400: "missing id or expectedUpdatedAt that is no non-negative integer, or an invalid focus or crop", 404: "media item not found, not ready, hidden or without variants", 409: "expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`, `0` where nothing is stored)" },
     },
     attach: {
       effect: "read",
       summary: "Add available, variants[], variantCounts, focus and framing to a media item or list (result.id or result.items); a variant whose path has no object yet is never listed, a hidden item lists no variants and is not available, and framing.ratios has one entry per ratio of the cover sizes",
-      reads: ["result"],
+      reads: ["result", "identity?"],
       writes: ["result.available?", "result.variants?", "result.variantCounts?", "result.focus?", "result.framing?"],
       extendsItems: { type: "object", properties: { available: { type: "boolean" }, variants: { type: "array", items: ATTACHED_VARIANT_SCHEMA }, variantCounts: VARIANT_COUNTS_SCHEMA, focus: { oneOf: [RECT_SCHEMA, { type: "null" }] }, framing: FRAMING_VIEW_SCHEMA }, required: ["available", "variants", "variantCounts", "focus", "framing"] },
     },

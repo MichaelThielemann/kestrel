@@ -79,6 +79,11 @@ function bytesFor(size: string, crop: PixelCrop | null, round: number): Uint8Arr
   return new TextEncoder().encode(`${size}|${crop === null ? "centre" : `${crop.left},${crop.top},${crop.width},${crop.height}`}|${round}`);
 }
 
+async function storedFramings(w: World): Promise<number> {
+  const rows = expectOk(await w.db.findMany<FramingRow>(FRAMING, {})).items;
+  return rows.filter((row) => row.focus !== null || Object.keys(row.crops).length > 0).length;
+}
+
 async function world(): Promise<World> {
   const blobs = memoryBlobs();
   const db = createFakePersistence();
@@ -154,11 +159,11 @@ describe("images/default images.setFraming", () => {
     const images = await w.open();
     expectOk(await images.generate("m1"));
     const framed = expectOk(await images.setFraming("m1", { focus: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 }, crops: { "1:1": { x: 0.2, y: 0, w: 0.6, h: 1 } } }));
-    expect(framed).toEqual({ id: "m1", framing: { focus: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 }, crops: { "1:1": { x: 0.2, y: 0, w: 0.6, h: 1 } } } });
+    expect(framed).toEqual({ id: "m1", framing: { focus: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 }, crops: { "1:1": { x: 0.2, y: 0, w: 0.6, h: 1 } }, updatedAt: 1000 } });
     const views = expectOk(await images.framingsOf(["m1", "unknown"]));
     expect(views.get("m1")).toMatchObject({ focus: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 }, crops: { "1:1": { x: 0.2, y: 0, w: 0.6, h: 1 } } });
     expect(views.get("m1")).toMatchObject({ width: 1000, height: 600 });
-    expect(views.get("unknown")).toEqual({ focus: null, crops: {}, width: null, height: null, ratios: [{ key: "16:9", sizes: ["wide-small", "wide-large"], manual: false, fits: true, crop: null }, { key: "1:1", sizes: ["square"], manual: false, fits: true, crop: null }] });
+    expect(views.get("unknown")).toEqual({ focus: null, crops: {}, width: null, height: null, ratios: [{ key: "16:9", sizes: ["wide-small", "wide-large"], manual: false, fits: true, crop: null }, { key: "1:1", sizes: ["square"], manual: false, fits: true, crop: null }], updatedAt: null });
     await images.close();
   });
 
@@ -182,7 +187,7 @@ describe("images/default images.setFraming", () => {
     expectOk(await images.setFraming("m1", { crops: { "1:1": { x: 0, y: 0, w: 0.6, h: 1 } } }));
     expect(expectOk(await images.framingsOf(["m1"])).get("m1")).toMatchObject({ focus: null, crops: { "1:1": { x: 0, y: 0, w: 0.6, h: 1 } } });
     expectOk(await images.setFraming("m1", {}));
-    expect(expectOk(await w.db.count(FRAMING, { mediaId: "m1" }))).toBe(0);
+    expect(await storedFramings(w)).toBe(0);
     await images.close();
   });
 
@@ -1498,7 +1503,7 @@ describe("images/default one writer per item across processes", () => {
     expectOk(await framing);
     await whenIdle(slow);
 
-    expect(expectOk(await w.db.count(FRAMING, {}))).toBe(0);
+    expect(await storedFramings(w)).toBe(0);
     const square = (await rowsBySize(w)).get("square")!;
     expect(square).toMatchObject({ state: "done", crop: "", renderedCrop: "" });
     expectSquarePath(other, square);
@@ -1541,7 +1546,7 @@ describe("images/default one writer per item across processes", () => {
     expectOk(await placing);
     await whenIdle(worker);
 
-    expect(expectOk(await w.db.count(FRAMING, {}))).toBe(0);
+    expect(await storedFramings(w)).toBe(0);
     expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "done", crop: "", renderedCrop: "" });
     expect(copyOf(w, "square.webp")).toContain("|centre|");
     for (const images of [editor, worker]) await images.close();

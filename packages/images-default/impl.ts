@@ -1,3 +1,4 @@
+import { isErr } from "@michaelthielemann/kestrel/result";
 import type { Config, Images, ImagesDeps } from "./types.ts";
 import { Runtime } from "./runtime.ts";
 import { prepareEnv } from "./setup.ts";
@@ -6,6 +7,8 @@ import { DEFAULT_LIMIT_INPUT_PIXELS } from "./generate.ts";
 export { COLLECTIONS, FRAMING, HIDDEN, ITEMS, JOBS, PRUNED, PRUNED_SCHEMA, RETIRED, RETIRED_SCHEMA, SIZES, VARIANTS, VARIANTS_SCHEMA } from "./collections.ts";
 export { IMAGE_FAILURE_CODES, type ImageFailureCode } from "./failureCodes.ts";
 export { DEFAULT_MAX_ATTEMPTS, DEFAULT_RENDER_TIMEOUT_MS } from "./helpers.ts";
+export type { FramingRefit } from "./refit.ts";
+export type { StampedFramingView } from "./framed.ts";
 export type { Config, VariantState, Variant, Retired, Pruned, Hidden, FramingRow, ItemLease, Job, FailedVariant, VariantCounts, ImagesStatus, VariantBlob, RetiredFailures, PublicSync, RunOptions, Images } from "./types.ts";
 
 export { DEFAULT_LIMIT_INPUT_PIXELS };
@@ -21,7 +24,13 @@ export async function createImages(config: Config, deps: ImagesDeps, now: () => 
     exists: rt.admin.exists,
     plan: rt.planning.planIds,
     generate: rt.runs.generate,
-    refresh: rt.runs.refresh,
+    refresh: async (mediaId, options = {}) => {
+      const refit = await rt.admin.reframe(mediaId);
+      if (isErr(refit)) return refit;
+      if (refit.value !== null) options.reframed?.(refit.value);
+      return rt.runs.refresh(mediaId, options);
+    },
+    reframe: rt.admin.reframe,
     sync: rt.admin.sync,
     resume: rt.admin.resume,
     retryFailed: rt.admin.retryFailed,

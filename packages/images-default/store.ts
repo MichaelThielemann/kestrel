@@ -7,9 +7,10 @@ import { errorData } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
 import type { FramingRow, Hidden, Owner, Retired, Variant, VariantCounts } from "./types.ts";
-import { cropOf, EVENT_CHUNK, fileOf, isEmptyFraming, PAGE, renderedCropOf, sizeNameOf, slotOf, VARIANTS_CHANGED } from "./helpers.ts";
+import { cropOf, EVENT_CHUNK, fileOf, FRAMING_ATTEMPTS, isEmptyFraming, PAGE, renderedCropOf, sameFraming, sizeNameOf, slotOf, VARIANTS_CHANGED } from "./helpers.ts";
 import { FRAMING, HIDDEN, RETIRED, VARIANTS } from "./collections.ts";
-import { type FramingView, framingView } from "./framed.ts";
+import { framingView, type StampedFramingView } from "./framed.ts";
+import { type FramingRefit, refitFraming } from "./refit.ts";
 import { EMPTY_FRAMING, formatCrop, type Framing, parseFraming } from "./framing.ts";
 import { eligible } from "./generate.ts";
 import { spec } from "./sizes.ts";
@@ -85,27 +86,54 @@ export function createStore(rt: Runtime) {
   async function readFraming(mediaId: string): Promise<Result<Framing | null, KestrelError>> {
     const found = await db.findOne<FramingRow>(FRAMING, { mediaId });
     if (isErr(found)) return found;
-    return ok(found.value === null ? null : storedFraming(found.value));
+    return ok(found.value === null || !isStored(found.value) ? null : storedFraming(found.value));
   }
 
-  async function writeFraming(mediaId: string, framing: Framing, width: number, height: number): Promise<Result<void, KestrelError>> {
-    if (isEmptyFraming(framing)) {
-      const removed = await db.deleteMany(FRAMING, { mediaId });
-      return isErr(removed) ? removed : ok(undefined);
-    }
-    const fields = { focus: framing.focus, crops: framing.crops, width, height, updatedAt: now() };
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+  const isStored = (row: FramingRow): boolean => !isEmptyFraming({ focus: row.focus, crops: row.crops });
+
+  async function writeFraming(mediaId: string, framing: Framing, width: number, height: number, expected?: number): Promise<Result<number | null, KestrelError>> {
+    const empty = isEmptyFraming(framing);
+    for (let attempt = 0; attempt < FRAMING_ATTEMPTS; attempt += 1) {
       const found = await db.findOne<FramingRow>(FRAMING, { mediaId });
       if (isErr(found)) return found;
-      if (found.value !== null) {
-        const updated = await db.updateOne<FramingRow>(FRAMING, found.value.id, fields);
-        return isErr(updated) ? updated : ok(undefined);
+      const row = found.value;
+      const previous = row !== null && isStored(row) ? storedFraming(row) : null;
+      const stamp = row !== null && isStored(row) ? row.updatedAt : 0;
+      const same = sameFraming(previous ?? EMPTY_FRAMING, framing);
+      if (expected !== undefined && !same && expected !== stamp) {
+        return err(failure("CONFLICT", `images: the framing of media/${mediaId} was changed since it was read, so nothing was stored`, { details: { reason: "stale", updatedAt: stamp } }));
       }
-      const created = await db.createOne<FramingRow>(FRAMING, { mediaId, ...fields });
-      if (!isErr(created)) return ok(undefined);
-      if (created.error.code !== "CONFLICT") return created;
+      if (same && (previous === null || (row?.width === width && row.height === height))) return ok(previous === null ? null : stamp);
+      const updatedAt = Math.max(now(), (row?.updatedAt ?? 0) + 1);
+      const fields = { focus: framing.focus, crops: framing.crops, width, height, updatedAt };
+      const written = empty ? null : updatedAt;
+      if (row === null) {
+        const created = await db.createOne<FramingRow>(FRAMING, { mediaId, ...fields });
+        if (!isErr(created)) return ok(written);
+        if (created.error.code !== "CONFLICT") return created;
+        continue;
+      }
+      const updated = await db.updateMany<FramingRow>(FRAMING, { id: row.id, updatedAt: row.updatedAt }, fields);
+      if (isErr(updated)) return updated;
+      if (updated.value > 0) return ok(written);
     }
-    return err(failure("TRANSIENT", `images: the framing of media/${mediaId} was not saved, because other calls wrote and removed it at the same time`));
+    return err(failure("TRANSIENT", `images: the framing of media/${mediaId} was not saved, because other calls changed it during each of ${FRAMING_ATTEMPTS} attempts`));
+  }
+
+  async function refitStored(mediaId: string, dims: { width: number; height: number } | null): Promise<Result<FramingRefit | null, KestrelError>> {
+    for (let attempt = 0; attempt < FRAMING_ATTEMPTS; attempt += 1) {
+      const found = await db.findOne<FramingRow>(FRAMING, { mediaId });
+      if (isErr(found)) return found;
+      const row = found.value;
+      if (row === null) return ok(null);
+      const refitted = dims === null ? null : refitFraming(storedFraming(row), dims.width, dims.height);
+      const changed = refitted !== null && refitted.refit.limited.length + refitted.refit.removed.length > 0;
+      const patch = { ...(changed ? { crops: refitted.framing.crops } : {}), ...(dims ?? {}), updatedAt: Math.max(now(), row.updatedAt + 1) };
+      const updated = await db.updateMany<FramingRow>(FRAMING, { id: row.id, updatedAt: row.updatedAt }, patch);
+      if (isErr(updated)) return updated;
+      if (updated.value > 0) return ok(changed ? refitted.refit : null);
+    }
+    return err(failure("TRANSIENT", `images: the framing of media/${mediaId} was not fitted to its original, because other calls changed it during each of ${FRAMING_ATTEMPTS} attempts`));
   }
 
   async function framingRowsOf(mediaIds: string[]): Promise<Result<Map<string, FramingRow>, KestrelError>> {
@@ -114,26 +142,26 @@ export function createStore(rt: Runtime) {
       const chunk = mediaIds.slice(i, i + EVENT_CHUNK);
       const page = await db.findMany<FramingRow>(FRAMING, { mediaId: { in: chunk } }, { limit: chunk.length });
       if (isErr(page)) return page;
-      for (const row of page.value.items) stored.set(row.mediaId, row);
+      for (const row of page.value.items) if (isStored(row)) stored.set(row.mediaId, row);
     }
     return ok(stored);
   }
 
-  async function framingsOf(mediaIds: string[], rows?: ReadonlyMap<string, Variant[]>): Promise<Result<Map<string, FramingView>, KestrelError>> {
+  async function framingsOf(mediaIds: string[], rows?: ReadonlyMap<string, Variant[]>): Promise<Result<Map<string, StampedFramingView>, KestrelError>> {
     const read = await framingRowsOf(mediaIds);
     if (isErr(read)) return read;
     const stored = read.value;
     const planned = rows === undefined ? await variantsOf(mediaIds.filter((id) => !stored.has(id))) : ok(rows);
     if (isErr(planned)) return planned;
-    const views = new Map<string, FramingView>();
+    const views = new Map<string, StampedFramingView>();
     for (const id of mediaIds) {
       const row = stored.get(id);
       if (row !== undefined) {
-        views.set(id, framingView(storedFraming(row), state.effective, row.width, row.height));
+        views.set(id, { ...framingView(storedFraming(row), state.effective, row.width, row.height), updatedAt: row.updatedAt });
         continue;
       }
       const sized = (planned.value.get(id) ?? []).find((variant) => (variant.originalWidth ?? 0) > 0 && (variant.originalHeight ?? 0) > 0);
-      views.set(id, framingView(EMPTY_FRAMING, state.effective, sized?.originalWidth ?? 0, sized?.originalHeight ?? 0));
+      views.set(id, { ...framingView(EMPTY_FRAMING, state.effective, sized?.originalWidth ?? 0, sized?.originalHeight ?? 0), updatedAt: null });
     }
     return ok(views);
   }
@@ -236,5 +264,5 @@ export function createStore(rt: Runtime) {
     return ok(counts);
   }
 
-  return { currentVariants, raiseVariantsChanged, eachRow, storedSizeNames, readMedia, isHidden, hiddenAmong, readFraming, writeFraming, framingsOf, markHidden, eachMediaFile, rowsOfItem, ownerOf, variantsOf, variantCounts };
+  return { currentVariants, raiseVariantsChanged, eachRow, storedSizeNames, readMedia, isHidden, hiddenAmong, readFraming, writeFraming, refitStored, framingsOf, markHidden, eachMediaFile, rowsOfItem, ownerOf, variantsOf, variantCounts };
 }

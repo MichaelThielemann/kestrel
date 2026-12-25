@@ -37,8 +37,8 @@ section and later are checked against the rule reference.
   write (`transfer.recordCheck:importCheck,foundRefs`), `content.planImport` takes `origin=new` for a create and
   `completeWhen=true` where the save pipeline runs neither `workflow.guard` nor `content.complete`, and an import creates
   with `content.createWithId:<type>?origin=import`. `transfer.recordWrite` follows every `content.createWithId`,
-  `content.update` and `content.set` of an import pipeline. `media.importTexts` takes the place of `media.update`, and
-  `media.expectTexts` is left out. A project that calls `deriveTransferPipelines` changes nothing;
+  `content.update` and `content.set` of an import pipeline. `media.importTexts` takes the place of `media.update` and
+  `images.importFraming` that of `images.setFraming`, and `media.expectTexts` and `images.expectFraming` are left out. A project that calls `deriveTransferPipelines` changes nothing;
   one that does not calls it, or copies the derived list out of the boot message. See `docs/upgrading.md` § Import
   pipelines written by hand.
   Upgrade rule: none, by hand
@@ -775,6 +775,11 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `images-default`: saving a focus or crop against the version that was read. `images.attach` gives a signed-in reader
+  `framing.updatedAt`, a save whose content is stored already succeeds, and an import of a transfer file keeps a framing
+  somebody set meanwhile and reports it as `text-kept`. After the original of a picture was replaced, `images.refresh`
+  and the new step `images.reframe` narrow each stored crop that does not fit the new picture, or remove it, name them
+  in `framingRefit` and raise the version.
 - `contracts`: the helpers `helpers/jobs.steps`, `helpers/jobs.advancing`, `helpers/jobs.hold`, `helpers/jobs.entries` and
   `helpers/jobs.pipelines`, for a module that works through the entries of stored jobs, each entry in a run of its own: one
   pass over the running jobs at a time, a job held by one process, an entry raised, claimed, ended and released, and
@@ -1590,6 +1595,12 @@ section and later are checked against the rule reference.
   of it refuses a change of `alt`, `title` or `description` without the parameter, so that no editor replaces a text
   nobody has seen; a rename, a move and a change of the provenance pass. `update` of the `./impl` entry takes
   `{ expectedUpdatedAt }` as its fourth argument.
+- `images-default`: `images.setFraming` takes `?expectedUpdatedAt=`, the `framing.updatedAt` of the item as read (`0`
+  where nothing is stored), and answers 409 with `details: { reason: "stale", updatedAt }` when the framing changed
+  since. The new step `images.expectFraming` in front of it refuses a request without the parameter. `setFraming` of the
+  `./impl` entry takes `{ expectedUpdatedAt }` as its third argument and answers `framing` with `updatedAt`,
+  `framingsOf` answers `updatedAt` too, and `Images` gains `reframe`. A reset keeps the row in `images_framing`, empty.
+  Upgrade rule: none, by hand
 - `media-default`: the new step `media.importTexts` writes the texts of a transfer file only where the item has none and
   reports every other one as `text-kept`.
 

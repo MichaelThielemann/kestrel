@@ -24,6 +24,12 @@ export interface FramingView extends Framing {
   ratios: FramingRatio[];
 }
 
+/** A {@link FramingView} with the version of the stored framing. */
+export interface StampedFramingView extends FramingView {
+  /** When the stored framing was written, a number that rises with every change; `null` where nothing is stored. */
+  updatedAt: number | null;
+}
+
 function knownDimensions(ow: number, oh: number): boolean {
   return Number.isInteger(ow) && Number.isInteger(oh) && ow >= 1 && oh >= 1;
 }

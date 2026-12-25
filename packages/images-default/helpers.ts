@@ -112,6 +112,14 @@ export function sameRect(a: Rect | null, b: Rect | null): boolean {
   return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 }
 
+/** How often a write of a framing reads it again when another call changed it in between. */
+export const FRAMING_ATTEMPTS = 20;
+
+export function sameFraming(a: Framing, b: Framing): boolean {
+  const keys = Object.keys(a.crops);
+  return sameRect(a.focus, b.focus) && keys.length === Object.keys(b.crops).length && keys.every((key) => sameRect(a.crops[key] ?? null, b.crops[key] ?? null));
+}
+
 export function isEmptyFraming(framing: Framing): boolean {
   return framing.focus === null && Object.keys(framing.crops).length === 0;
 }

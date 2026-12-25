@@ -120,7 +120,7 @@ row of a declared size planned with another spec than the size now has and untou
 (`NOT_FOUND` for an id `media@1` does not report as ready, except in a run an event started), `images.prune` (`VALIDATION` for a name that is still declared or
 has neither variants nor retired paths; deletes the variants with their paths), `images.readStatus`, `images.remove`
 (`VALIDATION` without an id), `images.removeMany` (after `media.listFolderItems` or
-`media.removeFolder`, reads `result.ids`), `images.setFraming` (see "Focus and crop"),
+`media.removeFolder`, reads `result.ids`), `images.setFraming`, `images.expectFraming`, `images.importFraming` and `images.reframe` (see "Focus and crop" and "Replaced originals"),
 `images.attach` (adds `available`, `variants[]`, `variantCounts`, `focus` and `framing` to `result`;
 each `variants[]` entry is `{ size, width, height, format, bytes, state, path, crop }`, where `crop`
 names the part of the original its bytes show, see "Focus and crop"), `images.serve` (binary; `VALIDATION` without id/file, `NOT_FOUND`
@@ -261,7 +261,8 @@ the framing. It answers `VALIDATION` for an unknown field, a value outside 0..1,
 reaches past the image, a crop without width or height, a key that is not reduced (`"32:18"`), more
 than 64 crops, or a crop whose pixel ratio on the oriented original differs from its key by more
 than 2%; and `NOT_FOUND` for an id `media@1` does not report as ready, an item that is not an image
-with variants (see `ELIGIBLE`) and a hidden item. It answers `{ id, framing }`. The write and the
+with variants (see `ELIGIBLE`) and a hidden item. It answers `{ id, framing }`, `framing` with its new
+`updatedAt`. The write and the
 re-planning of the item run in the item's own section, after a placement or render of the item
 already under way in this process. When the focus differs from the stored one, it raises
 `images.variantsChanged` for the item at once, since pages read `focus` from `images.attach` even
@@ -271,6 +272,21 @@ width and height, and leaves the old variant there; a pipeline renders them by r
 `images.generate` after it, as `setMediaFraming` in `examples/minimal` does. A size added later is
 placed with the item's framing. When re-planning fails after the framing was stored,
 `images.setFraming` answers the error and plans and renders the item again in the background.
+
+#### Saving against the version that was read
+
+`framing.updatedAt` is the version of the stored framing: a number that rises with every change, also within one
+millisecond and after a reset, or `null` where nothing is stored. `images.attach` gives it to a signed-in reader
+only, and `images.setFraming` answers it for what is stored after the call. Send it back as
+`?expectedUpdatedAt=`, `0` for `null`: the comparison and the write are one statement, and a framing changed since
+answers `409` with `details: { reason: "stale", updatedAt }` (`0` where nothing is stored) and stays as it is, also
+for a reset. A save whose content is stored already succeeds, so a repeated request is no conflict. Without the
+parameter the framing is replaced whatever is stored; `images.expectFraming` in front of `images.setFraming`
+refuses such a request with `400`. A reset keeps the row in `images_framing` with an empty framing, for its version.
+
+An import of a transfer file runs `images.importFraming` in place of `images.setFraming`: it writes the framing of
+the file only where none is stored. Another stored one stays, and the report names it as `text-kept` with the field
+`framing`.
 
 Until the new render is at the path, the origin and the public copy serve the old variant, never the
 original's bytes. Once it is there, `variants[].path` ends in a new `?v=<token>`, and
@@ -411,6 +427,14 @@ apply the rule on its own. Published pages are rebuilt on `images.variantsChange
 whenever an entry's `crop` or `?v=` changes.
 
 ## Replaced originals
+
+A stored framing belongs to the picture it was set on. `images.refresh` and `images.reframe` (`params.id`) bring it
+to the new one: they take the new dimensions, raise `framing.updatedAt`, so that an editor opened before the
+replacement gets a conflict, and keep the focus, which is relative to the picture. A crop whose pixel ratio no
+longer matches its key is narrowed to the new picture, around its centre and with its area as far as it fits, and
+one the picture has no room for is removed. The result then has `framingRefit: { limited, removed }` with the ratio
+keys. Where the replacement is answered by the request itself, put `images.reframe` behind `media.replace`; a
+refresh that an event runs finds the framing fitted.
 
 `media.replace` of `media-default` (with `replaceOriginals`) puts new bytes under the id of an item, so the planned
 rows and the renders no longer describe its original. `images.refresh` (id from params/payload/event, or `ids`, the
@@ -860,7 +884,8 @@ A build that bundles these libraries is subject to those licences when it is pas
 | `images.listSizes` | Effective sizes (defaults/config merged with the sizes registered in this process) | – | `result` | – | object[] | – | – | no |
 | `images.plan` | Decide every effective size's format, extension, dimensions and path for one media item (id from params.id or payload.id), or for each id in payload.ids, and make its public copies answer with the original's bytes; never renders | – | `result` | { id?: string \| null, ids?: string[], … } | object | 400 missing media id | – | no |
 | `images.generate` | Generate variants for one media item (id from params.id or payload.id), or for each id in payload.ids (unknown ids are skipped). A run an event started leaves out an unknown id given alone too, with result.items empty | – | `result` | { id?: string \| null, ids?: string[], … } | object | 400 missing media id; 404 media item not found or not ready | – | no |
-| `images.refresh` | Plan the variants of one media item (id from params.id or payload.id), or of each id in payload.ids (unknown ids are skipped), again from its original's current bytes and render them again at their paths: for an item whose original was replaced, so dimensions, crops and every rendered size follow the new bytes. An item without variants gets them as images.generate gives them. A run an event started leaves out an unknown id given alone too, with result.items empty | – | `result` | { id?: string \| null, ids?: string[], … } | object | 400 missing media id; 404 media item not found or not ready | – | no |
+| `images.refresh` | Plan the variants of one media item (id from params.id or payload.id), or of each id in payload.ids (unknown ids are skipped), again from its original's current bytes and render them again at their paths: for an item whose original was replaced, so dimensions, crops and every rendered size follow the new bytes. A stored framing is fitted to the new picture as images.reframe does. An item without variants gets them as images.generate gives them. A run an event started leaves out an unknown id given alone too, with result.items empty | – | `result` | { id?: string \| null, ids?: string[], … } | object | 400 missing media id; 404 media item not found or not ready | – | no |
+| `images.reframe` | After the original of the item params.id was replaced: fit its stored framing to the new picture, narrowing or removing each crop that does not fit, raise its version and add framingRefit to the result when a crop changed. Place it behind media.replace; images.refresh does the same | `params.id`, `result?` | `result.framingRefit?` | – | { framingRefit?: object, … } | 400 missing id | – | no |
 | `images.sync` | Start a sync job, or resume a paused/error/stale one | – | `result` | – | { id: string, state: "running" \| "paused" \| "done" \| "error", total: number, done: number, failed: number, cursor: string, startedAt: number, updatedAt: number, finishedAt: number \| null, error: string \| null, reason?: string \| null, … } | 409 a fresh job is already running | – | no |
 | `images.resume` | Place and render any item left unfinished (a repair pass), then resume a paused/error/stale sync job, or no-op (for cron) | – | `result` | – | object \| null | 409 images are shutting down | – | no |
 | `images.retryFailed` | Put every variant that gave up after maxAttempts back to pending with a fresh attempt budget – all of them, or one media item's (id from params.id or payload.id) – and start the work that regenerates them. A run an event started retries nothing for an unknown id | – | `result` | { id?: string } | { variants: number, media: number, job: object \| null, … } | 404 media item not found or not ready; 409 images are shutting down | – | no |
@@ -870,8 +895,10 @@ A build that bundles these libraries is subject to those licences when it is pas
 | `images.removeMany` | Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge) | `result.ids` | – | – | – | – | – | no |
 | `images.hideMany` | Hide the variants of every id in result.ids (from media.trash or media.trashFolder): their public copies are removed and their paths are neither served, exported nor copied again until images.showMany, while rows and stored variants stay; raises no images.variantsChanged; with result.trashVersions (from the same steps), an id whose variants a later move already showed is left alone | `result.ids`, `result.trashVersions?` | – | – | – | – | – | no |
 | `images.showMany` | Show the variants of every id in result.ids again (from media.restore) and write their public copies; raises no images.variantsChanged; with result.trashVersions, an id whose variants a later move already hid stays hidden | `result.ids`, `result.trashVersions?` | – | – | – | – | – | no |
-| `images.setFraming` | Replace the framing of one media item (params.id): a focus rectangle and manual crops keyed by reduced ratio, normalised to 0..1 on the oriented original; an empty one removes it. Re-plans the item, so each cover size whose crop changes renders again at its path while the old variant keeps being served; raises images.variantsChanged when the focus changes | `params.id` | `result` | { focus?: object \| null, crops?: object } | { id: string, framing: object, … } | 400 missing id, or an invalid focus or crop; 404 media item not found, not ready, hidden or without variants | – | no |
-| `images.attach` | Add available, variants[], variantCounts, focus and framing to a media item or list (result.id or result.items); a variant whose path has no object yet is never listed, a hidden item lists no variants and is not available, and framing.ratios has one entry per ratio of the cover sizes | `result` | `result.available?`, `result.variants?`, `result.variantCounts?`, `result.focus?`, `result.framing?` | – | { available: boolean, variants: object[], variantCounts: object, focus: object \| null, framing: object, … } | – | – | no |
+| `images.setFraming` | Replace the framing of one media item (params.id): a focus rectangle and manual crops keyed by reduced ratio, normalised to 0..1 on the oriented original; an empty one removes it. With expectedUpdatedAt, a framing changed since it was read answers 409 and stays as it is, unless the request is what is stored already. Re-plans the item, so each cover size whose crop changes renders again at its path while the old variant keeps being served; raises images.variantsChanged when the focus changes | `params.id` | `result` | { focus?: object \| null, crops?: object } ?expectedUpdatedAt: integer | { id: string, framing: object, … } | 400 missing id or expectedUpdatedAt that is no non-negative integer, or an invalid focus or crop; 404 media item not found, not ready, hidden or without variants; 409 expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`, `0` where nothing is stored) | – | no |
+| `images.expectFraming` | Refuse a request without expectedUpdatedAt, the framing.updatedAt of the item as read (0 where nothing is stored), which a following images.setFraming compares. Place it before images.setFraming in a pipeline served over HTTP | `query` | – | ?expectedUpdatedAt: integer | – | 400 a request without expectedUpdatedAt | – | no |
+| `images.importFraming` | Write the framing a transfer file holds for the item params.id, only where none is stored; another stored one stays and is named in the job's report (text-kept, field framing), and the step then ends the pipeline itself (200) with an empty answer, so no following step runs | `params.id`, `payload`, `transferJob?` | `result` | { focus?: object \| null, crops?: object } | { id: string, framing: object, … } (ends: {  }) | 400 missing id, or an invalid focus or crop; 404 media item not found, not ready, hidden or without variants | – | no |
+| `images.attach` | Add available, variants[], variantCounts, focus and framing to a media item or list (result.id or result.items); a variant whose path has no object yet is never listed, a hidden item lists no variants and is not available, and framing.ratios has one entry per ratio of the cover sizes | `result`, `identity?` | `result.available?`, `result.variants?`, `result.variantCounts?`, `result.focus?`, `result.framing?` | – | { available: boolean, variants: object[], variantCounts: object, focus: object \| null, framing: object, … } | – | – | no |
 | `images.serve` | The variant at its public URL (params.id, params.file), or the original's bytes when no render is at that path yet; x-kestrel-variant: original marks the fallback | `params.id`, `params.file` | `result` | – | – | 400 missing id or file; 404 media item not found, not ready or hidden, or the file is neither a current nor a retired size | – | no |
 | `images.syncPublic` | Reconcile the public copies of every ready item's variants and retired paths with the stored rows: place missing sizes, write missing or mismatched copies, and remove copies of deleted or hidden items and foreign files (adds _publicVariants: { written, removed, planned, missing } to the result) | – | `result._publicVariants` | – | { _publicVariants: object, … } | – | – | no |
 | `images.export:<arg>` | Copy every done variant of a ready, not hidden media item to <arg>/<folder>/<filename>.<size>.<ext> | – | `result.variants` | – | { variants: object, … } | – | – | no |

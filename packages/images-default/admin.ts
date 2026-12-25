@@ -200,7 +200,17 @@ export function createAdmin(rt: Runtime) {
     });
   };
 
-  const setFraming: Images["setFraming"] = async (mediaId, input) => {
+  const reframe: Images["reframe"] = async (mediaId) => {
+    const media = await rt.store.readMedia(mediaId);
+    if (isErr(media)) return media;
+    if (media.value === null || !eligible(media.value.contentType)) return ok(null);
+    const dims = await rt.planning.originalDimensions(media.value);
+    if (isErr(dims)) return dims;
+    const known = dims.value?.decodable === true ? { width: dims.value.ow, height: dims.value.oh } : null;
+    return rt.store.refitStored(mediaId, known);
+  };
+
+  const setFraming: Images["setFraming"] = async (mediaId, input, options = {}) => {
     const media = await rt.store.readMedia(mediaId);
     if (isErr(media)) return media;
     const notFound = (): Result<never, KestrelError> => err(failure("NOT_FOUND", `images: media/${mediaId} not found`));
@@ -219,6 +229,7 @@ export function createAdmin(rt: Runtime) {
     if (!parsed.ok) return err(failure("VALIDATION", `images: ${parsed.error}`));
     const framing = parsed.value;
     let stored = false;
+    let updatedAt: number | null = null;
     const store = async (): Promise<Result<boolean, KestrelError>> => {
       const still = await rt.store.readMedia(mediaId);
       if (isErr(still)) return still;
@@ -228,32 +239,33 @@ export function createAdmin(rt: Runtime) {
       if (hiddenMeanwhile.value) return notFound();
       const previous = await rt.store.readFraming(mediaId);
       if (isErr(previous)) return previous;
-      const written = await rt.store.writeFraming(mediaId, framing, ow, oh);
+      const written = await rt.store.writeFraming(mediaId, framing, ow, oh, options.expectedUpdatedAt);
       if (isErr(written)) return written;
+      updatedAt = written.value;
       stored = true;
       return ok(!sameRect(previous.value?.focus ?? null, framing.focus));
     };
-    const answer = { id: mediaId, framing };
+    const answer = () => ({ id: mediaId, framing: { ...framing, updatedAt } });
     const saved = await rt.leases.withItem(
       mediaId,
-      async (lease): Promise<Result<{ id: string; framing: Framing }, KestrelError>> => {
+      async (lease): Promise<Result<{ id: string; framing: Framing & { updatedAt: number | null } }, KestrelError>> => {
         const focusChanged = await store();
         if (isErr(focusChanged)) return focusChanged;
         const planned = await rt.planning.planItem(mediaId, lease);
         if (planned.ok && planned.value.changed) rt.store.raiseVariantsChanged([mediaId]);
         else if (focusChanged.value) rt.store.raiseVariantsChanged([mediaId]);
-        return isErr(planned) ? planned : ok(answer);
+        return isErr(planned) ? planned : ok(answer());
       },
       async () => {
         const focusChanged = await store();
         if (isErr(focusChanged)) return focusChanged;
         if (focusChanged.value) rt.store.raiseVariantsChanged([mediaId]);
-        return ok(answer);
+        return ok(answer());
       },
     );
     if (isErr(saved) && stored) rt.leases.schedulePlacement(mediaId);
     return saved;
   };
 
-  return { register, sizes, exists, sync, resume, retryFailed, prune, status, remove, setFraming };
+  return { register, sizes, exists, sync, resume, retryFailed, prune, status, remove, setFraming, reframe };
 }

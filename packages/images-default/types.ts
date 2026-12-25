@@ -8,7 +8,8 @@ import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import type { Result } from "@michaelthielemann/kestrel/result";
 import type { z } from "zod";
-import type { FramingView } from "./framed.ts";
+import type { StampedFramingView } from "./framed.ts";
+import type { FramingRefit } from "./refit.ts";
 import type { Framing, Rect } from "./framing.ts";
 import type { Renderer } from "./generate.ts";
 import type { Decoder } from "./session.ts";
@@ -76,7 +77,7 @@ export interface Hidden extends Document {
   updatedAt: number;
 }
 
-/** The framing of one media item, with the oriented dimensions of the original it was set on. */
+/** The framing of one media item, with the oriented dimensions of the original it was last set or fitted to; a row without focus and crops is a reset one, kept for its `updatedAt`. */
 export interface FramingRow extends Document {
   mediaId: string;
   focus: Rect | null;
@@ -164,6 +165,8 @@ export interface PublicSync {
 export interface RunOptions {
   /** Whether an HTTP request waits for the answer. Its run waits ahead of the others, and while no slot is free the call leaves the run to the background and answers the stored rows, those still to render as `pending`. */
   fromRequest?: boolean;
+  /** Told what {@link Images.refresh} changed of the stored framing, when the new original made it change. */
+  reframed?: (refit: FramingRefit) => void;
 }
 
 export interface Images extends ImageVariants {
@@ -173,7 +176,7 @@ export interface Images extends ImageVariants {
   plan(mediaIds: string[]): Promise<Result<void, KestrelError>>;
   /** Renders the sizes of an item that wait for it, once a slot is free (see `renderConcurrency`). */
   generate(mediaId: string, options?: RunOptions): Promise<Result<Variant[], KestrelError>>;
-  /** Plans the stored rows of an item again from its original's current bytes (dimensions, crops, public placeholders) and renders every variant again at its path; for an original whose bytes were replaced. An item without rows is rendered as `generate` does. */
+  /** Fits the stored framing to the original as {@link Images.reframe} does, plans the stored rows of an item again from its original's current bytes (dimensions, crops, public placeholders) and renders every variant again at its path; for an original whose bytes were replaced. An item without rows is rendered as `generate` does. */
   refresh(mediaId: string, options?: RunOptions): Promise<Result<Variant[], KestrelError>>;
   sync(): Promise<Result<Job, KestrelError>>;
   resume(): Promise<Result<Job | null, KestrelError>>;
@@ -196,10 +199,12 @@ export interface Images extends ImageVariants {
   show(mediaIds: string[], versions?: Readonly<Record<string, number>>): Promise<Result<void, KestrelError>>;
   /** The ids among `mediaIds` that are hidden. */
   hidden(mediaIds: string[]): Promise<Result<Set<string>, KestrelError>>;
-  /** Replaces the framing of an eligible, ready, not hidden item (`NOT_FOUND` otherwise; `VALIDATION` for an invalid one, see `parseFraming`) and re-plans the item: each `cover` size whose crop changes renders again at its path. An empty framing removes the stored one. */
-  setFraming(mediaId: string, input: unknown): Promise<Result<{ id: string; framing: Framing }, KestrelError>>;
+  /** Replaces the framing of an eligible, ready, not hidden item (`NOT_FOUND` otherwise; `VALIDATION` for an invalid one, see `parseFraming`; `CONFLICT` with `details` `{ reason: "stale", updatedAt }` when `expectedUpdatedAt` names another version than the stored one, `0` for none, and the content differs) and re-plans the item: each `cover` size whose crop changes renders again at its path. An empty framing removes the stored one. */
+  setFraming(mediaId: string, input: unknown, options?: { expectedUpdatedAt?: number }): Promise<Result<{ id: string; framing: Framing & { updatedAt: number | null } }, KestrelError>>;
+  /** For a replaced original: brings the stored dimensions to the new picture, narrows each crop that does not fit it to the picture or removes it, and raises the stamp. `null` when no crop changed. */
+  reframe(mediaId: string): Promise<Result<FramingRefit | null, KestrelError>>;
   /** The framing of each id with one entry per ratio of the effective `cover` sizes; an id without a stored framing gets the empty one. */
-  framingsOf(mediaIds: string[]): Promise<Result<Map<string, FramingView>, KestrelError>>;
+  framingsOf(mediaIds: string[]): Promise<Result<Map<string, StampedFramingView>, KestrelError>>;
   attach(kestrel: AttachContext): void;
   /** Starts no further render, sync job or repair. A render under way finishes; one that waits ends without an attempt, and its request stays on the item for {@link Images.resume}. */
   quiesce(): void;

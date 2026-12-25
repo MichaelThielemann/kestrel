@@ -48,6 +48,7 @@ export const OBJECT_BINDING_REGISTRY: Record<string, ObjectBindingDisposition> =
 
   [key("images/default", "serve")]: { kind: "test", file: "images-default/module.test.ts", title: "serve: does not return another media item's variant for the same size name" },
   [key("images/default", "setFraming")]: { kind: "waiver", reason: "the input schema is the framing of the item params.id names: rectangles and ratio keys, no id of another object." },
+  [key("images/default", "importFraming")]: { kind: "waiver", reason: "the input schema is the framing of the item params.id names: rectangles and ratio keys, no id of another object." },
   [key("media/default", "replace")]: { kind: "test", file: "media-default/replace.test.ts", title: "replace: leaves another item's bytes and row untouched" },
   [key("media/default", "serve")]: { kind: "test", file: "media-default/module.test.ts", title: "serve: does not return another media item's file for a different name" },
 
