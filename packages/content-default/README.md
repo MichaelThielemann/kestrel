@@ -341,7 +341,8 @@ With `origin=trash` the write takes the document and the language from the entry
 was stored: neither a required field without a value, for example one the model requires only since the delete, nor
 `completeWhen` refuses it. An unknown field, a value of the wrong type or shape, a unique value another document holds and a
 taken id are refused as in every write, and the entry then stays in the trash. Boot refuses `origin=trash` in a pipeline
-without `content.loadTrash:<type>` before it.
+without `content.loadTrash:<type>` before it. A step that checks the fields against a schema decides for itself:
+`validate.check:<type>.<field>?origin=trash` of `validate-jsonschema` passes a value over a bound the field has since.
 With `content.complete:<type>?<field>=<live>&initial=<state>&origin=trash` before the write, an entry with an empty
 required field comes back in the state `initial` and the answer names the gaps (see **Required fields of live content**).
 A restored locale is not confirmed as up to date: `content.dropTrash` puts back the change stamps the locale held when it

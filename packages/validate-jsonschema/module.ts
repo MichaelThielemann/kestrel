@@ -5,6 +5,7 @@ import { VALIDATE } from "@michaelthielemann/kestrel-contracts/validate";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { ok } from "@michaelthielemann/kestrel/result";
+import { checkStoredWiring, checkArgument } from "./argument.ts";
 import { createValidator, type Validator } from "./impl.ts";
 
 export const configSchema = z
@@ -15,6 +16,11 @@ export const configSchema = z
     watch: z.boolean().default(false),
   })
   .strict();
+
+function summaryOf(arg: string): string {
+  const { target, stored } = checkArgument(arg);
+  return `Validate payload field ${target} against its JSON Schema${stored ? ", whose bounds refuse nothing here, since an entry of the trash was stored already" : ""}`;
+}
 
 export default defineModule({
   name: "validate/jsonschema",
@@ -27,6 +33,10 @@ export default defineModule({
   },
 
   teardown: (v) => v.close(),
+
+  attach: (_v, kestrel) => {
+    checkStoredWiring(kestrel.describe());
+  },
 
   steps: (v) => ({
     sanitize: stepFactory((target: string) => {
@@ -42,12 +52,13 @@ export default defineModule({
       if (typeof value !== "string") return ok(ctx);
       return ok({ ...ctx, payload: { ...ctx.payload, [field]: v.sanitizeHtml(value) } });
     }),
-    check: stepFactory((target: string) => {
+    check: stepFactory((arg: string) => {
+      const { target, field, stored } = checkArgument(arg);
       if (!v.targets().includes(target)) throw new Error(`validate.check: no schema configured for "${target}"`);
-      const field = target.slice(target.indexOf(".") + 1);
+      const inspect = stored ? v.storedInspector(target) : (value: unknown) => v.inspect(target, value);
       return async (ctx: Context) => {
         if (!(field in ctx.payload) || ctx.payload[field] === null) return ok(ctx);
-        const result = v.inspect(target, ctx.payload[field]);
+        const result = inspect(ctx.payload[field]);
         if (result.ok) return ok(ctx);
         const message = `${target}: ${result.problems.map((p) => `${p.path} ${p.message}`).join("; ")}`;
         const details: Record<string, unknown> = { problems: result.problems };
@@ -62,6 +73,6 @@ export default defineModule({
   describe: () => ({
     sanitize: (target: string) => ({ effect: "none" as const, summary: `Sanitize HTML at format:"html" positions of payload field ${target}`, reads: [], writes: [`payload.${target.slice(target.indexOf(".") + 1)}?`], input: { type: "object", additionalProperties: true } }),
     sanitizeHtml: (field: string) => ({ effect: "none" as const, summary: `Sanitize the HTML payload field ${field}`, reads: [], writes: [`payload.${field}?`], input: { type: "object", additionalProperties: true } }),
-    check: (target: string) => ({ effect: "none" as const, summary: `Validate payload field ${target} against its JSON Schema`, reads: [], writes: [], input: { type: "object", additionalProperties: true }, errors: { 400: "schema violation (path and message per problem, and the properties the schema does not allow)" } }),
+    check: (arg: string) => ({ effect: "none" as const, summary: summaryOf(arg), reads: [], writes: [], input: { type: "object", additionalProperties: true }, errors: { 400: "schema violation (path and message per problem, and the properties the schema does not allow)" } }),
   }),
 });

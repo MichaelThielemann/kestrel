@@ -25,12 +25,20 @@ used by the editor for UX and by Kestrel for enforcement.
 Besides the formats of `ajv-formats` the check knows `html` (accepts any string, marks the positions
 `validate.sanitize` rewrites) and `timezone` (a string that names an IANA time zone as the running Node's
 `Intl.DateTimeFormat` accepts it, aliases included, a UTC offset such as `+02:00` and a name spelled in another case than `Europe/Berlin` refused).
-Every keyword is evaluated on every path that runs the step, so a bound in a schema (`maxLength`, `minimum`,
+Every keyword is evaluated on every path that runs the step without `origin=trash`, so a bound in a schema (`maxLength`, `minimum`,
 `maximum`, `maxItems`) also holds when a revision is restored and when a derived import or check pipeline of
 `transfer-default` writes an entry: a stored value above the bound is refused with the target (`pages.score`) in
 the message and, for a problem at the field's root, in `details.fields`, never skipped silently. The import report
-marks such an entry `invalid` in the check pass and names the field in its failure. A schema that wraps its type in
-`anyOf` with a `null` branch reports the problem of the null branch (`must be null`) next to the real one; write
+marks such an entry `invalid` in the check pass and names the field in its failure.
+A restore from the trash undoes a delete, so there `validate.check:<type>.<field>?origin=trash` passes a value outside a
+bound of its schema. The bounds are `minLength`, `maxLength`, `minimum`, `maximum`, `exclusiveMinimum`,
+`exclusiveMaximum`, `multipleOf`, `minItems`, `maxItems`, `minProperties` and `maxProperties`, at any depth, and
+`integer` accepts any number. Everything else refuses as in a save: another type, a missing or unknown property, an
+unknown block, `enum`, `const`, `pattern`, `format`, `uniqueItems`, `x-kestrel-ascending`, `maxDepth` and `maxNodes`. A
+bound inside `if`, `not`, `contains` or `propertyNames` decides which rule applies and counts as before. The restored
+value is stored content like any other: the next save that carries the field is judged by its bounds. Boot refuses
+`origin=trash` in a pipeline without `content.loadTrash:<type>` before it, and any other argument.
+A schema that wraps its type in `anyOf` with a `null` branch reports the problem of the null branch (`must be null`) next to the real one; write
 `"type": ["string", "null"]` to get one problem per violation.
 `validate.sanitize:<type>.<field>` rewrites strings at schema positions marked `format: "html"`
 through an allowlist (`HTML_ALLOWLIST` in `sanitize.ts`: text/list/table tags, `a[href|title|target|rel]`,

@@ -618,6 +618,10 @@ atomic group, and give `content.requireRestorable` the same `initial` and `addre
 The document then comes back as a draft, and the answer names what is missing in `_incomplete`. Restore its translations
 and publish it. With `requireTranslatedFields: false` on the route nothing changes, and `address` stays out.
 
+In the same pipelines, write each `validate.check:<type>.<field>` as `validate.check:<type>.<field>?origin=trash`. Without
+it, an entry over a bound its field has now, such as `maxLength` or `maxItems`, is refused at every attempt and is deleted
+for good when its time in the trash is over.
+
 ### Required fields when a document goes live
 
 `workflow-default` refuses every transition into the live state while a required field is empty, with `409` and the code

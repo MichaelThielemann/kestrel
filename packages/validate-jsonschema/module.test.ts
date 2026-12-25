@@ -131,9 +131,9 @@ describe("validate/jsonschema steps: configured field bounds", () => {
     "pages.tags": { type: ["array", "null"], items: { type: "string" }, maxItems: 2 },
   };
 
-  async function check(target: string, value: unknown) {
+  async function check(arg: string, value: unknown, target = arg) {
     const validator = await makeInstance(schemas);
-    return runPipeline(pipeline(`validate.check:${target}`), { body: { [target.slice("pages.".length)]: value } }, { modules: [{ module, instance: validator }] });
+    return runPipeline(pipeline(`validate.check:${arg}`), { body: { [target.slice("pages.".length)]: value } }, { modules: [{ module, instance: validator }] });
   }
 
   it("refuses a text longer than maxLength and names the field in the message and in details.fields", async () => {
@@ -162,5 +162,17 @@ describe("validate/jsonschema steps: configured field bounds", () => {
     expect(refused.details).toMatchObject({ fields: [{ field: "tags", message: "must NOT have more than 2 items" }] });
     expect((await check("pages.tags", ["a", "b"])).status).toBe(200);
     expect((await check("pages.tags", null)).status).toBe(200);
+  });
+
+  it("passes a stored value over a bound with origin=trash, and refuses one of another type", async () => {
+    for (const [target, value] of [["pages.title", "too long"], ["pages.score", 11], ["pages.tags", ["a", "b", "c"]]] as const) {
+      expect((await check(`${target}?origin=trash`, value, target)).status, target).toBe(200);
+    }
+    const refused = await check("pages.tags?origin=trash", ["a", "b", 3], "pages.tags");
+    expect(refused).toMatchObject({ status: 400, code: "VALIDATION", details: { problems: [{ path: "/2", message: "must be string" }] } });
+  });
+
+  it("names the schema and not the argument when none is configured", async () => {
+    await expect(check("pages.lead?origin=trash", "text", "pages.lead")).rejects.toThrow('no schema configured for "pages.lead"');
   });
 });

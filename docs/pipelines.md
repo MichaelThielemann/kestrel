@@ -1167,6 +1167,12 @@ plain save never restores anything and never sets it. The same channel carries w
 to leave out — `restoreReport` — which `revisions.reportRestore` optionally reads (`restoreReport?`)
 and adds to the finished result, last because only there is the response shape settled.
 
+A restore from the trash uses the same chain with one difference: it undoes a delete, so its steps judge the entry as
+something stored already. `content.complete`, `content.createWithId`, `content.update`, `workflow.guard` and
+`validate.check` take `origin=trash` for that, each behind `content.loadTrash`. An empty required field and a value over a
+bound its field has since do not keep the entry in the trash; a dangling reference, an unknown block, a taken address and
+a missing permission do.
+
 ### Replaying a file of many entries
 
 `transfer-default` applies the same rule to a whole file. For each route it derives from the project's save pipeline an

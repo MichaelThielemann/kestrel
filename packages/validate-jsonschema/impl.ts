@@ -1,14 +1,16 @@
 import { watch as fsWatch } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
-import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
+import { Ajv2020, type ErrorObject, type ValidateFunction } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { Problem, Validate, Validation } from "@michaelthielemann/kestrel-contracts/validate";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
+import { withoutBounds } from "./bounds.ts";
 import { compileWithGaps, type CompiledWithGaps } from "./gaps.ts";
 import { compilePattern, PatternError, schemaPatterns, unfollowedRefs } from "./patterns.ts";
+import { isNode, targetOf, unescapePointer, type Node } from "./pointer.ts";
 import { addRulesKeyword } from "./rules.ts";
 import { sanitize, sanitizeBySchema } from "./sanitize.ts";
 
@@ -33,6 +35,8 @@ export interface Inspection extends Validation {
 
 export interface Validator extends Validate, Completeness {
   inspect(target: string, value: unknown): Inspection;
+  /** The check of a value that is stored already, such as one the trash brings back: `inspect`, but a bound of the schema refuses nothing. Throws when the schema does not compile without its bounds. */
+  storedInspector(target: string): (value: unknown) => Inspection;
   sanitize(target: string, value: unknown): unknown;
   sanitizeHtml(html: string): string;
   close(): void;
@@ -77,10 +81,6 @@ function format(errors: ErrorObject[] | null | undefined): Problem[] {
   return [{ path: "/", message: ambiguous ? "does not match the schema: more than one alternative of oneOf matches" : "does not match the schema: cause unknown; compare the value with the schema" }];
 }
 
-function unescapePointer(segment: string): string {
-  return segment.replaceAll("~1", "/").replaceAll("~0", "~");
-}
-
 function inAlternative(root: unknown, schemaPath: string): boolean {
   let node = root;
   const segments = schemaPath.replace(/^#\/?/, "").split("/").filter((segment) => segment !== "").map(unescapePointer);
@@ -103,18 +103,11 @@ function unknownPropertiesOf(errors: ErrorObject[] | null | undefined, root: unk
   return [...found.values()];
 }
 
-type Node = Record<string, unknown>;
-
-function isNode(value: unknown): value is Node {
-  return typeof value === "object" && value !== null;
-}
-
 function resolveLocal(root: Node, node: unknown): Node | undefined {
   if (!isNode(node)) return undefined;
   const ref = node.$ref;
   if (typeof ref !== "string") return node;
-  if (!ref.startsWith("#/")) return undefined;
-  return boundaryCast<Node | undefined>(ref.slice(2).split("/").reduce<unknown>((o, k) => (isNode(o) ? o[k] : undefined), root), "json");
+  return boundaryCast<Node | undefined>(targetOf(root, ref), "json");
 }
 
 export function withDiscriminators(schema: unknown): unknown {
@@ -223,6 +216,7 @@ function newAjv(): Ajv2020 {
 
 interface Compiled extends CompiledWithGaps {
   schema: Record<string, unknown>;
+  unbounded: () => ValidateFunction;
 }
 
 function checkPatterns(schema: Record<string, unknown>): void {
@@ -235,16 +229,21 @@ function checkPatterns(schema: Record<string, unknown>): void {
   }
 }
 
-function compileSchema(schema: Record<string, unknown>): Compiled {
-  checkPatterns(schema);
+function compileChecked(schema: Record<string, unknown>): CompiledWithGaps {
   try {
-    return { schema, ...compileWithGaps(newAjv(), boundaryCast<object>(withDiscriminators(schema), "json")) };
+    return compileWithGaps(newAjv(), boundaryCast<object>(withDiscriminators(schema), "json"));
   } catch (err) {
     if (!(err instanceof PatternError)) throw err;
     const refs = unfollowedRefs(schema);
     const place = refs.length === 0 ? "" : `; the $ref at ${refs.join(", ")} cannot be followed to say where it stands; refer by a JSON pointer such as #/$defs/name`;
     throw new Error(`the pattern ${JSON.stringify(err.pattern)} does not compile: ${err.message}; write it in RE2 syntax${place}`, { cause: err });
   }
+}
+
+function compileSchema(schema: Record<string, unknown>): Compiled {
+  checkPatterns(schema);
+  let unbounded: ValidateFunction | undefined;
+  return { schema, ...compileChecked(schema), unbounded: () => (unbounded ??= compileChecked(withoutBounds(schema)).fn) };
 }
 
 async function loadSchema(path: string): Promise<Compiled> {
@@ -347,8 +346,7 @@ export async function createValidator(config: Config, root: string, logger: Logg
     return found;
   }
 
-  function inspect(target: string, value: unknown): Inspection {
-    const { fn } = compiledFor(target);
+  function inspect(target: string, value: unknown, fn = compiledFor(target).fn): Inspection {
     const size = measure(value);
     if (size.depth > config.maxDepth) return { ok: false, problems: [{ path: "/", message: `nesting deeper than ${config.maxDepth}` }], unknownProperties: [] };
     if (size.nodes > config.maxNodes) return { ok: false, problems: [{ path: "/", message: `more than ${config.maxNodes} nodes` }], unknownProperties: [] };
@@ -363,7 +361,14 @@ export async function createValidator(config: Config, root: string, logger: Logg
       return sanitizeBySchema(schema, schema, value);
     },
     sanitizeHtml: sanitize,
-    inspect,
+    inspect: (target, value) => inspect(target, value),
+    storedInspector(target) {
+      compiledFor(target).unbounded();
+      return (value) => {
+        const judged = inspect(target, value);
+        return judged.ok ? judged : inspect(target, value, compiledFor(target).unbounded());
+      };
+    },
     check(target, value) {
       const { ok, problems } = inspect(target, value);
       return { ok, problems };

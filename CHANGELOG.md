@@ -1317,6 +1317,11 @@ section and later are checked against the rule reference.
   list on a companion, and the boot warning for a delete without `revisions.remove` accepts `content.trash`; a
   pipeline that runs `content.purgeTrash` for a recorded collection without `revisions.removeTrashed` boots with the
   warning `write-without-revision`.
+- `validate-jsonschema`: `validate.check:<type>.<field>?origin=trash` checks an entry the trash brings back. A value over a
+  bound of its schema passes, such as `maxLength`, `maximum` or `maxItems`, also inside a block, and `integer` accepts any
+  number; type, structure, allowed values, `pattern` and `format` are checked as in a save. Boot refuses it in a pipeline
+  without `content.loadTrash:<type>` before it. A restore pipeline a project wrote itself needs the argument, see
+  `docs/upgrading.md` § Restoring published documents from the trash.
 - `core`, `openapi`: a step description may list in `requiredQuery` the parameters of its `query` a run must carry.
   The runner answers a run without one with `VALIDATION` before the step, with
   `details.problems: [{ path: "$.<name>", message: "is required" }]`, and the OpenAPI output marks the parameter
@@ -1796,7 +1801,7 @@ section and later are checked against the rule reference.
 - `validate-jsonschema`, `revisions-default`, `transfer-default`: the README of `validate-jsonschema` states that the bounds a
   schema sets (`maxLength`, `minimum`, `maximum`, `maxItems`) hold on every path that runs `validate.check`, a restore of a
   stored revision and a derived import or check pipeline included, and that a stored value above one is refused with the
-  field in the message, never skipped. Tests cover the restore and the import.
+  field in the message, never skipped. Only `origin=trash` leaves them out. Tests cover the restore and the import.
 - `authn-single`, `authn-multi`: `describe()` declares the claims of the identity that `login` returns: `roles` (a list of
   strings) for `authn-single`, `username` and `roles` for `authn-multi`, all required. Further claims stay allowed.
 - `upgrade`: the info rule `delivery/dependents` also names a pipeline that runs `delivery.checkBuild` without

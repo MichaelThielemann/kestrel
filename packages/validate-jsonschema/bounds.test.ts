@@ -1,0 +1,133 @@
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { checkBoot } from "@michaelthielemann/kestrel";
+import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
+import { defineModule } from "@michaelthielemann/kestrel/defineModule";
+import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
+import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import { ok } from "@michaelthielemann/kestrel/result";
+import { checkArgument } from "./argument.ts";
+import { createValidator, type Inspection } from "./impl.ts";
+import module from "./module.ts";
+
+type Schema = Record<string, unknown>;
+
+async function judged(schema: Schema, value: unknown): Promise<{ input: Inspection; stored: Inspection }> {
+  const validator = await createValidator({ schemas: { "docs.field": schema }, maxDepth: 5, maxNodes: 20 }, process.cwd(), silentLogger);
+  return { input: validator.inspect("docs.field", value), stored: validator.storedInspector("docs.field")(value) };
+}
+
+const block = { oneOf: [{ $ref: "#/$defs/quote" }], $defs: { quote: { type: "object", properties: { type: { const: "quote" }, text: { anyOf: [{ type: "string", maxLength: 3 }, { type: "null" }] } }, required: ["type"], additionalProperties: false } } };
+
+describe("a stored value under the bounds of its schema", () => {
+  it.each<[string, Schema, unknown]>([
+    ["maxLength", { type: ["string", "null"], maxLength: 2 }, "long"],
+    ["minLength", { type: "string", minLength: 9 }, "short"],
+    ["maximum", { type: "number", maximum: 2 }, 3],
+    ["minimum", { type: "number", minimum: 2 }, 1],
+    ["exclusiveMaximum", { type: "number", exclusiveMaximum: 2 }, 2],
+    ["exclusiveMinimum", { type: "number", exclusiveMinimum: 2 }, 2],
+    ["multipleOf", { type: "number", multipleOf: 5 }, 7],
+    ["maxItems", { type: "array", maxItems: 1 }, [1, 2]],
+    ["minItems", { type: "array", minItems: 3 }, [1, 2]],
+    ["maxProperties", { type: "object", maxProperties: 1 }, { a: 1, b: 2 }],
+    ["minProperties", { type: "object", minProperties: 1 }, {}],
+    ["a whole number", { type: ["integer", "null"] }, 1.5],
+    ["a bound in the entries of a list", { type: "array", items: { type: "string", maxLength: 2 } }, ["long"]],
+    ["a bound in an object", { type: "object", properties: { a: { type: "object", additionalProperties: { type: "string", maxLength: 2 } } } }, { a: { b: "long" } }],
+    ["a bound in allOf", { allOf: [{ type: "string" }, { maxLength: 2 }] }, "long"],
+    ["a bound behind a condition", { type: "array", if: { minItems: 1 }, then: { minItems: 3 } }, [1]],
+    ["a bound in the branch of a union by type", block, { type: "quote", text: "long" }],
+    ["a bound on a property named like a keyword", { type: "object", properties: { contains: { type: "string", maxLength: 2 }, maxLength: { type: "string", maxLength: 2 } } }, { contains: "long", maxLength: "long" }],
+  ])("passes one that breaks %s, which refuses it as input", async (_name, schema, value) => {
+    const { input, stored } = await judged(schema, value);
+    expect(input.ok).toBe(false);
+    expect(stored).toEqual({ ok: true, problems: [], unknownProperties: [] });
+  });
+
+  it.each<[string, Schema, unknown]>([
+    ["another type", { type: "string", maxLength: 2 }, 5],
+    ["a text for a whole number", { type: "integer" }, "1"],
+    ["a missing member", { type: "object", required: ["a"] }, {}],
+    ["an unknown property", { type: "object", properties: { a: { type: "string" } }, additionalProperties: false }, { b: 1 }],
+    ["an unknown type of a union", block, { type: "gone" }],
+    ["a value that is not offered", { type: "string", enum: ["a"] }, "b"],
+    ["a pattern", { type: "string", pattern: "^https:", maxLength: 2 }, "script:"],
+    ["a format", { type: "string", format: "timezone", maxLength: 2 }, "Nowhere"],
+    ["entries that are the same", { type: "array", uniqueItems: true, maxItems: 1 }, [1, 1]],
+    ["an order", { type: "object", "x-kestrel-ascending": ["from", "to"] }, { from: 2, to: 1 }],
+    ["not", { type: "string", not: { minLength: 3 } }, "long"],
+    ["contains", { type: "array", contains: { type: "number", minimum: 5 } }, [1]],
+    ["more nesting than the module takes", { type: "array" }, [[[[[[1]]]]]]],
+    ["more nodes than the module takes", { type: "array", maxItems: 1 }, Array.from({ length: 30 }, () => 1)],
+  ])("refuses one for %s as input is refused", async (_name, schema, value) => {
+    const { input, stored } = await judged(schema, value);
+    expect(input.ok).toBe(false);
+    expect(stored.ok).toBe(false);
+  });
+
+  it("names only what still refuses it", async () => {
+    const schema = { type: "object", properties: { text: { type: "string", maxLength: 2 }, size: { type: "number" } }, additionalProperties: false };
+    const { input, stored } = await judged(schema, { text: "long", size: "big", old: 1 });
+    expect(input.problems.map(({ path }) => path).sort()).toEqual(["/", "/size", "/text"]);
+    expect(stored).toEqual({ ok: false, problems: [{ path: "/", message: 'unexpected property "old"' }, { path: "/size", message: "must be number" }], unknownProperties: [{ path: "/", property: "old" }] });
+  });
+
+  it("keeps a bound that decides which rule applies, also behind a $ref", async () => {
+    const ordered = { type: "object", properties: { amount: { type: "number" }, reason: { type: "string" } }, if: { properties: { amount: { minimum: 10 } }, required: ["amount"] }, then: { required: ["reason"] } };
+    expect((await judged(ordered, { amount: 3 })).stored.ok).toBe(true);
+    expect((await judged(ordered, { amount: 12 })).stored.ok).toBe(false);
+    const shared = { ...ordered, if: { properties: { amount: { $ref: "#/$defs/much~1more" } }, required: ["amount"] }, $defs: { "much/more": { $ref: "#/$defs/ten" }, ten: { minimum: 10 } } };
+    expect((await judged(shared, { amount: 3 })).stored.ok).toBe(true);
+    expect((await judged(shared, { amount: 12 })).stored.ok).toBe(false);
+  });
+
+  it("passes what passes as input where only a bound tells the alternatives apart", async () => {
+    const schema = { oneOf: [{ type: "number", maximum: 5 }, { type: "number", minimum: 10 }] };
+    const { input, stored } = await judged(schema, 3);
+    expect(input.ok).toBe(true);
+    expect(stored.ok).toBe(true);
+  });
+});
+
+describe("validate.check with origin=trash", () => {
+  const entries = defineModule({
+    name: "content/entries",
+    provides: [],
+    requires: [],
+    configSchema: z.object({}).strict(),
+    setup: async () => ({}),
+    steps: () => ({ loadTrash: stepFactory(() => async (ctx: Context) => ok(ctx)) }),
+    describe: () => ({ loadTrash: () => ({ summary: "an entry of the trash", reads: [], writes: ["payload"] }) }),
+  });
+
+  async function problemsOf(...steps: string[]): Promise<string> {
+    const { errors } = await checkBoot(
+      {
+        config: { modules: [{ use: "./content" }, { use: "./validate", config: { schemas: { "docs.field": { type: "string", maxLength: 2 } } } }], triggers: [], http: null },
+        modules: { "./content": entries, "./validate": module },
+        pipelines: [definePipeline({ name: "restoreDoc", steps })],
+        logger: silentLogger,
+      },
+      { setup: "all" },
+    );
+    return errors.map((error) => error.reason).join("\n");
+  }
+
+  it("takes no other argument", () => {
+    for (const arg of ["docs.field?origin=import", "docs.field?origin=trash&strict=true", "docs.field?bounds=false", "docs.field?"]) expect(() => checkArgument(arg), arg).toThrow("after the field it takes origin=trash");
+  });
+
+  it("stops the boot in a pipeline that loads no entry of the trash of that type before it", async () => {
+    const refusal = 'pipeline "restoreDoc" runs validate.check:docs.field?origin=trash without content.loadTrash:docs before it';
+    expect(await problemsOf("validate.check:docs.field?origin=trash")).toContain(refusal);
+    expect(await problemsOf("content.loadTrash:pages?kind=document", "validate.check:docs.field?origin=trash")).toContain(refusal);
+    expect(await problemsOf("validate.check:docs.field?origin=trash", "content.loadTrash:docs")).toContain(refusal);
+    expect(await problemsOf("content.loadTrash:docs?kind=document", "validate.check:docs.field?origin=trash")).toBe("");
+    expect(await problemsOf("validate.check:docs.field")).toBe("");
+  });
+
+  it("stops the boot for another argument", async () => {
+    expect(await problemsOf("content.loadTrash:docs", "validate.check:docs.field?origin=import")).toContain("validate.check:docs.field?origin=import: after the field it takes origin=trash");
+  });
+});
