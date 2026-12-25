@@ -261,7 +261,15 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
     const found = await missingStagedFiles(db, blobs, config.prefix, row.id);
     if (isErr(found)) return found.error;
     if (found.value === null) return null;
-    return (await fail(row, row.phase, found.value)) ?? failure("CONFLICT", `transfer/default: ${found.value.message}`, { details: { reason: found.value.reason }, hint: UPLOAD_AGAIN_HINT });
+    const failed = await fail(row, row.phase, found.value);
+    if (failed !== null) return failed;
+    const after = await db.findOne<JobRow>(JOBS, { id: row.id });
+    if (isErr(after)) return after.error;
+    if (after.value?.failure?.reason !== found.value.reason) {
+      const changed = await changedMeanwhile(db, row.id, "this request changed nothing");
+      if (isErr(changed)) return changed.error;
+    }
+    return failure("CONFLICT", `transfer/default: ${found.value.message}`, { details: { reason: found.value.reason }, hint: UPLOAD_AGAIN_HINT });
   };
 
   const control = createControl(config, { db, now, logger: deps.logger, removeParts, failWithoutFiles });

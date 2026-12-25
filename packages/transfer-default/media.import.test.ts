@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { zipSync, type Zippable } from "fflate";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { boot as bootKestrel, defineModule, type Kestrel } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -334,6 +334,34 @@ describe("transfer/default media import", () => {
     const checked = await kestrel.run("checkTransfer", { trigger: http, headers: as, params: { id }, body: { mode: "migration" } });
     expect(checked.status).toBe(409);
     expect(record((await kestrel.run("readJob", { trigger: http, headers: as, params: { id } })).result)).toMatchObject({ phase: "failed", failure: { reason: "file-missing" } });
+  });
+
+  it("does not say that nothing was imported when another request started the import meanwhile", async () => {
+    const kestrel = await boot();
+    const { as, id } = await prepareFile(kestrel);
+    const confirm = () => kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: {} });
+    const list = stored.list.bind(stored);
+    vi.spyOn(stored, "list").mockImplementationOnce(async (prefix) => {
+      expect((await confirm()).status).toBe(200);
+      await withoutTransferFiles();
+      return list(prefix);
+    });
+    const late = await confirm();
+    expect(late).toMatchObject({ status: 409, code: "CONFLICT", details: { reason: "phase", phase: "importing" } });
+    expect(record((await kestrel.run("readJob", { trigger: http, headers: as, params: { id } })).result)).toMatchObject({ phase: "importing", failure: null });
+  });
+
+  it("answers a second request with the same cause when both found the files missing", async () => {
+    const kestrel = await boot();
+    const { as, id } = await prepareFile(kestrel);
+    const confirm = () => kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: {} });
+    await withoutTransferFiles();
+    const list = stored.list.bind(stored);
+    vi.spyOn(stored, "list").mockImplementationOnce(async (prefix) => {
+      expect((await confirm()).status).toBe(409);
+      return list(prefix);
+    });
+    expect(await confirm()).toMatchObject({ status: 409, details: { reason: "file-missing" } });
   });
 
   it("names the missing file at the entry when the import was already running", async () => {
