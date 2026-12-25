@@ -85,8 +85,8 @@ A start is refused with a `details.reason` of its own per cause (`BULK_REQUEST_R
 ## A job while it runs
 
 `bulk.job` answers the counts (`total`, `done`, `failed`, `open`), the `state`, one page of the failed entries and one of the
-entries without an outcome. A failed entry carries the code, the message and the details the single action would have
-answered. `state`, `action`, `selection.kind` and the codes are open lists: a client treats a value it does not know as
+entries without an outcome. A failed entry carries the `code`, the `message`, the `step` and the `details` the single action would
+have answered; `step` is absent when no step refused it, such as for a lost run. `state`, `action`, `selection.kind` and the codes are open lists: a client treats a value it does not know as
 neutral.
 
 - **There is no transaction over the job.** What was done stays when a later entry fails or the job is cancelled.

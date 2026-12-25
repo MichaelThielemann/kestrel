@@ -27,7 +27,7 @@ export function stopOf(event: RunEndEvent, facts: PipelineFacts | undefined): Bu
 
 /** The failure of an entry as the run answered it. */
 export function failureOf(event: RunEndEvent): EntryFailure {
-  return { code: event.code ?? String(event.status), message: event.message ?? `the run ended with status ${event.status} and named no cause`, ...(event.details === undefined ? {} : { details: event.details }), ...(event.status >= 500 ? { runId: event.runId } : {}) };
+  return { code: event.code ?? String(event.status), message: event.message ?? `the run ended with status ${event.status} and named no cause`, ...(event.step === undefined ? {} : { step: event.step }), ...(event.details === undefined ? {} : { details: event.details }), ...(event.status >= 500 ? { runId: event.runId } : {}) };
 }
 
 /** The failure of an entry whose change was made before a later step failed, so that it is not made again; `left` names what that run did not carry out. */
@@ -36,7 +36,7 @@ export function madeAlready(event: RunEndEvent, left = event.step ?? "the failed
 }
 
 /** The failure of an entry whose job was stored without the version its action compares now. */
-export function versionMissing(): Required<Omit<EntryFailure, "runId">> {
+export function versionMissing(): Required<Omit<EntryFailure, "runId" | "step">> {
   const reason: BulkEntryReason = "version-missing";
   return { code: "VALIDATION", message: "the job was stored without the updatedAt the entry was read with, which the action compares with the stored one before it writes, so nothing was written", details: { reason }, fix: "select the entry anew and start the action again" };
 }

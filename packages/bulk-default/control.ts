@@ -44,7 +44,7 @@ export interface BulkJob {
   expiresAt?: number;
 }
 
-/** Why one entry failed: the code, message and details its single action would have answered. */
+/** Why one entry failed: the code, message, step and details its single action would have answered. */
 export interface BulkFailure extends EntryFailure {
   id: string;
   /** Whether `bulk.retry` tries the entry again. */

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { bootSite, stopSites, type Site } from "./__fixtures__/site.ts";
 
 afterEach(stopSites);
@@ -44,7 +45,7 @@ describe.each(["direct", "queue"] as const)("a bulk job with events-%s", (delive
     expect(await site.page(other.id)).toBeNull();
   });
 
-  it("reports a refused entry with the code, the message and the details the single action answers", async () => {
+  it("reports a refused entry with the code, the message, the step and the details the single action answers", async () => {
     const site = await bootSite({ delivery });
     const [target] = await site.addPages(["Target"]);
     if (target === undefined) throw new Error("a page");
@@ -52,9 +53,18 @@ describe.each(["direct", "queue"] as const)("a bulk job with events-%s", (delive
     const single = await site.run("deletePage", "owner", { params: { id: target.id } });
     const { id } = await site.start("startDeletePages", "owner", [target]);
     const job = await site.until("owner", id, "finished");
-    expect(single.status).toBe(409);
-    expect(job.failures.items).toEqual([{ id: target.id, code: single.code, message: single.error, details: single.details, retryable: false }]);
+    expect(single).toMatchObject({ status: 409, step: "references.guard:pages" });
+    expect(job.failures.items).toEqual([{ id: target.id, code: single.code, message: single.error, step: single.step, details: single.details, retryable: false }]);
     expect((await site.entryRows(id))[0]?.attempts).toBe(1);
+  });
+
+  it("shows a failure that was stored without its step", async () => {
+    const site = await bootSite({ delivery });
+    const { id } = await site.start("startPublishPages", "owner", await site.addPages(["One"]));
+    await site.until("owner", id, "finished");
+    const failed = { code: "CONFLICT", message: "changed since it was read" };
+    expectOk(await site.kestrel.contracts.get(PERSISTENCE).updateMany("bulk_entries", { jobId: id }, { state: "failed", failure: failed }));
+    expect((await site.job("owner", id)).failures.items).toEqual([{ id: expect.any(String) as unknown, ...failed, retryable: false }]);
   });
 
   it("deletes documents that refer to each other whatever order they were selected in", async () => {
@@ -156,7 +166,7 @@ describe.each(["direct", "queue"] as const)("a bulk job with events-%s", (delive
     const { id } = await site.start("startPublishPages", "owner", pages);
     const job = await site.until("owner", id, "finished");
     expect(tries).toBe(3);
-    expect(job).toMatchObject({ done: 1, failed: 1, retryable: 1, failures: { items: [{ id: pages[0]?.id, code: "TRANSIENT", message: "the store is busy", retryable: true, runId: expect.any(String) as unknown }] } });
+    expect(job).toMatchObject({ done: 1, failed: 1, retryable: 1, failures: { items: [{ id: pages[0]?.id, code: "TRANSIENT", message: "the store is busy", step: "test.hook:before", retryable: true, runId: expect.any(String) as unknown }] } });
     isBusy = false;
     expect(await site.answered("retryBulkJob", "owner", { params: { id } })).toMatchObject({ state: "running", failed: 0, open: 1 });
     expect(await site.until("owner", id, "finished")).toMatchObject({ done: 2, failed: 0 });
@@ -173,7 +183,7 @@ describe.each(["direct", "queue"] as const)("a bulk job with events-%s", (delive
     };
     const { id } = await site.start("startPublishPages", "owner", pages);
     const job = await site.until("owner", id, "finished");
-    expect(job.failures.items).toEqual([{ id: pages[0]?.id, code: "TRANSIENT", message: "the store is busy", fix: expect.stringContaining("the change is stored") as unknown, retryable: false, runId: expect.any(String) as unknown }]);
+    expect(job.failures.items).toEqual([{ id: pages[0]?.id, code: "TRANSIENT", message: "the store is busy", step: "test.hook:after", fix: expect.stringContaining("the change is stored") as unknown, retryable: false, runId: expect.any(String) as unknown }]);
     expect(job).toMatchObject({ done: 0, failed: 1, retryable: 0 });
     expect(writes).toBe(1);
     expect(await statuses(site, pages)).toEqual(["published"]);

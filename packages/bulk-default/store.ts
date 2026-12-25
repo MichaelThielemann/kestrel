@@ -77,6 +77,8 @@ export const JOBS_INDEXES: readonly (readonly string[])[] = [["userId", "created
 export interface EntryFailure {
   code: string;
   message: string;
+  /** The step that refused the entry, as the error answer of a request names it; absent for a failure the module itself found and for a run that failed outside every step. */
+  step?: string;
   details?: Record<string, unknown>;
   /** What to do, for a failure the module itself found. */
   fix?: string;
