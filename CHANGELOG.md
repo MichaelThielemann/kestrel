@@ -796,15 +796,18 @@ section and later are checked against the rule reference.
   in `framingRefit` and raise the version.
 - `kestrel-ops`, `kestrel-upgrade`, `kestrel-cli`: backup, status, restore and update learn from the modules of the project
   where the site keeps its files. A host plugin names the parts of the blob store in the new `blobAreas` of its `ops` hook,
-  each with its prefix, its role (`replica`, `originals`, `delivery`, `derived` or `transient`) and the module, or in
-  `blobAreasProblem` why it could not. `replicaPrefix`, `mediaPrefix`, `deliveryPrefix` and `derivedPrefixes` in
+  each with its prefix, its role (`replica`, `originals`, `delivery`, `derived` or `transient`) and the module, and in
+  `blobAreasProblem` why it could not name all of them. A prefix without `/` at its end stands for one file, unless `rest`, a
+  regular expression, says what may follow it. `replicaPrefix`, `mediaPrefix`, `deliveryPrefix` and `derivedPrefixes` in
   `kestrel.environments.json` are optional now, and a file that lets the modules name them needs this version or later. A
   place that nobody names ends the command with exit 2; the message names the setting and the reason.
 - `kestrel-ops`: a backup also holds the files under `storage.prefix` that no setting and no module names. They were missing in
   every backup without a word. Files of a role the tool does not know and files in no area count as stored
   content: `status` and `backup create` name their number, size and place, the manifest lists them in `stored`, their copies
   lie under `stored/` of the backup location, `restore --backup` and a rollback put missing ones back, and no command
-  deletes one. A restore replaces a changed one only when its `pre-restore` backup holds the present version. The new
+  deletes one. A restore replaces a changed one only when its `pre-restore` backup holds the present version. One that
+  cannot be read ends `backup create` and a deploy (`stored-file-uncopied`), but never a restore or a rollback: these go on, and
+  a warning, the journal and the manifest of the `pre-restore` backup name it. The new
   `app.foreignPrefixes` names what another system writes into the same bucket, which every command leaves alone.
 - `kestrel-ops`: `status` prints where the replica, the originals and the public site are, and `status --json` has them in
   `areas` and the other stored files in `stored`. The manifest of a backup records `areas`, and `backup create` and the gate of
@@ -1644,7 +1647,8 @@ section and later are checked against the rule reference.
 
 - `kestrel-ops`: the gate of a deploy records the places of the files in the journal, and `update rollback`, `abort`, `accept`,
   `resume`, `verify` and `cleanup` take them from there, whatever `kestrel.environments.json` or the modules name by then. A run
-  whose journal has none uses the settings.
+  whose journal has none uses the settings. Prefixes of the settings that lie inside each other no longer end these commands
+  with exit 2.
 - `kestrel-cli`: `kestrel status`, `backup prune` and every form of `restore` load the project's host plugin. When it is
   refused, fails or is built for another kestrel, they go on with the prefixes of `kestrel.environments.json` and name the
   reason.
@@ -1876,7 +1880,8 @@ section and later are checked against the rule reference.
 ### Fixed
 
 - `kestrel-ops`: a command refused with `another run holds the lock` when the listing of the store showed the start of a
-  finished run before its release. It looks a second time after a short wait before it refuses.
+  finished run before its release. It looks a second time after a short wait, and goes on only when that listing shows the
+  release of every lock the first one showed as held.
 - `blobstore-filesystem`: `remove` and `move` keep an emptied directory directly below the root, such as `media/`,
   so the owner and the permissions somebody set on it stay. It was deleted with its last file, and the next
   upload created it with the user mask, open to the group or everybody again. Emptied directories further down are

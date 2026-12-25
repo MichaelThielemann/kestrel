@@ -120,8 +120,9 @@ from.
 - `backups.prefix` is the backup location; `backups.storage` puts it in another bucket. It must lie outside
   every app prefix and outside anything served publicly: a backup holds the whole database, password hashes
   and second factors included. The app prefixes must not lie inside each other either. While either rule is
-  broken, every command but `status` and `backup list` stops with exit 2 before it writes anything, and
-  `status` lists the problem. `maxAgeHours` (a positive whole number, not set by default) is how old the newest
+  broken, `backup`, `restore`, `update prepare` and `update deploy` stop with exit 2 before they write anything,
+  `backup list` excepted, and `status` lists the problem. The commands that continue or end an update run take the places
+  from its journal and go on. `maxAgeHours` (a positive whole number, not set by default) is how old the newest
   verified backup may get before `status` reports a problem. Give the app's credentials an explicit deny on the
   location; `status` reports `protected from the app: yes` only when a delete with them is refused.
   `retention` holds the counts of backups `prune` keeps per kind and the optional `maxAgeDays` (a positive whole
@@ -178,7 +179,11 @@ from.
 
 ### Where the files are
 A module that stores files names the parts of the blob store it writes, from its own configuration. The project's host
-plugin collects them in `blobAreas` of its `ops` hook, each with a prefix, a role and the module:
+plugin collects them in `blobAreas` of its `ops` hook, each with a prefix, a role and the module. A prefix that ends with
+`/` stands for every file under it, any other one for the one file of that name, so `redirects.json` does not cover
+`redirects.json.old`. An area may add `rest`, a regular expression that what follows the prefix has to match as a whole:
+`backup-blobstore` names the versions and checksums of its copy that way, and `.*` makes a prefix without `/` stand for
+every file that begins with it.
 
 | Role | Files | In a backup | `restore --backup` | `update rollback` | `update cleanup` |
 |---|---|---|---|---|---|
@@ -215,7 +220,19 @@ A project whose configuration does not load cannot name its areas. The settings 
 and a place without a setting ends the command. So an emergency restore works from a broken project: enter the three
 prefixes, which `areas` in the `manifest.json` of the newest backup names. `update rollback`, `abort`, `accept`, `resume`
 and `cleanup` ask neither the modules nor the settings: they take the places the gate of the deploy recorded in the
-journal, and the settings only for a run of a release that recorded none.
+journal, and the settings only for a run of a release that recorded none. `app.foreignPrefixes` is the exception: an entry
+added since the deploy counts for them as well.
+
+When only some modules could name their areas, for example because the host finds no file for one of them, the named
+places apply, a warning gives the reason, and the files of the others are stored content.
+
+A stored file the store does not hand out, for example because access to it is denied, ends `backup create`, and a deploy in
+its `precopy` step before the stop, with exit 1 and the code `stored-file-uncopied`; the message names the file. The `pre-restore` backup, which
+`restore` and `update rollback` take of what they replace, goes on without it: a warning and `stored.unreadable` in its
+`manifest.json` name the file and the reason. In the same way a restore or rollback goes on when a stored file cannot be
+compared or put back. The warning names it, and so does the journal, in `stored.failed` of the `restore-delivery` record of
+a rollback and in `storedFailed` of a restore. The database, the originals and the public site are not covered by this: a
+failure there ends the command, and running it again repeats the step.
 
 `backup create` and the gate of a deploy warn when a place differs from the newest backup's, which happens when the
 project they run in is of another release than the app. After a module moves to another prefix the files under the

@@ -1323,4 +1323,4 @@ so it also answers for a configuration that lacks a value only the server has.
 
 | Prefix | Role | Files |
 |---|---|---|
-| `prefix` | `delivery` | the rendered site with its index and data files |
+| `prefix` | `delivery` | the rendered site with its index and data files; every file that begins with the prefix, also when it does not end with `/` |

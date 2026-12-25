@@ -1054,8 +1054,10 @@ ops: () => ({
 `backup-blobstore`, `delivery-static`, `images-default`, `media-default`, `redirects-default`, `replication-sqlite` and
 `transfer-default` export the function. A module of your own that stores files gets an entry with its prefix and a role:
 `delivery` for files of the public site, `derived` for files it writes again, `transient` for files of running work. With
-any other role its files are backed up and put back, and no command deletes them. When the configuration cannot be read,
-return the reason in `blobAreasProblem` instead of throwing.
+any other role its files are backed up and put back, and no command deletes them. A prefix that ends with `/` stands for
+every file under it, any other one for exactly that file; `rest: ".*"` makes it stand for every file that begins with it.
+When the configuration cannot be read, return the reason in `blobAreasProblem` instead of throwing; when only one module
+cannot be asked, return the areas of the others beside it.
 
 An existing `kestrel.environments.json` keeps working. Before the first backup or deploy with 7.0:
 

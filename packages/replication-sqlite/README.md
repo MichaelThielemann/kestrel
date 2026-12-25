@@ -733,4 +733,4 @@ so it also answers for a configuration that lacks a value only the server has.
 
 | Prefix | Role | Files |
 |---|---|---|
-| `prefix` | `replica` | the generations of the database and `replica.json` |
+| `prefix` | `replica` | the generations of the database and `replica.json`; every file that begins with the prefix, also when it does not end with `/` |

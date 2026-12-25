@@ -192,4 +192,4 @@ so it also answers for a configuration that lacks a value only the server has.
 
 | Prefix | Role | Files |
 |---|---|---|
-| `key` | `derived` | the copy of the database, its versions and their checksums; a backup lists them and holds the database itself |
+| `key` | `derived` | the copy of the database, its versions and their checksums; a backup lists them and holds the database itself. The pattern in `rest` matches only the names the module writes, so another file whose name begins with `key` is stored content |
