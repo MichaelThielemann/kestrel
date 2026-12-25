@@ -18,8 +18,9 @@ pipeline derived from the one that serves the single entry, and keeps only the l
    moment, so every entry is checked against the rights the user has when it runs. The job stores the account id and nothing
    else: no token, no session.
 3. `bulk.recordWrite` starts the atomic group and notes in the same transaction that the entry is written. A delete also
-   compares the version there (`content.expect:<collection>`, also where the source has it as `?optional`). For a medium,
-   whose files are in no transaction, the step stands behind the first `events.emit` and notes that the event was raised.
+   compares the version there: one `content.expect:<collection>` takes the place of every form of that step in the source,
+   inside the group or before it, so no change can come between the check and the delete. For a medium, whose files are in no
+   transaction, the step stands behind the first `events.emit` and notes that the event was raised.
 
 The module derives the pipelines again at boot and refuses to start when a booted one differs. It also refuses a source that
 is not booted, that identifies no user, that writes documents outside one atomic group or in several, or that has a step
@@ -86,9 +87,10 @@ A start is refused with a `details.reason` of its own per cause (`BULK_REQUEST_R
 
 `bulk.job` answers the counts (`total`, `done`, `failed`, `open`), the `state`, one page of the failed entries and one of the
 entries without an outcome. A failed entry carries the `code`, the `message`, the `step` and the `details` the single action would
-have answered; `step` is absent when no step refused it, such as for a lost run. `written: true` says that the change is stored
-although the entry is listed as failed: a step behind the write failed, or the run was lost there. Without it nothing was
-written; only for a medium it is also absent when that is not known, since a step between the action and its event failed or
+have answered; `step` is absent when no step refused it, such as for a lost run. It names the step of the derived pipeline: a stale
+delete reads `content.expect:<collection>` also where the single action answers `content.expect:<collection>?optional`.
+`written: true` says that the change is stored although the entry is listed as failed: a step behind the write failed, or the
+run was lost there. Without it nothing was written; only for a medium it is also absent when that is not known, since a step between the action and its event failed or
 every run was lost. `state`, `action`, `selection.kind` and the codes are open lists: a client treats a value it does not know
 as neutral.
 

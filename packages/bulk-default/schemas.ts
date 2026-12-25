@@ -37,7 +37,7 @@ const FAILURE: JsonSchema = {
     id: { type: "string" },
     code: { type: "string" },
     message: { type: "string" },
-    step: { type: "string", description: "The step that refused the entry, as the error answer of a single request names it; absent when no step did, such as for a lost run" },
+    step: { type: "string", description: "The step that refused the entry, as the error answer of a single request names it, without its argument ?optional for the version check of a delete; absent when no step did, such as for a lost run" },
     details: { type: "object", additionalProperties: true },
     fix: { type: "string" },
     retryable: { type: "boolean" },

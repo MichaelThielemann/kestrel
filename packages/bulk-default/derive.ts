@@ -80,15 +80,14 @@ function refusalOf(route: BulkRoute, source: PipelineDefinition, describe: Deriv
 }
 
 function stepsOf(route: BulkRoute, source: PipelineDefinition): PipelineEntry[] {
-  const expect = `content.expect:${route.collection ?? ""}`;
-  const isLoose = (spec: string): boolean => route.kind === "delete" && spec !== expect && stepNameOf(spec) === EXPECT && stepTargetOf(spec) === route.collection;
-  const mirrored = mapSteps(source.steps, (spec) => (isLoose(spec) ? [] : [IDENTIFYING_STEPS.has(stepNameOf(spec)) ? "authn.identifyActor" : spec]));
+  const compares = (spec: string): boolean => route.kind === "delete" && stepNameOf(spec) === EXPECT && stepTargetOf(spec) === route.collection;
+  const mirrored = mapSteps(source.steps, (spec) => (compares(spec) ? [] : [IDENTIFYING_STEPS.has(stepNameOf(spec)) ? "authn.identifyActor" : spec]));
   const load = `bulk.loadEntry:${route.pipeline}`;
   if (!DOCUMENT_KINDS.includes(route.kind)) {
     const raised = mirrored.findIndex((entry) => (typeof entry === "string" ? [entry] : entry.atomic).some((spec) => stepNameOf(spec) === EMIT));
     return [load, ...(raised < 0 ? mirrored : [...mirrored.slice(0, raised + 1), RECORD_WRITE, ...mirrored.slice(raised + 1)])];
   }
-  const compared = route.kind !== "delete" || pipelineSteps(source.steps).includes(expect) ? [] : [expect];
+  const compared = route.kind === "delete" ? [`${EXPECT}:${route.collection ?? ""}`] : [];
   return [load, ...mirrored.map((entry) => (typeof entry === "string" ? entry : { atomic: [RECORD_WRITE, ...compared, ...entry.atomic] }))];
 }
 
@@ -97,10 +96,10 @@ function stepsOf(route: BulkRoute, source: PipelineDefinition): PipelineEntry[] 
  * event trigger that runs it. It is its source with three differences: it starts with `bulk.loadEntry:<pipeline>`,
  * identifies the user who started the job with `authn.identifyActor` in place of `authn.requireUser` and
  * `authn.identifyUser`, and records with `bulk.recordWrite` at the start of the atomic group that the entry is written; for
- * a delete, `content.expect:<collection>` follows it unless the source has that step, and replaces its optional form
- * `content.expect:<collection>?optional`. In the pipeline of a medium the record stands behind the first `events.emit`
- * instead, since blobs are in no transaction. With `describe`, a source is refused with a step that reads the token, the
- * headers or the address of the request, or a route parameter other than `id` that no earlier step writes.
+ * a delete, `content.expect:<collection>` follows it and takes the place of every form of that step in the source, inside the
+ * group or before it. In the pipeline of a medium the record stands behind the first `events.emit` instead, since blobs are in
+ * no transaction. With `describe`, a source is refused with a step that reads the token, the headers or the address of the
+ * request, or a route parameter other than `id` that no earlier step writes.
  */
 export function deriveBulkPipelines(saved: readonly PipelineDefinition[], routes: readonly BulkRoute[], { describe }: DeriveLookup = {}): DerivedBulk {
   const byName = new Map(saved.map((pipeline) => [pipeline.name, pipeline]));
