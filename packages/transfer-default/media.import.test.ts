@@ -51,6 +51,12 @@ const helpers = defineModule({
       refused.add(key);
       return ctx.fail(failure("VALIDATION", "not now"));
     },
+    refuseFraming: async (ctx: Context) => {
+      const id = ctx.params.id ?? "";
+      if (refused.has(id)) return ok(ctx);
+      refused.add(id);
+      return ctx.fail(failure("VALIDATION", "not now"));
+    },
     notYet: async (ctx: Context) => {
       const id = ctx.params.id ?? "";
       if (framed.has(id)) return ok(ctx);
@@ -61,6 +67,7 @@ const helpers = defineModule({
   describe: () => ({
     refuseOnce: { summary: "refuses the first write of the texts of a medium in a locale", reads: ["params.id", "payload"], writes: [] },
     as: { summary: "the caller named by the x-user-id header", reads: [], writes: ["identity"] },
+    refuseFraming: { summary: "refuses the first write of the framing of a medium", reads: ["params.id"], writes: [] },
     notYet: { summary: "answers 404 the first time it sees a medium", reads: ["params.id"], writes: [] },
   }),
 });
@@ -82,7 +89,9 @@ const DERIVED = deriveTransferPipelines(SAVE, ROUTES, { moduleOf: moduleOfSteps(
 const TRANSFER: PipelineDefinition[] = [
   definePipeline({ name: "seedUser", steps: ["authn.createUser"] }),
   definePipeline({ name: "readMedia", steps: ["media.get"] }),
+  definePipeline({ name: "readFramed", steps: ["media.get", "images.attach"] }),
   definePipeline({ name: "typeTexts", steps: ["media.update"] }),
+  definePipeline({ name: "typeFraming", steps: ["images.setFraming"] }),
   definePipeline({ name: "createUpload", steps: ["test.as", "transfer.createUpload"] }),
   definePipeline({ name: "uploadPart", steps: ["test.as", "transfer.uploadPart"] }),
   definePipeline({ name: "stage", steps: ["test.as", "transfer.stage"] }),
@@ -108,6 +117,8 @@ const FRAMING_CUT: PipelineDefinition[] = [
 ];
 
 const FRAMING_CUT_ROUTES: TransferRoute[] = [...ROUTES.filter((route) => route.kind !== "framing"), { pipeline: "importMediaFraming", save: "setMediaFraming", kind: "framing" }];
+
+const FRAMING_REFUSED: PipelineDefinition[] = SAVE.map((pipeline) => (pipeline.name === "frameMedia" ? definePipeline({ name: "frameMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "test.refuseFraming", "images.expectFraming", "images.setFraming"] }) : pipeline));
 
 const DETAILS_REFUSED: PipelineDefinition[] = SAVE.map((pipeline) => (pipeline.name === "updateMedia" ? definePipeline({ name: "updateMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "test.refuseOnce", "media.expectTexts", "media.update"] }) : pipeline));
 
@@ -249,6 +260,31 @@ describe("transfer/default media import", () => {
     const [entry] = (await reportOf(kestrel, as, id)).filter((candidate) => candidate.area === "details");
     expect(entry).toMatchObject({ outcome: "updated", reason: null, notes: [{ field: "alt" }] });
     expect(record((await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "de" } })).result)).toMatchObject({ alt: "Beet im Sommer", title: "Unser Garten" });
+  });
+
+  it("keeps a crop somebody set before the framing of the file is written again, and says so in the report", async () => {
+    const kestrel = await boot({ ...PLAIN, save: FRAMING_REFUSED });
+    const { report, as, id } = await importFile(kestrel);
+    expect(report.find((entry) => entry.area === "framing")).toMatchObject({ outcome: "failed" });
+    const typed = { focus: { x: 0.5, y: 0.5, w: 0.1, h: 0.1 } };
+    expect((await kestrel.run("typeFraming", { trigger: http, params: { id: IMAGE }, body: typed, payload: typed })).status).toBe(200);
+    expect((await kestrel.run("retryTransfer", { trigger: http, headers: as, params: { id } })).status).toBe(200);
+    await until(kestrel, as, id, "finished");
+    const again = (await reportOf(kestrel, as, id)).find((entry) => entry.area === "framing");
+    expect(again).toMatchObject({ outcome: "skipped", reason: "text-kept", notes: [{ reason: "text-kept", document: IMAGE, field: "framing" }], failure: null });
+    const read = record((await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE } })).result);
+    expect(read).toMatchObject({ id: IMAGE });
+    expect((await kestrel.run("readFramed", { trigger: http, params: { id: IMAGE } })).result).toMatchObject({ framing: { focus: typed.focus } });
+  });
+
+  it("runs a repeated framing import through when nothing changed", async () => {
+    const kestrel = await boot({ ...PLAIN, save: FRAMING_REFUSED });
+    const { as, id } = await importFile(kestrel);
+    const same = { focus: FOCUS, crops: {} };
+    expect((await kestrel.run("typeFraming", { trigger: http, params: { id: IMAGE }, body: same, payload: same })).status).toBe(200);
+    expect((await kestrel.run("retryTransfer", { trigger: http, headers: as, params: { id } })).status).toBe(200);
+    await until(kestrel, as, id, "finished");
+    expect((await reportOf(kestrel, as, id)).find((entry) => entry.area === "framing")).toMatchObject({ outcome: "updated", reason: null, failure: null });
   });
 
   it("boots and runs a framing import whose save pipeline cuts the answer to the media field grants", async () => {
