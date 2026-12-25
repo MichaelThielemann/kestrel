@@ -1,12 +1,18 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { configSchema } from "./config.ts";
 import { createBulkDefault } from "./impl.ts";
 import { bootSite, ROUTES, server, stopSites, type Site } from "./__fixtures__/site.ts";
+import { ENTRIES, JOBS } from "./store.ts";
 
-afterEach(stopSites);
+afterEach(async () => {
+  vi.useRealTimers();
+  await stopSites();
+});
 
 const TITLES: Readonly<Record<string, string>> = { en: "First", de: "Erste", fr: "Premier" };
 
@@ -196,6 +202,39 @@ describe("a restore that does not bring every translation back", () => {
     await expect.poll(async () => (await raised(site)).slice(known)).toEqual([`note.updated ${note.id}`]);
   });
 
+  it.each([
+    ["between the runs of the document and the translation", "after", "translation-exists"],
+    ["during the run of the translation", "before", "stale"],
+  ] as const)("leaves a text alone that somebody wrote in the language %s, and brings the others back", async (_label, moment, reason) => {
+    const site = await bootSite();
+    const note = await addNote(site);
+    const [entry] = await trashed(site, note);
+    let runs = 0;
+    site.hooks[moment] = async () => {
+      runs += 1;
+      if (runs === (moment === "after" ? 1 : 2)) await site.answered("updateNote", "owner", { params: { id: note.id }, body: { title: "Neu", locale: "de" } });
+    };
+    const { id } = await site.start("startRestoreNotes", "owner", [{ id: entry?.id ?? "" }]);
+    const german = entry?.translations.find(({ locale }) => locale === "de")?.id;
+    expect((await site.until("owner", id, "finished")).failures.items).toMatchObject([{ id: entry?.id, details: { reason: "translations-failed", locales: ["de"] }, written: true, retryable: false, translations: [{ id: german, locale: "de", code: "CONFLICT", details: { reason }, retryable: false }] }]);
+    expect(await titles(site, note.id)).toEqual(["First", "Neu", "Premier"]);
+    expect(await trash(site)).toMatchObject([{ id: german, kind: "translation" }]);
+  });
+
+  it("leaves a text alone that somebody wrote in the language before the job was tried again", async () => {
+    const site = await bootSite({ bulk: { maxAttempts: 1 } });
+    const note = await addNote(site);
+    const [entry] = await trashed(site, note);
+    refuseRun(site, 2, "TRANSIENT");
+    const { id } = await site.start("startRestoreNotes", "owner", [{ id: entry?.id ?? "" }]);
+    expect(await site.until("owner", id, "finished")).toMatchObject({ failed: 1, retryable: 1 });
+    await site.answered("updateNote", "owner", { params: { id: note.id }, body: { title: "Neu", locale: "de" } });
+    await site.answered("retryBulkJob", "owner", { params: { id } });
+    expect(await site.until("owner", id, "finished")).toMatchObject({ failed: 1, retryable: 0, failures: { items: [{ translations: [{ locale: "de", details: { reason: "translation-exists", documentId: note.id, locale: "de" } }] }] } });
+    expect(await titles(site, note.id)).toEqual(["First", "Neu", "Premier"]);
+    expect(await trash(site)).toMatchObject([{ kind: "translation", locale: "de" }]);
+  });
+
   it("leaves the translations in the trash with a document that was refused", async () => {
     const site = await bootSite();
     const note = await addNote(site, ["en", "de"], { slug: "first" });
@@ -327,6 +366,62 @@ describe("restoring a translation somebody took out of a stored document", () =>
     expect(await titles(site, note.id)).toEqual(["Changed", "Erste", "Premier"]);
   });
 
+  const rewrite = (site: Site, id: string) => site.answered("updateNote", "owner", { params: { id }, body: { title: "Neu", locale: "de" } });
+
+  it("leaves a text alone that somebody wrote in the language meanwhile, and the translation in the trash", async () => {
+    const site = await bootSite();
+    const { note, entry } = await withoutGerman(site);
+    await rewrite(site, note.id);
+    const { id } = await site.start("startRestoreNotes", "owner", [{ id: entry.id, translationOf: note.id }], { query: { confirmed: "true" } });
+    const job = await site.until("owner", id, "finished");
+    expect(job).toMatchObject({ done: 0, failed: 1, retryable: 0 });
+    expect(job.failures.items).toEqual([
+      { id: entry.id, code: "CONFLICT", message: expect.stringContaining('"de"') as unknown, step: "bulk.expectUntranslated", details: { reason: "translation-exists", documentId: note.id, locale: "de" }, fix: expect.any(String) as unknown, retryable: false },
+    ]);
+    expect(await titles(site, note.id)).toEqual(["First", "Neu", "Premier"]);
+    expect(await trash(site)).toMatchObject([{ id: entry.id }]);
+  });
+
+  it("compares the version it is sent, as the single action does", async () => {
+    const site = await bootSite();
+    const { note, entry } = await withoutGerman(site);
+    const read = Number((await site.note(note.id, "en"))?.updatedAt);
+    await site.answered("updateNote", "owner", { params: { id: note.id }, body: { title: "Changed", locale: "en" } });
+    const single = await site.run("restoreNoteTranslation", "owner", { params: { entry: entry.id }, query: { expectedUpdatedAt: String(read) } });
+    expect(single).toMatchObject({ status: 409, details: { reason: "stale" } });
+    const stale = await site.start("startRestoreNotes", "owner", [{ id: entry.id, translationOf: note.id, updatedAt: read }]);
+    const { failures } = await site.until("owner", stale.id, "finished");
+    expect(failures.items).toEqual([expect.objectContaining({ id: entry.id, code: "CONFLICT", details: single.details, retryable: false })]);
+    expect(await titles(site, note.id)).toEqual(["Changed", null, "Premier"]);
+    const current = await site.start("startRestoreNotes", "owner", [{ id: entry.id, translationOf: note.id, updatedAt: Number((await site.note(note.id, "en"))?.updatedAt) }]);
+    expect(await site.until("owner", current.id, "finished")).toMatchObject({ done: 1, failed: 0 });
+    expect(await titles(site, note.id)).toEqual(["Changed", "Erste", "Premier"]);
+  });
+
+  it.each([["every entry", [true, true]], ["the second entry alone", [false, true]]])("brings two translations of one document back with the version it was read in at %s, and refuses the second behind a change of somebody else", async (_label, sent) => {
+    const site = await bootSite();
+    const removed = async () => {
+      const { note, entry } = await withoutGerman(site);
+      await site.answered("deleteNoteTranslation", "owner", { params: { id: note.id, locale: "fr" } });
+      const french = (await trash(site)).find((item) => item.documentId === note.id && item.locale === "fr");
+      const updatedAt = Number((await site.note(note.id, "en"))?.updatedAt);
+      return { note, entries: [entry.id, french?.id ?? ""].map((id, index) => ({ id, translationOf: note.id, ...(sent[index] === true ? { updatedAt } : {}) })) };
+    };
+    const alone = await removed();
+    const { id } = await site.start("startRestoreNotes", "owner", alone.entries);
+    expect(await site.until("owner", id, "finished")).toMatchObject({ done: 2, failed: 0 });
+    expect(await titles(site, alone.note.id)).toEqual(["First", "Erste", "Premier"]);
+    const shared = await removed();
+    let runs = 0;
+    site.hooks.after = async () => {
+      runs += 1;
+      if (runs === 1) await site.answered("updateNote", "owner", { params: { id: shared.note.id }, body: { title: "Changed", locale: "en" } });
+    };
+    const other = await site.start("startRestoreNotes", "owner", shared.entries);
+    expect((await site.until("owner", other.id, "finished")).failures.items).toMatchObject([{ id: shared.entries[1]?.id, details: { reason: "stale" } }]);
+    expect(await titles(site, shared.note.id)).toEqual(["Changed", "Erste", null]);
+  });
+
   it("fails for a document that is gone, and brings it back behind one the same job restores", async () => {
     const site = await bootSite();
     const { note, entry } = await withoutGerman(site);
@@ -393,6 +488,57 @@ describe("taking a bulk delete back", () => {
     const id = await undone(site, deleted.id);
     await site.answered("removeBulkJob", "owner", { params: { id: deleted.id } });
     expect(await undo(site, deleted.id)).toMatchObject({ status: 200, result: { id } });
+  });
+
+  it("works as long as the delete job is kept, and says that it is gone once it expired", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const site = await bootSite({ bulk: { retentionDays: 1 } });
+    const notes = [await addNote(site, ["en", "de"]), await addNote(site, ["en"])];
+    const jobs: string[] = [];
+    for (const note of notes) {
+      const { id } = await site.start("startDeleteNotes", "owner", [note]);
+      jobs.push((await site.until("owner", id, "finished")).id);
+    }
+    const [first = "", second = ""] = jobs;
+    vi.setSystemTime(Date.now() + 86_300_000);
+    await site.advance();
+    expect(await site.until("owner", await undone(site, first), "finished")).toMatchObject({ done: 1, failed: 0 });
+    expect(await titles(site, notes[0]?.id ?? "")).toEqual(["First", "Erste", null]);
+    vi.setSystemTime(Date.now() + 200_000);
+    await site.advance();
+    expect((await site.jobRows()).map(({ id }) => id)).not.toContain(second);
+    expect(await undo(site, second)).toMatchObject({ status: 400, details: { reason: "job-gone" } });
+    expect((await trash(site)).map(({ documentId }) => documentId)).toEqual([notes[1]?.id]);
+  });
+
+  it("says that the delete job is gone when it is removed while it is read", async () => {
+    const db = createFakePersistence();
+    const routes = [{ pipeline: "bulkDeletePage", source: "deletePage", kind: "delete" as const, collection: "pages" }, { pipeline: "bulkRestorePage", source: "restorePage", kind: "restore" as const, collection: "pages" }];
+    const { control } = await createBulkDefault(configSchema.parse({ routes }), { db, events: { emit: async () => undefined, on: () => () => undefined }, localStart: true });
+    const { id } = expectOk(await control.start("ada", { pipeline: "bulkDeletePage", action: "delete", set: {} }, { requestKey: "delete", selection: { kind: "entries", entries: [{ id: "one", updatedAt: 1 }] } }));
+    expectOk(await db.updateMany(JOBS, { id }, { phase: "finished", slot: null }));
+    expectOk(await db.updateMany(ENTRIES, { jobId: id }, { state: "done", written: true }));
+    const findOne = db.findOne.bind(db);
+    db.findOne = async (collection, filter) => {
+      const found = await findOne(collection, filter);
+      db.findOne = findOne;
+      expectOk(await control.remove(id, "ada"));
+      return boundaryCast(found, "host");
+    };
+    const undo = await control.start("ada", { pipeline: "bulkRestorePage", action: "restore", set: {} }, { requestKey: "undo", selection: { kind: "job", job: id } });
+    expect(undo).toMatchObject({ ok: false, error: { details: { reason: "job-gone" } } });
+  });
+
+  it("is refused with entries named beside the job, or a job beside the entries", async () => {
+    const site = await bootSite();
+    const notes = [await addNote(site, ["en"]), await addNote(site, ["en"])];
+    const deleted = await site.start("startDeleteNotes", "owner", notes);
+    await site.until("owner", deleted.id, "finished");
+    const entries = [{ id: (await entryOf(site, notes[0]?.id ?? "")).id }];
+    for (const selection of [{ kind: "job", job: deleted.id, entries }, { kind: "job", job: deleted.id, entries: [] }, { kind: "entries", job: deleted.id, entries }]) {
+      expect(await site.run("startRestoreNotes", "owner", { body: { requestKey: "both", selection } })).toMatchObject({ status: 400, details: { reason: "selection-mixed" } });
+    }
+    expect(await trash(site)).toHaveLength(2);
   });
 
   it("is refused for a job it cannot take back, with a reason for each cause", async () => {

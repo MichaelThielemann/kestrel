@@ -48,8 +48,11 @@ export const RESTORE_KINDS: readonly BulkKind[] = ["restore", "restoreTranslatio
 export const RECORD_WRITE = "bulk.recordWrite";
 /** The step that records the write of an entry from the trash, with the document it belongs to and the translations left. */
 export const RECORD_RESTORE = "bulk.recordRestore";
+/** The step that refuses to bring a translation back over content somebody wrote in its language. */
+export const EXPECT_UNTRANSLATED = "bulk.expectUntranslated";
 const EMIT = "events.emit";
 const EXPECT = "content.expect";
+const LOAD_TRASH = "content.loadTrash";
 const DROP_TRASH = "content.dropTrash";
 
 /** The event that runs the pipeline `pipeline` for one entry. */
@@ -80,6 +83,7 @@ function refusalOf(route: BulkRoute, source: PipelineDefinition, describe: Deriv
     const lacks = (step: string): boolean => !group.atomic.some((spec) => stepNameOf(spec) === step && stepTargetOf(spec) === collection);
     if (route.kind === "delete" && lacks("content.remove")) return `${why} has no step content.remove:${collection} in its atomic group; name the pipeline that deletes a document of "${collection}" as source`;
     if (RESTORE_KINDS.includes(route.kind) && lacks(DROP_TRASH)) return `${why} has no step content.dropTrash:${collection} in its atomic group; name the pipeline that restores a ${route.kind === "restore" ? "document" : "translation"} of "${collection}" from the trash as source`;
+    if (route.kind === "restoreTranslation" && !steps.some((spec) => stepNameOf(spec) === LOAD_TRASH && stepTargetOf(spec) === collection)) return `${why} has no step ${LOAD_TRASH}:${collection}, which names the document and the language the job looks at before it writes; name the pipeline that restores a translation of "${collection}" from the trash as source`;
   }
   const bound = describe === undefined ? undefined : requestBoundSteps(steps.filter((spec) => !IDENTIFYING_STEPS.has(stepNameOf(spec))), describe)[0];
   if (bound !== undefined) return `cannot be derived: the step ${bound.step} of "${route.source}" reads ${bound.path} from the request, which the run of an entry does not have; use a source without that step`;
@@ -99,7 +103,8 @@ function stepsOf(route: BulkRoute, source: PipelineDefinition): PipelineEntry[] 
     return [load, ...(raised < 0 ? mirrored : [...mirrored.slice(0, raised + 1), RECORD_WRITE, ...mirrored.slice(raised + 1)])];
   }
   const dropped = (spec: string): boolean => stepNameOf(spec) === DROP_TRASH && stepTargetOf(spec) === route.collection;
-  if (RESTORE_KINDS.includes(route.kind)) return [load, ...mirrored.map((entry) => (typeof entry === "string" ? entry : { atomic: entry.atomic.flatMap((spec) => (dropped(spec) ? [spec, RECORD_RESTORE] : [spec])) }))];
+  const loaded = (spec: string): boolean => route.kind === "restoreTranslation" && stepNameOf(spec) === LOAD_TRASH && stepTargetOf(spec) === route.collection;
+  if (RESTORE_KINDS.includes(route.kind)) return [load, ...mapSteps(mirrored, (spec) => (loaded(spec) ? [spec, EXPECT_UNTRANSLATED] : [spec])).map((entry) => (typeof entry === "string" ? entry : { atomic: entry.atomic.flatMap((spec) => (dropped(spec) ? [spec, RECORD_RESTORE] : [spec])) }))];
   const compared = route.kind === "delete" ? [`${EXPECT}:${route.collection ?? ""}`] : [];
   return [load, ...mirrored.map((entry) => (typeof entry === "string" ? entry : { atomic: [RECORD_WRITE, ...compared, ...entry.atomic] }))];
 }
@@ -111,7 +116,8 @@ function stepsOf(route: BulkRoute, source: PipelineDefinition): PipelineEntry[] 
  * `authn.identifyUser`, and records with `bulk.recordWrite` at the start of the atomic group that the entry is written; for
  * a delete, `content.expect:<collection>` follows it and takes the place of every form of that step in the source, inside the
  * group or before it. A restore from the trash records with `bulk.recordRestore` behind `content.dropTrash:<collection>`,
- * which names the translations left in the trash. In the pipeline of a medium the record stands behind the first `events.emit`
+ * which names the translations left in the trash, and one of a translation looks with `bulk.expectUntranslated` behind
+ * `content.loadTrash:<collection>` whether the document holds content in that language. In the pipeline of a medium the record stands behind the first `events.emit`
  * instead, since blobs are in no transaction. With `describe`, a source is refused with a step that reads the token, the
  * headers or the address of the request, or a route parameter that no earlier step writes, other than `id` and, for a
  * restore, than `entry`.

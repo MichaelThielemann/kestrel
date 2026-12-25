@@ -11,7 +11,7 @@ import { folderOf } from "./runs.ts";
 import { translationOnly } from "./stages.ts";
 import { ENDED_PHASES, ENTRIES, JOBS, OPEN_PHASES, OPEN_STATES, type BulkStop, type EntryFailure, type EntryRow, type JobRow, type Phase } from "./store.ts";
 
-/** An entry a request selects. For a restore from the trash `id` is the one of the entry there or, with `updatedAt`, a deleted document in the version it was deleted in. */
+/** An entry a request selects. For a restore from the trash `id` is the one of the entry there or, with `updatedAt`, a deleted document in the version it was deleted in; with `translationOf`, `updatedAt` is the version of that document the translation is written onto. */
 export interface SelectedEntry {
   id: string;
   updatedAt?: number;
@@ -183,20 +183,27 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
   };
 
   const deletedBy = async (userId: string, collection: string | undefined, id: string | undefined): Promise<Result<readonly SelectedEntry[], KestrelError>> => {
-    const found = id === undefined ? ok(null) : await db.findOne<JobRow>(JOBS, { id, userId, phase: { in: [...SHOWN] } });
+    const read = async (): Promise<Result<JobRow | null, KestrelError>> => (id === undefined ? ok(null) : db.findOne<JobRow>(JOBS, { id, userId, phase: { in: [...SHOWN] } }));
+    const gone = (): Result<never, KestrelError> => refuse("VALIDATION", "job-gone", `the user has no job "${id ?? ""}" whose deletions could be taken back; it expired, was removed or belongs to someone else`, "restore the entries from the trash one by one or as a selection");
+    const found = await read();
     if (isErr(found)) return found;
     const job = found.value;
-    if (job === null) return refuse("VALIDATION", "job-gone", `the user has no job "${id ?? ""}" whose deletions could be taken back; it expired, was removed or belongs to someone else`, "restore the entries from the trash one by one or as a selection");
+    if (job === null) return gone();
     if (routes.get(job.pipeline)?.kind !== "delete" || job.collection !== collection) return refuse("VALIDATION", "job-not-reversible", `the job "${job.id}" deleted no documents of "${collection ?? ""}"`, "name a job that deleted documents of the collection the action restores");
     if (!ENDED_PHASES.includes(job.phase)) return underWay(job.phase, "wait until it ends or cancel it, then take its deletions back");
     const deleted = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, written: true }, { sort: { position: "desc" }, limit: job.total });
-    return isErr(deleted) ? deleted : ok(deleted.value.items.map(({ targetId, version }) => ({ id: targetId, ...(version === null ? {} : { updatedAt: version }) })));
+    if (isErr(deleted)) return deleted;
+    const kept = await read();
+    if (isErr(kept)) return kept;
+    if (kept.value === null) return gone();
+    return ok(deleted.value.items.map(({ targetId, version }) => ({ id: targetId, ...(version === null ? {} : { updatedAt: version }) })));
   };
 
   const selectionOf = async (userId: string, pipeline: string, { selection, body }: BulkStart): Promise<Result<readonly SelectedEntry[], KestrelError>> => {
     const route = routes.get(pipeline);
     const restores = route?.kind === "restore";
     if (selection.kind !== "entries" && !(selection.kind === "job" && restores)) return refuse("VALIDATION", "selection-kind", `the action knows no selection of kind "${selection.kind}"`, 'name the entries with kind "entries"', { kind: selection.kind });
+    if (selection.job !== undefined && selection.entries !== undefined) return refuse("VALIDATION", "selection-mixed", "the selection names a job and entries, and only one of them can be meant", 'send kind "job" with the job alone, or kind "entries" with the entries alone');
     const selected = selection.kind === "job" ? await deletedBy(userId, route?.collection, selection.job) : ok(selection.entries ?? []);
     if (isErr(selected)) return selected;
     const entries = selected.value;

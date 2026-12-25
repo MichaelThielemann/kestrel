@@ -251,9 +251,23 @@ export default defineModule({
       return ok(ctx);
     },
 
+    expectUntranslated: async (ctx: Context) => {
+      if (!ctx.params.id) return ctx.fail("VALIDATION", "bulk.expectUntranslated: no step in front of it put the document of the translation into params.id");
+      const expected = await bulk.runs.expectUntranslated(ctx.runId, ctx.params.id, isText(ctx.body.locale) ? ctx.body.locale : undefined);
+      if (isErr(expected)) return ctx.fail(expected.error);
+      return ok(ctx);
+    },
+
     recordRestore: async (ctx: Context) => {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "bulk.recordRestore: no step in front of it put the restored document into params.id");
-      const recorded = await bulk.runs.recordRestore(ctx.runId, ctx.params.id, ctx.detachedTranslations ?? []);
+      const compared = first(ctx.query.expectedUpdatedAt);
+      const left = isRecord(ctx.result) ? ctx.result.updatedAt : undefined;
+      const recorded = await bulk.runs.recordRestore(ctx.runId, {
+        documentId: ctx.params.id,
+        translations: ctx.detachedTranslations ?? [],
+        ...(compared === undefined ? {} : { found: Number(compared) }),
+        ...(typeof left === "number" ? { left } : {}),
+      });
       if (isErr(recorded)) return ctx.fail(recorded.error);
       return ok(ctx);
     },
@@ -271,7 +285,7 @@ export default defineModule({
         input: START_REQUEST,
         output: JOB,
         errors: {
-          400: "a malformed body, or a selection of a kind the action does not know (`details.reason` `selection-kind`), of a job the caller does not have (`job-gone`) or that deleted no documents of the collection (`job-not-reversible`), without an entry (`no-entries`), with more than maxEntries (`too-many-entries`), with an entry twice (`duplicate-entry`) or without the version the action compares (`version-missing`), with a translation for an action that restores none (`translation-not-taken`), a move without a folder (`folder-missing`), or a body that names a field the action sets with another value (`body-fixed`)",
+          400: "a malformed body, or a selection of a kind the action does not know (`details.reason` `selection-kind`), one that names a job and entries (`selection-mixed`), of a job the caller does not have (`job-gone`) or that deleted no documents of the collection (`job-not-reversible`), without an entry (`no-entries`), with more than maxEntries (`too-many-entries`), with an entry twice (`duplicate-entry`) or without the version the action compares (`version-missing`), with a translation for an action that restores none (`translation-not-taken`), a move without a folder (`folder-missing`), or a body that names a field the action sets with another value (`body-fixed`)",
           409: "the caller has maxOpenJobs jobs under way (`details.reason` `too-many-jobs`), named a job to take back that is still under way (`under-way`), used the requestKey for another job (`request-key-used`), or the job was removed while it was being stored, as when the account is deleted (`removed-meanwhile`)",
         },
       };
@@ -345,10 +359,18 @@ export default defineModule({
       storesDocument: false,
       errors: { 409: "the run no longer holds its entry" },
     },
+    expectUntranslated: {
+      effect: "read",
+      summary: "Refuse to bring a translation back from the trash when its document params.id holds content in the language body.locale, which somebody wrote meanwhile and the write behind it would replace. deriveBulkPipelines puts it behind content.loadTrash, which sets both",
+      reads: ["params.id", "body"],
+      writes: [],
+      atomicSafe: true,
+      errors: { 400: "no document in params.id, or an unknown language", 409: "the document holds content in the language (`details.reason` `translation-exists`), or the run no longer holds its entry" },
+    },
     recordRestore: {
       effect: "write",
       summary: "Note in the transaction of the write that the entry this run holds is back from the trash, with its document params.id and the translations content.dropTrash left, which the next runs of the entry bring back; refuses a run that lost its entry, which undoes the transaction. deriveBulkPipelines puts it behind content.dropTrash",
-      reads: ["params.id", "detachedTranslations"],
+      reads: ["params.id", "detachedTranslations", "query", "result?"],
       writes: [],
       atomicSafe: true,
       storesDocument: false,

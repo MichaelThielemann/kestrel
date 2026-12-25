@@ -1,6 +1,7 @@
 import type { RunEndEvent } from "@michaelthielemann/kestrel";
+import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import type { BulkRoute, MediumSteps, PipelineFacts } from "./derive.ts";
+import { EXPECT_UNTRANSLATED, type BulkRoute, type MediumSteps, type PipelineFacts } from "./derive.ts";
 import type { BulkEntryReason } from "./reasons.ts";
 import type { BulkStop, EntryFailure, EntryRow, JobRow } from "./store.ts";
 
@@ -25,9 +26,17 @@ export function stopOf(event: RunEndEvent, facts: PipelineFacts | undefined): Bu
   return null;
 }
 
+const KEEP_OR_REPLACE = "leave the translation in the trash, or remove the one the document holds and restore it then";
+
+/** The refusal of a translation whose document holds content in `locale` that somebody wrote since it went to the trash. */
+export function translationExists(documentId: string, locale: string): KestrelError {
+  const reason: BulkEntryReason = "translation-exists";
+  return failure("CONFLICT", `the document ${documentId} holds content in "${locale}" that somebody wrote meanwhile, and bringing the translation back would overwrite it, so the translation stays in the trash`, { details: { reason, documentId, locale }, hint: KEEP_OR_REPLACE });
+}
+
 /** The failure of an entry as the run answered it. */
 export function failureOf(event: RunEndEvent): EntryFailure {
-  return { code: event.code ?? String(event.status), message: event.message ?? `the run ended with status ${event.status} and named no cause`, ...(event.step === undefined ? {} : { step: event.step }), ...(event.details === undefined ? {} : { details: event.details }), ...(event.status >= 500 ? { runId: event.runId } : {}) };
+  return { code: event.code ?? String(event.status), message: event.message ?? `the run ended with status ${event.status} and named no cause`, ...(event.step === undefined ? {} : { step: event.step }), ...(event.details === undefined ? {} : { details: event.details }), ...(event.step === EXPECT_UNTRANSLATED && event.status === 409 ? { fix: KEEP_OR_REPLACE } : {}), ...(event.status >= 500 ? { runId: event.runId } : {}) };
 }
 
 /** The failure of an entry whose change was made before a later step failed, so that it is not made again; `left` names what that run did not carry out. */

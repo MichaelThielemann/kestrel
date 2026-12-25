@@ -125,7 +125,7 @@ export interface EntryRow extends EntryState {
   /** Where the entry stands in the order of the job. */
   position: number;
   targetId: string;
-  /** The `updatedAt` of the document as it was selected; with it the target of a restore is a deleted document in that version, without it an entry of the trash. */
+  /** The `updatedAt` of the document as it was selected; with it the target of a restore is a deleted document in that version, without it an entry of the trash. For a translation selected by itself it is the version of the stored document to compare, and moves on with what the job writes to that document. */
   version: number | null;
   /** Whether a run held the entry before and its outcome is not known; for a medium, a run that answered a failure clears it. */
   started: boolean;

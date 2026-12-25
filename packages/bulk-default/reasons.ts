@@ -1,6 +1,7 @@
 /** Why a request is refused: the values `details.reason` takes in the answers of bulk/default, with the situation each one stands for. */
 export const BULK_REQUEST_REASONS = {
   "selection-kind": "the site knows no selection of this kind; `kind` names it",
+  "selection-mixed": "the selection names a job and entries, and only one of them can be meant",
   "no-entries": "the selection names no entry",
   "too-many-entries": "the selection names more entries than one job may have; `max` and `count` say how many",
   "duplicate-entry": "the selection names an entry twice; `id` names it",
@@ -31,6 +32,7 @@ export const BULK_ENTRY_REASONS = {
   "run-lost": "the entry was started, and every run ended without an outcome",
   "written-before-lost-outcome": "a run carried the action out and ended before it reported an outcome; `steps` names the steps of which it is not known whether they ran",
   "document-gone": "the document a translation belongs to does not exist; `documentId` names it",
+  "translation-exists": "the document holds content in the language of the translation, which bringing it back would overwrite; `documentId` and `locale` name them",
   "translations-failed": "the document is back, and translations of it failed; `locales` names them, and `translations` of the failure the cause of each",
   "version-missing": "the job was stored without the version of the entry, which the action compares before it writes",
 } as const;

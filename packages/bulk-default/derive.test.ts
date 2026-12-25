@@ -61,6 +61,15 @@ describe("the pipeline of a bulk action", () => {
     ]);
   });
 
+  it("is the one that restores a translation, with a look at what the document holds in its language behind the step that names both", () => {
+    const steps: PipelineDefinition["steps"] = ["authn.requireUser", "content.loadTrash:pages?kind=translation", "content.requireRestorable:pages", { atomic: ["content.update:pages?origin=trash", "content.dropTrash:pages"] }];
+    const route: BulkRoute = { pipeline: "bulkRestorePageTranslation", source: "restorePageTranslation", kind: "restoreTranslation", collection: "pages" };
+    expect(deriveBulkPipelines([{ name: "restorePageTranslation", steps }], [route]).pipelines).toEqual([
+      { name: "bulkRestorePageTranslation", steps: ["bulk.loadEntry:bulkRestorePageTranslation", "authn.identifyActor", "content.loadTrash:pages?kind=translation", "bulk.expectUntranslated", "content.requireRestorable:pages", { atomic: ["content.update:pages?origin=trash", "content.dropTrash:pages", "bulk.recordRestore"] }] },
+    ]);
+    expect(refusals([{ name: "restorePageTranslation", steps: steps.filter((step) => typeof step !== "string" || !step.startsWith("content.loadTrash")) }], route)).toEqual([expect.stringContaining('"restorePageTranslation" has no step content.loadTrash:pages')]);
+  });
+
   it("is not derived for a restore whose pipeline takes no entry of the collection out of the trash with its write", () => {
     const before: PipelineDefinition = { name: "restorePage", steps: ["authn.requireUser", "content.loadTrash:pages", "content.dropTrash:pages", { atomic: ["content.createWithId:pages?origin=trash"] }] };
     const other: PipelineDefinition = { name: "restorePage", steps: ["authn.requireUser", "content.loadTrash:news", { atomic: ["content.createWithId:news?origin=trash", "content.dropTrash:news"] }] };

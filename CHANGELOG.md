@@ -1371,7 +1371,8 @@ section and later are checked against the rule reference.
   refused it and says with `written` that its change is stored all the same, or, for a medium, with `writtenUnknown` that nobody
   knows whether it is. `bulk.finished` tells of a
   job that ended with failures or stopped. A route of kind `restore` brings deleted documents back from the trash, each with its
-  translations, and a selection of kind `job` takes a bulk delete back: exactly the documents that job deleted. The collections `bulk_jobs` and
+  translations, and a selection of kind `job` takes a bulk delete back: exactly the documents that job deleted. Content that
+  somebody wrote in the language of a translation meanwhile is not overwritten: the translation stays in the trash. The collections `bulk_jobs` and
   `bulk_entries` hold no title and no time per entry; a job is removed seven days after its end. See
   `packages/bulk-default/README.md`.
 - `presence-memory` (new package `@michaelthielemann/kestrel-presence-memory`, module `presence/memory`, no

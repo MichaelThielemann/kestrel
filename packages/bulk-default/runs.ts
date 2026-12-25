@@ -4,6 +4,7 @@ import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { DetachedTranslation } from "@michaelthielemann/kestrel-contracts/detachedTranslations";
+import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { createAdvancing, failureLine } from "@michaelthielemann/kestrel-contracts/helpers/jobs.advancing";
 import { createEntryRuns, isSuperseded } from "@michaelthielemann/kestrel-contracts/helpers/jobs.entries";
 import { advanceInSteps, RESTS, WAITS, type JobStep } from "@michaelthielemann/kestrel-contracts/helpers/jobs.steps";
@@ -11,7 +12,7 @@ import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { BulkConfig } from "./config.ts";
 import { DOCUMENT_KINDS, RECORD_WRITE, RESTORE_KINDS, scheduledEvent, type BulkRoute, type PipelineFacts } from "./derive.ts";
 import type { Lifecycle, LifecycleDeps } from "./lifecycle.ts";
-import { actionGone, carriedOut, documentGone, failureOf, givenUp, madeAlready, mediumFailure, missesOwn, putBack, referringIds, stopOf, versionMissing } from "./outcome.ts";
+import { actionGone, carriedOut, documentGone, failureOf, givenUp, madeAlready, mediumFailure, missesOwn, putBack, referringIds, stopOf, translationExists, versionMissing } from "./outcome.ts";
 import { afterRun, pipelineOf, trashAddress } from "./stages.ts";
 import { ENTRIES, JOBS, OPEN_PHASES, OPEN_STATES, type EntryRow, type JobRow } from "./store.ts";
 
@@ -203,7 +204,8 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, conten
     if (content === undefined || row.documentId === null) return err(failure("INTERNAL", `bulk.loadEntry: the entry ${row.id} is a translation, and no content@1 provider tells the version of its document; the boot refuses such a route`));
     const stored = await content.get(job.collection, row.documentId);
     if (isErr(stored)) return stored;
-    if (stored.value !== null) return ok(loaded({ expectedUpdatedAt: String(stored.value.updatedAt) }));
+    const read = row.follow.current.id === row.targetId ? row.version : null;
+    if (stored.value !== null) return ok(loaded({ expectedUpdatedAt: String(read ?? stored.value.updatedAt) }));
     const later = await behindRestored(row, job, attempts);
     if (isErr(later)) return later;
     return ok({ end: later.value ?? afterRun(row, { state: "failed", retryable: true, failure: documentGone(row.documentId) }) });
@@ -332,19 +334,51 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, conten
       return recorded.value === 1 ? ok(undefined) : entryLost("bulk.recordWrite");
     },
 
-    /** Records that the document `documentId` or a translation of it is back, and with the document the translations the next runs of the entry bring back; refused like {@link recordWrite}. */
-    async recordRestore(runId: string, documentId: string, translations: readonly DetachedTranslation[]): Promise<Result<void, KestrelError>> {
+    /** Refuses the run when the document `documentId` holds content in `locale`, or without one in the default language: a job writes each language of a document once, so somebody else wrote it. */
+    async expectUntranslated(runId: string, documentId: string, locale: string | undefined): Promise<Result<void, KestrelError>> {
+      if (content === undefined) return err(failure("INTERNAL", "bulk.expectUntranslated: no content@1 provider tells what the document holds; the boot refuses such a route"));
+      const held = await entries.heldBy(runId);
+      if (isErr(held)) return held;
+      if (held.value === null) return entryLost("bulk.expectUntranslated");
+      const job = await db.findOne<JobRow>(JOBS, { id: held.value.jobId });
+      if (isErr(job)) return job;
+      if (job.value === null) return entryLost("bulk.expectUntranslated");
+      const { collection } = job.value;
+      const stored = await content.get(collection, documentId, locale === undefined ? {} : { locale });
+      if (isErr(stored)) return stored;
+      const { types, defaultLocale = "" } = content.model();
+      const written = Object.entries(types[collection]?.fields ?? {}).some(([field, raw]) => contentFieldDefinition(raw).localized === true && (stored.value?.[field] ?? null) !== null);
+      return written ? err(translationExists(documentId, locale ?? defaultLocale)) : ok(undefined);
+    },
+
+    /** Records that the document `documentId` or a translation of it is back, and with the document the translations the next runs of the entry bring back; refused like {@link recordWrite}. Another entry of the job that names the version this run found goes on from the one it left, since that change is the job's own. */
+    async recordRestore(runId: string, { documentId, translations, found, left }: Restored): Promise<Result<void, KestrelError>> {
       const held = await entries.heldBy(runId);
       if (isErr(held)) return held;
       if (held.value === null) return entryLost("bulk.recordRestore");
-      const job = await db.findOne<JobRow>(JOBS, { id: held.value.jobId });
+      const { id, jobId, follow } = held.value;
+      const job = await db.findOne<JobRow>(JOBS, { id: jobId });
       if (isErr(job)) return job;
       const next = routes.get(job.value?.pipeline ?? "")?.translations === undefined ? [] : [...translations];
-      const recorded = await entries.end(held.value, runId, { written: true, documentId, follow: held.value.follow ?? { current: null, next, failed: [] } });
+      const recorded = await entries.end(held.value, runId, { written: true, documentId, follow: follow ?? { current: null, next, failed: [] } });
       if (isErr(recorded)) return recorded;
-      return recorded.value ? ok(undefined) : entryLost("bulk.recordRestore");
+      if (!recorded.value) return entryLost("bulk.recordRestore");
+      if (follow === null || found === undefined || left === undefined) return ok(undefined);
+      const moved = await db.updateMany<EntryRow>(ENTRIES, { jobId, documentId, version: found, id: { ne: id }, state: { ne: "done" } }, { version: left });
+      return isErr(moved) ? moved : ok(undefined);
     },
   };
+}
+
+/** What a run brought back from the trash. */
+export interface Restored {
+  documentId: string;
+  /** The translations of the document that are still in the trash. */
+  translations: readonly DetachedTranslation[];
+  /** The version of the document the run compared, for a translation. */
+  found?: number | undefined;
+  /** The version of the document it left. */
+  left?: number | undefined;
 }
 
 /** The runs {@link createRuns} builds. */

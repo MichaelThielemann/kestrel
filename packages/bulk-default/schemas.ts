@@ -78,8 +78,8 @@ export const START_REQUEST: JsonSchema = {
       type: "object",
       properties: {
         kind: { type: "string", description: "entries, or for a restore from the trash job; an open list" },
-        job: { type: "string", description: "With kind job: the caller's ended job whose deleted documents are restored, exactly those and none that was in the trash before" },
-        entries: { type: "array", items: { type: "object", properties: { id: { type: "string", minLength: 1 }, updatedAt: { type: "integer", minimum: 0, description: "The version the entry was read in; for a restore, with a document id in id, the version the document was deleted in" }, translationOf: { type: "string", minLength: 1, description: "For an entry of the trash that is a translation taken out of a stored document: the id of that document" } }, required: ["id"], additionalProperties: false } },
+        job: { type: "string", description: "With kind job: the caller's ended job whose deleted documents are restored, exactly those and none that was in the trash before; not together with entries" },
+        entries: { type: "array", items: { type: "object", properties: { id: { type: "string", minLength: 1 }, updatedAt: { type: "integer", minimum: 0, description: "The version the entry was read in; for a restore, with a document id in id, the version the document was deleted in, and with translationOf the version of that document, which is compared before the translation is written onto it" }, translationOf: { type: "string", minLength: 1, description: "For an entry of the trash that is a translation taken out of a stored document: the id of that document" } }, required: ["id"], additionalProperties: false } },
       },
       required: ["kind"],
       additionalProperties: true,
