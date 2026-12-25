@@ -34,7 +34,8 @@ the runner validates the body against the step's `describe().input` and the decl
 parameters against `describe().query` (coerced from strings), answering `VALIDATION` 400 with
 `details.problems` on a mismatch — in every environment. A query parameter a step lists in
 `describe().requiredQuery` must be present (`$.<name>`: "is required"), and boot fails a pipeline
-with a cron or event trigger whose step lists one, since such a run never carries a query. `boot({ validateOutput: true })` (default
+with a cron or event trigger whose step lists one, since such a run carries a parameter only when an earlier step
+declares that it writes `query` or `query.<name>`. `boot({ validateOutput: true })` (default
 off) and `testing/runPipeline` (always on) additionally validate `ctx.result` after every step
 that writes it against the pipeline's output schema folded up to that point
 (`@michaelthielemann/kestrel/schema`'s `resolveOutputSchema`), failing with the step name and the

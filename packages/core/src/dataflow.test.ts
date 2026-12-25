@@ -118,6 +118,25 @@ describe("checkDataflow", () => {
     expect(() => checkDataflow({ name: "saveSettings", steps: [{ ...GUARDED, description: { ...GUARDED.description, requiredQuery: undefined } }] }, [], true, false)).not.toThrow();
   });
 
+  it("accepts a step that requires a query parameter in a run an event or a cron starts once an earlier step is sure to write that parameter", () => {
+    const loads = (...writes: string[]): ResolvedPipeline["steps"][number] => ({ name: "queue.loadEntry", fn: async (ctx) => ok(ctx), description: { summary: "queue.loadEntry", reads: ["payload"], writes } });
+    const behind = (...steps: ResolvedPipeline["steps"]) => () => checkDataflow({ name: "saveQueued", steps }, [], false, true);
+    expect(behind(loads("query"), GUARDED)).not.toThrow();
+    expect(behind(loads("query.expectedUpdatedAt"), GUARDED)).not.toThrow();
+    expect(() => checkDataflow({ name: "saveQueued", steps: [loads("query"), GUARDED] }, [], true, false)).not.toThrow();
+    for (const others of [["query?"], ["query.expectedUpdatedAt?"], ["query.locale"], ["payload"]]) {
+      expect(behind(loads(...others), GUARDED), others.join()).toThrow(/requires the query parameter "expectedUpdatedAt", which a run of the pipeline's event trigger never carries and no earlier step is sure to write/);
+    }
+    expect(behind(GUARDED, loads("query"))).toThrow(/requires the query parameter "expectedUpdatedAt"/);
+  });
+
+  it("names only the required query parameters that no earlier step writes", () => {
+    const writer: ResolvedPipeline["steps"][number] = { name: "queue.loadLocale", fn: async (ctx) => ok(ctx), description: { summary: "queue.loadLocale", reads: [], writes: ["query.locale"] } };
+    const both = { ...GUARDED, description: { ...GUARDED.description, requiredQuery: ["locale", "expectedUpdatedAt"] } };
+    expect(() => checkDataflow({ name: "saveQueued", steps: [writer, both] }, [], true, false)).toThrow(/requires the query parameter "expectedUpdatedAt", which/);
+    expect(() => checkDataflow({ name: "saveQueued", steps: [both] }, [], true, false)).toThrow(/requires the query parameters "locale", "expectedUpdatedAt", which/);
+  });
+
   it("satisfies a dotted read with a write of its parent", () => {
     const p = pipeline("publish", ["content.create", "delivery.publish"]);
     expect(() => checkDataflow(p, routes("publish", "POST /pages"), false, false)).not.toThrow();

@@ -740,8 +740,8 @@ match the step's own declaration never reaches the step:
   not describe stay unchecked, as below.
 - A query parameter the step lists in `requiredQuery` (each a key of `query`) must be present: a run without it
   fails with `VALIDATION`, `$.<name>`: "is required". The OpenAPI output marks such a parameter `required`. Boot
-  fails a pipeline with a cron or event trigger whose step lists one (`unsatisfied-read`), since such a run never
-  carries a query.
+  fails a pipeline with a cron or event trigger whose step lists one (`unsatisfied-read`), since such a run carries a
+  parameter only when an earlier step declares that it writes `query` or `query.<name>`.
 - Query parameters arrive as strings (repeated keys as string arrays). For the check the runner
   builds a coerced copy of the declared keys only: `"10"` → `10` for `integer`/`number`,
   `"true"`/`"false"` → boolean, a single string → `[string]` for an `array`; text that does not

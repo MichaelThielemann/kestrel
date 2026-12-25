@@ -24,7 +24,7 @@ function argumentOf(step: Pick<PipelineStepManifest, "spec">): string {
 
 /**
  * Why a booted instance would let the workflow be bypassed: a transition or schedule step without its permission
- * check, a transition outside an atomic group, a schedule runner reachable over HTTP or without `events@1`, or a content write of a workflow
+ * check or without the step that refuses a run without a user before it (`authn.requireUser`; without a route also `authn.identifyActor`), a transition outside an atomic group, a schedule runner reachable over HTTP or without `events@1`, or a content write of a workflow
  * collection without `workflow.guard` before it (in the same atomic group, when the write is in one). Content writes
  * are found from the manifest: a step of a module providing `content@1` that names the collection and is a write by
  * `isContentWrite`.
@@ -42,7 +42,11 @@ export function bootProblems(manifest: Manifest, workflows: Readonly<Record<stri
         const { target, raw } = parseStepArgument(argumentOf(step));
         const permission = workflows[target]?.definition.transitions[raw.transition ?? ""]?.permission;
         if (permission === undefined) return;
-        if (!before.some((earlier) => earlier.name === "authn.requireUser")) problems.push(`${where} runs ${step.spec} without authn.requireUser before it`);
+        const routed = httpPipelines.has(pipeline.name);
+        if (!before.some(({ name }) => name === "authn.requireUser" || (!routed && name === "authn.identifyActor"))) {
+          const onEvent = !routed && manifest.triggers.events.some((trigger) => trigger.pipeline === pipeline.name);
+          problems.push(`${where} runs ${step.spec} without ${onEvent ? "authn.identifyActor" : "authn.requireUser"} before it`);
+        }
         if (!before.some((earlier) => earlier.spec === `authz.require:${permission}`)) problems.push(`${where} runs ${step.spec} without authz.require:${permission} before it`);
       }
       const raised = RAISES[step.name];

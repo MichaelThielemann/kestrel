@@ -109,8 +109,10 @@ pages: { template: "review", states: { published: { locked: true } } }
 
 **Permissions.** A transition is a pipeline of its own with `authz.require:<permission of the
 transition>`; the module never checks a role itself. At attach the module fails boot when a pipeline
-runs `workflow.apply`, `workflow.schedule` or `workflow.unschedule` without `authn.requireUser` and
-that `authz.require` before it, and when `workflow.apply` is not in an atomic group.
+runs `workflow.apply`, `workflow.schedule` or `workflow.unschedule` without that `authz.require` and `authn.requireUser`
+before it, and when `workflow.apply` is not in an atomic group. In a pipeline without a route, `authn.identifyActor` may take
+the place of `authn.requireUser`: in a run an event starts it identifies the user the run acts for and refuses a run without
+one. It refuses every request, so a pipeline behind a route needs `authn.requireUser`.
 
 **The guard.** `workflow.guard:<collection>` runs before every content write of a workflow collection,
 in the same atomic group. A new document, or a new translation of a localized state, starts in

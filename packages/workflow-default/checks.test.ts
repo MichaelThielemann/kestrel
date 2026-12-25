@@ -45,6 +45,35 @@ describe("workflow/default write detection", () => {
   });
 });
 
+describe("workflow/default transitions and the user who runs them", () => {
+  const PUBLISH = boundaryCast<Record<string, ExpandedWorkflow>>({ pages: { definition: { transitions: { publish: { permission: "pages.publish" } } } } }, "host");
+  const behind = (identifies: string, triggers: { http?: boolean; event?: boolean }): string[] => {
+    const specs = [identifies, "authz.require:pages.publish", "workflow.apply:pages?transition=publish"];
+    const steps = specs.map((spec) => ({ spec, name: spec.split(":")[0], module: "test/steps", atomic: spec.startsWith("workflow.") ? 1 : undefined, description: { effect: "read", summary: spec, reads: [], writes: [] } }));
+    const started = { http: triggers.http === true ? [{ pipeline: "publishPage" }] : [], events: triggers.event === true ? [{ event: "page.due", pipeline: "publishPage" }] : [], crons: [] };
+    return bootProblems(boundaryCast<Manifest>({ modules: [], triggers: started, pipelines: [{ name: "publishPage", steps }] }, "host"), PUBLISH, true);
+  };
+  const without = (step: string): string[] => [`workflow/default: pipeline "publishPage" runs workflow.apply:pages?transition=publish without ${step} before it`];
+
+  it("takes the step that refuses a request without a caller, or a run an event starts without the user it acts for", () => {
+    expect(behind("authn.requireUser", { http: true })).toEqual([]);
+    expect(behind("authn.identifyActor", { event: true })).toEqual([]);
+    expect(behind("authn.requireUser", { event: true })).toEqual([]);
+    expect(behind("authn.requireUser", {})).toEqual([]);
+  });
+
+  it("asks for the caller of a request behind a route, where the step for event runs refuses every request", () => {
+    expect(behind("authn.identifyActor", { http: true })).toEqual(without("authn.requireUser"));
+    expect(behind("authn.identifyActor", { http: true, event: true })).toEqual(without("authn.requireUser"));
+  });
+
+  it("names the step that fits the trigger when a run without a user would pass", () => {
+    expect(behind("authn.loadIdentity", { http: true })).toEqual(without("authn.requireUser"));
+    expect(behind("authn.loadIdentity", { event: true })).toEqual(without("authn.identifyActor"));
+    expect(behind("authn.loadIdentity", {})).toEqual(without("authn.requireUser"));
+  });
+});
+
 describe("workflow/default restore from the trash", () => {
   const CREATES = { effect: "write", summary: "Create a page under a given id", reads: ["params.id", "body"], writes: ["result"], input: { type: "object" } } satisfies StepDescription;
 

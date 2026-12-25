@@ -1574,6 +1574,12 @@ section and later are checked against the rule reference.
 
 ### Changed
 
+- `core`: a pipeline with a cron or event trigger may run a step that lists a query parameter in `requiredQuery` when an earlier
+  step declares that it writes that parameter (`query.<name>`) or the whole `query`. The boot refused every such pipeline, although
+  the runner judges the query the step gets. The message names only the parameters that no earlier step writes.
+- `workflow-default`: in a pipeline without a route the boot accepts `authn.identifyActor` in place of `authn.requireUser` in front
+  of `workflow.apply`, `workflow.schedule` and `workflow.unschedule`, so that an event run may take a transition for the user it acts
+  for. That step refuses a run without a user just the same. When neither runs, the message names the one that fits the trigger.
 - `contracts`, `site-default`, `delivery-static`, `transfer-default`: the check whether a document is live,
   `site.resolve` for a type without a route, the check of recorded lists after a change and the search of an import for
   the document that holds a unique value ask the store for at most two documents instead of one, so `persistence-sqlite`

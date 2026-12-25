@@ -90,7 +90,7 @@ export interface StepDescription {
    * The query parameters of `query` a run must carry. The runner answers a run without one with `VALIDATION` before
    * the step runs (`details.problems: [{ path: "$.<name>", message: "is required" }]`), and the OpenAPI output marks
    * them required. Boot refuses a name that `query` does not declare, and a pipeline with a cron or event trigger
-   * whose step lists one. `undefined` and an empty list require nothing.
+   * whose step lists one, unless an earlier step writes `query` or `query.<name>`. `undefined` and an empty list require nothing.
    */
   requiredQuery?: readonly string[] | undefined;
   errors?: Record<number, string>;
