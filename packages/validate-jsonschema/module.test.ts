@@ -129,6 +129,8 @@ describe("validate/jsonschema steps: configured field bounds", () => {
     "pages.title": { type: ["string", "null"], maxLength: 5 },
     "pages.score": { type: ["number", "null"], minimum: 1, maximum: 10 },
     "pages.tags": { type: ["array", "null"], items: { type: "string" }, maxItems: 2 },
+    "pages.gallery": { type: ["array", "null"], items: { type: "string" }, if: { minItems: 1 }, then: { minItems: 2 } },
+    "pages.price": { type: ["number", "null"], "x-kestrel-decimals": 2 },
   };
 
   async function check(arg: string, value: unknown, target = arg) {
@@ -162,6 +164,19 @@ describe("validate/jsonschema steps: configured field bounds", () => {
     expect(refused.details).toMatchObject({ fields: [{ field: "tags", message: "must NOT have more than 2 items" }] });
     expect((await check("pages.tags", ["a", "b"])).status).toBe(200);
     expect((await check("pages.tags", null)).status).toBe(200);
+  });
+
+  it("names a minimum that spares the empty list, and the decimal places, once each in details.fields", async () => {
+    const few = await check("pages.gallery", ["a"]);
+    expect(few.status).toBe(400);
+    expect(few.details).toMatchObject({ fields: [{ field: "gallery", message: "must NOT have fewer than 2 items" }] });
+    expect((await check("pages.gallery", [])).status).toBe(200);
+    const places = await check("pages.price", 1.239);
+    expect(places.status).toBe(400);
+    expect(places.details).toMatchObject({ fields: [{ field: "price", message: "must have at most 2 decimal places" }] });
+    for (const [target, value] of [["pages.gallery", ["a"]], ["pages.price", 1.239]] as const) {
+      expect((await check(`${target}?origin=trash`, value, target)).status, target).toBe(200);
+    }
   });
 
   it("passes a stored value over a bound with origin=trash, and refuses one of another type", async () => {

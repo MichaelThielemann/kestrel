@@ -4,6 +4,7 @@ import { isNode, targetOf, type Node } from "./pointer.ts";
 export const OWN_KEYWORDS: Readonly<Record<string, "bound" | "structure">> = {
   "x-kestrel-accept": "structure",
   "x-kestrel-ascending": "structure",
+  "x-kestrel-decimals": "bound",
   "x-kestrel-filled": "structure",
   "x-kestrel-filled-unless": "structure",
   "x-kestrel-filled-unless:matched": "structure",

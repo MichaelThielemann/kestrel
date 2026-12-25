@@ -189,7 +189,7 @@ describe("x-kestrel-rules", () => {
     ["a node around alternatives", { anyOf: [{ type: "string" }, { type: "null" }], "x-kestrel-rules": ["email"] }, "#"],
   ])("stops the boot for the keyword on %s, with the node and the fix", async (_name, schema, place) => {
     const failure = await validator(schema).then(() => "", (err: unknown) => String(err));
-    expect(failure).toContain(`x-kestrel-rules at ${place} is on a node that is no string; put it on a node with "type": "string"`);
+    expect(failure).toContain(`x-kestrel-rules at ${place} is on a node whose type is not "string"; put it on a node with "type": "string"`);
   });
 
   it("stops the boot for the keyword beside a $ref, which would hide the html of the referenced node", async () => {

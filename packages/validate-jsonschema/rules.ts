@@ -1,8 +1,10 @@
 import type { Ajv2020, ErrorObject } from "ajv/dist/2020.js";
 import { HTML_ALLOWED_TAGS } from "@michaelthielemann/kestrel-contracts/helpers/html-allowlist";
+import { textLength } from "@michaelthielemann/kestrel-contracts/helpers/field-bounds";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { brokenValueRules, patternRuleSentence, VALUE_RULES, valueRuleSentence, type PatternMatcher, type ValueRule } from "@michaelthielemann/kestrel-contracts/helpers/value-rules";
 import { compilePattern, matchesPattern } from "./patterns.ts";
+import { assertNodeOfType } from "./pointer.ts";
 import { sanitize } from "./sanitize.ts";
 
 const RULES_KEYWORD = "x-kestrel-rules";
@@ -47,12 +49,7 @@ function limitOfPatterns(rules: readonly ValueRule[], maxLength: unknown, place:
 }
 
 function longerThan(value: string, limit: number): boolean {
-  return value.length > limit && (value.length > 2 * limit || [...value].length > limit);
-}
-
-function assertStringNode(node: Record<string, unknown>, place: string): void {
-  if (node.$ref !== undefined) throw new Error(`${RULES_KEYWORD} at ${place} stands beside $ref; put it on the referenced node`);
-  if (![node.type].flat().includes("string")) throw new Error(`${RULES_KEYWORD} at ${place} is on a node that is no string; put it on a node with "type": "string"`);
+  return value.length > limit && (value.length > 2 * limit || textLength(value) > limit);
 }
 
 function brokenInHtml(value: string, rules: readonly ValueRule[], matches: PatternMatcher): ValueRule[] {
@@ -69,7 +66,7 @@ export function addRulesKeyword(ajv: Ajv2020): void {
     keyword: RULES_KEYWORD,
     errors: true,
     compile(schema: unknown, parentSchema, it) {
-      assertStringNode(parentSchema, it.errSchemaPath);
+      assertNodeOfType("string", RULES_KEYWORD, parentSchema, it.errSchemaPath);
       const rules = rulesOf(schema, it.errSchemaPath);
       const limit = limitOfPatterns(rules, parentSchema.maxLength, it.errSchemaPath);
       const html = parentSchema.format === "html";

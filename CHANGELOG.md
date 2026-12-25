@@ -818,6 +818,11 @@ section and later are checked against the rule reference.
   known difference that is out of date, and `inputFieldReport` prints the result. A field can bring the answer it is
   expected to give, and an answer the value that arrived, which tells a change on the way in from one of the code under
   test. It runs in a browser environment as well.
+- `validate-jsonschema`: the keyword `x-kestrel-decimals` on a number schema limits the decimal places. A number with more
+  is refused with `must have at most 2 decimal places` and never rounded; a restore from the trash passes it.
+- `contracts`: `helpers/field-bounds` holds that check (`withinDecimals`, `isDecimals`, `MAX_DECIMALS`), its sentence
+  (`decimalsSentence`, `decimalsOfSentence`) and `textLength`, the length of a text in characters as `minLength` and
+  `maxLength` count them, for a server and a browser alike.
 - `images-default`: saving a focus or crop against the version that was read. `images.attach` gives a signed-in reader
   `framing.updatedAt`, a save whose content is stored already succeeds, and an import of a transfer file keeps a framing
   somebody set meanwhile and reports it as `framing-kept`. The fit of a crop to another picture is exported as
@@ -1938,6 +1943,8 @@ section and later are checked against the rule reference.
   forms.
 - `revisions-default`: `revisions.saveCopy` keeps a `date` written as an ISO string as milliseconds, so a working copy
   answers it as a document does.
+- `validate-jsonschema`: a value refused by `then` or `else` of a condition is reported once, by what it breaks. The problem
+  `must match "then" schema` beside it is gone.
 - `backup-blobstore`: a file of somebody else whose name begins with the backup key and a dot, such as
   `kestrel.db.old`, no longer counts as a version. It used to take the place of a real version in the rotation, could be
   removed by it, was listed by `backup.listVersions`, and alone refused the first start of an app with

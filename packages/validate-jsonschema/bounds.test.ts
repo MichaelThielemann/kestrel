@@ -38,6 +38,7 @@ describe("a stored value under the bounds of its schema", () => {
     ["maxProperties", { type: "object", maxProperties: 1 }, { a: 1, b: 2 }],
     ["minProperties", { type: "object", minProperties: 1 }, {}],
     ["a whole number", { type: ["integer", "null"] }, 1.5],
+    ["the decimal places", { type: ["number", "null"], "x-kestrel-decimals": 2 }, 1.239],
     ["the rule noEmptyContent", { type: ["string", "null"], "x-kestrel-rules": ["noEmptyContent"] }, " \n"],
     ["the rule noEmptyContent of rich text", { type: "string", format: "html", "x-kestrel-rules": ["noEmptyContent"] }, "<p>&nbsp;</p>"],
     ["the rule email", { type: "string", "x-kestrel-rules": ["email"] }, "nobody"],

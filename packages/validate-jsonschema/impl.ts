@@ -8,6 +8,7 @@ import type { Problem, Validate, Validation } from "@michaelthielemann/kestrel-c
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { withoutBounds } from "./bounds.ts";
+import { addDecimalsKeyword } from "./decimals.ts";
 import { compileWithGaps, type CompiledWithGaps } from "./gaps.ts";
 import { compilePattern, PatternError, schemaPatterns, unfollowedRefs } from "./patterns.ts";
 import { isNode, targetOf, unescapePointer, type Node } from "./pointer.ts";
@@ -61,7 +62,7 @@ function format(errors: ErrorObject[] | null | undefined): Problem[] {
   const out: (Problem & { nullBranch: boolean })[] = [];
   const seen = new Set<string>();
   for (const e of errors ?? []) {
-    if (e.keyword === "oneOf" || e.keyword === "anyOf") continue;
+    if (e.keyword === "oneOf" || e.keyword === "anyOf" || e.keyword === "if") continue;
     const problem =
       e.keyword === "discriminator"
         ? { path: `${e.instancePath}/type`, message: `unknown type ${JSON.stringify((e.params as { tagValue?: unknown }).tagValue)}` }
@@ -211,6 +212,7 @@ function newAjv(): Ajv2020 {
     metaSchema: { type: "array", minItems: 2, items: { type: "string" } },
   });
   addRulesKeyword(ajv);
+  addDecimalsKeyword(ajv);
   return ajv;
 }
 

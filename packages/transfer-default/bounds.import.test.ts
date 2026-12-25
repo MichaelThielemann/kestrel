@@ -50,8 +50,8 @@ const PAGES = {
 
 const SCHEMAS = {
   "pages.title": { type: ["string", "null"], maxLength: 8 },
-  "pages.score": { type: ["number", "null"], minimum: 1, maximum: 10 },
-  "pages.gallery": { type: ["array", "null"], items: { type: "string" }, maxItems: 2 },
+  "pages.score": { type: ["number", "null"], minimum: 1, maximum: 10, "x-kestrel-decimals": 1 },
+  "pages.gallery": { type: ["array", "null"], items: { type: "string" }, maxItems: 2, if: { minItems: 1 }, then: { minItems: 2 } },
 };
 
 const SIGNED = ["authn.requireUser", "authz.requireRole", "authz.require:pages.write"];
@@ -138,6 +138,8 @@ const FINE = "1a1a1a1a-0000-4000-8000-00000000001a";
 const LONG_TITLE = "1b1b1b1b-0000-4000-8000-00000000001b";
 const HIGH_SCORE = "1c1c1c1c-0000-4000-8000-00000000001c";
 const LONG_GALLERY = "1d1d1d1d-0000-4000-8000-00000000001d";
+const SHORT_GALLERY = "1e1e1e1e-0000-4000-8000-00000000001e";
+const FINE_SCORE = "1f1f1f1f-0000-4000-8000-00000000001f";
 
 function transferFile(): Uint8Array {
   const pages = [
@@ -145,6 +147,8 @@ function transferFile(): Uint8Array {
     { id: LONG_TITLE, data: { title: "A title past the limit", score: 5, gallery: [] } },
     { id: HIGH_SCORE, data: { title: "High", score: 99, gallery: [] } },
     { id: LONG_GALLERY, data: { title: "Gallery", score: 5, gallery: ["a", "b", "c"] } },
+    { id: SHORT_GALLERY, data: { title: "Short", score: 5, gallery: ["a"] } },
+    { id: FINE_SCORE, data: { title: "Exact", score: 5.25, gallery: [] } },
   ].map(({ id, data }) => ({ id, locales: { de: data } }));
   const manifest = { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: "2026-12-01T10:00:00.000Z", areas: { content: { pages: { kind: "multi", locales: ["de"], fields: { title: "text", score: "number", gallery: "json" }, count: pages.length } }, users: { count: 0 } } };
   return new TextEncoder().encode(JSON.stringify({ manifest, content: { pages }, media: [], users: [] }));
@@ -179,8 +183,8 @@ async function stage(kestrel: Kestrel, as: Record<string, string>): Promise<stri
   return id;
 }
 
-describe("transfer/default importing content above a configured field bound", () => {
-  it("marks each entry above a bound invalid in the check pass and names the field", async () => {
+describe("transfer/default importing content outside a configured field bound", () => {
+  it("marks each entry outside a bound invalid in the check pass and names the field", async () => {
     const kestrel = await boot();
     const as = { "x-user-id": await seed(kestrel) };
     const id = await stage(kestrel, as);
@@ -189,7 +193,7 @@ describe("transfer/default importing content above a configured field bound", ()
     const entries = await report(kestrel, as, id);
     const verdicts = new Map(entries.map((entry) => [entry.sourceId, entry]));
     expect(verdicts.get(FINE)?.check).not.toBe("invalid");
-    for (const [source, field] of [[LONG_TITLE, "pages.title"], [HIGH_SCORE, "pages.score"], [LONG_GALLERY, "pages.gallery"]] as const) {
+    for (const [source, field] of [[LONG_TITLE, "pages.title"], [HIGH_SCORE, "pages.score"], [LONG_GALLERY, "pages.gallery"], [SHORT_GALLERY, "pages.gallery"], [FINE_SCORE, "pages.score"]] as const) {
       const entry = verdicts.get(source);
       expect(entry?.check).toBe("invalid");
       expect(JSON.stringify(entry?.failure ?? entry?.reason)).toContain(field);
@@ -207,7 +211,7 @@ describe("transfer/default importing content above a configured field bound", ()
     const entries = await report(kestrel, as, id);
     const byId = new Map(entries.map((entry) => [entry.sourceId, entry]));
     expect(byId.get(FINE)?.outcome).toBe("created");
-    for (const source of [LONG_TITLE, HIGH_SCORE, LONG_GALLERY]) expect(byId.get(source)?.outcome).not.toBe("created");
+    for (const source of [LONG_TITLE, HIGH_SCORE, LONG_GALLERY, SHORT_GALLERY, FINE_SCORE]) expect(byId.get(source)?.outcome).not.toBe("created");
     const stored = await kestrel.contracts.get(CONTENT).list("pages", {});
     if (!stored.ok) throw new Error(stored.error.message);
     expect(stored.value.items.map((page) => record(page).id)).toEqual([FINE]);

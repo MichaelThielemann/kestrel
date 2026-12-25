@@ -181,6 +181,12 @@ is judged by the `PatternMatcher` `matches` and not at all without it, so the fi
 `valueRuleOfSentence` leads back. `testing/valueRuleCases` (`VALUE_RULE_CASES`, `PATTERN_RULE_CASES`) lists values
 with the rule's answer, to run another check of the same rules against. What each rule allows is in the README of
 `validate-jsonschema`.
+`helpers/field-bounds` judges two bounds of a field as `validate-jsonschema` does, for a server and a browser alike.
+`textLength(text)` counts the characters of a text as `minLength` and `maxLength` count them, an emoji as one, where
+`text.length` says two. `withinDecimals(value, decimals)` holds for a number with at most `decimals` decimal places, the
+check of the keyword `x-kestrel-decimals`, and `isDecimals(value)` for what that keyword takes, a whole number from 0 to
+`MAX_DECIMALS` (100). `decimalsSentence(decimals)` is the fixed English sentence of a refused number, and
+`decimalsOfSentence` leads back to `decimals`. The file has no runtime imports.
 `helpers/blocks` is not a contract either: `HIDDEN_BLOCK_KEY` names the node key `hidden` of the page builder's block
 tree and `HIDDEN_BLOCK_SCHEMA` its schema `{ "const": true }`; `isHiddenBlock` holds only for an own `hidden` that is
 exactly `true`; `omitHiddenBlocks` answers a tree without its hidden nodes and their subtrees, at any depth of `slots`,
@@ -329,6 +335,8 @@ first `id` and an early end when the visitor answers `"stop"`; a page's error an
 `GapRules`, `LocaleGaps`, `Incomplete` — the empty required places of a document, with no runtime imports),
 `helpers/value-rules` (`VALUE_RULES`, `ValueRuleName`, `PatternRule`, `ValueRule`, `ValueKind`, `PatternMatcher`,
 `brokenValueRules`, `valueRuleSentence`, `patternRuleSentence`, `valueRuleOfSentence` — the rules on a string value),
+`helpers/field-bounds` (`textLength`, `withinDecimals`, `isDecimals`, `MAX_DECIMALS`, `decimalsSentence`,
+`decimalsOfSentence` — the length of a text and the decimal places of a number, with no runtime imports),
 `helpers/blocks` (`HIDDEN_BLOCK_KEY`, `HIDDEN_BLOCK_SCHEMA`, `isHiddenBlock`, `omitHiddenBlocks`, `omitHiddenBlocksIn`, `countHiddenBlocks`, `hiddenBlockCounts`, `blockFieldProblem`, `OMIT_HIDDEN_BLOCKS_STEP`, `hiddenBlockArgument` —
 the rule for block-tree nodes marked `hidden: true`, with no runtime imports),
 `helpers/persistence` (`fieldDefinition`), `helpers/renderer` (`renderFailed`),

@@ -32,7 +32,7 @@ the message and, for a problem at the field's root, in `details.fields`, never s
 marks such an entry `invalid` in the check pass and names the field in its failure.
 A restore from the trash undoes a delete, so there `validate.check:<type>.<field>?origin=trash` passes a value outside a
 bound of its schema. The bounds are `minLength`, `maxLength`, `minimum`, `maximum`, `exclusiveMinimum`,
-`exclusiveMaximum`, `multipleOf`, `minItems`, `maxItems`, `minProperties`, `maxProperties` and the rules of
+`exclusiveMaximum`, `multipleOf`, `minItems`, `maxItems`, `minProperties`, `maxProperties`, `x-kestrel-decimals` and the rules of
 `x-kestrel-rules`, at any depth, and `integer` accepts any number. In two places such a value is still refused: in a
 `oneOf` whose branches only a bound tells apart, since without it more than one of them matches, and in a `$defs` entry
 that an `if`, `not`, `contains` or `propertyNames` refers to as well, whose bounds stay. Everything else refuses as in a save: another type, a missing or unknown property, an
@@ -42,6 +42,13 @@ value is stored content like any other: the next save that carries the field is 
 `origin=trash` in a pipeline without `content.loadTrash:<type>` before it, and any other argument.
 A schema that wraps its type in `anyOf` with a `null` branch reports the problem of the null branch (`must be null`) next to the real one; write
 `"type": ["string", "null"]` to get one problem per violation.
+A condition reports what `then` or `else` refuses and nothing for the `if` itself. A minimum that spares the empty value is
+therefore one problem, `must NOT have fewer than 2 items`, for a list with one entry:
+
+```json
+{ "type": ["array", "null"], "maxItems": 5, "if": { "minItems": 1 }, "then": { "minItems": 2 } }
+```
+
 `validate.sanitize:<type>.<field>` rewrites strings at schema positions marked `format: "html"`
 through an allowlist (`HTML_ALLOWLIST` in `sanitize.ts`: text/list/table tags, `a[href|title|target|rel]`,
 `img[src|alt|…]`, `id`/`class`/`lang`/`dir` on every element, schemes http/https/mailto/tel/kestrel,
@@ -62,6 +69,14 @@ when both are finite numbers (numeric order) or both are strings (UTF-16 code un
 A missing or `null` value, or values of different types, are not compared; `type` and `required` own those cases.
 The problem has the path of the later property (`/to`) and the message `must not be smaller than "from"`. The list
 needs at least two property names, all strings, or the schema fails to compile.
+
+Custom keyword `x-kestrel-decimals` (always registered): on a number schema, `"x-kestrel-decimals": 2` refuses a number with
+more than two decimal places, with the message `must have at most 2 decimal places`. No number is rounded. Use it in place
+of `"multipleOf": 0.01`, which refuses values such as 0.07 and 19.99, because the division is done in binary. The value is a
+whole number from 0 to 100. Any other value stops the boot, and so does the keyword on a node without `"type": "number"` (or
+a list of types that holds it) or beside a `$ref`. A form can judge with the same function, `withinDecimals` in
+`@michaelthielemann/kestrel-contracts/helpers/field-bounds`, and count a text as `minLength` and `maxLength` do with
+`textLength` there.
 
 ### Rules on a string value
 
