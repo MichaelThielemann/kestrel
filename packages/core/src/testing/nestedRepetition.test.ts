@@ -15,8 +15,16 @@ describe("findNestedRepetition", () => {
     ["^(?:-a+a+)*$", "(?:-a+a+)*"],
     ["^(?:-?[a-z]+)*$", "(?:-?[a-z]+)*"],
     ["^(?=(a+)+b)", "(a+)+"],
+    ["^(?:-\\x2d+)*$", "(?:-\\x2d+)*"],
+    ["^(?:-\\u002d+)*$", "(?:-\\u002d+)*"],
+    ["^(-)(?:-\\1+)*$", "(?:-\\1+)*"],
   ])("names the nested repetition in %s", (pattern, group) => {
     expect(findNestedRepetition(pattern)).toBe(group);
+  });
+
+  it("misses repeated alternatives that overlap and reports a harmless group", () => {
+    expect(findNestedRepetition("^(a|aa)+$")).toBeUndefined();
+    expect(findNestedRepetition("^([a-z]+-)*$")).toBe("([a-z]+-)*");
   });
 
   it.each([
@@ -28,6 +36,8 @@ describe("findNestedRepetition", () => {
     "^(?:[0-9]{3})+$",
     "^(a+)?$",
     "^\\(a+\\)+$",
+    "^(?:-\\x61+)*$",
+    "^(?:-\\cM+)*$",
     "^[(+*]+$",
     "^a{,2}(?<name>b)+c*?$",
   ])("accepts %s", (pattern) => {

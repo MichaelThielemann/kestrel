@@ -6,6 +6,7 @@ interface Quantifier {
 interface Term {
   start: number;
   end: number;
+  atomEnd: number;
   quantifier: Quantifier;
   alternatives?: Term[][];
 }
@@ -22,6 +23,10 @@ function quantifierAt(source: string, at: number): { quantifier: Quantifier; end
   if (text.startsWith("+")) return { quantifier: { min: 1, max: Infinity }, end };
   if (text.startsWith("?")) return { quantifier: { min: 0, max: 1 }, end };
   return { quantifier: { min: Number(min), max: comma === undefined ? Number(min) : max ? Number(max) : Infinity }, end };
+}
+
+function escapeEnd(source: string, at: number): number {
+  return at + /^\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|c[A-Za-z]|[^])/.exec(source.slice(at))![0].length;
 }
 
 function classEnd(source: string, at: number): number {
@@ -47,9 +52,10 @@ function parse(source: string, from: number): { alternatives: Term[][]; end: num
       group = inner.alternatives;
       i = inner.end + 1;
     } else if (source[i] === "[") i = classEnd(source, i);
-    else i += source[i] === "\\" ? 2 : 1;
+    else i = source[i] === "\\" ? escapeEnd(source, i) : i + 1;
+    const atomEnd = i;
     const { quantifier, end } = quantifierAt(source, i);
-    alternatives[alternatives.length - 1]!.push({ start, end, quantifier, ...(group !== undefined && { alternatives: group }) });
+    alternatives[alternatives.length - 1]!.push({ start, end, atomEnd, quantifier, ...(group !== undefined && { alternatives: group }) });
     i = end;
   }
   return { alternatives, end: i };
@@ -61,10 +67,6 @@ function varying(alternatives: Term[][]): Term[] {
   return alternatives.flat().flatMap((term) => [...(varies(term.quantifier) ? [term] : []), ...varying(term.alternatives ?? [])]);
 }
 
-function atomSource(source: string, term: Term): string {
-  return source.slice(term.start, source[term.start] === "[" ? classEnd(source, term.start) : term.start + (source[term.start] === "\\" ? 2 : 1));
-}
-
 function separated(source: string, alternatives: Term[][]): boolean {
   const [body, ...others] = alternatives;
   const first = body?.[0];
@@ -72,7 +74,8 @@ function separated(source: string, alternatives: Term[][]): boolean {
   const separator = source.slice(first.start, first.end);
   const [repeated, ...more] = varying(alternatives);
   if (repeated === undefined || more.length > 0 || !body.includes(repeated) || repeated.alternatives !== undefined) return false;
-  return PUNCTUATION_LITERAL.test(separator) && !new RegExp(`^(?:${atomSource(source, repeated)})$`).test(separator.slice(-1));
+  const atom = source.slice(repeated.start, repeated.atomEnd);
+  return PUNCTUATION_LITERAL.test(separator) && !/^\\[1-9k]/.test(atom) && !new RegExp(`^(?:${atom})$`).test(separator.slice(-1));
 }
 
 function search(source: string, alternatives: Term[][]): string | undefined {
@@ -86,7 +89,10 @@ function search(source: string, alternatives: Term[][]): string | undefined {
 }
 
 /**
- * The source of the first group of the regular expression `pattern` that repeats and holds a part of variable length,
+ * A hint for a test, not a proof: `undefined` does not say that a pattern is fast, since repeated alternatives that
+ * overlap, such as `^(a|aa)+$`, are not found, and some harmless groups are reported, such as `([a-z]+-)*`.
+ *
+ * Returns the source of the first group of the regular expression `pattern` that repeats and holds a part of variable length,
  * such as `(a+)+`, which can take exponential time on a text that does not match; `undefined` when there is none. A
  * group of one part of variable length behind a literal separator that part does not match, such as `(?:-[a-z]+)*`,
  * is not reported. `pattern` is a valid regular expression without flags, as in a step declaration.
