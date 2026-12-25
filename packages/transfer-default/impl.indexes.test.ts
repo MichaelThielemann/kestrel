@@ -15,7 +15,7 @@ import { ENTRIES, ENTRIES_SCHEMA } from "./store.ts";
 
 const ANNA = "user-anna";
 const index = (...fields: string[]): string => declaredIndexName(ENTRIES, fields);
-const DECLARED = [index("jobId", "state", "pass", "wave", "n"), index("jobId", "n"), index("jobId", "state", "updatedAt"), index("runId"), index("jobId", "collection", "sourceId")].sort();
+const DECLARED = [index("jobId", "state", "pass", "wave", "n"), index("jobId", "n"), index("jobId", "state", "updatedAt"), index("runId"), index("jobId", "collection", "sourceId"), index("jobId", "outcome", "n")].sort();
 const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
 const sha = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
 

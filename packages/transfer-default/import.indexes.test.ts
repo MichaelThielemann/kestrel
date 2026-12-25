@@ -63,7 +63,7 @@ const ROUTES: TransferRoute[] = [
 
 const TRANSFER: PipelineDefinition[] = [
   definePipeline({ name: "seedUser", steps: ["authn.createUser"] }),
-  ...["createUpload", "uploadPart", "stage", "check", "confirm", "job"].map((step) => definePipeline({ name: step, steps: ["test.as", `transfer.${step}`] })),
+  ...["createUpload", "uploadPart", "stage", "check", "confirm", "job", "report"].map((step) => definePipeline({ name: step, steps: ["test.as", `transfer.${step}`] })),
   definePipeline({ name: "advance", steps: ["transfer.advance"] }),
 ];
 
@@ -133,14 +133,15 @@ async function until(kestrel: Kestrel, user: string, id: string, phase: string):
   throw new Error(`the job never reached ${phase}`);
 }
 
-async function run(kestrel: Kestrel, admin: string, file: Uint8Array, mode: "migration" | "import", beforeConfirm?: (id: string) => Promise<void>): Promise<void> {
+async function run(kestrel: Kestrel, admin: string, file: Uint8Array, mode: "migration" | "import", { beforeConfirm, conflictMode = "skip" }: { beforeConfirm?: (id: string) => Promise<void>; conflictMode?: "skip" | "stop" } = {}): Promise<string> {
   const id = await staged(kestrel, admin, file);
   const as = { "x-user-id": admin };
   expect((await kestrel.run("check", { trigger: http, headers: as, params: { id }, body: { mode } })).status).toBe(200);
   await until(kestrel, admin, id, "checked");
   await beforeConfirm?.(id);
-  expect((await kestrel.run("confirm", { trigger: http, headers: as, params: { id }, body: { conflictMode: "skip", includeBroken: true } })).status).toBe(200);
+  expect((await kestrel.run("confirm", { trigger: http, headers: as, params: { id }, body: { conflictMode, includeBroken: true } })).status).toBe(200);
   await until(kestrel, admin, id, "finished");
+  return id;
 }
 
 const indexOf = (...fields: string[]): string => declaredIndexName(ENTRIES, fields);
@@ -149,6 +150,9 @@ const BY_NUMBER = indexOf("jobId", "n");
 const BY_AGE = indexOf("jobId", "state", "updatedAt");
 const BY_SOURCE = indexOf("jobId", "collection", "sourceId");
 const BY_RUN = indexOf("runId");
+const BY_OUTCOME = indexOf("jobId", "outcome", "n");
+
+const PLANNING = /"jobId" = \? AND "area" IN \(\?, \?\)$/;
 
 const PER_ENTRY: ReadonlyArray<{ query: string; sql: RegExp; index: string; searches: string }> = [
   { query: "loading the entry an event names", sql: /^SELECT \* .* WHERE "jobId" = \? AND "n" = \? LIMIT 1$/, index: BY_NUMBER, searches: "jobId=? AND n=?" },
@@ -162,6 +166,8 @@ const PER_ENTRY: ReadonlyArray<{ query: string; sql: RegExp; index: string; sear
   { query: "the entries of one account", sql: /^SELECT \* .*"area" = \? AND "collection" IS NULL AND "sourceId" = \?$/, index: BY_SOURCE, searches: "jobId=? AND collection=? AND sourceId=?" },
   { query: "the targets of the references of an entry", sql: /^SELECT \* .*"collection" = \? AND "sourceId" IN \(\?/, index: BY_SOURCE, searches: "jobId=? AND collection=? AND sourceId=?" },
   { query: "the media an entry refers to", sql: /^SELECT \* .*"area" = \? AND "collection" IS NULL AND "sourceId" IN \(\?/, index: BY_SOURCE, searches: "jobId=? AND collection=? AND sourceId=?" },
+  { query: "the failed entries of an import that stops at one", sql: /^SELECT COUNT\(\*\) .*"jobId" = \? AND "outcome" = \?$/, index: BY_OUTCOME, searches: "jobId=? AND outcome=?" },
+  { query: "a page of the report narrowed to an outcome", sql: /^SELECT \* .*"jobId" = \? AND "outcome" = \? ORDER BY "n" ASC/, index: BY_OUTCOME, searches: "jobId=? AND outcome=?" },
   { query: "the entry a run holds", sql: /^SELECT \* .* WHERE "runId" = \? AND "state" = \?/, index: BY_RUN, searches: "runId=?" },
 ];
 
@@ -177,10 +183,12 @@ describe("transfer/default query plans of an import", () => {
       const users = [{ id: CLARA, username: "clara", roles: ["editor"], active: true }];
       await run(kestrel, admin, transferFile(users), "import");
       await run(kestrel, admin, transferFile(users), "migration");
-      await run(kestrel, admin, transferFile([]), "import", async (id) => {
+      const stopping = await run(kestrel, admin, transferFile([]), "import", { conflictMode: "stop" });
+      expect((await kestrel.run("report", { trigger: http, headers: { "x-user-id": admin }, params: { id: stopping }, query: { outcome: "created" } })).status).toBe(200);
+      await run(kestrel, admin, transferFile([]), "import", { beforeConfirm: async (id) => {
         const refs = [{ field: "body", target: "media", id: C, via: "body" }];
-        expect(expectOk(await kestrel.contracts.get(PERSISTENCE).updateMany<EntryRow>(ENTRIES, { jobId: id, sourceId: A }, { check: { status: "new", refs } }))).toBeGreaterThan(0);
-      });
+        expect(expectOk(await kestrel.contracts.get(PERSISTENCE).updateMany<EntryRow>(ENTRIES, { jobId: id, area: "content", collection: "pages", sourceId: A }, { check: { status: "new", refs } }))).toBeGreaterThan(0);
+      } });
       statements = probe.statements(ENTRIES);
       await kestrel.stop();
     } finally {
@@ -194,8 +202,9 @@ describe("transfer/default query plans of an import", () => {
     for (const statement of found) expect(statement.plan).toEqual([expect.stringMatching(new RegExp(`^SEARCH ${ENTRIES} USING (COVERING )?INDEX ${index} \\(${searches.replaceAll("?", "\\?")}`))]);
   });
 
-  it("scans no table and sorts no rows of a job in any statement on the entries", () => {
-    const bad = statements.filter((statement) => statement.plan.some((line) => line.startsWith("SCAN") || line.includes("TEMP B-TREE")));
+  it("scans no table, sorts no rows and narrows no whole job by hand in any statement on the entries", () => {
+    const byHand = (statement: PlannedStatement, line: string): boolean => line.endsWith("(jobId=?)") && /"jobId" = \? AND /.test(statement.sql) && !PLANNING.test(statement.sql);
+    const bad = statements.filter((statement) => statement.plan.some((line) => line.startsWith("SCAN") || line.includes("TEMP B-TREE") || byHand(statement, line)));
     expect(bad.map((statement) => [statement.sql, statement.plan])).toEqual([]);
   });
 });

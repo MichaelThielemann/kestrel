@@ -1606,7 +1606,9 @@ section and later are checked against the rule reference.
   at the first start, and each write of a document updates it.
 - `transfer-default`: the queries of an import for one entry or one batch of entries search an index of
   `transfer_entries` instead of reading the entries of the job, so that the cost per entry grows far less with the size
-  of the file. The indexes are built at the first start, and each write of an entry updates them.
+  of the file. That holds for an import with `conflictMode: "stop"`, which counts the failed entries before it goes on,
+  and for the report narrowed to an outcome. The indexes are built at the first start, and each write of an entry
+  updates them.
 - `contracts`, `site-default`, `delivery-static`, `transfer-default`: the check whether a document is live,
   `site.resolve` for a type without a route, the check of recorded lists after a change and the search of an import for
   the document that holds a unique value ask the store for at most two documents instead of one, so `persistence-sqlite`

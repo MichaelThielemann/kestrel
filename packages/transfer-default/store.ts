@@ -51,7 +51,7 @@ export const JOBS_SCHEMA: Schema = {
 };
 
 /** The secondary indexes of {@link ENTRIES}. */
-export const ENTRIES_INDEXES: readonly (readonly string[])[] = [["jobId", "state", "pass", "wave", "n"], ["jobId", "n"], ["jobId", "state", "updatedAt"], ["runId"], ["jobId", "collection", "sourceId"]];
+export const ENTRIES_INDEXES: readonly (readonly string[])[] = [["jobId", "state", "pass", "wave", "n"], ["jobId", "n"], ["jobId", "state", "updatedAt"], ["runId"], ["jobId", "collection", "sourceId"], ["jobId", "outcome", "n"]];
 
 /** The schema of {@link ENTRIES} this release reads and writes. */
 export const ENTRIES_SCHEMA: Schema = {
